@@ -1,0 +1,436 @@
+"""Property-based tests for the number check of an assistant turn (no network, no database).
+
+``_check_numbers`` sorts the numbers of an answer into three lists: the ones no ground
+supports, the ones a copy of a project name explains and the ones a copy of an expert name
+explains. The example tests in ``test_checks_copy_boundaries.py`` and
+``test_checks_copy_drops.py`` pin single shapes; these draw answers that mix URLs, link
+targets, brackets, URL schemes (whole and cut), dates, citations, list markers, copies of
+names and stated numbers, and check what must hold for every one of them.
+
+The name lists of a turn are named in ``_LISTS`` and the names the answers repeat come from
+``_NAME_POOL``, so a further list or a further shape of a name is a line there.
+"""
+
+import re
+from dataclasses import dataclass
+
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from api.assistant.agent import service as service_module
+from api.assistant.agent.checks import find_ungrounded_numbers
+from tests.unit.api.assistant.agent.test_service import _ctx
+
+# Each list of names the number check knows: the context field that holds the names the model
+# was shown, and the field of the check that holds the numbers those names explain.
+_LISTS = {
+    "project": ("project_name_copies", "project_name"),
+    "expert": ("expert_name_copies", "expert_name"),
+}
+
+# Names as the data blocks may show them: digits, spaces, tabs and newlines, brackets, whole
+# and cut URL schemes, text that reads like a citation or a part of a date, a lowercase start.
+# fmt: off
+_NAME_POOL = [
+    "Budget 2027", "Plan 7", "Plan 1", "Plan 12", "Source 1", "doc 2", "ref 3", "2027 Plan",
+    "Visit http", "Visit http:", "Visit https:", "Visit http:/", "Visit https", "//x.y/a",
+    "/x.y/a", "pilot 2027", "Jana Novak", "Team A1", "Report [2", "Plan (2027)", "Plan [3]",
+    "Alpha\tBeta 42", "Alpha\nBeta 42", "Zeta  9 mix", "http://x.y/page", "https://x.y/a b 5",
+    "x.y/a?7", "2027-05 Plan", "17 Plan", "Q1 2027", "Dr. Alice 3", "Item 3,5", "v1.2.3 Tool",
+    "Budget 2027...", "id 5 x", "Plan 1. 2", "2027 Plan 5", "2027-05-17 Plan 5", "3] Report",
+    "Plan 7 http", "Plan 7 http:", "[Source 1", "Source 1, 3", "a/b 2027", "page?id=5 now",
+    "see https://x.y/z", "Plan 1.", "Case 4 (v2)", "Tab\t7 Q", "Lorem 2027 Ipsum 8",
+    "Plan 1. 2. 2027 x 5", "pilot 1. 2. 2027 x 7", "x.y/2027-05-17 Plan 5", "x.y/[1,3] Plan 5",
+    # Full-width brackets, and line decoration at the end or start of a name.
+    "Plan\u3010", "3]ref\u3010", "\u3010Plan 5\u3011", "Plan\u3010 7", "Plan A 2\ndoc x\n-",
+    "Plan A 2\ndoc x\n>", "Plan A 2\ndoc x\n#", "Plan A 2\ndoc x\n*", "Plan A 2\ndoc x\n_",
+    "_\thttp://x", "*_\thttp://x", "*Plan 5*", "_Plan 5_", "> Plan 5", "# Plan 5", "- Plan 5",
+    "Plan 5\n-", "Plan\t5\n*\t",
+]
+# Pieces a name can be made of, so that names no one listed are tried as well.
+_NAME_TOKENS = [
+    "Plan", "Pilot", "Source", "doc", "Budget", "x.y", "http", "https:", "//", "/", ":", "[", "]",
+    "(", ")", " ", " ", " ", "1", "2", "3", "5", "7", "2027", ".", ",", "-", "\t", "\n",
+    "\u3010", "\u3011", ">", "#", "*", "_",
+]
+_NUMBERS = ["1", "2", "3", "5", "7", "9", "12", "17", "42", "99", "2027", "1999", "7351", "100", "3.14"]
+_URLS = [
+    "http://x.y/page?id=5", "https://x.y/a?7", "https://x.y/z(77)", "https://x.y/z[ 7]",
+    "http://x.y", "https://x.y/Budget 2027", "https://x.y/2027-05-17", "https://x.y/1.2.2027",
+]
+_LINKS = [
+    "[x](https://x.y/z?9)", "[x](Budget 7)", "[Source 1](https://x.y/z)", "[Plan 7](p)",
+    "[x](Plan(2027);2027)", "[x](https://x.y/2027-05-17)", "[x](Plan/2027-05-17)",
+]
+_CITATIONS = [
+    "[1]", "[2, 3]", "[Source 1, 3]", "[doc 2, 5]", "[1-3]", "\u30102\u3011", "[ref 3]",
+    "[Source 1]", "[2, 3](https://x.y/z?9)",
+]
+_DATES = ["1. 2. 2027", "12. 11. 2026", "1.2.2027", "2027-05-17", "2027-5-1", "1. 2.", "3. 4. 2028"]
+_MARKERS = [
+    "\n1. ", "\n2) ", "\n(3) ", "- ", "2. pilot ", "3. Plan ", "\n-  4. \n", " -2.*_\t",
+    "\n>  4. ", "\n#  4. ", "\n*  4.* ", "\n_  4. ",
+]
+_WORDS = [
+    "and", "gave", "Pilot", "v2", "is", "total", "COVID-19", "Qwen3", "a.b", "\u3010", "\u3011",
+]
+_SEPARATORS = [" ", ";", ".", ",", "-", ""]
+_GAPS = [" ", "\t", "\n", "   ", " \n "]
+_GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 12", "9 17 99"]
+# fmt: on
+
+_MAX_EXAMPLES = 300
+_SETTINGS = settings(max_examples=_MAX_EXAMPLES, deadline=None, derandomize=True)
+
+
+@dataclass(frozen=True)
+class _Turn:
+    """One answer, the names shown to the model by list, and the grounding texts."""
+
+    answer: str
+    names: dict[str, list[str]]
+    grounds: list[str]
+
+
+def _norm(text: str) -> str:
+    """Return a text with every run of whitespace read as one space."""
+    return " ".join(text.split())
+
+
+def _run(turn: _Turn) -> tuple[list[str], dict[str, list[str]]]:
+    """Run the number check of a turn; return what no ground supports and the name lists."""
+    ctx = _ctx()
+    for kind, (copies_field, _result_field) in _LISTS.items():
+        setattr(ctx, copies_field, list(turn.names.get(kind, [])))
+    checked = service_module._check_numbers(turn.answer, turn.grounds, ctx)
+    return checked.ungrounded, {
+        kind: getattr(checked, field) for kind, (_c, field) in _LISTS.items()
+    }
+
+
+def _isolated_stated(answer: str) -> list[str]:
+    """Return the numbers the answer states as ``; N ;`` outside every bracket."""
+    depth = 0
+    inside: list[bool] = []
+    for char in answer:
+        if char in "([\u3010":
+            depth += 1
+        elif char in ")]\u3011":
+            depth = max(0, depth - 1)
+        inside.append(depth > 0)
+    return [
+        found[1]
+        for found in re.finditer(r"(?<= ; )(\d+(?:\.\d+)?)(?= ; )", answer)
+        if not inside[found.start()]
+    ]
+
+
+@st.composite
+def _names(draw: st.DrawFn) -> str:
+    """Draw a name: one of the pool, or one made of its pieces."""
+    pooled = st.sampled_from(_NAME_POOL)
+    made = st.lists(st.sampled_from(_NAME_TOKENS), min_size=2, max_size=7).map("".join)
+    return draw(st.one_of(pooled, pooled, pooled, made))
+
+
+def _grounds() -> st.SearchStrategy[list[str]]:
+    """Draw the grounding texts: none in most draws, so that the numbers are not grounded."""
+    return st.one_of(
+        st.just([]), st.just([]), st.just([]), st.lists(st.sampled_from(_GROUNDS), max_size=1)
+    )
+
+
+@st.composite
+def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
+    """Draw a turn: names by list, an answer that mixes pieces and copies of them, grounds.
+
+    :param copies: False draws an answer that is not built from the names (one may still hold
+        a name by chance).
+    """
+    shown = draw(st.lists(_names(), min_size=1, max_size=3, unique=True))
+    names: dict[str, list[str]] = {kind: [] for kind in _LISTS}
+    for name in shown:
+        for kind in draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1)):
+            names[kind].append(name)
+    plain_pieces = [
+        st.sampled_from(_URLS),
+        st.sampled_from(_LINKS),
+        st.sampled_from(_CITATIONS),
+        st.sampled_from(_DATES),
+        st.sampled_from(_MARKERS),
+        st.sampled_from(_WORDS),
+        st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
+        st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
+    ]
+    copy_piece = st.tuples(st.sampled_from(shown), st.sampled_from(_GAPS)).map(
+        lambda pair: pair[0].replace(" ", pair[1])
+    )
+    pieces = draw(
+        st.lists(
+            st.one_of(copy_piece, *plain_pieces) if copies else st.one_of(*plain_pieces),
+            min_size=2,
+            max_size=8,
+        )
+    )
+    if copies:
+        # Copies in every draw, so that the names do their work.
+        for _ in range(draw(st.integers(1, 3))):
+            pieces.insert(draw(st.integers(0, len(pieces))), draw(copy_piece))
+    separators = draw(
+        st.lists(st.sampled_from(_SEPARATORS), min_size=len(pieces) - 1, max_size=len(pieces) - 1)
+    )
+    answer = pieces[0] + "".join(
+        sep + piece for sep, piece in zip(separators, pieces[1:], strict=True)
+    )
+    return _Turn(answer, names, draw(_grounds()))
+
+
+@st.composite
+def _substring_turns(draw: st.DrawFn) -> _Turn:
+    """Draw a turn whose names are pieces cut from the answer, wherever the cut falls."""
+    turn = draw(_turns(copies=False))
+    names: dict[str, list[str]] = {kind: [] for kind in _LISTS}
+    for _ in range(draw(st.integers(1, 3))):
+        start = draw(st.integers(0, len(turn.answer) - 1))
+        length = draw(st.integers(4, 18))
+        for kind in draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1)):
+            names[kind].append(turn.answer[start : start + length])
+    return _Turn(turn.answer, names, turn.grounds)
+
+
+# The shapes of a copy that overlaps a drop. The first group holds a number outside the drop
+# that the answer writes nowhere else, so the name alone holds it; the second group does not.
+_HELD_FAMILIES = [
+    "date-middle", "citation-middle", "url-iso", "url-dotted", "url-cite", "link-iso",
+    "link-bare-iso", "url-cut-citation", "iso-eats-dotted", "iso-eats-dotted-tail",
+    "list-decoration",
+]  # fmt: skip
+_OTHER_FAMILIES = [
+    "citation", "citation-open", "citation-close", "date-after", "date-before", "date-iso",
+    "scheme-end", "scheme-start", "url-ate-day", "fullwidth-bracket", "fullwidth-citation",
+    "marker-tail",
+]  # fmt: skip
+
+
+@st.composite
+def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, tuple[str, ...]]:
+    """Draw a turn with one copy that overlaps a citation, a date or a URL, or cuts a scheme.
+
+    :return: The turn, the name, and the numbers only the name holds, outside the drop (none
+        for a shape whose name holds no such number).
+    """
+    held, other = st.sampled_from(_HELD_FAMILIES), st.sampled_from(_OTHER_FAMILIES)
+    family = draw(st.one_of(held, held, held, other))
+    n = draw(st.sampled_from(["1", "2", "3", "5", "7", "9", "12"]))
+    m = draw(st.sampled_from(["4", "8", "11", "42"]))
+    a = draw(st.sampled_from(["1", "2"]))
+    word = draw(st.sampled_from(["Plan", "Pilot", "Budget"]))
+    year_part = draw(st.sampled_from(["05-17", "11-01", "12-28"]))
+    only_in_name: tuple[str, ...] = ()
+    if family == "citation":
+        name = f"{draw(st.sampled_from(['Source', 'doc', 'ref', 'Report']))} {n}"
+        core = f"[{name}, {m}]" + draw(st.sampled_from(["", "(https://x.y/z?9)", "(x)"]))
+    elif family == "citation-open":
+        name, core = f"Report [{n}", f"Report [{n}, {m}]"
+    elif family == "citation-close":
+        name, core = f"{m}] Report", f"[{n}, {m}] Report"
+    elif family == "date-after":
+        name, core = f"2027 {word}", f"{draw(st.sampled_from(['1', '12']))}. {n}. 2027 {word}"
+    elif family == "date-before":
+        name, core = f"{word} {n}", f"{word} {n}. {m}. 2027"
+    elif family == "date-iso":
+        name, core = f"2027-{year_part} {word}", f"x 2027-{year_part} {word} y"
+    elif family == "scheme-end":
+        part = draw(st.sampled_from(["http", "http:", "http:/", "https", "https:", "https:/"]))
+        name = f"Visit {part}"
+        rest = {"/": "/x.y", ":": "//x.y"}.get(part[-1], "://x.y")
+        core = f"Visit {part}{rest}/p?id={n}"
+    elif family == "scheme-start":
+        part = draw(st.sampled_from(["//x.y/a", "/x.y/a"]))
+        scheme = draw(st.sampled_from(["https:", "http:"]))
+        name = part
+        core = f"See {scheme}{part}?{n}" if part.startswith("//") else f"See {scheme}/{part}?{n}"
+    elif family == "url-ate-day":
+        # The URL runs to the first space and eats the day, so the date is no date.
+        name, core = (
+            f";1. {a}. 2027.{m}, http",
+            f"http://x.y/p?id={n}Dr.;1. {a}. 2027.{m}, http://x.y/p?id={n}",
+        )
+    elif family == "fullwidth-bracket":
+        # A full-width bracket pairs as it stands: masked, it would free the citation inside.
+        name, core = f"{word}\u3010", f"\u3010[{a}] {word}\u3010 x\u3011"
+    elif family == "fullwidth-citation":
+        name = f"{m}]ref\u3010"
+        core = f"\u3010[Source {a}, {m}]ref\u3010 ; 4242 ; \u3011](. http:2027"
+    elif family == "marker-tail":
+        # The decoration before a list number stays, or the marker is no marker.
+        name, core = draw(st.sampled_from(["_", "*_", "_*"])) + "\thttp://x", " -2.*_\thttp://x"
+    elif family == "list-decoration":
+        mark = draw(st.sampled_from([">", "#", "*", "_", "-"]))
+        name, core = f"Plan A {n}\ndoc x\n{mark}", f"Plan A {n}\ndoc x\n{mark}  4. \n"
+        only_in_name = (n,)
+    elif family == "date-middle":
+        name, core = f"{word} 1. 2. 2027 x {n}", f"see {word} 1. 2. 2027 x {n}"
+        only_in_name = (n,)
+    elif family == "citation-middle":
+        name, core = f"{word} {m} [Source 1, 3] x {n}", f"{word} {m} [Source 1, 3] x {n}"
+        only_in_name = (n,)
+    elif family == "url-iso":
+        name = f"x.y/2027-{year_part} {word} {n}"
+        core = f"see https://x.y/2027-{year_part} {word} {n}"
+        only_in_name = (n,)
+    elif family == "url-dotted":
+        name, core = f"x.y/1.2.2027 {word} {n}", f"see https://x.y/1.2.2027 {word} {n}"
+        only_in_name = (n,)
+    elif family == "url-cite":
+        name, core = f"x.y/[1,3] {word} {n}", f"see https://x.y/[1,3] {word} {n}"
+        only_in_name = (n,)
+    elif family == "link-iso":
+        name = f"x.y/2027-{year_part}) {word} {n}"
+        core = f"[x](https://x.y/2027-{year_part}) {word} {n}"
+        only_in_name = (n,)
+    elif family == "link-bare-iso":
+        name = f"{word}/2027-{year_part}) {word} {n}"
+        core = f"[x]({word}/2027-{year_part}) {word} {n}"
+        only_in_name = (n,)
+    elif family == "url-cut-citation":
+        # The URL runs to the first space, so the citation has no opening bracket left.
+        name, core = f"{m}] {word} {n}", f"see https://x.y/[{a}, {m}] {word} {n}"
+        only_in_name = (m, n)
+    elif family == "iso-eats-dotted":
+        # The ISO date goes first, so the dotted date it overlaps is no date: 3 is read.
+        name = core = f"12. {m}. 2027-{year_part} {word} {n}"
+        only_in_name = (m, n)
+    else:
+        name, core = f"2027-{year_part} {word} {n}", f"12. {m}. 2027-{year_part} {word} {n}"
+        only_in_name = (n,)
+    noise = draw(
+        st.lists(
+            st.one_of(
+                st.just("now"),
+                st.just("and"),
+                st.sampled_from([x for x in _NUMBERS if x not in only_in_name]).map(
+                    " ; {} ; ".format
+                ),
+            ),
+            max_size=2,
+        )
+    )
+    answer = " ".join([core, *noise])
+    kind = draw(st.sampled_from(sorted(_LISTS)))
+    names = {each: ([name] if each == kind else []) for each in _LISTS}
+    return _Turn(answer, names, draw(_grounds())), name, only_in_name
+
+
+class TestEveryNumberHasOneList:
+    """A number the plain scan reports lands in exactly one list, whatever the names are."""
+
+    @_SETTINGS
+    @given(_turns())
+    def test_no_number_is_lost_or_listed_twice(self, turn):
+        """
+        GIVEN an answer that mixes URLs, link targets, brackets, URL schemes, dates, citations
+              and copies of names, with the names shown to the model split among the lists
+        WHEN its numbers are checked
+        THEN every number the plain scan reports is in one list, and no number is in two
+        """
+        ungrounded, named = _run(turn)
+
+        lists = [ungrounded, *named.values()]
+        for number in find_ungrounded_numbers(turn.answer, turn.grounds):
+            assert sum(number in each for each in lists) == 1, (number, lists)
+        for first, each in enumerate(lists):
+            assert all(number not in other for other in lists[first + 1 :] for number in each)
+
+
+class TestStatedNumbers:
+    """A number the answer states for itself is never explained by a name."""
+
+    @_SETTINGS
+    @given(_turns())
+    def test_a_number_stated_outside_every_copy_stays_ungrounded(self, turn):
+        """
+        GIVEN an answer with numbers stated on their own (``; 42 ;``), outside any bracket,
+              and copies of names that may hold the same digits
+        WHEN its numbers are checked
+        THEN each stated number the plain scan reports is ungrounded, in no list of names
+        """
+        ungrounded, _named = _run(turn)
+
+        plain = find_ungrounded_numbers(turn.answer, turn.grounds)
+        for number in _isolated_stated(turn.answer):
+            if number in plain:
+                assert number in ungrounded, (number, ungrounded)
+
+    @_SETTINGS
+    @given(_turns(copies=False))
+    def test_an_answer_with_no_copy_is_read_as_the_plain_scan_reads_it(self, turn):
+        """
+        GIVEN an answer that repeats none of the names shown to the model
+        WHEN its numbers are checked
+        THEN they are the plain scan's, all ungrounded, and no list of names holds one
+        """
+        shown = [name for names in turn.names.values() for name in names]
+        if any(_norm(name.removesuffix("...")) in _norm(turn.answer) for name in shown):
+            return
+
+        ungrounded, named = _run(turn)
+
+        assert ungrounded == find_ungrounded_numbers(turn.answer, turn.grounds)
+        assert all(not numbers for numbers in named.values())
+
+
+class TestCopiesThatOverlapADrop:
+    """A copy that cuts a citation, a date, a URL or a URL scheme explains no more than it holds."""
+
+    @_SETTINGS
+    @given(_cut_turns())
+    def test_the_copy_adds_no_number_the_plain_scan_lacks(self, drawn):
+        """
+        GIVEN an answer with one copy of a name that overlaps a citation or a date, sits in a
+              URL or a link target, or cuts a URL scheme
+        WHEN its numbers are checked
+        THEN none of the ungrounded numbers is one the plain scan does not report
+        """
+        turn, _name, _only_in_name = drawn
+
+        ungrounded, _named = _run(turn)
+
+        assert set(ungrounded) <= set(find_ungrounded_numbers(turn.answer, turn.grounds))
+
+    @_SETTINGS
+    @given(_cut_turns())
+    def test_a_number_only_the_name_holds_goes_to_the_list_of_its_kind(self, drawn):
+        """
+        GIVEN such an answer whose copy holds numbers outside the drop that the answer writes
+              nowhere else, shown as a project's or an expert's name
+        WHEN its numbers are checked
+        THEN each of them the plain scan reports is in the list of the name's kind and not
+             ungrounded
+        """
+        turn, _name, only_in_name = drawn
+
+        ungrounded, named = _run(turn)
+
+        plain = find_ungrounded_numbers(turn.answer, turn.grounds)
+        (kind,) = [kind for kind, names in turn.names.items() if names]
+        for number in only_in_name:
+            if number in plain:
+                assert number in named[kind] and number not in ungrounded, (number, named)
+
+
+class TestCopiesCutFromTheAnswer:
+    """A name that is a piece of the answer, cut anywhere, explains no more than it holds."""
+
+    @_SETTINGS
+    @given(_substring_turns())
+    def test_the_copies_add_no_number_the_plain_scan_lacks(self, turn):
+        """
+        GIVEN an answer and names that are pieces of it, cut at any character, shown as
+              projects' or experts' names
+        WHEN its numbers are checked
+        THEN none of the ungrounded numbers is one the plain scan does not report
+        """
+        ungrounded, _named = _run(turn)
+
+        assert set(ungrounded) <= set(find_ungrounded_numbers(turn.answer, turn.grounds))

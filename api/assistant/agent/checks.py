@@ -96,10 +96,16 @@ _COPY_AFTER = rf"(?![^\W_])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 # and a letter: ``Budget 2027``, ``7351 CZK``. A bare number (``2027``, ``12.5``) is never a copy.
 _COPY_MIN_LENGTH = 4
 _CUT_MARK = "..."
-# A run of a copy that neither a bare URL nor a link's target runs on through.
-_COPY_RUN = re.compile(r"[^\s()\[\]]+")
+# A run of a copy that neither a bare URL nor a link's target runs on through. The brackets,
+# the full-width ones that ``_BRACKET`` pairs included, and the characters of a list line's
+# markdown decoration (``_LIST_MARKER``) stay as they are, as the plain scan reads them.
+_COPY_RUN = re.compile(r"[^\s()\[\]\u3010\u3011>#*_\-]+")
 # The start of a bare URL; split with it, a copy gives its schemes and the parts between them.
-_URL_SCHEME = re.compile(r"(https?://)")
+# A scheme cut by the copy counts too: its first part at the copy's end (``http:``), its
+# slashes at the copy's start (``//x.y``), so that a URL the copy cuts still reads as one.
+_URL_SCHEME = re.compile(r"(https?://|\A/{1,2}|https?:?/?\Z)")
+# A run of equal drop marks (see _drop_marks): what lies in a drop, or what lies outside.
+_MARK_RUN = re.compile(rb"\x01+|\x00+")
 
 
 def _cited_numbers(content: str) -> set[int] | None:
@@ -377,17 +383,39 @@ def _replace_citations(text: str, filler: str) -> str:
     :param filler: What stands in place of each citation.
     :return: The cleaned text.
     """
-    pieces: list[str] = []
+    return _replace_ranges(text, _citation_ranges(text), filler)
+
+
+def _citation_ranges(text: str) -> list[tuple[int, int]]:
+    """Find what :func:`_replace_citations` replaces: each citation and the link target after it.
+
+    :param text: The text to scan.
+    :return: A ``(start, end)`` pair per citation-like bracket group, with the parenthesised
+        link target that directly follows it, in order and apart; a group that starts inside
+        the one before is left out.
+    """
+    ranges: list[tuple[int, int]] = []
     position = 0
     for start, end, _numbers in _citation_spans(text):
         if start < position:
             continue
         link = _LINK_AFTER.match(text, end)
-        pieces.append(text[position:start])
-        pieces.append(filler)
         position = link.end() if link else end
-    pieces.append(text[position:])
-    return "".join(pieces)
+        ranges.append((start, position))
+    return ranges
+
+
+# The drops the plain scan makes before it reads a word, in order: each is a finder of the
+# ranges to drop in the text the step before left, the filler that stands for each range, and
+# whether the range is a citation or a date (what a copy that overlaps one must leave as
+# written). ``_strip_answer`` runs the steps and ``_drop_marks`` follows them to the text.
+_DROP_STEPS: tuple[tuple[Callable[[str], list[tuple[int, int]]], str, bool], ...] = (
+    (lambda text: [m.span() for m in _LINK_TARGET.finditer(text)], "]", False),
+    (lambda text: [m.span() for m in _BARE_URL.finditer(text)], _DROPPED, False),
+    (_citation_ranges, _DROPPED, True),
+    (lambda text: [m.span() for m in _DATE_ISO.finditer(text)], _DROPPED, True),
+    (lambda text: [m.span() for m in _DATE_DOTTED.finditer(text)], _DROPPED, True),
+)
 
 
 # The names a model writes in brackets as if they were citations, though they are not sources:
@@ -713,16 +741,29 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     matches stay as written: they decide which copy covers an occurrence, and a shorter
     copy inside a kept one masks nothing. A field in both lists is kept.
 
-    The filler starts with a lowercase letter when the copy does, so that an ordinal before
-    it (``2. pilot 2027``) is read as before; the boundaries keep that letter off any number.
+    The filler starts with a lowercase letter when the copy does, and its first character is
+    masked (not when it lies in a citation or a date), so that an ordinal before it
+    (``2. pilot 2027``) is read as before; the boundaries keep that letter off any number.
 
-    The filler keeps the whitespace and the brackets of the copy and replaces every run of the
+    The filler keeps the whitespace, the brackets (full-width ones too) and the decoration
+    characters ``> # * _ -`` of the copy, which the plain scan reads as they are (a bracket
+    pairs with another, a list marker starts with decoration), and replaces every run of the
     other characters by a dropped token. A link's target stops at whitespace and at a bracket,
     a bare URL at whitespace, so a URL or a link target that runs into a copy ends where the
     plain scan ends it, and no digit of the copy is left. A scheme (``https://``) is kept
     wherever it is in the copy, so that a URL that starts inside the copy still runs on past
     its end, a bracket included, as in the plain scan; a copy that starts with one gets no
-    letter in front.
+    letter in front. A scheme the copy cuts is kept the same way: its first part at the end of
+    the copy (``Visit http:`` before ``//x.y``) and its slashes at the start (``//x.y/a`` after
+    ``https:``).
+
+    The part of a copy that lies in a citation-like bracket or a date of the text stays as
+    written, as the plain scan drops the whole citation or date and a filler inside it would
+    leave the rest to be read (``[Source 1, 3]`` with a name ``Source 1``, ``1. 2. 2027 Plan 5``
+    with a name ``2027 Plan 5``). The rest of the copy is masked as above, so its digits are
+    hidden (the ``5``). What is a citation or a date is decided as the plain scan decides it,
+    after it has dropped the link targets and the bare URLs (see :func:`_drop_marks`), so a copy
+    in a URL, or in a citation or a date that a URL cuts, is masked as any other.
 
     :param text: The answer, with the invisible characters already removed.
     :param copies: The fields the model was shown, as it was shown them.
@@ -733,17 +774,101 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     found = sorted(_copy_prefixes(copies) | held, key=len, reverse=True)
     if not found:
         return text
+    marks = _drop_marks(text)
 
     def replace(match: re.Match[str]) -> str:
         if " ".join(match[0].split()) in held:
             return match[0]
         parts = _URL_SCHEME.split(match[0])
-        masked = "".join(
-            _COPY_RUN.sub(_DROPPED, p) if i % 2 == 0 else p for i, p in enumerate(parts)
-        )
-        return ("a" if parts[0] and match[0][0].islower() else "") + masked
+        masked: list[str] = []
+        offset = match.start()
+        for i, part in enumerate(parts):
+            masked.append(_mask_outside_drops(part, marks, offset) if i % 2 == 0 else part)
+            offset += len(part)
+        letter = "a" if parts[0] and match[0][0].islower() and not marks[match.start()] else ""
+        return letter + "".join(masked)
 
     return _copy_pattern(found).sub(replace, text)
+
+
+def _mask_outside_drops(part: str, marks: bytearray, start: int) -> str:
+    """Replace the runs of a part of a copy by a dropped token, except what lies in a drop.
+
+    :param part: A piece of a copy, with no scheme in it.
+    :param marks: The drop marks of the whole text (see :func:`_drop_marks`).
+    :param start: Where ``part`` starts in the text.
+    :return: ``part`` with each run of its other characters masked, the drops as written.
+    """
+    flags = bytes(marks[start : start + len(part)])
+    pieces = []
+    for found in _MARK_RUN.finditer(flags):
+        piece = part[found.start() : found.end()]
+        pieces.append(piece if flags[found.start()] else _COPY_RUN.sub(_DROPPED, piece))
+    return "".join(pieces)
+
+
+def _drop_marks(text: str) -> bytearray:
+    """Mark the characters of a text that the plain scan drops as a citation or a date.
+
+    The scan drops what it drops in turn: the targets of links, the bare URLs, the citations with
+    the link target after each, the ISO dates, the dotted dates (``_DROP_STEPS``, which
+    ``_strip_answer`` runs as well). Each step here reads the text the step before it left, and an
+    index map takes every character back to the one in ``text`` it came from, so a citation or a
+    date that a URL cuts, or that an earlier date eats, is marked only as far as the plain scan
+    drops it. A filler stands for the character where its match started: for a link target that is
+    the ``]``, a bracket of the citation it follows.
+
+    :param text: The text the copies are found in.
+    :return: One byte per character: 1 where the plain scan drops it as a citation or a date,
+        else 0.
+    """
+    marks = bytearray(len(text))
+    index = list(range(len(text)))
+    for find, filler, is_drop in _DROP_STEPS:
+        ranges = find(text)
+        if is_drop:
+            for start, end in ranges:
+                for original in index[start:end]:
+                    marks[original] = 1
+        text, index = _replace_mapped(text, index, ranges, filler)
+    return marks
+
+
+def _replace_ranges(text: str, ranges: list[tuple[int, int]], filler: str) -> str:
+    """Replace ranges of a text by a filler.
+
+    :param text: The text to change.
+    :param ranges: ``(start, end)`` pairs in ``text``, in order and apart.
+    :param filler: What stands in place of each range.
+    :return: The new text.
+    """
+    pieces: list[str] = []
+    position = 0
+    for start, end in ranges:
+        pieces += [text[position:start], filler]
+        position = end
+    pieces.append(text[position:])
+    return "".join(pieces)
+
+
+def _replace_mapped(
+    text: str, index: list[int], ranges: list[tuple[int, int]], filler: str
+) -> tuple[str, list[int]]:
+    """Replace ranges of a text by a filler, and keep the map of each character to its origin.
+
+    :param text: The text to change.
+    :param index: For each character of ``text``, the position it came from in the first text.
+    :param ranges: ``(start, end)`` pairs in ``text``, in order and apart.
+    :param filler: What stands in place of each range.
+    :return: The new text and its index; a filler character maps to where its range started.
+    """
+    origins: list[int] = []
+    position = 0
+    for start, end in ranges:
+        origins += [*index[position:start], *[index[start]] * len(filler)]
+        position = end
+    origins += index[position:]
+    return _replace_ranges(text, ranges, filler), origins
 
 
 def _copy_prefixes(fields: Iterable[str]) -> set[str]:
@@ -812,11 +937,9 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     :param kept: Fields found like the copies but left as written (see :func:`_mask_copies`).
     :return: The cleaned text.
     """
-    text = _LINK_TARGET.sub("]", _mask_copies(strip_invisible(answer), copies, kept))
-    text = _BARE_URL.sub(_DROPPED, text)
-    text = _replace_citations(text, _DROPPED)
-    text = _DATE_ISO.sub(_DROPPED, text)
-    text = _DATE_DOTTED.sub(_DROPPED, text)
+    text = _mask_copies(strip_invisible(answer), copies, kept)
+    for find, filler, _is_drop in _DROP_STEPS:
+        text = _replace_ranges(text, find(text), filler)
     text = _drop_words(text)
     text = _LIST_MARKER.sub(lambda match: match[0] if match[1] and match[2] == "." else "", text)
     return _drop_ordinals(text)
@@ -929,8 +1052,10 @@ def find_ungrounded_numbers(
     Other known limits: a number spelled as a word is not checked; the check matches a
     bag of numbers, so a grounded number attached to the wrong quantity passes; a
     citation written outside square brackets (``(Source 3)``) is not seen by
-    :func:`check_citations`; and a link target that holds a bracket or a parenthesis is
-    not recognised as a target (a bare ``http`` address in it is still dropped).
+    :func:`check_citations`; a link target that holds a bracket or a parenthesis is not
+    recognised as a target (a bare ``http`` address in it is still dropped); and a number
+    written inside a URL or a link's target is never checked: the plain scan drops a bare URL
+    up to the next whitespace, and the target of a link, so a number there goes into no list.
 
     ``copies`` lists the names the model was shown (the names of the projects and of the
     experts, as the data blocks write them): an answer that repeats one verbatim, as a whole
