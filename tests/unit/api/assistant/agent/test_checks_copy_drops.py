@@ -16,8 +16,9 @@ def _case(name, answer, copy, expected):
     return pytest.param(answer, copy, expected, id=name)
 
 
-# What the plain scan reads, and so what a copy that overlaps what it drops must give: the
-# copy stays as written, and no number of the answer lands in a list of names.
+# What the plain scan reads, and so what a copy that overlaps what it drops must give when it
+# holds no number outside the drop: nothing is left to mask, and no number lands in a list of
+# names.
 # fmt: off
 _AS_PLAIN = [
     # A copy that holds only a part of a URL scheme ends or starts where the URL is cut.
@@ -40,10 +41,7 @@ _AS_PLAIN = [
     _case("copy-starts-at-the-year-and-a-number-after-it", "1. 2. 2027 Plan and 42", "2027 Plan", ["42"]),
     _case("number-stated-again-outside-the-date", "1. 2. 2027 Plan says 2027", "2027 Plan", ["2027"]),
     _case("day-stated-again-outside-the-date", "Plan 1. 2. 2027 says 1", "Plan 1", ["1"]),
-    # A copy that holds a date and a number outside it is read as the plain scan reads it.
-    _case("number-after-the-date-in-the-copy", "1. 2. 2027 Plan 5", "2027 Plan 5", ["5"]),
     _case("number-after-the-year-in-the-copy", "1. 2. 2027 Plan 5", "2027 Plan", ["5"]),
-    _case("iso-date-and-a-number-in-the-copy", "x 2027-05-17 Plan 5 y", "2027-05-17 Plan 5", ["5"]),
     _case("iso-date-alone-in-the-copy", "x 2027-05-17 Plan y", "2027-05-17 Plan", []),
     # A copy that cuts a citation, from either side or with a link target after it.
     _case("copy-ends-at-the-first-number", "[Source 1, 3]", "Source 1", []),
@@ -52,14 +50,10 @@ _AS_PLAIN = [
     _case("first-number-stated-again-outside", "[Source 1, 3] says 1", "Source 1", ["1"]),
     _case("copy-holds-the-opening-bracket", "Report [2, 3]", "Report [2", []),
     _case("number-stated-again-after-the-bracket", "Report [2, 3] says 3", "Report [2", ["3"]),
-    _case("copy-holds-the-closing-bracket", "[2, 3] Report 5", "3] Report 5", ["5"]),
     _case("citation-in-fullwidth-brackets", "\u3010Source 1, 3\u3011", "Source 1", []),
     _case("citation-in-fullwidth-brackets-and-a-number", "\u3010Source 1, 3\u3011 and 42", "Source 1", ["42"]),
     _case("citation-with-a-link-target", "[Source 1, 3](https://x.y/z?9) now", "Source 1", []),
     _case("citation-with-a-link-target-and-a-number", "[Source 1, 3](https://x.y/z?9) and 42", "Source 1", ["42"]),
-    # A date in a URL is no drop, but one outside it is, so a copy there stays as written.
-    _case("date-outside-a-url-that-holds-another", "see https://x.y/2027-05-17 and 1. 2. 2027 Plan 5", "2027 Plan 5", ["5"]),
-    _case("date-outside-a-url-before-it", "see 1. 2. 2027 Plan 5 at https://x.y/z", "2027 Plan 5", ["5"]),
 ]
 # fmt: on
 
@@ -100,8 +94,8 @@ class TestCopiesThatCutADrop:
         assert _sorted_out(answer, **{kind: [name]}) == (expected, [], [])
 
 
-# A copy that touches no citation and no date still masks its digits, so its numbers go to a list
-# of names, and the copies that do overlap one stay as written next to it.
+# A copy masks its digits outside every citation and date, so its numbers go to a list of names,
+# whether it overlaps one or not.
 # fmt: off
 _BESIDE = [
     _case("citation-after-the-copy", "Plan 7 [1]", "Plan 7", ([], ["7"])),
@@ -114,8 +108,22 @@ _BESIDE = [
     _case("copy-before-the-citation-it-would-cut", "Source 1 is 5 [Source 1, 3]", "Source 1", (["5"], ["1"])),
     _case("copy-after-the-citation-it-would-cut", "[Source 1, 3] Source 1", "Source 1", ([], ["1"])),
     _case("copy-after-the-citation-and-a-number", "[Source 1, 3] and Source 1 again 9", "Source 1", (["9"], ["1"])),
-    _case("second-copy-clear-of-the-date", "1. 2. 2027 Plan 5 and 2027 Plan 5", "2027 Plan 5", (["5"], ["2027"])),
+    _case("second-copy-clear-of-the-date", "1. 2. 2027 Plan 5 and 2027 Plan 5", "2027 Plan 5", ([], ["5", "2027"])),
     _case("copy-and-date-in-one-answer", "2027 Plan 5 and 1. 2. 2027", "2027 Plan 5", ([], ["2027", "5"])),
+    # What a copy holds outside the drop it overlaps is masked, and the drop stays as written: a
+    # filler inside a date would leave its day and month to be read, so none of 1 and 2 is listed.
+    _case("number-after-the-date-in-the-copy", "1. 2. 2027 Plan 5", "2027 Plan 5", ([], ["5"])),
+    _case("iso-date-and-a-number-in-the-copy", "x 2027-05-17 Plan 5 y", "2027-05-17 Plan 5", ([], ["5"])),
+    _case("copy-holds-the-closing-bracket", "[2, 3] Report 5", "3] Report 5", ([], ["5"])),
+    _case("date-outside-a-url-that-holds-another", "see https://x.y/2027-05-17 and 1. 2. 2027 Plan 5", "2027 Plan 5", ([], ["5"])),
+    _case("date-outside-a-url-before-it", "see 1. 2. 2027 Plan 5 at https://x.y/z", "2027 Plan 5", ([], ["5"])),
+    _case("drop-in-the-middle-of-the-copy", "Plan 1. 2. 2027 x 5", "Plan 1. 2. 2027 x 5", ([], ["5"])),
+    _case("drop-in-the-middle-and-a-number-after", "Plan 1. 2. 2027 x 5 and 99", "Plan 1. 2. 2027 x 5", (["99"], ["5"])),
+    _case("drop-at-the-end-of-the-copy", "Plan 5 on 1. 2. 2027", "Plan 5 on 1. 2. 2027", ([], ["5"])),
+    _case("citation-in-the-middle-of-the-copy", "Plan 4 [Source 1, 3] x 9", "Plan 4 [Source 1, 3] x 9", ([], ["4", "9"])),
+    _case("lowercase-copy-with-a-date-later", "see pilot 1. 2. 2027 x 7", "pilot 1. 2. 2027 x 7", ([], ["7"])),
+    _case("lowercase-copy-after-an-ordinal", "see 2. pilot 1. 2. 2027 x 7", "pilot 1. 2. 2027 x 7", ([], ["7"])),
+    _case("lowercase-copy-twice-with-a-date", "pilot 1. 2. 2027 x 7 and 2. pilot 1. 2. 2027 x 7", "pilot 1. 2. 2027 x 7", ([], ["7"])),
     # A scheme the copy cuts is kept, and the digits of the copy before it are still masked.
     _case("number-in-front-of-a-cut-scheme", "Plan 7 http://x.y/z?3 then 9", "Plan 7 http:", (["9"], ["7"])),
     _case("number-in-front-of-a-scheme-without-a-url", "Plan 7 http then 9", "Plan 7 http", (["9"], ["7"])),
@@ -133,7 +141,7 @@ _BESIDE = [
 
 
 class TestCopiesBesideADrop:
-    """A copy that shares no character with a citation or a date outside a URL is masked."""
+    """A copy is masked outside the citations and dates it overlaps, and whole when it overlaps none."""
 
     @pytest.mark.parametrize(("answer", "name", "expected"), _BESIDE)
     @pytest.mark.parametrize("kind", ["project", "expert"])
@@ -142,12 +150,13 @@ class TestCopiesBesideADrop:
     ):
         """
         GIVEN an answer that repeats a name that holds a number, next to a citation, a date or
-              a URL scheme that the name does not overlap, or in a URL or a link target that
-              holds a date or a citation (a second copy of the name may overlap one), as a
-              project's or an expert's name
+              a URL scheme that the name does not overlap, or one that overlaps a date or a
+              citation of the answer with a number outside it, or sits in a URL or a link
+              target that holds one, as a project's or an expert's name
         WHEN the answer goes through the number check of a turn
-        THEN the number the name holds is listed as the name's, in the list of its kind, and
-             the numbers stated outside any name stay ungrounded
+        THEN the number the name holds outside the drop is listed as the name's, in the list of
+             its kind, no number of the drop is read, and the numbers stated outside any name
+             stay ungrounded
         """
         ungrounded, named = expected
         listed = (named, []) if kind == "project" else ([], named)
@@ -156,36 +165,31 @@ class TestCopiesBesideADrop:
 
 
 class TestRepeatedNames:
-    """A name is repeated when a copy of it is masked, and an overlapping copy is not."""
+    """A name is repeated when a copy of it is found, wherever it lies, as it is when masking."""
 
     @pytest.mark.parametrize(
         ("answer", "name", "expected"),
         [
-            pytest.param("[Source 1, 3]", "Source 1", [], id="inside-a-citation"),
-            pytest.param("Plan 1. 2. 2027", "Plan 1", [], id="ending-in-a-date"),
-            pytest.param("1. 2. 2027 Plan 5", "2027 Plan 5", [], id="starting-in-a-date"),
-            pytest.param("Plan 7 [1]", "Plan 7", ["Plan 7"], id="beside-a-citation"),
-            pytest.param(
-                "1. 2. 2027 Plan 5 and 2027 Plan 5",
-                "2027 Plan 5",
-                ["2027 Plan 5"],
-                id="a-second-copy-clear-of-the-date",
-            ),
-            pytest.param(_HTTP, "Visit http:", ["Visit http:"], id="cutting-a-scheme"),
+            pytest.param("[Source 1, 3]", "Source 1", True, id="inside-a-citation"),
+            pytest.param("Plan 1. 2. 2027", "Plan 1", True, id="ending-in-a-date"),
+            pytest.param("1. 2. 2027 Plan 5", "2027 Plan 5", True, id="starting-in-a-date"),
+            pytest.param("Plan 7 [1]", "Plan 7", True, id="beside-a-citation"),
+            pytest.param(_HTTP, "Visit http:", True, id="cutting-a-scheme"),
             pytest.param(
                 "see https://x.y/2027-05-17 Plan 5",
                 "x.y/2027-05-17 Plan 5",
-                ["x.y/2027-05-17 Plan 5"],
+                True,
                 id="reaching-out-of-a-url-with-a-date",
             ),
+            pytest.param("1. 2. 2027 Plan 5", "2028 Plan 5", False, id="a-name-the-answer-lacks"),
         ],
     )
-    def test_only_a_copy_that_is_masked_counts(self, answer, name, expected):
+    def test_a_copy_counts_wherever_it_is(self, answer, name, expected):
         """
         GIVEN an answer and a name, with a copy that overlaps a citation or a date, one beside
-              it, or one that cuts a URL scheme
+              it, one that cuts a URL scheme, or none
         WHEN the names the answer repeats are listed
-        THEN the name is listed when a copy that is masked exists, and not when every copy of it
-             overlaps a citation or a date and stays as written
+        THEN the name is listed when a copy of it is found, for the part of the copy outside a
+             citation or a date is masked and its numbers belong to the name
         """
-        assert repeated_names(answer, [name]) == expected
+        assert repeated_names(answer, [name]) == ([name] if expected else [])
