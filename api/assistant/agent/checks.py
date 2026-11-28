@@ -96,8 +96,10 @@ _COPY_AFTER = rf"(?![^\W_])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 # and a letter: ``Budget 2027``, ``7351 CZK``. A bare number (``2027``, ``12.5``) is never a copy.
 _COPY_MIN_LENGTH = 4
 _CUT_MARK = "..."
-# A run of a copy that neither a bare URL nor a link's target runs on through.
-_COPY_RUN = re.compile(r"[^\s()\[\]]+")
+# A run of a copy that neither a bare URL nor a link's target runs on through. The brackets,
+# the full-width ones that ``_BRACKET`` pairs included, and the characters of a list line's
+# markdown decoration (``_LIST_MARKER``) stay as they are, as the plain scan reads them.
+_COPY_RUN = re.compile(r"[^\s()\[\]\u3010\u3011>#*_\-]+")
 # The start of a bare URL; split with it, a copy gives its schemes and the parts between them.
 # A scheme cut by the copy counts too: its first part at the copy's end (``http:``), its
 # slashes at the copy's start (``//x.y``), so that a URL the copy cuts still reads as one.
@@ -408,6 +410,19 @@ def _citation_ranges(text: str) -> list[tuple[int, int]]:
         position = link.end() if link else end
         ranges.append((start, position))
     return ranges
+
+
+# The drops the plain scan makes before it reads a word, in order: each is a finder of the
+# ranges to drop in the text the step before left, the filler that stands for each range, and
+# whether the range is a citation or a date (what a copy that overlaps one must leave as
+# written). ``_strip_answer`` runs the steps and ``_drop_marks`` follows them to the text.
+_DROP_STEPS: tuple[tuple[Callable[[str], list[tuple[int, int]]], str, bool], ...] = (
+    (lambda text: [m.span() for m in _LINK_TARGET.finditer(text)], "]", False),
+    (lambda text: [m.span() for m in _BARE_URL.finditer(text)], _DROPPED, False),
+    (_citation_ranges, _DROPPED, True),
+    (lambda text: [m.span() for m in _DATE_ISO.finditer(text)], _DROPPED, True),
+    (lambda text: [m.span() for m in _DATE_DOTTED.finditer(text)], _DROPPED, True),
+)
 
 
 # The names a model writes in brackets as if they were citations, though they are not sources:
@@ -733,10 +748,13 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     matches stay as written: they decide which copy covers an occurrence, and a shorter
     copy inside a kept one masks nothing. A field in both lists is kept.
 
-    The filler starts with a lowercase letter when the copy does, so that an ordinal before
-    it (``2. pilot 2027``) is read as before; the boundaries keep that letter off any number.
+    The filler starts with a lowercase letter when the copy does, and its first character is
+    masked (not when it lies in a citation or a date), so that an ordinal before it
+    (``2. pilot 2027``) is read as before; the boundaries keep that letter off any number.
 
-    The filler keeps the whitespace and the brackets of the copy and replaces every run of the
+    The filler keeps the whitespace, the brackets (full-width ones too) and the decoration
+    characters ``> # * _ -`` of the copy, which the plain scan reads as they are (a bracket
+    pairs with another, a list marker starts with decoration), and replaces every run of the
     other characters by a dropped token. A link's target stops at whitespace and at a bracket,
     a bare URL at whitespace, so a URL or a link target that runs into a copy ends where the
     plain scan ends it, and no digit of the copy is left. A scheme (``https://``) is kept
@@ -800,8 +818,8 @@ def _drop_marks(text: str) -> bytearray:
     """Mark the characters of a text that the plain scan drops as a citation or a date.
 
     The scan drops what it drops in turn: the targets of links, the bare URLs, the citations
-    with the link target after each, the ISO dates, the dotted dates (see ``_strip_answer``).
-    Each step here reads the text the step before it left, and an index map takes every
+    with the link target after each, the ISO dates, the dotted dates (``_DROP_STEPS``, which
+    ``_strip_answer`` runs as well). Each step here reads the text the step before it left, and an index map takes every
     character back to the one in ``text`` it came from, so a citation or a date that a URL
     cuts, or that an earlier date eats, is marked only as far as the plain scan drops it. A
     filler stands for the character where its match started: for a link target that is the
@@ -813,20 +831,13 @@ def _drop_marks(text: str) -> bytearray:
     """
     marks = bytearray(len(text))
     index = list(range(len(text)))
-    for pattern, filler in ((_LINK_TARGET, "]"), (_BARE_URL, _DROPPED)):
-        found = [m.span() for m in pattern.finditer(text)]
-        text, index = _replace_mapped(text, index, found, filler)
-    finders: tuple[Callable[[str], list[tuple[int, int]]], ...] = (
-        _citation_ranges,
-        lambda current: [m.span() for m in _DATE_ISO.finditer(current)],
-        lambda current: [m.span() for m in _DATE_DOTTED.finditer(current)],
-    )
-    for find in finders:
+    for find, filler, is_drop in _DROP_STEPS:
         ranges = find(text)
-        for start, end in ranges:
-            for original in index[start:end]:
-                marks[original] = 1
-        text, index = _replace_mapped(text, index, ranges, _DROPPED)
+        if is_drop:
+            for start, end in ranges:
+                for original in index[start:end]:
+                    marks[original] = 1
+        text, index = _replace_mapped(text, index, ranges, filler)
     return marks
 
 
@@ -919,11 +930,10 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     :param kept: Fields found like the copies but left as written (see :func:`_mask_copies`).
     :return: The cleaned text.
     """
-    text = _LINK_TARGET.sub("]", _mask_copies(strip_invisible(answer), copies, kept))
-    text = _BARE_URL.sub(_DROPPED, text)
-    text = _replace_citations(text, _DROPPED)
-    text = _DATE_ISO.sub(_DROPPED, text)
-    text = _DATE_DOTTED.sub(_DROPPED, text)
+    text = _mask_copies(strip_invisible(answer), copies, kept)
+    for find, filler, _is_drop in _DROP_STEPS:
+        # The index map that ``_replace_mapped`` keeps is not wanted here; any list will do.
+        text = _replace_mapped(text, [0] * len(text), find(text), filler)[0]
     text = _drop_words(text)
     text = _LIST_MARKER.sub(lambda match: match[0] if match[1] and match[2] == "." else "", text)
     return _drop_ordinals(text)
@@ -1038,8 +1048,8 @@ def find_ungrounded_numbers(
     citation written outside square brackets (``(Source 3)``) is not seen by
     :func:`check_citations`; a link target that holds a bracket or a parenthesis is not
     recognised as a target (a bare ``http`` address in it is still dropped); and a number
-    written inside a URL is never checked: the plain scan drops a bare URL up to the next
-    whitespace, and a link's target, so a number there goes into no list.
+    written inside a URL or a link's target is never checked: the plain scan drops a bare URL
+    up to the next whitespace, and the target of a link, so a number there goes into no list.
 
     ``copies`` lists the names the model was shown (the names of the projects and of the
     experts, as the data blocks write them): an answer that repeats one verbatim, as a whole

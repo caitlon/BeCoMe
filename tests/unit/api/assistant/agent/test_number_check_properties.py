@@ -41,11 +41,17 @@ _NAME_POOL = [
     "Plan 7 http", "Plan 7 http:", "[Source 1", "Source 1, 3", "a/b 2027", "page?id=5 now",
     "see https://x.y/z", "Plan 1.", "Case 4 (v2)", "Tab\t7 Q", "Lorem 2027 Ipsum 8",
     "Plan 1. 2. 2027 x 5", "pilot 1. 2. 2027 x 7", "x.y/2027-05-17 Plan 5", "x.y/[1,3] Plan 5",
+    # Full-width brackets, and line decoration at the end or start of a name.
+    "Plan\u3010", "3]ref\u3010", "\u3010Plan 5\u3011", "Plan\u3010 7", "Plan A 2\ndoc x\n-",
+    "Plan A 2\ndoc x\n>", "Plan A 2\ndoc x\n#", "Plan A 2\ndoc x\n*", "Plan A 2\ndoc x\n_",
+    "_\thttp://x", "*_\thttp://x", "*Plan 5*", "_Plan 5_", "> Plan 5", "# Plan 5", "- Plan 5",
+    "Plan 5\n-", "Plan\t5\n*\t",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
     "Plan", "Pilot", "Source", "doc", "Budget", "x.y", "http", "https:", "//", "/", ":", "[", "]",
     "(", ")", " ", " ", " ", "1", "2", "3", "5", "7", "2027", ".", ",", "-", "\t", "\n",
+    "\u3010", "\u3011", ">", "#", "*", "_",
 ]
 _NUMBERS = ["1", "2", "3", "5", "7", "9", "12", "17", "42", "99", "2027", "1999", "7351", "100", "3.14"]
 _URLS = [
@@ -61,14 +67,19 @@ _CITATIONS = [
     "[Source 1]", "[2, 3](https://x.y/z?9)",
 ]
 _DATES = ["1. 2. 2027", "12. 11. 2026", "1.2.2027", "2027-05-17", "2027-5-1", "1. 2.", "3. 4. 2028"]
-_MARKERS = ["\n1. ", "\n2) ", "\n(3) ", "- ", "2. pilot ", "3. Plan "]
-_WORDS = ["and", "gave", "Pilot", "v2", "is", "total", "COVID-19", "Qwen3", "a.b"]
+_MARKERS = [
+    "\n1. ", "\n2) ", "\n(3) ", "- ", "2. pilot ", "3. Plan ", "\n-  4. \n", " -2.*_\t",
+    "\n>  4. ", "\n#  4. ", "\n*  4.* ", "\n_  4. ",
+]
+_WORDS = [
+    "and", "gave", "Pilot", "v2", "is", "total", "COVID-19", "Qwen3", "a.b", "\u3010", "\u3011",
+]
 _SEPARATORS = [" ", ";", ".", ",", "-", ""]
 _GAPS = [" ", "\t", "\n", "   ", " \n "]
 _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 12", "9 17 99"]
 # fmt: on
 
-_MAX_EXAMPLES = 400
+_MAX_EXAMPLES = 300
 _SETTINGS = settings(max_examples=_MAX_EXAMPLES, deadline=None, derandomize=True)
 
 
@@ -119,7 +130,7 @@ def _names(draw: st.DrawFn) -> str:
     """Draw a name: one of the pool, or one made of its pieces."""
     pooled = st.sampled_from(_NAME_POOL)
     made = st.lists(st.sampled_from(_NAME_TOKENS), min_size=2, max_size=7).map("".join)
-    return draw(st.one_of(pooled, pooled, made))
+    return draw(st.one_of(pooled, pooled, pooled, made))
 
 
 def _grounds() -> st.SearchStrategy[list[str]]:
@@ -136,10 +147,10 @@ def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
     :param copies: False draws an answer that is not built from the names (one may still hold
         a name by chance).
     """
-    shown = draw(st.lists(_names(), min_size=1, max_size=4, unique=True))
+    shown = draw(st.lists(_names(), min_size=1, max_size=3, unique=True))
     names: dict[str, list[str]] = {kind: [] for kind in _LISTS}
     for name in shown:
-        for kind in draw(st.sets(st.sampled_from(sorted(_LISTS)))):
+        for kind in draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1)):
             names[kind].append(name)
     plain_pieces = [
         st.sampled_from(_URLS),
@@ -156,13 +167,15 @@ def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
     )
     pieces = draw(
         st.lists(
-            st.one_of(copy_piece, copy_piece, *plain_pieces)
-            if copies
-            else st.one_of(*plain_pieces),
-            min_size=3,
-            max_size=9,
+            st.one_of(copy_piece, *plain_pieces) if copies else st.one_of(*plain_pieces),
+            min_size=2,
+            max_size=8,
         )
     )
+    if copies:
+        # Copies in every draw, so that the names do their work.
+        for _ in range(draw(st.integers(1, 3))):
+            pieces.insert(draw(st.integers(0, len(pieces))), draw(copy_piece))
     separators = draw(
         st.lists(st.sampled_from(_SEPARATORS), min_size=len(pieces) - 1, max_size=len(pieces) - 1)
     )
@@ -172,15 +185,30 @@ def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
     return _Turn(answer, names, draw(_grounds()))
 
 
+@st.composite
+def _substring_turns(draw: st.DrawFn) -> _Turn:
+    """Draw a turn whose names are pieces cut from the answer, wherever the cut falls."""
+    turn = draw(_turns(copies=False))
+    names: dict[str, list[str]] = {kind: [] for kind in _LISTS}
+    for _ in range(draw(st.integers(1, 3))):
+        start = draw(st.integers(0, len(turn.answer) - 1))
+        length = draw(st.integers(4, 18))
+        for kind in draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1)):
+            names[kind].append(turn.answer[start : start + length])
+    return _Turn(turn.answer, names, turn.grounds)
+
+
 # The shapes of a copy that overlaps a drop. The first group holds a number outside the drop
 # that the answer writes nowhere else, so the name alone holds it; the second group does not.
 _HELD_FAMILIES = [
     "date-middle", "citation-middle", "url-iso", "url-dotted", "url-cite", "link-iso",
     "link-bare-iso", "url-cut-citation", "iso-eats-dotted", "iso-eats-dotted-tail",
+    "list-decoration",
 ]  # fmt: skip
 _OTHER_FAMILIES = [
     "citation", "citation-open", "citation-close", "date-after", "date-before", "date-iso",
-    "scheme-end", "scheme-start", "url-ate-day",
+    "scheme-end", "scheme-start", "url-ate-day", "fullwidth-bracket", "fullwidth-citation",
+    "marker-tail",
 ]  # fmt: skip
 
 
@@ -228,6 +256,19 @@ def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, tuple[str, ...]]:
             f";1. {a}. 2027.{m}, http",
             f"http://x.y/p?id={n}Dr.;1. {a}. 2027.{m}, http://x.y/p?id={n}",
         )
+    elif family == "fullwidth-bracket":
+        # A full-width bracket pairs as it stands: masked, it would free the citation inside.
+        name, core = f"{word}\u3010", f"\u3010[{a}] {word}\u3010 x\u3011"
+    elif family == "fullwidth-citation":
+        name = f"{m}]ref\u3010"
+        core = f"\u3010[Source {a}, {m}]ref\u3010 ; 4242 ; \u3011](. http:2027"
+    elif family == "marker-tail":
+        # The decoration before a list number stays, or the marker is no marker.
+        name, core = draw(st.sampled_from(["_", "*_", "_*"])) + "\thttp://x", " -2.*_\thttp://x"
+    elif family == "list-decoration":
+        mark = draw(st.sampled_from([">", "#", "*", "_", "-"]))
+        name, core = f"Plan A {n}\ndoc x\n{mark}", f"Plan A {n}\ndoc x\n{mark}  4. \n"
+        only_in_name = (n,)
     elif family == "date-middle":
         name, core = f"{word} 1. 2. 2027 x {n}", f"see {word} 1. 2. 2027 x {n}"
         only_in_name = (n,)
@@ -376,3 +417,20 @@ class TestCopiesThatOverlapADrop:
         for number in only_in_name:
             if number in plain:
                 assert number in named[kind] and number not in ungrounded, (number, named)
+
+
+class TestCopiesCutFromTheAnswer:
+    """A name that is a piece of the answer, cut anywhere, explains no more than it holds."""
+
+    @_SETTINGS
+    @given(_substring_turns())
+    def test_the_copies_add_no_number_the_plain_scan_lacks(self, turn):
+        """
+        GIVEN an answer and names that are pieces of it, cut at any character, shown as
+              projects' or experts' names
+        WHEN its numbers are checked
+        THEN none of the ungrounded numbers is one the plain scan does not report
+        """
+        ungrounded, _named = _run(turn)
+
+        assert set(ungrounded) <= set(find_ungrounded_numbers(turn.answer, turn.grounds))

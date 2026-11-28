@@ -9,6 +9,7 @@ from tests.unit.api.assistant.agent.test_service import _ctx
 _HTTP = "Visit http://x.y/page?id=5 now"
 _HTTPS = "Visit https://x.y/page?id=5 now"
 _QUERY = "See https://x.y/a?7 now"
+_DECORATION = {"greater": ">", "hash": "#", "star": "*", "underscore": "_", "dash": "-"}
 
 
 def _case(name, answer, copy, expected):
@@ -47,6 +48,17 @@ _AS_PLAIN = [
     # so the copy that starts inside one is read as the plain scan reads the rest: the offset of
     # the part after the URL is the part's own, and no date or citation the URL cut is made up.
     _case("copy-starts-in-a-url-and-a-date-follows", "see https://x.y Plan 1. 2. 2027 and 42", "https://x.y Plan 1", ["42"]),
+    # The plain scan drops a link's target first: `9)1. 2. 2027` is no date there, and the copy
+    # reaches from the target into the text after it, so it must read what the plain scan reads.
+    _case("copy-reaches-out-of-a-link-target", "[x](https://x.y/z?9)1. 2. 2027", "/x.y/z?9)1. 2", []),
+    # A full-width bracket pairs with another as it stands, so a copy keeps it: masked, it would
+    # break the pair that hides the citation inside.
+    _case("copy-ends-in-a-fullwidth-bracket", "\u3010[1] Plan\u3010 x\u3011", "Plan\u3010", []),
+    _case("copy-starts-in-a-citation-and-ends-in-a-fullwidth-bracket",
+          "\u3010[Source 1, 3]ref\u3010 ; 4242 ; \u3011](. http:2027", "3]ref\u3010", ["4242", "2027"]),
+    # A list marker may start with decoration, which a copy keeps as written.
+    _case("copy-starts-in-the-decoration-of-a-list-marker", " -2.*_\thttp://", "_\thttp://", []),
+    _case("copy-holds-a-list-marker-and-a-link", " -2.*_\thttp://", " -2.*_\thttp://", []),
     # A copy that cuts a citation, from either side or with a link target after it.
     _case("copy-ends-at-the-first-number", "[Source 1, 3]", "Source 1", []),
     _case("copy-ends-at-the-first-number-of-a-label", "[doc 2, 5]", "doc 2", []),
@@ -142,6 +154,10 @@ _BESIDE = [
     # overlaps is no date: its month is read, and a copy holds it.
     _case("iso-date-eats-the-dotted-one", "12. 3. 2027-05-17 Plan 5", "12. 3. 2027-05-17 Plan 5", ([], ["3", "5"])),
     _case("iso-date-eats-the-dotted-one-and-the-copy-starts-in-it", "12. 3. 2027-05-17 Plan 5", "2027-05-17 Plan 5", (["3"], ["5"])),
+    # A copy that ends in the decoration of a list marker keeps it, or the marker is gone and the
+    # number after it is read.
+    *[_case(f"copy-ends-in-the-decoration-{name}", f"Plan A 2\ndoc x\n{mark}  4. \n", f"Plan A 2\ndoc x\n{mark}", ([], ["2"]))
+      for name, mark in _DECORATION.items()],
     _case("iso-date-in-a-url-ends-in-the-copy", "see https://x.y/2027-05-17 Plan 5", "x.y/2027-05-17 Plan 5", ([], ["5"])),
     _case("dotted-date-in-a-url", "see https://x.y/1.2.2027 Plan 5", "x.y/1.2.2027 Plan 5", ([], ["5"])),
     _case("citation-in-a-url", "see https://x.y/[1,3] Plan 5", "x.y/[1,3] Plan 5", ([], ["5"])),
@@ -174,6 +190,71 @@ class TestCopiesBesideADrop:
         listed = (named, []) if kind == "project" else ([], named)
 
         assert _sorted_out(answer, **{kind: [name]}) == (ungrounded, *listed)
+
+
+# What the masked scan itself reads (``find_ungrounded_numbers`` with copies), where the number
+# check of a turn would hide it: the order in which the plain scan drops things shows here.
+# fmt: off
+_MASKED = [
+    pytest.param(
+        "12. 3. 2027-05-17 Plan 5", ["2027-05-17 Plan 5"], [], ["3"],
+        id="iso-date-goes-before-the-dotted-one-it-overlaps",
+    ),
+    pytest.param(
+        "12. 3. 2027-05-17 Plan 5", ["12. 3. 2027-05-17 Plan 5"], [], [],
+        id="a-copy-holds-the-month-the-iso-date-frees",
+    ),
+    pytest.param(
+        "1. 2. 2027 Plan 5 x", ["Plan 5"], ["2027 Plan 5"], ["5"],
+        id="a-longer-kept-copy-covers-the-copy-inside-it",
+    ),
+    pytest.param(
+        "[Source 1, 3] Plan 5", ["Plan 5"], ["Source 1, 3] Plan 5"], ["5"],
+        id="a-kept-copy-in-a-citation-covers-the-copy-after-it",
+    ),
+    pytest.param(
+        "see https://x.y/2027-05-17 Plan 5", ["Plan 5"], ["x.y/2027-05-17 Plan 5"], ["5"],
+        id="a-kept-copy-reaching-out-of-a-url-covers-the-copy-in-it",
+    ),
+    pytest.param(
+        "Plan 1. 2. 2027 x 5", ["Plan 1. 2. 2027 x 5"], ["2027 x 5"], [],
+        id="a-longer-copy-covers-the-kept-one-inside-it",
+    ),
+    pytest.param(
+        "[Source 1, 3] Plan 5", ["Source 1, 3] Plan 5"], ["Plan 5"], [],
+        id="a-copy-in-a-citation-covers-the-kept-one-after-it",
+    ),
+]
+# fmt: on
+
+
+class TestMaskedReading:
+    """What the scan reads of an answer with copies, and with kept ones, beside the drops."""
+
+    @pytest.mark.parametrize(("answer", "copies", "kept", "expected"), _MASKED)
+    def test_the_scan_reads_the_numbers_outside_the_masked_copies(
+        self, answer, copies, kept, expected
+    ):
+        """
+        GIVEN an answer with citations, dates or URLs and copies of names that overlap them,
+              some of them kept as written
+        WHEN it is checked with the copies and the kept ones
+        THEN the numbers read are those outside every masked copy: the longest copy covers an
+             occurrence, a kept one stays as written, and a drop is made in the plain order
+        """
+        assert find_ungrounded_numbers(answer, [], copies=copies, kept=kept) == expected
+
+    @pytest.mark.parametrize(("answer", "name", "expected"), _BESIDE)
+    def test_a_name_in_both_lists_is_the_projects(self, answer, name, expected):
+        """
+        GIVEN a name shown to the model as a project's and as an expert's, whose copy overlaps
+              a citation, a date or a URL
+        WHEN the answer is checked
+        THEN the numbers of the name are the project's, and the expert's list holds none
+        """
+        ungrounded, named = expected
+
+        assert _sorted_out(answer, project=[name], expert=[name]) == (ungrounded, named, [])
 
 
 class TestRepeatedNames:

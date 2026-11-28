@@ -257,7 +257,7 @@ their own lines, so later runs are not comparable with it.
 
 The number check has limits. It sees the numbers but not what they belong to, so a real number
 attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
-number written inside a URL.
+number written inside a URL or a link's target.
 
 ## How the answer streams
 
