@@ -8,11 +8,10 @@ raises, and read everything a record and an event say.
 """
 
 import asyncio
+import errno
 import socket
 import traceback
 from collections.abc import Callable, Iterator
-from typing import Any
-from unittest.mock import patch
 from uuid import UUID
 
 import pytest
@@ -31,8 +30,6 @@ from api.assistant.rate_limit import (
     RedisAssistantThrottle,
     address_key,
 )
-from api.config import get_settings
-from api.main import _init_sentry
 from tests.shared.emitted_records import (
     Emitted,
     assert_no_record_holds,
@@ -40,18 +37,15 @@ from tests.shared.emitted_records import (
     event_of,
     the_record,
 )
-from tests.shared.resp_stub import RespStub, resp_stub
-from tests.shared.sentry_capture import KeepEnvelopes, capturing_transport
+from tests.shared.resp_stub import ERR_BOOM_REPLY, QUEUED_REPLY, READ_ONLY_TEXT
 
-_FAKE_DSN = "https://public@o0.ingest.sentry.io/0"
 _LOGGERS = ("api.security", "api.assistant.deps")
-_READ_ONLY = "read only replica"
-_QUEUED = b"+QUEUED\r\n"
 # A transaction that ran: SET answered OK, then the counter reached 6 (the budget is 5).
 _OVER_BUDGET = b"*2\r\n+OK\r\n:6\r\n"
-_ERR_BOOM = b"-ERR boom\r\n"
 _USER_ID = UUID("7d1e2f60-3a4b-4c5d-8e9f-0a1b2c3d4e5f")
 _ADDRESS = "203.0.113.57"
+# Never opened: the test makes the connect fail before a packet is sent.
+_UNUSED_PORT = 6390
 
 
 @pytest.fixture
@@ -59,23 +53,6 @@ def records() -> Iterator[Callable[[], list[Emitted]]]:
     """Collect, with their text at emit time, the records of the loggers the stores write to."""
     with emitted_records(_LOGGERS) as read:
         yield read
-
-
-@pytest.fixture
-def stub() -> Iterator[RespStub]:
-    """A loopback server that answers like a read-only replica."""
-    with resp_stub() as running:
-        yield running
-
-
-@pytest.fixture
-def client(stub: RespStub) -> Iterator[redis.Redis]:
-    """A client built the way the application builds it, pointed at the stub."""
-    built = redis.from_url(stub.url, socket_connect_timeout=2, socket_timeout=2)
-    try:
-        yield built
-    finally:
-        built.close()
 
 
 _KINDS = ("a user", "an address", "everyone")
@@ -118,7 +95,7 @@ class TestAssistantThrottleRefusal:
         # THEN
         text = the_record(records(), "assistant_throttle_unavailable").text
         assert "ReadOnlyError" in text
-        assert _READ_ONLY in text
+        assert READ_ONLY_TEXT in text
         assert isinstance(raised.value.__cause__, redis.ReadOnlyError)
         propagated = "".join(traceback.format_exception(raised.value))
         for needle in needles:
@@ -159,8 +136,8 @@ class TestSingleCommandRefusals:
         # GIVEN
         throttle = RedisAssistantThrottle(client, max_per_hour=5)
         digest = assistant_rate_limit._digest(_USER_ID)
-        stub.reply_to("SET", _QUEUED)
-        stub.reply_to("INCRBY", _QUEUED)
+        stub.reply_to("SET", QUEUED_REPLY)
+        stub.reply_to("INCRBY", QUEUED_REPLY)
         stub.reply_to("EXEC", _OVER_BUDGET)
 
         # WHEN
@@ -198,7 +175,7 @@ class TestSingleCommandRefusals:
         # GIVEN
         throttle = RedisAssistantThrottle(client, max_per_hour=5, window_seconds=3600)
         digest = assistant_rate_limit._digest(_USER_ID)
-        stub.reply_to("TTL", _ERR_BOOM)
+        stub.reply_to("TTL", ERR_BOOM_REPLY)
 
         # WHEN
         wait = throttle.retry_after_key(digest)
@@ -233,56 +210,40 @@ class TestSingleCommandRefusals:
 class TestConnectionFailure:
     """A store that cannot be reached is logged with its address, which holds no key."""
 
-    def test_a_connection_failure_keeps_the_host_and_port_of_the_store(self, records):
+    def test_a_connection_failure_keeps_the_address_of_the_store(self, records, monkeypatch):
         """
-        GIVEN a client pointed at a loopback port nothing listens on, so redis-py raises the
-            error it raises for a refused connection
+        GIVEN a client whose socket connect is refused the way the system refuses it, so
+            redis-py raises the error it raises for a refused connection
         WHEN the throttle records that the store is unavailable
-        THEN the record still names the host and port, because only a pipeline's command
-            text is dropped
+        THEN the record still names the store's address, host and port, because only a
+            pipeline's command text is dropped
         """
+
         # GIVEN
-        probe = socket.socket()
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-        probe.close()
-        closed = redis.from_url(
-            f"redis://127.0.0.1:{port}/0",
+        def refuse(self: socket.socket, address: object) -> None:
+            raise ConnectionRefusedError(errno.ECONNREFUSED, "Connection refused")
+
+        monkeypatch.setattr(socket.socket, "connect", refuse)
+        refused = redis.from_url(
+            f"redis://127.0.0.1:{_UNUSED_PORT}/0",
             socket_connect_timeout=2,
             socket_timeout=2,
             retry=Retry(NoBackoff(), 0),
         )
         try:
             with pytest.raises(redis.ConnectionError) as raised:
-                closed.get("any-key")
+                refused.get("any-key")
         finally:
-            closed.close()
+            refused.close()
 
         # WHEN
         assistant_rate_limit._log_store_unavailable(raised.value)
 
         # THEN
         text = the_record(records(), "assistant_throttle_unavailable").text
-        assert f"127.0.0.1:{port}" in text
+        assert f"127.0.0.1:{_UNUSED_PORT}" in text
+        assert "Connection refused" in text
         assert "ConnectionError" in text
-
-
-@pytest.fixture
-def sentry_events() -> Iterator[Callable[[], KeepEnvelopes]]:
-    """Start Sentry with the app's own initialisation, sending to a transport that keeps envelopes.
-
-    The client is left unset afterwards, as ``capturing_transport`` leaves it.
-    """
-    real_init = sentry_sdk.init
-    settings = get_settings().model_copy(update={"sentry_dsn": _FAKE_DSN})
-    with capturing_transport() as keep:
-
-        def init_with_transport(**kwargs: Any) -> None:
-            real_init(**kwargs, transport=keep)
-
-        with patch("api.main.sentry_sdk.init", init_with_transport):
-            _init_sentry(settings)
-        yield lambda: keep
 
 
 class TestErrorTrackerEventsOfARefusedWrite:

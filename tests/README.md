@@ -156,14 +156,14 @@ tests/
 ├── e2e/                 # end-to-end API workflow tests
 ├── performance/         # Locust load test, not collected by pytest
 ├── shared/
-│   ├── assistant_fakes.py       # scripted chat model for the assistant tests
+│   ├── assistant_fakes.py    # scripted chat model for the assistant tests
 │   ├── assistant_probe_fakes.py # probes and doubles for the assistant's security tests
-│   ├── database_errors.py       # database errors built the way the engine raises them
-│   ├── emitted_records.py       # reads log records at the moment they are emitted
-│   ├── helpers.py               # constants and helpers used across tiers
-│   ├── pdf_inspection.py        # reads colours back out of a rendered PDF
-│   ├── resp_stub.py             # loopback Redis stub that answers like a read-only replica
-│   └── sentry_capture.py        # starts Sentry against a transport that keeps the envelopes
+│   ├── database_errors.py    # database errors built the way the engine raises them
+│   ├── emitted_records.py    # reads log records at the moment they are emitted
+│   ├── helpers.py            # constants and helpers used across tiers
+│   ├── pdf_inspection.py     # reads colours back out of a rendered PDF
+│   ├── resp_stub.py          # loopback Redis stub that answers like a read-only replica
+│   └── sentry_capture.py     # starts Sentry against a transport that keeps the envelopes
 └── reference/
     ├── _case_factory.py  # builds a reference case from its data file
     ├── budget_case.py    # 22 experts, expected results

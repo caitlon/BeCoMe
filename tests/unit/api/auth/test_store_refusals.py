@@ -12,8 +12,6 @@ import logging
 import traceback
 from collections.abc import Callable, Iterator
 from types import SimpleNamespace
-from typing import Any
-from unittest.mock import patch
 
 import pytest
 import redis
@@ -23,8 +21,6 @@ from api.auth import login_throttle
 from api.auth.email_throttle import RESET_KEY_PREFIX, RedisEmailSendThrottle
 from api.auth.login_throttle import LOGIN_KEY_PREFIX, RedisLoginThrottle
 from api.auth.revocation_store import RedisRevocationStore, RevocationStoreError
-from api.config import get_settings
-from api.main import _init_sentry
 from api.middleware.exception_handlers import revocation_store_unavailable_handler
 from tests.shared.emitted_records import (
     Emitted,
@@ -32,21 +28,16 @@ from tests.shared.emitted_records import (
     emitted_records,
     the_record,
 )
-from tests.shared.resp_stub import RespStub, resp_stub
-from tests.shared.sentry_capture import KeepEnvelopes, capturing_transport
+from tests.shared.resp_stub import ERR_BOOM_REPLY, QUEUED_REPLY, READ_ONLY_TEXT, RespStub
 
-_FAKE_DSN = "https://public@o0.ingest.sentry.io/0"
 _LOGGERS = ("api.security", "api.exception")
-_READ_ONLY = "read only replica"
 _READONLY_REPLY = b"-READONLY You can't write against a read only replica.\r\n"
 _EXECABORT_REPLY = b"-EXECABORT Transaction discarded because of previous errors.\r\n"
 _OK_REPLY = b"+OK\r\n"
-_QUEUED = b"+QUEUED\r\n"
 # A transaction that ran: the counter reached 1 and the key has 60 seconds left.
 _COUNTED = b"*2\r\n:1\r\n:60\r\n"
 # A transaction of two reads: no value, no expiry set.
 _TWO_READS = b"*2\r\n_\r\n:-2\r\n"
-_ERR_BOOM = b"-ERR boom\r\n"
 _IDENTIFIER = "sentinel.person@example.com"
 _SESSION_ID = "sentinel-session-id-5c1f"
 _NEW_JTI = "sentinel-new-jti-8b2e"
@@ -55,23 +46,6 @@ _FAKE_REQUEST = SimpleNamespace(
     state=SimpleNamespace(request_id="request-1"),
     url=SimpleNamespace(path="/api/v1/auth/logout"),
 )
-
-
-@pytest.fixture
-def stub() -> Iterator[RespStub]:
-    """A loopback server that answers like a read-only replica."""
-    with resp_stub() as running:
-        yield running
-
-
-@pytest.fixture
-def client(stub: RespStub) -> Iterator[redis.Redis]:
-    """A client built the way the application builds it, pointed at the stub."""
-    built = redis.from_url(stub.url, socket_connect_timeout=2, socket_timeout=2)
-    try:
-        yield built
-    finally:
-        built.close()
 
 
 @pytest.fixture
@@ -115,7 +89,7 @@ class TestLoginThrottleRefusal:
         assert allowed is True
         text = the_record(records(), "throttle_store_unavailable").text
         assert "ReadOnlyError" in text
-        assert _READ_ONLY in text
+        assert READ_ONLY_TEXT in text
         assert_no_record_holds(records(), _login_needles(), stub)
 
     def test_record_failure_fails_open_and_the_record_holds_no_key(self, stub, client, records):
@@ -133,7 +107,7 @@ class TestLoginThrottleRefusal:
 
         # THEN
         text = the_record(records(), "throttle_store_unavailable").text
-        assert _READ_ONLY in text
+        assert READ_ONLY_TEXT in text
         assert_no_record_holds(records(), _login_needles(), stub)
 
     def test_a_refused_give_back_fails_open_and_the_record_holds_no_key(
@@ -148,7 +122,7 @@ class TestLoginThrottleRefusal:
         """
         # GIVEN
         throttle = RedisLoginThrottle(client, key_prefix=LOGIN_KEY_PREFIX, max_failures=0)
-        stub.reply_to("INCRBY", _QUEUED, _READONLY_REPLY)
+        stub.reply_to("INCRBY", QUEUED_REPLY, _READONLY_REPLY)
         stub.reply_to("EXEC", _COUNTED, _EXECABORT_REPLY)
         stub.reply_to("DECRBY", b":-1\r\n")
 
@@ -159,7 +133,7 @@ class TestLoginThrottleRefusal:
         assert allowed is True
         assert stub.received("DECRBY")
         text = the_record(records(), "throttle_store_unavailable").text
-        assert _READ_ONLY in text
+        assert READ_ONLY_TEXT in text
         assert_no_record_holds(records(), _login_needles(), stub)
 
     def test_a_refused_release_fails_open_and_the_record_holds_no_key(self, stub, client, records):
@@ -206,7 +180,7 @@ class TestEmailThrottleRefusal:
         assert allowed is True
         text = the_record(records(), "throttle_store_unavailable").text
         assert "ReadOnlyError" in text
-        assert _READ_ONLY in text
+        assert READ_ONLY_TEXT in text
         assert_no_record_holds(records(), _email_needles(), stub)
 
     def test_allow_fails_open_when_the_read_of_the_counter_is_refused(self, stub, client, records):
@@ -220,7 +194,7 @@ class TestEmailThrottleRefusal:
         # GIVEN
         throttle = RedisEmailSendThrottle(client, key_prefix=RESET_KEY_PREFIX)
         stub.reply_to("SET", _OK_REPLY)
-        stub.reply_to("GET", _ERR_BOOM)
+        stub.reply_to("GET", ERR_BOOM_REPLY)
 
         # WHEN
         allowed = throttle.allow(_IDENTIFIER)
@@ -247,7 +221,7 @@ class TestEmailThrottleRefusal:
 
         # THEN
         text = the_record(records(), "throttle_store_unavailable").text
-        assert _READ_ONLY in text
+        assert READ_ONLY_TEXT in text
         assert_no_record_holds(records(), _email_needles(), stub)
 
 
@@ -274,7 +248,7 @@ class TestRevocationStoreRefusal:
         warning = the_record(records(), "revocation_store_unavailable")
         assert warning.record.levelno == logging.WARNING
         assert "ReadOnlyError" in warning.text
-        assert _READ_ONLY in warning.text
+        assert READ_ONLY_TEXT in warning.text
         assert_no_record_holds(records(), needles, stub)
         handler_text = self._handler_text(error)
         for needle in needles:
@@ -327,23 +301,31 @@ class TestRevocationStoreRefusal:
             [_NEW_JTI, f"session:current:{_SESSION_ID}", _SESSION_ID],
         )
 
+    def test_a_refused_read_raises_an_error_that_holds_no_token_id(self, stub, client, records):
+        """
+        GIVEN a store that answers the read of a token id's key with an error
+        WHEN the token id is looked up
+        THEN the store's error, its whole chain and the warning hold no token id or key, and
+            the stub did receive the token id
+        """
+        # GIVEN
+        store = RedisRevocationStore(client)
+        stub.reply_to("EXISTS", ERR_BOOM_REPLY)
 
-@pytest.fixture
-def sentry_events() -> Iterator[Callable[[], KeepEnvelopes]]:
-    """Start Sentry with the app's own initialisation, sending to a transport that keeps envelopes.
+        # WHEN
+        with pytest.raises(RevocationStoreError) as raised:
+            store.is_jti_revoked(_OLD_JTI)
 
-    The client is left unset afterwards, as ``capturing_transport`` leaves it.
-    """
-    real_init = sentry_sdk.init
-    settings = get_settings().model_copy(update={"sentry_dsn": _FAKE_DSN})
-    with capturing_transport() as keep:
-
-        def init_with_transport(**kwargs: Any) -> None:
-            real_init(**kwargs, transport=keep)
-
-        with patch("api.main.sentry_sdk.init", init_with_transport):
-            _init_sentry(settings)
-        yield lambda: keep
+        # THEN
+        needles = [_OLD_JTI, f"revoked:jti:{_OLD_JTI}"]
+        chain = "".join(traceback.format_exception(raised.value))
+        warning = the_record(records(), "revocation_store_unavailable")
+        assert warning.record.levelno == logging.WARNING
+        assert "boom" in warning.text
+        assert_no_record_holds(records(), needles, stub)
+        for needle in needles:
+            assert needle not in str(raised.value)
+            assert needle not in chain
 
 
 class TestErrorTrackerEventsOfARefusedWrite:

@@ -26,6 +26,11 @@ _NULL_REPLY = b"_\r\n"
 # RESP3 map ``{"proto": 3}``: what redis-py's ``HELLO 3`` handshake needs to see.
 _HELLO_REPLY = b"%1\r\n$5\r\nproto\r\n:3\r\n"
 
+# For tests that script the stub with :meth:`RespStub.reply_to`.
+READ_ONLY_TEXT = "read only replica"  # what the default ``READONLY`` reply says
+QUEUED_REPLY = b"+QUEUED\r\n"
+ERR_BOOM_REPLY = b"-ERR boom\r\n"
+
 # redis-py sends ``INCR`` and ``DECR`` as ``INCRBY`` and ``DECRBY``.
 _WRITES = frozenset({"SET", "INCRBY", "DECRBY", "EXPIRE", "DEL", "EVAL", "EVALSHA", "SETEX"})
 _ACCEPTED = frozenset({"MULTI", "WATCH", "UNWATCH", "DISCARD"})
