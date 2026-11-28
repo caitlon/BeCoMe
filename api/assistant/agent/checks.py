@@ -967,7 +967,9 @@ def find_ungrounded_numbers(
     bag of numbers, so a grounded number attached to the wrong quantity passes; a
     citation written outside square brackets (``(Source 3)``) is not seen by
     :func:`check_citations`; and a link target that holds a bracket or a parenthesis is
-    not recognised as a target (a bare ``http`` address in it is still dropped).
+    not recognised as a target (a bare ``http`` address in it is still dropped); a copy of a
+    name that overlaps a citation or a date is read as written, so a number of the name outside
+    them (``5`` in ``1. 2. 2027 Plan 5`` with a name ``2027 Plan 5``) is checked as stated.
 
     ``copies`` lists the names the model was shown (the names of the projects and of the
     experts, as the data blocks write them): an answer that repeats one verbatim, as a whole
