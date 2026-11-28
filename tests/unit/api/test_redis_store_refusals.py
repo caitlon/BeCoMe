@@ -1,4 +1,4 @@
-"""A store that refuses a write leaves no key in what is logged or sent to the error tracker.
+"""A refused store write or read leaves no key in what is logged or sent to the error tracker.
 
 redis-py puts the text of a failed pipeline command, key included, into the message of the
 error it raises. The assistant throttle logs that error with its traceback, and the error
