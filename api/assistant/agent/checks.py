@@ -99,7 +99,9 @@ _CUT_MARK = "..."
 # A run of a copy that neither a bare URL nor a link's target runs on through.
 _COPY_RUN = re.compile(r"[^\s()\[\]]+")
 # The start of a bare URL; split with it, a copy gives its schemes and the parts between them.
-_URL_SCHEME = re.compile(r"(https?://)")
+# A scheme cut by the copy counts too: its first part at the copy's end (``http:``), its
+# slashes at the copy's start (``//x.y``), so that a URL the copy cuts still reads as one.
+_URL_SCHEME = re.compile(r"(https?://|\A/{1,2}|https?:?/?\Z)")
 
 
 def _cited_numbers(content: str) -> set[int] | None:
@@ -722,7 +724,15 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     plain scan ends it, and no digit of the copy is left. A scheme (``https://``) is kept
     wherever it is in the copy, so that a URL that starts inside the copy still runs on past
     its end, a bracket included, as in the plain scan; a copy that starts with one gets no
-    letter in front.
+    letter in front. A scheme the copy cuts is kept the same way: its first part at the end of
+    the copy (``Visit http:`` before ``//x.y``) and its slashes at the start (``//x.y/a`` after
+    ``https:``).
+
+    A copy that shares a character with a citation-like bracket or a date of the text stays as
+    written, like a kept one, because the plain scan drops the whole citation or date and a
+    filler inside it would leave the rest to be read (``[Source 1, 3]`` with a name
+    ``Source 1``, ``1. 2. 2027 Plan`` with a name ``2027 Plan``). Its digits are then read as
+    the plain scan reads them.
 
     :param text: The answer, with the invisible characters already removed.
     :param copies: The fields the model was shown, as it was shown them.
@@ -733,9 +743,10 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     found = sorted(_copy_prefixes(copies) | held, key=len, reverse=True)
     if not found:
         return text
+    in_drop = _in_drop(text)
 
     def replace(match: re.Match[str]) -> str:
-        if " ".join(match[0].split()) in held:
+        if " ".join(match[0].split()) in held or in_drop(match):
             return match[0]
         parts = _URL_SCHEME.split(match[0])
         masked = "".join(
@@ -744,6 +755,27 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
         return ("a" if parts[0] and match[0][0].islower() else "") + masked
 
     return _copy_pattern(found).sub(replace, text)
+
+
+def _in_drop(text: str) -> Callable[[re.Match[str]], bool]:
+    """Tell, for a copy found in a text, whether it overlaps a citation or a date of the text.
+
+    :param text: The text the copies are found in.
+    :return: A test that is True for a match that shares a character with a citation-like
+        bracket, an ISO date or a dotted date of ``text``.
+    """
+    spans = [(start, end) for start, end, _numbers in _citation_spans(text)]
+    spans += [m.span() for pattern in (_DATE_ISO, _DATE_DOTTED) for m in pattern.finditer(text)]
+    covered = [0] * (len(text) + 1)
+    for start, end in spans:
+        covered[start] += 1
+        covered[end] -= 1
+    total = 0
+    before = [0]
+    for step in covered[:-1]:
+        total += step
+        before.append(before[-1] + (total > 0))
+    return lambda match: before[match.end()] > before[match.start()]
 
 
 def _copy_prefixes(fields: Iterable[str]) -> set[str]:
@@ -773,6 +805,9 @@ def _copy_pattern(prefixes: list[str]) -> re.Pattern[str]:
 def repeated_names(answer: str, names: Iterable[str]) -> list[str]:
     """List the names that an answer repeats as a copy, matched as :func:`_mask_copies` does.
 
+    A copy that overlaps a citation or a date stays as written when masking, so it is not
+    counted here either.
+
     :param answer: The model's final answer text.
     :param names: Names as the model was shown them; every name of the turn, whatever its
         kind, so that the longest copy covers an occurrence as it does when masking.
@@ -782,8 +817,10 @@ def repeated_names(answer: str, names: Iterable[str]) -> list[str]:
     found = sorted(_copy_prefixes(names), key=len, reverse=True)
     if not found:
         return []
+    text = strip_invisible(answer)
+    in_drop = _in_drop(text)
     matched = {
-        " ".join(m[0].split()) for m in _copy_pattern(found).finditer(strip_invisible(answer))
+        " ".join(m[0].split()) for m in _copy_pattern(found).finditer(text) if not in_drop(m)
     }
     return [name for name in names if _copy_prefixes([name]) & matched]
 
