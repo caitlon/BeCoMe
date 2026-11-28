@@ -157,6 +157,9 @@ tests/
 ├── performance/         # Locust load test, not collected by pytest
 ├── shared/
 │   ├── assistant_fakes.py    # scripted chat model for the assistant tests
+│   ├── assistant_probe_fakes.py # probes and doubles for the assistant's security tests
+│   ├── database_errors.py    # database errors built the way the engine raises them
+│   ├── emitted_records.py    # reads log records at the moment they are emitted
 │   ├── helpers.py            # constants and helpers used across tiers
 │   ├── pdf_inspection.py     # reads colours back out of a rendered PDF
 │   ├── resp_stub.py          # loopback Redis stub that answers like a read-only replica

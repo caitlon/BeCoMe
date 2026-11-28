@@ -856,11 +856,12 @@ Two specific traps are worth naming. First, `_digest()` in `api/auth/login_throt
 `api/auth/email_throttle.py` and `api/assistant/rate_limit.py` is a **plain, unkeyed** SHA-256 of
 the identifier. It exists to key the store, not to reach a log. Writing it out would rebuild
 exactly the oracle the key in `hash_email` prevents, so no record in those modules names the
-account. For the assistant's throttle that covers the traceback too: redis-py writes the text of a
-failed pipeline command, key included, into the error's message, so `api/redis_error_text.py`
-cuts the error back to the server's reason before the throttle logs it. A connection error keeps
-the host and port of the store. The two in `api/auth/` name the flow (`key_prefix`, `op`), and
-the assistant's names only its event. The address-scoped event belongs at the call site in
+account. That covers the traceback too: redis-py writes the text of a failed pipeline command,
+key included, into the error's message, so `api/redis_error_text.py` cuts the error back to the
+server's reason before the three throttles log it, and before the revocation store logs it and
+copies its message into the `RevocationStoreError` it raises. A connection error keeps the
+address of the store. The two in `api/auth/` name the flow (`key_prefix`, `op`), and the
+assistant's names only its event. The address-scoped event belongs at the call site in
 `api/routes/auth.py`, which has the keyed tag. Second, `api/logging_config.py` pins
 `sqlalchemy.engine` at WARNING, and that logger must stay above DEBUG on any deployed
 service: its DEBUG level prints bound query parameters, which on this schema means bcrypt
@@ -900,8 +901,9 @@ without it would stay silent exactly when the lockout is off again.
 The revocation store fails *closed* instead. A decode-path error surfaces as a plain 401,
 while a failed session write on login, refresh, or logout surfaces as a 503 through
 `revocation_store_unavailable_handler`, so a Redis outage is visible to the caller either
-way. It logs `revocation_store_unavailable` at WARNING rather than ERROR, because the
-request already failed and the caller already knows.
+way. The store's own record, `revocation_store_unavailable`, is at WARNING, because the
+request already fails and the caller already knows. A request that ends in the 503 also gets the
+handler's `revocation_store_request_failed` record at ERROR.
 
 Unhandled errors hit a catch-all `500` handler and, when `SENTRY_DSN` carries a value,
 Sentry.

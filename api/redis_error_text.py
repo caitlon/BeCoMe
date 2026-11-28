@@ -5,8 +5,8 @@ text of the failed command, key included, and ``of pipeline caused error:`` in f
 server's reason. A store that logs such an error with its traceback, or copies its message,
 would write that command text into a log record and, since every ERROR record becomes an
 event, into the error tracker. :func:`drop_pipeline_command` cuts the message back to the
-server's reason. A connection or timeout error is not rewritten, and the host and port of the
-application's own store stay in it.
+server's reason. A connection or timeout error is not rewritten, and the address of the
+application's own store (a host and port, or a socket path) stays in it.
 """
 
 import re
