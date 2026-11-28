@@ -383,15 +383,31 @@ def _replace_citations(text: str, filler: str) -> str:
     """
     pieces: list[str] = []
     position = 0
+    for start, end in _citation_ranges(text):
+        pieces.append(text[position:start])
+        pieces.append(filler)
+        position = end
+    pieces.append(text[position:])
+    return "".join(pieces)
+
+
+def _citation_ranges(text: str) -> list[tuple[int, int]]:
+    """Find what :func:`_replace_citations` replaces: each citation and the link target after it.
+
+    :param text: The text to scan.
+    :return: A ``(start, end)`` pair per citation-like bracket group, with the parenthesised
+        link target that directly follows it, in order and apart; a group that starts inside
+        the one before is left out.
+    """
+    ranges: list[tuple[int, int]] = []
+    position = 0
     for start, end, _numbers in _citation_spans(text):
         if start < position:
             continue
         link = _LINK_AFTER.match(text, end)
-        pieces.append(text[position:start])
-        pieces.append(filler)
         position = link.end() if link else end
-    pieces.append(text[position:])
-    return "".join(pieces)
+        ranges.append((start, position))
+    return ranges
 
 
 # The names a model writes in brackets as if they were citations, though they are not sources:
@@ -734,8 +750,9 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     written, as the plain scan drops the whole citation or date and a filler inside it would
     leave the rest to be read (``[Source 1, 3]`` with a name ``Source 1``, ``1. 2. 2027 Plan 5``
     with a name ``2027 Plan 5``). The rest of the copy is masked as above, so its digits are
-    hidden (the ``5``). A citation or a date inside a bare URL or a link's target is no such
-    drop, as the plain scan drops the whole URL first, and a copy there is masked whole.
+    hidden (the ``5``). What is a citation or a date is decided as the plain scan decides it,
+    after it has dropped the link targets and the bare URLs (see :func:`_drop_marks`), so a copy
+    in a URL, or in a citation or a date that a URL cuts, is masked as any other.
 
     :param text: The answer, with the invisible characters already removed.
     :param copies: The fields the model was shown, as it was shown them.
@@ -780,26 +797,60 @@ def _mask_outside_drops(part: str, marks: bytearray, start: int) -> str:
 
 
 def _drop_marks(text: str) -> bytearray:
-    """Mark the characters of a text that lie in a citation or a date, as the plain scan drops.
+    """Mark the characters of a text that the plain scan drops as a citation or a date.
 
-    A citation or a date that lies wholly inside a bare URL or a link's target is left out,
-    because the plain scan drops the URL or the target before it looks for either.
+    The scan drops what it drops in turn: the targets of links, the bare URLs, the citations
+    with the link target after each, the ISO dates, the dotted dates (see ``_strip_answer``).
+    Each step here reads the text the step before it left, and an index map takes every
+    character back to the one in ``text`` it came from, so a citation or a date that a URL
+    cuts, or that an earlier date eats, is marked only as far as the plain scan drops it. A
+    filler stands for the character where its match started: for a link target that is the
+    ``]``, a bracket of the citation it follows.
 
     :param text: The text the copies are found in.
-    :return: One byte per character: 1 inside a citation-like bracket, an ISO date or a dotted
-        date that is outside a URL or a target, else 0.
+    :return: One byte per character: 1 where the plain scan drops it as a citation or a date,
+        else 0.
     """
-    url = bytearray(len(text))
-    for pattern in (_LINK_TARGET, _BARE_URL):
-        for found in pattern.finditer(text):
-            url[found.start() : found.end()] = b"\x01" * (found.end() - found.start())
-    spans = [(start, end) for start, end, _numbers in _citation_spans(text)]
-    spans += [m.span() for pattern in (_DATE_ISO, _DATE_DOTTED) for m in pattern.finditer(text)]
-    drop = bytearray(len(text))
-    for start, end in spans:
-        if not all(url[start:end]):
-            drop[start:end] = b"\x01" * (end - start)
-    return drop
+    marks = bytearray(len(text))
+    index = list(range(len(text)))
+    for pattern, filler in ((_LINK_TARGET, "]"), (_BARE_URL, _DROPPED)):
+        found = [m.span() for m in pattern.finditer(text)]
+        text, index = _replace_mapped(text, index, found, filler)
+    finders: tuple[Callable[[str], list[tuple[int, int]]], ...] = (
+        _citation_ranges,
+        lambda current: [m.span() for m in _DATE_ISO.finditer(current)],
+        lambda current: [m.span() for m in _DATE_DOTTED.finditer(current)],
+    )
+    for find in finders:
+        ranges = find(text)
+        for start, end in ranges:
+            for original in index[start:end]:
+                marks[original] = 1
+        text, index = _replace_mapped(text, index, ranges, _DROPPED)
+    return marks
+
+
+def _replace_mapped(
+    text: str, index: list[int], ranges: list[tuple[int, int]], filler: str
+) -> tuple[str, list[int]]:
+    """Replace ranges of a text by a filler, and keep the map of each character to its origin.
+
+    :param text: The text to change.
+    :param index: For each character of ``text``, the position it came from in the first text.
+    :param ranges: ``(start, end)`` pairs in ``text``, in order and apart.
+    :param filler: What stands in place of each range.
+    :return: The new text and its index; a filler character maps to where its range started.
+    """
+    pieces: list[str] = []
+    origins: list[int] = []
+    position = 0
+    for start, end in ranges:
+        pieces += [text[position:start], filler]
+        origins += [*index[position:start], *[index[start]] * len(filler)]
+        position = end
+    pieces.append(text[position:])
+    origins += index[position:]
+    return "".join(pieces), origins
 
 
 def _copy_prefixes(fields: Iterable[str]) -> set[str]:

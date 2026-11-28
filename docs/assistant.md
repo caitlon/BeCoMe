@@ -256,7 +256,8 @@ and 1% cited a passage that did not exist. That figure was measured before numbe
 their own lines, so later runs are not comparable with it.
 
 The number check has limits. It sees the numbers but not what they belong to, so a real number
-attached to the wrong quantity passes. Numbers written as words are not checked.
+attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
+number written inside a URL.
 
 ## How the answer streams
 

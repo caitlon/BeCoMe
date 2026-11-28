@@ -68,7 +68,7 @@ _GAPS = [" ", "\t", "\n", "   ", " \n "]
 _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 12", "9 17 99"]
 # fmt: on
 
-_MAX_EXAMPLES = 300
+_MAX_EXAMPLES = 400
 _SETTINGS = settings(max_examples=_MAX_EXAMPLES, deadline=None, derandomize=True)
 
 
@@ -122,9 +122,20 @@ def _names(draw: st.DrawFn) -> str:
     return draw(st.one_of(pooled, pooled, made))
 
 
+def _grounds() -> st.SearchStrategy[list[str]]:
+    """Draw the grounding texts: none in most draws, so that the numbers are not grounded."""
+    return st.one_of(
+        st.just([]), st.just([]), st.just([]), st.lists(st.sampled_from(_GROUNDS), max_size=1)
+    )
+
+
 @st.composite
-def _turns(draw: st.DrawFn) -> _Turn:
-    """Draw a turn: names by list, an answer that mixes pieces and copies of them, grounds."""
+def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
+    """Draw a turn: names by list, an answer that mixes pieces and copies of them, grounds.
+
+    :param copies: False draws an answer that is not built from the names (one may still hold
+        a name by chance).
+    """
     shown = draw(st.lists(_names(), min_size=1, max_size=4, unique=True))
     names: dict[str, list[str]] = {kind: [] for kind in _LISTS}
     for name in shown:
@@ -138,12 +149,19 @@ def _turns(draw: st.DrawFn) -> _Turn:
         st.sampled_from(_MARKERS),
         st.sampled_from(_WORDS),
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
+        st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
     ]
     copy_piece = st.tuples(st.sampled_from(shown), st.sampled_from(_GAPS)).map(
         lambda pair: pair[0].replace(" ", pair[1])
     )
     pieces = draw(
-        st.lists(st.one_of(copy_piece, copy_piece, *plain_pieces), min_size=3, max_size=9)
+        st.lists(
+            st.one_of(copy_piece, copy_piece, *plain_pieces)
+            if copies
+            else st.one_of(*plain_pieces),
+            min_size=3,
+            max_size=9,
+        )
     )
     separators = draw(
         st.lists(st.sampled_from(_SEPARATORS), min_size=len(pieces) - 1, max_size=len(pieces) - 1)
@@ -151,42 +169,36 @@ def _turns(draw: st.DrawFn) -> _Turn:
     answer = pieces[0] + "".join(
         sep + piece for sep, piece in zip(separators, pieces[1:], strict=True)
     )
-    return _Turn(answer, names, draw(st.lists(st.sampled_from(_GROUNDS), max_size=1)))
+    return _Turn(answer, names, draw(_grounds()))
+
+
+# The shapes of a copy that overlaps a drop. The first group holds a number outside the drop
+# that the answer writes nowhere else, so the name alone holds it; the second group does not.
+_HELD_FAMILIES = [
+    "date-middle", "citation-middle", "url-iso", "url-dotted", "url-cite", "link-iso",
+    "link-bare-iso", "url-cut-citation", "iso-eats-dotted", "iso-eats-dotted-tail",
+]  # fmt: skip
+_OTHER_FAMILIES = [
+    "citation", "citation-open", "citation-close", "date-after", "date-before", "date-iso",
+    "scheme-end", "scheme-start", "url-ate-day",
+]  # fmt: skip
 
 
 @st.composite
-def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, str | None]:
+def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, tuple[str, ...]]:
     """Draw a turn with one copy that overlaps a citation, a date or a URL, or cuts a scheme.
 
-    :return: The turn, the name, and the number only the name holds when it holds one outside
-        the drop, else None.
+    :return: The turn, the name, and the numbers only the name holds, outside the drop (none
+        for a shape whose name holds no such number).
     """
-    family = draw(
-        st.sampled_from(
-            [
-                "citation",
-                "citation-open",
-                "citation-close",
-                "date-after",
-                "date-before",
-                "date-iso",
-                "scheme-end",
-                "scheme-start",
-                "date-middle",
-                "citation-middle",
-                "url-iso",
-                "url-dotted",
-                "url-cite",
-                "link-iso",
-                "link-bare-iso",
-            ]
-        )
-    )
+    held, other = st.sampled_from(_HELD_FAMILIES), st.sampled_from(_OTHER_FAMILIES)
+    family = draw(st.one_of(held, held, held, other))
     n = draw(st.sampled_from(["1", "2", "3", "5", "7", "9", "12"]))
     m = draw(st.sampled_from(["4", "8", "11", "42"]))
+    a = draw(st.sampled_from(["1", "2"]))
     word = draw(st.sampled_from(["Plan", "Pilot", "Budget"]))
     year_part = draw(st.sampled_from(["05-17", "11-01", "12-28"]))
-    only_in_name: str | None = None
+    only_in_name: tuple[str, ...] = ()
     if family == "citation":
         name = f"{draw(st.sampled_from(['Source', 'doc', 'ref', 'Report']))} {n}"
         core = f"[{name}, {m}]" + draw(st.sampled_from(["", "(https://x.y/z?9)", "(x)"]))
@@ -210,51 +222,63 @@ def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, str | None]:
         scheme = draw(st.sampled_from(["https:", "http:"]))
         name = part
         core = f"See {scheme}{part}?{n}" if part.startswith("//") else f"See {scheme}/{part}?{n}"
+    elif family == "url-ate-day":
+        # The URL runs to the first space and eats the day, so the date is no date.
+        name, core = (
+            f";1. {a}. 2027.{m}, http",
+            f"http://x.y/p?id={n}Dr.;1. {a}. 2027.{m}, http://x.y/p?id={n}",
+        )
     elif family == "date-middle":
         name, core = f"{word} 1. 2. 2027 x {n}", f"see {word} 1. 2. 2027 x {n}"
-        only_in_name = n
+        only_in_name = (n,)
     elif family == "citation-middle":
         name, core = f"{word} {m} [Source 1, 3] x {n}", f"{word} {m} [Source 1, 3] x {n}"
-        only_in_name = n
+        only_in_name = (n,)
     elif family == "url-iso":
-        name, core = (
-            f"x.y/2027-{year_part} {word} {n}",
-            f"see https://x.y/2027-{year_part} {word} {n}",
-        )
-        only_in_name = n
+        name = f"x.y/2027-{year_part} {word} {n}"
+        core = f"see https://x.y/2027-{year_part} {word} {n}"
+        only_in_name = (n,)
     elif family == "url-dotted":
         name, core = f"x.y/1.2.2027 {word} {n}", f"see https://x.y/1.2.2027 {word} {n}"
-        only_in_name = n
+        only_in_name = (n,)
     elif family == "url-cite":
         name, core = f"x.y/[1,3] {word} {n}", f"see https://x.y/[1,3] {word} {n}"
-        only_in_name = n
+        only_in_name = (n,)
     elif family == "link-iso":
-        name, core = (
-            f"x.y/2027-{year_part}) {word} {n}",
-            f"[x](https://x.y/2027-{year_part}) {word} {n}",
-        )
-        only_in_name = n
+        name = f"x.y/2027-{year_part}) {word} {n}"
+        core = f"[x](https://x.y/2027-{year_part}) {word} {n}"
+        only_in_name = (n,)
+    elif family == "link-bare-iso":
+        name = f"{word}/2027-{year_part}) {word} {n}"
+        core = f"[x]({word}/2027-{year_part}) {word} {n}"
+        only_in_name = (n,)
+    elif family == "url-cut-citation":
+        # The URL runs to the first space, so the citation has no opening bracket left.
+        name, core = f"{m}] {word} {n}", f"see https://x.y/[{a}, {m}] {word} {n}"
+        only_in_name = (m, n)
+    elif family == "iso-eats-dotted":
+        # The ISO date goes first, so the dotted date it overlaps is no date: 3 is read.
+        name = core = f"12. {m}. 2027-{year_part} {word} {n}"
+        only_in_name = (m, n)
     else:
-        name, core = (
-            f"{word}/2027-{year_part}) {word} {n}",
-            f"[x]({word}/2027-{year_part}) {word} {n}",
-        )
-        only_in_name = n
+        name, core = f"2027-{year_part} {word} {n}", f"12. {m}. 2027-{year_part} {word} {n}"
+        only_in_name = (n,)
     noise = draw(
         st.lists(
             st.one_of(
                 st.just("now"),
                 st.just("and"),
-                st.sampled_from([x for x in _NUMBERS if x != n]).map(" ; {} ; ".format),
+                st.sampled_from([x for x in _NUMBERS if x not in only_in_name]).map(
+                    " ; {} ; ".format
+                ),
             ),
             max_size=2,
         )
     )
     answer = " ".join([core, *noise])
-    kinds = draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1, max_size=1))
-    names = {kind: ([name] if kind in kinds else []) for kind in _LISTS}
-    grounds = draw(st.lists(st.sampled_from(_GROUNDS), max_size=1))
-    return _Turn(answer, names, grounds), name, only_in_name
+    kind = draw(st.sampled_from(sorted(_LISTS)))
+    names = {each: ([name] if each == kind else []) for each in _LISTS}
+    return _Turn(answer, names, draw(_grounds())), name, only_in_name
 
 
 class TestEveryNumberHasOneList:
@@ -298,7 +322,7 @@ class TestStatedNumbers:
                 assert number in ungrounded, (number, ungrounded)
 
     @_SETTINGS
-    @given(_turns())
+    @given(_turns(copies=False))
     def test_an_answer_with_no_copy_is_read_as_the_plain_scan_reads_it(self, turn):
         """
         GIVEN an answer that repeats none of the names shown to the model
@@ -337,18 +361,18 @@ class TestCopiesThatOverlapADrop:
     @given(_cut_turns())
     def test_a_number_only_the_name_holds_goes_to_the_list_of_its_kind(self, drawn):
         """
-        GIVEN such an answer whose copy holds a number outside the drop that the answer
-              writes nowhere else, shown as a project's or an expert's name
+        GIVEN such an answer whose copy holds numbers outside the drop that the answer writes
+              nowhere else, shown as a project's or an expert's name
         WHEN its numbers are checked
-        THEN the number, when the plain scan reports it, is in the list of the name's kind and
-             not ungrounded
+        THEN each of them the plain scan reports is in the list of the name's kind and not
+             ungrounded
         """
         turn, _name, only_in_name = drawn
-        if only_in_name is None:
-            return
 
         ungrounded, named = _run(turn)
 
-        if only_in_name in find_ungrounded_numbers(turn.answer, turn.grounds):
-            (kind,) = [kind for kind, names in turn.names.items() if names]
-            assert only_in_name in named[kind] and only_in_name not in ungrounded
+        plain = find_ungrounded_numbers(turn.answer, turn.grounds)
+        (kind,) = [kind for kind, names in turn.names.items() if names]
+        for number in only_in_name:
+            if number in plain:
+                assert number in named[kind] and number not in ungrounded, (number, named)

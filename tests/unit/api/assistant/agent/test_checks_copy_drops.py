@@ -43,6 +43,10 @@ _AS_PLAIN = [
     _case("day-stated-again-outside-the-date", "Plan 1. 2. 2027 says 1", "Plan 1", ["1"]),
     _case("number-after-the-year-in-the-copy", "1. 2. 2027 Plan 5", "2027 Plan", ["5"]),
     _case("iso-date-alone-in-the-copy", "x 2027-05-17 Plan y", "2027-05-17 Plan", []),
+    # A URL runs to the first whitespace, and the plain scan drops it before it looks for dates,
+    # so the copy that starts inside one is read as the plain scan reads the rest: the offset of
+    # the part after the URL is the part's own, and no date or citation the URL cut is made up.
+    _case("copy-starts-in-a-url-and-a-date-follows", "see https://x.y Plan 1. 2. 2027 and 42", "https://x.y Plan 1", ["42"]),
     # A copy that cuts a citation, from either side or with a link target after it.
     _case("copy-ends-at-the-first-number", "[Source 1, 3]", "Source 1", []),
     _case("copy-ends-at-the-first-number-of-a-label", "[doc 2, 5]", "doc 2", []),
@@ -130,6 +134,14 @@ _BESIDE = [
     _case("slash-without-a-url", "run /usr/bin 7 now", "/usr/bin 7", ([], ["7"])),
     # The plain scan drops a URL and a link target before it looks for a date or a citation, so
     # one inside them is no drop, and a copy that reaches out of the URL is masked.
+    _case("url-cuts-the-citation", "see https://x.y/[1, 3] Plan 5", "3] Plan 5", ([], ["3", "5"])),
+    # The URL eats the day, so the plain scan reads 2 and 2027.5; the copy masks them, but the name
+    # read alone does not hold them, so they stay ungrounded, and no 2027 of a made-up date appears.
+    _case("url-eats-the-day-of-a-dotted-date", "http://x.y/page?id=5Dr.;1. 2. 2027.5, http://x.y/page?id=5", ";1. 2. 2027.5, http", (["2", "2027.5"], [])),
+    # The plain scan drops an ISO date before a dotted one, so a dotted date that an ISO date
+    # overlaps is no date: its month is read, and a copy holds it.
+    _case("iso-date-eats-the-dotted-one", "12. 3. 2027-05-17 Plan 5", "12. 3. 2027-05-17 Plan 5", ([], ["3", "5"])),
+    _case("iso-date-eats-the-dotted-one-and-the-copy-starts-in-it", "12. 3. 2027-05-17 Plan 5", "2027-05-17 Plan 5", (["3"], ["5"])),
     _case("iso-date-in-a-url-ends-in-the-copy", "see https://x.y/2027-05-17 Plan 5", "x.y/2027-05-17 Plan 5", ([], ["5"])),
     _case("dotted-date-in-a-url", "see https://x.y/1.2.2027 Plan 5", "x.y/1.2.2027 Plan 5", ([], ["5"])),
     _case("citation-in-a-url", "see https://x.y/[1,3] Plan 5", "x.y/[1,3] Plan 5", ([], ["5"])),
