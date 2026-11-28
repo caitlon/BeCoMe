@@ -1,11 +1,11 @@
-"""A store that refuses a write leaves no key in what the auth stores log or send to the tracker.
+"""A store that refuses a write or a read leaves no key in what the auth stores report.
 
 redis-py puts the text of a failed pipeline command, key included, into the message of the
 error it raises. The login and email throttles log that error with its traceback, the
 revocation store copies its message into the error it raises, and the error tracker turns every
-ERROR record into an event. These tests run the real stores against a loopback stub that
-answers like a read-only replica, so the error is the one redis-py really raises, and read
-everything a record and an event say.
+ERROR record into an event. A refused read is covered as well as a refused write. These tests
+run the real stores against a loopback stub that answers like a read-only replica, so the error
+is the one redis-py really raises, and read everything a record and an event say.
 """
 
 import logging
@@ -28,12 +28,17 @@ from tests.shared.emitted_records import (
     emitted_records,
     the_record,
 )
-from tests.shared.resp_stub import ERR_BOOM_REPLY, QUEUED_REPLY, READ_ONLY_TEXT, RespStub
+from tests.shared.resp_stub import (
+    ERR_BOOM_REPLY,
+    EXECABORT_REPLY,
+    OK_REPLY,
+    QUEUED_REPLY,
+    READ_ONLY_TEXT,
+    READONLY_REPLY,
+    RespStub,
+)
 
 _LOGGERS = ("api.security", "api.exception")
-_READONLY_REPLY = b"-READONLY You can't write against a read only replica.\r\n"
-_EXECABORT_REPLY = b"-EXECABORT Transaction discarded because of previous errors.\r\n"
-_OK_REPLY = b"+OK\r\n"
 # A transaction that ran: the counter reached 1 and the key has 60 seconds left.
 _COUNTED = b"*2\r\n:1\r\n:60\r\n"
 # A transaction of two reads: no value, no expiry set.
@@ -72,7 +77,9 @@ def _email_needles() -> list[str]:
 class TestLoginThrottleRefusal:
     """A store that refuses the login throttle's pipelines leaves no digest in a record."""
 
-    def test_reserve_fails_open_and_the_record_holds_no_key(self, stub, client, records):
+    def test_reserve_fails_open_and_the_record_holds_no_key(
+        self, redis_stub, redis_client, records
+    ):
         """
         GIVEN a store that refuses writes
         WHEN an attempt is reserved
@@ -80,7 +87,7 @@ class TestLoginThrottleRefusal:
             no record holds the key or the digest of the identifier
         """
         # GIVEN
-        throttle = RedisLoginThrottle(client, key_prefix=LOGIN_KEY_PREFIX)
+        throttle = RedisLoginThrottle(redis_client, key_prefix=LOGIN_KEY_PREFIX)
 
         # WHEN
         allowed = throttle.reserve(_IDENTIFIER)
@@ -90,9 +97,11 @@ class TestLoginThrottleRefusal:
         text = the_record(records(), "throttle_store_unavailable").text
         assert "ReadOnlyError" in text
         assert READ_ONLY_TEXT in text
-        assert_no_record_holds(records(), _login_needles(), stub)
+        assert_no_record_holds(records(), _login_needles(), redis_stub)
 
-    def test_record_failure_fails_open_and_the_record_holds_no_key(self, stub, client, records):
+    def test_record_failure_fails_open_and_the_record_holds_no_key(
+        self, redis_stub, redis_client, records
+    ):
         """
         GIVEN a store that refuses writes
         WHEN a failure is recorded
@@ -100,7 +109,7 @@ class TestLoginThrottleRefusal:
             the digest of the identifier
         """
         # GIVEN
-        throttle = RedisLoginThrottle(client, key_prefix=LOGIN_KEY_PREFIX)
+        throttle = RedisLoginThrottle(redis_client, key_prefix=LOGIN_KEY_PREFIX)
 
         # WHEN
         throttle.record_failure(_IDENTIFIER)
@@ -108,10 +117,10 @@ class TestLoginThrottleRefusal:
         # THEN
         text = the_record(records(), "throttle_store_unavailable").text
         assert READ_ONLY_TEXT in text
-        assert_no_record_holds(records(), _login_needles(), stub)
+        assert_no_record_holds(records(), _login_needles(), redis_stub)
 
     def test_a_refused_give_back_fails_open_and_the_record_holds_no_key(
-        self, stub, client, records
+        self, redis_stub, redis_client, records
     ):
         """
         GIVEN a throttle with no budget, whose counting transaction runs, and a store that then
@@ -121,22 +130,24 @@ class TestLoginThrottleRefusal:
             and no record holds the key or the digest of the identifier
         """
         # GIVEN
-        throttle = RedisLoginThrottle(client, key_prefix=LOGIN_KEY_PREFIX, max_failures=0)
-        stub.reply_to("INCRBY", QUEUED_REPLY, _READONLY_REPLY)
-        stub.reply_to("EXEC", _COUNTED, _EXECABORT_REPLY)
-        stub.reply_to("DECRBY", b":-1\r\n")
+        throttle = RedisLoginThrottle(redis_client, key_prefix=LOGIN_KEY_PREFIX, max_failures=0)
+        redis_stub.reply_to("INCRBY", QUEUED_REPLY, READONLY_REPLY)
+        redis_stub.reply_to("EXEC", _COUNTED, EXECABORT_REPLY)
+        redis_stub.reply_to("DECRBY", b":-1\r\n")
 
         # WHEN
         allowed = throttle.reserve(_IDENTIFIER)
 
         # THEN
         assert allowed is True
-        assert stub.received("DECRBY")
+        assert redis_stub.received("DECRBY")
         text = the_record(records(), "throttle_store_unavailable").text
         assert READ_ONLY_TEXT in text
-        assert_no_record_holds(records(), _login_needles(), stub)
+        assert_no_record_holds(records(), _login_needles(), redis_stub)
 
-    def test_a_refused_release_fails_open_and_the_record_holds_no_key(self, stub, client, records):
+    def test_a_refused_release_fails_open_and_the_record_holds_no_key(
+        self, redis_stub, redis_client, records
+    ):
         """
         GIVEN a store whose counter has gone negative and that refuses the pipeline that
             restores it
@@ -145,9 +156,9 @@ class TestLoginThrottleRefusal:
             or the digest of the identifier
         """
         # GIVEN
-        throttle = RedisLoginThrottle(client, key_prefix=LOGIN_KEY_PREFIX)
-        stub.reply_to("DECRBY", b":-1\r\n")
-        stub.reply_to("INCRBY", _READONLY_REPLY)
+        throttle = RedisLoginThrottle(redis_client, key_prefix=LOGIN_KEY_PREFIX)
+        redis_stub.reply_to("DECRBY", b":-1\r\n")
+        redis_stub.reply_to("INCRBY", READONLY_REPLY)
 
         # WHEN
         throttle.release(_IDENTIFIER)
@@ -155,13 +166,13 @@ class TestLoginThrottleRefusal:
         # THEN
         text = the_record(records(), "throttle_store_unavailable").text
         assert "ReadOnlyError" in text
-        assert_no_record_holds(records(), _login_needles(), stub)
+        assert_no_record_holds(records(), _login_needles(), redis_stub)
 
 
 class TestEmailThrottleRefusal:
     """A store that refuses the email throttle's pipelines leaves no digest in a record."""
 
-    def test_allow_fails_open_when_the_count_is_refused(self, stub, client, records):
+    def test_allow_fails_open_when_the_count_is_refused(self, redis_stub, redis_client, records):
         """
         GIVEN a store that takes the cooldown key and the read of the counter but refuses the
             transaction that counts the send
@@ -169,9 +180,9 @@ class TestEmailThrottleRefusal:
         THEN the send is allowed and no record holds a key or the address digest
         """
         # GIVEN
-        throttle = RedisEmailSendThrottle(client, key_prefix=RESET_KEY_PREFIX)
-        stub.reply_to("SET", _OK_REPLY, _READONLY_REPLY)
-        stub.reply_to("EXEC", _TWO_READS, _EXECABORT_REPLY)
+        throttle = RedisEmailSendThrottle(redis_client, key_prefix=RESET_KEY_PREFIX)
+        redis_stub.reply_to("SET", OK_REPLY, READONLY_REPLY)
+        redis_stub.reply_to("EXEC", _TWO_READS, EXECABORT_REPLY)
 
         # WHEN
         allowed = throttle.allow(_IDENTIFIER)
@@ -181,9 +192,11 @@ class TestEmailThrottleRefusal:
         text = the_record(records(), "throttle_store_unavailable").text
         assert "ReadOnlyError" in text
         assert READ_ONLY_TEXT in text
-        assert_no_record_holds(records(), _email_needles(), stub)
+        assert_no_record_holds(records(), _email_needles(), redis_stub)
 
-    def test_allow_fails_open_when_the_read_of_the_counter_is_refused(self, stub, client, records):
+    def test_allow_fails_open_when_the_read_of_the_counter_is_refused(
+        self, redis_stub, redis_client, records
+    ):
         """
         GIVEN a store that takes the cooldown key but answers the read of the counter, queued
             in a transaction, with an error
@@ -192,9 +205,9 @@ class TestEmailThrottleRefusal:
             key or the address digest
         """
         # GIVEN
-        throttle = RedisEmailSendThrottle(client, key_prefix=RESET_KEY_PREFIX)
-        stub.reply_to("SET", _OK_REPLY)
-        stub.reply_to("GET", ERR_BOOM_REPLY)
+        throttle = RedisEmailSendThrottle(redis_client, key_prefix=RESET_KEY_PREFIX)
+        redis_stub.reply_to("SET", OK_REPLY)
+        redis_stub.reply_to("GET", ERR_BOOM_REPLY)
 
         # WHEN
         allowed = throttle.allow(_IDENTIFIER)
@@ -203,9 +216,9 @@ class TestEmailThrottleRefusal:
         assert allowed is True
         text = the_record(records(), "throttle_store_unavailable").text
         assert "boom" in text
-        assert_no_record_holds(records(), _email_needles(), stub)
+        assert_no_record_holds(records(), _email_needles(), redis_stub)
 
-    def test_record_fails_open_when_the_count_is_refused(self, stub, client, records):
+    def test_record_fails_open_when_the_count_is_refused(self, redis_stub, redis_client, records):
         """
         GIVEN a store that takes the cooldown key but refuses the transaction that counts
         WHEN a send is recorded
@@ -213,8 +226,8 @@ class TestEmailThrottleRefusal:
             address digest
         """
         # GIVEN
-        throttle = RedisEmailSendThrottle(client, key_prefix=RESET_KEY_PREFIX)
-        stub.reply_to("SET", _OK_REPLY, _READONLY_REPLY)
+        throttle = RedisEmailSendThrottle(redis_client, key_prefix=RESET_KEY_PREFIX)
+        redis_stub.reply_to("SET", OK_REPLY, READONLY_REPLY)
 
         # WHEN
         throttle.record(_IDENTIFIER)
@@ -222,7 +235,7 @@ class TestEmailThrottleRefusal:
         # THEN
         text = the_record(records(), "throttle_store_unavailable").text
         assert READ_ONLY_TEXT in text
-        assert_no_record_holds(records(), _email_needles(), stub)
+        assert_no_record_holds(records(), _email_needles(), redis_stub)
 
 
 class TestRevocationStoreRefusal:
@@ -237,7 +250,7 @@ class TestRevocationStoreRefusal:
 
     def _assert_clean(
         self,
-        stub: RespStub,
+        redis_stub: RespStub,
         records: Callable[[], list[Emitted]],
         error: Exception,
         needles: list[str],
@@ -249,14 +262,16 @@ class TestRevocationStoreRefusal:
         assert warning.record.levelno == logging.WARNING
         assert "ReadOnlyError" in warning.text
         assert READ_ONLY_TEXT in warning.text
-        assert_no_record_holds(records(), needles, stub)
+        assert_no_record_holds(records(), needles, redis_stub)
         handler_text = self._handler_text(error)
         for needle in needles:
             assert needle not in str(error)
             assert needle not in chain
             assert needle not in handler_text
 
-    def test_revoke_session_raises_an_error_that_holds_no_session_id(self, stub, client, records):
+    def test_revoke_session_raises_an_error_that_holds_no_session_id(
+        self, redis_stub, redis_client, records
+    ):
         """
         GIVEN a store that refuses the transaction that revokes a session
         WHEN the session is revoked
@@ -264,7 +279,7 @@ class TestRevocationStoreRefusal:
             id and no key
         """
         # GIVEN
-        store = RedisRevocationStore(client)
+        store = RedisRevocationStore(redis_client)
 
         # WHEN
         with pytest.raises(RevocationStoreError) as raised:
@@ -272,11 +287,11 @@ class TestRevocationStoreRefusal:
 
         # THEN
         self._assert_clean(
-            stub, records, raised.value, [_SESSION_ID, f"session:revoked:{_SESSION_ID}"]
+            redis_stub, records, raised.value, [_SESSION_ID, f"session:revoked:{_SESSION_ID}"]
         )
 
     def test_rotate_session_raises_an_error_that_holds_no_session_id_or_token_id(
-        self, stub, client, records
+        self, redis_stub, redis_client, records
     ):
         """
         GIVEN a store whose session holds the expected token id and that refuses the
@@ -286,8 +301,8 @@ class TestRevocationStoreRefusal:
             id, token id or key
         """
         # GIVEN
-        store = RedisRevocationStore(client)
-        stub.reply_to("GET", f"${len(_OLD_JTI)}\r\n{_OLD_JTI}\r\n".encode())
+        store = RedisRevocationStore(redis_client)
+        redis_stub.reply_to("GET", f"${len(_OLD_JTI)}\r\n{_OLD_JTI}\r\n".encode())
 
         # WHEN
         with pytest.raises(RevocationStoreError) as raised:
@@ -295,13 +310,15 @@ class TestRevocationStoreRefusal:
 
         # THEN
         self._assert_clean(
-            stub,
+            redis_stub,
             records,
             raised.value,
             [_NEW_JTI, f"session:current:{_SESSION_ID}", _SESSION_ID],
         )
 
-    def test_a_refused_read_raises_an_error_that_holds_no_token_id(self, stub, client, records):
+    def test_a_refused_read_raises_an_error_that_holds_no_token_id(
+        self, redis_stub, redis_client, records
+    ):
         """
         GIVEN a store that answers the read of a token id's key with an error
         WHEN the token id is looked up
@@ -309,8 +326,8 @@ class TestRevocationStoreRefusal:
             the stub did receive the token id
         """
         # GIVEN
-        store = RedisRevocationStore(client)
-        stub.reply_to("EXISTS", ERR_BOOM_REPLY)
+        store = RedisRevocationStore(redis_client)
+        redis_stub.reply_to("EXISTS", ERR_BOOM_REPLY)
 
         # WHEN
         with pytest.raises(RevocationStoreError) as raised:
@@ -322,7 +339,7 @@ class TestRevocationStoreRefusal:
         warning = the_record(records(), "revocation_store_unavailable")
         assert warning.record.levelno == logging.WARNING
         assert "boom" in warning.text
-        assert_no_record_holds(records(), needles, stub)
+        assert_no_record_holds(records(), needles, redis_stub)
         for needle in needles:
             assert needle not in str(raised.value)
             assert needle not in chain
@@ -331,14 +348,16 @@ class TestRevocationStoreRefusal:
 class TestErrorTrackerEventsOfARefusedWrite:
     """The error tracker receives a refused write without the key in it."""
 
-    def test_the_login_throttle_event_holds_no_digest(self, stub, client, sentry_events):
+    def test_the_login_throttle_event_holds_no_digest(
+        self, redis_stub, redis_client, sentry_events
+    ):
         """
         GIVEN Sentry started by the app's own initialisation, and a store that refuses writes
         WHEN a login attempt is reserved
         THEN an event names the Redis error class and no item sent holds the key or the digest
         """
         # GIVEN
-        throttle = RedisLoginThrottle(client, key_prefix=LOGIN_KEY_PREFIX)
+        throttle = RedisLoginThrottle(redis_client, key_prefix=LOGIN_KEY_PREFIX)
         needles = _login_needles()
 
         # WHEN
@@ -348,13 +367,15 @@ class TestErrorTrackerEventsOfARefusedWrite:
         # THEN
         kept = sentry_events()
         sent = kept.serialized()
-        assert stub.received(needles[0])
+        assert redis_stub.received(needles[0])
         assert "ReadOnlyError" in sent
         assert kept.items("event")
         for needle in needles:
             assert needle not in sent
 
-    def test_the_email_throttle_event_holds_no_key_or_digest(self, stub, client, sentry_events):
+    def test_the_email_throttle_event_holds_no_key_or_digest(
+        self, redis_stub, redis_client, sentry_events
+    ):
         """
         GIVEN Sentry started by the app's own initialisation, and a store that takes the
             cooldown key but refuses the transaction that counts the send
@@ -362,10 +383,10 @@ class TestErrorTrackerEventsOfARefusedWrite:
         THEN an event names the Redis error class and no item sent holds a key or the digest
         """
         # GIVEN
-        throttle = RedisEmailSendThrottle(client, key_prefix=RESET_KEY_PREFIX)
+        throttle = RedisEmailSendThrottle(redis_client, key_prefix=RESET_KEY_PREFIX)
         needles = _email_needles()
-        stub.reply_to("SET", _OK_REPLY, _READONLY_REPLY)
-        stub.reply_to("EXEC", _TWO_READS, _EXECABORT_REPLY)
+        redis_stub.reply_to("SET", OK_REPLY, READONLY_REPLY)
+        redis_stub.reply_to("EXEC", _TWO_READS, EXECABORT_REPLY)
 
         # WHEN
         allowed = throttle.allow(_IDENTIFIER)
@@ -375,13 +396,15 @@ class TestErrorTrackerEventsOfARefusedWrite:
         assert allowed is True
         kept = sentry_events()
         sent = kept.serialized()
-        assert stub.received(needles[0])
+        assert redis_stub.received(needles[0])
         assert kept.items("event")
         assert "ReadOnlyError" in sent
         for needle in needles:
             assert needle not in sent
 
-    def test_the_revocation_store_event_holds_no_session_id(self, stub, client, sentry_events):
+    def test_the_revocation_store_event_holds_no_session_id(
+        self, redis_stub, redis_client, sentry_events
+    ):
         """
         GIVEN Sentry started by the app's own initialisation, and a store that refuses the
             transaction that revokes a session
@@ -390,7 +413,7 @@ class TestErrorTrackerEventsOfARefusedWrite:
             or its key
         """
         # GIVEN
-        store = RedisRevocationStore(client)
+        store = RedisRevocationStore(redis_client)
 
         # WHEN
         with pytest.raises(RevocationStoreError) as raised:
@@ -402,7 +425,7 @@ class TestErrorTrackerEventsOfARefusedWrite:
         assert response.status_code == 503
         kept = sentry_events()
         sent = kept.serialized()
-        assert stub.received(_SESSION_ID)
+        assert redis_stub.received(_SESSION_ID)
         assert kept.items("event")
         assert "ReadOnlyError" in sent
         for needle in (_SESSION_ID, f"session:revoked:{_SESSION_ID}"):

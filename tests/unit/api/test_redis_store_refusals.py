@@ -77,7 +77,9 @@ class TestAssistantThrottleRefusal:
     """A store that refuses the assistant throttle's count leaves no key in a record."""
 
     @pytest.mark.parametrize("kind", _KINDS)
-    def test_the_record_names_the_reason_and_holds_no_key(self, stub, client, records, kind):
+    def test_the_record_names_the_reason_and_holds_no_key(
+        self, redis_stub, redis_client, records, kind
+    ):
         """
         GIVEN a store that refuses writes and a throttle counting under one kind of key
         WHEN a message is counted
@@ -86,7 +88,7 @@ class TestAssistantThrottleRefusal:
         """
         # GIVEN
         key, needles = _assistant_keys()[kind]
-        throttle = RedisAssistantThrottle(client, max_per_hour=5)
+        throttle = RedisAssistantThrottle(redis_client, max_per_hour=5)
 
         # WHEN
         with pytest.raises(AssistantUnavailableError) as raised:
@@ -100,9 +102,9 @@ class TestAssistantThrottleRefusal:
         propagated = "".join(traceback.format_exception(raised.value))
         for needle in needles:
             assert needle not in propagated
-        assert_no_record_holds(records(), needles, stub)
+        assert_no_record_holds(records(), needles, redis_stub)
 
-    def test_a_user_charge_leaves_no_key_in_a_record(self, stub, client, records):
+    def test_a_user_charge_leaves_no_key_in_a_record(self, redis_stub, redis_client, records):
         """
         GIVEN a store that refuses writes
         WHEN a message is counted for a user id
@@ -110,7 +112,7 @@ class TestAssistantThrottleRefusal:
             the user's digest
         """
         # GIVEN
-        throttle = RedisAssistantThrottle(client, max_per_hour=5)
+        throttle = RedisAssistantThrottle(redis_client, max_per_hour=5)
         digest = assistant_rate_limit._digest(_USER_ID)
 
         # WHEN
@@ -120,13 +122,15 @@ class TestAssistantThrottleRefusal:
         # THEN
         text = the_record(records(), "assistant_throttle_unavailable").text
         assert "ReadOnlyError" in text
-        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], stub)
+        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], redis_stub)
 
 
 class TestSingleCommandRefusals:
     """A refused single command is never annotated, so its record holds no key either."""
 
-    def test_the_give_back_of_a_refused_message_holds_no_key(self, stub, client, records):
+    def test_the_give_back_of_a_refused_message_holds_no_key(
+        self, redis_stub, redis_client, records
+    ):
         """
         GIVEN a store that counts a message over the budget and then refuses the script that
             gives it back
@@ -134,11 +138,11 @@ class TestSingleCommandRefusals:
         THEN it is refused without an error and no record holds the key
         """
         # GIVEN
-        throttle = RedisAssistantThrottle(client, max_per_hour=5)
+        throttle = RedisAssistantThrottle(redis_client, max_per_hour=5)
         digest = assistant_rate_limit._digest(_USER_ID)
-        stub.reply_to("SET", QUEUED_REPLY)
-        stub.reply_to("INCRBY", QUEUED_REPLY)
-        stub.reply_to("EXEC", _OVER_BUDGET)
+        redis_stub.reply_to("SET", QUEUED_REPLY)
+        redis_stub.reply_to("INCRBY", QUEUED_REPLY)
+        redis_stub.reply_to("EXEC", _OVER_BUDGET)
 
         # WHEN
         charge = throttle.charge_key(digest)
@@ -147,16 +151,16 @@ class TestSingleCommandRefusals:
         assert charge.allowed is False
         text = the_record(records(), "assistant_throttle_giveback_unavailable").text
         assert "ReadOnlyError" in text
-        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], stub)
+        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], redis_stub)
 
-    def test_the_refund_of_a_message_holds_no_key(self, stub, client, records):
+    def test_the_refund_of_a_message_holds_no_key(self, redis_stub, redis_client, records):
         """
         GIVEN a store that refuses the script that gives a message back
         WHEN a counted message is refunded
         THEN the call returns and no record holds the key
         """
         # GIVEN
-        throttle = RedisAssistantThrottle(client, max_per_hour=5)
+        throttle = RedisAssistantThrottle(redis_client, max_per_hour=5)
         digest = assistant_rate_limit._digest(_USER_ID)
 
         # WHEN
@@ -164,18 +168,18 @@ class TestSingleCommandRefusals:
 
         # THEN
         the_record(records(), "assistant_throttle_refund_unavailable")
-        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], stub)
+        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], redis_stub)
 
-    def test_a_failed_read_of_the_wait_holds_no_key(self, stub, client, records):
+    def test_a_failed_read_of_the_wait_holds_no_key(self, redis_stub, redis_client, records):
         """
         GIVEN a store that answers the read of a key's remaining time with an error
         WHEN the wait is asked for
         THEN the whole window is returned and no record holds the key
         """
         # GIVEN
-        throttle = RedisAssistantThrottle(client, max_per_hour=5, window_seconds=3600)
+        throttle = RedisAssistantThrottle(redis_client, max_per_hour=5, window_seconds=3600)
         digest = assistant_rate_limit._digest(_USER_ID)
-        stub.reply_to("TTL", ERR_BOOM_REPLY)
+        redis_stub.reply_to("TTL", ERR_BOOM_REPLY)
 
         # WHEN
         wait = throttle.retry_after_key(digest)
@@ -183,10 +187,10 @@ class TestSingleCommandRefusals:
         # THEN
         assert wait == 3600
         the_record(records(), "assistant_throttle_retry_unavailable")
-        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], stub)
+        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], redis_stub)
 
     def test_the_route_helper_that_gives_a_charge_back_writes_no_record_of_its_own(
-        self, stub, client, records
+        self, redis_stub, redis_client, records
     ):
         """
         GIVEN a store that refuses the script that gives a message back
@@ -195,7 +199,7 @@ class TestSingleCommandRefusals:
             written, and no record holds the key
         """
         # GIVEN
-        throttle = RedisAssistantThrottle(client, max_per_hour=5)
+        throttle = RedisAssistantThrottle(redis_client, max_per_hour=5)
         digest = assistant_rate_limit._digest(_USER_ID)
 
         # WHEN
@@ -204,7 +208,7 @@ class TestSingleCommandRefusals:
         # THEN
         events = [event_of(record) for record in records()]
         assert events == ["assistant_throttle_refund_unavailable"]
-        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], stub)
+        assert_no_record_holds(records(), [f"{KEY_PREFIX}:{digest}", digest], redis_stub)
 
 
 class TestConnectionFailure:
@@ -250,7 +254,9 @@ class TestErrorTrackerEventsOfARefusedWrite:
     """The error tracker receives a refused write without the key in it."""
 
     @pytest.mark.parametrize("kind", ["a user", "an address"])
-    def test_the_assistant_throttle_event_holds_no_key(self, stub, client, sentry_events, kind):
+    def test_the_assistant_throttle_event_holds_no_key(
+        self, redis_stub, redis_client, sentry_events, kind
+    ):
         """
         GIVEN Sentry started by the app's own initialisation, and a store that refuses writes
         WHEN an assistant message is counted under a user's or an address's key
@@ -259,7 +265,7 @@ class TestErrorTrackerEventsOfARefusedWrite:
         """
         # GIVEN
         key, needles = _assistant_keys()[kind]
-        throttle = RedisAssistantThrottle(client, max_per_hour=5)
+        throttle = RedisAssistantThrottle(redis_client, max_per_hour=5)
 
         # WHEN
         with pytest.raises(AssistantUnavailableError):
@@ -269,7 +275,7 @@ class TestErrorTrackerEventsOfARefusedWrite:
         # THEN
         kept = sentry_events()
         sent = kept.serialized()
-        assert stub.received(needles[0])
+        assert redis_stub.received(needles[0])
         assert "ReadOnlyError" in sent
         assert kept.items("event")
         for needle in needles:

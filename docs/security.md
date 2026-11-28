@@ -902,7 +902,7 @@ The revocation store fails *closed* instead. A decode-path error surfaces as a p
 while a failed session write on login, refresh, or logout surfaces as a 503 through
 `revocation_store_unavailable_handler`, so a Redis outage is visible to the caller either
 way. The store's own record, `revocation_store_unavailable`, is at WARNING, because the
-request already fails and the caller already knows; a request that ends in the 503 also gets the
+request already fails and the caller already knows. A request that ends in the 503 also gets the
 handler's `revocation_store_request_failed` record at ERROR.
 
 Unhandled errors hit a catch-all `500` handler and, when `SENTRY_DSN` carries a value,

@@ -19,9 +19,6 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 
-_READONLY_REPLY = b"-READONLY You can't write against a read only replica.\r\n"
-_EXECABORT_REPLY = b"-EXECABORT Transaction discarded because of previous errors.\r\n"
-_OK_REPLY = b"+OK\r\n"
 _NULL_REPLY = b"_\r\n"
 # RESP3 map ``{"proto": 3}``: what redis-py's ``HELLO 3`` handshake needs to see.
 _HELLO_REPLY = b"%1\r\n$5\r\nproto\r\n:3\r\n"
@@ -30,6 +27,9 @@ _HELLO_REPLY = b"%1\r\n$5\r\nproto\r\n:3\r\n"
 READ_ONLY_TEXT = "read only replica"  # what the default ``READONLY`` reply says
 QUEUED_REPLY = b"+QUEUED\r\n"
 ERR_BOOM_REPLY = b"-ERR boom\r\n"
+READONLY_REPLY = b"-READONLY You can't write against a read only replica.\r\n"
+EXECABORT_REPLY = b"-EXECABORT Transaction discarded because of previous errors.\r\n"
+OK_REPLY = b"+OK\r\n"
 
 # redis-py sends ``INCR`` and ``DECR`` as ``INCRBY`` and ``DECRBY``.
 _WRITES = frozenset({"SET", "INCRBY", "DECRBY", "EXPIRE", "DEL", "EVAL", "EVALSHA", "SETEX"})
@@ -115,15 +115,15 @@ class _Server(socketserver.ThreadingTCPServer):
         if name == "HELLO":
             return _HELLO_REPLY
         if name == "EXEC":
-            return _EXECABORT_REPLY
+            return EXECABORT_REPLY
         if name in _WRITES:
-            return _READONLY_REPLY
+            return READONLY_REPLY
         if name in _ACCEPTED:
-            return _OK_REPLY
+            return OK_REPLY
         if name in _READS:
             return _READS[name]
         if name == "CLIENT":
-            return _OK_REPLY
+            return OK_REPLY
         return b"-ERR unknown command\r\n"
 
 

@@ -1,4 +1,4 @@
-"""Shared constants and helpers for API unit tests."""
+"""Shared constants, helpers and Redis stub fixtures for API unit tests."""
 
 import os
 from collections.abc import Callable, Iterator
@@ -27,16 +27,16 @@ _FAKE_DSN = "https://public@o0.ingest.sentry.io/0"
 
 
 @pytest.fixture
-def stub() -> Iterator[RespStub]:
+def redis_stub() -> Iterator[RespStub]:
     """A loopback server that answers like a read-only replica."""
     with resp_stub() as running:
         yield running
 
 
 @pytest.fixture
-def client(stub: RespStub) -> Iterator[redis.Redis]:
+def redis_client(redis_stub: RespStub) -> Iterator[redis.Redis]:
     """A client built the way the application builds it, pointed at the stub."""
-    built = redis.from_url(stub.url, socket_connect_timeout=2, socket_timeout=2)
+    built = redis.from_url(redis_stub.url, socket_connect_timeout=2, socket_timeout=2)
     try:
         yield built
     finally:
