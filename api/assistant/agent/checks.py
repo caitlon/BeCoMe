@@ -383,14 +383,7 @@ def _replace_citations(text: str, filler: str) -> str:
     :param filler: What stands in place of each citation.
     :return: The cleaned text.
     """
-    pieces: list[str] = []
-    position = 0
-    for start, end in _citation_ranges(text):
-        pieces.append(text[position:start])
-        pieces.append(filler)
-        position = end
-    pieces.append(text[position:])
-    return "".join(pieces)
+    return _replace_ranges(text, _citation_ranges(text), filler)
 
 
 def _citation_ranges(text: str) -> list[tuple[int, int]]:
