@@ -817,13 +817,13 @@ def _mask_outside_drops(part: str, marks: bytearray, start: int) -> str:
 def _drop_marks(text: str) -> bytearray:
     """Mark the characters of a text that the plain scan drops as a citation or a date.
 
-    The scan drops what it drops in turn: the targets of links, the bare URLs, the citations
-    with the link target after each, the ISO dates, the dotted dates (``_DROP_STEPS``, which
-    ``_strip_answer`` runs as well). Each step here reads the text the step before it left, and an index map takes every
-    character back to the one in ``text`` it came from, so a citation or a date that a URL
-    cuts, or that an earlier date eats, is marked only as far as the plain scan drops it. A
-    filler stands for the character where its match started: for a link target that is the
-    ``]``, a bracket of the citation it follows.
+    The scan drops what it drops in turn: the targets of links, the bare URLs, the citations with
+    the link target after each, the ISO dates, the dotted dates (``_DROP_STEPS``, which
+    ``_strip_answer`` runs as well). Each step here reads the text the step before it left, and an
+    index map takes every character back to the one in ``text`` it came from, so a citation or a
+    date that a URL cuts, or that an earlier date eats, is marked only as far as the plain scan
+    drops it. A filler stands for the character where its match started: for a link target that is
+    the ``]``, a bracket of the citation it follows.
 
     :param text: The text the copies are found in.
     :return: One byte per character: 1 where the plain scan drops it as a citation or a date,
@@ -841,6 +841,23 @@ def _drop_marks(text: str) -> bytearray:
     return marks
 
 
+def _replace_ranges(text: str, ranges: list[tuple[int, int]], filler: str) -> str:
+    """Replace ranges of a text by a filler.
+
+    :param text: The text to change.
+    :param ranges: ``(start, end)`` pairs in ``text``, in order and apart.
+    :param filler: What stands in place of each range.
+    :return: The new text.
+    """
+    pieces: list[str] = []
+    position = 0
+    for start, end in ranges:
+        pieces += [text[position:start], filler]
+        position = end
+    pieces.append(text[position:])
+    return "".join(pieces)
+
+
 def _replace_mapped(
     text: str, index: list[int], ranges: list[tuple[int, int]], filler: str
 ) -> tuple[str, list[int]]:
@@ -852,16 +869,13 @@ def _replace_mapped(
     :param filler: What stands in place of each range.
     :return: The new text and its index; a filler character maps to where its range started.
     """
-    pieces: list[str] = []
     origins: list[int] = []
     position = 0
     for start, end in ranges:
-        pieces += [text[position:start], filler]
         origins += [*index[position:start], *[index[start]] * len(filler)]
         position = end
-    pieces.append(text[position:])
     origins += index[position:]
-    return "".join(pieces), origins
+    return _replace_ranges(text, ranges, filler), origins
 
 
 def _copy_prefixes(fields: Iterable[str]) -> set[str]:
@@ -932,8 +946,7 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     """
     text = _mask_copies(strip_invisible(answer), copies, kept)
     for find, filler, _is_drop in _DROP_STEPS:
-        # The index map that ``_replace_mapped`` keeps is not wanted here; any list will do.
-        text = _replace_mapped(text, [0] * len(text), find(text), filler)[0]
+        text = _replace_ranges(text, find(text), filler)
     text = _drop_words(text)
     text = _LIST_MARKER.sub(lambda match: match[0] if match[1] and match[2] == "." else "", text)
     return _drop_ordinals(text)

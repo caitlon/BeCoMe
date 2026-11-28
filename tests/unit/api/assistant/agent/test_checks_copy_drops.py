@@ -54,6 +54,7 @@ _AS_PLAIN = [
     # A full-width bracket pairs with another as it stands, so a copy keeps it: masked, it would
     # break the pair that hides the citation inside.
     _case("copy-ends-in-a-fullwidth-bracket", "\u3010[1] Plan\u3010 x\u3011", "Plan\u3010", []),
+    _case("copy-ends-in-a-closing-fullwidth-bracket", "\u3010doc[1] Plan\u3011 x", "Plan\u3011", ["1"]),
     _case("copy-starts-in-a-citation-and-ends-in-a-fullwidth-bracket",
           "\u3010[Source 1, 3]ref\u3010 ; 4242 ; \u3011](. http:2027", "3]ref\u3010", ["4242", "2027"]),
     # A list marker may start with decoration, which a copy keeps as written.
@@ -131,6 +132,7 @@ _BESIDE = [
     _case("number-after-the-date-in-the-copy", "1. 2. 2027 Plan 5", "2027 Plan 5", ([], ["5"])),
     _case("iso-date-and-a-number-in-the-copy", "x 2027-05-17 Plan 5 y", "2027-05-17 Plan 5", ([], ["5"])),
     _case("copy-holds-the-closing-bracket", "[2, 3] Report 5", "3] Report 5", ([], ["5"])),
+    _case("copy-starts-with-a-closing-fullwidth-bracket", "\u3010doc[1]\u3011 Plan 5", "\u3011 Plan 5", (["1"], ["5"])),
     _case("date-outside-a-url-that-holds-another", "see https://x.y/2027-05-17 and 1. 2. 2027 Plan 5", "2027 Plan 5", ([], ["5"])),
     _case("date-outside-a-url-before-it", "see 1. 2. 2027 Plan 5 at https://x.y/z", "2027 Plan 5", ([], ["5"])),
     _case("drop-in-the-middle-of-the-copy", "Plan 1. 2. 2027 x 5", "Plan 1. 2. 2027 x 5", ([], ["5"])),
@@ -223,6 +225,10 @@ _MASKED = [
     pytest.param(
         "[Source 1, 3] Plan 5", ["Source 1, 3] Plan 5"], ["Plan 5"], [],
         id="a-copy-in-a-citation-covers-the-kept-one-after-it",
+    ),
+    pytest.param(
+        "\u3010doc[1]\u3011 Plan 5", ["\u3011 Plan 5"], [], ["1"],
+        id="copy-starts-with-a-closing-fullwidth-bracket",
     ),
 ]
 # fmt: on
