@@ -57,6 +57,9 @@ _AS_PLAIN = [
     _case("citation-in-fullwidth-brackets-and-a-number", "\u3010Source 1, 3\u3011 and 42", "Source 1", ["42"]),
     _case("citation-with-a-link-target", "[Source 1, 3](https://x.y/z?9) now", "Source 1", []),
     _case("citation-with-a-link-target-and-a-number", "[Source 1, 3](https://x.y/z?9) and 42", "Source 1", ["42"]),
+    # A date in a URL is no drop, but one outside it is, so a copy there stays as written.
+    _case("date-outside-a-url-that-holds-another", "see https://x.y/2027-05-17 and 1. 2. 2027 Plan 5", "2027 Plan 5", ["5"]),
+    _case("date-outside-a-url-before-it", "see 1. 2. 2027 Plan 5 at https://x.y/z", "2027 Plan 5", ["5"]),
 ]
 # fmt: on
 
@@ -117,12 +120,20 @@ _BESIDE = [
     _case("number-in-front-of-a-cut-scheme", "Plan 7 http://x.y/z?3 then 9", "Plan 7 http:", (["9"], ["7"])),
     _case("number-in-front-of-a-scheme-without-a-url", "Plan 7 http then 9", "Plan 7 http", (["9"], ["7"])),
     _case("slash-without-a-url", "run /usr/bin 7 now", "/usr/bin 7", ([], ["7"])),
+    # The plain scan drops a URL and a link target before it looks for a date or a citation, so
+    # one inside them is no drop, and a copy that reaches out of the URL is masked.
+    _case("iso-date-in-a-url-ends-in-the-copy", "see https://x.y/2027-05-17 Plan 5", "x.y/2027-05-17 Plan 5", ([], ["5"])),
+    _case("dotted-date-in-a-url", "see https://x.y/1.2.2027 Plan 5", "x.y/1.2.2027 Plan 5", ([], ["5"])),
+    _case("citation-in-a-url", "see https://x.y/[1,3] Plan 5", "x.y/[1,3] Plan 5", ([], ["5"])),
+    _case("iso-date-in-a-url-and-a-date-after-it", "see https://x.y/2027-05-17 Plan 5 on 1. 2. 2027", "x.y/2027-05-17 Plan 5", ([], ["5"])),
+    _case("iso-date-in-a-link-target", "[x](https://x.y/2027-05-17) Plan 5", "x.y/2027-05-17) Plan 5", ([], ["5"])),
+    _case("iso-date-in-a-link-target-without-a-scheme", "[x](Plan/2027-05-17) Plan 5", "Plan/2027-05-17) Plan 5", ([], ["5"])),
 ]
 # fmt: on
 
 
 class TestCopiesBesideADrop:
-    """A copy that shares no character with a citation or a date is masked as before."""
+    """A copy that shares no character with a citation or a date outside a URL is masked."""
 
     @pytest.mark.parametrize(("answer", "name", "expected"), _BESIDE)
     @pytest.mark.parametrize("kind", ["project", "expert"])
@@ -131,8 +142,9 @@ class TestCopiesBesideADrop:
     ):
         """
         GIVEN an answer that repeats a name that holds a number, next to a citation, a date or
-              a URL scheme that the name does not overlap (a second copy of the name may
-              overlap one), as a project's or an expert's name
+              a URL scheme that the name does not overlap, or in a URL or a link target that
+              holds a date or a citation (a second copy of the name may overlap one), as a
+              project's or an expert's name
         WHEN the answer goes through the number check of a turn
         THEN the number the name holds is listed as the name's, in the list of its kind, and
              the numbers stated outside any name stay ungrounded
@@ -160,6 +172,12 @@ class TestRepeatedNames:
                 id="a-second-copy-clear-of-the-date",
             ),
             pytest.param(_HTTP, "Visit http:", ["Visit http:"], id="cutting-a-scheme"),
+            pytest.param(
+                "see https://x.y/2027-05-17 Plan 5",
+                "x.y/2027-05-17 Plan 5",
+                ["x.y/2027-05-17 Plan 5"],
+                id="reaching-out-of-a-url-with-a-date",
+            ),
         ],
     )
     def test_only_a_copy_that_is_masked_counts(self, answer, name, expected):

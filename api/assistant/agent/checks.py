@@ -732,7 +732,8 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     written, like a kept one, because the plain scan drops the whole citation or date and a
     filler inside it would leave the rest to be read (``[Source 1, 3]`` with a name
     ``Source 1``, ``1. 2. 2027 Plan`` with a name ``2027 Plan``). Its digits are then read as
-    the plain scan reads them.
+    the plain scan reads them. A citation or a date inside a bare URL or a link's target is
+    no such drop, as the plain scan drops the whole URL first, and a copy there is masked.
 
     :param text: The answer, with the invisible characters already removed.
     :param copies: The fields the model was shown, as it was shown them.
@@ -760,22 +761,24 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
 def _in_drop(text: str) -> Callable[[re.Match[str]], bool]:
     """Tell, for a copy found in a text, whether it overlaps a citation or a date of the text.
 
+    A citation or a date that lies wholly inside a bare URL or a link's target is left out,
+    because the plain scan drops the URL or the target before it looks for either.
+
     :param text: The text the copies are found in.
     :return: A test that is True for a match that shares a character with a citation-like
-        bracket, an ISO date or a dotted date of ``text``.
+        bracket, an ISO date or a dotted date of ``text`` that is outside a URL or a target.
     """
+    url = bytearray(len(text))
+    for pattern in (_LINK_TARGET, _BARE_URL):
+        for found in pattern.finditer(text):
+            url[found.start() : found.end()] = b"\x01" * (found.end() - found.start())
     spans = [(start, end) for start, end, _numbers in _citation_spans(text)]
     spans += [m.span() for pattern in (_DATE_ISO, _DATE_DOTTED) for m in pattern.finditer(text)]
-    covered = [0] * (len(text) + 1)
+    drop = bytearray(len(text))
     for start, end in spans:
-        covered[start] += 1
-        covered[end] -= 1
-    total = 0
-    before = [0]
-    for step in covered[:-1]:
-        total += step
-        before.append(before[-1] + (total > 0))
-    return lambda match: before[match.end()] > before[match.start()]
+        if not all(url[start:end]):
+            drop[start:end] = b"\x01" * (end - start)
+    return lambda match: any(drop[match.start() : match.end()])
 
 
 def _copy_prefixes(fields: Iterable[str]) -> set[str]:
@@ -968,8 +971,9 @@ def find_ungrounded_numbers(
     citation written outside square brackets (``(Source 3)``) is not seen by
     :func:`check_citations`; and a link target that holds a bracket or a parenthesis is
     not recognised as a target (a bare ``http`` address in it is still dropped); a copy of a
-    name that overlaps a citation or a date is read as written, so a number of the name outside
-    them (``5`` in ``1. 2. 2027 Plan 5`` with a name ``2027 Plan 5``) is checked as stated.
+    name that overlaps a citation or a date outside a URL or a link target is read as written,
+    so a number of the name outside them (``5`` in ``1. 2. 2027 Plan 5`` with a name
+    ``2027 Plan 5``) is checked as stated.
 
     ``copies`` lists the names the model was shown (the names of the projects and of the
     experts, as the data blocks write them): an answer that repeats one verbatim, as a whole
