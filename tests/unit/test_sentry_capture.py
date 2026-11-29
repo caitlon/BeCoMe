@@ -25,8 +25,9 @@ def _disabled_state() -> list[set[str]]:
 
 
 def _set_registries(processed: set[str], installed: set[str]) -> None:
+    """Set the entries of the three disabled integrations, leaving every other entry alone."""
     for registry, names in zip(_registries(), (processed, installed), strict=True):
-        registry.clear()
+        registry.difference_update(_DISABLED)
         registry.update(names)
 
 
@@ -45,13 +46,17 @@ def _scopes() -> tuple[object, object, object]:
 
 @pytest.fixture(autouse=True)
 def _keep_sdk_state() -> Iterator[None]:
-    """Give the SDK registries and the global client back as the test found them."""
+    """Give the entries of the three disabled integrations and the global client back.
+
+    Entries of the other integrations stay: their patches cannot be undone, and forgetting
+    them would make a later ``init`` patch twice.
+    """
     registries = _registries()
-    saved = [set(registry) for registry in registries]
+    saved = _disabled_state()
     client = sentry_sdk.get_global_scope().client
     yield
     for registry, names in zip(registries, saved, strict=True):
-        registry.clear()
+        registry.difference_update(_DISABLED)
         registry.update(names)
     sentry_sdk.get_global_scope().set_client(client)
 
@@ -127,9 +132,7 @@ class TestCapturingTransport:
             pass
 
         # THEN
-        processed, installed = _registries()
-        assert processed == {"redis"}
-        assert installed == set()
+        assert _disabled_state() == [{"redis"}, set()]
 
 
 class TestAppSentry:

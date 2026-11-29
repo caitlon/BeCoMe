@@ -99,6 +99,7 @@ def app_sentry() -> Iterator[KeepEnvelopes]:
     real_init = sentry_sdk.init
     settings = get_settings().model_copy(update={"sentry_dsn": FAKE_DSN})
     with capturing_transport() as keep:
+
         def init_with_transport(**kwargs: Any) -> None:
             # Passed together, so a ``transport`` from ``_init_sentry`` raises, not replaces ``keep``.
             real_init(**kwargs, transport=keep)
