@@ -3,7 +3,8 @@
 Shared by ``test_route_access_levels.py``, ``schemas/test_route_bodies_forbid_extra.py``
 and, in the integration tier, the anonymous-request test, ``test_test_app_routes.py`` and
 ``test_test_app_handlers.py``: the route walk, the one decision they share (the list of
-routes a caller may reach without signing in), and the real application, built once.
+routes a caller may reach without signing in), and the real application, built once as a
+laptop builds it and once as a deployed service does.
 """
 
 import logging
@@ -58,7 +59,7 @@ FRAMEWORK_ROUTES: frozenset[str] = frozenset(
 )
 
 # The ``assistant`` settings the build needs: the router is mounted only when the flag is on.
-_BUILD_ENV = {
+_BUILD_ENV: dict[str, str | None] = {
     "APP_ENV": "dev",
     "SECRET_KEY": "a-sufficiently-strong-secret-value",  # pragma: allowlist secret
     "ASSISTANT_ENABLED": "true",
@@ -205,33 +206,89 @@ def unaccounted_routes(routes: Iterable[object]) -> list[str]:
     return found
 
 
-@lru_cache(maxsize=1)
-def real_app() -> FastAPI:
-    """Build the real application once, assistant router included, and return it.
+# The settings a deployed service needs before ``create_app`` adds its deploy-only
+# middleware, all dummies: nothing is connected to, because no lifespan starts. ``None``
+# removes a variable, so the build does not depend on what the caller's environment holds;
+# the prod profile counts as a deploy either way.
+_DEPLOYED_BUILD_ENV: dict[str, str | None] = {
+    "APP_ENV": "prod",
+    "SECRET_KEY": "a-sufficiently-strong-secret-value",  # pragma: allowlist secret
+    "DATABASE_URL": "postgresql://user:pass@host:5432/db",  # pragma: allowlist secret
+    "MIGRATION_DATABASE_URL": "postgresql://migrator:pass@host:5432/db",  # pragma: allowlist secret
+    "REDIS_URL": "redis://localhost:6379/0",
+    "CLOUDFLARE_ORIGIN_SECRET": "an-origin-verify-secret",  # pragma: allowlist secret
+    "CORS_ORIGINS": '["https://app.example.com"]',
+    "FRONTEND_BASE_URL": "https://app.example.com",
+    "EMAIL_PROVIDER": "http",
+    "EMAIL_API_KEY": "a-resend-api-key",  # pragma: allowlist secret
+    "TURNSTILE_ENABLED": "true",
+    "TURNSTILE_SECRET_KEY": "a-turnstile-secret",  # pragma: allowlist secret
+    "TURNSTILE_HOSTNAMES": '["app.example.com"]',
+    "ASSISTANT_ENABLED": "false",
+    "TESTING": None,
+    "RAILWAY_ENVIRONMENT_NAME": None,
+    "CLOUDFLARE_ORIGIN_SECRET_PREVIOUS": None,
+}
 
-    The flag is raised for the build only, in a scratch working directory so a
-    developer's ``.env`` is not read, and the settings cache is cleared on both sides.
-    No lifespan starts, so no database is opened and nothing reaches the network.
 
-    :return: The application ``create_app`` builds, with the assistant switched on.
+def _build_real_app(env: dict[str, str | None], *, deployed: bool) -> FastAPI:
+    """Build the real application under the given environment and return it.
+
+    The build runs in a scratch working directory so a developer's ``.env`` is not read,
+    and the settings cache is cleared on both sides. No lifespan starts, so no database
+    is opened and nothing reaches the network.
+
+    :param env: Variables to set for the build; ``None`` removes one.
+    :param deployed: Whether the settings must count as a deployed service.
+    :return: The application ``create_app`` builds.
+    :raises AssertionError: If the settings disagree with ``deployed``.
     """
     from api.config import get_settings
 
+    kept = {name: value for name, value in env.items() if value is not None}
     with tempfile.TemporaryDirectory() as scratch, _logging_state_kept():
         cwd = os.getcwd()
         os.chdir(scratch)
         try:
-            with mock.patch.dict(os.environ, _BUILD_ENV):
-                os.environ.pop("RAILWAY_ENVIRONMENT_NAME", None)
+            # Imported before the environment is patched: modules such as the rate limiter
+            # build their state from the settings at import, and that state outlives the build.
+            import api.main
+
+            with mock.patch.dict(os.environ, kept):
+                for name in env.keys() - kept.keys():
+                    os.environ.pop(name, None)
                 get_settings.cache_clear()
                 try:
-                    from api.main import create_app
-
-                    return create_app()
+                    assert get_settings().is_deploy is deployed, (
+                        f"the build was meant to be deployed={deployed}"
+                    )
+                    return api.main.create_app()
                 finally:
                     get_settings.cache_clear()
         finally:
             os.chdir(cwd)
+
+
+@lru_cache(maxsize=1)
+def real_app() -> FastAPI:
+    """Build the real application once, assistant router included, and return it.
+
+    :return: The application ``create_app`` builds on a laptop, with the assistant on.
+    """
+    return _build_real_app({**_BUILD_ENV, "RAILWAY_ENVIRONMENT_NAME": None}, deployed=False)
+
+
+@lru_cache(maxsize=1)
+def deployed_real_app() -> FastAPI:
+    """Build the real application once as a deployed service builds it, and return it.
+
+    The assistant is off: no middleware depends on it, and a deployed build with it on
+    needs the assistant's whole deploy configuration.
+
+    :return: The application ``create_app`` builds under the prod profile with
+        ``TESTING`` unset, deploy-only middleware included.
+    """
+    return _build_real_app(_DEPLOYED_BUILD_ENV, deployed=True)
 
 
 def app_routes() -> tuple[object, ...]:
