@@ -15,7 +15,7 @@ import json
 import logging
 import sys
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from typing import Any, override
 from unittest.mock import patch
 
@@ -26,12 +26,18 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from sentry_sdk.transport import Transport
+from sqlmodel import Session
 
 from api.assistant import deps
 from api.assistant.agent import tracing
+from api.assistant.agent.generation import raised_at
 from api.config import get_settings
+from api.db.session import get_session
 from api.main import _init_sentry
+from api.middleware.unhandled_errors import UnhandledErrorMiddleware
+from api.routes import assistant as assistant_routes
 from tests.integration.api import test_assistant_chat as chat_tests
+from tests.integration.api.conftest import _HeaderOnlyClient, create_test_app
 from tests.integration.api.test_assistant_chat import (
     _ALL_MODES,
     _ANSWER_SENTINEL,
@@ -56,7 +62,8 @@ from tests.integration.api.test_assistant_chat import (
     _watched_refunds,
 )
 from tests.shared.assistant_fakes import ScriptedToolCallingModel
-from tests.shared.helpers import auth_header, captured_log_records
+from tests.shared.emitted_records import Emitted, SayAtEmit, emitted_records, the_record
+from tests.shared.helpers import auth_header
 
 # The chat tests' fixtures, reused as they are: ``_chat_settings`` gives every test explicit
 # settings and empty caches (it applies to this module once it is named here), and
@@ -137,41 +144,34 @@ def _captured_tracing(
         yield built
 
 
-def _everything_a_record_says(record: logging.LogRecord) -> str:
-    """Render a record as every handler could: message, arguments, attributes and tracebacks.
-
-    This adds to the chat tests' rendering the traceback formatted again from ``exc_info``
-    (with its chained causes and their messages), the traceback text a handler cached on the
-    record and the stack of the call.
-    """
-    parts = [chat_tests._everything_a_record_says(record), record.exc_text or ""]
-    parts.append(record.stack_info or "")
-    if record.exc_info and record.exc_info[0] is not None:
-        parts.append(logging.Formatter().formatException(record.exc_info))
-    return "\n".join(parts)
-
-
 def _post_capturing_records(
     client: TestClient, endpoint: str, body: dict[str, Any], token: str
-) -> tuple[Any, list[logging.LogRecord]]:
+) -> tuple[Any, list[Emitted]]:
     """Post a turn, with every logger a library or the application writes to at DEBUG.
 
-    The test client does not raise a failure of the app: it is answered as a client sees it.
+    Each record is rendered as it is emitted (see ``tests/shared/emitted_records.py``): a
+    record keeps its exception, and the chain of causes the exception hangs on can be gone
+    once the request has returned. The test client does not raise a failure of the app: it is
+    answered as a client sees it.
     """
-    with ExitStack() as stack:
-        captured = [stack.enter_context(captured_log_records(name)) for name in _CHATTY_LOGGERS]
+    with emitted_records(_CHATTY_LOGGERS) as emitted:
         response = TestClient(client.app, raise_server_exceptions=False).post(
             endpoint, json=body, headers=auth_header(token)
         )
-    return response, [record for group in captured for record in group]
+    return response, emitted()
 
 
-def _assert_records_hold_no_text(records: list[logging.LogRecord]) -> None:
-    """Fail when any record says anything a user or a model wrote."""
-    for record in records:
-        text = _everything_a_record_says(record)
+def _assert_records_hold_no_text(records: list[Emitted]) -> None:
+    """Fail when any record said, as it was emitted, anything a user or a model wrote.
+
+    What a record said holds its message, arguments, attributes, stack and the traceback with
+    the chain of causes and their messages.
+    """
+    for emitted in records:
         for sentinel in _TEXT_SENTINELS:
-            assert sentinel not in text, f"{record.name} logged {sentinel}: {record.getMessage()}"
+            assert sentinel not in emitted.text, (
+                f"{emitted.record.name} logged {sentinel}: {emitted.record.getMessage()}"
+            )
 
 
 class _RaisingModel(ScriptedToolCallingModel):
@@ -220,7 +220,8 @@ class TestLogsOfAnAnsweredTurnCarryNoText:
             configure(ASSISTANT_MODE=mode, ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
 
             # WHEN
-            response, records = _post_capturing_records(client, endpoint, body, owner["token"])
+            response, emitted = _post_capturing_records(client, endpoint, body, owner["token"])
+            records = [e.record for e in emitted]
 
         # THEN
         assert response.status_code == 200
@@ -239,7 +240,7 @@ class TestLogsOfAnAnsweredTurnCarryNoText:
         if traced:
             (recorder,) = trace_clients
             assert recorder.bodies
-        _assert_records_hold_no_text(records)
+        _assert_records_hold_no_text(emitted)
 
 
 class TestLogsOfAFailedStreamCarryNoText:
@@ -270,7 +271,8 @@ class TestLogsOfAFailedStreamCarryNoText:
             _use_model(client, _RaisingModel(responses=[]))
 
             # WHEN
-            response, records = _post_capturing_records(client, STREAM, body, owner["token"])
+            response, emitted = _post_capturing_records(client, STREAM, body, owner["token"])
+            records = [e.record for e in emitted]
 
         # THEN
         assert response.status_code == 200
@@ -284,7 +286,7 @@ class TestLogsOfAFailedStreamCarryNoText:
         if traced:
             (recorder,) = trace_clients
             assert recorder.bodies
-        _assert_records_hold_no_text(records)
+        _assert_records_hold_no_text(emitted)
 
 
 class TestLogsOfAFailedChatTurnCarryNoText:
@@ -317,7 +319,8 @@ class TestLogsOfAFailedChatTurnCarryNoText:
             _use_model(client, _RaisingModel(responses=[]))
 
             # WHEN
-            response, records = _post_capturing_records(client, CHAT, body, owner["token"])
+            response, emitted = _post_capturing_records(client, CHAT, body, owner["token"])
+            records = [e.record for e in emitted]
 
         # THEN
         assert response.status_code == 500
@@ -333,7 +336,7 @@ class TestLogsOfAFailedChatTurnCarryNoText:
         if traced:
             (recorder,) = trace_clients
             assert recorder.bodies
-        _assert_records_hold_no_text(records)
+        _assert_records_hold_no_text(emitted)
 
 
 class _PreparationFailsOnText(_DownRetriever):
@@ -372,7 +375,8 @@ class TestAnUnmappedFailureWhilePreparingGivesTheChargesBack:
 
         with _watched_refunds() as (user_refund, global_refund):
             # WHEN
-            failed, records = _post_capturing_records(client, endpoint, body, owner["token"])
+            failed, emitted = _post_capturing_records(client, endpoint, body, owner["token"])
+            records = [e.record for e in emitted]
 
             # THEN
             assert failed.status_code == 500
@@ -384,7 +388,7 @@ class TestAnUnmappedFailureWhilePreparingGivesTheChargesBack:
             (failure,) = failures.values()
             assert failure.exception_type == "RuntimeError"  # type: ignore[attr-defined]
             assert failure.where  # type: ignore[attr-defined]
-            _assert_records_hold_no_text(records)
+            _assert_records_hold_no_text(emitted)
             client.app.dependency_overrides[deps.get_docs_retriever] = _CountingRetrieverFactory()
             answered = client.post(
                 endpoint, json={"message": "again"}, headers=auth_header(owner["token"])
@@ -558,12 +562,144 @@ class TestSentryEventsOfAProviderErrorCarryNoText:
             assert sentinel not in sent
 
 
+class _FrameCodeError(Exception):
+    """An exception of our own stream code, whose message holds a sentinel."""
+
+
+@pytest.fixture
+def guarded_client(test_engine) -> Iterator[TestClient]:
+    """Build the test app with the real app's innermost guard, ``UnhandledErrorMiddleware``.
+
+    The integration tests' app leaves the guard out on purpose, so that a broken test fails at
+    its bug; here it is added, since the stack a stream that fails midway runs through is part
+    of what is checked. List ``assistant_settings`` before this fixture.
+    """
+    app = create_test_app()
+    app.add_middleware(UnhandledErrorMiddleware)
+
+    def override_get_session() -> Iterator[Session]:
+        with Session(test_engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override_get_session
+    with _HeaderOnlyClient(app) as test_client:
+        yield test_client
+
+
+def _stream_that_fails_after_its_first_frame(
+    monkeypatch: pytest.MonkeyPatch,
+) -> list[_FrameCodeError]:
+    """Make the route's own frame code raise once the first frame is out, so the 200 has started.
+
+    :param monkeypatch: Undoes the replacement when the test ends.
+    :return: The exceptions raised, in order, so a test can ask where each was raised.
+    """
+    raised: list[_FrameCodeError] = []
+    real_frames = assistant_routes._event_frames
+
+    async def failing_frames(*args: Any, **kwargs: Any) -> AsyncIterator[str]:
+        frames = real_frames(*args, **kwargs)
+        try:
+            async for frame in frames:
+                yield frame
+                error = _FrameCodeError(f"our frame code failed on {_ERROR_SENTINEL}")
+                raised.append(error)
+                raise error
+        finally:
+            await frames.aclose()
+
+    monkeypatch.setattr(assistant_routes, "_event_frames", failing_frames)
+    return raised
+
+
+class TestAStreamFailingAfterItStartedNamesTheTypeAndPlace:
+    """Once the 200 has started no handler answers, and the failure's report still says where."""
+
+    @staticmethod
+    def _post(
+        client: TestClient, monkeypatch: pytest.MonkeyPatch, configure: Callable[..., None]
+    ) -> tuple[Any, list[Emitted], _FrameCodeError, _KeepEnvelopes]:
+        """Post a streamed turn whose frame code fails after the first frame.
+
+        :return: The response, every record as it said it when emitted, the exception our code
+            raised, and the transport that kept what Sentry would have sent.
+        """
+        owner = _owner_project(client, position=_POSITION_SENTINEL, first_name=_NAME_SENTINEL)
+        body = {"message": f"Question {_QUESTION_SENTINEL}?", "project_id": owner["id"]}
+        raised = _stream_that_fails_after_its_first_frame(monkeypatch)
+        with _streaming_stub_server(owner["id"]) as server:
+            configure(ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
+            with _sentry_keeping_envelopes() as transport:
+                response, emitted = _post_capturing_records(client, STREAM, body, owner["token"])
+                sentry_sdk.flush()
+        (error,) = raised
+        return response, emitted, error, transport
+
+    def test_the_record_of_the_failure_names_the_type_and_place_and_no_text(
+        self, assistant_settings, guarded_client, configure, monkeypatch
+    ):
+        """
+        GIVEN a stream whose own frame code raises after the first frame, with an exception
+            whose message holds a sentinel, the question and the project's data
+        WHEN the turn is posted through /chat/stream
+        THEN the response started (200), the record of the unhandled exception shows, in the
+            traceback it printed as it was emitted, the type of the exception our code raised
+            and the file and line where it was raised, and no record says a sentinel
+        """
+        # WHEN
+        response, emitted, error, _ = self._post(guarded_client, monkeypatch, configure)
+
+        # THEN
+        assert response.status_code == 200
+        printed = the_record(emitted, "unhandled_exception").text
+        assert "_FrameCodeError" in printed
+        assert raised_at(error) in printed
+        assert raised_at(error).startswith("tests/integration/api/test_assistant_logs.py:")
+        _assert_records_hold_no_text(emitted)
+
+    def test_the_error_report_names_the_type_and_place_and_no_text(
+        self, assistant_settings, guarded_client, configure, monkeypatch
+    ):
+        """
+        GIVEN a stream whose own frame code raises after the first frame, with an exception
+            whose message holds a sentinel, and Sentry started by the app's own _init_sentry
+        WHEN the turn is posted through /chat/stream
+        THEN the unhandled failure reached Sentry as an event, one of its exceptions names the
+            type our code raised and the file and line where it was raised, and no item of any
+            envelope holds a sentinel
+        """
+        # WHEN
+        _, _, error, transport = self._post(guarded_client, monkeypatch, configure)
+
+        # THEN
+        values = [
+            value
+            for event in transport.events()
+            for value in (event.get("exception") or {}).get("values", [])
+        ]
+        assert any(
+            "_FrameCodeError" in value.get("value", "")
+            and raised_at(error) in value.get("value", "")
+            for value in values
+        ), [value.get("value") for value in values]
+        sent = transport.serialized()
+        for sentinel in _TEXT_SENTINELS:
+            assert sentinel not in sent
+
+
 def _record_with(**fields: Any) -> logging.LogRecord:
     """Build a record whose message is clean, with the given fields set on it."""
     record = logging.LogRecord("api.x", logging.ERROR, __file__, 1, "Fixed message", None, None)
     for name, value in fields.items():
         setattr(record, name, value)
     return record
+
+
+def _emitted(record: logging.LogRecord) -> list[Emitted]:
+    """Hand a record to the emit-time handler, as a logger would, and return what it kept."""
+    handler = SayAtEmit()
+    handler.emit(record)
+    return handler.seen
 
 
 class TestTheDetectorSeesText:
@@ -583,7 +719,32 @@ class TestTheDetectorSeesText:
 
         # WHEN/THEN
         with pytest.raises(AssertionError, match=_ERROR_SENTINEL):
-            _assert_records_hold_no_text([record])
+            _assert_records_hold_no_text(_emitted(record))
+
+    def test_a_sentinel_only_in_a_chained_cause_is_found_after_the_cause_is_cleared(self):
+        """
+        GIVEN a record with a clean message whose exc_info holds a clean exception raised from
+            a cause that carries a sentinel, handed to the emit-time handler, and then the
+            cause is cleared from the exception, as the request's own teardown was seen to do
+        WHEN the records are searched for text
+        THEN the search fails on that sentinel, since it read the chain when the record was emitted
+        """
+        # GIVEN
+        try:
+            try:
+                raise RuntimeError(f"failed on {_ERROR_SENTINEL}")
+            except RuntimeError as cause:
+                raise ValueError("a clean message") from cause
+        except ValueError as error:
+            record = _record_with(exc_info=sys.exc_info())
+            emitted = _emitted(record)
+            error.__cause__ = None
+            error.__suppress_context__ = True
+
+        # WHEN/THEN
+        assert _ERROR_SENTINEL not in logging.Formatter().formatException(record.exc_info)
+        with pytest.raises(AssertionError, match=_ERROR_SENTINEL):
+            _assert_records_hold_no_text(emitted)
 
     def test_a_sentinel_only_in_the_cached_traceback_text_is_found(self):
         """
@@ -596,7 +757,7 @@ class TestTheDetectorSeesText:
 
         # WHEN/THEN
         with pytest.raises(AssertionError, match=_ERROR_SENTINEL):
-            _assert_records_hold_no_text([record])
+            _assert_records_hold_no_text(_emitted(record))
 
     def test_a_clean_record_passes(self):
         """
@@ -605,4 +766,4 @@ class TestTheDetectorSeesText:
         THEN the search passes
         """
         # WHEN/THEN
-        _assert_records_hold_no_text([_record_with()])
+        _assert_records_hold_no_text(_emitted(_record_with()))

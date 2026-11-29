@@ -72,13 +72,16 @@ class AssistantTurnFailedError(AssistantError):
 
     The original exception stays out of the way on purpose: its message can hold the user's
     question or the model's words, and whatever walks the exception chain (the error tracker,
-    a traceback in a log record) would carry it. This one names only the type and the place.
+    a traceback in a log record) would carry it. This one names only the type and the place,
+    in its attributes and in its own message. The message matters once a stream's response has
+    started: no handler can answer then, Starlette raises its own ``RuntimeError`` from this
+    error, and the traceback and the error report show this message and not the attributes.
 
     :param failed_type: The class name of the exception that ended the turn.
     :param where: ``file:line`` where that exception was raised, without its message.
     """
 
     def __init__(self, failed_type: str, where: str) -> None:
-        super().__init__("a chat turn failed on an exception no handler maps")
+        super().__init__(f"a chat turn failed on {failed_type} raised at {where}")
         self.failed_type = failed_type
         self.where = where

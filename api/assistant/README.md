@@ -333,9 +333,12 @@ route anyway, it is answered `404` with `Project not found`, and an assistant er
 handler of its own `500` with `Internal server error`; neither body carries the error's text. An
 exception that no handler of the app maps, raised once the turn's checks have passed and before the
 response starts, is turned into `AssistantTurnFailedError`, which carries the exception's type and
-`where` it was raised and none of its text, and is answered the same `500`; a turn that fails before
-it is prepared gives its hourly messages back first. After a stream's response has started the
-failure goes out as an `error` event instead (see `/chat/stream`). A failing model server, embedding
+`where` it was raised, in its attributes and in its message, and none of its text, and is answered
+the same `500`; a turn that fails before it is prepared gives its hourly messages back first. After
+a stream's response has started the failure of the service goes out as an `error` event instead
+(see `/chat/stream`); a failure of the route's own frame code then, which no handler can answer, is
+turned into the same error, and the traceback and the error report name its type and place from the
+message. A failing model server, embedding
 server, vector database or application answers `503` with a fixed message, and so does a throttle
 store that cannot be reached. On any request until the
 retriever has been built once, that covers a vector database

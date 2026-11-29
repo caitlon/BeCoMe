@@ -1661,7 +1661,8 @@ class TestOpenChatTurn:
         GIVEN an opened turn on an app with no handler for RuntimeError
         WHEN the block raises a RuntimeError whose message holds text
         THEN the turn raises AssistantTurnFailedError naming RuntimeError and where it was
-             raised, its message and the chain it hangs on hold none of that text
+             raised, in its attributes and in its own message (the part a traceback or an
+             error report shows), and neither it nor the chain it hangs on holds that text
         """
         # WHEN
         with pytest.raises(AssistantTurnFailedError) as raised:
@@ -1672,6 +1673,8 @@ class TestOpenChatTurn:
         failure = raised.value
         assert failure.failed_type == "RuntimeError"
         assert failure.where.startswith("tests/unit/api/assistant/test_deps.py:")
+        assert "RuntimeError" in str(failure)
+        assert failure.where in str(failure)
         assert "SENTINEL-TEXT" not in str(failure)
         assert failure.__cause__ is None
         assert failure.__suppress_context__ is True
