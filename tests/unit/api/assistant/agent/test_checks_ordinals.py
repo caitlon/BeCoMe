@@ -15,6 +15,7 @@ from api.assistant.agent.checks import (
     _ORDINAL_ABBREVIATIONS,
     _ORDINAL_WORDS,
     find_ungrounded_numbers,
+    numbers_in,
 )
 
 
@@ -35,6 +36,11 @@ _ORDINALS = [
     _case("a-run-joined-by-and-before-a-place", "na 3. a 4. místě", []),
     _case("a-run-joined-by-do", "od 2. do 5. kroku", []),
     _case("a-run-joined-by-az", "2. až 5. krok", []),
+    _case("a-run-joined-by-i", "v 2. i 3. kroku", []),
+    _case("a-run-joined-by-nebo", "2. nebo 3. kroku", []),
+    _case("a-run-joined-by-ci", "2. či 3. kroku", []),
+    _case("a-run-with-a-tab-and-two-blanks", "11.\ta\t12.  hodnota", []),
+    _case("a-half", "ve 2. polovině roku", []),
     _case("a-run-joined-by-a-comma-and-and", "1., 2. a 3. krok", []),
     _case("a-run-joined-by-a-comma-without-a-blank", "1.,2. a 3. krok", []),
     _case("a-run-joined-by-an-en-dash", "na 3.\u20135. místě", []),
@@ -66,7 +72,14 @@ _CHECKED = [
     _case("a-three-digit-number", "It is 123. kroku", ["123"]),
     _case("a-line-break-before-the-word", "The median is 8.\nkroku", ["8"]),
     _case("an-abbreviation-glued-to-a-name-leaves-the-name-read", "Ve 12. st.Plan 5 x", ["5"]),
-    _case("a-run-of-eleven-numbers-checks-the-first-two", "1., 2., 3., 4., 5., 6., 7., 8., 9., 10., 11. a 12. krok", ["1", "2"]),
+    _case("a-run-of-twelve-numbers-checks-the-first-two",
+          "1., 2., 3., 4., 5., 6., 7., 8., 9., 10., 11. a 12. krok", ["1", "2"]),
+    _case("a-run-of-twelve-numbers-with-bare-commas-is-all-checked",
+          "1.,2.,3.,4.,5.,6.,7.,8.,9.,10.,11.,12. krok", [str(n) for n in range(1, 13)]),
+    _case("a-decimal-with-a-comma-before-a-word", "1,5. kroku", ["1,5"]),
+    _case("a-decimal-with-a-dot-before-a-word", "3.14. kroku", ["3.14"]),
+    _case("a-number-before-the-bare-den", "57. den", ["57"]),
+    _case("a-number-before-the-bare-interval", "57. interval", ["57"]),
 ]
 # fmt: on
 
@@ -77,7 +90,7 @@ _SAMPLES = [
     "ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září",
     "října", "listopadu", "prosince",
     "stoletím", "tisíciletím", "léta", "letech", "rokem", "roce", "dnem", "týdne", "měsíci",
-    "čtvrtletí", "pololetí", "ročníku", "kolem",
+    "čtvrtletí", "pololetí", "polovině", "ročníku", "kolem",
     "kroku", "fází", "etapě", "iterací",
     "místě", "pořadí", "v pořadí", "pozici", "nejvyššího",
     "hodnotou", "prvku", "členem", "kvartilu", "percentilem", "decilu", "kvantilu", "položce",
@@ -145,6 +158,20 @@ class TestOrdinalsWithCopies:
         THEN an ordinal stays one, and a number that is no ordinal is reported
         """
         assert find_ungrounded_numbers(answer, ["nothing"], copies=copies) == expected
+
+    @pytest.mark.parametrize(("answer", "copies", "expected"), _COPIES)
+    def test_a_copy_takes_away_only_the_numbers_it_holds(self, answer, copies, expected):
+        """
+        GIVEN an answer and a copy of a name, as in the rows above
+        WHEN its numbers are checked with the copy and without it
+        THEN the copy takes away only the numbers it holds, and changes no other number
+        """
+        plain = find_ungrounded_numbers(answer, ["nothing"])
+        held = numbers_in(copies)
+
+        with_copies = find_ungrounded_numbers(answer, ["nothing"], copies=copies)
+
+        assert with_copies == [number for number in plain if number not in held]
 
 
 class TestOrdinalWords:

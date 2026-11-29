@@ -83,13 +83,15 @@ _MAX_NUMBERING_DIGITS = 9
 # The blanks of one line: whitespace that is no line break.
 _ORDINAL_BLANK = r"[^\S\r\n]+"
 # The Czech words that follow an ordinal (``Ve 2. kroku``, ``5. listopadu``), a pattern each, with
-# the endings of their cases. A number before one of them is an ordinal; before any other word it
-# is a number to check (``57. million``). The list is closed. It holds no word that is also a
-# common English one (``let``, ``den``, ``expert``, ``interval``, though Czech has them), so that
-# an English answer does not hide a value before one, and no quantity or unit (``bod``, ``milion``,
-# ``procento``), so that a count written with a stray dot is checked. The superlative pattern takes
-# the adjectives (nejlepsi, nejvyssiho, written here without their diacritics), not the adverbs
-# (nejmene, nejvice) or the verb nejsou. A word is matched case-sensitively and whole.
+# the endings of their cases. A number before one of them is an ordinal; before any other word it is
+# a number to check (``57. million``). The list is closed. It holds no word that is also a common
+# English one: the bare forms ``let``, ``den``, ``expert`` and ``interval`` are left out though
+# Czech has them (the inflected ``experta`` and the like are no English words and stay), so that an
+# English answer does not hide a value before one. It holds no quantity or unit (``bod``,
+# ``milion``, ``procento`` either), so that a count written with a stray dot is checked. The
+# superlative pattern takes the adjectives (nejlepsi, nejvyssiho, written here without their
+# diacritics), not the adverbs (nejmene, nejvice) or the verb nejsou. A word is matched
+# case-sensitively and whole.
 _ORDINAL_WORDS = (
     # months, genitive
     r"ledna",
@@ -116,6 +118,7 @@ _ORDINAL_WORDS = (
     r"m\u011bs\u00edc(?:e|i|em)?",
     r"\u010dtvrtlet\u00edm?",
     r"pololet\u00edm?",
+    r"polovin(?:a|y|\u011b|u|ou)",
     r"ro\u010dn\u00edk(?:u|em)?",
     r"kol(?:o|a|e|u|em)",
     # steps
@@ -183,7 +186,8 @@ _ORDINAL_LINK = (
 # numbers joined by ``_ORDINAL_LINK`` if there is one, then the blanks and one of the words or
 # abbreviations. A run holds at most ten numbers, so that the scan stays linear: a long run that
 # never ends in a word would be matched again from each of its numbers. In a longer run the
-# numbers before the last ten are checked.
+# numbers before the last ten are checked; in one joined by commas with no blank after them all
+# of its numbers are checked, as no run starts right after a comma (the lookbehind).
 _ORDINAL = re.compile(
     rf"(?<![\d.,])\d{{1,2}}\.(?:{_ORDINAL_LINK}\d{{1,2}}\.){{0,9}}{_ORDINAL_BLANK}"
     rf"(?:(?:{'|'.join(_ORDINAL_WORDS)})(?!\w)|(?:{'|'.join(_ORDINAL_ABBREVIATIONS)}))"
@@ -807,10 +811,12 @@ def _drop_ordinals(text: str) -> str:
 
     An ordinal is a number of one or two digits and a dot before one of the words of
     ``_ORDINAL_WORDS`` or ``_ORDINAL_ABBREVIATIONS``, or each number of a run joined by a
-    conjunction, a comma or a dash that ends in such a word (``11. a 12. hodnota``). A run holds
-    at most ten numbers, so that the scan stays linear; in a longer run the numbers before the
-    last ten are checked. The number and its dot go, each one of a run, and the words stay. The
-    same number before any other word (``57. million``, ``12. units``) stays and is checked.
+    conjunction, a comma or a dash that ends in such a word (``11. a 12. hodnota``). A run holds at
+    most ten numbers, so that the scan stays linear; in a longer run the numbers before the last ten
+    are checked, and in one joined by commas with no blank after them all of its numbers are
+    checked, as no run starts right after a comma. The number and its dot go, each one of a run, and
+    the words stay. The same number before any other word (``57. million``, ``12. units``) stays and
+    is checked.
 
     :param text: The text to clean.
     :return: The text without the numbers of the ordinals.
@@ -1220,18 +1226,18 @@ def find_ungrounded_numbers(
     links, bare URLs, citation-like brackets (see :func:`strip_citations`), dates, the dot-
     or comma-joined digit tail of an identifier (``v1.2.3``, ``Qwen3,5``), names that start
     with a capital of any script before a hyphen and digits (``COVID-19``), list numbering
-    and Czech ordinals; the order is in ``_strip_answer``. An ordinal is one or two digits and a
-    dot before one of the Czech words that follow an ordinal (``Ve 2. kroku``, ``5. listopadu``;
-    see ``_ORDINAL_WORDS``), or each number of a run (``11. a 12. hodnota``); the same number
-    before any other word (``57. million``, ``12. units``) is checked. A number at the start of
-    a line counts as list numbering when it is 1, or equals or follows the number of the latest
-    item of a list before it with the same decoration (see :func:`_numbering_spans`); any other
-    number there, such as a year or a total, is checked like a number anywhere. A number is then a
-    digit run, with a sign when a minus opens the text or follows whitespace, an opening bracket, an
-    equals sign or a separator (comma, semicolon, colon), and never one that sits next
-    to a letter or an underscore, so a number glued to a unit (``8mm``, ``5 000km``,
-    ``12.5m2``) is not checked. The digit class of the patterns matches every Unicode
-    decimal digit, full-width ones included, and stays that way because the patterns
+    and Czech ordinals; the order is in ``_strip_answer``. An ordinal is one or two digits and a dot
+    before one of the Czech words that follow an ordinal (``Ve 2. kroku``, ``5. listopadu``; see
+    ``_ORDINAL_WORDS`` and ``_ORDINAL_ABBREVIATIONS``), or each number of a run (``11. a 12.
+    hodnota``); the same number before any other word (``57. million``, ``12. units``) is checked. A
+    number at the start of a line counts as list numbering when it is 1, or equals or follows the
+    number of the latest item of a list before it with the same decoration (see
+    :func:`_numbering_spans`); any other number there, such as a year or a total, is checked like a
+    number anywhere. A number is then a digit run, with a sign when a minus opens the text or
+    follows whitespace, an opening bracket, an equals sign or a separator (comma, semicolon,
+    colon), and never one that sits next to a letter or an underscore, so a number glued to a unit
+    (``8mm``, ``5 000km``, ``12.5m2``) is not checked. The digit class of the patterns matches
+    every Unicode decimal digit, full-width ones included, and stays that way because the patterns
     also rely on Unicode word characters: a full-width digit is a number like an ASCII
     one. Thousands may be grouped with spaces (``1 000``),
     commas (``1,234.56``) or dots with a decimal comma (``1.000,50``). A token is read
@@ -1264,7 +1270,8 @@ def find_ungrounded_numbers(
     written inside a URL or a link's target is never checked: the plain scan drops a bare URL
     up to the next whitespace, and the target of a link, so a number there goes into no list; a
     one- or two-digit number written right before one of the Czech words of ``_ORDINAL_WORDS``
-    is read as an ordinal and not checked, in an answer in any language.
+    or ``_ORDINAL_ABBREVIATIONS`` is read as an ordinal and not checked, in an answer in any
+    language.
 
     ``copies`` lists the names the model was shown (the names of the projects and of the
     experts, as the data blocks write them): an answer that repeats one verbatim, as a whole
