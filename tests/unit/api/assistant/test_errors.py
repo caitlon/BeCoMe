@@ -5,6 +5,7 @@ from api.assistant.errors import (
     AssistantError,
     AssistantNotFoundError,
     AssistantRateLimitedError,
+    AssistantTurnFailedError,
     AssistantUnavailableError,
     AssistantUpstreamError,
 )
@@ -106,3 +107,21 @@ class TestChatErrorHierarchy:
         """
         assert not issubclass(AssistantUnavailableError, AssistantUpstreamError)
         assert not issubclass(AssistantUpstreamError, AssistantUnavailableError)
+
+
+class TestAssistantTurnFailedError:
+    """A failed turn's error names the type and the place, in its message too."""
+
+    def test_the_message_names_the_type_and_the_place(self):
+        """
+        GIVEN an AssistantTurnFailedError for a ValueError raised at a place
+        WHEN it is turned into text, as a traceback or an error report does
+        THEN the text is the fixed sentence naming the type and the place, and the attributes
+            hold the same two values
+        """
+        # WHEN
+        error = AssistantTurnFailedError("ValueError", "api/x.py:12")
+
+        # THEN
+        assert str(error) == "a chat turn failed on ValueError raised at api/x.py:12"
+        assert (error.failed_type, error.where) == ("ValueError", "api/x.py:12")

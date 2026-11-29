@@ -24,15 +24,20 @@ class SayAtEmit(logging.Handler):
     """Render each record as it is emitted, before anything can change the error it holds.
 
     The text holds the formatted message and traceback, with the chain of causes, the
-    arguments and the attributes.
+    arguments and the attributes. A record is kept once: when the handler sits on a logger and
+    on one of its parents, the record reaches it twice while ``propagate`` is still on.
     """
 
     def __init__(self) -> None:
         super().__init__(level=logging.NOTSET)
         self.seen: list[Emitted] = []
+        self._ids: set[int] = set()
         self._formatter = logging.Formatter("%(name)s %(levelname)s %(message)s")
 
     def emit(self, record: logging.LogRecord) -> None:
+        if id(record) in self._ids:
+            return
+        self._ids.add(id(record))
         text = "\n".join(
             [
                 self._formatter.format(record),

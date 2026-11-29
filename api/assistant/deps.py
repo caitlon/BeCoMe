@@ -769,8 +769,9 @@ async def open_chat_turn(
     :class:`~api.assistant.errors.AssistantTurnFailedError`. It carries the exception's type and
     where it was raised and none of its text, so that no log record or error report holds what
     the user or the model wrote. It does not reach an exception raised in a dependency resolved
-    before this one, nor one raised after a stream's response has started, which Starlette can
-    no longer answer.
+    before this one. One raised after a stream's response has started, which Starlette can no
+    longer answer, reaches it too, and the message of the error then carries the type and place
+    into the traceback and the error report.
 
     :param request: The incoming request, for its application and the caller's address.
     :param counted: The checked chat request and the two charges that paid for it.
