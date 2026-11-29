@@ -36,6 +36,18 @@ class _Silent(Transport):
         pass
 
 
+def _bind_client_without_integrations() -> None:
+    """Bind a client that sets nothing up; a scope keeps no breadcrumb without a client."""
+    sentry_sdk.get_global_scope().set_client(
+        sentry_sdk.Client(
+            dsn=FAKE_DSN,
+            transport=_Silent(),
+            default_integrations=False,
+            auto_enabling_integrations=False,
+        )
+    )
+
+
 def _scopes() -> tuple[object, object, object]:
     return (
         sentry_sdk.get_global_scope(),
@@ -67,14 +79,7 @@ class TestCapturingTransport:
     def test_scope_data_set_before_is_hidden_inside_and_back_afterwards(self):
         """GIVEN data on both scopes; WHEN inside the helper; THEN it is hidden, then back."""
         # GIVEN: a bound client, because a scope keeps no breadcrumb without one
-        sentry_sdk.get_global_scope().set_client(
-            sentry_sdk.Client(
-                dsn=FAKE_DSN,
-                transport=_Silent(),
-                default_integrations=False,
-                auto_enabling_integrations=False,
-            )
-        )
+        _bind_client_without_integrations()
         isolation = sentry_sdk.get_isolation_scope()
         current = sentry_sdk.get_current_scope()
         isolation.set_tag("before_isolation", "yes")
@@ -103,6 +108,7 @@ class TestCapturingTransport:
     def test_scopes_and_scope_data_are_the_same_afterwards(self):
         """GIVEN scopes before; WHEN a tag and a breadcrumb are set inside; THEN none leaks."""
         # GIVEN
+        _bind_client_without_integrations()
         before = _scopes()
         tags_before = dict(sentry_sdk.get_isolation_scope()._tags)
         crumbs_before = list(sentry_sdk.get_isolation_scope()._breadcrumbs)
