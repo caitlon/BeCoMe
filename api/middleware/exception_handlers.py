@@ -19,6 +19,7 @@ from api.auth.logging import (
     log_password_change_failure,
 )
 from api.auth.revocation_store import RevocationStoreError
+from api.db.error_text import first_exception
 from api.exceptions import (
     AccountHasOwnedProjectsError,
     AdminCannotLeaveProjectError,
@@ -416,7 +417,9 @@ def unhandled_exception_handler(request: Request, exc: Exception) -> JSONRespons
 
     Logs the traceback at ERROR level, with the exceptions reduced as ``SafeTextFormatter`` in
     ``api/logging_config.py`` reduces them, and returns an opaque 500 so internal details never
-    leak to the client.
+    leak to the client. The record names the type of the exception and the type of the first
+    exception its traceback prints (``root_cause_type``), which differ when the exception was
+    raised from or while handling another.
 
     :param request: FastAPI request
     :param exc: The unhandled exception
@@ -430,6 +433,7 @@ def unhandled_exception_handler(request: Request, exc: Exception) -> JSONRespons
             "request_id": getattr(request.state, "request_id", None),
             "path": request.url.path,
             "exception_type": type(exc).__name__,
+            "root_cause_type": type(first_exception(exc)).__name__,
         },
     )
     return JSONResponse(

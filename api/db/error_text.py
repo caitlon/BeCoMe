@@ -19,6 +19,7 @@ whose message is built from type names and code places.
 
 import re
 import traceback
+from contextlib import suppress
 from types import TracebackType
 
 import psycopg2  # type: ignore[import-untyped]  # no stubs ship with psycopg2
@@ -184,6 +185,26 @@ def _earlier_exception(exc: BaseException) -> tuple[BaseException, str] | None:
     if exc.__context__ is not None and not exc.__suppress_context__:
         return exc.__context__, _CONTEXT_SEPARATOR
     return None
+
+
+def first_exception(exc: BaseException) -> BaseException:
+    """Return the exception a traceback of ``exc`` prints first.
+
+    The walk goes through :func:`_earlier_exception` until there is none or it would return to an
+    exception it has seen, as the printing does for a cycle. Never raises: when reading the cause
+    or the context of an exception fails, the walk ends at the exception reached so far.
+
+    :param exc: The exception whose chain to walk.
+    :return: The exception reached when the walk ended: ``exc`` itself when it has no earlier
+        exception or the first read of its chain fails, otherwise the last exception read.
+    """
+    seen = {id(exc)}
+    current = exc
+    with suppress(Exception):  # a chain that cannot be read ends the walk where it is
+        while (earlier := _earlier_exception(current)) is not None and id(earlier[0]) not in seen:
+            current = earlier[0]
+            seen.add(id(current))
+    return current
 
 
 def is_database_module(module: object) -> bool:

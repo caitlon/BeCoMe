@@ -618,6 +618,23 @@ class TestAStreamFailingAfterItStartedNamesTheTypeAndPlace:
         for sentinel in _TEXT_SENTINELS:
             assert sentinel not in sent
 
+    def test_the_record_names_the_failed_turn_as_the_first_exception_of_its_chain(
+        self, assistant_settings, guarded_client, configure, monkeypatch
+    ):
+        """
+        GIVEN a stream whose own frame code raises after the first frame
+        WHEN the turn is posted through /chat/stream
+        THEN the record of the unhandled exception has the exception_type Starlette raised and
+            the failed-turn error as its root_cause_type
+        """
+        # WHEN
+        _, emitted, _, _ = self._post(guarded_client, monkeypatch, configure)
+
+        # THEN
+        record = the_record(emitted, "unhandled_exception").record
+        assert record.exception_type == "RuntimeError"  # type: ignore[attr-defined]
+        assert record.root_cause_type == "AssistantTurnFailedError"  # type: ignore[attr-defined]
+
 
 def _record_with(**fields: Any) -> logging.LogRecord:
     """Build a record whose message is clean, with the given fields set on it."""
