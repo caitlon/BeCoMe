@@ -225,10 +225,10 @@ without calling any model.
   year or a total, is checked like any other. A Czech ordinal is not checked either: one or two
   digits and a dot before one of a fixed list of Czech words that follow an ordinal, such as a
   month ("5. května"), "kroku", "ročník", "století", "st." or a superlative such as "nejlepší", and
-  each number of a run joined by "a", "až", "nebo", a comma or a dash ("11. a 12. hodnota"). The
-  same number before any other word ("57. million", "12. units") is checked. The limit: a one- or
-  two-digit number written right before one of those Czech words is not checked, in an answer in
-  any language.
+  each number of a run joined by a conjunction ("a", "i", "až", "nebo", "či" or "do"), a comma or a
+  dash ("11. a 12. hodnota"). The same number before any other word ("57. million", "12. units") is
+  checked. The limit: a one- or two-digit number written right before one of those Czech words is
+  not checked, in an answer in any language.
 - **Numbers from a name.** The digits of a project name or an expert name that this turn's data
   showed are part of the name, and the answer may repeat the name. When it repeats a name exactly as
   shown, a number that appears only inside such a repeat is not reported as unconfirmed. The repeat

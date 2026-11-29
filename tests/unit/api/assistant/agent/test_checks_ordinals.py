@@ -6,9 +6,16 @@ is not checked. The same number before any other word is checked. A copy of a na
 ordinals of the text as written, so that it never changes whether a number is one.
 """
 
+import re
+import time
+
 import pytest
 
-from api.assistant.agent.checks import find_ungrounded_numbers
+from api.assistant.agent.checks import (
+    _ORDINAL_ABBREVIATIONS,
+    _ORDINAL_WORDS,
+    find_ungrounded_numbers,
+)
 
 
 def _case(name, answer, expected):
@@ -23,6 +30,7 @@ _ORDINALS = [
     _case("a-school-year", "12. ročník", []),
     _case("a-superlative-adjective", "Je to 3. nejlepší výsledek.", []),
     _case("an-abbreviated-century", "v 19. st. se", []),
+    _case("an-abbreviation-glued-to-the-next-word", "v 19. st.Plan", []),
     _case("a-run-joined-by-and", "11. a 12. hodnota", []),
     _case("a-run-joined-by-and-before-a-place", "na 3. a 4. místě", []),
     _case("a-run-joined-by-do", "od 2. do 5. kroku", []),
@@ -57,8 +65,29 @@ _CHECKED = [
     _case("a-word-the-list-word-only-starts", "ve 2. krokuX", ["2"]),
     _case("a-three-digit-number", "It is 123. kroku", ["123"]),
     _case("a-line-break-before-the-word", "The median is 8.\nkroku", ["8"]),
+    _case("an-abbreviation-glued-to-a-name-leaves-the-name-read", "Ve 12. st.Plan 5 x", ["5"]),
+    _case("a-run-of-eleven-numbers-checks-the-first-two", "1., 2., 3., 4., 5., 6., 7., 8., 9., 10., 11. a 12. krok", ["1", "2"]),
 ]
 # fmt: on
+
+
+# One form of each entry of ``_ORDINAL_WORDS``, in its order, then of each abbreviation.
+# fmt: off
+_SAMPLES = [
+    "ledna", "února", "března", "dubna", "května", "června", "července", "srpna", "září",
+    "října", "listopadu", "prosince",
+    "stoletím", "tisíciletím", "léta", "letech", "rokem", "roce", "dnem", "týdne", "měsíci",
+    "čtvrtletí", "pololetí", "ročníku", "kolem",
+    "kroku", "fází", "etapě", "iterací",
+    "místě", "pořadí", "v pořadí", "pozici", "nejvyššího",
+    "hodnotou", "prvku", "členem", "kvartilu", "percentilem", "decilu", "kvantilu", "položce",
+    "expertovi", "odborníka", "názoru", "odpovědi", "otázce", "variantě", "verzí",
+    "scénáři", "projektu", "alternativě", "kritéria",
+    "kapitole", "části", "oddílu", "odstavci", "článku", "straně", "sloupci", "řádku",
+    "st.", "stol.", "kap.", "odst.", "čl.",
+]
+# fmt: on
+_UNITS = ["1. - ", "1. a ", "1., ", "1. do ", "1.\u2013", "11. a "]
 
 
 class TestCzechOrdinals:
@@ -98,6 +127,8 @@ _COPIES = [
                  id="an-abbreviation-glued-to-a-name-the-scan-takes-away"),
     pytest.param("v 12. kap.ČSN-73 je", ("kap.ČSN-73",), [],
                  id="an-abbreviation-glued-to-a-name-with-diacritics"),
+    pytest.param("Ve 12. st.Plan 5 x", ("Plan 5",), [],
+                 id="an-abbreviation-glued-to-a-copy-that-starts-after-its-dot"),
 ]
 # fmt: on
 
@@ -114,3 +145,46 @@ class TestOrdinalsWithCopies:
         THEN an ordinal stays one, and a number that is no ordinal is reported
         """
         assert find_ungrounded_numbers(answer, ["nothing"], copies=copies) == expected
+
+
+class TestOrdinalWords:
+    """Each entry of the word list takes the form written for it."""
+
+    def test_every_entry_matches_its_sample(self):
+        """
+        GIVEN the word and abbreviation patterns, and one written form for each, in order
+        WHEN each pattern is matched against its form
+        THEN the form matches whole, and there is one form per pattern
+        """
+        patterns = [*_ORDINAL_WORDS, *_ORDINAL_ABBREVIATIONS]
+
+        for pattern, sample in zip(patterns, _SAMPLES, strict=True):
+            assert re.fullmatch(pattern, sample), (pattern, sample)
+
+    @pytest.mark.parametrize("sample", _SAMPLES)
+    def test_a_number_before_the_word_is_not_checked(self, sample):
+        """
+        GIVEN a number and a dot before a form of one of the words
+        WHEN the numbers are checked
+        THEN the number is not reported
+        """
+        assert find_ungrounded_numbers(f"Ve 3. {sample} x", ["nothing"]) == []
+
+
+class TestOrdinalRunsInLinearTime:
+    """A long run that ends in no word is read in linear time, with and without copies."""
+
+    @pytest.mark.parametrize("unit", _UNITS)
+    def test_a_hundred_thousand_characters_of_one_run_finish_quickly(self, unit):
+        """
+        GIVEN 100 000 characters made of one repeated unit of a run of numbers
+        WHEN the numbers are checked, and checked again with a copy of a name
+        THEN both finish within a few seconds
+        """
+        text = unit * (100_000 // len(unit))
+        started = time.perf_counter()
+
+        find_ungrounded_numbers(text, [text])
+        find_ungrounded_numbers(text, [text], copies=("Plan 1 x",))
+
+        assert time.perf_counter() - started < 5.0

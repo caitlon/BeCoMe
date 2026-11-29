@@ -53,7 +53,7 @@ _NAME_POOL = [
     # Names that start with a word an ordinal takes, hold a run or cut one, or hold a number that
     # follows a word of the list.
     "kroku 2027", "hodnota 5", "a 12. hodnota", "12. hodnota x", "Plan 2. kroku", "st. Plan 7",
-    "nejlep\u0161\u00ed 42", "st.COVID-19",
+    "nejlep\u0161\u00ed 42", "st.COVID-19", "st.Plan 7",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
@@ -89,7 +89,7 @@ _MARKERS = [
 _ORDINAL_PIECES = [
     "Ve 2. kroku ", "5. kv\u011btna ", "12. ro\u010dn\u00edk ", "3. nejlep\u0161\u00ed ", "v 19. st. ",
     "11. a 12. hodnota ", "1., 2. a 3. krok ", "3.\u20135. m\u00edsto ", "11. a 12. v po\u0159ad\u00ed ",
-    "Ve 12. st.COVID-19 ", "57. million ", "12. units ", "7. pilot ",
+    "Ve 12. st.COVID-19 ", "v 19. st.", "57. million ", "12. units ", "7. pilot ",
 ]
 _WORDS = [
     "and", "gave", "Pilot", "v2", "is", "total", "COVID-19", "Qwen3", "a.b", "\u3010", "\u3011",

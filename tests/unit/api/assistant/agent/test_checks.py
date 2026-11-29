@@ -533,7 +533,7 @@ class TestFindUngroundedNumbers:
 
     def test_an_ordinal_inside_a_sentence_is_not_a_number(self):
         """
-        GIVEN a Czech ordinal (a number, a dot, a lowercase word)
+        GIVEN a Czech ordinal (a number, a dot, a Czech word that follows an ordinal)
         WHEN the numbers are checked against a grounding with no digits
         THEN the ordinal is not flagged
         """

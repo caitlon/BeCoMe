@@ -107,8 +107,6 @@ _ORDINAL_WORDS = (
     # time
     r"stolet\u00edm?",
     r"tis\u00edcilet\u00edm?",
-    r"st\.",
-    r"stol\.",
     r"l\u00e9ta",
     r"letech",
     r"rok(?:u|em)?",
@@ -149,18 +147,30 @@ _ORDINAL_WORDS = (
     r"verz(?:e|i|\u00ed)",
     r"sc\u00e9n\u00e1\u0159(?:e|i|em)?",
     r"projekt(?:u|em)?",
+    r"alternativ(?:a|y|\u011b|u|ou)",
+    r"krit\u00e9ri(?:um|a|u|em)",
     # parts of a document or a table
     r"kapitol(?:a|y|e|u|ou)",
-    r"kap\.",
     r"\u010d\u00e1st(?:i|\u00ed)?",
     r"odd\u00edl(?:u|em)?",
     r"odstav(?:ec|ce|ci|cem)",
-    r"odst\.",
     r"\u010dl\u00e1n(?:ek|ku|kem)",
-    r"\u010dl\.",
     r"stran(?:a|y|\u011b|u|ou)",
     r"sloup(?:ec|ce|ci|cem)",
     r"\u0159\u00e1d(?:ek|ku|kem)",
+)
+# The abbreviations that end in a dot (``st.``, ``stol.``, ``kap.``, ``odst.``, ``cl.`` with its
+# diacritic) and follow an ordinal like the words. They take no look at what follows: a copy of a
+# name can start right after the dot, since the character before it is no letter, so a check that
+# no word character follows would let a masked copy change whether the number is an ordinal
+# (``Ve 12. st.Plan 5 x`` with a name ``Plan 5``). After a letter no copy can start, so the
+# words keep the check.
+_ORDINAL_ABBREVIATIONS = (
+    r"st\.",
+    r"stol\.",
+    r"kap\.",
+    r"odst\.",
+    r"\u010dl\.",
 )
 # What joins the numbers of one run (``11. a 12. hodnota``, ``1., 2. a 3. krok``,
 # ``3.-5. krok`` with a dash): a conjunction between blanks, a comma with or without blanks after
@@ -170,10 +180,13 @@ _ORDINAL_LINK = (
     rf"|,(?:{_ORDINAL_BLANK})?|(?:{_ORDINAL_BLANK})?[\-\u2013](?:{_ORDINAL_BLANK})?)"
 )
 # An ordinal inside a sentence, as Czech writes it: one or two digits and a dot, a run of such
-# numbers joined by ``_ORDINAL_LINK`` if there is one, then the blanks and one of the words.
+# numbers joined by ``_ORDINAL_LINK`` if there is one, then the blanks and one of the words or
+# abbreviations. A run holds at most ten numbers, so that the scan stays linear: a long run that
+# never ends in a word would be matched again from each of its numbers. In a longer run the
+# numbers before the last ten are checked.
 _ORDINAL = re.compile(
-    rf"(?<![\d.,])\d{{1,2}}\.(?:{_ORDINAL_LINK}\d{{1,2}}\.)*{_ORDINAL_BLANK}"
-    rf"(?:{'|'.join(_ORDINAL_WORDS)})(?!\w)"
+    rf"(?<![\d.,])\d{{1,2}}\.(?:{_ORDINAL_LINK}\d{{1,2}}\.){{0,9}}{_ORDINAL_BLANK}"
+    rf"(?:(?:{'|'.join(_ORDINAL_WORDS)})(?!\w)|(?:{'|'.join(_ORDINAL_ABBREVIATIONS)}))"
 )
 # The number and the dot of an ordinal, the part that is taken away.
 _ORDINAL_NUMBER = re.compile(r"\d{1,2}\.")
@@ -793,10 +806,11 @@ def _drop_ordinals(text: str) -> str:
     """Remove the numbers of Czech ordinals, such as the ``2.`` in ``Ve 2. kroku``.
 
     An ordinal is a number of one or two digits and a dot before one of the words of
-    ``_ORDINAL_WORDS``, or each number of a run joined by a conjunction, a comma or a dash that
-    ends in such a word (``11. a 12. hodnota``). The number and its dot go, each one of a run,
-    and the words stay. The same number before any other word (``57. million``, ``12. units``)
-    stays and is checked.
+    ``_ORDINAL_WORDS`` or ``_ORDINAL_ABBREVIATIONS``, or each number of a run joined by a
+    conjunction, a comma or a dash that ends in such a word (``11. a 12. hodnota``). A run holds
+    at most ten numbers, so that the scan stays linear; in a longer run the numbers before the
+    last ten are checked. The number and its dot go, each one of a run, and the words stay. The
+    same number before any other word (``57. million``, ``12. units``) stays and is checked.
 
     :param text: The text to clean.
     :return: The text without the numbers of the ordinals.
@@ -982,9 +996,9 @@ def _drop_marks(text: str) -> bytearray:
     :func:`_word_drops`), then the list numbering the plain scan drops (see
     :func:`_numbering_spans`) is marked, whole from the start of its line through the whitespace
     after it, and removed, and last each ordinal (see :func:`_drop_ordinals`) is marked, its
-    numbers and its word. Each is found on exactly the text the plain scan reads at that step, so a
-    name the plain scan takes away can end the word of an ordinal (``Ve 12. st.COVID-19``, where
-    ``COVID-19`` goes and ``st.`` is a whole word again), and the ordinal is found only after it.
+    numbers and its word. Each is found on exactly the text the plain scan reads at that step, so
+    the masked scan meets the same ordinals whatever the earlier steps took away: a name such as
+    ``COVID-19`` takes the number of ``COVID-19. kroku`` with it, and no ordinal is marked there.
 
     Whether a marker is numbering depends on the markers before it, so a copy that masked one
     would change what the markers after it are; whether a number is an ordinal depends on the words
@@ -1262,8 +1276,7 @@ def find_ungrounded_numbers(
     :func:`repeated_names`), so that a number beside a name that the name does not hold stays
     ungrounded, whatever a copy changes around it. A copy grounds nothing: the same number
     written anywhere else in the answer is checked as usual. A masked copy becomes a filler like
-    any other dropped token, so a minus right
-    after it is not read as a sign.
+    any other dropped token, so a minus right after it is not read as a sign.
 
     :param answer: The model's final answer text.
     :param grounding_texts: Everything the answer may legitimately quote: the source
