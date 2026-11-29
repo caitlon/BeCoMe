@@ -97,8 +97,8 @@ _CASES = [
     # A copy must not change how the rest of the text is read.
     _case("url-ends-inside-its-copy", "https://x.y/Budget 2027;99999", (_B,), ["99999"]),
     _case("name-in-a-url-path", "See https://x.y/Jana/reports/2024 now", ("Jana",), []),
-    _case("ordinal-before-lowercase-copy", "Podle 2. pilot 2027 vysly dobre.", ("pilot 2027",), []),
-    _case("ordinal-before-lowercase-name", "See 3. van der Berg gave 5.", ("van der Berg",), [], ["5"]),
+    _case("number-before-a-lowercase-copy-is-checked", "Podle 2. pilot 2027 vysly dobre.", ("pilot 2027",), ["2"]),
+    _case("number-before-a-lowercase-name-is-checked", "See 3. van der Berg gave 5.", ("van der Berg",), ["3"], ["5"]),
     _case("sentence-end-before-capital-copy", "See 3. Budget 2027 now.", (_B,), ["3"]),
     # A copy grounds nothing.
     _case("number-alone", "The figure is 2027.", (_B,), ["2027"]),

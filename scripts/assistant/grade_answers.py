@@ -189,8 +189,9 @@ def stated_numbers(answer: str) -> set[Decimal]:
 
     Links, URLs, citations, dates, identifiers such as ``COVID-19``, list numbering (a number at
     the start of a line that is 1, or repeats or follows the latest item of an earlier list
-    written the same way) and ordinals are not numbers. A token that can be read several ways
-    (``30,68`` is 30.68 or 30 and 68) contributes every reading.
+    written the same way) and Czech ordinals (one or two digits and a dot before a Czech word that
+    follows an ordinal) are not numbers. A token that can be read several ways (``30,68`` is 30.68
+    or 30 and 68) contributes every reading.
 
     :param answer: The answer text.
     :return: The values.

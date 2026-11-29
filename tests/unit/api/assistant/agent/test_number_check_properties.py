@@ -5,8 +5,10 @@ supports, the ones a copy of a project name explains and the ones a copy of an e
 explains. The example tests in ``test_checks_copy_boundaries.py`` and
 ``test_checks_copy_drops.py`` pin single shapes; these draw answers that mix URLs, link
 targets, brackets, URL schemes (whole and cut), dates, citations, list markers (numbering and
-numbers that are data), copies of names and stated numbers, and check what must hold for every
-one of them. The last class draws lists, and copies of names that may cover a marker.
+numbers that are data), Czech ordinals (alone, in runs, glued to a name) and numbers before other
+words, copies of names and stated numbers, and check what must hold for every one of them. The
+last two classes draw lists, and sentences with ordinals and with data numbers, with copies of
+names that may cover a marker or cut an ordinal.
 
 The name lists of a turn are named in ``_LISTS`` and the names the answers repeat come from
 ``_NAME_POOL``, so a further list or a further shape of a name is a line there.
@@ -48,12 +50,17 @@ _NAME_POOL = [
     "Plan A 2\ndoc x\n>", "Plan A 2\ndoc x\n#", "Plan A 2\ndoc x\n*", "Plan A 2\ndoc x\n_",
     "_\thttp://x", "*_\thttp://x", "*Plan 5*", "_Plan 5_", "> Plan 5", "# Plan 5", "- Plan 5",
     "Plan 5\n-", "Plan\t5\n*\t",
+    # Names that start with a word an ordinal takes, hold a run or cut one, or hold a number that
+    # follows a word of the list.
+    "kroku 2027", "hodnota 5", "a 12. hodnota", "12. hodnota x", "Plan 2. kroku", "st. Plan 7",
+    "nejlep\u0161\u00ed 42", "st.COVID-19", "st.Plan 7",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
     "Plan", "Pilot", "Source", "doc", "Budget", "x.y", "http", "https:", "//", "/", ":", "[", "]",
     "(", ")", " ", " ", " ", "1", "2", "3", "5", "7", "2027", ".", ",", "-", "\t", "\n",
-    "\u3010", "\u3011", ">", "#", "*", "_",
+    "\u3010", "\u3011", ">", "#", "*", "_", "kroku", "hodnota", "a", "12.", "kv\u011btna", "\u2013",
+    "st.", "COVID-19",
 ]
 _NUMBERS = ["1", "2", "3", "5", "7", "9", "12", "17", "42", "99", "2027", "1999", "7351", "100", "3.14"]
 _URLS = [
@@ -76,6 +83,13 @@ _MARKERS = [
     "\n-  1. \n", " -1.*_\t", "\n>  1. ", "\n#  1. ", "\n*  1.* ", "\n_  1. ",
     # Not numbering: a number that opens no list and follows none.
     "\n5000. ", "\n2027) ", "\n# 2027. ", "\n>  4. ", "\n-  4. \n", "\n(7) ", "\n9. Total ",
+]
+# Czech ordinals (alone, in runs, glued to a name that the scan takes away) and numbers before
+# words that no ordinal takes: the first group is no data, the second is checked.
+_ORDINAL_PIECES = [
+    "Ve 2. kroku ", "5. kv\u011btna ", "12. ro\u010dn\u00edk ", "3. nejlep\u0161\u00ed ", "v 19. st. ",
+    "11. a 12. hodnota ", "1., 2. a 3. krok ", "3.\u20135. m\u00edsto ", "11. a 12. v po\u0159ad\u00ed ",
+    "Ve 12. st.COVID-19 ", "v 19. st.", "57. million ", "12. units ", "7. pilot ",
 ]
 _WORDS = [
     "and", "gave", "Pilot", "v2", "is", "total", "COVID-19", "Qwen3", "a.b", "\u3010", "\u3011",
@@ -177,6 +191,7 @@ def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
         st.sampled_from(_CITATIONS),
         st.sampled_from(_DATES),
         st.sampled_from(_MARKERS),
+        st.sampled_from(_ORDINAL_PIECES),
         st.sampled_from(_WORDS),
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
@@ -547,3 +562,103 @@ class TestListShapedAnswers:
         plain = set(find_ungrounded_numbers(turn.answer, turn.grounds))
         assert set(find_ungrounded_numbers(turn.answer, turn.grounds, copies=names)) <= plain
         assert set(ungrounded) <= plain
+
+
+# The sentences of an ordinal answer. An ordinal is a number from 1 to 12 before a word an ordinal
+# takes, alone or in a run; a data number is one the answer writes nowhere else, from a set apart
+# from 1 to 12, before a word no ordinal takes.
+# fmt: off
+_ORDINAL_PREFIXES = ["", "Ve ", "na ", "v ", "Podle "]
+_ORDINAL_TAKERS = [
+    "kroku", "místě", "ročník", "st.", "nejlepší", "hodnota", "sloupci",
+]
+_ORDINAL_RUNS = [
+    "{a}. {w}", "{a}. a {b}. {w}", "{a}., {b}. a {c}. {w}", "{a}.\u2013{b}. {w}",
+    "{a}. do {b}. {w}", "{a}. - {b}. {w}",
+]
+_ORDINAL_DATA = ["57", "68", "79", "86", "93"]
+_ORDINAL_DATA_WORDS = ["million", "units", "total", "pilot"]
+_ORDINAL_DATA_SENTENCES = ["The value {n}. {w} here", "{n}. {w} more"]
+# fmt: on
+
+
+@dataclass(frozen=True)
+class _OrdinalTurn:
+    """A turn whose answer holds ordinals and data numbers, and the numbers of each kind."""
+
+    turn: _Turn
+    ordinals: list[str]
+    data: list[str]
+
+
+@st.composite
+def _ordinal_turns(draw: st.DrawFn) -> _OrdinalTurn:
+    """Draw sentences with ordinals and with data numbers, and names cut from them."""
+    sentences: list[str] = []
+    ordinals: list[str] = []
+    for _ in range(draw(st.integers(1, 4))):
+        a, b, c = (draw(st.integers(1, 12)) for _ in range(3))
+        run = draw(st.sampled_from(_ORDINAL_RUNS))
+        ordinals.extend(str(n) for n, key in ((a, "{a}"), (b, "{b}"), (c, "{c}")) if key in run)
+        prefix = draw(st.sampled_from(_ORDINAL_PREFIXES))
+        word = draw(st.sampled_from(_ORDINAL_TAKERS))
+        sentences.append(prefix + run.format(a=a, b=b, c=c, w=word))
+    data = draw(st.lists(st.sampled_from(_ORDINAL_DATA), max_size=3, unique=True))
+    for number in data:
+        sentence = draw(st.sampled_from(_ORDINAL_DATA_SENTENCES))
+        sentences.append(sentence.format(n=number, w=draw(st.sampled_from(_ORDINAL_DATA_WORDS))))
+    answer = " ".join(draw(st.permutations(sentences)))
+    shown: list[str] = []
+    for _ in range(draw(st.integers(1, 3))):
+        if draw(st.booleans()):
+            shown.append(draw(st.sampled_from(sentences)))
+        else:
+            start = draw(st.integers(0, len(answer) - 1))
+            shown.append(answer[start : start + draw(st.integers(4, 18))])
+    names: dict[str, list[str]] = {kind: [] for kind in _LISTS}
+    for name in shown:
+        for kind in draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1)):
+            names[kind].append(name)
+    return _OrdinalTurn(_Turn(answer, names, []), ordinals, data)
+
+
+class TestOrdinalShapedAnswers:
+    """An answer with Czech ordinals and data numbers is read the same with copies as without."""
+
+    @_SETTINGS
+    @given(_ordinal_turns())
+    def test_data_is_listed_once_and_an_ordinal_in_no_list(self, drawn):
+        """
+        GIVEN sentences with Czech ordinals (numbers 1 to 12 before a word an ordinal takes,
+              alone or in a run) and with data numbers before other words, and names that are
+              pieces of the answer cut anywhere or whole sentences
+        WHEN its numbers are checked
+        THEN each data number is in the plain scan and in exactly one list, and no number of an
+             ordinal is in any list
+        """
+        turn = drawn.turn
+
+        ungrounded, named = _run(turn)
+
+        lists = [ungrounded, *named.values()]
+        plain = find_ungrounded_numbers(turn.answer, turn.grounds)
+        for number in drawn.data:
+            assert number in plain, (number, plain)
+            assert sum(number in each for each in lists) == 1, (number, lists)
+        for number in drawn.ordinals:
+            assert all(number not in each for each in lists), (number, lists)
+
+    @_SETTINGS
+    @given(_ordinal_turns())
+    def test_the_masked_scan_reads_no_number_the_plain_scan_lacks(self, drawn):
+        """
+        GIVEN such an answer and names cut from it, some of which cut an ordinal
+        WHEN it is checked with every name as a copy
+        THEN the masked scan holds no number the plain scan does not report
+        """
+        turn = drawn.turn
+        names = [name for each in turn.names.values() for name in each]
+
+        plain = set(find_ungrounded_numbers(turn.answer, turn.grounds))
+
+        assert set(find_ungrounded_numbers(turn.answer, turn.grounds, copies=names)) <= plain

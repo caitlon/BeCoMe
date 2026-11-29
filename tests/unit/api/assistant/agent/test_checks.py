@@ -533,19 +533,19 @@ class TestFindUngroundedNumbers:
 
     def test_an_ordinal_inside_a_sentence_is_not_a_number(self):
         """
-        GIVEN a Czech ordinal (a number, a dot, a lowercase word)
+        GIVEN a Czech ordinal (a number, a dot, a Czech word that follows an ordinal)
         WHEN the numbers are checked against a grounding with no digits
         THEN the ordinal is not flagged
         """
         assert find_ungrounded_numbers("Ve 2. kroku se pocita mediana.", ["nothing"]) == []
 
-    def test_an_ordinal_before_a_lowercase_letter_with_a_diacritic(self):
+    def test_an_ordinal_before_a_czech_word_with_a_diacritic(self):
         """
-        GIVEN an ordinal followed by a lowercase letter with a diacritic
+        GIVEN an ordinal followed by a Czech word written with a diacritic
         WHEN the numbers are checked
         THEN the ordinal is not flagged
         """
-        answer = "Ve 3. \N{LATIN SMALL LETTER C WITH CARON}ast"
+        answer = "Ve 3. \N{LATIN SMALL LETTER C WITH CARON}\N{LATIN SMALL LETTER A WITH ACUTE}sti"
 
         assert find_ungrounded_numbers(answer, ["nothing"]) == []
 
