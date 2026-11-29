@@ -1021,20 +1021,26 @@ def _drop_marks(text: str) -> bytearray:
     for find, filler, is_drop in _DROP_STEPS:
         ranges = find(text)
         if is_drop:
-            for start, end in ranges:
-                for original in index[start:end]:
-                    marks[original] = 1
+            _mark_spans(marks, index, ranges)
         text, index = _replace_mapped(text, index, ranges, filler)
     text, index = _replace_mapped(text, index, _word_drops(text), _DROPPED)
     spans = _numbering_spans(text)
+    _mark_spans(marks, index, spans)
+    text, index = _replace_mapped(text, index, spans, "")
+    _mark_spans(marks, index, [found.span() for found in _ORDINAL.finditer(text)])
+    return marks
+
+
+def _mark_spans(marks: bytearray, index: list[int], spans: Iterable[tuple[int, int]]) -> None:
+    """Mark the characters of the first text that the spans of a later text came from.
+
+    :param marks: One byte per character of the first text, set to 1 where it is marked.
+    :param index: For each character of the later text, the position it came from in the first.
+    :param spans: ``(start, end)`` pairs in the later text.
+    """
     for start, end in spans:
         for original in index[start:end]:
             marks[original] = 1
-    text, index = _replace_mapped(text, index, spans, "")
-    for found in _ORDINAL.finditer(text):
-        for original in index[found.start() : found.end()]:
-            marks[original] = 1
-    return marks
 
 
 def _replace_ranges(text: str, ranges: list[tuple[int, int]], filler: str) -> str:
