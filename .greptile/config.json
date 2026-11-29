@@ -3,6 +3,7 @@
   "commentTypes": ["logic", "syntax"],
   "skipReview": "AUTOMATIC",
   "fixWithAI": true,
+  "shouldUpdateDescription": false,
   "excludeAuthors": ["dependabot[bot]", "*-bot"],
   "excludeBranches": ["dependabot/**"],
   "ignorePatterns": "CLAUDE.md\nuv.lock\nfrontend/package-lock.json\nfrontend/src/components/ui/**\nfrontend/src/vite-env.d.ts\nfrontend/dist/**\nfrontend/coverage/**\nhtmlcov/**\ncoverage.xml\nnode_modules/**\n**/__pycache__/**\nexamples/visualizations/**/*.ipynb\n**/*.min.js\n**/*.generated.*",
