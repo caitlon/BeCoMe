@@ -98,7 +98,9 @@ class SafeTextFormatter(logging.Formatter):
     The base class reuses ``record.exc_text`` when it is set, and a handler that ran earlier with
     a plain formatter sets it to the standard library's text. So :meth:`format` always sets it
     from :meth:`formatException` first, whatever it held: this formatter never reuses a cached
-    traceback, and a handler that runs later and reuses it gets the reduced text.
+    traceback, and a handler that runs later and reuses it gets the reduced text. A record that
+    has ``exc_text`` but no ``exc_info``, as a socket handler's receiver builds it, carries text
+    this formatter cannot reduce, so ``exc_text`` is cleared and the text is not written.
     """
 
     @override
@@ -110,6 +112,9 @@ class SafeTextFormatter(logging.Formatter):
         """
         if record.exc_info:
             record.exc_text = self.formatException(record.exc_info)
+        else:
+            # Text with no exception behind it cannot be reduced, and the base class appends it.
+            record.exc_text = None
         return super().format(record)
 
     @override

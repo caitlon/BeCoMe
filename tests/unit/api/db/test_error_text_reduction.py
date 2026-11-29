@@ -199,7 +199,7 @@ class TestWhereAMessageCanHide:
         assert printed is not None
         assert text not in printed
         assert printed.count("ExceptionGroup\n") == 10
-        assert "1 more sub-exceptions not shown" in printed
+        assert "1 more sub-exception not shown" in printed
 
     def test_a_chain_that_cannot_be_printed_names_only_the_top_type(self, text: str):
         """

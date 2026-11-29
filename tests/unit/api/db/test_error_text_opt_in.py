@@ -1,7 +1,7 @@
 """Tests of the opt-in that lets a class keep the first line of its message.
 
 A class marked with ``keeps_its_message`` is for messages built from type names and code
-places. Only the exact class keeps its message, in a traceback and in an error event.
+places. Only the exact class keeps its message in a traceback.
 """
 
 import logging
@@ -10,6 +10,7 @@ import uuid
 
 import pytest
 
+from api.assistant.errors import AssistantTurnFailedError
 from api.db import error_text
 from api.db.error_text import (
     ExcInfo,
@@ -65,8 +66,6 @@ def test_the_marked_classes_are_exactly_the_one_of_the_assistant():
     WHEN the set of classes that keep their message is read
     THEN it holds the failed-turn error and no other class
     """
-    from api.assistant.errors import AssistantTurnFailedError
-
     assert {AssistantTurnFailedError} == error_text._KEEPING_THEIR_MESSAGE
 
 
@@ -163,3 +162,41 @@ class TestAMarkedClass:
 
         assert "failed on KeyError at module.py:7" in written
         assert text not in written
+
+
+class TestTheChainOfAStreamThatFailedAfterItStarted:
+    """The chain Starlette raises once a stream's response has started, as the formatters write it."""
+
+    @pytest.mark.parametrize("formatter", [SafeTextFormatter, JsonLogFormatter])
+    def test_the_failed_turn_keeps_its_message_and_starlettes_text_is_absent(
+        self, formatter: type[logging.Formatter]
+    ):
+        """
+        GIVEN a handled error replaced by the failed-turn error raised from none, and a runtime
+            error raised from that, as Starlette does
+        WHEN a record that holds the chain is written by the text and the JSON formatter
+        THEN the failed-turn line holds its type and place, the runtime error's line is its
+            class alone, and Starlette's text is absent
+        """
+        starlette_text = "Caught handled exception, " + "but response already started."
+        try:
+            try:
+                raise ValueError("handled")
+            except ValueError:
+                raise AssistantTurnFailedError("ValueError", "api/x.py:1") from None
+        except AssistantTurnFailedError as failed:
+            try:
+                raise RuntimeError(starlette_text) from failed
+            except RuntimeError:
+                exc_info = sys.exc_info()
+        record = logging.LogRecord("api.x", logging.ERROR, __file__, 1, "failed", None, exc_info)
+
+        written = formatter().format(record)
+        lines = (record.exc_text or "").splitlines()
+
+        assert (
+            "api.assistant.errors.AssistantTurnFailedError: "
+            "a chat turn failed on ValueError raised at api/x.py:1"
+        ) in lines
+        assert lines[-1] == "RuntimeError"
+        assert starlette_text not in written

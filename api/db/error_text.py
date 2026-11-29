@@ -437,7 +437,8 @@ def _render(
                     member, member.__traceback__, database_errors, printed, parts, group_level + 1
                 )
         if len(shown) < len(members):
-            parts.append(f"\n... {len(members) - len(shown)} more sub-exceptions not shown\n")
+            left = len(members) - len(shown)
+            parts.append(f"\n... {left} more sub-exception{'' if left == 1 else 's'} not shown\n")
 
 
 def _unprintable(value: object) -> str:

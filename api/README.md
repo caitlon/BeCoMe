@@ -96,7 +96,7 @@ api/
 ├── dependencies.py     # DI factories + authorization
 ├── exceptions.py       # API exception hierarchy
 ├── sentry_filter.py    # What reaches the error tracker: request-data allowlist, database error text
-├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason before it is logged
+├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason for the error tracker and a copied message
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```
 
@@ -399,10 +399,10 @@ query shape and timing instead. If drain volume from dev's DEBUG stream becomes 
 console keeps DEBUG, the drain does not.
 
 Unhandled exceptions return an opaque 500 and reach Sentry when `SENTRY_DSN` carries a value.
-The log record of such an exception keeps the frames and the chain of causes. It prints a
-non-database exception by its class name, a database error by its reduced first line with the
-SQLSTATE and the schema names, and a class marked `keeps_its_message` by the first line of its
-message.
+The log record of such an exception keeps the frames and the chain of causes and contexts,
+exception groups included. It prints a non-database exception by its class name, a database error
+by its reduced first line with the SQLSTATE and the schema names, and a class marked
+`keeps_its_message` by the first line of its message.
 With the `BETTERSTACK_*` variables in place, the API also ships its logs to Better Stack through
 `logtail-python`, one source per environment.
 

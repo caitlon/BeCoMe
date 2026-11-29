@@ -2,6 +2,8 @@
 
 import json
 import logging
+import sys
+import uuid
 from logging.handlers import RotatingFileHandler
 from unittest.mock import patch
 
@@ -231,6 +233,16 @@ def _database_error_record() -> logging.LogRecord:
     )
 
 
+def _plain_error_record(text: str) -> logging.LogRecord:
+    """Build an ERROR record whose exception is not a database error and holds ``text``."""
+    try:
+        raise KeyError(text)
+    except KeyError:
+        return _make_record(
+            name="api.test", level=logging.ERROR, msg="Unhandled exception", exc_info=sys.exc_info()
+        )
+
+
 class TestDatabaseErrorTextInLogs:
     """Every handler this module builds prints database errors without the quoted values."""
 
@@ -313,6 +325,59 @@ class TestDatabaseErrorTextInLogs:
 
         # THEN
         self._assert_reduced(output)
+
+    def test_better_stack_handler_ships_a_non_database_error_by_its_class(self):
+        """
+        GIVEN Better Stack settings and a handler that stands in for the real one
+        WHEN the handler formats a record whose exception holds a text
+        THEN the shipped text names the class and not the text
+        """
+        text = f"secret-{uuid.uuid4().hex}"
+        settings = _settings(
+            betterstack_source_token="tok",
+            betterstack_ingesting_host="s1.example.betterstackdata.com",
+        )
+        with patch("api.logging_config.LogtailHandler", _PlainHandler):
+            setup_logging(settings)
+        handler = next(h for h in logging.getLogger("api").handlers if isinstance(h, _PlainHandler))
+
+        output = handler.format(_plain_error_record(text))
+
+        assert text not in output
+        assert output.splitlines()[-1] == "KeyError"
+
+    def test_last_resort_handler_prints_a_non_database_error_by_its_class(self, monkeypatch):
+        """
+        GIVEN setup_logging has run
+        WHEN the last-resort handler formats a record whose exception holds a text
+        THEN the traceback names the class and not the text
+        """
+        text = f"secret-{uuid.uuid4().hex}"
+        last_resort = logging.lastResort
+        assert last_resort is not None
+        monkeypatch.setattr(last_resort, "formatter", None)
+        setup_logging(_settings())
+
+        output = last_resort.format(_plain_error_record(text))
+
+        assert text not in output
+        assert output.splitlines()[-1] == "KeyError"
+
+    @pytest.mark.parametrize("formatter", [JsonLogFormatter(), SafeTextFormatter()])
+    def test_traceback_text_without_an_exception_is_not_written(self, formatter):
+        """
+        GIVEN a record that carries traceback text but no exception, as a socket handler's
+            receiver builds it
+        WHEN the text or the JSON formatter writes it
+        THEN the text is not in the output
+        """
+        text = f"secret-{uuid.uuid4().hex}"
+        record = _make_record(name="api.test", level=logging.ERROR, msg="Unhandled exception")
+        record.exc_text = f"KeyError: {text}"
+
+        output = formatter.format(record)
+
+        assert text not in output
 
     def test_cached_traceback_on_the_record_is_the_reduced_one(self):
         """

@@ -414,8 +414,8 @@ def become_api_error_handler(request: Request, exc: BeCoMeAPIError) -> JSONRespo
 def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Handle any exception not covered by a more specific handler.
 
-    Logs the traceback at ERROR level, with the exceptions named as ``SafeTextFormatter`` in
-    ``api/logging_config.py`` prints them, and returns an opaque 500 so internal details never
+    Logs the traceback at ERROR level, with the exceptions reduced as ``SafeTextFormatter`` in
+    ``api/logging_config.py`` reduces them, and returns an opaque 500 so internal details never
     leak to the client.
 
     :param request: FastAPI request
