@@ -19,6 +19,7 @@ whose message is built from type names and code places.
 
 import re
 import traceback
+from contextlib import suppress
 from types import TracebackType
 
 import psycopg2  # type: ignore[import-untyped]  # no stubs ship with psycopg2
@@ -194,16 +195,16 @@ def first_exception(exc: BaseException) -> BaseException:
     or the context of an exception fails, the walk ends at the exception reached so far.
 
     :param exc: The exception whose chain to walk.
-    :return: ``exc`` itself when it has no earlier exception or its chain cannot be read.
+    :return: The exception reached when the walk ended: ``exc`` itself when it has no earlier
+        exception or the first read of its chain fails, otherwise the last exception read.
     """
     seen = {id(exc)}
     current = exc
-    try:
+    with suppress(Exception):  # a chain that cannot be read ends the walk where it is
         while (earlier := _earlier_exception(current)) is not None and id(earlier[0]) not in seen:
             current = earlier[0]
             seen.add(id(current))
-    except Exception:
-        return current
+    return current
     return current
 
 
