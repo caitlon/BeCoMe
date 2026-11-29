@@ -13,13 +13,18 @@ This compares what each app has, with the assistant switched on in both builds:
 * The exception handlers must be the same objects under the same keys. There is no deliberate
   difference today, so any difference is a bug in ``create_test_app()``.
 * The set of middleware classes (not their order or options) may differ only where
-  ``DELIBERATE_MIDDLEWARE_DIFFERENCES`` says so, each with the reason and the test that covers
-  the behaviour instead.
+  ``DELIBERATE_MIDDLEWARE_DIFFERENCES`` says so, each with the reason and the test files that
+  cover the behaviour instead. The table is checked both ways: a listed class must be absent
+  from the test app and present in the real app (built as a deploy builds it for a class
+  ``create_app()`` adds only on a deployed service), and every covering file it names must
+  exist.
 * The real app has the default-limits dependency and the test app leaves it out on purpose.
 
 The last test checks the behaviour the first one protects: the 429 the test app answers.
 """
 
+from dataclasses import dataclass
+from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
@@ -38,36 +43,74 @@ from api.middleware.security_headers import SecurityHeadersMiddleware
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from tests.integration.api.conftest import create_test_app
 from tests.shared.helpers import captured_log_records
-from tests.unit.api.route_table import real_app
+from tests.unit.api.route_table import deployed_real_app, real_app
+
+_REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
+
+
+@dataclass(frozen=True)
+class DeliberateDifference:
+    """A middleware the real app has and the test app leaves out on purpose.
+
+    :param reason: Why the test app leaves it out.
+    :param covered_in: The test files, from the repository root, that test its behaviour
+        instead.
+    :param deployed_only: Whether ``create_app()`` adds it only on a deployed service, so it
+        is looked for in the real app as a deploy builds it.
+    """
+
+    reason: str
+    covered_in: tuple[str, ...]
+    deployed_only: bool = False
+
 
 # Middleware the real app has and the test app leaves out, each with the reason and where the
 # behaviour is tested instead. Adding an entry is a decision, not a formality: say where the
 # behaviour is covered, and check that the file does cover it.
-DELIBERATE_MIDDLEWARE_DIFFERENCES: dict[type, str] = {
-    UnhandledErrorMiddleware: (
-        "Without it an exception no handler maps reaches TestClient raised, with its traceback, "
-        "so a broken integration test fails at the bug and not on an opaque 500. The 500 the "
-        "middleware answers is tested in tests/unit/api/middleware/test_unhandled_errors.py."
+DELIBERATE_MIDDLEWARE_DIFFERENCES: dict[type, DeliberateDifference] = {
+    UnhandledErrorMiddleware: DeliberateDifference(
+        reason=(
+            "Without it an exception no handler maps reaches TestClient raised, with its "
+            "traceback, so a broken integration test fails at the bug and not on an opaque 500."
+        ),
+        covered_in=("tests/unit/api/middleware/test_unhandled_errors.py",),
     ),
-    SecurityHeadersMiddleware: (
-        "Response headers only; no test that uses the test app reads them. Tested in "
-        "tests/unit/api/middleware/test_security_headers.py on a minimal app, and on the real "
-        "app's 429 in tests/integration/api/test_default_rate_limits.py."
+    SecurityHeadersMiddleware: DeliberateDifference(
+        reason=(
+            "Response headers only; no test that uses the test app reads them. Tested on a "
+            "minimal app, and on the real app's 429."
+        ),
+        covered_in=(
+            "tests/unit/api/middleware/test_security_headers.py",
+            "tests/integration/api/test_default_rate_limits.py",
+        ),
     ),
-    BodySizeLimitMiddleware: (
-        "Guards the request size, which no integration request approaches. Tested on the real "
-        "app and on minimal apps in tests/unit/api/middleware/test_body_size.py."
+    BodySizeLimitMiddleware: DeliberateDifference(
+        reason=(
+            "Guards the request size, which no integration request approaches. Tested on the "
+            "real app and on minimal apps."
+        ),
+        covered_in=("tests/unit/api/middleware/test_body_size.py",),
     ),
-    OriginLockMiddleware: (
-        "Added only when settings.is_deploy, so the real build in this test does not add it "
-        "either: it is listed so a deployed build is not mistaken for a gap. Tested on the real "
-        "app under the deployed profiles in tests/unit/api/middleware/test_origin_lock.py."
+    OriginLockMiddleware: DeliberateDifference(
+        reason=(
+            "Added only when settings.is_deploy, which no integration build is. Tested on the "
+            "real app under the deployed profiles."
+        ),
+        covered_in=("tests/unit/api/middleware/test_origin_lock.py",),
+        deployed_only=True,
     ),
-    CORSMiddleware: (
-        "Cross-origin headers and preflight; the test client sends no Origin. Tested on the "
-        "real app in tests/unit/api/test_main.py (exposed and allowed headers), in "
-        "tests/unit/api/middleware/test_origin_lock.py (a refusal keeps the CORS headers) and in "
-        "tests/integration/api/middleware/test_request_logging_wiring.py (the preflight)."
+    CORSMiddleware: DeliberateDifference(
+        reason=(
+            "Cross-origin headers and preflight; the test client sends no Origin. Tested on the "
+            "real app: the exposed and allowed headers, a refusal that keeps the CORS headers, "
+            "and the preflight."
+        ),
+        covered_in=(
+            "tests/unit/api/test_main.py",
+            "tests/unit/api/middleware/test_origin_lock.py",
+            "tests/integration/api/middleware/test_request_logging_wiring.py",
+        ),
     ),
 }
 
@@ -146,12 +189,13 @@ class TestMiddleware:
         self, assistant_settings
     ):
         """
-        GIVEN the real app and the integration test app
+        GIVEN the real app, built as a laptop and as a deploy builds it, and the test app
         WHEN the middleware only the real app has is listed
         THEN each of them is a key of DELIBERATE_MIDDLEWARE_DIFFERENCES
         """
         # WHEN
-        missing = _middleware_classes(real_app()) - _middleware_classes(create_test_app())
+        real = _middleware_classes(real_app()) | _middleware_classes(deployed_real_app())
+        missing = real - _middleware_classes(create_test_app())
         unexplained = missing - DELIBERATE_MIDDLEWARE_DIFFERENCES.keys()
 
         # THEN
@@ -174,6 +218,65 @@ class TestMiddleware:
         assert not stale, (
             f"in DELIBERATE_MIDDLEWARE_DIFFERENCES but now in the test app: "
             f"{sorted(cls.__name__ for cls in stale)}. Remove the entry."
+        )
+
+    def test_a_listed_difference_is_still_in_the_real_app(self, assistant_settings):
+        """
+        GIVEN the middleware the test app deliberately leaves out
+        WHEN the real app is built as the entry says, as a deploy or as a laptop builds it
+        THEN each class is in that build, and a deploy-only one is in no other,
+            so no entry outlives the middleware or the condition it describes
+        """
+        # GIVEN
+        laptop = _middleware_classes(real_app())
+        deployed = _middleware_classes(deployed_real_app())
+
+        # WHEN
+        gone = [
+            cls.__name__
+            for cls, entry in DELIBERATE_MIDDLEWARE_DIFFERENCES.items()
+            if cls not in (deployed if entry.deployed_only else laptop)
+        ]
+        not_deploy_only = [
+            cls.__name__
+            for cls, entry in DELIBERATE_MIDDLEWARE_DIFFERENCES.items()
+            if entry.deployed_only and cls in laptop
+        ]
+
+        # THEN
+        assert not gone, (
+            f"in DELIBERATE_MIDDLEWARE_DIFFERENCES but no longer in the real app: {sorted(gone)}. "
+            "Remove the entry, or check deployed_only against api/main.py::create_app()."
+        )
+        assert not not_deploy_only, (
+            f"marked deployed_only but in the real app a laptop builds: {sorted(not_deploy_only)}. "
+            "Clear deployed_only and correct the reason."
+        )
+
+    def test_every_covering_file_an_entry_names_exists(self):
+        """
+        GIVEN the middleware the test app deliberately leaves out
+        WHEN the test files each entry names as covering it are looked up
+        THEN every entry names at least one, and each of them exists
+        """
+        # WHEN
+        uncovered = sorted(
+            cls.__name__
+            for cls, entry in DELIBERATE_MIDDLEWARE_DIFFERENCES.items()
+            if not entry.covered_in
+        )
+        absent = sorted(
+            f"{cls.__name__}: {path}"
+            for cls, entry in DELIBERATE_MIDDLEWARE_DIFFERENCES.items()
+            for path in entry.covered_in
+            if not (_REPOSITORY_ROOT / path).is_file()
+        )
+
+        # THEN
+        assert not uncovered, f"entries that name no covering test file: {uncovered}"
+        assert not absent, (
+            f"covering test files that do not exist: {absent}. Name the file that now tests "
+            "the behaviour."
         )
 
 
