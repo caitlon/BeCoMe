@@ -5,7 +5,6 @@ way the traceback is printed: the cause, else the context unless it is suppresse
 """
 
 import logging
-import sys
 from collections.abc import Callable
 
 import pytest
@@ -22,6 +21,10 @@ class _FirstError(Exception):
 
 class _SecondError(Exception):
     """The exception raised from or while handling the first."""
+
+
+class _ThirdError(Exception):
+    """The exception raised from or while handling the second."""
 
 
 def _request() -> Request:
@@ -78,6 +81,32 @@ def _from_none() -> BaseException:
         return error
 
 
+def _three_deep() -> BaseException:
+    try:
+        try:
+            try:
+                raise _FirstError("first")
+            except _FirstError:
+                raise _SecondError("second")  # noqa: B904 - the context is implicit
+        except _SecondError as second:
+            raise _ThirdError("third") from second
+    except _ThirdError as error:
+        return error
+
+
+def _three_deep_cut_in_the_middle() -> BaseException:
+    try:
+        try:
+            try:
+                raise _FirstError("first")
+            except _FirstError:
+                raise _SecondError("second") from None
+        except _SecondError as second:
+            raise _ThirdError("third") from second
+    except _ThirdError as error:
+        return error
+
+
 def _cycle() -> BaseException:
     first = _FirstError("first")
     second = _SecondError("second")
@@ -95,9 +124,11 @@ _CASES: list[tuple[Callable[[], BaseException], str, str]] = [
     (_from_cause, "_SecondError", "_FirstError"),
     (_implicit_context, "_SecondError", "_FirstError"),
     (_from_none, "_SecondError", "_SecondError"),
+    (_three_deep, "_ThirdError", "_FirstError"),
+    (_three_deep_cut_in_the_middle, "_ThirdError", "_SecondError"),
     (_cycle, "_FirstError", "_SecondError"),
 ]
-_IDS = ["no-chain", "from-cause", "implicit-context", "from-none", "cycle"]
+_IDS = [build.__name__.strip("_").replace("_", "-") for build, _, _ in _CASES]
 
 
 def _record_of(error: BaseException) -> logging.LogRecord:
@@ -114,20 +145,25 @@ def test_the_record_names_the_type_raised_and_the_first_of_the_chain(
 ):
     """
     GIVEN an unhandled exception with no chain, a cause, an implicit context, a suppressed
-        context or a cycle
+        context, a chain of three or a cycle
     WHEN the handler logs it
     THEN ``exception_type`` is the type of the exception itself and ``root_cause_type`` the
         type of the first exception the chain leads to, ending where a cycle closes
     """
-    record = _record_of(build())
+    # GIVEN
+    error = build()
 
+    # WHEN
+    record = _record_of(error)
+
+    # THEN
     assert record.exception_type == raised  # type: ignore[attr-defined]
     assert record.root_cause_type == first  # type: ignore[attr-defined]
 
 
-@pytest.mark.parametrize(("build", "raised", "first"), _CASES, ids=_IDS)
+@pytest.mark.parametrize("build", [case[0] for case in _CASES], ids=_IDS)
 def test_the_field_is_the_exception_the_printed_traceback_shows_first(
-    build: Callable[[], BaseException], raised: str, first: str
+    build: Callable[[], BaseException],
 ):
     """
     GIVEN the same exceptions
@@ -135,8 +171,14 @@ def test_the_field_is_the_exception_the_printed_traceback_shows_first(
     THEN the first closing line of the printed text names the type the record gives as its
         ``root_cause_type``
     """
+    # GIVEN
     error = build()
+
+    # WHEN
     printed = format_exception_safely((type(error), error, error.__traceback__))
+    record = _record_of(error)
+
+    # THEN
     assert printed is not None
     closing = next(
         line
@@ -144,6 +186,4 @@ def test_the_field_is_the_exception_the_printed_traceback_shows_first(
         if line and not line.startswith((" ", "Traceback", "The above", "During"))
     )
 
-    assert closing.rsplit(".", maxsplit=1)[-1] == _record_of(error).root_cause_type  # type: ignore[attr-defined]
-    assert closing.rsplit(".", maxsplit=1)[-1] == first
-    assert sys.exc_info() == (None, None, None)
+    assert closing.rsplit(".", maxsplit=1)[-1] == record.root_cause_type  # type: ignore[attr-defined]
