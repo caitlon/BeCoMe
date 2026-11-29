@@ -8,7 +8,9 @@ integration test stays green. The 429 was the case that showed it: the test app 
 slowapi's raw handler, so no test saw the ``rate_limit_exceeded`` log record or the
 ``Retry-After`` header clients get from ``rate_limit_handler``.
 
-This compares what each app has, with the assistant switched on in both builds:
+This compares what each app has, with the assistant switched on in the test app and in the
+real app a laptop builds (the real app a deploy builds, read for its middleware only, has it
+off):
 
 * The exception handlers must be the same objects under the same keys. There is no deliberate
   difference today, so any difference is a bug in ``create_test_app()``.
@@ -202,7 +204,8 @@ class TestMiddleware:
         assert not unexplained, (
             f"middleware only in the real app, without a reason: "
             f"{sorted(cls.__name__ for cls in unexplained)}. Add it to create_test_app() or "
-            "to DELIBERATE_MIDDLEWARE_DIFFERENCES with the reason and the test that covers it."
+            "to DELIBERATE_MIDDLEWARE_DIFFERENCES as a DeliberateDifference with the reason, the "
+            "covering test files and deployed_only=True if only a deployed service adds it."
         )
 
     def test_a_listed_difference_is_still_a_difference(self, assistant_settings):
@@ -257,7 +260,7 @@ class TestMiddleware:
         """
         GIVEN the middleware the test app deliberately leaves out
         WHEN the test files each entry names as covering it are looked up
-        THEN every entry names at least one, and each of them exists
+        THEN every entry names at least one, and each is a file inside the repository
         """
         # WHEN
         uncovered = sorted(
@@ -269,14 +272,16 @@ class TestMiddleware:
             f"{cls.__name__}: {path}"
             for cls, entry in DELIBERATE_MIDDLEWARE_DIFFERENCES.items()
             for path in entry.covered_in
-            if not (_REPOSITORY_ROOT / path).is_file()
+            if Path(path).is_absolute()
+            or ".." in Path(path).parts
+            or not (_REPOSITORY_ROOT / path).is_file()
         )
 
         # THEN
         assert not uncovered, f"entries that name no covering test file: {uncovered}"
         assert not absent, (
             f"covering test files that do not exist: {absent}. Name the file that now tests "
-            "the behaviour."
+            "the behaviour, as a path from the repository root."
         )
 
 

@@ -208,8 +208,8 @@ def unaccounted_routes(routes: Iterable[object]) -> list[str]:
 
 # The settings a deployed service needs before ``create_app`` adds its deploy-only
 # middleware, all dummies: nothing is connected to, because no lifespan starts. ``None``
-# removes a variable: ``TESTING`` keeps the prod profile from counting as a deploy, and a
-# Railway marker would hold the build to the assistant's deploy rules.
+# removes a variable, so the build does not depend on what the caller's environment holds;
+# the prod profile counts as a deploy either way.
 _DEPLOYED_BUILD_ENV: dict[str, str | None] = {
     "APP_ENV": "prod",
     "SECRET_KEY": "a-sufficiently-strong-secret-value",  # pragma: allowlist secret
@@ -250,17 +250,19 @@ def _build_real_app(env: dict[str, str | None], *, deployed: bool) -> FastAPI:
         cwd = os.getcwd()
         os.chdir(scratch)
         try:
+            # Imported before the environment is patched: modules such as the rate limiter
+            # build their state from the settings at import, and that state outlives the build.
+            import api.main
+
             with mock.patch.dict(os.environ, kept):
                 for name in env.keys() - kept.keys():
                     os.environ.pop(name, None)
                 get_settings.cache_clear()
                 try:
-                    from api.main import create_app
-
                     assert get_settings().is_deploy is deployed, (
                         f"the build was meant to be deployed={deployed}"
                     )
-                    return create_app()
+                    return api.main.create_app()
                 finally:
                     get_settings.cache_clear()
         finally:
