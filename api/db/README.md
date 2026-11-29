@@ -145,9 +145,9 @@ api/db/
 ```
 
 `error_text.py` decides what the text of an exception may show in a log traceback, and the Sentry
-filter takes its database reduction from the same module. A database
-error prints its type, the first line of its message cut at the first quote mark, the SQLSTATE
-and the constraint, table and column names. Every other exception prints its class name alone,
-because the message of any exception can hold what a user wrote. The frames and the chain of
-causes and contexts stay. A class whose message is built from a type name and a code place can
-mark itself with `keeps_its_message` and then prints the first line of that message.
+filter takes its database reduction from the same module. A database error prints its type, the
+first line of its message cut at the first quote mark, the SQLSTATE and the constraint, table and
+column names. Every other exception prints its class name alone, because the message of any
+exception can hold what a user wrote. The frames and the chain of causes and contexts stay. A class
+whose message is built from a type name and a code place can mark itself with `keeps_its_message`
+and then prints the first line of that message.

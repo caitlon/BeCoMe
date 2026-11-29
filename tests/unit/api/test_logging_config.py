@@ -200,8 +200,6 @@ class TestJsonLogFormatter:
         try:
             raise ValueError("boom")
         except ValueError:
-            import sys
-
             record = _make_record(msg="unhandled", level=logging.ERROR, exc_info=sys.exc_info())
 
         # WHEN
@@ -332,6 +330,7 @@ class TestDatabaseErrorTextInLogs:
         WHEN the handler formats a record whose exception holds a text
         THEN the shipped text names the class and not the text
         """
+        # GIVEN
         text = f"secret-{uuid.uuid4().hex}"
         settings = _settings(
             betterstack_source_token="tok",
@@ -341,8 +340,10 @@ class TestDatabaseErrorTextInLogs:
             setup_logging(settings)
         handler = next(h for h in logging.getLogger("api").handlers if isinstance(h, _PlainHandler))
 
+        # WHEN
         output = handler.format(_plain_error_record(text))
 
+        # THEN
         assert text not in output
         assert output.splitlines()[-1] == "KeyError"
 
@@ -352,14 +353,17 @@ class TestDatabaseErrorTextInLogs:
         WHEN the last-resort handler formats a record whose exception holds a text
         THEN the traceback names the class and not the text
         """
+        # GIVEN
         text = f"secret-{uuid.uuid4().hex}"
         last_resort = logging.lastResort
         assert last_resort is not None
         monkeypatch.setattr(last_resort, "formatter", None)
         setup_logging(_settings())
 
+        # WHEN
         output = last_resort.format(_plain_error_record(text))
 
+        # THEN
         assert text not in output
         assert output.splitlines()[-1] == "KeyError"
 
@@ -371,12 +375,15 @@ class TestDatabaseErrorTextInLogs:
         WHEN the text or the JSON formatter writes it
         THEN the text is not in the output
         """
+        # GIVEN
         text = f"secret-{uuid.uuid4().hex}"
         record = _make_record(name="api.test", level=logging.ERROR, msg="Unhandled exception")
         record.exc_text = f"KeyError: {text}"
 
+        # WHEN
         output = formatter.format(record)
 
+        # THEN
         assert text not in output
 
     def test_cached_traceback_on_the_record_is_the_reduced_one(self):
