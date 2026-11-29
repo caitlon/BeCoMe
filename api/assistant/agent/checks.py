@@ -186,8 +186,8 @@ _ORDINAL_LINK = (
 # numbers joined by ``_ORDINAL_LINK`` if there is one, then the blanks and one of the words or
 # abbreviations. A run holds at most ten numbers, so that the scan stays linear: a long run that
 # never ends in a word would be matched again from each of its numbers. In a longer run the
-# numbers before the last ten are checked; in one joined by commas with no blank after them all
-# of its numbers are checked, as no run starts right after a comma (the lookbehind).
+# numbers before the last ten are checked. No run starts at a number right after a comma with no
+# blank (the lookbehind), so a longer run whose links are all such commas is checked whole.
 _ORDINAL = re.compile(
     rf"(?<![\d.,])\d{{1,2}}\.(?:{_ORDINAL_LINK}\d{{1,2}}\.){{0,9}}{_ORDINAL_BLANK}"
     rf"(?:(?:{'|'.join(_ORDINAL_WORDS)})(?!\w)|(?:{'|'.join(_ORDINAL_ABBREVIATIONS)}))"
@@ -813,8 +813,8 @@ def _drop_ordinals(text: str) -> str:
     ``_ORDINAL_WORDS`` or ``_ORDINAL_ABBREVIATIONS``, or each number of a run joined by a
     conjunction, a comma or a dash that ends in such a word (``11. a 12. hodnota``). A run holds at
     most ten numbers, so that the scan stays linear; in a longer run the numbers before the last ten
-    are checked, and in one joined by commas with no blank after them all of its numbers are
-    checked, as no run starts right after a comma. The number and its dot go, each one of a run, and
+    are checked. No run starts at a number right after a comma with no blank, so a longer run whose
+    links are all such commas is checked whole. The number and its dot go, each one of a run, and
     the words stay. The same number before any other word (``57. million``, ``12. units``) stays and
     is checked.
 
