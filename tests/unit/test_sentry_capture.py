@@ -64,6 +64,42 @@ def _keep_sdk_state() -> Iterator[None]:
 class TestCapturingTransport:
     """The context manager leaves scopes, client and registries as it found them."""
 
+    def test_scope_data_set_before_is_hidden_inside_and_back_afterwards(self):
+        """GIVEN data on both scopes; WHEN inside the helper; THEN it is hidden, then back."""
+        # GIVEN: a bound client, because a scope keeps no breadcrumb without one
+        sentry_sdk.get_global_scope().set_client(
+            sentry_sdk.Client(
+                dsn=FAKE_DSN,
+                transport=_Silent(),
+                default_integrations=False,
+                auto_enabling_integrations=False,
+            )
+        )
+        isolation = sentry_sdk.get_isolation_scope()
+        current = sentry_sdk.get_current_scope()
+        isolation.set_tag("before_isolation", "yes")
+        current.set_tag("before_current", "yes")
+        isolation.add_breadcrumb(message="before_isolation")
+        current.add_breadcrumb(message="before_current")
+        try:
+            # WHEN
+            with capturing_transport():
+                inner_isolation = sentry_sdk.get_isolation_scope()
+                inner_current = sentry_sdk.get_current_scope()
+
+                # THEN
+                assert "before_isolation" not in inner_isolation._tags
+                assert "before_current" not in inner_current._tags
+                assert not list(inner_isolation._breadcrumbs)
+                assert not list(inner_current._breadcrumbs)
+            assert isolation._tags["before_isolation"] == "yes"
+            assert current._tags["before_current"] == "yes"
+            assert [c["message"] for c in isolation._breadcrumbs] == ["before_isolation"]
+            assert [c["message"] for c in current._breadcrumbs] == ["before_current"]
+        finally:
+            isolation.clear()
+            current.clear()
+
     def test_scopes_and_scope_data_are_the_same_afterwards(self):
         """GIVEN scopes before; WHEN a tag and a breadcrumb are set inside; THEN none leaks."""
         # GIVEN
@@ -173,3 +209,16 @@ class TestAppSentry:
             # THEN
             assert not set(_DISABLED) & set(integrations)
         assert _disabled_state() == [set(_DISABLED), set(_DISABLED)]
+
+    def test_a_transport_from_the_application_init_is_refused(self, monkeypatch):
+        """GIVEN an init that passes its own transport; WHEN app_sentry runs; THEN TypeError."""
+
+        # GIVEN
+        def init_with_own_transport(settings) -> None:
+            sentry_sdk.init(dsn=settings.sentry_dsn, transport=_Silent())
+
+        monkeypatch.setattr("api.main._init_sentry", init_with_own_transport)
+
+        # WHEN / THEN
+        with pytest.raises(TypeError), app_sentry():
+            pass
