@@ -404,9 +404,10 @@ exception groups included. It prints a non-database exception by its class name,
 by its reduced first line with the SQLSTATE and the schema names, and a class marked
 `keeps_its_message` by the first line of its message. The record's `root_cause_type` field names
 the first exception of that chain, next to `exception_type`, which names the exception itself.
-In the error event the `value` of every exception is empty, except for a database error, which
-keeps its reduced text, and a marked class, which keeps its first line. The type, module and
-frames stay.
+In the error event the `value` of every
+exception is empty, except for a database error, which keeps its reduced text, and a marked class,
+which keeps its first line when the filter can pair the event's entry with the exception. An entry
+it cannot pair is blanked. The type, module and frames stay.
 With the `BETTERSTACK_*` variables in place, the API also ships its logs to Better Stack through
 `logtail-python`, one source per environment.
 

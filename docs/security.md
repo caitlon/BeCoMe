@@ -1007,7 +1007,8 @@ type and place.
 The error tracker's event carries no exception message either. The Sentry filter sets the `value`
 of every entry of `exception.values` to an empty string, and the `type`, `module`, `mechanism` and
 frames stay. A database error keeps its reduced text, and an exception of a class marked
-`keeps_its_message` keeps the first line of its message. An exception reported without a traceback
+`keeps_its_message` keeps the first line of its message when the filter can pair the event's entry
+with the exception. An entry it cannot pair is blanked. An exception reported without a traceback
 reaches the tracker with its type alone, so such events group by type.
 A failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
 carries one fixed reason label, `(connection failure: <label>)`, and the Sentry event gets the tag

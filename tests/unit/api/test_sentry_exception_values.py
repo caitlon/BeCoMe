@@ -6,6 +6,7 @@ and keeps only the reduced text of a database error. Each text is built at run t
 source line in a frame holds it.
 """
 
+import copy
 import logging
 import sys
 import uuid
@@ -292,6 +293,57 @@ class TestTheFilterCalledDirectly:
         assert result["tags"][CONNECTION_FAILURE_TAG] == "refused"
         assert text not in repr(result)
 
+    def test_a_non_dict_entry_is_left_and_the_dict_entries_are_still_paired(self, text: str):
+        """
+        GIVEN the event of an application error raised from a statement error and a driver
+            error, with a non-dict entry put between the entries
+        WHEN the filter runs
+        THEN the non-dict entry is unchanged, the database entries keep their reduced text and
+            the application error is blank
+        """
+        wrapped, orig = psycopg3_unique_violation()
+        _, inner, _ = raised(wrapped, orig)
+        try:
+            raise _CustomError(f"signup failed for {text}") from inner
+        except _CustomError:
+            exc_info = sys.exc_info()
+        event, hint = event_from_exception(exc_info, client_options=_OPTIONS)
+        entries = event["exception"]["values"]
+        assert len(entries) == 3
+        stray = f"stray {text}"
+        entries.insert(1, stray)
+
+        result = scrub_request_data(event, hint)
+
+        values = result["exception"]["values"]
+        assert values[1] == stray
+        by_type = {v["type"]: v["value"] for v in values if isinstance(v, dict)}
+        assert by_type["_CustomError"] == ""
+        assert by_type["IntegrityError"].startswith("(psycopg.errors.UniqueViolation)")
+        assert by_type["UniqueViolation"].startswith("duplicate key value violates")
+
+    def test_the_mechanism_of_every_entry_is_unchanged(self, text: str):
+        """
+        GIVEN the event of an application error raised from a statement error and a driver
+            error, each entry with a mechanism
+        WHEN the filter runs
+        THEN every entry has the mechanism it had before
+        """
+        wrapped, orig = psycopg3_unique_violation()
+        _, inner, _ = raised(wrapped, orig)
+        try:
+            raise _CustomError(f"signup failed for {text}") from inner
+        except _CustomError:
+            exc_info = sys.exc_info()
+        event, hint = event_from_exception(exc_info, client_options=_OPTIONS)
+        before = [copy.deepcopy(v.get("mechanism")) for v in event["exception"]["values"]]
+        assert len(before) == 3
+        assert all(before)
+
+        result = scrub_request_data(event, hint)
+
+        assert [v.get("mechanism") for v in result["exception"]["values"]] == before
+
 
 class _PlacesError(Exception):
     """An exception whose message is built from a type name and a place."""
@@ -299,6 +351,13 @@ class _PlacesError(Exception):
 
 class _SubPlacesError(_PlacesError):
     """A subclass of the marked class, which is not marked itself."""
+
+
+class _BadStringPlacesError(Exception):
+    """A marked class whose own text cannot be computed."""
+
+    def __str__(self) -> str:
+        raise RuntimeError("no text")
 
 
 class TestAMarkedClassInAnEvent:
@@ -310,6 +369,7 @@ class TestAMarkedClassInAnEvent:
         marked = set(error_text._KEEPING_THEIR_MESSAGE)
         monkeypatch.setattr(error_text, "_KEEPING_THEIR_MESSAGE", marked)
         error_text.keeps_its_message(_PlacesError)
+        error_text.keeps_its_message(_BadStringPlacesError)
 
     @staticmethod
     def _event_of(error: BaseException) -> tuple[Any, Any]:
@@ -379,3 +439,51 @@ class TestAMarkedClassInAnEvent:
         kept = sentry_events()
         assert [v["value"] for v in _values(kept)] == ["failed on KeyError at module.py:7"]
         assert text not in kept.serialized()
+
+    @pytest.mark.parametrize(
+        "error",
+        [_PlacesError(""), _BadStringPlacesError()],
+        ids=["empty-message", "str-raises"],
+    )
+    def test_a_message_that_gives_no_line_is_blanked(self, error: BaseException):
+        """
+        GIVEN the event of a marked exception whose message is empty or cannot be computed
+        WHEN the filter runs
+        THEN the entry's value is the empty string and nothing raises
+        """
+        event, hint = self._event_of(error)
+
+        result = scrub_request_data(event, hint)
+
+        assert [v["value"] for v in result["exception"]["values"]] == [""]
+
+    def test_a_marked_exception_in_a_chain_keeps_its_line_and_its_neighbours_are_blank(
+        self, text: str
+    ):
+        """
+        GIVEN the event of an application error raised from a marked exception that was raised
+            from a key error, each with text in its message
+        WHEN the filter runs
+        THEN only the marked entry has a value, its first line, and the others are empty
+        """
+        try:
+            try:
+                try:
+                    raise KeyError(f"cause {text}")
+                except KeyError as root:
+                    raise _PlacesError(f"failed at module.py:7\nsecond {text}") from root
+            except _PlacesError as marked:
+                raise _CustomError(f"outer {text}") from marked
+        except _CustomError:
+            event, hint = event_from_exception(sys.exc_info(), client_options=_OPTIONS)
+        assert text in repr(event)
+
+        result = scrub_request_data(event, hint)
+
+        by_type = {v["type"]: v["value"] for v in result["exception"]["values"]}
+        assert by_type == {
+            "KeyError": "",
+            "_PlacesError": "failed at module.py:7",
+            "_CustomError": "",
+        }
+        assert text not in repr(result)
