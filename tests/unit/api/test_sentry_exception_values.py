@@ -329,7 +329,8 @@ class TestTheFilterCalledDirectly:
         GIVEN an event with entries that have frames and a hint whose exception has a
             ``__cause__`` that raises when read
         WHEN the filter runs
-        THEN the event is returned, every value is empty and the type and frames stay
+        THEN the event is returned, the value of each of these non-database entries is empty and
+            the type and frames stay
         """
 
         class UnreadableChainError(Exception):

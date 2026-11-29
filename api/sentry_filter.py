@@ -81,7 +81,8 @@ def _exception_objects(hint: object) -> tuple[list[BaseException], set[int]]:
 
     :param hint: SDK hint for the event; its ``exc_info`` names the exception.
     :return: Every exception reachable from the hint's exception, and the ids of the database
-        errors among them. Both are empty when the hint carries no exception.
+        errors among them. Both are empty when the hint carries no exception or the chain cannot be
+        read.
     """
     exc_info = hint.get("exc_info") if isinstance(hint, dict) else None
     top = exc_info[1] if isinstance(exc_info, tuple) and len(exc_info) == 3 else None
@@ -90,7 +91,7 @@ def _exception_objects(hint: object) -> tuple[list[BaseException], set[int]]:
     try:
         return exception_chain(top), {id(member) for member in database_error_chain(top)}
     except Exception:
-        # A chain that cannot be read leaves every entry blank, and the event is still sent.
+        # No entry is paired, so each stays blank unless it names a database module.
         return [], set()
 
 
