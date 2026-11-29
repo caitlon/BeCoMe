@@ -908,7 +908,8 @@ request already fails and the caller already knows. A request that ends in the 5
 handler's `revocation_store_request_failed` record at ERROR.
 
 Unhandled errors hit a catch-all `500` handler and, when `SENTRY_DSN` carries a value,
-Sentry.
+Sentry. The handler's `unhandled_exception` record carries `exception_type`, the class of the
+exception, and `root_cause_type`, the class of the first exception its traceback prints.
 
 Better Stack watches the deployed services from outside and from the logs. Besides the
 monitor on `https://www.becomify.app/`, two uptime monitors call `/api/v1/health` through

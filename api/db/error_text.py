@@ -186,6 +186,23 @@ def _earlier_exception(exc: BaseException) -> tuple[BaseException, str] | None:
     return None
 
 
+def first_exception(exc: BaseException) -> BaseException:
+    """Return the exception a traceback of ``exc`` prints first.
+
+    The walk goes through :func:`_earlier_exception` until there is none or it would return to an
+    exception it has seen, as the printing does for a cycle.
+
+    :param exc: The exception whose chain to walk.
+    :return: ``exc`` itself when it has no earlier exception.
+    """
+    seen = {id(exc)}
+    current = exc
+    while (earlier := _earlier_exception(current)) is not None and id(earlier[0]) not in seen:
+        current = earlier[0]
+        seen.add(id(current))
+    return current
+
+
 def is_database_module(module: object) -> bool:
     """Tell whether a module name belongs to SQLAlchemy or a PostgreSQL driver.
 
