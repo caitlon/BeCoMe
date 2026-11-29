@@ -14,7 +14,7 @@ import pytest
 from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in, repeated_names
 from tests.unit.api.assistant.agent.test_checks_copy_drops import _DECORATION, _sorted_out
 
-_COUNTING = "Plan:\n1. first\n2. second\n3. third"
+_COUNTING = "Plan:\n1. First\n2. Second\n3. Third"
 _TEN = "\n".join(f"{n}. Item" for n in range(1, 11))
 
 
@@ -27,21 +27,23 @@ def _case(name, answer, expected):
 # fmt: off
 _NUMBERING = [
     _case("counting-up", _COUNTING, []),
-    _case("one-on-every-line", "1. a\n1. b\n1. c", []),
-    _case("a-single-first-item", "1. only", []),
-    _case("a-number-repeated", "1. a\n2. b\n2. c", []),
+    _case("one-on-every-line", "1. A\n1. B\n1. C", []),
+    _case("a-single-first-item", "1. Only", []),
+    _case("a-number-repeated", "1. A\n2. B\n2. C", []),
     _case("ten-after-nine", _TEN, []),
-    _case("nested-list-that-returns-to-the-outer-one", "1. a\n   1. x\n   2. y\n   3. z\n2. b", []),
-    _case("sloppy-indentation-and-marks", "1. a\n2) b\n  3. c", []),
-    _case("bullets-between-the-items", "1. a\n- bullet\n2. b\n* bullet\n3. c", []),
-    _case("list-resumed-after-a-paragraph", "1. a\n2. b\n\nA paragraph of text.\n\n3. c", []),
-    _case("bracketed-items", "(1) a\n(2) b\n(3) c", []),
-    _case("closing-bracket-items", "1) a\n2) b\n3) c", []),
-    _case("block-quote", "> 1. a\n> 2. b\n> 3. c", []),
-    _case("bold-numbers", "**1.** a\n**2.** b\n**3.** c", []),
+    _case("nested-list-that-returns-to-the-outer-one", "1. A\n   1. X\n   2. Y\n   3. Z\n2. B", []),
+    _case("sloppy-indentation-and-marks", "1. A\n2) B\n  3. C", []),
+    _case("bullets-between-the-items", "1. A\n- Bullet\n2. B\n* Bullet\n3. C", []),
+    _case("list-resumed-after-a-paragraph", "1. A\n2. B\n\nA paragraph of text.\n\n3. C", []),
+    _case("bracketed-items", "(1) A\n(2) B\n(3) C", []),
+    _case("closing-bracket-items", "1) A\n2) B\n3) C", []),
+    _case("block-quote", "> 1. A\n> 2. B\n> 3. C", []),
+    _case("bold-numbers", "**1.** A\n**2.** B\n**3.** C", []),
     _case("headings", "## 1. Intro\ntext\n## 2. Data\ntext\n## 3. Method", []),
     _case("full-width-digits", "\uff11. Alpha\n\uff12. Beta", []),
-    _case("every-list-has-its-own-count", "1. a\n2. b\n> 1. c\n> 2. d\n- 1. e\n- 2. f", []),
+    _case("block-quote-with-plain-lines-between", "> 1. A\n> Note\n> 2. B", []),
+    _case("leading-zeros", "01. A\n02. B", []),
+    _case("every-list-has-its-own-count", "1. A\n2. B\n> 1. C\n> 2. D\n- 1. E\n- 2. F", []),
 ]
 # Numbers at the start of a line that are data: they are read as written.
 _DATA = [
@@ -59,6 +61,10 @@ _DATA = [
     _case("a-number-that-skips-ahead", "1. A\n2. B\n4. Units", ["4"]),
     _case("a-number-of-another-decoration", "1. A\n2. B\n> 3. Units", ["3"]),
     _case("a-bracketed-number-with-no-closing-bracket", "(1. Alpha", ["1"]),
+    _case("a-number-with-leading-zeros-that-opens-no-list", "007. A", ["007"]),
+    _case("a-nine-digit-number-that-continues-nothing", "1. A\n" + "9" * 9 + ". B", ["9" * 9]),
+    _case("a-ten-digit-number-at-a-line-start", "1. A\n" + "1" * 10 + ". B", ["1" * 10]),
+    _case("windows-line-endings", "x\r\n1. A\r\n2. B\r\n5000. C", ["5000"]),
     _case("full-width-total", "\uff15\uff10\uff10\uff10. Units", ["\uff15\uff10\uff10\uff10"]),
 ]
 # fmt: on
@@ -151,6 +157,7 @@ _NAME_COVERS_A_MARKER = [
     pytest.param("Plan\n1) Alpha\n2) Beta\n3) Gamma", "Plan\n1", id="name-before-a-closing-bracket-item"),
     pytest.param("### 1. Budget plan\n### 2. Next\n### 3. Last", "### 1. Budget plan", id="decorated-name"),
     pytest.param("Budget plan\n1. Alpha\n2. Beta", "Budget plan\n1. Alpha", id="name-covers-the-item"),
+    pytest.param("Plan\n1. A\n2. B", "Plan\n1.", id="name-ends-at-the-closing-mark"),
     pytest.param("Alpha\n1. Budget plan\n2. Next\n3. Last", "Alpha\n1. Budget plan",
                  id="name-reaches-back-over-a-line"),
 ]
@@ -192,6 +199,23 @@ class TestACopyThatCoversNumbering:
         assert find_ungrounded_numbers(answer, []) == ["5000"]
         assert _sorted_out(answer, project=["Budget 5000"]) == ([], ["5000"], [])
         assert _sorted_out(answer, expert=["Budget 5000"]) == ([], [], ["5000"])
+
+    def test_a_name_that_opens_with_a_number_holds_it_unless_it_is_a_first_item(self):
+        """
+        GIVEN a name that opens with 6, and a name that opens with 1
+        WHEN the numbers the names hold are read
+        THEN the first holds 6 and the second none: read alone, a leading 1 is list numbering
+        """
+        assert numbers_in(["6. Plan"]) == {"6"}
+        assert numbers_in(["1. Plan"]) == set()
+
+    def test_a_number_that_a_repeated_name_holds_is_listed_as_the_names(self):
+        """
+        GIVEN an expert's name that opens with 6, repeated by the answer
+        WHEN the answer goes through the number check of a turn
+        THEN 6 is listed as the expert's: not ungrounded, and not lost
+        """
+        assert _sorted_out("See 6. Plan now.", expert=["6. Plan"]) == ([], [], ["6"])
 
     def test_a_list_number_alone_in_a_name_is_read_in_the_answer_as_it_is_there(self):
         """

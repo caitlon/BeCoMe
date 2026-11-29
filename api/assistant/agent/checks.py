@@ -5,7 +5,7 @@ assistant, so an offline evaluation script can use them as they are.
 """
 
 import re
-from collections import Counter, deque
+from collections import Counter, defaultdict, deque
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
@@ -760,7 +760,7 @@ def _numbering_spans(text: str) -> list[tuple[int, int]]:
         through the whitespace after it, in order and apart.
     """
     latest: dict[tuple[str, str], int] = {}
-    held: dict[str, Counter[int]] = {}
+    held: defaultdict[str, Counter[int]] = defaultdict(Counter)
     spans: list[tuple[int, int]] = []
     for match in _LIST_MARKER.finditer(text):
         decoration, bracket, digits, closing = match.groups()
@@ -768,7 +768,7 @@ def _numbering_spans(text: str) -> list[tuple[int, int]]:
             continue
         number = int(digits)
         key = _LIST_KEY.sub("", decoration)
-        numbers = held.setdefault(key, Counter())
+        numbers = held[key]
         if number != 1 and not (numbers[number] or numbers[number - 1]):
             continue
         item = (key, _LIST_INDENT.sub("", decoration))
@@ -988,16 +988,17 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     that mixes letters and digits stays, only its digit tail goes, and a capitalised name
     before a hyphen and digits goes whole), list numbering, and last ordinals. List numbering
     is a number at the start of a line (``1.``, ``2)``, ``(3)``, behind markdown decoration)
-    that is 1, or repeats or follows the number of the latest item of a list before it with
-    the same decoration (see :func:`_numbering_spans`); any other number there, such as a
-    year or a total, stays and is read like a number anywhere. Invisible characters go before
+    that is 1, or repeats or follows the number of the latest item of an earlier list with the
+    same decoration (see :func:`_numbering_spans`); any other number there, such as a year or
+    a total, stays and is read like a number anywhere. Invisible characters go before
     everything else so that no pattern is cut by one. Links and URLs go next so that a digit
-    in an address is never read; citations go before the words because ``[doc1]`` is a citation; dates and words go before numbering and
-    ordinals because those match on a number and a dot. A URL, a citation, a date, a
-    name and a digit tail are each replaced by a filler that is not whitespace, so a
-    hyphen right after one (``[1]-5``) is not read as a minus sign and the digits around
-    it do not run together. Verbatim copies of the fields the model was shown go right after
-    the invisible characters (see :func:`_mask_copies`), ahead of the other drops.
+    in an address is never read; citations go before the words because ``[doc1]`` is a
+    citation; dates and words go before numbering and ordinals because those match on a
+    number and a dot. A URL, a citation, a date, a name and a digit tail are each replaced by
+    a filler that is not whitespace, so a hyphen right after one (``[1]-5``) is not read as a
+    minus sign and the digits around it do not run together. Verbatim copies of the fields
+    the model was shown go right after the invisible characters (see :func:`_mask_copies`),
+    ahead of the other drops.
 
     :param answer: The model's final answer text.
     :param copies: The free-text fields whose digits are part of a copy.

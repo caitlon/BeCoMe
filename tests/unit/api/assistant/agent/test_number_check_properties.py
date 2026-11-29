@@ -89,12 +89,13 @@ _MAX_EXAMPLES = 300
 _SETTINGS = settings(max_examples=_MAX_EXAMPLES, deadline=None, derandomize=True)
 
 # The pieces of a list-shaped answer. A marker is its decoration, a number and a closing mark. A
-# number that continues a list is 1 or follows the last item under the same decoration; a data
-# number is one the answer writes nowhere else. The words hold no digit.
+# number that continues a list is 1, or repeats or follows the last item under the same
+# decoration; a data number is one the answer writes nowhere else. The words hold no digit and
+# start with a capital, so that no ordinal rule can hide a number.
 # fmt: off
 _LIST_PREFIXES = ["", "  ", "    ", "\t", "> ", "### ", "- ", "**"]
 _LIST_CLOSERS = [".", ")", ".**"]
-_LIST_WORDS = ["Alpha", "Beta", "Budget plan", "Units", "first item", "Plan"]
+_LIST_WORDS = ["Alpha", "Beta", "Budget plan", "Units", "First item", "Plan"]
 _LIST_TEXT = ["A paragraph of text.", "Plan", "Budget", "", "- a bullet", "* another bullet"]
 _DATA_NUMBERS = ["4821", "7733", "6190", "2468", "8350", "1999"]
 _LIST_NAMES = ["1. Budget plan", "Plan\n1", "Budget\n2", "Plan\n1. Alpha", "### 1. Plan"]
@@ -471,7 +472,7 @@ def _list_turns(draw: st.DrawFn) -> _ListTurn:
     data: list[str] = []
     latest: dict[str, int] = {}
     for _ in range(draw(st.integers(2, 9))):
-        kind = draw(st.sampled_from(["next", "next", "first", "data", "text"]))
+        kind = draw(st.sampled_from(["next", "next", "repeat", "first", "data", "text"]))
         if kind == "text":
             lines.append(draw(st.sampled_from(_LIST_TEXT)))
             continue
@@ -481,7 +482,12 @@ def _list_turns(draw: st.DrawFn) -> _ListTurn:
             number = draw(st.sampled_from(_DATA_NUMBERS))
             data.append(number)
         else:
-            latest[key] = 1 if kind == "first" else latest.get(key, 0) + 1
+            if kind == "first":
+                latest[key] = 1
+            elif kind == "repeat":
+                latest[key] = latest.get(key, 1)
+            else:
+                latest[key] = latest.get(key, 0) + 1
             number = str(latest[key])
             numbering.append(number)
         closer = draw(st.sampled_from(_LIST_CLOSERS))
