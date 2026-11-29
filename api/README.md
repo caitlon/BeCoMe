@@ -95,8 +95,8 @@ api/
 ├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
 ├── exceptions.py       # API exception hierarchy
-├── sentry_filter.py    # What reaches the error tracker: request-data allowlist, database error text
-├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason for the error tracker and a copied message
+├── sentry_filter.py    # What reaches the error tracker: request-data allowlist, exception values
+├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```
 
@@ -404,6 +404,9 @@ exception groups included. It prints a non-database exception by its class name,
 by its reduced first line with the SQLSTATE and the schema names, and a class marked
 `keeps_its_message` by the first line of its message. The record's `root_cause_type` field names
 the first exception of that chain, next to `exception_type`, which names the exception itself.
+In the error event the `value` of every exception is empty, except for a database error, which
+keeps its reduced text, and a marked class, which keeps its first line. The type, module and
+frames stay.
 With the `BETTERSTACK_*` variables in place, the API also ships its logs to Better Stack through
 `logtail-python`, one source per environment.
 

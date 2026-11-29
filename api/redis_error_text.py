@@ -2,11 +2,12 @@
 
 redis-py rewrites the message of an error a pipeline raises: it puts ``Command # <n>``, the
 text of the failed command, key included, and ``of pipeline caused error:`` in front of the
-server's reason. A log traceback prints only the class of such an error. The error tracker's
-event reads the message, and so does the store that copies it into the ``RevocationStoreError``
-it raises, so the cut applies there. :func:`drop_pipeline_command` cuts the message back to the
-server's reason. A connection or timeout error is not rewritten, and the address of the
-application's own store (a host and port, or a socket path) stays in it.
+server's reason. A log traceback prints only the class of such an error, and the error tracker's
+event holds no exception message, so for both the cut is a second layer. The store that copies
+the message into the ``RevocationStoreError`` it raises still depends on it.
+:func:`drop_pipeline_command` cuts the message back to the server's reason. A connection or
+timeout error is not rewritten, and the address of the application's own store (a host and port,
+or a socket path) stays in it.
 """
 
 import re
