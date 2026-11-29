@@ -247,3 +247,28 @@ def test_an_unreadable_chain_ends_the_walk_where_it_was_reached(monkeypatch: pyt
     # THEN
     assert reached is error
     assert record.root_cause_type == record.exception_type  # type: ignore[attr-defined]
+
+
+def test_a_link_that_cannot_be_read_ends_the_walk_at_the_last_one_read(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """
+    GIVEN an exception raised from a cause whose own ``__cause__`` raises when read
+    WHEN the first exception is looked up and the handler logs it
+    THEN the walk returns that cause and the record names its type as ``root_cause_type``,
+        beside the type of the exception itself as ``exception_type``
+    """
+    # GIVEN
+    monkeypatch.setattr(logging.getLogger("api.exception"), "propagate", False)
+    unreadable = _UnreadableChainError("unreadable")
+    error = _FirstError("first")
+    error.__cause__ = unreadable
+
+    # WHEN
+    reached = first_exception(error)
+    record = _record_of(error)
+
+    # THEN
+    assert reached is unreadable
+    assert record.exception_type == "_FirstError"  # type: ignore[attr-defined]
+    assert record.root_cause_type == "_UnreadableChainError"  # type: ignore[attr-defined]
