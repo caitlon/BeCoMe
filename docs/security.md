@@ -1004,15 +1004,15 @@ library's text for them to reuse. A class whose message is built from a type nam
 can mark itself with `keeps_its_message` and then prints the first line of that message. Only
 `AssistantTurnFailedError` does, so a stream that fails after it started still shows the failed
 type and place.
-The error tracker's event carries no exception message other than a database error's reduced first
-line, which includes an unpaired entry from a SQLAlchemy or driver module, and the first line of a
-marked class. The Sentry filter sets the `value` of every entry of `exception.values` to an empty
-string, and the `type`, `module`, `mechanism` and frames stay. A database error keeps its reduced
-text, and an exception of a class marked `keeps_its_message` keeps the first line of its message
-when the filter can pair the event's entry with the exception. An entry it cannot pair is blanked,
-except one that names a SQLAlchemy or driver module, which keeps the first line of its message cut
-at the first quote mark. An exception of any other kind reported without a traceback reaches the
-tracker as its type alone, with no frames.
+The error tracker's event carries no exception message other than two kinds. One is a database
+error's reduced text, which an unpaired entry from a SQLAlchemy or driver module also keeps. The
+other is the first line of a marked class. The Sentry filter sets the `value` of every entry of
+`exception.values` to an empty string, and the `type`, `module`, `mechanism` and frames stay. A
+database error keeps its reduced text, and an exception of a class marked `keeps_its_message`
+keeps the first line of its message when the filter can pair the event's entry with the exception.
+An entry it cannot pair is blanked, except one that names a SQLAlchemy or driver module, which
+keeps the first line of its message cut at the first quote mark. An exception of any other kind
+reported without a traceback reaches the tracker as its type alone, with no frames.
 A failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
 carries one fixed reason label, `(connection failure: <label>)`, and the Sentry event gets the tag
 `db.connection_failure` with the same label. The labels are `authentication`, `unknown_database`,
