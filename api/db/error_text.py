@@ -144,7 +144,8 @@ def keeps_its_message[T: type[BaseException]](kind: T) -> T:
     Only for a class whose message is built from type names and code places, never from the
     text of another exception, a request, a user's input or a row. A traceback then prints the
     first line of the message after the type, and an error event carries it as the entry's
-    value; the notes of the exception are still dropped. Only the marked class itself keeps its
+    value when the filter can pair the entry with the exception; an entry it cannot pair is
+    blanked. The notes of the exception are still dropped. Only the marked class itself keeps its
     message: a subclass is reduced to its type unless it is marked too. A class nothing has
     imported cannot be raised, so marking is a decision made where the class is defined.
 

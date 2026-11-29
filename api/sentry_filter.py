@@ -166,7 +166,8 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     unchanged, so the filter never raises and never drops an event.
 
     :param event: The event the SDK is about to send, modified in place.
-    :param hint: SDK hint for the event; its ``exc_info`` is used to find the database errors.
+    :param hint: SDK hint for the event; its ``exc_info`` is used to find the database errors and
+        the exception of a class marked with :func:`api.db.error_text.keeps_its_message`.
     :return: The same event, with its request data and exception messages reduced.
     """
     request = event.get("request")
