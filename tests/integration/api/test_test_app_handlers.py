@@ -308,7 +308,7 @@ class TestMiddleware:
     )
     def test_a_covering_path_counts_only_as_a_file_inside_the_repository(
         self, path: str, accepted: bool
-    ):
+    ) -> None:
         """
         GIVEN a covering path as an entry would name it
         WHEN it is checked
