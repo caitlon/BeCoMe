@@ -10,7 +10,7 @@ from collections.abc import Callable
 import pytest
 from starlette.requests import Request
 
-from api.db.error_text import format_exception_safely
+from api.db.error_text import first_exception, format_exception_safely
 from api.middleware.exception_handlers import unhandled_exception_handler
 from tests.shared.helpers import captured_log_records
 
@@ -25,6 +25,14 @@ class _SecondError(Exception):
 
 class _ThirdError(Exception):
     """The exception raised from or while handling the second."""
+
+
+class _UnreadableChainError(Exception):
+    """An exception whose cause cannot be read."""
+
+    @property
+    def __cause__(self) -> BaseException | None:  # type: ignore[override]
+        raise RuntimeError("the cause cannot be read")
 
 
 def _request() -> Request:
@@ -107,6 +115,34 @@ def _three_deep_cut_in_the_middle() -> BaseException:
         return error
 
 
+def _cause_and_context() -> BaseException:
+    cause = _SecondError("second")
+    try:
+        try:
+            raise _FirstError("first")
+        except _FirstError:
+            raise _ThirdError("third") from cause
+    except _ThirdError as error:
+        return error
+
+
+def _group_at_the_top() -> BaseException:
+    try:
+        raise ExceptionGroup("group", [_FirstError("member")])
+    except ExceptionGroup as error:
+        return error
+
+
+def _group_from_a_cause() -> BaseException:
+    try:
+        try:
+            raise _FirstError("first")
+        except _FirstError as first:
+            raise ExceptionGroup("group", [_SecondError("member")]) from first
+    except ExceptionGroup as error:
+        return error
+
+
 def _cycle() -> BaseException:
     first = _FirstError("first")
     second = _SecondError("second")
@@ -126,6 +162,9 @@ _CASES: list[tuple[Callable[[], BaseException], str, str]] = [
     (_from_none, "_SecondError", "_SecondError"),
     (_three_deep, "_ThirdError", "_FirstError"),
     (_three_deep_cut_in_the_middle, "_ThirdError", "_SecondError"),
+    (_cause_and_context, "_ThirdError", "_SecondError"),
+    (_group_at_the_top, "ExceptionGroup", "ExceptionGroup"),
+    (_group_from_a_cause, "ExceptionGroup", "_FirstError"),
     (_cycle, "_FirstError", "_SecondError"),
 ]
 _IDS = [build.__name__.strip("_").replace("_", "-") for build, _, _ in _CASES]
@@ -145,7 +184,7 @@ def test_the_record_names_the_type_raised_and_the_first_of_the_chain(
 ):
     """
     GIVEN an unhandled exception with no chain, a cause, an implicit context, a suppressed
-        context, a chain of three or a cycle
+        context, a chain of three, a cause beside a context, an exception group or a cycle
     WHEN the handler logs it
     THEN ``exception_type`` is the type of the exception itself and ``root_cause_type`` the
         type of the first exception the chain leads to, ending where a cycle closes
@@ -176,14 +215,35 @@ def test_the_field_is_the_exception_the_printed_traceback_shows_first(
 
     # WHEN
     printed = format_exception_safely((type(error), error, error.__traceback__))
-    record = _record_of(error)
-
-    # THEN
     assert printed is not None
     closing = next(
         line
         for line in printed.splitlines()
         if line and not line.startswith((" ", "Traceback", "The above", "During"))
     )
+    record = _record_of(error)
 
+    # THEN
     assert closing.rsplit(".", maxsplit=1)[-1] == record.root_cause_type  # type: ignore[attr-defined]
+
+
+def test_an_unreadable_chain_ends_the_walk_where_it_was_reached(monkeypatch: pytest.MonkeyPatch):
+    """
+    GIVEN an exception whose ``__cause__`` raises when read
+    WHEN the first exception is looked up and the handler logs it
+    THEN the walk returns the exception itself and the record is written with a
+        ``root_cause_type`` equal to its ``exception_type``
+    """
+    # GIVEN
+    # pytest's own root handler prints the traceback with the standard library, which reads the
+    # cause too, so the record stays on the logger the handler writes to.
+    monkeypatch.setattr(logging.getLogger("api.exception"), "propagate", False)
+    error = _UnreadableChainError("unreadable")
+
+    # WHEN
+    reached = first_exception(error)
+    record = _record_of(error)
+
+    # THEN
+    assert reached is error
+    assert record.root_cause_type == record.exception_type  # type: ignore[attr-defined]
