@@ -137,7 +137,7 @@ DATABASE_URL=sqlite:///./become.db
 api/db/
 ├── __init__.py     # Package marker
 ├── engine.py       # Database engine and table creation
-├── error_text.py   # Reduces the text of exceptions in log tracebacks
+├── error_text.py   # Exception text for log tracebacks and the Sentry filter
 ├── models.py       # SQLModel table definitions
 ├── session.py      # Database session management (get_session)
 ├── utils.py        # Utilities (utc_now, ensure_utc)

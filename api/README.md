@@ -399,8 +399,10 @@ query shape and timing instead. If drain volume from dev's DEBUG stream becomes 
 console keeps DEBUG, the drain does not.
 
 Unhandled exceptions return an opaque 500 and reach Sentry when `SENTRY_DSN` carries a value.
-The log record of such an exception prints each exception of its chain by class name, with the
-frames and without the messages.
+The log record of such an exception keeps the frames and the chain of causes. It prints a
+non-database exception by its class name, a database error by its reduced first line with the
+SQLSTATE and the schema names, and a class marked `keeps_its_message` by the first line of its
+message.
 With the `BETTERSTACK_*` variables in place, the API also ships its logs to Better Stack through
 `logtail-python`, one source per environment.
 
