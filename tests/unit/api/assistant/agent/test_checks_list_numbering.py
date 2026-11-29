@@ -44,6 +44,7 @@ _NUMBERING = [
     _case("block-quote-with-plain-lines-between", "> 1. A\n> Note\n> 2. B", []),
     _case("leading-zeros", "01. A\n02. B", []),
     _case("every-list-has-its-own-count", "1. A\n2. B\n> 1. C\n> 2. D\n- 1. E\n- 2. F", []),
+    _case("nine-digits-that-read-as-one", "000000001. A", []),
 ]
 # Numbers at the start of a line that are data: they are read as written.
 _DATA = [
@@ -64,6 +65,7 @@ _DATA = [
     _case("a-number-with-leading-zeros-that-opens-no-list", "007. A", ["007"]),
     _case("a-nine-digit-number-that-continues-nothing", "1. A\n" + "9" * 9 + ". B", ["9" * 9]),
     _case("a-ten-digit-number-at-a-line-start", "1. A\n" + "1" * 10 + ". B", ["1" * 10]),
+    _case("ten-digits-are-never-numbering", "0000000001. A", ["0000000001"]),
     _case("windows-line-endings", "x\r\n1. A\r\n2. B\r\n5000. C", ["5000"]),
     _case("full-width-total", "\uff15\uff10\uff10\uff10. Units", ["\uff15\uff10\uff10\uff10"]),
 ]

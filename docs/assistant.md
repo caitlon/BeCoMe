@@ -220,7 +220,7 @@ without calling any model.
   rounded or shortened value counts as found: if the data says 14.19, an answer that says 14.2
   passes. A list item's own number is not checked: a number at the start of a line counts as list
   numbering when it is 1, or repeats or follows the number of the latest item of an earlier list
-  written the same way (same quote, heading or bullet mark). A paragraph between items does not
+  written the same way (same quote, heading or dash mark; asterisks and underscores do not set lists apart). A paragraph between items does not
   end a list. Any other number there, such as a year or a total, is checked like any other.
 - **Numbers from a name.** The digits of a project name or an expert name that this turn's data
   showed are part of the name, and the answer may repeat the name. When it repeats a name exactly as
