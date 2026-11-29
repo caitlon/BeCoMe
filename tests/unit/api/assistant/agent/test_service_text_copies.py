@@ -158,15 +158,14 @@ _CASES = [
       for n, answer in enumerate(("The value is 42. https://x.y/z and Budget 42",
                                   "Budget 42 is open. The budget is 42. https://x.y/z ok."))],
     # Every 43 sits in the expert's name, which covers the project's shorter one, so it is the
-    # expert's. The 6 is read in the answer (a sentence ends after it) but not in the name on
-    # its own (a list number), so no repeated name holds it and it stays ungrounded, whatever
-    # a name that the answer does not repeat holds.
+    # expert's. The 6 is read in the answer (a sentence ends after it) and only a name the answer
+    # does not repeat holds it, so it stays ungrounded, whatever that name holds.
     _row("url-name-a-nested-expert-name-and-a-name-that-is-not-repeated", "agent",
          "See 6. Plan now. Budget 43 plan is open, as is https://x.y/z ok.", bad=["6"],
          expert=["43"],
-         kept=(["https://x.y/z", "Budget 43"], ["6. Plan", "Plan 6", "Budget 43 plan"]),
+         kept=(["https://x.y/z", "Budget 43"], ["Plan 6", "Budget 43 plan"]),
          briefs=_briefs(["https://x.y/z", "Budget 43"]),
-         opinions=[_expert("6. Plan"), _expert("Plan 6"), _expert("Budget 43 plan")],
+         opinions=[_expert("Plan 6"), _expert("Budget 43 plan")],
          tools=("list_my_projects", "get_project_opinions")),
     _row("url-name-reads-its-url-as-the-plain-scan-does", "workflow", "See https://x.y/z(77) now.",
          kept=(["https://x.y/z"], []), project_fields={"name": "https://x.y/z"}),

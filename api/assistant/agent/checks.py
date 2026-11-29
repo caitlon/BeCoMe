@@ -5,7 +5,7 @@ assistant, so an offline evaluation script can use them as they are.
 """
 
 import re
-from collections import deque
+from collections import Counter, deque
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
@@ -68,8 +68,18 @@ _WORD = re.compile(r"(?<!\w)(\w+)(-\d+(?!\w))?((?:[.,]\d+)*)")
 # What replaces a dropped token: neither whitespace nor a letter, so that a hyphen right
 # after it does not read as a sign, and the digits around it do not run together.
 _DROPPED = "\x00"
-# A list number at the start of a line: 1. or 2) or (3), behind any markdown decoration.
-_LIST_MARKER = re.compile(r"^[>#*_\- \t]*(\()?\d+([.)])[*_]*\s", re.MULTILINE)
+# A number at the start of a line that may be list numbering: 1. or 2) or (3), behind any
+# markdown decoration. Its groups are the decoration, the opening bracket, the digits and the
+# closing mark. Whether it is numbering is decided in _numbering_spans.
+_LIST_MARKER = re.compile(r"^([>#*_\- \t]*)(\()?(\d+)([.)])[*_]*\s", re.MULTILINE)
+# What tells one list from another by its decoration: the decoration without whitespace and
+# emphasis marks (``1.``, ``  3.`` and ``**2.**`` share one, ``> 1.`` and ``### 1.`` have their
+# own), and with whitespace kept, the indentation of the items of one list.
+_LIST_KEY = re.compile(r"[\s*_]")
+_LIST_INDENT = re.compile(r"[*_]")
+# A longer digit run is no list number: no list has that many items, and it is not worth the
+# conversion to an integer.
+_MAX_NUMBERING_DIGITS = 9
 # An ordinal inside a sentence, as Czech writes it: one or two digits, a dot, then
 # whitespace on the same line. Whether it is one is decided by the case of the next letter.
 _ORDINAL = re.compile(r"(?<![\d.,])\d{1,2}\.([^\S\r\n]+)(\S)")
@@ -98,7 +108,8 @@ _COPY_MIN_LENGTH = 4
 _CUT_MARK = "..."
 # A run of a copy that neither a bare URL nor a link's target runs on through. The brackets,
 # the full-width ones that ``_BRACKET`` pairs included, and the characters of a list line's
-# markdown decoration (``_LIST_MARKER``) stay as they are, as the plain scan reads them.
+# markdown decoration (``_LIST_MARKER``) stay as they are, as the plain scan reads them. The
+# list numbering itself stays whole where the plain scan drops it (see ``_drop_marks``).
 _COPY_RUN = re.compile(r"[^\s()\[\]\u3010\u3011>#*_\-]+")
 # The start of a bare URL; split with it, a copy gives its schemes and the parts between them.
 # A scheme cut by the copy counts too: its first part at the copy's end (``http:``), its
@@ -408,7 +419,8 @@ def _citation_ranges(text: str) -> list[tuple[int, int]]:
 # The drops the plain scan makes before it reads a word, in order: each is a finder of the
 # ranges to drop in the text the step before left, the filler that stands for each range, and
 # whether the range is a citation or a date (what a copy that overlaps one must leave as
-# written). ``_strip_answer`` runs the steps and ``_drop_marks`` follows them to the text.
+# written). ``_strip_answer`` runs the steps and ``_drop_marks`` follows them to the text; the
+# list numbering that comes after them is marked by ``_drop_marks`` as well.
 _DROP_STEPS: tuple[tuple[Callable[[str], list[tuple[int, int]]], str, bool], ...] = (
     (lambda text: [m.span() for m in _LINK_TARGET.finditer(text)], "]", False),
     (lambda text: [m.span() for m in _BARE_URL.finditer(text)], _DROPPED, False),
@@ -727,6 +739,47 @@ def _drop_words(text: str) -> str:
     return _WORD.sub(replace, text)
 
 
+def _numbering_spans(text: str) -> list[tuple[int, int]]:
+    """Find the list numbering at the start of the lines of a text.
+
+    A marker (``1.``, ``2)``, ``(3)``, behind markdown decoration; ``(3.`` is no marker and stays
+    text) is numbering when its number is 1, or equals the number of the latest item of a list
+    before it, or follows it, among the lists that have the marker's decoration: one list is the
+    items with the same decoration and the same indentation (see ``_LIST_KEY`` and
+    ``_LIST_INDENT``), so a list that returns from a nested one, a ``1)`` after a ``2.``, or an
+    item set deeper than the one before it, is read as the list it belongs to. A list is never
+    closed: a paragraph, a bullet or a blank line between two items changes nothing. Only
+    numbering moves the state; any other number at the start of a line (``5000.``, ``2027.``, a
+    list that opens at 0, 3 or 5) is data, stays in the text, and is scanned like any other.
+
+    The dropped words (see :func:`_drop_words`) never change a marker, so the spans found
+    before and after them are the same markers.
+
+    :param text: The text to read.
+    :return: The ``(start, end)`` span of each numbering marker, from the start of its line
+        through the whitespace after it, in order and apart.
+    """
+    latest: dict[tuple[str, str], int] = {}
+    held: dict[str, Counter[int]] = {}
+    spans: list[tuple[int, int]] = []
+    for match in _LIST_MARKER.finditer(text):
+        decoration, bracket, digits, closing = match.groups()
+        if (bracket and closing == ".") or len(digits) > _MAX_NUMBERING_DIGITS:
+            continue
+        number = int(digits)
+        key = _LIST_KEY.sub("", decoration)
+        numbers = held.setdefault(key, Counter())
+        if number != 1 and not (numbers[number] or numbers[number - 1]):
+            continue
+        item = (key, _LIST_INDENT.sub("", decoration))
+        if item in latest:
+            numbers[latest[item]] -= 1
+        latest[item] = number
+        numbers[number] += 1
+        spans.append(match.span())
+    return spans
+
+
 def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> str:
     """Replace every verbatim copy of a free-text field in a text by a filler.
 
@@ -757,13 +810,16 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     the copy (``Visit http:`` before ``//x.y``) and its slashes at the start (``//x.y/a`` after
     ``https:``).
 
-    The part of a copy that lies in a citation-like bracket or a date of the text stays as
-    written, as the plain scan drops the whole citation or date and a filler inside it would
-    leave the rest to be read (``[Source 1, 3]`` with a name ``Source 1``, ``1. 2. 2027 Plan 5``
-    with a name ``2027 Plan 5``). The rest of the copy is masked as above, so its digits are
-    hidden (the ``5``). What is a citation or a date is decided as the plain scan decides it,
-    after it has dropped the link targets and the bare URLs (see :func:`_drop_marks`), so a copy
-    in a URL, or in a citation or a date that a URL cuts, is masked as any other.
+    The part of a copy that lies in a citation-like bracket, a date or list numbering of the
+    text stays as written, as the plain scan drops the whole citation, date or marker and a
+    filler inside it would leave the rest to be read (``[Source 1, 3]`` with a name
+    ``Source 1``, ``1. 2. 2027 Plan 5`` with a name ``2027 Plan 5``). Whether a number at the
+    start of a line is list numbering depends on the numbering before it, so a masked marker
+    would change what the markers after it are. The rest of the copy is masked as above, so its
+    digits are hidden (the ``5``). What is a citation, a date or numbering is decided as the
+    plain scan decides it, after it has dropped the link targets and the bare URLs (see
+    :func:`_drop_marks`), so a copy in a URL, or in a citation or a date that a URL cuts, is
+    masked as any other.
 
     :param text: The answer, with the invisible characters already removed.
     :param copies: The fields the model was shown, as it was shown them.
@@ -808,7 +864,7 @@ def _mask_outside_drops(part: str, marks: bytearray, start: int) -> str:
 
 
 def _drop_marks(text: str) -> bytearray:
-    """Mark the characters of a text that the plain scan drops as a citation or a date.
+    """Mark the characters of a text that the plain scan drops as a citation, a date or numbering.
 
     The scan drops what it drops in turn: the targets of links, the bare URLs, the citations with
     the link target after each, the ISO dates, the dotted dates (``_DROP_STEPS``, which
@@ -818,9 +874,15 @@ def _drop_marks(text: str) -> bytearray:
     drops it. A filler stands for the character where its match started: for a link target that is
     the ``]``, a bracket of the citation it follows.
 
+    The list numbering the plain scan drops (see :func:`_numbering_spans`) is marked last, from
+    the text the steps left, whole from the start of its line through the whitespace after it.
+    Whether a marker is numbering depends on the markers before it, so a copy that masked one
+    would change what the markers after it are; with each marker the plain scan accepts left as
+    written, the masked text carries the same markers, and the same decision on each.
+
     :param text: The text the copies are found in.
-    :return: One byte per character: 1 where the plain scan drops it as a citation or a date,
-        else 0.
+    :return: One byte per character: 1 where the plain scan drops it as a citation, a date or
+        list numbering, else 0.
     """
     marks = bytearray(len(text))
     index = list(range(len(text)))
@@ -831,6 +893,9 @@ def _drop_marks(text: str) -> bytearray:
                 for original in index[start:end]:
                     marks[original] = 1
         text, index = _replace_mapped(text, index, ranges, filler)
+    for start, end in _numbering_spans(text):
+        for original in index[start:end]:
+            marks[original] = 1
     return marks
 
 
@@ -921,11 +986,13 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     split a number; then the target of every markdown link, bare URLs, citation-like
     brackets, dates, the digits of identifiers and names (see :func:`_drop_words`: a word
     that mixes letters and digits stays, only its digit tail goes, and a capitalised name
-    before a hyphen and digits goes whole), list numbering (``1.``, ``2)``, ``(3)``, behind
-    markdown decoration), and last ordinals. Invisible characters go before everything else
-    so that no pattern is cut by one. Links and URLs go next so that a digit in an address
-    is never read; citations go before the
-    words because ``[doc1]`` is a citation; dates and words go before numbering and
+    before a hyphen and digits goes whole), list numbering, and last ordinals. List numbering
+    is a number at the start of a line (``1.``, ``2)``, ``(3)``, behind markdown decoration)
+    that is 1, or repeats or follows the number of the latest item of a list before it with
+    the same decoration (see :func:`_numbering_spans`); any other number there, such as a
+    year or a total, stays and is read like a number anywhere. Invisible characters go before
+    everything else so that no pattern is cut by one. Links and URLs go next so that a digit
+    in an address is never read; citations go before the words because ``[doc1]`` is a citation; dates and words go before numbering and
     ordinals because those match on a number and a dot. A URL, a citation, a date, a
     name and a digit tail are each replaced by a filler that is not whitespace, so a
     hyphen right after one (``[1]-5``) is not read as a minus sign and the digits around
@@ -941,7 +1008,7 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     for find, filler, _is_drop in _DROP_STEPS:
         text = _replace_ranges(text, find(text), filler)
     text = _drop_words(text)
-    text = _LIST_MARKER.sub(lambda match: match[0] if match[1] and match[2] == "." else "", text)
+    text = _replace_ranges(text, _numbering_spans(text), "")
     return _drop_ordinals(text)
 
 
@@ -1019,8 +1086,11 @@ def find_ungrounded_numbers(
     links, bare URLs, citation-like brackets (see :func:`strip_citations`), dates, the dot-
     or comma-joined digit tail of an identifier (``v1.2.3``, ``Qwen3,5``), names that start
     with a capital of any script before a hyphen and digits (``COVID-19``), list numbering
-    and ordinals; the order is in ``_strip_answer``. A number is then a digit run, with a
-    sign when a minus opens the text or follows whitespace, an opening bracket, an
+    and ordinals; the order is in ``_strip_answer``. A number at the start of a line counts
+    as list numbering when it is 1, or equals or follows the number of the latest item of a
+    list before it with the same decoration (see :func:`_numbering_spans`); any other number
+    there, such as a year or a total, is checked like a number anywhere. A number is then a
+    digit run, with a sign when a minus opens the text or follows whitespace, an opening bracket, an
     equals sign or a separator (comma, semicolon, colon), and never one that sits next
     to a letter or an underscore, so a number glued to a unit (``8mm``, ``5 000km``,
     ``12.5m2``) is not checked. The digit class of the patterns matches every Unicode

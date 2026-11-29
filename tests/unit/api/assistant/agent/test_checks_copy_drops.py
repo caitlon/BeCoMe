@@ -58,8 +58,8 @@ _AS_PLAIN = [
     _case("copy-starts-in-a-citation-and-ends-in-a-fullwidth-bracket",
           "\u3010[Source 1, 3]ref\u3010 ; 4242 ; \u3011](. http:2027", "3]ref\u3010", ["4242", "2027"]),
     # A list marker may start with decoration, which a copy keeps as written.
-    _case("copy-starts-in-the-decoration-of-a-list-marker", " -2.*_\thttp://", "_\thttp://", []),
-    _case("copy-holds-a-list-marker-and-a-link", " -2.*_\thttp://", " -2.*_\thttp://", []),
+    _case("copy-starts-in-the-decoration-of-a-list-marker", " -1.*_\thttp://", "_\thttp://", []),
+    _case("copy-holds-a-list-marker-and-a-link", " -1.*_\thttp://", " -1.*_\thttp://", []),
     # A copy that cuts a citation, from either side or with a link target after it.
     _case("copy-ends-at-the-first-number", "[Source 1, 3]", "Source 1", []),
     _case("copy-ends-at-the-first-number-of-a-label", "[doc 2, 5]", "doc 2", []),
@@ -154,11 +154,11 @@ _BESIDE = [
     _case("url-eats-the-day-of-a-dotted-date", "http://x.y/page?id=5Dr.;1. 2. 2027.5, http://x.y/page?id=5", ";1. 2. 2027.5, http", (["2", "2027.5"], [])),
     # The plain scan drops an ISO date before a dotted one, so a dotted date that an ISO date
     # overlaps is no date: its month is read, and a copy holds it.
-    _case("iso-date-eats-the-dotted-one", "12. 3. 2027-05-17 Plan 5", "12. 3. 2027-05-17 Plan 5", ([], ["3", "5"])),
-    _case("iso-date-eats-the-dotted-one-and-the-copy-starts-in-it", "12. 3. 2027-05-17 Plan 5", "2027-05-17 Plan 5", (["3"], ["5"])),
+    _case("iso-date-eats-the-dotted-one", "1. 3. 2027-05-17 Plan 5", "1. 3. 2027-05-17 Plan 5", ([], ["3", "5"])),
+    _case("iso-date-eats-the-dotted-one-and-the-copy-starts-in-it", "1. 3. 2027-05-17 Plan 5", "2027-05-17 Plan 5", (["3"], ["5"])),
     # A copy that ends in the decoration of a list marker keeps it, or the marker is gone and the
     # number after it is read.
-    *[_case(f"copy-ends-in-the-decoration-{name}", f"Plan A 2\ndoc x\n{mark}  4. \n", f"Plan A 2\ndoc x\n{mark}", ([], ["2"]))
+    *[_case(f"copy-ends-in-the-decoration-{name}", f"Plan A 2\ndoc x\n{mark}  1. \n", f"Plan A 2\ndoc x\n{mark}", ([], ["2"]))
       for name, mark in _DECORATION.items()],
     _case("iso-date-in-a-url-ends-in-the-copy", "see https://x.y/2027-05-17 Plan 5", "x.y/2027-05-17 Plan 5", ([], ["5"])),
     _case("dotted-date-in-a-url", "see https://x.y/1.2.2027 Plan 5", "x.y/1.2.2027 Plan 5", ([], ["5"])),
@@ -199,11 +199,11 @@ class TestCopiesBesideADrop:
 # fmt: off
 _MASKED = [
     pytest.param(
-        "12. 3. 2027-05-17 Plan 5", ["2027-05-17 Plan 5"], [], ["3"],
+        "1. 3. 2027-05-17 Plan 5", ["2027-05-17 Plan 5"], [], ["3"],
         id="iso-date-goes-before-the-dotted-one-it-overlaps",
     ),
     pytest.param(
-        "12. 3. 2027-05-17 Plan 5", ["12. 3. 2027-05-17 Plan 5"], [], [],
+        "1. 3. 2027-05-17 Plan 5", ["1. 3. 2027-05-17 Plan 5"], [], [],
         id="a-copy-holds-the-month-the-iso-date-frees",
     ),
     pytest.param(

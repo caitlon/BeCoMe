@@ -4,13 +4,15 @@
 supports, the ones a copy of a project name explains and the ones a copy of an expert name
 explains. The example tests in ``test_checks_copy_boundaries.py`` and
 ``test_checks_copy_drops.py`` pin single shapes; these draw answers that mix URLs, link
-targets, brackets, URL schemes (whole and cut), dates, citations, list markers, copies of
-names and stated numbers, and check what must hold for every one of them.
+targets, brackets, URL schemes (whole and cut), dates, citations, list markers (numbering and
+numbers that are data), copies of names and stated numbers, and check what must hold for every
+one of them. The last class draws lists, and copies of names that may cover a marker.
 
 The name lists of a turn are named in ``_LISTS`` and the names the answers repeat come from
 ``_NAME_POOL``, so a further list or a further shape of a name is a line there.
 """
 
+import itertools
 import re
 from dataclasses import dataclass
 
@@ -68,8 +70,12 @@ _CITATIONS = [
 ]
 _DATES = ["1. 2. 2027", "12. 11. 2026", "1.2.2027", "2027-05-17", "2027-5-1", "1. 2.", "3. 4. 2028"]
 _MARKERS = [
-    "\n1. ", "\n2) ", "\n(3) ", "- ", "2. pilot ", "3. Plan ", "\n-  4. \n", " -2.*_\t",
-    "\n>  4. ", "\n#  4. ", "\n*  4.* ", "\n_  4. ",
+    # Numbering: a first item, or the number of an item before it or the next (the pieces come in
+    # any order, so which of these a draw accepts is not fixed).
+    "\n1. ", "\n2. ", "\n1) ", "\n2) ", "\n(1) ", "\n(2) ", "- ", "2. pilot ", "3. Plan ",
+    "\n-  1. \n", " -1.*_\t", "\n>  1. ", "\n#  1. ", "\n*  1.* ", "\n_  1. ",
+    # Not numbering: a number that opens no list and follows none.
+    "\n5000. ", "\n2027) ", "\n# 2027. ", "\n>  4. ", "\n-  4. \n", "\n(7) ", "\n9. Total ",
 ]
 _WORDS = [
     "and", "gave", "Pilot", "v2", "is", "total", "COVID-19", "Qwen3", "a.b", "\u3010", "\u3011",
@@ -81,6 +87,18 @@ _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 
 
 _MAX_EXAMPLES = 300
 _SETTINGS = settings(max_examples=_MAX_EXAMPLES, deadline=None, derandomize=True)
+
+# The pieces of a list-shaped answer. A marker is its decoration, a number and a closing mark. A
+# number that continues a list is 1 or follows the last item under the same decoration; a data
+# number is one the answer writes nowhere else. The words hold no digit.
+# fmt: off
+_LIST_PREFIXES = ["", "  ", "    ", "\t", "> ", "### ", "- ", "**"]
+_LIST_CLOSERS = [".", ")", ".**"]
+_LIST_WORDS = ["Alpha", "Beta", "Budget plan", "Units", "first item", "Plan"]
+_LIST_TEXT = ["A paragraph of text.", "Plan", "Budget", "", "- a bullet", "* another bullet"]
+_DATA_NUMBERS = ["4821", "7733", "6190", "2468", "8350", "1999"]
+_LIST_NAMES = ["1. Budget plan", "Plan\n1", "Budget\n2", "Plan\n1. Alpha", "### 1. Plan"]
+# fmt: on
 
 
 @dataclass(frozen=True)
@@ -264,10 +282,10 @@ def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, tuple[str, ...]]:
         core = f"\u3010[Source {a}, {m}]ref\u3010 ; 4242 ; \u3011](. http:2027"
     elif family == "marker-tail":
         # The decoration before a list number stays, or the marker is no marker.
-        name, core = draw(st.sampled_from(["_", "*_", "_*"])) + "\thttp://x", " -2.*_\thttp://x"
+        name, core = draw(st.sampled_from(["_", "*_", "_*"])) + "\thttp://x", " -1.*_\thttp://x"
     elif family == "list-decoration":
         mark = draw(st.sampled_from([">", "#", "*", "_", "-"]))
-        name, core = f"Plan A {n}\ndoc x\n{mark}", f"Plan A {n}\ndoc x\n{mark}  4. \n"
+        name, core = f"Plan A {n}\ndoc x\n{mark}", f"Plan A {n}\ndoc x\n{mark}  1. \n"
         only_in_name = (n,)
     elif family == "date-middle":
         name, core = f"{word} 1. 2. 2027 x {n}", f"see {word} 1. 2. 2027 x {n}"
@@ -299,10 +317,10 @@ def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, tuple[str, ...]]:
         only_in_name = (m, n)
     elif family == "iso-eats-dotted":
         # The ISO date goes first, so the dotted date it overlaps is no date: 3 is read.
-        name = core = f"12. {m}. 2027-{year_part} {word} {n}"
+        name = core = f"1. {m}. 2027-{year_part} {word} {n}"
         only_in_name = (m, n)
     else:
-        name, core = f"2027-{year_part} {word} {n}", f"12. {m}. 2027-{year_part} {word} {n}"
+        name, core = f"2027-{year_part} {word} {n}", f"1. {m}. 2027-{year_part} {word} {n}"
         only_in_name = (n,)
     noise = draw(
         st.lists(
@@ -434,3 +452,92 @@ class TestCopiesCutFromTheAnswer:
         ungrounded, _named = _run(turn)
 
         assert set(ungrounded) <= set(find_ungrounded_numbers(turn.answer, turn.grounds))
+
+
+@dataclass(frozen=True)
+class _ListTurn:
+    """A turn whose answer is a list: the numbers of its items, and the numbers that are data."""
+
+    turn: _Turn
+    numbering: list[str]
+    data: list[str]
+
+
+@st.composite
+def _list_turns(draw: st.DrawFn) -> _ListTurn:
+    """Draw a list-shaped answer and copies of names that may cover a marker of it."""
+    lines: list[str] = []
+    numbering: list[str] = []
+    data: list[str] = []
+    latest: dict[str, int] = {}
+    for _ in range(draw(st.integers(2, 9))):
+        kind = draw(st.sampled_from(["next", "next", "first", "data", "text"]))
+        if kind == "text":
+            lines.append(draw(st.sampled_from(_LIST_TEXT)))
+            continue
+        prefix = draw(st.sampled_from(_LIST_PREFIXES))
+        key = re.sub(r"[\s*_]", "", prefix)
+        if kind == "data":
+            number = draw(st.sampled_from(_DATA_NUMBERS))
+            data.append(number)
+        else:
+            latest[key] = 1 if kind == "first" else latest.get(key, 0) + 1
+            number = str(latest[key])
+            numbering.append(number)
+        closer = draw(st.sampled_from(_LIST_CLOSERS))
+        lines.append(f"{prefix}{number}{closer} {draw(st.sampled_from(_LIST_WORDS))}")
+    answer = "\n".join(lines)
+    candidates = [*lines, *("\n".join(pair) for pair in itertools.pairwise(lines))]
+    candidates += _LIST_NAMES
+    shown = draw(st.lists(st.sampled_from(candidates), min_size=1, max_size=4, unique=True))
+    if answer and draw(st.booleans()):
+        start = draw(st.integers(0, len(answer) - 1))
+        shown.append(answer[start : start + draw(st.integers(4, 18))])
+    names: dict[str, list[str]] = {kind: [] for kind in _LISTS}
+    for name in shown:
+        for kind in draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1)):
+            names[kind].append(name)
+    return _ListTurn(_Turn(answer, names, []), numbering, data)
+
+
+class TestListShapedAnswers:
+    """An answer that is a list is read the same with copies of names as without them."""
+
+    @_SETTINGS
+    @given(_list_turns())
+    def test_data_is_listed_once_and_numbering_in_no_list(self, drawn):
+        """
+        GIVEN a list whose items count up or start again at 1, with lines that carry a number
+              that is data, and copies of names that may cover a marker
+        WHEN its numbers are checked
+        THEN each data number is in exactly one list, and no item number is in any list
+        """
+        turn = drawn.turn
+
+        ungrounded, named = _run(turn)
+
+        lists = [ungrounded, *named.values()]
+        plain = find_ungrounded_numbers(turn.answer, turn.grounds)
+        for number in drawn.data:
+            assert number in plain, (number, plain)
+            assert sum(number in each for each in lists) == 1, (number, lists)
+        for number in drawn.numbering:
+            assert all(number not in each for each in lists), (number, lists)
+
+    @_SETTINGS
+    @given(_list_turns())
+    def test_the_masked_scan_reads_no_number_the_plain_scan_lacks(self, drawn):
+        """
+        GIVEN such a list and copies of names, some of which cover a marker
+        WHEN it is checked with every name as a copy, and as a turn
+        THEN neither the masked scan nor the ungrounded list holds a number the plain scan
+             does not report
+        """
+        turn = drawn.turn
+        names = [name for each in turn.names.values() for name in each]
+
+        ungrounded, _named = _run(turn)
+
+        plain = set(find_ungrounded_numbers(turn.answer, turn.grounds))
+        assert set(find_ungrounded_numbers(turn.answer, turn.grounds, copies=names)) <= plain
+        assert set(ungrounded) <= plain
