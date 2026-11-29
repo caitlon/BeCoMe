@@ -171,7 +171,7 @@ def kept_message(exc: BaseException) -> str | None:
     return lines[0] if lines and lines[0] else None
 
 
-def earlier_exception(exc: BaseException) -> tuple[BaseException, str] | None:
+def _earlier_exception(exc: BaseException) -> tuple[BaseException, str] | None:
     """Return the exception a traceback prints before ``exc``, with the line that joins them.
 
     That is the cause, else the context unless it is suppressed (``raise ... from None``).
@@ -419,7 +419,7 @@ def _render(
     :param group_level: How many exception groups enclose ``exc``.
     """
     printed.add(id(exc))
-    earlier = earlier_exception(exc)
+    earlier = _earlier_exception(exc)
     if earlier is not None and id(earlier[0]) not in printed:
         _render(earlier[0], earlier[0].__traceback__, database_errors, printed, parts, group_level)
         parts.append(earlier[1])

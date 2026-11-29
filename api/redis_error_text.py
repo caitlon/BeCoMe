@@ -2,11 +2,11 @@
 
 redis-py rewrites the message of an error a pipeline raises: it puts ``Command # <n>``, the
 text of the failed command, key included, and ``of pipeline caused error:`` in front of the
-server's reason. A store that logs such an error with its traceback, or copies its message,
-would write that command text into a log record and, since every ERROR record becomes an
-event, into the error tracker. :func:`drop_pipeline_command` cuts the message back to the
-server's reason. A connection or timeout error is not rewritten, and the address of the
-application's own store (a host and port, or a socket path) stays in it.
+server's reason. A log traceback prints only the class of such an error, but its message is
+still read elsewhere, and a store that copies it into the error it raises passes the command
+text on. :func:`drop_pipeline_command` cuts the message back to the server's reason. A
+connection or timeout error is not rewritten, and the address of the application's own store (a
+host and port, or a socket path) stays in it.
 """
 
 import re
@@ -22,9 +22,9 @@ _PIPELINE_PREFIX = re.compile(r"Command # \d+ \(.*\) of pipeline caused error: "
 def drop_pipeline_command(exc: BaseException) -> None:
     """Cut the command text out of a pipeline error's message, in place.
 
-    The same object is the cause of the error a store raises and the one a log record and an
-    error event render, so a single reduction covers all of them. An error redis-py did not
-    rewrite is left as it is.
+    The same object is the cause of the error a store raises and the one every other reader of
+    the error sees, so a single reduction covers all of them. An error redis-py did not rewrite
+    is left as it is.
 
     :param exc: The error a Redis call raised.
     """

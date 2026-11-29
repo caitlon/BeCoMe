@@ -137,9 +137,16 @@ DATABASE_URL=sqlite:///./become.db
 api/db/
 ├── __init__.py     # Package marker
 ├── engine.py       # Database engine and table creation
-├── error_text.py   # Reduces database error text before it reaches Sentry or the log formatters
+├── error_text.py   # Reduces the text of exceptions in log tracebacks
 ├── models.py       # SQLModel table definitions
 ├── session.py      # Database session management (get_session)
 ├── utils.py        # Utilities (utc_now, ensure_utc)
 └── README.md       # This file
 ```
+
+`error_text.py` decides what the text of an exception may show in a log traceback. A database
+error prints its type, the first line of its message cut at the first quote mark, the SQLSTATE
+and the constraint, table and column names. Every other exception prints its class name alone,
+because the message of any exception can hold what a user wrote. The frames and the chain of
+causes and contexts stay. A class whose message is built from a type name and a code place can
+mark itself with `keeps_its_message` and then prints the first line of that message.
