@@ -236,7 +236,7 @@ class TestMiddleware:
             f"{sorted(cls.__name__ for cls in stale)}. Remove the entry."
         )
 
-    def test_a_listed_difference_is_still_in_the_real_app(self, assistant_settings):
+    def test_a_listed_difference_is_still_in_the_real_app(self, assistant_settings) -> None:
         """
         GIVEN the middleware the test app deliberately leaves out
         WHEN the real app is built as the entry says, as a deploy or as a laptop builds it
@@ -269,7 +269,7 @@ class TestMiddleware:
             "Clear deployed_only and correct the reason."
         )
 
-    def test_every_covering_file_an_entry_names_exists(self):
+    def test_every_covering_file_an_entry_names_exists(self) -> None:
         """
         GIVEN the middleware the test app deliberately leaves out
         WHEN the test files each entry names as covering it are looked up

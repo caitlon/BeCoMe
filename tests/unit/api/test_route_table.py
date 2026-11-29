@@ -9,7 +9,8 @@ _REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 
 # Run in a fresh interpreter, so ``api.main`` is first imported by the build itself, the case
 # where module state built at import could take the deploy settings and keep them. The
-# suite's network guard is installed first, so a remote connection fails the probe here too.
+# suite's network guard is installed first, and the probe fails on any refusal it recorded,
+# also one a client swallowed.
 _PROBE = """
 from tests import network_guard
 
@@ -21,11 +22,12 @@ deployed_real_app()
 
 from api.middleware.rate_limit import limiter
 
+assert not network_guard.attempts, network_guard.attempts
 print(limiter.enabled)
 """
 
 
-def test_the_deployed_build_leaves_the_rate_limiter_on_the_callers_settings(tmp_path) -> None:
+def test_the_deployed_build_leaves_the_rate_limiter_on_the_callers_settings(tmp_path: Path) -> None:
     """
     GIVEN a fresh interpreter under the suite's environment, where TESTING switches the
         rate limiter off
