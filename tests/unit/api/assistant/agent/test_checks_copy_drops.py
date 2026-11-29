@@ -140,8 +140,8 @@ _BESIDE = [
     _case("drop-at-the-end-of-the-copy", "Plan 5 on 1. 2. 2027", "Plan 5 on 1. 2. 2027", ([], ["5"])),
     _case("citation-in-the-middle-of-the-copy", "Plan 4 [Source 1, 3] x 9", "Plan 4 [Source 1, 3] x 9", ([], ["4", "9"])),
     _case("lowercase-copy-with-a-date-later", "see pilot 1. 2. 2027 x 7", "pilot 1. 2. 2027 x 7", ([], ["7"])),
-    _case("lowercase-copy-after-an-ordinal", "see 2. pilot 1. 2. 2027 x 7", "pilot 1. 2. 2027 x 7", ([], ["7"])),
-    _case("lowercase-copy-twice-with-a-date", "pilot 1. 2. 2027 x 7 and 2. pilot 1. 2. 2027 x 7", "pilot 1. 2. 2027 x 7", ([], ["7"])),
+    _case("number-before-a-lowercase-copy-is-checked", "see 2. pilot 1. 2. 2027 x 7", "pilot 1. 2. 2027 x 7", (["2"], ["7"])),
+    _case("lowercase-copy-twice-with-a-number-before-the-second", "pilot 1. 2. 2027 x 7 and 2. pilot 1. 2. 2027 x 7", "pilot 1. 2. 2027 x 7", (["2"], ["7"])),
     # A scheme the copy cuts is kept, and the digits of the copy before it are still masked.
     _case("number-in-front-of-a-cut-scheme", "Plan 7 http://x.y/z?3 then 9", "Plan 7 http:", (["9"], ["7"])),
     _case("number-in-front-of-a-scheme-without-a-url", "Plan 7 http then 9", "Plan 7 http", (["9"], ["7"])),

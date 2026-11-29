@@ -222,7 +222,13 @@ without calling any model.
   numbering when it is 1, or repeats or follows the number of the latest item of an earlier list
   written the same way: the same quote, heading or dash mark, with `*` and `_` making no
   difference. A paragraph between items does not end a list. Any other number there, such as a
-  year or a total, is checked like any other.
+  year or a total, is checked like any other. A Czech ordinal is not checked either: one or two
+  digits and a dot before one of a fixed list of Czech words that follow an ordinal, such as a
+  month ("5. května"), "kroku", "ročník", "století", "st." or a superlative such as "nejlepší", and
+  each number of a run joined by "a", "až", "nebo", a comma or a dash ("11. a 12. hodnota"). The
+  same number before any other word ("57. million", "12. units") is checked. The limit: a one- or
+  two-digit number written right before one of those Czech words is not checked, in an answer in
+  any language.
 - **Numbers from a name.** The digits of a project name or an expert name that this turn's data
   showed are part of the name, and the answer may repeat the name. When it repeats a name exactly as
   shown, a number that appears only inside such a repeat is not reported as unconfirmed. The repeat
@@ -236,11 +242,11 @@ without calling any model.
   from a name only when a name the answer repeats holds it, so a number next to a name stays among
   the unconfirmed ones, as does a number that is also written anywhere else in the answer. A number
   from both kinds of name is listed as from the project name. A number that another rule already
-  drops from the check (a date, a name such as "COVID-19", a list ordinal) gets no line. The
-  response's `checks` carries the two lists as `project_name_numbers` and `expert_name_numbers`,
-  empty by default, and `numbers_grounded` stays true while only they are filled. A client that does
-  not read them shows no line for such a number, so the panel that reads them ships before the
-  server that fills them.
+  drops from the check (a date, a name such as "COVID-19", list numbering, a Czech ordinal) gets no
+  line. The response's `checks` carries the two lists as `project_name_numbers` and
+  `expert_name_numbers`, empty by default, and `numbers_grounded` stays true while only they are
+  filled. A client that does not read them shows no line for such a number, so the panel that reads
+  them ships before the server that fills them.
 
 Invisible formatting characters, such as zero-width spaces and text-direction overrides, are
 removed from the answer before the checks and before it is shown, and from the passages and the

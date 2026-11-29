@@ -105,8 +105,7 @@ def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> Numb
     when a name of that kind that the text repeats holds it (see
     :func:`~api.assistant.agent.checks.numbers_in` and
     :func:`~api.assistant.agent.checks.repeated_names`); a number that a copy only changed the
-    reading of, such as an ordinal before a URL name, stays ungrounded. Nothing is hidden: a
-    name number goes to a line of its own.
+    reading of stays ungrounded. Nothing is hidden: a name number goes to a line of its own.
 
     :param text: The answer, as written or as shown.
     :param grounds: The texts that support a number.

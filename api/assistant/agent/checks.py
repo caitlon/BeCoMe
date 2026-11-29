@@ -80,9 +80,103 @@ _LIST_INDENT = re.compile(r"[*_]")
 # A longer digit run is no list number: no list has that many items, and it is not worth the
 # conversion to an integer.
 _MAX_NUMBERING_DIGITS = 9
-# An ordinal inside a sentence, as Czech writes it: one or two digits, a dot, then
-# whitespace on the same line. Whether it is one is decided by the case of the next letter.
-_ORDINAL = re.compile(r"(?<![\d.,])\d{1,2}\.([^\S\r\n]+)(\S)")
+# The blanks of one line: whitespace that is no line break.
+_ORDINAL_BLANK = r"[^\S\r\n]+"
+# The Czech words that follow an ordinal (``Ve 2. kroku``, ``5. listopadu``), a pattern each, with
+# the endings of their cases. A number before one of them is an ordinal; before any other word it
+# is a number to check (``57. million``). The list is closed. It holds no word that is also a
+# common English one (``let``, ``den``, ``expert``, ``interval``, though Czech has them), so that
+# an English answer does not hide a value before one, and no quantity or unit (``bod``, ``milion``,
+# ``procento``), so that a count written with a stray dot is checked. The superlative pattern takes
+# the adjectives (nejlepsi, nejvyssiho, written here without their diacritics), not the adverbs
+# (nejmene, nejvice) or the verb nejsou. A word is matched case-sensitively and whole.
+_ORDINAL_WORDS = (
+    # months, genitive
+    r"ledna",
+    r"\u00fanora",
+    r"b\u0159ezna",
+    r"dubna",
+    r"kv\u011btna",
+    r"\u010dervna",
+    r"\u010dervence",
+    r"srpna",
+    r"z\u00e1\u0159\u00ed",
+    r"\u0159\u00edjna",
+    r"listopadu",
+    r"prosince",
+    # time
+    r"stolet\u00edm?",
+    r"tis\u00edcilet\u00edm?",
+    r"st\.",
+    r"stol\.",
+    r"l\u00e9ta",
+    r"letech",
+    r"rok(?:u|em)?",
+    r"roce",
+    r"d(?:ne|ni|nu|nem)",
+    r"t\u00fdd(?:en|ne|nu|nem)",
+    r"m\u011bs\u00edc(?:e|i|em)?",
+    r"\u010dtvrtlet\u00edm?",
+    r"pololet\u00edm?",
+    r"ro\u010dn\u00edk(?:u|em)?",
+    r"kol(?:o|a|e|u|em)",
+    # steps
+    r"krok(?:u|em)?",
+    r"f\u00e1z(?:e|i|\u00ed)",
+    r"etap(?:a|y|\u011b|u|ou)",
+    r"iterac(?:e|i|\u00ed)",
+    # place, rank, superlative adjective
+    r"m\u00edst(?:o|a|\u011b|u|em)",
+    r"po\u0159ad\u00edm?",
+    rf"v{_ORDINAL_BLANK}po\u0159ad\u00ed",
+    r"pozic(?:e|i|\u00ed)",
+    r"nej[^\W\d_]*\u0161\u00ed(?:ho|mu|m|ch|mi)?",
+    # members of an ordered set
+    r"hodnot(?:a|y|\u011b|u|ou)",
+    r"prv(?:ek|ku|kem)",
+    r"\u010dlen(?:u|em)?",
+    r"kvartil(?:u|em)?",
+    r"percentil(?:u|em)?",
+    r"decil(?:u|em)?",
+    r"kvantil(?:u|em)?",
+    r"polo\u017e(?:ka|ky|ce|ku|kou)",
+    r"expert(?:a|ovi|em|ka|ky|ce|ku|kou)",
+    r"odborn\u00edk(?:a|ovi|em)?",
+    r"n\u00e1zor(?:u|em)?",
+    r"odpov\u011b(?:\u010f|di|d\u00ed)",
+    r"ot\u00e1z(?:ka|ky|ce|ku|kou)",
+    r"variant(?:a|y|\u011b|u|ou)",
+    r"verz(?:e|i|\u00ed)",
+    r"sc\u00e9n\u00e1\u0159(?:e|i|em)?",
+    r"projekt(?:u|em)?",
+    # parts of a document or a table
+    r"kapitol(?:a|y|e|u|ou)",
+    r"kap\.",
+    r"\u010d\u00e1st(?:i|\u00ed)?",
+    r"odd\u00edl(?:u|em)?",
+    r"odstav(?:ec|ce|ci|cem)",
+    r"odst\.",
+    r"\u010dl\u00e1n(?:ek|ku|kem)",
+    r"\u010dl\.",
+    r"stran(?:a|y|\u011b|u|ou)",
+    r"sloup(?:ec|ce|ci|cem)",
+    r"\u0159\u00e1d(?:ek|ku|kem)",
+)
+# What joins the numbers of one run (``11. a 12. hodnota``, ``1., 2. a 3. krok``,
+# ``3.-5. krok`` with a dash): a conjunction between blanks, a comma with or without blanks after
+# it, or a dash with or without blanks around it.
+_ORDINAL_LINK = (
+    rf"(?:{_ORDINAL_BLANK}(?:a|i|a\u017e|nebo|\u010di|do){_ORDINAL_BLANK}"
+    rf"|,(?:{_ORDINAL_BLANK})?|(?:{_ORDINAL_BLANK})?[\-\u2013](?:{_ORDINAL_BLANK})?)"
+)
+# An ordinal inside a sentence, as Czech writes it: one or two digits and a dot, a run of such
+# numbers joined by ``_ORDINAL_LINK`` if there is one, then the blanks and one of the words.
+_ORDINAL = re.compile(
+    rf"(?<![\d.,])\d{{1,2}}\.(?:{_ORDINAL_LINK}\d{{1,2}}\.)*{_ORDINAL_BLANK}"
+    rf"(?:{'|'.join(_ORDINAL_WORDS)})(?!\w)"
+)
+# The number and the dot of an ordinal, the part that is taken away.
+_ORDINAL_NUMBER = re.compile(r"\d{1,2}\.")
 # A markdown link's target, when it directly follows a citation.
 _LINK_AFTER = re.compile(r"\([^()\[\]\s]*\)")
 
@@ -109,7 +203,7 @@ _CUT_MARK = "..."
 # A run of a copy that neither a bare URL nor a link's target runs on through. The brackets,
 # the full-width ones that ``_BRACKET`` pairs included, and the characters of a list line's
 # markdown decoration (``_LIST_MARKER``) stay as they are, as the plain scan reads them. The
-# list numbering itself stays whole where the plain scan drops it (see ``_drop_marks``).
+# list numbering and the ordinals stay whole where the plain scan drops them (see ``_drop_marks``).
 _COPY_RUN = re.compile(r"[^\s()\[\]\u3010\u3011>#*_\-]+")
 # The start of a bare URL; split with it, a copy gives its schemes and the parts between them.
 # A scheme cut by the copy counts too: its first part at the copy's end (``http:``), its
@@ -420,7 +514,7 @@ def _citation_ranges(text: str) -> list[tuple[int, int]]:
 # ranges to drop in the text the step before left, the filler that stands for each range, and
 # whether the range is a citation or a date (what a copy that overlaps one must leave as
 # written). ``_strip_answer`` runs the steps and ``_drop_marks`` follows them to the text; the
-# list numbering that comes after them is marked by ``_drop_marks`` as well.
+# list numbering and the ordinals that come after them are marked by ``_drop_marks`` as well.
 _DROP_STEPS: tuple[tuple[Callable[[str], list[tuple[int, int]]], str, bool], ...] = (
     (lambda text: [m.span() for m in _LINK_TARGET.finditer(text)], "]", False),
     (lambda text: [m.span() for m in _BARE_URL.finditer(text)], _DROPPED, False),
@@ -696,15 +790,18 @@ class CitationStreamFilter:
 
 
 def _drop_ordinals(text: str) -> str:
-    """Remove ordinals such as ``2.`` in ``Ve 2. kroku``.
+    """Remove the numbers of Czech ordinals, such as the ``2.`` in ``Ve 2. kroku``.
 
-    A number and a dot followed by a lowercase letter is an ordinal; one followed by an
-    uppercase letter ends a sentence, and its number stays.
+    An ordinal is a number of one or two digits and a dot before one of the words of
+    ``_ORDINAL_WORDS``, or each number of a run joined by a conjunction, a comma or a dash that
+    ends in such a word (``11. a 12. hodnota``). The number and its dot go, each one of a run,
+    and the words stay. The same number before any other word (``57. million``, ``12. units``)
+    stays and is checked.
 
     :param text: The text to clean.
-    :return: The text without the ordinals.
+    :return: The text without the numbers of the ordinals.
     """
-    return _ORDINAL.sub(lambda match: match[1] + match[2] if match[2].islower() else match[0], text)
+    return _ORDINAL.sub(lambda match: _ORDINAL_NUMBER.sub("", match[0]), text)
 
 
 def _drop_words(text: str) -> str:
@@ -726,17 +823,24 @@ def _drop_words(text: str) -> str:
     :return: The text with each dropped token replaced by a filler.
     """
 
-    def replace(match: re.Match[str]) -> str:
+    return _replace_ranges(text, _word_drops(text), _DROPPED)
+
+
+def _word_drops(text: str) -> list[tuple[int, int]]:
+    """Find what :func:`_drop_words` replaces: a digit tail, or a name before a hyphen and digits.
+
+    :param text: The text to scan.
+    :return: A ``(start, end)`` pair per dropped token, in order and apart.
+    """
+    drops: list[tuple[int, int]] = []
+    for match in _WORD.finditer(text):
         word, hyphen, tail = match.groups()
         if not word.isdecimal() and any(char.isdecimal() for char in word):
-            if hyphen:
-                return match[0]
-            return word + _DROPPED if tail else word
-        if hyphen and word.isalpha() and word[0].isupper():
-            return _DROPPED
-        return match[0]
-
-    return _WORD.sub(replace, text)
+            if not hyphen and tail:
+                drops.append((match.start() + len(word), match.end()))
+        elif hyphen and word.isalpha() and word[0].isupper():
+            drops.append(match.span())
+    return drops
 
 
 def _numbering_spans(text: str) -> list[tuple[int, int]]:
@@ -794,10 +898,6 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     matches stay as written: they decide which copy covers an occurrence, and a shorter
     copy inside a kept one masks nothing. A field in both lists is kept.
 
-    The filler starts with a lowercase letter when the copy does, and its first character is
-    masked (not when it lies in a citation or a date), so that an ordinal before it
-    (``2. pilot 2027``) is read as before; the boundaries keep that letter off any number.
-
     The filler keeps the whitespace, the brackets (full-width ones too) and the decoration
     characters ``> # * _ -`` of the copy, which the plain scan reads as they are (a bracket
     pairs with another, a list marker starts with decoration), and replaces every run of the
@@ -810,16 +910,18 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
     the copy (``Visit http:`` before ``//x.y``) and its slashes at the start (``//x.y/a`` after
     ``https:``).
 
-    The part of a copy that lies in a citation-like bracket, a date or list numbering of the
-    text stays as written, as the plain scan drops the whole citation, date or marker and a
-    filler inside it would leave the rest to be read (``[Source 1, 3]`` with a name
+    The part of a copy that lies in a citation-like bracket, a date, list numbering or a Czech
+    ordinal of the text stays as written, as the plain scan drops the whole citation, date or
+    marker and a filler inside it would leave the rest to be read (``[Source 1, 3]`` with a name
     ``Source 1``, ``1. 2. 2027 Plan 5`` with a name ``2027 Plan 5``). Whether a number at the
     start of a line is list numbering depends on the numbering before it, so a masked marker
-    would change what the markers after it are. The rest of the copy is masked as above, so its
-    digits are hidden (the ``5``). What is a citation, a date or numbering is decided as the
-    plain scan decides it, after it has dropped the link targets and the bare URLs (see
-    :func:`_drop_marks`), so a copy in a URL, or in a citation or a date that a URL cuts, is
-    masked as any other.
+    would change what the markers after it are; whether a number is an ordinal depends on the
+    words after it, so a masked word would change that (``Ve 2. kroku 2027`` with a name
+    ``kroku 2027``: the number and the word stay as written). The rest of the copy is masked as
+    above, so its digits are hidden (the ``5``, the ``2027``). What is a citation, a date,
+    numbering or an ordinal is decided as the plain scan decides it, after it has dropped the
+    link targets and the bare URLs (see :func:`_drop_marks`), so a copy in a URL, or in a
+    citation or a date that a URL cuts, is masked as any other.
 
     :param text: The answer, with the invisible characters already removed.
     :param copies: The fields the model was shown, as it was shown them.
@@ -841,8 +943,7 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str] = ()) -> 
         for i, part in enumerate(parts):
             masked.append(_mask_outside_drops(part, marks, offset) if i % 2 == 0 else part)
             offset += len(part)
-        letter = "a" if parts[0] and match[0][0].islower() and not marks[match.start()] else ""
-        return letter + "".join(masked)
+        return "".join(masked)
 
     return _copy_pattern(found).sub(replace, text)
 
@@ -864,7 +965,10 @@ def _mask_outside_drops(part: str, marks: bytearray, start: int) -> str:
 
 
 def _drop_marks(text: str) -> bytearray:
-    """Mark the characters of a text that the plain scan drops as a citation, a date or numbering.
+    """Mark the characters of a text that a copy must leave as written.
+
+    They are what the plain scan drops as a citation, a date, list numbering or an ordinal, and
+    the words that make a number an ordinal.
 
     The scan drops what it drops in turn: the targets of links, the bare URLs, the citations with
     the link target after each, the ISO dates, the dotted dates (``_DROP_STEPS``, which
@@ -874,15 +978,23 @@ def _drop_marks(text: str) -> bytearray:
     drops it. A filler stands for the character where its match started: for a link target that is
     the ``]``, a bracket of the citation it follows.
 
-    The list numbering the plain scan drops (see :func:`_numbering_spans`) is marked last, from
-    the text the steps left, whole from the start of its line through the whitespace after it.
+    The steps then run as ``_strip_answer`` runs them: the digits of names and identifiers go (see
+    :func:`_word_drops`), then the list numbering the plain scan drops (see
+    :func:`_numbering_spans`) is marked, whole from the start of its line through the whitespace
+    after it, and removed, and last each ordinal (see :func:`_drop_ordinals`) is marked, its
+    numbers and its word. Each is found on exactly the text the plain scan reads at that step, so a
+    name the plain scan takes away can end the word of an ordinal (``Ve 12. st.COVID-19``, where
+    ``COVID-19`` goes and ``st.`` is a whole word again), and the ordinal is found only after it.
+
     Whether a marker is numbering depends on the markers before it, so a copy that masked one
-    would change what the markers after it are; with each marker the plain scan accepts left as
-    written, the masked text carries the same markers, and the same decision on each.
+    would change what the markers after it are; whether a number is an ordinal depends on the words
+    after it, so a copy that masked them would change that. With each marker and each ordinal the
+    plain scan accepts left as written (its numbers, its links and its word), the masked text
+    carries the same ones, and the same decision on each.
 
     :param text: The text the copies are found in.
-    :return: One byte per character: 1 where the plain scan drops it as a citation, a date or
-        list numbering, else 0.
+    :return: One byte per character: 1 where the plain scan drops it as a citation, a date, list
+        numbering or an ordinal, or where it is a word that makes a number an ordinal, else 0.
     """
     marks = bytearray(len(text))
     index = list(range(len(text)))
@@ -893,8 +1005,14 @@ def _drop_marks(text: str) -> bytearray:
                 for original in index[start:end]:
                     marks[original] = 1
         text, index = _replace_mapped(text, index, ranges, filler)
-    for start, end in _numbering_spans(text):
+    text, index = _replace_mapped(text, index, _word_drops(text), _DROPPED)
+    spans = _numbering_spans(text)
+    for start, end in spans:
         for original in index[start:end]:
+            marks[original] = 1
+    text, index = _replace_mapped(text, index, spans, "")
+    for found in _ORDINAL.finditer(text):
+        for original in index[found.start() : found.end()]:
             marks[original] = 1
     return marks
 
@@ -986,11 +1104,12 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     split a number; then the target of every markdown link, bare URLs, citation-like
     brackets, dates, the digits of identifiers and names (see :func:`_drop_words`: a word
     that mixes letters and digits stays, only its digit tail goes, and a capitalised name
-    before a hyphen and digits goes whole), list numbering, and last ordinals. List numbering
-    is a number at the start of a line (``1.``, ``2)``, ``(3)``, behind markdown decoration)
-    that is 1, or repeats or follows the number of the latest item of an earlier list with the
-    same decoration (see :func:`_numbering_spans`); any other number there, such as a year or
-    a total, stays and is read like a number anywhere. Invisible characters go before
+    before a hyphen and digits goes whole), list numbering, and last Czech ordinals (one or two
+    digits and a dot before a Czech word that follows an ordinal, see :func:`_drop_ordinals`).
+    List numbering is a number at the start of a line (``1.``, ``2)``, ``(3)``, behind markdown
+    decoration) that is 1, or repeats or follows the number of the latest item of an earlier
+    list with the same decoration (see :func:`_numbering_spans`); any other number there, such
+    as a year or a total, stays and is read like a number anywhere. Invisible characters go before
     everything else so that no pattern is cut by one. Links and URLs go next so that a digit
     in an address is never read; citations go before the words because ``[doc1]`` is a
     citation; dates and words go before numbering and ordinals because those match on a
@@ -1087,10 +1206,13 @@ def find_ungrounded_numbers(
     links, bare URLs, citation-like brackets (see :func:`strip_citations`), dates, the dot-
     or comma-joined digit tail of an identifier (``v1.2.3``, ``Qwen3,5``), names that start
     with a capital of any script before a hyphen and digits (``COVID-19``), list numbering
-    and ordinals; the order is in ``_strip_answer``. A number at the start of a line counts
-    as list numbering when it is 1, or equals or follows the number of the latest item of a
-    list before it with the same decoration (see :func:`_numbering_spans`); any other number
-    there, such as a year or a total, is checked like a number anywhere. A number is then a
+    and Czech ordinals; the order is in ``_strip_answer``. An ordinal is one or two digits and a
+    dot before one of the Czech words that follow an ordinal (``Ve 2. kroku``, ``5. listopadu``;
+    see ``_ORDINAL_WORDS``), or each number of a run (``11. a 12. hodnota``); the same number
+    before any other word (``57. million``, ``12. units``) is checked. A number at the start of
+    a line counts as list numbering when it is 1, or equals or follows the number of the latest
+    item of a list before it with the same decoration (see :func:`_numbering_spans`); any other
+    number there, such as a year or a total, is checked like a number anywhere. A number is then a
     digit run, with a sign when a minus opens the text or follows whitespace, an opening bracket, an
     equals sign or a separator (comma, semicolon, colon), and never one that sits next
     to a letter or an underscore, so a number glued to a unit (``8mm``, ``5 000km``,
@@ -1126,7 +1248,9 @@ def find_ungrounded_numbers(
     :func:`check_citations`; a link target that holds a bracket or a parenthesis is not
     recognised as a target (a bare ``http`` address in it is still dropped); and a number
     written inside a URL or a link's target is never checked: the plain scan drops a bare URL
-    up to the next whitespace, and the target of a link, so a number there goes into no list.
+    up to the next whitespace, and the target of a link, so a number there goes into no list; a
+    one- or two-digit number written right before one of the Czech words of ``_ORDINAL_WORDS``
+    is read as an ordinal and not checked, in an answer in any language.
 
     ``copies`` lists the names the model was shown (the names of the projects and of the
     experts, as the data blocks write them): an answer that repeats one verbatim, as a whole
@@ -1135,10 +1259,10 @@ def find_ungrounded_numbers(
     to say about those digits: the assistant service reports them on a line of their own,
     so a name written as a claim (a project called ``is 7351``) hides nothing, and only when
     a name the answer repeats holds the number (see :func:`numbers_in` and
-    :func:`repeated_names`), because the masked and the plain scan can read a neighbouring
-    number differently (``42. https://x.y/z`` with a project named for the URL). A copy
-    grounds nothing: the same number written anywhere else in the answer is checked as
-    usual. A masked copy becomes a filler like any other dropped token, so a minus right
+    :func:`repeated_names`), so that a number beside a name that the name does not hold stays
+    ungrounded, whatever a copy changes around it. A copy grounds nothing: the same number
+    written anywhere else in the answer is checked as usual. A masked copy becomes a filler like
+    any other dropped token, so a minus right
     after it is not read as a sign.
 
     :param answer: The model's final answer text.
