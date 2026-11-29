@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import cast
 from unittest.mock import patch
 
+import pytest
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.testclient import TestClient
@@ -115,6 +116,18 @@ DELIBERATE_MIDDLEWARE_DIFFERENCES: dict[type, DeliberateDifference] = {
         ),
     ),
 }
+
+
+def _is_repository_file(path: str) -> bool:
+    """Tell whether a covering path names an existing file of this repository.
+
+    :param path: The path as an entry names it.
+    :return: True for a relative path with no ``..`` step that names an existing file.
+    """
+    relative = Path(path)
+    if relative.is_absolute() or ".." in relative.parts:
+        return False
+    return (_REPOSITORY_ROOT / relative).is_file()
 
 
 def _middleware_classes(app: FastAPI) -> set[type]:
@@ -272,9 +285,7 @@ class TestMiddleware:
             f"{cls.__name__}: {path}"
             for cls, entry in DELIBERATE_MIDDLEWARE_DIFFERENCES.items()
             for path in entry.covered_in
-            if Path(path).is_absolute()
-            or ".." in Path(path).parts
-            or not (_REPOSITORY_ROOT / path).is_file()
+            if not _is_repository_file(path)
         )
 
         # THEN
@@ -283,6 +294,27 @@ class TestMiddleware:
             f"covering test files that do not exist: {absent}. Name the file that now tests "
             "the behaviour, as a path from the repository root."
         )
+
+    @pytest.mark.parametrize(
+        ("path", "accepted"),
+        [
+            ("tests/unit/api/middleware/test_body_size.py", True),
+            ("tests/unit/api/middleware/test_no_such_file.py", False),
+            ("tests/unit/api/middleware", False),
+            ("tests/../tests/unit/api/middleware/test_body_size.py", False),
+            (str(Path(__file__).resolve()), False),
+        ],
+        ids=["file", "missing", "directory", "parent-step", "absolute"],
+    )
+    def test_a_covering_path_counts_only_as_a_file_inside_the_repository(
+        self, path: str, accepted: bool
+    ):
+        """
+        GIVEN a covering path as an entry would name it
+        WHEN it is checked
+        THEN only a relative path to an existing file, with no step up, is accepted
+        """
+        assert _is_repository_file(path) is accepted
 
 
 def test_test_app_leaves_out_the_default_limits_the_real_app_enforces(assistant_settings):
