@@ -29,10 +29,8 @@ from tests.shared.database_errors import (
     psycopg3_unique_violation,
     raised,
 )
-from tests.shared.sentry_capture import KeepEnvelopes, capturing_transport
+from tests.shared.sentry_capture import FAKE_DSN, KeepEnvelopes, capturing_transport
 
-# Not a credential: the host is unroutable and the key is a literal placeholder.
-_FAKE_DSN = "https://public@o0.ingest.sentry.io/0"
 _ORIGIN = "https://app.example.com"
 # A placeholder for the origin-verify value that makes the app trust ``CF-Connecting-IP``.
 _FAKE_ORIGIN_VERIFY = "fake-origin-verify-value-0123456789abcdef"  # pragma: allowlist secret
@@ -94,7 +92,7 @@ def _build_client(
     monkeypatch.setenv("APP_ENV", "dev")
     monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
     monkeypatch.setenv("CORS_ORIGINS", f'["{_ORIGIN}"]')
-    monkeypatch.setenv("SENTRY_DSN", _FAKE_DSN)
+    monkeypatch.setenv("SENTRY_DSN", FAKE_DSN)
     if origin_verify:
         monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", origin_verify)
     get_settings.cache_clear()

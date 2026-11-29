@@ -309,39 +309,20 @@ class TestUnhandledErrorResponse:
         assert isinstance(record.exc_info[1], RuntimeError)
         assert record.request_id == "req-500"  # type: ignore[attr-defined]
 
-    def test_reports_the_exception_to_sentry(self, client):
+    def test_reports_the_exception_to_sentry(self, client, sentry_events):
         """
-        GIVEN Sentry initialised with a transport that keeps every envelope
+        GIVEN Sentry started by the app's own initialisation, with a transport that keeps
+            every envelope
         WHEN a route raises an exception no handler maps
         THEN exactly one error event reaches Sentry, carrying that exception as unhandled
         AND no frame local of the failing route
         """
         import sentry_sdk
-        from sentry_sdk.transport import Transport
 
-        class _KeepEnvelopes(Transport):
-            def __init__(self) -> None:
-                super().__init__()
-                self.envelopes: list = []
+        self._get(client)
+        sentry_sdk.flush()
 
-            def capture_envelope(self, envelope) -> None:
-                self.envelopes.append(envelope)
-
-        transport = _KeepEnvelopes()
-        previous = sentry_sdk.get_client()
-        sentry_sdk.init(dsn=_FAKE_DSN, transport=transport, include_local_variables=False)
-        try:
-            self._get(client)
-            sentry_sdk.flush()
-        finally:
-            sentry_sdk.get_global_scope().set_client(previous)
-
-        events = [
-            item.payload.json
-            for envelope in transport.envelopes
-            for item in envelope.items
-            if item.type == "event"
-        ]
+        events = sentry_events().items("event")
         assert len(events) == 1
         reported = events[0]["exception"]["values"][-1]
         assert reported["type"] == "RuntimeError"

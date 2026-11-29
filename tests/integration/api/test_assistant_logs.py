@@ -21,19 +21,15 @@ from unittest.mock import patch
 
 import pytest
 import sentry_sdk
-import sentry_sdk.integrations as sentry_integrations
 from fastapi.testclient import TestClient
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
-from sentry_sdk.transport import Transport
 from sqlmodel import Session
 
 from api.assistant import deps
 from api.assistant.agent import tracing
 from api.assistant.agent.generation import raised_at
-from api.config import get_settings
 from api.db.session import get_session
-from api.main import _init_sentry
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from api.routes import assistant as assistant_routes
 from tests.integration.api import test_assistant_chat as chat_tests
@@ -64,6 +60,7 @@ from tests.integration.api.test_assistant_chat import (
 from tests.shared.assistant_fakes import ScriptedToolCallingModel
 from tests.shared.emitted_records import Emitted, SayAtEmit, emitted_records, the_record
 from tests.shared.helpers import auth_header
+from tests.shared.sentry_capture import KeepEnvelopes, app_sentry
 
 # The chat tests' fixtures, reused as they are: ``_chat_settings`` gives every test explicit
 # settings and empty caches (it applies to this module once it is named here), and
@@ -399,80 +396,6 @@ class TestAnUnmappedFailureWhilePreparingGivesTheChargesBack:
             assert answered.status_code == 200
 
 
-class _KeepEnvelopes(Transport):
-    """A Sentry transport that keeps every envelope in memory instead of sending it."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.envelopes: list[Any] = []
-
-    @override
-    def capture_envelope(self, envelope: Any) -> None:
-        self.envelopes.append(envelope)
-
-    def events(self) -> list[dict[str, Any]]:
-        """Return the payloads of the error events among the kept envelopes."""
-        return [
-            item.payload.json
-            for envelope in self.envelopes
-            for item in envelope.items
-            if item.type == "event"
-        ]
-
-    def serialized(self) -> str:
-        """Return every envelope item's payload as one string."""
-        return json.dumps(
-            [item.payload.json for envelope in self.envelopes for item in envelope.items],
-            default=str,
-        )
-
-
-# The SDK's identifiers of the two model integrations the app switches off.
-_MODEL_INTEGRATIONS = ("langchain", "openai")
-
-
-@contextmanager
-def _sentry_keeping_envelopes() -> Iterator[_KeepEnvelopes]:
-    """Start Sentry with the app's own initialisation, sending to a transport that keeps envelopes.
-
-    The SDK records set-up integrations per process, and an integration an earlier ``init``
-    set up stays patched in. So the two model integrations are taken out of both registries
-    for the run, which makes ``init`` decide about them afresh, and the earlier state is put
-    back afterwards, as the ``transport`` fixture of ``test_sentry_request_data.py`` does for
-    Redis.
-    """
-    transport = _KeepEnvelopes()
-    real_init = sentry_sdk.init
-
-    def init_with_transport(**kwargs: Any) -> None:
-        real_init(**kwargs, transport=transport)
-
-    registries = (
-        sentry_integrations._processed_integrations,
-        sentry_integrations._installed_integrations,
-    )
-    earlier = {(i, id(r)): i in r for i in _MODEL_INTEGRATIONS for r in registries}
-    for registry in registries:
-        registry.difference_update(_MODEL_INTEGRATIONS)
-    settings = get_settings().model_copy(
-        update={"sentry_dsn": "https://public@o0.ingest.sentry.io/0"}
-    )
-    previous = sentry_sdk.get_client()
-    try:
-        with patch("api.main.sentry_sdk.init", init_with_transport):
-            _init_sentry(settings)
-        yield transport
-    finally:
-        sentry_sdk.flush()
-        sentry_sdk.get_global_scope().set_client(previous)
-        for registry in registries:
-            for identifier in _MODEL_INTEGRATIONS:
-                if earlier[(identifier, id(registry))]:
-                    registry.add(identifier)
-                else:
-                    registry.discard(identifier)
-
-
 class TestSentryEventsOfAFailedChatTurnCarryNoText:
     """The error tracker receives the failure of a chat turn without the text in it."""
 
@@ -495,12 +418,14 @@ class TestSentryEventsOfAFailedChatTurnCarryNoText:
         _use_model(client, _RaisingModel(responses=[]))
 
         # WHEN
-        with _sentry_keeping_envelopes() as transport:
+        with app_sentry() as transport:
             _post_capturing_records(client, endpoint, body, owner["token"])
             sentry_sdk.flush()
 
         # THEN
-        assert any("RuntimeError" in json.dumps(event, default=str) for event in transport.events())
+        assert any(
+            "RuntimeError" in json.dumps(event, default=str) for event in transport.items("event")
+        )
         sent = transport.serialized()
         for sentinel in _TEXT_SENTINELS:
             assert sentinel not in sent
@@ -547,7 +472,7 @@ class TestSentryEventsOfAProviderErrorCarryNoText:
             configure(ASSISTANT_MODE=mode, ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
 
             # WHEN
-            with _sentry_keeping_envelopes() as transport:
+            with app_sentry() as transport:
                 response, _, _ = _post_capturing_records(client, CHAT, body, owner["token"])
                 sentry_sdk.flush()
 
@@ -558,7 +483,7 @@ class TestSentryEventsOfAProviderErrorCarryNoText:
         # The 503's own log record became an event (so the capture is live and is this failure).
         assert any(
             event.get("extra", {}).get("event") == "assistant_unavailable"
-            for event in transport.events()
+            for event in transport.items("event")
         )
         sent = transport.serialized()
         for sentinel in _TEXT_SENTINELS:
@@ -624,7 +549,7 @@ class TestAStreamFailingAfterItStartedNamesTheTypeAndPlace:
     @staticmethod
     def _post(
         client: TestClient, monkeypatch: pytest.MonkeyPatch, configure: Callable[..., None]
-    ) -> tuple[Any, list[Emitted], _FrameCodeError, _KeepEnvelopes]:
+    ) -> tuple[Any, list[Emitted], _FrameCodeError, KeepEnvelopes]:
         """Post a streamed turn whose frame code fails after the first frame.
 
         :return: The response, every record as it said it when emitted, the exception our code
@@ -635,7 +560,7 @@ class TestAStreamFailingAfterItStartedNamesTheTypeAndPlace:
         raised = _stream_that_fails_after_its_first_frame(monkeypatch)
         with _streaming_stub_server(owner["id"]) as server:
             configure(ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
-            with _sentry_keeping_envelopes() as transport:
+            with app_sentry() as transport:
                 response, _, emitted = _post_capturing_records(client, STREAM, body, owner["token"])
                 sentry_sdk.flush()
         (error,) = raised
@@ -681,7 +606,7 @@ class TestAStreamFailingAfterItStartedNamesTheTypeAndPlace:
         assert response.status_code == 200
         values = [
             value
-            for event in transport.events()
+            for event in transport.items("event")
             for value in (event.get("exception") or {}).get("values", [])
         ]
         assert any(
