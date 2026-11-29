@@ -130,8 +130,8 @@ _CONNECTION_FAILURE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 # Every value ``connection_failure_label`` can return.
 CONNECTION_FAILURE_LABELS = (*(label for label, _ in _CONNECTION_FAILURE_RULES), "other")
 
-# The exception classes that keep the first line of their message in a traceback. Membership is
-# exact: a subclass is not in it unless it is marked itself.
+# The exception classes that keep the first line of their message in a traceback and in an
+# error event. Membership is exact: a subclass is not in it unless it is marked itself.
 _KEEPING_THEIR_MESSAGE: set[type[BaseException]] = set()
 
 _CAUSE_SEPARATOR = "\nThe above exception was the direct cause of the following exception:\n\n"
@@ -143,10 +143,10 @@ def keeps_its_message[T: type[BaseException]](kind: T) -> T:
 
     Only for a class whose message is built from type names and code places, never from the
     text of another exception, a request, a user's input or a row. A traceback then prints the
-    first line of the message after the type; the notes of the exception are still dropped. Only
-    the marked class itself keeps its message: a subclass is reduced to its type unless it is
-    marked too. A class nothing has imported cannot be raised, so marking is a decision made
-    where the class is defined.
+    first line of the message after the type, and an error event carries it as the entry's
+    value; the notes of the exception are still dropped. Only the marked class itself keeps its
+    message: a subclass is reduced to its type unless it is marked too. A class nothing has
+    imported cannot be raised, so marking is a decision made where the class is defined.
 
     :param kind: The exception class.
     :return: The same class.

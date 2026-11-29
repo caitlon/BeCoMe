@@ -660,7 +660,7 @@ class TestScrubDatabaseErrors:
         GIVEN an event with a driver error entry and a hint that names no exception
         WHEN the filter runs
         THEN the entry keeps its first line cut at the first quote mark
-        AND an entry of another module is left alone
+        AND an entry of another module is blanked
         """
         event: Any = {
             "exception": {
@@ -678,13 +678,13 @@ class TestScrubDatabaseErrors:
         result = scrub_request_data(event, {})
 
         assert result["exception"]["values"][0]["value"] == 'clash "***'
-        assert result["exception"]["values"][1]["value"] == f'kept "{SENTINEL}"'
+        assert result["exception"]["values"][1]["value"] == ""
 
-    def test_application_error_raised_from_a_database_error_keeps_its_text(self):
+    def test_application_error_raised_from_a_database_error_is_blanked(self):
         """
         GIVEN an event from an application error whose cause is a database error
         WHEN the filter runs
-        THEN the application error keeps its message and the database errors are reduced
+        THEN the application error has no message and the database errors are reduced
         """
         wrapped, orig = psycopg2_unique_violation()
         database_error = raised(wrapped, orig)[1]
@@ -694,7 +694,8 @@ class TestScrubDatabaseErrors:
         result: Any = scrub_request_data(event, hint)
 
         values = {v["type"]: v["value"] for v in result["exception"]["values"]}
-        assert values["ValueError"] == "signup failed"
+        assert values["ValueError"] == ""
+        assert values["IntegrityError"].startswith("(psycopg2.errors.UniqueViolation)")
         assert SENTINEL not in json.dumps(result, default=str)
 
     def test_database_error_inside_an_exception_group_is_reduced(self):
