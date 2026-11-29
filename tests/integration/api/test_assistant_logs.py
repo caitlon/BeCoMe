@@ -788,6 +788,24 @@ class TestTheDetectorSeesText:
         finally:
             api_logger.propagate = propagate
 
+    def test_two_distinct_records_with_the_same_content_are_both_kept(self):
+        """
+        GIVEN two distinct records with the same name, level, message and extras
+        WHEN both are handed to one emit-time handler
+        THEN both are kept, so a record is never dropped for what it says
+        """
+        # GIVEN
+        first = _record_with(event="same")
+        second = _record_with(event="same")
+        handler = SayAtEmit()
+
+        # WHEN
+        handler.emit(first)
+        handler.emit(second)
+
+        # THEN
+        assert [emitted.record for emitted in handler.seen] == [first, second]
+
     def test_a_clean_record_passes(self):
         """
         GIVEN a record with a clean message and no exception
