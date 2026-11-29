@@ -87,7 +87,11 @@ def _exception_objects(hint: object) -> tuple[list[BaseException], set[int]]:
     top = exc_info[1] if isinstance(exc_info, tuple) and len(exc_info) == 3 else None
     if not isinstance(top, BaseException):
         return [], set()
-    return exception_chain(top), {id(member) for member in database_error_chain(top)}
+    try:
+        return exception_chain(top), {id(member) for member in database_error_chain(top)}
+    except Exception:
+        # A chain that cannot be read leaves every entry blank, and the event is still sent.
+        return [], set()
 
 
 def _matches(exc: BaseException, entry: dict[str, object]) -> bool:

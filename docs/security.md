@@ -1008,8 +1008,10 @@ The error tracker's event carries no exception message either. The Sentry filter
 of every entry of `exception.values` to an empty string, and the `type`, `module`, `mechanism` and
 frames stay. A database error keeps its reduced text, and an exception of a class marked
 `keeps_its_message` keeps the first line of its message when the filter can pair the event's entry
-with the exception. An entry it cannot pair is blanked. An exception reported without a traceback
-reaches the tracker with its type alone, so such events group by type.
+with the exception. An entry it cannot pair is blanked, except one that names a SQLAlchemy or
+driver module, which keeps the first line of its message cut at the first quote mark. An exception
+of any other kind reported without a traceback reaches the tracker as its type alone, with no
+frames.
 A failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
 carries one fixed reason label, `(connection failure: <label>)`, and the Sentry event gets the tag
 `db.connection_failure` with the same label. The labels are `authentication`, `unknown_database`,

@@ -407,7 +407,8 @@ the first exception of that chain, next to `exception_type`, which names the exc
 In the error event the `value` of every
 exception is empty, except for a database error, which keeps its reduced text, and a marked class,
 which keeps its first line when the filter can pair the event's entry with the exception. An entry
-it cannot pair is blanked. The type, module and frames stay.
+it cannot pair is blanked, except one that names a SQLAlchemy or driver module, which keeps the
+first line of its message cut at the first quote mark. The type, module and frames stay.
 With the `BETTERSTACK_*` variables in place, the API also ships its logs to Better Stack through
 `logtail-python`, one source per environment.
 

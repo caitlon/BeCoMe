@@ -322,6 +322,39 @@ class TestTheFilterCalledDirectly:
         assert by_type["IntegrityError"].startswith("(psycopg.errors.UniqueViolation)")
         assert by_type["UniqueViolation"].startswith("duplicate key value violates")
 
+    def test_an_unreadable_chain_leaves_every_entry_blank_and_the_event_is_returned(
+        self, text: str
+    ):
+        """
+        GIVEN an event with entries that have frames and a hint whose exception has a
+            ``__cause__`` that raises when read
+        WHEN the filter runs
+        THEN the event is returned, every value is empty and the type and frames stay
+        """
+
+        class UnreadableChainError(Exception):
+            @property
+            def __cause__(self) -> BaseException | None:  # type: ignore[override]
+                raise RuntimeError("unreadable")
+
+        frames = [{"function": "service", "lineno": 3}]
+        event = _event_with(
+            [
+                {"type": "KeyError", "value": text, "stacktrace": {"frames": frames}},
+                {"type": "UnreadableChainError", "module": __name__, "value": text},
+            ]
+        )
+        error = UnreadableChainError(text)
+        hint = {"exc_info": (type(error), error, None)}
+
+        result = scrub_request_data(event, hint)
+
+        entries = result["exception"]["values"]
+        assert [entry["value"] for entry in entries] == ["", ""]
+        assert [entry["type"] for entry in entries] == ["KeyError", "UnreadableChainError"]
+        assert entries[0]["stacktrace"] == {"frames": frames}
+        assert text not in repr(result)
+
     def test_the_mechanism_of_every_entry_is_unchanged(self, text: str):
         """
         GIVEN the event of an application error raised from a statement error and a driver
