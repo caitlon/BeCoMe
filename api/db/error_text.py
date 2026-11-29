@@ -205,7 +205,6 @@ def first_exception(exc: BaseException) -> BaseException:
             current = earlier[0]
             seen.add(id(current))
     return current
-    return current
 
 
 def is_database_module(module: object) -> bool:
