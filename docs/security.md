@@ -858,7 +858,7 @@ the identifier. It exists to key the store, not to reach a log. Writing it out w
 exactly the oracle the key in `hash_email` prevents, so no record in those modules names the
 account. That covers the traceback too: redis-py writes the text of a failed pipeline command, key
 included, into the error's message. A log traceback prints only the class of the error, and the
-error tracker's event holds no exception message, so for both the cut is a second layer.
+error tracker's event holds no message of a Redis error, so for both the cut is a second layer.
 `api/redis_error_text.py` still cuts the error back to the server's reason before the three
 throttles and the revocation store log it, and the cut still decides the message the revocation
 store copies into the `RevocationStoreError` it raises. A connection error keeps the address of
@@ -1004,14 +1004,15 @@ library's text for them to reuse. A class whose message is built from a type nam
 can mark itself with `keeps_its_message` and then prints the first line of that message. Only
 `AssistantTurnFailedError` does, so a stream that fails after it started still shows the failed
 type and place.
-The error tracker's event carries no exception message either. The Sentry filter sets the `value`
-of every entry of `exception.values` to an empty string, and the `type`, `module`, `mechanism` and
-frames stay. A database error keeps its reduced text, and an exception of a class marked
-`keeps_its_message` keeps the first line of its message when the filter can pair the event's entry
-with the exception. An entry it cannot pair is blanked, except one that names a SQLAlchemy or
-driver module, which keeps the first line of its message cut at the first quote mark. An exception
-of any other kind reported without a traceback reaches the tracker as its type alone, with no
-frames.
+The error tracker's event carries no exception message other than a database error's reduced first
+line, which includes an unpaired entry from a SQLAlchemy or driver module, and the first line of a
+marked class. The Sentry filter sets the `value` of every entry of `exception.values` to an empty
+string, and the `type`, `module`, `mechanism` and frames stay. A database error keeps its reduced
+text, and an exception of a class marked `keeps_its_message` keeps the first line of its message
+when the filter can pair the event's entry with the exception. An entry it cannot pair is blanked,
+except one that names a SQLAlchemy or driver module, which keeps the first line of its message cut
+at the first quote mark. An exception of any other kind reported without a traceback reaches the
+tracker as its type alone, with no frames.
 A failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
 carries one fixed reason label, `(connection failure: <label>)`, and the Sentry event gets the tag
 `db.connection_failure` with the same label. The labels are `authentication`, `unknown_database`,
