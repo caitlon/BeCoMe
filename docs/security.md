@@ -862,14 +862,13 @@ error tracker's event holds no exception message, so for both the cut is a secon
 `api/redis_error_text.py` still cuts the error back to the server's reason before the three
 throttles and the revocation store log it, and the cut still decides the message the revocation
 store copies into the `RevocationStoreError` it raises. A connection error keeps the address of
-the store. The two in
-`api/auth/` name the flow (`key_prefix`, `op`), and the assistant's names only its event. The
-address-scoped event belongs at the call site in `api/routes/auth.py`, which has the keyed tag.
-Second, `api/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that logger must stay
-above DEBUG on any deployed service: its DEBUG level prints bound query parameters, which on this
-schema means bcrypt hashes, addresses, names, and reset-token hashes shipped to the log drain in
-the clear. That pin matters because the dev deploy now runs at `LOG_LEVEL=DEBUG` against a real
-database.
+the store. The two in `api/auth/` name the flow (`key_prefix`, `op`), and the assistant's names
+only its event. The address-scoped event belongs at the call site in `api/routes/auth.py`, which
+has the keyed tag. Second, `api/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that
+logger must stay above DEBUG on any deployed service: its DEBUG level prints bound query
+parameters, which on this schema means bcrypt hashes, addresses, names, and reset-token hashes
+shipped to the log drain in the clear. That pin matters because the dev deploy now runs at
+`LOG_LEVEL=DEBUG` against a real database.
 
 The login lockout, the current-password lockout and the email cap all fail open, and that is
 now alerted rather than silent. A Redis outage lifts the per-account login lockout, the
@@ -1008,7 +1007,8 @@ type and place.
 The error tracker's event carries no exception message either. The Sentry filter sets the `value`
 of every entry of `exception.values` to an empty string, and the `type`, `module`, `mechanism` and
 frames stay. A database error keeps its reduced text, and an exception of a class marked
-`keeps_its_message` keeps the first line of its message.
+`keeps_its_message` keeps the first line of its message. An exception reported without a traceback
+reaches the tracker with its type alone, so such events group by type.
 A failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
 carries one fixed reason label, `(connection failure: <label>)`, and the Sentry event gets the tag
 `db.connection_failure` with the same label. The labels are `authentication`, `unknown_database`,

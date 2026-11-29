@@ -23,9 +23,9 @@ _PIPELINE_PREFIX = re.compile(r"Command # \d+ \(.*\) of pipeline caused error: "
 def drop_pipeline_command(exc: BaseException) -> None:
     """Cut the command text out of a pipeline error's message, in place.
 
-    The same object is the cause of the error a store raises and the one the error tracker's
-    event reads, so a single reduction covers both. An error redis-py did not rewrite is left as
-    it is.
+    The same object is the cause of the error a store raises, so the cut also covers the message
+    ``RevocationStoreError`` copies. It stays a second layer for the log record and the event. An
+    error redis-py did not rewrite is left as it is.
 
     :param exc: The error a Redis call raised.
     """

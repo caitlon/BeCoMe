@@ -105,18 +105,17 @@ def _reduce_exception_values(event: "Event", hint: "Hint") -> None:
     """Blank the message of every exception in an event, keeping a reduced database error text.
 
     The ``value`` of each entry of ``exception.values`` is set to the empty string, which is what
-    the SDK sends for an exception raised without a message; ``type`` already names the class.
-    The blanking does not depend on pairing an entry with an exception object: it is done first,
-    for every entry, and what follows only restores a reduced text. An entry is paired with the
+    the SDK sends for an exception raised without a message; ``type`` already names the class. The
+    blanking does not depend on pairing an entry with an exception object: it is done first, for
+    every entry, and what follows only restores a reduced text. An entry is paired with the
     exception it came from through the hint. A database error gets
-    :func:`api.db.error_text.safe_error_text`, and the event gets the tag
-    ``db.connection_failure`` when that error is a failed connection. An entry paired with an
-    exception of a class marked with :func:`api.db.error_text.keeps_its_message` gets the first
-    line of that exception's message. An entry that cannot be
-    paired but names a SQLAlchemy or driver module keeps the first line of its message cut at
-    the first quote mark, and sets no tag. ``type``, ``module``, ``mechanism`` and
-    ``stacktrace`` stay as they are. An event without exception data, or with exception data of
-    an unexpected shape, is left alone.
+    :func:`api.db.error_text.safe_error_text`, and the event gets the tag ``db.connection_failure``
+    when that error is a failed connection. An entry paired with an exception of a class marked with
+    :func:`api.db.error_text.keeps_its_message` gets the first line of that exception's message. An
+    entry that cannot be paired but names a SQLAlchemy or driver module keeps the first line of its
+    message cut at the first quote mark, and sets no tag. ``type``, ``module``, ``mechanism`` and
+    ``stacktrace`` stay as they are. An event without exception data, or with exception data of an
+    unexpected shape, is left alone.
 
     :param event: The event the SDK is about to send, modified in place.
     :param hint: SDK hint for the event.
