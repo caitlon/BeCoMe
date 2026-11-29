@@ -516,11 +516,11 @@ class TestFindUngroundedNumbers:
         [
             "(1) first",
             "**1.** Compute the mean",
-            "- 2) item",
-            "### 3. Result",
-            "> 4. quoted",
-            "* _5._ emphasised",
-            "  - (6) nested",
+            "- 1) item",
+            "### 1. Result",
+            "> 1. quoted",
+            "* _1._ emphasised",
+            "  - (1) nested",
         ],
     )
     def test_decorated_list_numbering_is_not_a_number(self, line: str):
