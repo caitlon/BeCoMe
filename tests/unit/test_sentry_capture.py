@@ -220,11 +220,11 @@ class TestAppSentry:
         """GIVEN an init that passes its own transport; WHEN app_sentry runs; THEN TypeError."""
 
         # GIVEN
-        def init_with_own_transport(settings) -> None:
+        def init_with_own_transport(settings: Any) -> None:
             sentry_sdk.init(dsn=settings.sentry_dsn, transport=_Silent())
 
         monkeypatch.setattr("api.main._init_sentry", init_with_own_transport)
 
         # WHEN / THEN
-        with pytest.raises(TypeError), app_sentry():
+        with pytest.raises(TypeError, match="transport"), app_sentry():
             pass
