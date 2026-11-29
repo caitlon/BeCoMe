@@ -3,6 +3,7 @@
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import partial
 from typing import Any
 from unittest.mock import patch
 
@@ -11,7 +12,6 @@ import sentry_sdk.integrations as sentry_integrations
 from sentry_sdk.transport import Transport
 
 from api.config import get_settings
-from api.main import _init_sentry
 
 # Not a credential: the host is a Sentry ingest name no test reaches, and the key is a placeholder.
 FAKE_DSN = "https://public@o0.ingest.sentry.io/0"
@@ -58,18 +58,18 @@ def capturing_transport() -> Iterator[KeepEnvelopes]:
     it many times. So the entries of the integrations the application switches off (Redis,
     LangChain, OpenAI) are taken out of both registries for the test, which makes ``init``
     decide about them afresh. The test runs in forks of the current and isolation scopes,
-    cleared. Afterwards the registry entries, the scopes and the global client are as the
-    test found them, so no test depends on the order the others ran in.
+    cleared. Afterwards the scopes, the global client and the registry entries of those three
+    integrations are as the test found them. The integrations ``init`` sets up (Starlette,
+    FastAPI, logging and others) stay in the registries, because their patches cannot be
+    undone.
     """
     registries = (
         sentry_integrations._processed_integrations,
         sentry_integrations._installed_integrations,
     )
-    earlier = {
-        (identifier, id(registry)): identifier in registry
-        for identifier in _DISABLED_INTEGRATIONS
-        for registry in registries
-    }
+    earlier = [
+        {name for name in _DISABLED_INTEGRATIONS if name in registry} for registry in registries
+    ]
     previous_client = sentry_sdk.get_global_scope().client
     for registry in registries:
         registry.difference_update(_DISABLED_INTEGRATIONS)
@@ -81,29 +81,25 @@ def capturing_transport() -> Iterator[KeepEnvelopes]:
             yield keep
     finally:
         sentry_sdk.get_global_scope().set_client(previous_client)
-        for registry in registries:
-            for identifier in _DISABLED_INTEGRATIONS:
-                if earlier[(identifier, id(registry))]:
-                    registry.add(identifier)
-                else:
-                    registry.discard(identifier)
+        for registry, saved in zip(registries, earlier, strict=True):
+            registry.difference_update(_DISABLED_INTEGRATIONS)
+            registry.update(saved)
 
 
 @contextmanager
 def app_sentry() -> Iterator[KeepEnvelopes]:
-    """Start Sentry with the application's own ``_init_sentry``, sending to a transport that keeps.
+    """Start Sentry with ``_init_sentry``, sending to a transport that keeps every envelope.
 
     Everything ``capturing_transport`` does around the test holds here too. ``_init_sentry``
     runs on the current settings with a fake DSN, so the SDK is configured as in a deployment
     and nothing leaves the process.
     """
+    # Imported here: ``api.main`` reads the settings, which a helper import must not need.
+    from api.main import _init_sentry
+
     real_init = sentry_sdk.init
     settings = get_settings().model_copy(update={"sentry_dsn": FAKE_DSN})
     with capturing_transport() as keep:
-
-        def init_with_transport(**kwargs: Any) -> None:
-            real_init(**kwargs, transport=keep)
-
-        with patch("api.main.sentry_sdk.init", init_with_transport):
+        with patch("api.main.sentry_sdk.init", partial(real_init, transport=keep)):
             _init_sentry(settings)
         yield keep

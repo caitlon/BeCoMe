@@ -1,0 +1,140 @@
+"""Tests for the Sentry capture helper: it leaves the SDK as it found it."""
+
+import sentry_sdk
+import sentry_sdk.integrations as sentry_integrations
+from sentry_sdk.transport import Transport
+
+from tests.shared.sentry_capture import FAKE_DSN, app_sentry, capturing_transport
+
+_DISABLED = ("redis", "langchain", "openai")
+
+
+def _registries() -> tuple[set[str], set[str]]:
+    return (
+        sentry_integrations._processed_integrations,
+        sentry_integrations._installed_integrations,
+    )
+
+
+def _disabled_state() -> list[set[str]]:
+    return [{name for name in _DISABLED if name in registry} for registry in _registries()]
+
+
+class _Silent(Transport):
+    def capture_envelope(self, envelope) -> None:
+        pass
+
+
+def _scopes() -> tuple[object, object, object]:
+    return (
+        sentry_sdk.get_global_scope(),
+        sentry_sdk.get_isolation_scope(),
+        sentry_sdk.get_current_scope(),
+    )
+
+
+class TestCapturingTransport:
+    """The context manager leaves scopes, client and registries as it found them."""
+
+    def test_scopes_and_scope_data_are_the_same_afterwards(self):
+        """GIVEN scopes before; WHEN a tag and a breadcrumb are set inside; THEN none leaks."""
+        # GIVEN
+        before = _scopes()
+        tags_before = dict(sentry_sdk.get_isolation_scope()._tags)
+        crumbs_before = list(sentry_sdk.get_isolation_scope()._breadcrumbs)
+
+        # WHEN
+        with capturing_transport():
+            sentry_sdk.set_tag("leak", "yes")
+            sentry_sdk.add_breadcrumb(message="leak")
+            sentry_sdk.get_current_scope().set_tag("leak_current", "yes")
+
+        # THEN
+        after = _scopes()
+        assert all(a is b for a, b in zip(before, after, strict=True))
+        assert dict(sentry_sdk.get_isolation_scope()._tags) == tags_before
+        assert list(sentry_sdk.get_isolation_scope()._breadcrumbs) == crumbs_before
+        assert "leak_current" not in sentry_sdk.get_current_scope()._tags
+
+    def test_a_client_bound_before_comes_back(self):
+        """GIVEN a bound client; WHEN another is bound inside; THEN the first returns."""
+        # GIVEN
+        client = sentry_sdk.Client(dsn=FAKE_DSN, transport=_Silent())
+        sentry_sdk.get_global_scope().set_client(client)
+        try:
+            # WHEN
+            with capturing_transport():
+                sentry_sdk.get_global_scope().set_client(None)
+
+            # THEN
+            assert sentry_sdk.get_global_scope().client is client
+        finally:
+            sentry_sdk.get_global_scope().set_client(None)
+
+    def test_registry_entries_equal_their_state_before_when_present(self):
+        """GIVEN the three entries present; WHEN used; THEN they are present afterwards."""
+        # GIVEN
+        registries = _registries()
+        for registry in registries:
+            registry.update(_DISABLED)
+        before = _disabled_state()
+
+        # WHEN
+        with capturing_transport():
+            assert _disabled_state() == [set(), set()]
+
+        # THEN
+        assert _disabled_state() == before == [set(_DISABLED), set(_DISABLED)]
+
+    def test_registry_entries_equal_their_state_before_when_absent(self):
+        """GIVEN the three entries absent; WHEN one is added inside; THEN none remains."""
+        # GIVEN
+        saved = _disabled_state()
+        for registry in _registries():
+            registry.difference_update(_DISABLED)
+        try:
+            # WHEN
+            with capturing_transport():
+                for registry in _registries():
+                    registry.add("redis")
+
+            # THEN
+            assert _disabled_state() == [set(), set()]
+        finally:
+            for registry, names in zip(_registries(), saved, strict=True):
+                registry.update(names)
+
+
+class TestAppSentry:
+    """The application's own set-up runs on the capturing transport, and is undone."""
+
+    def test_scopes_client_and_registries_are_restored(self):
+        """GIVEN state before; WHEN app_sentry exits; THEN client, scopes and entries match."""
+        # GIVEN
+        before_scopes = _scopes()
+        before_client = sentry_sdk.get_global_scope().client
+        before_registries = _disabled_state()
+
+        # WHEN
+        with app_sentry():
+            assert sentry_sdk.get_global_scope().client is not before_client
+            sentry_sdk.set_tag("leak", "yes")
+
+        # THEN
+        assert all(a is b for a, b in zip(before_scopes, _scopes(), strict=True))
+        assert sentry_sdk.get_global_scope().client is before_client
+        assert "leak" not in sentry_sdk.get_isolation_scope()._tags
+        assert _disabled_state() == before_registries
+
+    def test_a_second_use_still_disables_the_three_integrations(self):
+        """GIVEN one earlier use; WHEN used again; THEN the three are not set up."""
+        # GIVEN
+        with app_sentry():
+            pass
+
+        # WHEN
+        with app_sentry():
+            integrations = sentry_sdk.get_client().integrations
+
+            # THEN
+            assert not set(_DISABLED) & set(integrations)
