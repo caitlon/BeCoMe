@@ -433,9 +433,8 @@ def _render(
     """Append the printed form of ``exc`` and of what it links to, root cause first.
 
     The members of an exception group follow the group, each as a section of its own; the standard
-    library nests them in a tree instead. A group shows at most ``_MAX_GROUP_WIDTH`` members and
-    nests at most ``_MAX_GROUP_DEPTH`` levels, as the standard library does, and one line says
-    how many members were left out.
+    library nests them in a tree instead. :func:`_render_members` holds the bounds on their number
+    and depth.
 
     :param group_level: How many exception groups enclose ``exc``.
     """
@@ -449,17 +448,32 @@ def _render(
         parts.extend(traceback.format_tb(tb))
     parts.extend(_last_line(exc, database_errors))
     if isinstance(exc, BaseExceptionGroup):
-        members = exc.exceptions
-        shown = members[:_MAX_GROUP_WIDTH] if group_level < _MAX_GROUP_DEPTH - 1 else ()
-        for number, member in enumerate(shown, start=1):
-            if id(member) not in printed:
-                parts.append(f"\nSub-exception {number} of {len(members)}:\n\n")
-                _render(
-                    member, member.__traceback__, database_errors, printed, parts, group_level + 1
-                )
-        if len(shown) < len(members):
-            left = len(members) - len(shown)
-            parts.append(f"\n... {left} more sub-exception{'' if left == 1 else 's'} not shown\n")
+        _render_members(exc, database_errors, printed, parts, group_level)
+
+
+def _render_members(
+    group: BaseExceptionGroup[BaseException],
+    database_errors: set[int],
+    printed: set[int],
+    parts: list[str],
+    group_level: int,
+) -> None:
+    """Append the members of an exception group, each as a section of its own.
+
+    At most ``_MAX_GROUP_WIDTH`` members are shown and groups nest at most ``_MAX_GROUP_DEPTH``
+    levels, as the standard library does; one line says how many members were left out.
+
+    :param group_level: How many exception groups enclose ``group``.
+    """
+    members = group.exceptions
+    shown = members[:_MAX_GROUP_WIDTH] if group_level < _MAX_GROUP_DEPTH - 1 else ()
+    for number, member in enumerate(shown, start=1):
+        if id(member) not in printed:
+            parts.append(f"\nSub-exception {number} of {len(members)}:\n\n")
+            _render(member, member.__traceback__, database_errors, printed, parts, group_level + 1)
+    if len(shown) < len(members):
+        left = len(members) - len(shown)
+        parts.append(f"\n... {left} more sub-exception{'' if left == 1 else 's'} not shown\n")
 
 
 def _unprintable(value: object) -> str:
