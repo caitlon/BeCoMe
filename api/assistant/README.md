@@ -338,25 +338,23 @@ the same `500`; a turn that fails before it is prepared gives its hourly message
 a stream's response has started the failure of the service goes out as an `error` event instead
 (see `/chat/stream`); a failure of the route's own frame code then, which no handler can answer, is
 turned into the same error, and the traceback and the error report name its type and place from the
-message. A failing model server, embedding
-server, vector database or application answers `503` with a fixed message, and so does a throttle
-store that cannot be reached. On any request until the
-retriever has been built once, that covers a vector database
-that is down, a URL that is not set, and a collection that is missing or that the role cannot
-read. Requests that arrive together on a cold process each open an engine and fail or succeed on
-their own, so a database that is down does not queue them; one retriever is kept and the other
-engines are closed. A model, embedding or rerank server that answers `200` with a body that is no
-reply (an HTML page from a proxy, an `error` object, no `choices` or `results`, an item of `data`
-without a vector or of `results` without its `index` and `relevance_score`, a body that is empty
-or cut off, a stream chunk that is not valid JSON, is cut inside a character, or is a JSON object
-of the wrong shape) is a failing server too. A stream chunk that is valid JSON but not an
-object is not caught and ends in a `500`. The warning for such a `503`
-(`assistant_dependency_unavailable`, and `assistant_tool_unavailable` for a tool) carries the
-class of the error as `reason` and the server that failed as `role`: `answer` or `query` for the
-two chat models, `embedding`, `rerank`, `vector_db` for the document index, `app_api` for the
-application, or `unknown` when nothing tagged the failure. The
-code that talks to a server writes the role on the exception (`roles.py`); the text of an error is
-never read for it. A spent message budget answers `429`.
+message. A failing model server, embedding server, vector database or application answers `503` with
+a fixed message, and so does a throttle store that cannot be reached. On any request until the
+retriever has been built once, that covers a vector database that is down, a URL that is not set,
+and a collection that is missing or that the role cannot read. Requests that arrive together on a
+cold process each open an engine and fail or succeed on their own, so a database that is down does
+not queue them; one retriever is kept and the other engines are closed. A model, embedding or rerank
+server that answers `200` with a body that is no reply (an HTML page from a proxy, an `error`
+object, no `choices` or `results`, an item of `data` without a vector or of `results` without its
+`index` and `relevance_score`, a body that is empty or cut off, a stream chunk that is not valid
+JSON, is cut inside a character, or is a JSON object of the wrong shape) is a failing server too. A
+stream chunk that is valid JSON but not an object is not caught and ends in a `500`. The warning for
+such a `503` (`assistant_dependency_unavailable`, and `assistant_tool_unavailable` for a tool)
+carries the class of the error as `reason` and the server that failed as `role`: `answer` or `query`
+for the two chat models, `embedding`, `rerank`, `vector_db` for the document index, `app_api` for
+the application, or `unknown` when nothing tagged the failure. The code that talks to a server
+writes the role on the exception (`roles.py`); the text of an error is never read for it. A spent
+message budget answers `429`.
 
 The backends are also checked once when the process starts, in a background task, so the app
 serves at once and a failed check never stops the start or changes `/health`. Each of the answer

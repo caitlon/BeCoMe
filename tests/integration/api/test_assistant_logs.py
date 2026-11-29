@@ -146,19 +146,23 @@ def _captured_tracing(
 
 def _post_capturing_records(
     client: TestClient, endpoint: str, body: dict[str, Any], token: str
-) -> tuple[Any, list[Emitted]]:
+) -> tuple[Any, list[logging.LogRecord], list[Emitted]]:
     """Post a turn, with every logger a library or the application writes to at DEBUG.
 
     Each record is rendered as it is emitted (see ``tests/shared/emitted_records.py``): a
     record keeps its exception, and the chain of causes the exception hangs on can be gone
     once the request has returned. The test client does not raise a failure of the app: it is
     answered as a client sees it.
+
+    :return: The response, the records, and the same records with what each said when emitted
+        (the input of ``_assert_records_hold_no_text``).
     """
     with emitted_records(_CHATTY_LOGGERS) as emitted:
         response = TestClient(client.app, raise_server_exceptions=False).post(
             endpoint, json=body, headers=auth_header(token)
         )
-    return response, emitted()
+    seen = emitted()
+    return response, [e.record for e in seen], seen
 
 
 def _assert_records_hold_no_text(records: list[Emitted]) -> None:
@@ -220,8 +224,9 @@ class TestLogsOfAnAnsweredTurnCarryNoText:
             configure(ASSISTANT_MODE=mode, ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
 
             # WHEN
-            response, emitted = _post_capturing_records(client, endpoint, body, owner["token"])
-            records = [e.record for e in emitted]
+            response, records, emitted = _post_capturing_records(
+                client, endpoint, body, owner["token"]
+            )
 
         # THEN
         assert response.status_code == 200
@@ -271,8 +276,9 @@ class TestLogsOfAFailedStreamCarryNoText:
             _use_model(client, _RaisingModel(responses=[]))
 
             # WHEN
-            response, emitted = _post_capturing_records(client, STREAM, body, owner["token"])
-            records = [e.record for e in emitted]
+            response, records, emitted = _post_capturing_records(
+                client, STREAM, body, owner["token"]
+            )
 
         # THEN
         assert response.status_code == 200
@@ -319,16 +325,13 @@ class TestLogsOfAFailedChatTurnCarryNoText:
             _use_model(client, _RaisingModel(responses=[]))
 
             # WHEN
-            response, emitted = _post_capturing_records(client, CHAT, body, owner["token"])
-            records = [e.record for e in emitted]
+            response, records, emitted = _post_capturing_records(client, CHAT, body, owner["token"])
 
         # THEN
         assert response.status_code == 500
         assert response.json() == {"detail": "Internal server error"}
         assert _ERROR_SENTINEL not in response.text
-        # A record reaches every logger above its own, so the same one can be captured twice.
-        failures = {id(r): r for r in records if getattr(r, "event", "") == "assistant_error"}
-        (failure,) = failures.values()
+        (failure,) = [r for r in records if getattr(r, "event", "") == "assistant_error"]
         assert failure.exception_type == "RuntimeError"  # type: ignore[attr-defined]
         assert failure.path == CHAT  # type: ignore[attr-defined]
         assert failure.request_id  # type: ignore[attr-defined]
@@ -375,8 +378,9 @@ class TestAnUnmappedFailureWhilePreparingGivesTheChargesBack:
 
         with _watched_refunds() as (user_refund, global_refund):
             # WHEN
-            failed, emitted = _post_capturing_records(client, endpoint, body, owner["token"])
-            records = [e.record for e in emitted]
+            failed, records, emitted = _post_capturing_records(
+                client, endpoint, body, owner["token"]
+            )
 
             # THEN
             assert failed.status_code == 500
@@ -384,8 +388,7 @@ class TestAnUnmappedFailureWhilePreparingGivesTheChargesBack:
             assert _ERROR_SENTINEL not in failed.text
             assert (user_refund.call_count, global_refund.call_count) == (1, 1)
             assert model.seen == []
-            failures = {id(r): r for r in records if getattr(r, "event", "") == "assistant_error"}
-            (failure,) = failures.values()
+            (failure,) = [r for r in records if getattr(r, "event", "") == "assistant_error"]
             assert failure.exception_type == "RuntimeError"  # type: ignore[attr-defined]
             assert failure.where  # type: ignore[attr-defined]
             _assert_records_hold_no_text(emitted)
@@ -545,7 +548,7 @@ class TestSentryEventsOfAProviderErrorCarryNoText:
 
             # WHEN
             with _sentry_keeping_envelopes() as transport:
-                response, _ = _post_capturing_records(client, CHAT, body, owner["token"])
+                response, _, _ = _post_capturing_records(client, CHAT, body, owner["token"])
                 sentry_sdk.flush()
 
         # THEN
@@ -568,11 +571,14 @@ class _FrameCodeError(Exception):
 
 @pytest.fixture
 def guarded_client(test_engine) -> Iterator[TestClient]:
-    """Build the test app with the real app's innermost guard, ``UnhandledErrorMiddleware``.
+    """Build the test app with the real app's ``UnhandledErrorMiddleware`` added.
 
     The integration tests' app leaves the guard out on purpose, so that a broken test fails at
     its bug; here it is added, since the stack a stream that fails midway runs through is part
-    of what is checked. List ``assistant_settings`` before this fixture.
+    of what is checked. It is added after ``create_test_app()`` built its own middleware, so it
+    sits outermost here, not innermost as in the real app; what matters is that it re-raises
+    once the response has started, as in the real app. List ``assistant_settings`` before this
+    fixture.
     """
     app = create_test_app()
     app.add_middleware(UnhandledErrorMiddleware)
@@ -630,7 +636,7 @@ class TestAStreamFailingAfterItStartedNamesTheTypeAndPlace:
         with _streaming_stub_server(owner["id"]) as server:
             configure(ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
             with _sentry_keeping_envelopes() as transport:
-                response, emitted = _post_capturing_records(client, STREAM, body, owner["token"])
+                response, _, emitted = _post_capturing_records(client, STREAM, body, owner["token"])
                 sentry_sdk.flush()
         (error,) = raised
         return response, emitted, error, transport
@@ -669,9 +675,10 @@ class TestAStreamFailingAfterItStartedNamesTheTypeAndPlace:
             envelope holds a sentinel
         """
         # WHEN
-        _, _, error, transport = self._post(guarded_client, monkeypatch, configure)
+        response, _, error, transport = self._post(guarded_client, monkeypatch, configure)
 
         # THEN
+        assert response.status_code == 200
         values = [
             value
             for event in transport.events()
@@ -758,6 +765,28 @@ class TestTheDetectorSeesText:
         # WHEN/THEN
         with pytest.raises(AssertionError, match=_ERROR_SENTINEL):
             _assert_records_hold_no_text(_emitted(record))
+
+    def test_a_record_that_propagates_from_a_logger_to_the_root_is_kept_once(self):
+        """
+        GIVEN the emit-time handler on the ``api`` logger and on the root logger, with
+            ``api`` propagating to the root, as on a worker where setup_logging has not run
+        WHEN one record is logged on ``api``
+        THEN the record is kept once, so ``the_record`` finds exactly one
+        """
+        # GIVEN
+        api_logger = logging.getLogger("api")
+        propagate = api_logger.propagate
+        api_logger.propagate = True
+        try:
+            # WHEN
+            with emitted_records(["api", ""]) as emitted:
+                api_logger.error("Fixed message", extra={"event": "propagating"})
+
+            # THEN
+            assert len(the_record(emitted(), "propagating").text) > 0
+            assert len(emitted()) == 1
+        finally:
+            api_logger.propagate = propagate
 
     def test_a_clean_record_passes(self):
         """
