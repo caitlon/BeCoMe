@@ -1,4 +1,4 @@
-"""Reduce the text of database errors to what may leave the process.
+"""Reduce the text of exceptions to what may leave the process.
 
 PostgreSQL's own error text can quote row values: the ``DETAIL`` line of a unique, NOT NULL or
 check violation does, and the first line of a type error does (``invalid input syntax for type
@@ -8,6 +8,13 @@ first line of the message cut at its first quote mark, the SQLSTATE and the sche
 (constraint, table and column names) are sent. A failed connection also carries one fixed reason
 label, because the cut leaves only "connection to server at"; its host, address, port, user and
 database name never leave.
+
+The text of any other exception is not sent at all. The message of an exception can hold what a
+user wrote or what a row held, wherever it was raised, so a printed traceback names every
+exception by its type only and keeps the frames. Nothing decides by the content of a message
+which exceptions are safe: what is not a database error is reduced as well. The one way to keep a
+message is for a class to mark itself with :func:`keeps_its_message`, which is only for a class
+whose message is built from type names and code places.
 """
 
 import re
@@ -122,8 +129,61 @@ _CONNECTION_FAILURE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
 # Every value ``connection_failure_label`` can return.
 CONNECTION_FAILURE_LABELS = (*(label for label, _ in _CONNECTION_FAILURE_RULES), "other")
 
+# The exception classes that keep the first line of their message in a traceback. Membership is
+# exact: a subclass is not in it unless it is marked itself.
+_KEEPING_THEIR_MESSAGE: set[type[BaseException]] = set()
+
 _CAUSE_SEPARATOR = "\nThe above exception was the direct cause of the following exception:\n\n"
 _CONTEXT_SEPARATOR = "\nDuring handling of the above exception, another exception occurred:\n\n"
+
+
+def keeps_its_message[T: type[BaseException]](kind: T) -> T:
+    """Mark an exception class whose message may leave the process, as a class decorator.
+
+    Only for a class whose message is built from type names and code places, never from the
+    text of another exception, a request, a user's input or a row. A traceback then prints the
+    first line of the message after the type; the notes of the exception are still dropped. Only
+    the marked class itself keeps its message: a subclass is reduced to its type unless it is
+    marked too. A class nothing has imported cannot be raised, so marking is a decision made
+    where the class is defined.
+
+    :param kind: The exception class.
+    :return: The same class.
+    """
+    _KEEPING_THEIR_MESSAGE.add(kind)
+    return kind
+
+
+def kept_message(exc: BaseException) -> str | None:
+    """Return the first line of the message of a marked exception.
+
+    :param exc: Any exception.
+    :return: The first line of ``str(exc)`` when the exact class of ``exc`` is marked with
+        :func:`keeps_its_message`; None for any other exception, for an empty message and when
+        ``str(exc)`` raises. Never raises.
+    """
+    if type(exc) not in _KEEPING_THEIR_MESSAGE:
+        return None
+    try:
+        lines = str(exc).splitlines()
+    except Exception:
+        return None
+    return lines[0] if lines and lines[0] else None
+
+
+def _earlier_exception(exc: BaseException) -> tuple[BaseException, str] | None:
+    """Return the exception a traceback prints before ``exc``, with the line that joins them.
+
+    That is the cause, else the context unless it is suppressed (``raise ... from None``).
+
+    :param exc: The exception to look behind.
+    :return: The earlier exception and the separator line between the two, or None.
+    """
+    if exc.__cause__ is not None:
+        return exc.__cause__, _CAUSE_SEPARATOR
+    if exc.__context__ is not None and not exc.__suppress_context__:
+        return exc.__context__, _CONTEXT_SEPARATOR
+    return None
 
 
 def is_database_module(module: object) -> bool:
@@ -312,66 +372,111 @@ def database_error_chain(exc: BaseException) -> list[BaseException]:
     return members
 
 
-def _last_line(exc: BaseException, reduced: bool) -> list[str]:
-    """Return the closing line of one exception in a printed traceback."""
-    if not reduced:
-        return traceback.format_exception_only(exc)
-    name = type(exc).__qualname__
-    module = type(exc).__module__
-    if module not in ("builtins", "__main__"):
-        name = f"{module}.{name}"
-    text = safe_error_text(exc)
+# The bounds ``traceback.TracebackException`` applies to an exception group.
+_MAX_GROUP_WIDTH = 15
+_MAX_GROUP_DEPTH = 10
+
+_UNPRINTABLE_NOTE = "(the traceback of this error could not be printed)"
+
+
+def _type_name(kind: type) -> str:
+    """Return the name of a type as the standard library prints it: ``module.QualName``.
+
+    The module is left out for ``builtins`` and ``__main__``.
+    """
+    name = kind.__qualname__
+    module = kind.__module__
+    return name if module in ("builtins", "__main__") else f"{module}.{name}"
+
+
+def _last_line(exc: BaseException, database_errors: set[int]) -> list[str]:
+    """Return the closing line of one exception in a printed traceback.
+
+    A database error keeps :func:`safe_error_text` and an exception of a marked class keeps the
+    first line of its message. Any other exception prints its type only: no message, arguments,
+    notes or source line.
+    """
+    name = _type_name(type(exc))
+    text = safe_error_text(exc) if id(exc) in database_errors else kept_message(exc)
     return [f"{name}: {text}\n" if text else f"{name}\n"]
 
 
 def _render(
     exc: BaseException,
     tb: TracebackType | None,
-    reduced: set[int],
+    database_errors: set[int],
     printed: set[int],
     parts: list[str],
+    group_level: int = 0,
 ) -> None:
     """Append the printed form of ``exc`` and of what it links to, root cause first.
 
     The members of an exception group follow the group, each as a section of its own; the standard
-    library nests them in a tree instead.
+    library nests them in a tree instead. A group shows at most ``_MAX_GROUP_WIDTH`` members and
+    nests at most ``_MAX_GROUP_DEPTH`` levels, as the standard library does, and one line says
+    how many members were left out.
+
+    :param group_level: How many exception groups enclose ``exc``.
     """
     printed.add(id(exc))
-    if exc.__cause__ is not None:
-        earlier, separator = exc.__cause__, _CAUSE_SEPARATOR
-    elif exc.__context__ is not None and not exc.__suppress_context__:
-        earlier, separator = exc.__context__, _CONTEXT_SEPARATOR
-    else:
-        earlier, separator = None, ""
-    if earlier is not None and id(earlier) not in printed:
-        _render(earlier, earlier.__traceback__, reduced, printed, parts)
-        parts.append(separator)
+    earlier = _earlier_exception(exc)
+    if earlier is not None and id(earlier[0]) not in printed:
+        _render(earlier[0], earlier[0].__traceback__, database_errors, printed, parts, group_level)
+        parts.append(earlier[1])
     if tb is not None:
         parts.append("Traceback (most recent call last):\n")
         parts.extend(traceback.format_tb(tb))
-    parts.extend(_last_line(exc, id(exc) in reduced))
+    parts.extend(_last_line(exc, database_errors))
     if isinstance(exc, BaseExceptionGroup):
-        for number, member in enumerate(exc.exceptions, start=1):
+        members = exc.exceptions
+        shown = members[:_MAX_GROUP_WIDTH] if group_level < _MAX_GROUP_DEPTH - 1 else ()
+        for number, member in enumerate(shown, start=1):
             if id(member) not in printed:
-                parts.append(f"\nSub-exception {number} of {len(exc.exceptions)}:\n\n")
-                _render(member, member.__traceback__, reduced, printed, parts)
+                parts.append(f"\nSub-exception {number} of {len(members)}:\n\n")
+                _render(
+                    member, member.__traceback__, database_errors, printed, parts, group_level + 1
+                )
+        if len(shown) < len(members):
+            left = len(members) - len(shown)
+            parts.append(f"\n... {left} more sub-exception{'' if left == 1 else 's'} not shown\n")
+
+
+def _unprintable(value: object) -> str:
+    """Return text that names only the type of ``value``, for a traceback that failed to print."""
+    try:
+        name = _type_name(type(value))
+    except Exception:
+        name = "BaseException"
+    return f"{name}\n{_UNPRINTABLE_NOTE}"
 
 
 def format_exception_safely(exc_info: ExcInfo) -> str | None:
-    """Format an exception chain like ``traceback`` does, reducing database error text.
+    """Format an exception chain like ``traceback`` does, reducing the text of every exception.
+
+    The chain is the cause, the unsuppressed context and the members of exception groups.
+    The frames and the separators between the exceptions are as ``traceback`` prints them. The
+    closing line of a database error is reduced by :func:`safe_error_text`; the closing line of
+    an exception of a class marked with :func:`keeps_its_message` holds the first line of its
+    message; the closing line of every other exception is its type, module-qualified, and
+    nothing else. Never raises: when the chain cannot be printed (a recursion limit, an error in
+    a type's own attributes), the result names the type of the top exception and says the
+    traceback could not be printed. It never falls back to the standard library's text of the
+    exception.
 
     :param exc_info: The logging tuple ``(type, value, traceback)``.
-    :return: The traceback text without a trailing newline, with the closing line of every
-        database error reduced by :func:`safe_error_text`; None when the chain holds no
-        database error, so the caller keeps its default formatting.
+    :return: The traceback text without a trailing newline; None when the tuple holds no
+        exception, so the caller keeps its default formatting.
     """
     value = exc_info[1]
     if value is None:
         return None
-    members = database_error_chain(value)
-    if not members:
-        return None
-    parts: list[str] = []
-    tb = exc_info[2] if exc_info[2] is not None else value.__traceback__
-    _render(value, tb, {id(member) for member in members}, set(), parts)
-    return "".join(parts).removesuffix("\n")
+    try:
+        if not isinstance(value, BaseException):
+            return _unprintable(value)
+        members = database_error_chain(value)
+        parts: list[str] = []
+        tb = exc_info[2] if exc_info[2] is not None else value.__traceback__
+        _render(value, tb, {id(member) for member in members}, set(), parts)
+        return "".join(parts).removesuffix("\n")
+    except Exception:
+        return _unprintable(value)

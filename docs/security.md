@@ -856,17 +856,19 @@ Two specific traps are worth naming. First, `_digest()` in `api/auth/login_throt
 `api/auth/email_throttle.py` and `api/assistant/rate_limit.py` is a **plain, unkeyed** SHA-256 of
 the identifier. It exists to key the store, not to reach a log. Writing it out would rebuild
 exactly the oracle the key in `hash_email` prevents, so no record in those modules names the
-account. That covers the traceback too: redis-py writes the text of a failed pipeline command,
-key included, into the error's message, so `api/redis_error_text.py` cuts the error back to the
-server's reason before the three throttles log it, and before the revocation store logs it and
-copies its message into the `RevocationStoreError` it raises. A connection error keeps the
-address of the store. The two in `api/auth/` name the flow (`key_prefix`, `op`), and the
-assistant's names only its event. The address-scoped event belongs at the call site in
-`api/routes/auth.py`, which has the keyed tag. Second, `api/logging_config.py` pins
-`sqlalchemy.engine` at WARNING, and that logger must stay above DEBUG on any deployed
-service: its DEBUG level prints bound query parameters, which on this schema means bcrypt
-hashes, addresses, names, and reset-token hashes shipped to the log drain in the clear. That
-pin matters because the dev deploy now runs at `LOG_LEVEL=DEBUG` against a real database.
+account. That covers the traceback too: redis-py writes the text of a failed pipeline command, key
+included, into the error's message. A log traceback prints only the class of the error, so for the
+log record the cut no longer decides anything. `api/redis_error_text.py` still cuts the error back
+to the server's reason before the three throttles and the revocation store log it, because the
+error tracker's event reads the message, and so does the revocation store that copies it into the
+`RevocationStoreError` it raises. A connection error keeps the address of the store. The two in
+`api/auth/` name the flow (`key_prefix`, `op`), and the assistant's names only its event. The
+address-scoped event belongs at the call site in `api/routes/auth.py`, which has the keyed tag.
+Second, `api/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that logger must stay
+above DEBUG on any deployed service: its DEBUG level prints bound query parameters, which on this
+schema means bcrypt hashes, addresses, names, and reset-token hashes shipped to the log drain in
+the clear. That pin matters because the dev deploy now runs at `LOG_LEVEL=DEBUG` against a real
+database.
 
 The login lockout, the current-password lockout and the email cap all fail open, and that is
 now alerted rather than silent. A Redis outage lifts the per-account login lockout, the
@@ -993,6 +995,14 @@ message cut at the first quote mark, the SQLSTATE and the constraint, table and 
 `DETAIL`, `HINT` and `CONTEXT` lines and the SQL statement are dropped. The Sentry filter does this
 for every exception of an event's chain. The JSON and text log formatters, the Better Stack handler
 and Python's last-resort handler do it for the traceback of a log record.
+A traceback in a log record prints every other exception by its class name alone, because the
+message of any exception can hold what a user wrote. The frames and the chain of causes and
+contexts stay. `SafeTextFormatter` and the JSON formatter rebuild the traceback each time they
+format a record, so a handler that ran earlier with a plain formatter cannot leave the standard
+library's text for them to reuse. A class whose message is built from a type name and a code place
+can mark itself with `keeps_its_message` and then prints the first line of that message. Only
+`AssistantTurnFailedError` does, so a stream that fails after it started still shows the failed
+type and place.
 A failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
 carries one fixed reason label, `(connection failure: <label>)`, and the Sentry event gets the tag
 `db.connection_failure` with the same label. The labels are `authentication`, `unknown_database`,

@@ -85,22 +85,44 @@ _RESERVED_ATTRS = frozenset(
 
 
 class SafeTextFormatter(logging.Formatter):
-    """Format a record like :class:`logging.Formatter`, with database error text reduced.
+    """Format a record like :class:`logging.Formatter`, with the text of every exception reduced.
 
-    The traceback of an exception chain that holds a database error is printed with the text
-    of that error cut to its first line, masked, plus its SQLSTATE and schema identifiers
-    (see :mod:`api.db.error_text`), because PostgreSQL's own message can quote row values.
-    Other tracebacks are formatted as the base class does. The base class caches the formatted
-    traceback on ``record.exc_text``; every handler this module sets up uses a formatter of
-    this kind, so the cached text is the reduced one.
+    The traceback keeps its frames and the chain of causes and contexts, but no exception prints
+    its message, arguments or notes. A database error is cut to its first line, masked, plus its
+    SQLSTATE and schema identifiers (see :mod:`api.db.error_text`), because PostgreSQL's own
+    message can quote row values. An exception of a class that marks itself with
+    :func:`~api.db.error_text.keeps_its_message` keeps the first line of its message. Every other
+    exception prints its type only, because the message of any exception can hold what a user
+    wrote.
+
+    The base class reuses ``record.exc_text`` when it is set, and a handler that ran earlier with
+    a plain formatter sets it to the standard library's text. So :meth:`format` always sets it
+    from :meth:`formatException` first, whatever it held: this formatter never reuses a cached
+    traceback, and a handler that runs later and reuses it gets the reduced text. A record that
+    has ``exc_text`` but no ``exc_info``, as a socket handler's receiver builds it, carries text
+    this formatter cannot reduce, so ``exc_text`` is cleared and the text is not written.
     """
+
+    @override
+    def format(self, record: logging.LogRecord) -> str:
+        """Format a record, with its traceback reduced.
+
+        :param record: Log record to format.
+        :return: The formatted record.
+        """
+        if record.exc_info:
+            record.exc_text = self.formatException(record.exc_info)
+        else:
+            # Text with no exception behind it cannot be reduced, and the base class appends it.
+            record.exc_text = None
+        return super().format(record)
 
     @override
     def formatException(self, ei: "_SysExcInfoType") -> str:
         """Format the traceback of a record.
 
         :param ei: The ``exc_info`` tuple of the record.
-        :return: The traceback text, with database error text reduced.
+        :return: The traceback text, with the text of every exception reduced.
         """
         safe = format_exception_safely(ei)
         return super().formatException(ei) if safe is None else safe
@@ -132,7 +154,8 @@ class JsonLogFormatter(SafeTextFormatter):
             if key not in _RESERVED_ATTRS:
                 payload[key] = value
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            record.exc_text = self.formatException(record.exc_info)
+            payload["exception"] = record.exc_text
         return json.dumps(payload, default=str)
 
 

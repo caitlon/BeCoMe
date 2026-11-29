@@ -194,10 +194,9 @@ def _log_store_unavailable(exc: redis.RedisError) -> None:
     logger.error(
         "Assistant throttle store unavailable, turn refused",
         extra={"event": "assistant_throttle_unavailable"},
-        # exc_info: the traceback names the Redis error class and its text, the server's reason
-        # or a connection failure's, which names the store's address at most; that tells a
-        # lost connection from a store that refuses writes. The command text of the pipeline
-        # is dropped first, so it holds no key.
+        # exc_info: the traceback names the Redis error class and the frames, which tells a
+        # lost connection, a timeout, READONLY, OOM, LOADING and NOAUTH apart. It prints no
+        # message. The command text of the pipeline is dropped first, so it holds no key.
         exc_info=exc,
     )
 
@@ -426,9 +425,9 @@ class RedisAssistantThrottle:
             logger.warning(
                 "Assistant throttle store unavailable, refused message not given back",
                 extra={"event": "assistant_throttle_giveback_unavailable"},
-                # exc_info: a Redis error from a single command carries the server's reason, or
-                # a connection failure's text, which names the store's address at most; the
-                # traceback's source line names the call. Never a key, password or user text.
+                # exc_info: the traceback names the Redis error class, which tells a lost
+                # connection, a timeout, READONLY, OOM, LOADING and NOAUTH apart, and its source
+                # line names the call. It prints no message: never a key, password or user text.
                 exc_info=e,
             )
         return Charge(key, allowed=False, in_store=True)
@@ -452,9 +451,9 @@ class RedisAssistantThrottle:
             logger.warning(
                 "Assistant throttle store unavailable, message not given back",
                 extra={"event": "assistant_throttle_refund_unavailable"},
-                # exc_info: a Redis error from a single command carries the server's reason, or
-                # a connection failure's text, which names the store's address at most; the
-                # traceback's source line names the call. Never a key, password or user text.
+                # exc_info: the traceback names the Redis error class, which tells a lost
+                # connection, a timeout, READONLY, OOM, LOADING and NOAUTH apart, and its source
+                # line names the call. It prints no message: never a key, password or user text.
                 exc_info=e,
             )
 
@@ -484,9 +483,9 @@ class RedisAssistantThrottle:
             logger.warning(
                 "Assistant throttle store unavailable, retry time not known",
                 extra={"event": "assistant_throttle_retry_unavailable"},
-                # exc_info: a Redis error from a single command carries the server's reason, or
-                # a connection failure's text, which names the store's address at most; the
-                # traceback's source line names the call. Never a key, password or user text.
+                # exc_info: the traceback names the Redis error class, which tells a lost
+                # connection, a timeout, READONLY, OOM, LOADING and NOAUTH apart, and its source
+                # line names the call. It prints no message: never a key, password or user text.
                 exc_info=e,
             )
             return self._window

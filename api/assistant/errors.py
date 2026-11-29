@@ -2,6 +2,7 @@
 
 from typing import Literal
 
+from api.db.error_text import keeps_its_message
 from api.exceptions import BeCoMeAPIError
 
 
@@ -67,6 +68,7 @@ class AssistantRateLimitedError(AssistantError):
         self.reason = reason
 
 
+@keeps_its_message
 class AssistantTurnFailedError(AssistantError):
     """Raised in place of an exception no handler maps that ended a chat turn.
 

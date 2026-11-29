@@ -5,12 +5,15 @@ so each record is rendered by the handler itself, the way an application handler
 """
 
 import logging
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from typing import NamedTuple
 
 from tests.shared.helpers import captured_log_records
 from tests.shared.resp_stub import RespStub
+
+# The attributes every record has, which a ``record.__dict__`` holds besides its extra fields.
+_STANDARD_ATTRIBUTES = frozenset(vars(logging.makeLogRecord({}))) | {"message", "asctime"}
 
 
 class Emitted(NamedTuple):
@@ -23,22 +26,35 @@ class Emitted(NamedTuple):
 class SayAtEmit(logging.Handler):
     """Render each record as it is emitted, before anything can change the error it holds.
 
-    The text holds the formatted message and traceback, with the chain of causes, the
-    arguments and the attributes. A record is kept once: when the handler sits on a logger and
-    on one of its parents, the record reaches it twice while ``propagate`` is still on.
+    By default the text holds the formatted message and traceback, with the chain of causes,
+    the arguments and the attributes, the last as ``repr(record.__dict__)``, which shows the
+    live ``exc_info`` object as well. With ``formatters`` the text holds only what an
+    application handler writes: the output of each formatter, then the cached ``exc_text``
+    those formatters left on the record, the message, the arguments and the extra fields.
+    A record is kept once: when the handler sits on a logger and on one of its parents, the
+    record reaches it twice while ``propagate`` is still on.
+
+    :param formatters: The formatters of the handlers whose output the text should be, or
+        None for the default text.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, formatters: Sequence[logging.Formatter] | None = None) -> None:
         super().__init__(level=logging.NOTSET)
         self.seen: list[Emitted] = []
         self._ids: set[int] = set()
+        self._formatters = formatters
         self._formatter = logging.Formatter("%(name)s %(levelname)s %(message)s")
 
     def emit(self, record: logging.LogRecord) -> None:
         if id(record) in self._ids:
             return
         self._ids.add(id(record))
-        text = "\n".join(
+        text = self._written(record) if self._formatters else self._everything(record)
+        self.seen.append(Emitted(record, text))
+
+    def _everything(self, record: logging.LogRecord) -> str:
+        """Return the formatted record, its arguments and all of its attributes."""
+        return "\n".join(
             [
                 self._formatter.format(record),
                 repr(record.args),
@@ -46,17 +62,40 @@ class SayAtEmit(logging.Handler):
                 record.stack_info or "",
             ]
         )
-        self.seen.append(Emitted(record, text))
+
+    def _written(self, record: logging.LogRecord) -> str:
+        """Return what the given formatters write for the record, and the fields behind it."""
+        assert self._formatters is not None
+        rendered = [formatter.format(record) for formatter in self._formatters]
+        extras = {
+            name: value
+            for name, value in record.__dict__.items()
+            if name not in _STANDARD_ATTRIBUTES
+        }
+        return "\n".join(
+            [
+                *rendered,
+                record.exc_text or "",
+                record.getMessage(),
+                repr(record.args),
+                repr(extras),
+                record.stack_info or "",
+            ]
+        )
 
 
 @contextmanager
-def emitted_records(logger_names: Iterable[str]) -> Iterator[Callable[[], list[Emitted]]]:
+def emitted_records(
+    logger_names: Iterable[str], formatters: Sequence[logging.Formatter] | None = None
+) -> Iterator[Callable[[], list[Emitted]]]:
     """Collect, with their text at emit time, the records of the named loggers.
 
     :param logger_names: Dotted names of the loggers to read.
+    :param formatters: The formatters whose output the text should hold, as for
+        :class:`SayAtEmit`; None for the default text.
     :return: A callable that returns the records emitted so far.
     """
-    handler = SayAtEmit()
+    handler = SayAtEmit(formatters)
     with ExitStack() as stack:
         for name in logger_names:
             stack.enter_context(captured_log_records(name))
