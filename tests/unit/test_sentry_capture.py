@@ -1,5 +1,9 @@
 """Tests for the Sentry capture helper: it leaves the SDK as it found it."""
 
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
 import sentry_sdk
 import sentry_sdk.integrations as sentry_integrations
 from sentry_sdk.transport import Transport
@@ -20,8 +24,14 @@ def _disabled_state() -> list[set[str]]:
     return [{name for name in _DISABLED if name in registry} for registry in _registries()]
 
 
+def _set_registries(processed: set[str], installed: set[str]) -> None:
+    for registry, names in zip(_registries(), (processed, installed), strict=True):
+        registry.clear()
+        registry.update(names)
+
+
 class _Silent(Transport):
-    def capture_envelope(self, envelope) -> None:
+    def capture_envelope(self, envelope: Any) -> None:
         pass
 
 
@@ -31,6 +41,19 @@ def _scopes() -> tuple[object, object, object]:
         sentry_sdk.get_isolation_scope(),
         sentry_sdk.get_current_scope(),
     )
+
+
+@pytest.fixture(autouse=True)
+def _keep_sdk_state() -> Iterator[None]:
+    """Give the SDK registries and the global client back as the test found them."""
+    registries = _registries()
+    saved = [set(registry) for registry in registries]
+    client = sentry_sdk.get_global_scope().client
+    yield
+    for registry, names in zip(registries, saved, strict=True):
+        registry.clear()
+        registry.update(names)
+    sentry_sdk.get_global_scope().set_client(client)
 
 
 class TestCapturingTransport:
@@ -61,48 +84,52 @@ class TestCapturingTransport:
         # GIVEN
         client = sentry_sdk.Client(dsn=FAKE_DSN, transport=_Silent())
         sentry_sdk.get_global_scope().set_client(client)
-        try:
-            # WHEN
-            with capturing_transport():
-                sentry_sdk.get_global_scope().set_client(None)
 
-            # THEN
-            assert sentry_sdk.get_global_scope().client is client
-        finally:
+        # WHEN
+        with capturing_transport():
             sentry_sdk.get_global_scope().set_client(None)
+
+        # THEN
+        assert sentry_sdk.get_global_scope().client is client
 
     def test_registry_entries_equal_their_state_before_when_present(self):
         """GIVEN the three entries present; WHEN used; THEN they are present afterwards."""
         # GIVEN
-        registries = _registries()
-        for registry in registries:
-            registry.update(_DISABLED)
-        before = _disabled_state()
+        _set_registries(set(_DISABLED), set(_DISABLED))
 
         # WHEN
         with capturing_transport():
             assert _disabled_state() == [set(), set()]
 
         # THEN
-        assert _disabled_state() == before == [set(_DISABLED), set(_DISABLED)]
+        assert _disabled_state() == [set(_DISABLED), set(_DISABLED)]
 
     def test_registry_entries_equal_their_state_before_when_absent(self):
         """GIVEN the three entries absent; WHEN one is added inside; THEN none remains."""
         # GIVEN
-        saved = _disabled_state()
-        for registry in _registries():
-            registry.difference_update(_DISABLED)
-        try:
-            # WHEN
-            with capturing_transport():
-                for registry in _registries():
-                    registry.add("redis")
+        _set_registries(set(), set())
 
-            # THEN
-            assert _disabled_state() == [set(), set()]
-        finally:
-            for registry, names in zip(_registries(), saved, strict=True):
-                registry.update(names)
+        # WHEN
+        with capturing_transport():
+            for registry in _registries():
+                registry.add("redis")
+
+        # THEN
+        assert _disabled_state() == [set(), set()]
+
+    def test_each_registry_is_restored_to_its_own_state(self):
+        """GIVEN redis only in the processed registry; WHEN used; THEN the same afterwards."""
+        # GIVEN
+        _set_registries({"redis"}, set())
+
+        # WHEN
+        with capturing_transport():
+            pass
+
+        # THEN
+        processed, installed = _registries()
+        assert processed == {"redis"}
+        assert installed == set()
 
 
 class TestAppSentry:
@@ -129,18 +156,12 @@ class TestAppSentry:
     def test_an_integration_set_up_earlier_is_still_disabled(self):
         """GIVEN the three set up by an earlier init; WHEN used; THEN disabled, entries kept."""
         # GIVEN
-        saved = _disabled_state()
-        for registry in _registries():
-            registry.update(_DISABLED)
-        try:
-            # WHEN
-            with app_sentry():
-                integrations = sentry_sdk.get_client().integrations
+        _set_registries(set(_DISABLED), set(_DISABLED))
 
-                # THEN
-                assert not set(_DISABLED) & set(integrations)
-            assert _disabled_state() == [set(_DISABLED), set(_DISABLED)]
-        finally:
-            for registry, names in zip(_registries(), saved, strict=True):
-                registry.difference_update(_DISABLED)
-                registry.update(names)
+        # WHEN
+        with app_sentry():
+            integrations = sentry_sdk.get_client().integrations
+
+            # THEN
+            assert not set(_DISABLED) & set(integrations)
+        assert _disabled_state() == [set(_DISABLED), set(_DISABLED)]
