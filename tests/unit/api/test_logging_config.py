@@ -190,7 +190,8 @@ class TestJsonLogFormatter:
         """
         GIVEN a record created from an active exception
         WHEN JsonLogFormatter formats it
-        THEN the traceback is included under an exception field
+        THEN the traceback is included under an exception field, naming the type and not the
+            message
         """
         # GIVEN
         formatter = JsonLogFormatter()
@@ -205,7 +206,8 @@ class TestJsonLogFormatter:
         parsed = json.loads(formatter.format(record))
 
         # THEN
-        assert "ValueError: boom" in parsed["exception"]
+        assert parsed["exception"].splitlines()[-1] == "ValueError"
+        assert "ValueError: boom" not in parsed["exception"]
 
 
 class _PlainHandler(logging.Handler):

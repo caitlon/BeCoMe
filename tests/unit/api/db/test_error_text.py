@@ -356,11 +356,11 @@ class TestFormatExceptionSafely:
         assert "TypeError: Not a boolean value: '***" in text
         assert "builtins.TypeError" not in text.replace("(builtins.TypeError)", "")
 
-    def test_keeps_the_text_of_a_non_database_member_of_a_mixed_chain(self):
+    def test_prints_only_the_type_of_a_non_database_member_of_a_mixed_chain(self):
         """
         GIVEN an application error raised from a wrapper that was raised from a driver error
         WHEN the chain is formatted
-        THEN the application error keeps its own message
+        THEN the application error prints its type and no message
         AND the database errors are reduced
         """
         wrapped, orig = psycopg2_unique_violation()
@@ -378,7 +378,8 @@ class TestFormatExceptionSafely:
         text = format_exception_safely(exc_info)
 
         assert text is not None
-        assert "ValueError: service failed for the signup" in text
+        assert text.splitlines()[-1] == "ValueError"
+        assert "ValueError: service failed" not in text
         assert SENTINEL not in text
 
     def test_uses_the_context_when_there_is_no_cause(self):
@@ -402,18 +403,24 @@ class TestFormatExceptionSafely:
         assert "During handling of the above exception, another exception occurred" in text
         assert SENTINEL not in text
 
-    def test_returns_none_without_a_database_error(self):
+    def test_prints_only_the_type_of_a_chain_without_a_database_error(self):
         """
         GIVEN a chain with no database error
         WHEN it is formatted
-        THEN None is returned so that the caller keeps its default formatting
+        THEN the traceback keeps its frames and its last line is the type alone
         """
         try:
             raise ValueError(SENTINEL)
         except ValueError:
             exc_info = sys.exc_info()
 
-        assert format_exception_safely(exc_info) is None
+        text = format_exception_safely(exc_info)
+
+        assert text is not None
+        assert "Traceback (most recent call last):" in text
+        assert "in test_prints_only_the_type_of_a_chain_without_a_database_error" in text
+        assert text.splitlines()[-1] == "ValueError"
+        assert SENTINEL not in text
 
     def test_returns_none_without_an_exception(self):
         """
@@ -423,11 +430,11 @@ class TestFormatExceptionSafely:
         """
         assert format_exception_safely((None, None, None)) is None
 
-    def test_default_formatter_output_for_a_non_database_chain_is_unchanged(self):
+    def test_formatter_output_for_a_non_database_chain_leaves_out_the_messages(self):
         """
         GIVEN a non-database exception chain
         WHEN the project's formatter and the standard one format it
-        THEN the texts are identical
+        THEN the project's text is the standard one with every message cut from its last lines
         """
         try:
             try:
@@ -437,9 +444,13 @@ class TestFormatExceptionSafely:
         except ValueError:
             exc_info = sys.exc_info()
 
-        assert SafeTextFormatter().formatException(exc_info) == logging.Formatter().formatException(
-            exc_info
-        )
+        reduced = SafeTextFormatter().formatException(exc_info)
+        standard = logging.Formatter().formatException(exc_info)
+        assert SENTINEL in standard
+        assert SENTINEL not in reduced
+        assert "ValueError: outer" not in reduced
+        assert reduced.splitlines()[-1] == "ValueError"
+        assert "KeyError\n" in reduced
 
     def test_reduces_a_database_error_inside_an_exception_group(self):
         """
@@ -459,7 +470,8 @@ class TestFormatExceptionSafely:
         text = format_exception_safely(exc_info)
 
         assert text is not None
-        assert "ExceptionGroup: batch failed (1 sub-exception)" in text
+        assert text.count("ExceptionGroup\n") == 1
+        assert "ExceptionGroup: batch failed" not in text
         assert "Sub-exception 1 of 1:" in text
         assert "sqlalchemy.exc.IntegrityError: (psycopg2.errors.UniqueViolation)" in text
         assert 'unique constraint "***' in text
@@ -493,12 +505,11 @@ class TestFormatExceptionSafely:
         assert "psycopg2.errors.UniqueViolation: duplicate key" not in text
         assert text.splitlines()[-1].startswith("sqlalchemy.exc.IntegrityError: ")
 
-    def test_default_formatting_is_kept_for_a_non_database_exception_group(self):
+    def test_a_non_database_exception_group_prints_types_only(self):
         """
         GIVEN exception groups with no database error, one member having its own cause
         WHEN they are formatted
-        THEN no reduction applies
-        AND the project's formatter prints the same text as the standard one
+        THEN the group, its members and the cause print their types and no message
         """
         try:
             raise ExceptionGroup("batch", [ValueError(SENTINEL), KeyError("k")])
@@ -515,10 +526,14 @@ class TestFormatExceptionSafely:
             with_cause = sys.exc_info()
 
         for exc_info in (plain, with_cause):
-            assert format_exception_safely(exc_info) is None
-            assert SafeTextFormatter().formatException(
-                exc_info
-            ) == logging.Formatter().formatException(exc_info)
+            text = format_exception_safely(exc_info)
+            assert text is not None
+            assert SENTINEL not in text
+            assert "ExceptionGroup: batch" not in text
+            assert "ExceptionGroup\n" in text
+            assert SENTINEL not in SafeTextFormatter().formatException(exc_info)
+        assert "ValueError\n" in format_exception_safely(plain)  # type: ignore[operator]
+        assert "KeyError\n" in format_exception_safely(with_cause)  # type: ignore[operator]
 
 
 _LIBPQ = 'connection to server at "127.0.0.1", port 54199 failed: '

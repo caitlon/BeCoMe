@@ -993,6 +993,14 @@ message cut at the first quote mark, the SQLSTATE and the constraint, table and 
 `DETAIL`, `HINT` and `CONTEXT` lines and the SQL statement are dropped. The Sentry filter does this
 for every exception of an event's chain. The JSON and text log formatters, the Better Stack handler
 and Python's last-resort handler do it for the traceback of a log record.
+A traceback in a log record prints every other exception by its class name alone, because the
+message of any exception can hold what a user wrote. The frames and the chain of causes and
+contexts stay. `SafeTextFormatter` and the JSON formatter rebuild the traceback each time they
+format a record, so a handler that ran earlier with a plain formatter cannot leave the standard
+library's text for them to reuse. A class whose message is built from a type name and a code place
+can mark itself with `keeps_its_message` and then prints the first line of that message. Only
+`AssistantTurnFailedError` does, so a stream that fails after it started still shows the failed
+type and place.
 A failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
 carries one fixed reason label, `(connection failure: <label>)`, and the Sentry event gets the tag
 `db.connection_failure` with the same label. The labels are `authentication`, `unknown_database`,
