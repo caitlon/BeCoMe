@@ -87,7 +87,12 @@ class TestCapturingTransport:
     def test_a_client_bound_before_comes_back(self):
         """GIVEN a bound client; WHEN another is bound inside; THEN the first returns."""
         # GIVEN
-        client = sentry_sdk.Client(dsn=FAKE_DSN, transport=_Silent())
+        client = sentry_sdk.Client(
+            dsn=FAKE_DSN,
+            transport=_Silent(),
+            default_integrations=False,
+            auto_enabling_integrations=False,
+        )
         sentry_sdk.get_global_scope().set_client(client)
 
         # WHEN
