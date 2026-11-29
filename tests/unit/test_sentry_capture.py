@@ -126,15 +126,21 @@ class TestAppSentry:
         assert "leak" not in sentry_sdk.get_isolation_scope()._tags
         assert _disabled_state() == before_registries
 
-    def test_a_second_use_still_disables_the_three_integrations(self):
-        """GIVEN one earlier use; WHEN used again; THEN the three are not set up."""
+    def test_an_integration_set_up_earlier_is_still_disabled(self):
+        """GIVEN the three set up by an earlier init; WHEN used; THEN disabled, entries kept."""
         # GIVEN
-        with app_sentry():
-            pass
+        saved = _disabled_state()
+        for registry in _registries():
+            registry.update(_DISABLED)
+        try:
+            # WHEN
+            with app_sentry():
+                integrations = sentry_sdk.get_client().integrations
 
-        # WHEN
-        with app_sentry():
-            integrations = sentry_sdk.get_client().integrations
-
-            # THEN
-            assert not set(_DISABLED) & set(integrations)
+                # THEN
+                assert not set(_DISABLED) & set(integrations)
+            assert _disabled_state() == [set(_DISABLED), set(_DISABLED)]
+        finally:
+            for registry, names in zip(_registries(), saved, strict=True):
+                registry.difference_update(_DISABLED)
+                registry.update(names)
