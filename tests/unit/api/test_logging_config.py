@@ -2,8 +2,6 @@
 
 import json
 import logging
-import sys
-import uuid
 from logging.handlers import RotatingFileHandler
 from unittest.mock import patch
 
@@ -200,6 +198,8 @@ class TestJsonLogFormatter:
         try:
             raise ValueError("boom")
         except ValueError:
+            import sys
+
             record = _make_record(msg="unhandled", level=logging.ERROR, exc_info=sys.exc_info())
 
         # WHEN
@@ -233,6 +233,8 @@ def _database_error_record() -> logging.LogRecord:
 
 def _plain_error_record(text: str) -> logging.LogRecord:
     """Build an ERROR record whose exception is not a database error and holds ``text``."""
+    import sys
+
     try:
         raise KeyError(text)
     except KeyError:
@@ -331,6 +333,8 @@ class TestDatabaseErrorTextInLogs:
         THEN the shipped text names the class and not the text
         """
         # GIVEN
+        import uuid
+
         text = f"secret-{uuid.uuid4().hex}"
         settings = _settings(
             betterstack_source_token="tok",
@@ -354,6 +358,8 @@ class TestDatabaseErrorTextInLogs:
         THEN the traceback names the class and not the text
         """
         # GIVEN
+        import uuid
+
         text = f"secret-{uuid.uuid4().hex}"
         last_resort = logging.lastResort
         assert last_resort is not None
@@ -376,6 +382,8 @@ class TestDatabaseErrorTextInLogs:
         THEN the text is not in the output
         """
         # GIVEN
+        import uuid
+
         text = f"secret-{uuid.uuid4().hex}"
         record = _make_record(name="api.test", level=logging.ERROR, msg="Unhandled exception")
         record.exc_text = f"KeyError: {text}"
