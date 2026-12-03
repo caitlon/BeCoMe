@@ -23,7 +23,8 @@ from api.assistant.roles import UpstreamRole, tagged_role
 
 #: A model or embedding server that cannot be reached, answers with an error status, or
 #: sends an error chunk in the middle of a stream (``openai.APIError``: it is the base of
-#: the connection and status errors, and the client raises it bare for the error chunk),
+#: the connection and status errors and of the error chunk's exception, which the raw client
+#: raises bare and the LangChain chat model raises as a subclass of its own),
 #: an HTTP client failure of the same kind (``httpx``), and a database that refuses or
 #: drops the connection (SQLAlchemy ``OperationalError``), or whose connection is unusable
 #: (``InterfaceError``) or cannot be had from the pool in time (the pool's ``TimeoutError``),
