@@ -1060,11 +1060,13 @@ class TestStream:
             ("assistant_dependency_unavailable", "ConnectError")
         ]
 
+    @pytest.mark.parametrize("error_type", ["server_error", "invalid_request_error"])
     async def test_an_error_chunk_from_the_model_server_after_the_first_piece_is_unavailable(
-        self,
+        self, error_type
     ):
         """
         GIVEN a real ChatOpenAI whose server sends one content chunk and then an error chunk
+             (a server_error chunk, which the chat model raises as a subclass, or another kind)
         WHEN the turn is streamed
         THEN the first piece was yielded, AssistantUnavailableError is raised and
              assistant_dependency_unavailable is logged with the type name of the
@@ -1073,7 +1075,7 @@ class TestStream:
         body = (
             'data: {"id":"c","object":"chat.completion.chunk","created":0,"model":"m",'
             '"choices":[{"index":0,"delta":{"role":"assistant","content":"One "}}]}\n\n'
-            'data: {"error": {"message": "boom", "type": "server_error"}}\n\n'
+            'data: {"error": {"message": "boom", "type": "' + error_type + '"}}\n\n'
         )
 
         def handler(request: httpx.Request) -> httpx.Response:
