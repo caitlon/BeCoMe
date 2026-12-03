@@ -23,6 +23,14 @@ updates:
       python-deps:
         patterns:
           - "*"
+        update-types:
+          - "minor"
+          - "patch"
+      python-major:
+        patterns:
+          - "*"
+        update-types:
+          - "major"
 
   # The scanner tooling of the DAST workflow is its own uv project, so the main
   # project's entry does not see it.
