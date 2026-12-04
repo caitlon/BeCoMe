@@ -3,9 +3,14 @@ name: Regenerate Visual Snapshots
 # Manually regenerates Playwright visual-regression baselines on the amd64 CI
 # runner, inside the Playwright image the E2E job uses (the only environment whose
 # rendering matches that job), and uploads the updated *-linux.png files as an
-# artifact. Use after an intentional layout change shifts the whole-page
-# project-results snapshots; then download the artifact and commit the PNGs onto
-# the feature branch.
+# artifact. Use after an intentional change of a page the visual tests shoot; then
+# download the artifact, compare each PNG with the committed one, and commit onto
+# the feature branch only those whose page changed.
+#
+# Every test the filter selects rewrites its snapshot (`--update-snapshots=all`).
+# The flag's default mode, `changed`, rewrites only a snapshot that fails its
+# comparison, so a page whose change stays under the 1% tolerance would come back
+# as the old baseline. Comparing each PNG first keeps rendering noise out.
 #
 # Run it with `gh workflow run regen-snapshots.yml --ref <feature-branch>`
 # (optionally `-f grep=...`, where `-f grep=.` updates every snapshot), or pick the
@@ -105,7 +110,7 @@ jobs:
         env:
           GREP: ${{ inputs.grep }}
         run: |
-          args=(test --project=visual-regression --workers=1 --update-snapshots)
+          args=(test --project=visual-regression --workers=1 --update-snapshots=all)
           if [ -n "$GREP" ]; then args+=(-g "$GREP"); fi
           scripts/ci/playwright-image.sh run "${args[@]}"
 
