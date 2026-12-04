@@ -26,7 +26,6 @@ dev = [
     "detect-secrets==1.5.0",
     "pre-commit==4.7.0",
     "pip==26.3",
-    "types-passlib==1.7.7.20260211",
     "boto3-stubs[s3]==1.44.12",
     "mutmut==3.8.1",
     "locust==2.47.0",
@@ -71,7 +70,7 @@ api = [
     "psycopg2==2.9.13",
     # Lowercase on purpose: Dependabot's uv updater matches names case-sensitively.
     "pyjwt==2.15.1",
-    "passlib[bcrypt]==1.9.5",
+    "bcrypt==5.0.0",
     "python-multipart==0.0.34",
     "email-validator==2.4.0",
     "boto3==1.44.12",
