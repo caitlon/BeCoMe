@@ -322,5 +322,7 @@ The projects in `playwright.config.ts`:
 The visual baselines live in `e2e/visual-regression.spec.ts-snapshots/`. The committed ones are
 Linux renders (`*-linux.png`), and git ignores `*-darwin.png` (`frontend/.gitignore`). A render from a
 Mac does not match what CI compares against, so do not regenerate them locally. After an
-intended layout change, take the new images from the Playwright report of the failed CI run
-instead. The header of `.github/workflows/regen-snapshots.yml` lists the steps.
+intended change of a page, render the new images on the CI runner with the
+`regen-snapshots.yml` workflow instead. A change that stays under the 1% tolerance fails no CI run,
+so the report of a failed run does not always hold one. The header of
+`.github/workflows/regen-snapshots.yml` lists the steps.
