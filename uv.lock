@@ -397,6 +397,7 @@ dependencies = [
 [package.optional-dependencies]
 api = [
     { name = "alembic" },
+    { name = "bcrypt" },
     { name = "bleach" },
     { name = "boto3" },
     { name = "dnspython" },
@@ -404,7 +405,6 @@ api = [
     { name = "fastapi" },
     { name = "httpx" },
     { name = "logtail-python" },
-    { name = "passlib", extra = ["bcrypt"] },
     { name = "pillow" },
     { name = "psycopg2" },
     { name = "pydantic-settings" },
@@ -452,7 +452,6 @@ dev = [
     { name = "pytest-postgresql" },
     { name = "pytest-xdist" },
     { name = "ruff" },
-    { name = "types-passlib" },
 ]
 docs = [
     { name = "markdown" },
@@ -480,6 +479,7 @@ viz = [
 requires-dist = [
     { name = "alembic", marker = "extra == 'api'", specifier = "==1.20.1" },
     { name = "bandit", extras = ["toml"], marker = "extra == 'dev'", specifier = "==1.9.4" },
+    { name = "bcrypt", marker = "extra == 'api'", specifier = "==5.0.0" },
     { name = "bleach", marker = "extra == 'api'", specifier = "==6.4.0" },
     { name = "boto3", marker = "extra == 'api'", specifier = "==1.44.12" },
     { name = "boto3-stubs", extras = ["s3"], marker = "extra == 'dev'", specifier = "==1.44.12" },
@@ -517,7 +517,6 @@ requires-dist = [
     { name = "openai", marker = "extra == 'assistant'", specifier = "==3.60.0" },
     { name = "openpyxl", marker = "extra == 'viz'", specifier = "==3.1.5" },
     { name = "pandas", marker = "extra == 'viz'", specifier = "==3.1.1" },
-    { name = "passlib", extras = ["bcrypt"], marker = "extra == 'api'", specifier = "==1.9.5" },
     { name = "pillow", marker = "extra == 'api'", specifier = "==13.0.0" },
     { name = "pip", marker = "extra == 'dev'", specifier = "==26.3" },
     { name = "pip-audit", marker = "extra == 'dev'", specifier = "==2.10.1" },
@@ -545,7 +544,6 @@ requires-dist = [
     { name = "sentry-sdk", extras = ["fastapi"], marker = "extra == 'api'", specifier = "==2.75.0" },
     { name = "slowapi", marker = "extra == 'api'", specifier = "==0.1.10" },
     { name = "sqlmodel", marker = "extra == 'api'", specifier = "==0.0.44" },
-    { name = "types-passlib", marker = "extra == 'dev'", specifier = "==1.7.7.20260211" },
     { name = "uvicorn", extras = ["standard"], marker = "extra == 'api'", specifier = "==0.54.0" },
 ]
 provides-extras = ["dev", "viz", "notebook", "docs", "api", "assistant"]
@@ -3475,20 +3473,6 @@ wheels = [
 ]
 
 [[package]]
-name = "passlib"
-version = "1.9.5"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/4a/05/0c74404b2e028a949ab89eac270203dc151d3033656b60b2f71db9fea6dd/passlib-1.9.5.tar.gz", hash = "sha256:15d39a9b2044a86f341a2e443170e4e9a6d71fe0266fe28b91032a8ca723f8aa", size = 652472, upload-time = "2026-11-23T02:02:49.037Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/bb/2a/6e5e198b3e33c25746e60bd83cc2703bd24ff77a9afb7224dfb09cce54e2/passlib-1.9.5-py3-none-any.whl", hash = "sha256:c9dac9b4c56322a2b386f8d7d5d2f5056a20ed21c491a7ff24f0b2747f57c28e", size = 307281, upload-time = "2026-11-23T02:02:47.45Z" },
-]
-
-[package.optional-dependencies]
-bcrypt = [
-    { name = "bcrypt" },
-]
-
-[[package]]
 name = "pathspec"
 version = "1.1.1"
 source = { registry = "https://pypi.org/simple" }
@@ -5094,15 +5078,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/e2/e3/40e8148a07a3c1c6fb151eddcfdd94083560e759e954b1f5a67ca0b36bcf/types_awscrt-0.33.0.tar.gz", hash = "sha256:803bc7e7e2f6172a0abd71df6593368f82fc23127ca15d287f360e9fcbd3a977", size = 19038, upload-time = "2026-05-25T06:56:04.027Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/a0/a6/704fbf052edf2497d09292e5f9555b400594924f1154d6c86f2173c2fc11/types_awscrt-0.33.0-py3-none-any.whl", hash = "sha256:95adb57388e1cacc6e7e96fb7ddc735e60096a6151930640bdbe496d9400493a", size = 45687, upload-time = "2026-05-25T06:56:02.549Z" },
-]
-
-[[package]]
-name = "types-passlib"
-version = "1.7.7.20260211"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/b5/f4/718ff8cbef9366e597aefd58929321702d3e183998cea89949ab5423281f/types_passlib-1.7.7.20260211.tar.gz", hash = "sha256:af73afffe1ce94c95c7f6072bd261572c29845de74fdffa3a265fc7634bca056", size = 25666, upload-time = "2026-02-10T15:11:59.517Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/14/6a/e9fc6a5b8f9a380a4a56b9f1e4dba5c6899561868017b17f6de382808b6f/types_passlib-1.7.7.20260211-py3-none-any.whl", hash = "sha256:c0f1ad440c513a6c07f333b28249530686056fd54a7b3ac6128ae31fd46305d3", size = 40457, upload-time = "2026-02-10T15:11:58.647Z" },
 ]
 
 [[package]]
