@@ -5,12 +5,13 @@ name: Regenerate Visual Snapshots
 # rendering matches that job), and uploads the updated *-linux.png files as an
 # artifact. Use after an intentional change of a page the visual tests shoot; then
 # download the artifact, compare each PNG with the committed one, and commit onto
-# the feature branch only those whose page changed.
+# the feature branch only those whose page changed. Copied over the snapshots
+# folder, the PNGs that differ show in `git status`; look at each before committing.
 #
 # Every test the filter selects rewrites its snapshot (`--update-snapshots=all`).
-# The flag's default mode, `changed`, rewrites only a snapshot that fails its
-# comparison, so a page whose change stays under the 1% tolerance would come back
-# as the old baseline. Comparing each PNG first keeps rendering noise out.
+# The flag's default mode, `changed`, writes only a missing snapshot or one that
+# fails its comparison, so a page whose change stays under the 1% tolerance would
+# come back as the old baseline. Comparing each PNG first keeps rendering noise out.
 #
 # Run it with `gh workflow run regen-snapshots.yml --ref <feature-branch>`
 # (optionally `-f grep=...`, where `-f grep=.` updates every snapshot), or pick the
@@ -33,7 +34,7 @@ name: Regenerate Visual Snapshots
 #      <snapshot>-visual-regression-linux.png and commit.
 # Only the *-linux.png baselines are tracked; *-darwin.png are gitignored and
 # are regenerated locally with `npx playwright test --project=visual-regression
-# --update-snapshots`.
+# --update-snapshots=all`.
 
 on:
   workflow_dispatch:
