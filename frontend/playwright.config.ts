@@ -17,7 +17,9 @@ export default defineConfig({
   // minutes went. `list` prints a line and a duration per test into the job log,
   // which is what makes the slow projects visible without re-running anything.
   reporter: [['list'], ['html']],
-  // Exact comparison: any changed pixel fails. The CI image renders the same page to
+  // Exact comparison: any changed pixel fails, except one that pixelmatch reads as
+  // anti-aliasing on an edge. A changed word or icon still moves enough solid pixels to
+  // fail (counts below). The CI image renders the same page to
   // identical bytes every time (on 2026-12-06 all 27 renders of the nine baselines,
   // three runs of the regeneration workflow, matched each other and the committed files
   // with 0 differing pixels), so there is no noise to allow for. A ratio or a pixel

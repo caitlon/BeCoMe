@@ -112,6 +112,36 @@ async function changeOneWord(target: Locator): Promise<void> {
   expect(after).not.toBe(before);
 }
 
+/**
+ * Take the shot, then prove a one-word change fails it.
+ *
+ * Both calls live here so the positive and the negated shot cannot drift apart: same
+ * `name`, same options. A page shot outside full-page mode first checks that the word is
+ * inside the viewport, since a change below the fold would not reach the shot and the
+ * negated check would fail for the wrong reason. A full-page or element shot needs no such
+ * check, because both capture the whole subject.
+ */
+async function expectShotCatchesOneWord(
+  subject: Page | Locator,
+  name: string,
+  wordTarget: Locator,
+  options: { fullPage?: boolean } = {},
+): Promise<void> {
+  const isPage = 'goto' in subject;
+  if (isPage) {
+    await expect(subject).toHaveScreenshot(name, options);
+    if (!options.fullPage) await expect(wordTarget).toBeInViewport();
+  } else {
+    await expect(subject).toHaveScreenshot(name);
+  }
+  await changeOneWord(wordTarget);
+  if (isPage) {
+    await expect(subject).not.toHaveScreenshot(name, options);
+  } else {
+    await expect(subject).not.toHaveScreenshot(name);
+  }
+}
+
 // --- Light Theme ---
 
 lightTest.describe('Visual Regression: Light Theme', () => {
@@ -122,12 +152,11 @@ lightTest.describe('Visual Regression: Light Theme', () => {
     const svg = page.locator('svg[role="img"]').first();
     await expect(svg).toBeVisible();
 
-    await expect(page).toHaveScreenshot('landing-hero-light.png');
-
-    const heading = page.getByRole('heading', { level: 1 });
-    await expect(heading).toBeInViewport();
-    await changeOneWord(heading);
-    await expect(page).not.toHaveScreenshot('landing-hero-light.png');
+    await expectShotCatchesOneWord(
+      page,
+      'landing-hero-light.png',
+      page.getByRole('heading', { level: 1 }),
+    );
   });
 
   lightTest('case study budget page', async ({ page }) => {
@@ -136,14 +165,12 @@ lightTest.describe('Visual Regression: Light Theme', () => {
 
     await expect(page.getByRole('heading').first()).toBeVisible();
 
-    await expect(page).toHaveScreenshot('case-study-budget-light.png', {
-      fullPage: true,
-    });
-
-    await changeOneWord(page.getByRole('heading', { level: 1 }));
-    await expect(page).not.toHaveScreenshot('case-study-budget-light.png', {
-      fullPage: true,
-    });
+    await expectShotCatchesOneWord(
+      page,
+      'case-study-budget-light.png',
+      page.getByRole('heading', { level: 1 }),
+      { fullPage: true },
+    );
   });
 
   lightTest('project results: triangle visualization', async ({ page }) => {
@@ -155,12 +182,11 @@ lightTest.describe('Visual Regression: Light Theme', () => {
     await triangleTab.click();
     await expect(triangleTab).toHaveAttribute('aria-selected', 'true');
 
-    await expect(page).toHaveScreenshot('project-results-triangle-light.png');
-
-    const heading = page.getByRole('heading', { name: 'Visualization', exact: true });
-    await expect(heading).toBeInViewport();
-    await changeOneWord(heading);
-    await expect(page).not.toHaveScreenshot('project-results-triangle-light.png');
+    await expectShotCatchesOneWord(
+      page,
+      'project-results-triangle-light.png',
+      page.getByRole('heading', { name: 'Visualization', exact: true }),
+    );
   });
 
   lightTest('project results: centroid chart', async ({ page }) => {
@@ -175,12 +201,11 @@ lightTest.describe('Visual Regression: Light Theme', () => {
     // Wait for Recharts scatter plot to render
     await expect(page.locator('.recharts-scatter')).toBeVisible({ timeout: 5000 });
 
-    await expect(page).toHaveScreenshot('project-results-centroid-light.png');
-
-    const heading = page.getByRole('heading', { name: 'Visualization', exact: true });
-    await expect(heading).toBeInViewport();
-    await changeOneWord(heading);
-    await expect(page).not.toHaveScreenshot('project-results-centroid-light.png');
+    await expectShotCatchesOneWord(
+      page,
+      'project-results-centroid-light.png',
+      page.getByRole('heading', { name: 'Visualization', exact: true }),
+    );
   });
 });
 
@@ -207,10 +232,11 @@ lightTest.describe('Visual Regression: Mobile', () => {
     const panel = page.getByRole('tabpanel', { name: /triangle/i });
     await expect(panel.getByRole('checkbox')).toBeVisible();
     const card = panel.locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');
-    await expect(card).toHaveScreenshot('project-results-triangle-mobile-light.png');
-
-    await changeOneWord(card.getByRole('heading', { name: 'Visualization', exact: true }));
-    await expect(card).not.toHaveScreenshot('project-results-triangle-mobile-light.png');
+    await expectShotCatchesOneWord(
+      card,
+      'project-results-triangle-mobile-light.png',
+      card.getByRole('heading', { name: 'Visualization', exact: true }),
+    );
   });
 });
 
@@ -224,12 +250,11 @@ darkTest.describe('Visual Regression: Dark Theme', () => {
     const svg = page.locator('svg[role="img"]').first();
     await expect(svg).toBeVisible();
 
-    await expect(page).toHaveScreenshot('landing-hero-dark.png');
-
-    const heading = page.getByRole('heading', { level: 1 });
-    await expect(heading).toBeInViewport();
-    await changeOneWord(heading);
-    await expect(page).not.toHaveScreenshot('landing-hero-dark.png');
+    await expectShotCatchesOneWord(
+      page,
+      'landing-hero-dark.png',
+      page.getByRole('heading', { level: 1 }),
+    );
   });
 
   darkTest('case study budget page', async ({ page }) => {
@@ -238,14 +263,12 @@ darkTest.describe('Visual Regression: Dark Theme', () => {
 
     await expect(page.getByRole('heading').first()).toBeVisible();
 
-    await expect(page).toHaveScreenshot('case-study-budget-dark.png', {
-      fullPage: true,
-    });
-
-    await changeOneWord(page.getByRole('heading', { level: 1 }));
-    await expect(page).not.toHaveScreenshot('case-study-budget-dark.png', {
-      fullPage: true,
-    });
+    await expectShotCatchesOneWord(
+      page,
+      'case-study-budget-dark.png',
+      page.getByRole('heading', { level: 1 }),
+      { fullPage: true },
+    );
   });
 
   darkTest('project results: triangle visualization', async ({ page }) => {
@@ -257,12 +280,11 @@ darkTest.describe('Visual Regression: Dark Theme', () => {
     await triangleTab.click();
     await expect(triangleTab).toHaveAttribute('aria-selected', 'true');
 
-    await expect(page).toHaveScreenshot('project-results-triangle-dark.png');
-
-    const heading = page.getByRole('heading', { name: 'Visualization', exact: true });
-    await expect(heading).toBeInViewport();
-    await changeOneWord(heading);
-    await expect(page).not.toHaveScreenshot('project-results-triangle-dark.png');
+    await expectShotCatchesOneWord(
+      page,
+      'project-results-triangle-dark.png',
+      page.getByRole('heading', { name: 'Visualization', exact: true }),
+    );
   });
 
   darkTest('project results: centroid chart', async ({ page }) => {
@@ -276,11 +298,10 @@ darkTest.describe('Visual Regression: Dark Theme', () => {
 
     await expect(page.locator('.recharts-scatter')).toBeVisible({ timeout: 5000 });
 
-    await expect(page).toHaveScreenshot('project-results-centroid-dark.png');
-
-    const heading = page.getByRole('heading', { name: 'Visualization', exact: true });
-    await expect(heading).toBeInViewport();
-    await changeOneWord(heading);
-    await expect(page).not.toHaveScreenshot('project-results-centroid-dark.png');
+    await expectShotCatchesOneWord(
+      page,
+      'project-results-centroid-dark.png',
+      page.getByRole('heading', { name: 'Visualization', exact: true }),
+    );
   });
 });
