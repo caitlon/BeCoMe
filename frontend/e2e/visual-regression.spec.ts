@@ -33,6 +33,9 @@ function createThemeTest(theme: 'light' | 'dark') {
 const lightTest = createThemeTest('light');
 const darkTest = createThemeTest('dark');
 
+const CONFIDENCE_HINT =
+  'How close the mean and the median are. The closer they are, the more precise the compromise.';
+
 // `resultsInView: false` is for a narrow screen, where the Results tab is not the one
 // showing after the save, so the results heading is not visible until that tab is opened.
 async function createProjectWithOpinion(page: Page, { resultsInView = true } = {}) {
@@ -89,8 +92,11 @@ async function createProjectWithOpinion(page: Page, { resultsInView = true } = {
  * One letter is the smallest visible change to a word: the case is kept and the letter moves
  * one place along the alphabet, so the word keeps about its width and only a few pixels move.
  * That is the hardest word change to see, which makes it the right one to prove the shot
- * catches. The text of `target` is compared before and after, so a helper that found no word
- * to change fails the test instead of letting the negated shot pass on an untouched page.
+ * catches. Callers pass the smallest ordinary text in the shot, not a heading: a changed
+ * letter in large type moves many more pixels, so it would still fail the shot after the
+ * tolerance had been loosened enough to let a small-text change through. The text of `target`
+ * is compared before and after, so a helper that found no word to change fails the test
+ * instead of letting the negated shot pass on an untouched page.
  */
 async function changeOneWord(target: Locator): Promise<void> {
   const { before, after } = await target.evaluate((element: HTMLElement) => {
@@ -119,7 +125,8 @@ async function changeOneWord(target: Locator): Promise<void> {
  * `name`, same options. A page shot outside full-page mode first checks that the word is
  * inside the viewport, since a change below the fold would not reach the shot and the
  * negated check would fail for the wrong reason. A full-page or element shot needs no such
- * check, because both capture the whole subject.
+ * check, because both capture the whole subject. `fullPage` only means something for a Page
+ * subject, so a Locator subject given it throws instead of dropping it.
  */
 async function expectShotCatchesOneWord(
   subject: Page | Locator,
@@ -128,6 +135,9 @@ async function expectShotCatchesOneWord(
   options: { fullPage?: boolean } = {},
 ): Promise<void> {
   const isPage = 'goto' in subject;
+  if (!isPage && options.fullPage) {
+    throw new Error('expectShotCatchesOneWord: fullPage applies to a Page, not a Locator');
+  }
   if (isPage) {
     await expect(subject).toHaveScreenshot(name, options);
     if (!options.fullPage) await expect(wordTarget).toBeInViewport();
@@ -155,7 +165,10 @@ lightTest.describe('Visual Regression: Light Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'landing-hero-light.png',
-      page.getByRole('heading', { level: 1 }),
+      // The nav link is the smallest ordinary text in the 1280x720 shot.
+      page
+        .getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('link', { name: 'About', exact: true }),
     );
   });
 
@@ -168,7 +181,10 @@ lightTest.describe('Visual Regression: Light Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'case-study-budget-light.png',
-      page.getByRole('heading', { level: 1 }),
+      // The methodology paragraph is small body text (text-sm).
+      page.getByText(
+        'Each expert provided their opinion as a fuzzy triangular number with three values',
+      ),
       { fullPage: true },
     );
   });
@@ -185,7 +201,8 @@ lightTest.describe('Visual Regression: Light Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'project-results-triangle-light.png',
-      page.getByRole('heading', { name: 'Visualization', exact: true }),
+      // The confidence hint is text-xs and sits in view in both tabs.
+      page.getByText(CONFIDENCE_HINT, { exact: true }),
     );
   });
 
@@ -204,7 +221,8 @@ lightTest.describe('Visual Regression: Light Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'project-results-centroid-light.png',
-      page.getByRole('heading', { name: 'Visualization', exact: true }),
+      // The confidence hint is text-xs and sits in view in both tabs.
+      page.getByText(CONFIDENCE_HINT, { exact: true }),
     );
   });
 });
@@ -235,7 +253,8 @@ lightTest.describe('Visual Regression: Mobile', () => {
     await expectShotCatchesOneWord(
       card,
       'project-results-triangle-mobile-light.png',
-      card.getByRole('heading', { name: 'Visualization', exact: true }),
+      // The checkbox label is text-xs and inside the card.
+      card.getByText('Show individual opinions', { exact: true }),
     );
   });
 });
@@ -253,7 +272,10 @@ darkTest.describe('Visual Regression: Dark Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'landing-hero-dark.png',
-      page.getByRole('heading', { level: 1 }),
+      // The nav link is the smallest ordinary text in the 1280x720 shot.
+      page
+        .getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('link', { name: 'About', exact: true }),
     );
   });
 
@@ -266,7 +288,10 @@ darkTest.describe('Visual Regression: Dark Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'case-study-budget-dark.png',
-      page.getByRole('heading', { level: 1 }),
+      // The methodology paragraph is small body text (text-sm).
+      page.getByText(
+        'Each expert provided their opinion as a fuzzy triangular number with three values',
+      ),
       { fullPage: true },
     );
   });
@@ -283,7 +308,8 @@ darkTest.describe('Visual Regression: Dark Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'project-results-triangle-dark.png',
-      page.getByRole('heading', { name: 'Visualization', exact: true }),
+      // The confidence hint is text-xs and sits in view in both tabs.
+      page.getByText(CONFIDENCE_HINT, { exact: true }),
     );
   });
 
@@ -301,7 +327,8 @@ darkTest.describe('Visual Regression: Dark Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'project-results-centroid-dark.png',
-      page.getByRole('heading', { name: 'Visualization', exact: true }),
+      // The confidence hint is text-xs and sits in view in both tabs.
+      page.getByText(CONFIDENCE_HINT, { exact: true }),
     );
   });
 });
