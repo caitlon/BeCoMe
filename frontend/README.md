@@ -323,6 +323,8 @@ The visual baselines live in `e2e/visual-regression.spec.ts-snapshots/`. The com
 Linux renders (`*-linux.png`), and git ignores `*-darwin.png` (`frontend/.gitignore`). A render from a
 Mac does not match what CI compares against, so do not regenerate them locally. After an
 intended change of a page, render the new images on the CI runner with the
-`regen-snapshots.yml` workflow instead. A change that stays under the 1% tolerance fails no CI run,
-so the report of a failed run does not always hold one. The header of
-`.github/workflows/regen-snapshots.yml` lists the steps.
+`regen-snapshots.yml` workflow instead. The comparison is exact
+(`maxDiffPixels: 0` and `threshold: 0` in `playwright.config.ts`), so any changed pixel fails the
+test. Each test also changes one letter of a word on its page and asserts that the shot no longer
+matches, which shows the check catches a one-word change. CI fails the visual step when a shot
+passes only on a retry. The header of `.github/workflows/regen-snapshots.yml` lists the steps.
