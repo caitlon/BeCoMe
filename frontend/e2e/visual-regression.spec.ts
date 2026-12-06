@@ -92,7 +92,7 @@ async function createProjectWithOpinion(page: Page, { resultsInView = true } = {
  * One letter is the smallest visible change to a word: the case is kept and the letter moves
  * one place along the alphabet, so the word keeps about its width and only a few pixels move.
  * That is the hardest word change to see, which makes it the right one to prove the shot
- * catches. Callers pass the smallest ordinary text in the shot, not a heading: a changed
+ * catches. Callers pass small body text in the shot, not a heading: a changed
  * letter in large type moves many more pixels, so it would still fail the shot after the
  * tolerance had been loosened enough to let a small-text change through. The text of `target`
  * is compared before and after, so a helper that found no word to change fails the test
@@ -165,7 +165,7 @@ lightTest.describe('Visual Regression: Light Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'landing-hero-light.png',
-      // The nav link is the smallest ordinary text in the 1280x720 shot.
+      // The nav link is small body text (14px) in the 1280x720 shot.
       page
         .getByRole('navigation', { name: 'Main navigation' })
         .getByRole('link', { name: 'About', exact: true }),
@@ -272,7 +272,7 @@ darkTest.describe('Visual Regression: Dark Theme', () => {
     await expectShotCatchesOneWord(
       page,
       'landing-hero-dark.png',
-      // The nav link is the smallest ordinary text in the 1280x720 shot.
+      // The nav link is small body text (14px) in the 1280x720 shot.
       page
         .getByRole('navigation', { name: 'Main navigation' })
         .getByRole('link', { name: 'About', exact: true }),
