@@ -10,8 +10,10 @@ name: Regenerate Visual Snapshots
 #
 # Every test the filter selects rewrites its snapshot (`--update-snapshots=all`).
 # The flag's default mode, `changed`, writes only a missing snapshot or one that
-# fails its comparison, so a page whose change stays under the 1% tolerance would
-# come back as the old baseline. Comparing each PNG first keeps rendering noise out.
+# fails its comparison; `all` keeps the run handing back the current render of every
+# selected test, whatever the comparison said. Comparing each PNG first keeps
+# rendering noise out. The tests' negated one-letter checks
+# (`.not.toHaveScreenshot`) run in this workflow too and write nothing.
 #
 # Run it with `gh workflow run regen-snapshots.yml --ref <feature-branch>`
 # (optionally `-f grep=...`, where `-f grep=.` updates every snapshot), or pick the

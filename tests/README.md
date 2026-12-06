@@ -84,9 +84,9 @@ photographs only seeds when the demo expert pool exists, and that pool is create
 migration while the test profile builds its schema with `create_all`. Without the
 migration the seed is skipped, and the failure reads as a missing link on an empty
 project list rather than as a missing pool. And its screenshots are not the ones in
-`visual-regression.spec.ts-snapshots`: those are byte-compared baselines rendered on
-Linux, these are illustrations, and keeping them apart stops the documentation from
-dictating what the regression suite checks.
+`visual-regression.spec.ts-snapshots`: those are baselines compared exactly (no allowance)
+rendered on Linux, these are illustrations, and keeping them apart stops the
+documentation from dictating what the regression suite checks.
 
 Passing `-n 0` in those two places is not enough on its own, because `addopts`
 applies to every invocation: a plain `pytest tests/` sweeps the directory in at

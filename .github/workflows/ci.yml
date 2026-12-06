@@ -525,9 +525,12 @@ jobs:
 
       # Alone, at one worker, which is the concurrency its baselines were recorded at.
       # Nine tests and well under a minute, so giving them their own pass costs almost nothing.
+      # The shots must match exactly. The CI retries stay, so a failure keeps its first-retry
+      # trace and the report marks a test as flaky or failed; --fail-on-flaky-tests fails the
+      # step when a test passes only on a retry.
       - name: Run visual regression tests
         if: matrix.name == 'chrome-audits'
-        run: scripts/ci/playwright-image.sh run test --project=visual-regression --workers=1
+        run: scripts/ci/playwright-image.sh run test --project=visual-regression --workers=1 --fail-on-flaky-tests
 
       - name: Upload Playwright report
         if: failure()
