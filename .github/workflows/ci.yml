@@ -130,7 +130,7 @@ jobs:
 
       - name: Check TypeScript types
         working-directory: frontend
-        run: npx tsc -p tsconfig.app.json --noEmit
+        run: npm run typecheck
 
   # `Code Quality Checks` is a required status check on dev and prod, and
   # every other job gates on this one, so the split keeps a job under both the name and
