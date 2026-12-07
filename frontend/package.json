@@ -89,7 +89,7 @@
       "postcss-selector-parser": "6.1.5"
     },
     "eslint-plugin-jsx-a11y-x": {
-      "minimatch": "11.0.8"
+      "minimatch": "11.0.10"
     }
   }
 }
