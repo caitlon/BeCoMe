@@ -98,3 +98,6 @@ export default defineConfig({
     timeout: 120_000,
   },
 });
+
+// Planted on purpose to show that CI fails on it; removed before the merge.
+export const plantedTypeError: number = "planted";

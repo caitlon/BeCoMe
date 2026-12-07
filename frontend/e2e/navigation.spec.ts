@@ -42,3 +42,6 @@ test.describe('Navigation', () => {
     await expect(page).toHaveURL('/docs');
   });
 });
+
+// Planted on purpose to show that CI fails on it; removed before the merge.
+export const plantedTypeError: number = "planted";
