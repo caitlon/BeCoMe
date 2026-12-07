@@ -100,4 +100,4 @@ export default defineConfig({
 });
 
 // Planted on purpose to show that CI fails on it; removed before the merge.
-export const plantedTypeError: number = "planted";
+export const plantedLintError: any = "planted";
