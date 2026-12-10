@@ -2,6 +2,6 @@
   "name": "become-railway-iac",
   "private": true,
   "devDependencies": {
-    "railway": "3.18.0"
+    "railway": "3.20.3"
   }
 }
