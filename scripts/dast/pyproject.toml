@@ -12,3 +12,5 @@ package = false
 # No exclude-newer here, as in the root project: Dependabot's cooldown in dependabot.yml delays
 # version updates, and its security updates must still resolve. A fixed date made every
 # Dependabot run of this directory fail once it proposed a release newer than that date.
+# This project lives outside .github/ because GitHub accepts Dependabot changes under .github/
+# only from the github-actions ecosystem; the scan scripts it runs stay in .github/dast/.
