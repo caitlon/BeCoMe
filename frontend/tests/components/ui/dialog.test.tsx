@@ -4,12 +4,12 @@ import { I18nextProvider } from 'react-i18next';
 import i18n from '@/i18n';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 
-function renderDialog() {
+function renderDialog(titleClassName?: string) {
   return render(
     <I18nextProvider i18n={i18n}>
       <Dialog open>
         <DialogContent>
-          <DialogTitle>Title</DialogTitle>
+          <DialogTitle className={titleClassName}>Title</DialogTitle>
           <DialogDescription>Description</DialogDescription>
         </DialogContent>
       </Dialog>
@@ -37,5 +37,25 @@ describe('DialogContent close button', () => {
     } finally {
       await i18n.changeLanguage('en');
     }
+  });
+});
+
+describe('DialogTitle', () => {
+  it('carries its size and line height as one class when the caller sets no size', () => {
+    renderDialog();
+
+    const title = screen.getByRole('heading', { name: 'Title' });
+    expect(title).toHaveClass('text-lg/none');
+    expect(title).not.toHaveClass('leading-none');
+  });
+
+  it('lets a caller font size replace the base size and its line height', () => {
+    renderDialog('text-xl');
+
+    const title = screen.getByRole('heading', { name: 'Title' });
+    expect(title).toHaveClass('text-xl');
+    expect(title).not.toHaveClass('text-lg/none');
+    expect(title).not.toHaveClass('leading-none');
+    expect(title.className).not.toMatch(/\/none\b/);
   });
 });
