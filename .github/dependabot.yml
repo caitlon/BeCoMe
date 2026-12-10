@@ -66,11 +66,6 @@ updates:
       # fails npm ci. Drop the entry when typescript-eslint supports it.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
-      # 3.7.1 stopped font sizes such as text-lg from removing an earlier leading-*
-      # class, which shrank card titles; 3.7.2 restored the old merge. Drop the entry
-      # once tailwind-merge is past 3.7.1.
-      - dependency-name: "tailwind-merge"
-        versions: ["3.7.1"]
     groups:
       npm-minor-patch:
         patterns:
