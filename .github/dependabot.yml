@@ -33,9 +33,10 @@ updates:
           - "major"
 
   # The scanner tooling of the DAST workflow is its own uv project, so the main
-  # project's entry does not see it.
+  # project's entry does not see it. It lives outside .github/, where Dependabot
+  # may change files only for the github-actions ecosystem.
   - package-ecosystem: "uv"
-    directory: "/.github/dast"
+    directory: "/scripts/dast"
     schedule:
       interval: "monthly"
     cooldown:

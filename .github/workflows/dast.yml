@@ -117,7 +117,7 @@ jobs:
 
       - name: Install the scanner
         run: |
-          uv sync --project .github/dast --frozen > dast-out/uv-dast.log 2>&1 \
+          uv sync --project scripts/dast --frozen > dast-out/uv-dast.log 2>&1 \
             || { echo "installing the scanner failed"; exit 1; }
 
       # Not scripts/ci/start-api.sh: that one prints the tail of the API log when it fails,
@@ -150,7 +150,7 @@ jobs:
           started=$SECONDS
           rc=0
           SCHEMATHESIS_HOOKS=dast_hooks PYTHONPATH=.github/dast \
-            timeout 900 uv run --frozen --project .github/dast schemathesis \
+            timeout 900 uv run --frozen --project scripts/dast schemathesis \
               --config-file .github/dast/schemathesis.toml \
               run http://127.0.0.1:8000/openapi.json --url http://127.0.0.1:8000 \
               --no-color --checks all --continue-on-failure --seed "$seed" \
