@@ -4,7 +4,7 @@ version = "0.0.0"
 description = "Pinned scanner tooling for the DAST workflow. Not part of the application."
 requires-python = ">=3.13"
 dependencies = [
-    "schemathesis==4.34.2",
+    "schemathesis==4.34.4",
 ]
 
 [tool.uv]
