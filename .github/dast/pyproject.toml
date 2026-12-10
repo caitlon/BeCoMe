@@ -9,8 +9,6 @@ dependencies = [
 
 [tool.uv]
 package = false
-# Resolution ignores releases newer than this date. uv accepts "7 days" here, but the pinned
-# schemathesis 4.34.2 (2026-11-24) needs jsonschema-rs 0.63 (2026-11-23), so neither resolves
-# under it until a week has passed, and exempting schemathesis alone does not help: its
-# dependency stays excluded. Hence a fixed date. Move it forward when the lock is refreshed.
-exclude-newer = "2026-11-25T00:00:00Z"
+# No exclude-newer here, as in the root project: Dependabot's cooldown in dependabot.yml delays
+# version updates, and its security updates must still resolve. A fixed date made every
+# Dependabot run of this directory fail once it proposed a release newer than that date.
