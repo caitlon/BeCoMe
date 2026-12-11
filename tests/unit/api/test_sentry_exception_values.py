@@ -10,7 +10,7 @@ import copy
 import logging
 import sys
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
@@ -27,13 +27,14 @@ from tests.shared.database_errors import (
     psycopg3_unique_violation,
     raised,
 )
-from tests.shared.sentry_capture import KeepEnvelopes
+from tests.shared.sentry_capture import KeepEnvelopes, event_builder_client
 
-_OPTIONS = {
-    "include_local_variables": False,
-    "include_source_context": True,
-    "max_value_length": 1024,
-}
+
+@pytest.fixture(autouse=True)
+def _event_builder() -> Iterator[None]:
+    """Bind a client with the app's data collection, so ``event_from_exception`` holds no locals."""
+    with event_builder_client():
+        yield
 
 
 class _CustomError(Exception):
@@ -260,7 +261,7 @@ class TestTheFilterCalledDirectly:
             raise _CustomError(f"signup failed for {text}") from inner
         except _CustomError:
             exc_info = sys.exc_info()
-        event, hint = event_from_exception(exc_info, client_options=_OPTIONS)
+        event, hint = event_from_exception(exc_info)
         assert text in repr(event)
 
         result = scrub_request_data(event, hint)
@@ -284,7 +285,7 @@ class TestTheFilterCalledDirectly:
             raise _CustomError(f"pool failed for {text}") from inner
         except _CustomError:
             exc_info = sys.exc_info()
-        event, hint = event_from_exception(exc_info, client_options=_OPTIONS)
+        event, hint = event_from_exception(exc_info)
 
         result = scrub_request_data(event, hint)
 
@@ -307,7 +308,7 @@ class TestTheFilterCalledDirectly:
             raise _CustomError(f"signup failed for {text}") from inner
         except _CustomError:
             exc_info = sys.exc_info()
-        event, hint = event_from_exception(exc_info, client_options=_OPTIONS)
+        event, hint = event_from_exception(exc_info)
         entries = event["exception"]["values"]
         assert len(entries) == 3
         stray = f"stray {text}"
@@ -369,7 +370,7 @@ class TestTheFilterCalledDirectly:
             raise _CustomError(f"signup failed for {text}") from inner
         except _CustomError:
             exc_info = sys.exc_info()
-        event, hint = event_from_exception(exc_info, client_options=_OPTIONS)
+        event, hint = event_from_exception(exc_info)
         before = [copy.deepcopy(v.get("mechanism")) for v in event["exception"]["values"]]
         assert len(before) == 3
         assert all(before)
@@ -410,7 +411,7 @@ class TestAMarkedClassInAnEvent:
         try:
             raise error
         except BaseException:
-            return event_from_exception(sys.exc_info(), client_options=_OPTIONS)
+            return event_from_exception(sys.exc_info())
 
     def test_the_paired_entry_keeps_the_first_line_and_not_the_note(self, text: str):
         """
@@ -509,7 +510,7 @@ class TestAMarkedClassInAnEvent:
             except _PlacesError as marked:
                 raise _CustomError(f"outer {text}") from marked
         except _CustomError:
-            event, hint = event_from_exception(sys.exc_info(), client_options=_OPTIONS)
+            event, hint = event_from_exception(sys.exc_info())
         assert text in repr(event)
 
         result = scrub_request_data(event, hint)

@@ -1,4 +1,10 @@
-"""Filter for the request data attached to error events and sampled transactions.
+"""What the Sentry SDK may collect, and the filters for what it collects anyway.
+
+Two layers keep request data out of the error tracker. :func:`data_collection` is the SDK's own
+setting for what it collects at all, and every key in it is set on purpose, because the SDK's
+defaults collect widely. Two hooks apply the exact allowlist again on what the SDK produced:
+:func:`scrub_request_data` for error events and :func:`scrub_span` for spans, so a setting that
+is dropped or a SDK default that moves does not let request data through unnoticed.
 
 Only the request data listed here reaches the error tracker. Log records the SDK turns into
 breadcrumbs or event extras lose their ``ip`` field, which the access, auth, CSRF and
@@ -12,6 +18,7 @@ the first line of the message of a class that marks itself with
 """
 
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit, urlunsplit
 
 from api.db.error_text import (
     connection_failure_label,
@@ -24,7 +31,7 @@ from api.db.error_text import (
 )
 
 if TYPE_CHECKING:
-    from sentry_sdk._types import Event, Hint
+    from sentry_sdk._types import DataCollectionUserOptions, Event, Hint, SpanJSON
 
 # Compared in lower case. Any other header can carry credentials, client addresses or tokens.
 ALLOWED_REQUEST_HEADERS = frozenset({"host", "accept", "content-type", "content-length"})
@@ -39,6 +46,73 @@ _LOG_ADDRESS_FIELD = "ip"
 
 # Event tag that holds the reason label of a failed database connection.
 CONNECTION_FAILURE_TAG = "db.connection_failure"
+
+# Span attributes the SDK fills from the request. A request header becomes
+# ``http.request.header.<lower-case name>``, with the value in a list.
+_SPAN_HEADER_PREFIX = "http.request.header."
+# The client, user and query data a span carries however ``data_collection`` is set:
+# ``user_agent.original`` and ``url.fragment`` no setting covers, and the others are the
+# attributes the settings would otherwise let through.
+_DROPPED_SPAN_ATTRIBUTES = frozenset(
+    {
+        "http.request.body.data",
+        "user_agent.original",
+        "client.address",
+        "http.query",
+        "url.query",
+        "url.fragment",
+    }
+)
+# ``user.id``, ``user.name``, ``user.email`` and ``user.ip_address``.
+_SPAN_USER_PREFIX = "user."
+# The address of the request or of an outgoing call; the query and fragment are cut off.
+_SPAN_URL_ATTRIBUTE = "url.full"
+
+
+def data_collection() -> "DataCollectionUserOptions":
+    """Return the ``data_collection`` option for ``sentry_sdk.init``.
+
+    Every key is set here on purpose: the SDK's defaults collect the user, cookies, all request
+    headers but the credential-like ones, query parameters, request bodies, model and GraphQL
+    data, database query data and local variables. A new dict is returned on each call, so no
+    caller can change what another one passes on.
+
+    The header allowlist is the SDK's own, and it matches a header name as a substring and
+    replaces a value that is not allowed with ``[Filtered]`` while it keeps the name. Both
+    hooks therefore apply the exact allowlist ``ALLOWED_REQUEST_HEADERS`` again.
+
+    :return: The option, to be passed as ``data_collection``.
+    """
+    return {
+        # No user id, name, e-mail or client address on events, spans or Sentry logs.
+        "user_info": False,
+        # No cookie names or values.
+        "cookies": {"mode": "off"},
+        # Only the headers named in ALLOWED_REQUEST_HEADERS.
+        "http_headers": {
+            "request": {"mode": "allowlist", "terms": sorted(ALLOWED_REQUEST_HEADERS)}
+        },
+        # No body of an incoming request, an outgoing one or a response.
+        "http_bodies": [],
+        # No query string, on the request of an event or of a span, or on an outgoing call.
+        "url_query_params": {"mode": "off"},
+        # No GraphQL document and no variables.
+        "graphql": {"document": False, "variables": False},
+        # No prompts, no completions.
+        "gen_ai": {"inputs": False, "outputs": False},
+        # No Model Context Protocol inputs or outputs.
+        "mcp": {"inputs": False, "outputs": False},
+        # No bound parameters in the breadcrumb of a query.
+        "database_query_data": False,
+        # No message body or message id of a queue.
+        "queues": False,
+        # No local variable of a frame: the auth handlers bind the parsed body to a local, so
+        # a fault anywhere in a request would otherwise ship its plaintext passwords or a
+        # still-valid reset token.
+        "stack_frame_variables": False,
+        # Source lines of our own code around a frame, as the SDK sent them before.
+        "frame_context_lines": 5,
+    }
 
 
 def _drop_log_address(fields: object) -> None:
@@ -153,7 +227,8 @@ def _reduce_exception_values(event: "Event", hint: "Hint") -> None:
 def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     """Reduce the request data of an event to what the error tracker may receive.
 
-    Used as both ``before_send`` and ``before_send_transaction``. Keeps the request headers
+    Used as ``before_send``, the hook every event of the SDK passes, the unraisable-exception
+    hook's and the logging integration's included. Keeps the request headers
     named in ``ALLOWED_REQUEST_HEADERS``, drops cookies, body, environment and query string,
     removes the client address from the user, and removes the ``ip`` field from the data of log
     breadcrumbs and from the event extras. It also sets the ``value`` of every exception in the
@@ -191,3 +266,66 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     _drop_log_address(event.get("extra"))
     _reduce_exception_values(event, hint)
     return event
+
+
+def _without_query(url: object) -> str | None:
+    """Return a URL without its query string and fragment, or ``None`` when it cannot be read.
+
+    :param url: The value of the ``url.full`` attribute.
+    :return: The URL cut after the path, or ``None`` for a value that is no string or no URL.
+    """
+    if not isinstance(url, str):
+        return None
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return None
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+
+
+def _span_attribute_is_dropped(name: object) -> bool:
+    """Tell whether a span attribute may not be sent, whatever its value.
+
+    :param name: The name of the attribute.
+    :return: ``True`` for a request header outside ``ALLOWED_REQUEST_HEADERS``, for a body,
+        client, user or query attribute, and for a name that is no string.
+    """
+    if not isinstance(name, str):
+        return True
+    if name.startswith(_SPAN_HEADER_PREFIX):
+        return name.removeprefix(_SPAN_HEADER_PREFIX) not in ALLOWED_REQUEST_HEADERS
+    return name in _DROPPED_SPAN_ATTRIBUTES or name.startswith(_SPAN_USER_PREFIX)
+
+
+def scrub_span(span: "SpanJSON", hint: "Hint") -> "SpanJSON":
+    """Reduce the attributes of a span to what the error tracker may receive.
+
+    Used as ``before_send_span``. Keeps the ``http.request.header.<name>`` attributes whose name
+    is in ``ALLOWED_REQUEST_HEADERS``, drops the request body, the user agent, the client
+    address, every ``user.*`` attribute and the query and fragment attributes, and cuts the
+    query and fragment off ``url.full``. A ``url.full`` that is no string or cannot be parsed is
+    dropped. A span without attributes, or with attributes of an unexpected type, is passed
+    through unchanged.
+
+    The function never raises: the SDK sends the original span, with every attribute, when a
+    ``before_send_span`` hook raises or returns something without a ``name``, and a span cannot
+    be dropped here. So an input of any shape is answered with a span.
+
+    :param span: The span the SDK is about to send, modified in place.
+    :param hint: SDK hint for the span; unused.
+    :return: The same span, with its attributes reduced.
+    """
+    attributes = span.get("attributes") if isinstance(span, dict) else None
+    if not isinstance(attributes, dict):
+        return span
+    kept = {
+        name: value for name, value in attributes.items() if not _span_attribute_is_dropped(name)
+    }
+    if _SPAN_URL_ATTRIBUTE in kept:
+        url = _without_query(kept[_SPAN_URL_ATTRIBUTE])
+        if url is None:
+            del kept[_SPAN_URL_ATTRIBUTE]
+        else:
+            kept[_SPAN_URL_ATTRIBUTE] = url
+    span["attributes"] = kept
+    return span

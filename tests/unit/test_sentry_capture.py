@@ -10,7 +10,7 @@ from sentry_sdk.transport import Transport
 
 from tests.shared.sentry_capture import FAKE_DSN, app_sentry, capturing_transport
 
-_DISABLED = ("redis", "langchain", "openai")
+_DISABLED = ("redis", "langchain", "langgraph", "openai")
 
 
 def _registries() -> tuple[set[str], set[str]]:
@@ -25,7 +25,7 @@ def _disabled_state() -> list[set[str]]:
 
 
 def _set_registries(processed: set[str], installed: set[str]) -> None:
-    """Set the entries of the three disabled integrations, leaving every other entry alone."""
+    """Set the entries of the four disabled integrations, leaving every other entry alone."""
     for registry, names in zip(_registries(), (processed, installed), strict=True):
         registry.difference_update(_DISABLED)
         registry.update(names)
@@ -58,7 +58,7 @@ def _scopes() -> tuple[object, object, object]:
 
 @pytest.fixture(autouse=True)
 def _keep_sdk_state() -> Iterator[None]:
-    """Give the entries of the three disabled integrations and the global client back.
+    """Give the entries of the four disabled integrations and the global client back.
 
     Entries of the other integrations stay: their patches cannot be undone, and forgetting
     them would make a later ``init`` patch twice.
@@ -145,7 +145,7 @@ class TestCapturingTransport:
         assert sentry_sdk.get_global_scope().client is client
 
     def test_registry_entries_equal_their_state_before_when_present(self):
-        """GIVEN the three entries present; WHEN used; THEN they are present afterwards."""
+        """GIVEN the four entries present; WHEN used; THEN they are present afterwards."""
         # GIVEN
         _set_registries(set(_DISABLED), set(_DISABLED))
 
@@ -157,7 +157,7 @@ class TestCapturingTransport:
         assert _disabled_state() == [set(_DISABLED), set(_DISABLED)]
 
     def test_registry_entries_equal_their_state_before_when_absent(self):
-        """GIVEN the three entries absent; WHEN one is added inside; THEN none remains."""
+        """GIVEN the four entries absent; WHEN one is added inside; THEN none remains."""
         # GIVEN
         _set_registries(set(), set())
 
@@ -204,7 +204,7 @@ class TestAppSentry:
         assert _disabled_state() == before_registries
 
     def test_an_integration_set_up_earlier_is_still_disabled(self):
-        """GIVEN the three set up by an earlier init; WHEN used; THEN disabled, entries kept."""
+        """GIVEN the four set up by an earlier init; WHEN used; THEN disabled, entries kept."""
         # GIVEN
         _set_registries(set(_DISABLED), set(_DISABLED))
 

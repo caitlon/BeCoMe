@@ -95,7 +95,7 @@ api/
 ├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
 ├── exceptions.py       # API exception hierarchy
-├── sentry_filter.py    # What reaches the error tracker: request-data allowlist, exception values
+├── sentry_filter.py    # What reaches the error tracker: data_collection, request and span allowlists, exception values
 ├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```

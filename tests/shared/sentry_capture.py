@@ -11,13 +11,14 @@ import sentry_sdk.integrations as sentry_integrations
 from sentry_sdk.transport import Transport
 
 from api.config import get_settings
+from api.sentry_filter import data_collection
 
 # Not a credential: the host is a Sentry ingest name no test reaches, and the key is a placeholder.
 FAKE_DSN = "https://public@o0.ingest.sentry.io/0"
 
-# The SDK's identifiers of the integrations ``_init_sentry`` switches off: Redis, and the two
+# The SDK's identifiers of the integrations ``_init_sentry`` switches off: Redis, and the three
 # model integrations that come with the assistant extra.
-_DISABLED_INTEGRATIONS = ("redis", "langchain", "openai")
+_DISABLED_INTEGRATIONS = ("redis", "langchain", "langgraph", "openai")
 
 
 class KeepEnvelopes(Transport):
@@ -39,6 +40,17 @@ class KeepEnvelopes(Transport):
             if item.type == item_type
         ]
 
+    def spans(self) -> list[dict[str, Any]]:
+        """Return every span sent, whichever envelope item batched it.
+
+        Spans leave as items of type ``span``, whose payload is ``{"items": [span, ...]}``.
+        """
+        return [span for payload in self.items("span") for span in payload["items"]]
+
+    def logs(self) -> list[dict[str, Any]]:
+        """Return every Sentry log sent, whichever envelope item batched it."""
+        return [log for payload in self.items("log") for log in payload["items"]]
+
     def serialized(self) -> str:
         """Return every envelope payload as one string."""
         return json.dumps(
@@ -55,9 +67,9 @@ def capturing_transport() -> Iterator[KeepEnvelopes]:
     ``init`` is kept by a later one, even when that ``init`` lists it in
     ``disabled_integrations``. A deployed process calls ``init`` once; a test worker calls
     it many times. So the entries of the integrations the application switches off (Redis,
-    LangChain, OpenAI) are taken out of both registries for the test, which makes ``init``
-    decide about them afresh. The test runs in forks of the current and isolation scopes,
-    cleared. Afterwards the scopes, the global client and the registry entries of those three
+    LangChain, LangGraph, ``OpenAIIntegration``) are taken out of both registries for the
+    test, which makes ``init`` decide about them afresh. The test runs in forks of the current and isolation scopes,
+    cleared. Afterwards the scopes, the global client and the registry entries of those four
     integrations are as the test found them. The integrations ``init`` sets up (Starlette,
     FastAPI, logging and others) stay in the registries, because their patches cannot be
     undone.
@@ -86,12 +98,39 @@ def capturing_transport() -> Iterator[KeepEnvelopes]:
 
 
 @contextmanager
-def app_sentry() -> Iterator[KeepEnvelopes]:
+def event_builder_client() -> Iterator[None]:
+    """Bind a client with the application's ``data_collection``, for ``event_from_exception``.
+
+    Since sentry-sdk 3 the function reads what it collects from the bound client, and without
+    a client the SDK's defaults hold: every frame carries its local variables. The client sets
+    no integration up and keeps what it is sent. The global client is the one found before
+    afterwards.
+    """
+    scope = sentry_sdk.get_global_scope()
+    previous = scope.client
+    scope.set_client(
+        sentry_sdk.Client(
+            dsn=FAKE_DSN,
+            transport=KeepEnvelopes(),
+            default_integrations=False,
+            auto_enabling_integrations=False,
+            data_collection=data_collection(),
+        )
+    )
+    try:
+        yield
+    finally:
+        scope.set_client(previous)
+
+
+@contextmanager
+def app_sentry(*, sample_every_trace: bool = False) -> Iterator[KeepEnvelopes]:
     """Start Sentry with ``_init_sentry``, sending to a transport that keeps every envelope.
 
     Everything ``capturing_transport`` does around the test holds here too. ``_init_sentry``
     runs on the current settings with a fake DSN, so the SDK is configured as in a deployment
-    and nothing leaves the process.
+    and nothing leaves the process. The application samples one trace in ten, so a test that
+    reads spans passes ``sample_every_trace=True``.
     """
     # Imported here: ``api.main`` reads the settings, which a helper import must not need.
     from api.main import _init_sentry
@@ -101,6 +140,8 @@ def app_sentry() -> Iterator[KeepEnvelopes]:
     with capturing_transport() as keep:
 
         def init_with_transport(**kwargs: Any) -> None:
+            if sample_every_trace:
+                kwargs["traces_sample_rate"] = 1.0
             # Passed together, so a ``transport`` from ``_init_sentry`` raises, not replaces ``keep``.
             real_init(**kwargs, transport=keep)
 

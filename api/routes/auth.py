@@ -170,8 +170,8 @@ async def _send_quietly(send: Awaitable[None], event: str) -> None:
     try:
         await send
     except EmailSendError:
-        # ERROR, not WARNING: Sentry is initialised without a LoggingIntegration, so
-        # the SDK's default event_level of ERROR decides what becomes an issue and a
+        # ERROR, not WARNING: Sentry is initialised with a LoggingIntegration whose
+        # event_level is ERROR (api/main.py), which decides what becomes an issue, and a
         # warning would only ever be a breadcrumb on some later event. Every endpoint
         # here answers 2xx regardless, so a provider outage is otherwise invisible:
         # signup would be down indefinitely with nothing to alert on.
