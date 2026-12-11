@@ -480,8 +480,8 @@ jobs:
 
       - uses: ./.github/actions/setup-node-ci
 
-      # The script retries a slow pull; the limit covers its worst case (780 s by
-      # default), well inside the job's 30 minutes.
+      # The script retries a slow pull; this limit covers its worst case, and
+      # tests/unit/scripts/ci/test_playwright_image.py pins the two together.
       - name: Pull Playwright image
         timeout-minutes: 14
         run: scripts/ci/playwright-image.sh pull

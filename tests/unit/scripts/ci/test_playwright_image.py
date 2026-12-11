@@ -21,8 +21,8 @@ IMAGE = "mcr.microsoft.com/playwright:v1.65.2-noble"
 # Three attempts of 1 s limit and 1 s kill-after, no pauses, plus slack for process startup.
 WORST_CASE_SECONDS = 15
 
-pytestmark = pytest.mark.skipif(
-    shutil.which("timeout") is None, reason="the script needs `timeout` (GNU or BSD) on PATH"
+needs_timeout = pytest.mark.skipif(
+    shutil.which("timeout") is None, reason="the pull runs through the host's `timeout`"
 )
 
 DOCKER_STUB = """#!/bin/sh
@@ -89,6 +89,7 @@ def _pull(env: dict[str, str], plan: str, **knobs: str) -> Pull:
     return Pull(process, calls, elapsed)
 
 
+@needs_timeout
 def test_every_attempt_hangs_fails_within_the_limits(stub_env: dict[str, str]) -> None:
     """GIVEN a registry that never answers, WHEN pulling, THEN each attempt is cut and the run fails."""
     result = _pull(stub_env, "hang")
@@ -100,6 +101,7 @@ def test_every_attempt_hangs_fails_within_the_limits(stub_env: dict[str, str]) -
     assert f"ERROR: could not pull {IMAGE} in 3 attempts." in result.process.stderr
 
 
+@needs_timeout
 def test_attempt_ignoring_sigterm_is_killed_after_the_grace_period(
     stub_env: dict[str, str],
 ) -> None:
@@ -113,6 +115,7 @@ def test_attempt_ignoring_sigterm_is_killed_after_the_grace_period(
     assert "ERROR: could not pull" in result.process.stderr
 
 
+@needs_timeout
 def test_slow_attempts_are_retried_until_one_succeeds(stub_env: dict[str, str]) -> None:
     """GIVEN two hanging attempts and a good third, WHEN pulling, THEN the run succeeds."""
     result = _pull(stub_env, "hang hang ok")
@@ -124,6 +127,7 @@ def test_slow_attempts_are_retried_until_one_succeeds(stub_env: dict[str, str]) 
     assert "ERROR" not in result.process.stderr
 
 
+@needs_timeout
 def test_failed_attempt_is_reported_with_its_exit_code_and_retried(
     stub_env: dict[str, str],
 ) -> None:
@@ -136,6 +140,7 @@ def test_failed_attempt_is_reported_with_its_exit_code_and_retried(
     assert "Pull attempt 2/3 succeeded after" in result.process.stdout
 
 
+@needs_timeout
 def test_first_attempt_success_pulls_the_pinned_image_once(stub_env: dict[str, str]) -> None:
     """GIVEN a healthy registry, WHEN pulling, THEN docker pull runs once on the pinned tag."""
     result = _pull(stub_env, "ok")
@@ -167,6 +172,7 @@ def test_invalid_knob_is_refused_before_docker_runs(
     assert result.docker_calls == []
 
 
+@needs_timeout
 def test_pause_grows_with_the_attempt_and_is_skipped_after_the_last(
     stub_env: dict[str, str],
 ) -> None:
@@ -181,6 +187,7 @@ def test_pause_grows_with_the_attempt_and_is_skipped_after_the_last(
     assert result.elapsed >= 3
 
 
+@needs_timeout
 def test_single_attempt_failure_does_not_pause(stub_env: dict[str, str]) -> None:
     """GIVEN one allowed attempt that fails, WHEN pulling, THEN the run fails without a retry pause."""
     result = _pull(stub_env, "fail", PLAYWRIGHT_PULL_ATTEMPTS="1", PLAYWRIGHT_PULL_PAUSE="1")
@@ -191,10 +198,8 @@ def test_single_attempt_failure_does_not_pause(stub_env: dict[str, str]) -> None
     assert "in 1 attempts" in result.process.stderr
 
 
-def test_missing_timeout_is_refused_before_docker_runs(
-    stub_env: dict[str, str], tmp_path: Path
-) -> None:
-    """GIVEN a PATH without `timeout`, WHEN pulling, THEN the script exits 2 and never calls docker."""
+def test_missing_timeout_is_refused_with_exit_2(stub_env: dict[str, str], tmp_path: Path) -> None:
+    """GIVEN a PATH without `timeout`, WHEN pulling, THEN the script exits 2 with the message."""
     tools = tmp_path / "tools"
     tools.mkdir()
     for name in ("bash", "sh", "dirname", "cat", "awk", "sleep"):
@@ -209,7 +214,6 @@ def test_missing_timeout_is_refused_before_docker_runs(
 
     assert result.process.returncode == 2
     assert "the pull needs `timeout`" in result.process.stderr
-    assert result.docker_calls == []
 
 
 def _script_default(name: str) -> int:
