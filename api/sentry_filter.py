@@ -110,7 +110,7 @@ def data_collection() -> "DataCollectionUserOptions":
         # a fault anywhere in a request would otherwise ship its plaintext passwords or a
         # still-valid reset token.
         "stack_frame_variables": False,
-        # Source lines around each frame, of the app and of the libraries, as sentry-sdk 2 sent them.
+        # Source lines around every frame, app and libraries alike, as sentry-sdk 2 sent them.
         "frame_context_lines": 5,
     }
 

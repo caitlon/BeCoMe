@@ -976,8 +976,8 @@ breadcrumb of a query carries no bound parameter. `stack_frame_variables` is off
 libraries, as sentry-sdk 2 sent them by default. The SDK matches an allowlisted header name as a
 substring, so `accept-encoding` passes, and it replaces the value of any other header with
 `[Filtered]` and keeps the name. That is why the second layer applies the exact allowlist again.
-The settings `send_default_pii` and `include_local_variables`
-of sentry-sdk 2 no longer exist, and `user_info` and `stack_frame_variables` replace them.
+The settings `send_default_pii` and `include_local_variables` of sentry-sdk 2 no longer exist,
+and `user_info` and `stack_frame_variables` replace them.
 Frame locals matter because the auth handlers bind the parsed request body to a local, so with
 locals enabled a fault anywhere under `register`, `change-password`, or `reset-password` would
 ship `repr()` of that model to the tracker, meaning the plaintext passwords, or a reset token
@@ -998,7 +998,7 @@ a segment span, and `before_send_span` runs `scrub_span` on every span. It keeps
 body, the user agent (which no `data_collection` key covers), the client address, every `user.*`
 attribute, the query attributes `http.query` and `url.query`, and `url.fragment`. It cuts the
 query string and the fragment off `url.full`. Spans also carry the process command line, the
-database and storage host names and the storage object key, which holds a user id; none of them
+database and storage host names and the storage object key, which holds a user id. None of them
 is a request value, and the logging rules allow ids. The SDK sends the original span, with every
 attribute, when this hook raises, so the function never raises.
 `max_request_body_size="never"` is a third guard behind the empty `http_bodies`.
