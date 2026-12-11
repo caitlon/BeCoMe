@@ -961,90 +961,86 @@ testing, not users.
 Sustained CPU above 70 % is not alerted. CPU is a Railway metric that Better Stack does not
 receive, so that trigger stays unwatched until it is decided where metrics live.
 
-What Sentry receives of a request, and the frame locals of a traceback, are limited by
-separate settings, and the product needs both. Two layers keep request data out.
-The first is the SDK's own `data_collection` option (sentry-sdk 3.0.2), which
-`data_collection()` in `api/sentry_filter.py` builds and `api/main.py` passes to
-`sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the query string, request
-bodies, model and GraphQL data, the parameters of a query and frame locals. So every key is set
-on purpose. `user_info` is off, which leaves the client address off events and spans. Cookies and
-the query string are off, and `http_bodies` is empty. The header allowlist names `host`,
-`accept`, `content-type` and `content-length`. `gen_ai`, `mcp`, `graphql` and `queues` are off,
-so no prompt, completion or message body is collected. `database_query_data` is off, so the
+What Sentry receives of a request, and the frame locals of a traceback, are limited by separate
+settings, and the product needs both. Two layers keep request data out, and each is tested without
+the other (`tests/unit/api/test_sentry_collection.py`). The first is the SDK's own `data_collection`
+option (sentry-sdk 3.0.2), which `data_collection()` in `api/sentry_filter.py` builds and
+`api/main.py` passes to `sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the
+query string, request bodies, model and GraphQL data, the parameters of a query and frame locals. So
+every key is set on purpose. `user_info` is off, which leaves the client address off events and
+spans. Cookies and the query string are off, and `http_bodies` is empty. The header allowlist names
+`host`, `accept`, `content-type` and `content-length`. `gen_ai`, `mcp`, `graphql` and `queues` are
+off, so no prompt, completion or message body is collected. `database_query_data` is off, so the
 breadcrumb of a query carries no bound parameter. `stack_frame_variables` is off, and
 `frame_context_lines` stays at 5, the source lines around each frame, of the app and of the
 libraries, as sentry-sdk 2 sent them by default. The SDK matches an allowlisted header name as a
 substring, so `accept-encoding` passes, and it replaces the value of any other header with
-`[Filtered]` and keeps the name. That is why the second layer applies the exact allowlist again.
-The settings `send_default_pii` and `include_local_variables` of sentry-sdk 2 no longer exist,
-and `user_info` and `stack_frame_variables` replace them.
-Frame locals matter because the auth handlers bind the parsed request body to a local, so with
-locals enabled a fault anywhere under `register`, `change-password`, or `reset-password` would
-ship `repr()` of that model to the tracker, meaning the plaintext passwords, or a reset token
-that is still redeemable. The frames of Starlette and FastAPI also hold the whole request,
-headers included, in their locals. Sentry's own scrubber does not catch this, because it matches
-local *names* against a denylist and the leaking local goes by `data`. As a second line of
-defence, the credential fields in `api/schemas/auth.py` carry `repr=False`, so those values stay
-out of any `repr()` regardless of who calls it.
-The second layer is two hooks in `api/sentry_filter.py`. `before_send` runs
-`scrub_request_data` on every event, which includes the events of the logging integration and of
-the SDK's unraisable-exception hook. It keeps the headers `host`, `accept`, `content-type` and
-`content-length` only, and removes the cookies, the request body, the environment block, the
-query string, and the client address on the user. It also removes the `ip` field from the data
-of log breadcrumbs and from the extras of an error event, because the SDK copies the extra
-fields of a log record there. Since sentry-sdk 3 there are no transactions: a sampled request is
-a segment span, and `before_send_span` runs `scrub_span` on every span. It keeps the
-`http.request.header.*` attributes of the same four headers and drops the others, the request
-body, the user agent (which no `data_collection` key covers), the client address, every `user.*`
-attribute, the query attributes `http.query` and `url.query`, and `url.fragment`. It cuts the
-query string and the fragment off `url.full`. Spans also carry the process command line, the
-database and storage host names and the storage object key, which holds a user id. None of them
-is a request value, and the logging rules allow ids. The SDK sends the original span, with every
-attribute, when this hook raises, so the function never raises.
-`max_request_body_size="never"` is a third guard behind the empty `http_bodies`.
-The Redis integration is disabled (`disabled_integrations`), since it records the first argument
-of each command, which for the throttles and the revocation store is a key built from a digest or
-an id. `LangchainIntegration`, `LanggraphIntegration` and `OpenAIIntegration` are disabled there too, since each
-enables itself when its package is installed, with the assistant extra, and reports a failed
+`[Filtered]` and keeps the name. That is why the second layer applies the exact allowlist again. The
+settings `send_default_pii` and `include_local_variables` of sentry-sdk 2 no longer exist, and
+`user_info` and `stack_frame_variables` replace them. Frame locals matter because the auth handlers
+bind the parsed request body to a local, so with locals enabled a fault anywhere under `register`,
+`change-password`, or `reset-password` would ship `repr()` of that model to the tracker, meaning the
+plaintext passwords, or a reset token that is still redeemable. The frames of Starlette and FastAPI
+also hold the whole request, headers included, in their locals. Sentry's own scrubber does not catch
+this, because it matches local *names* against a denylist and the leaking local goes by `data`. No
+hook looks into frame variables, so frame locals are the one kind of request data that only the SDK
+setting keeps out. As a second line of defence, the credential fields in `api/schemas/auth.py` carry
+`repr=False`, so those values stay out of any `repr()` regardless of who calls it. The second layer
+is two hooks in `api/sentry_filter.py`. `before_send` runs `scrub_request_data` on every event,
+which includes the events of the logging integration and of the SDK's unraisable-exception hook. It
+keeps the headers `host`, `accept`, `content-type` and `content-length` only, and removes the
+cookies, the request body, the environment block, the query string, and the client address on the
+user. It also removes the `ip` field from the data of log breadcrumbs and from the extras of an
+error event, because the SDK copies the extra fields of a log record there. Since sentry-sdk 3 there
+are no transactions: a sampled request is a segment span, and `before_send_span` runs `scrub_span`
+on every span. It keeps the `http.request.header.*` attributes of the same four headers and drops
+the others, the request body, the user agent (which no `data_collection` key covers), the client
+address, every `user.*` attribute, the query attributes `http.query` and `url.query`, and
+`url.fragment`. It cuts the credentials, the query string and the fragment off `url.full`. Spans
+also carry the process command line, the database and storage host names and the storage object key,
+which holds a user id. None of them is a request value, and the logging rules allow ids. The SDK
+sends the original span, with every attribute, when this hook raises, so the function never raises.
+`max_request_body_size="never"` is a third guard behind the empty `http_bodies`. The Redis
+integration is disabled (`disabled_integrations`), since it records the first argument of each
+command, which for the throttles and the revocation store is a key built from a digest or an id.
+`LangchainIntegration`, `LanggraphIntegration` and `OpenAIIntegration` are disabled there too, since
+each enables itself when its package is installed, with the assistant extra, and reports a failed
 model call with the exception's message, which can hold a question or the model's text. Since
-sentry-sdk 3 the SDK no longer switches `OpenAIIntegration` off while `LangchainIntegration` is on, so all three are
-listed. A failure of the assistant reaches Sentry through its log record, which names the
-exception type only.
-The app passes `LoggingIntegration(level=None, event_level=ERROR, breadcrumb_level=INFO)`. An
-ERROR record becomes an issue and an INFO record becomes a breadcrumb. No record is sent as a
-Sentry log, because such a log would carry the message and the extra fields of the record past
-both hooks. `attach_stacktrace` is off, as it was by default in sentry-sdk 2. Version 3 would
-attach the current stack to a message without an exception, and the issue of such an ERROR
-record, which is grouped by its message, would change. The SDK's dedupe integration drops the
-ERROR record of the handler for an exception that `UnhandledErrorMiddleware` has already
-reported, so that exception is one issue, marked unhandled.
-The database engine is created with `hide_parameters=True` (`api/db/engine.py`), so
-SQLAlchemy leaves the bound values out of the parameter block of its exception messages and of
-the SQL echo. PostgreSQL's own error text can still quote a value, in a `DETAIL` line or in the
-message of a type error, so `api/db/error_text.py` reduces it before it reaches Sentry or a log
-handler. A database error reaches Sentry and the logs as its exception type, the first line of its
-message cut at the first quote mark, the SQLSTATE and the constraint, table and column names; the
-`DETAIL`, `HINT` and `CONTEXT` lines and the SQL statement are dropped. The Sentry filter does this
-for every exception of an event's chain. The JSON and text log formatters, the Better Stack handler
-and Python's last-resort handler do it for the traceback of a log record.
-A traceback in a log record prints every other exception by its class name alone, because the
-message of any exception can hold what a user wrote. The frames and the chain of causes and
-contexts stay. `SafeTextFormatter` and the JSON formatter rebuild the traceback each time they
-format a record, so a handler that ran earlier with a plain formatter cannot leave the standard
-library's text for them to reuse. A class whose message is built from a type name and a code place
-can mark itself with `keeps_its_message` and then prints the first line of that message. Only
-`AssistantTurnFailedError` does, so a stream that fails after it started still shows the failed
-type and place.
-The error tracker's event carries no exception message other than two kinds. One is a database
-error's reduced text, which an unpaired entry from a SQLAlchemy or driver module also keeps. The
-other is the first line of a marked class. The Sentry filter sets the `value` of every entry of
-`exception.values` to an empty string, and the `type`, `module`, `mechanism` and frames stay. A
-database error keeps its reduced text, and an exception of a class marked `keeps_its_message`
-keeps the first line of its message when the filter can pair the event's entry with the exception.
-An entry it cannot pair is blanked, except one that names a SQLAlchemy or driver module, which
-keeps the first line of its message cut at the first quote mark. An exception of any other kind
-reported without a traceback reaches the tracker as its type alone, with no frames.
-A failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
+sentry-sdk 3 the SDK no longer switches `OpenAIIntegration` off while `LangchainIntegration` is on,
+so all three are listed. A failure of the assistant reaches Sentry through its log record, which
+names the exception type only. The app passes `LoggingIntegration(level=None, event_level=ERROR,
+breadcrumb_level=INFO)`. An ERROR record becomes an issue and an INFO record becomes a breadcrumb.
+No record is sent as a Sentry log, because such a log would carry the message and the extra fields
+of the record past both hooks. `attach_stacktrace` is off, as it was by default in sentry-sdk 2.
+Version 3 would attach the current stack to a message without an exception, and the issue of such an
+ERROR record, which is grouped by its message, would change. The SDK's dedupe integration drops the
+ERROR record of the handler for an exception that `UnhandledErrorMiddleware` has already reported,
+so that exception is one issue, marked unhandled. The database engine is created with
+`hide_parameters=True` (`api/db/engine.py`), so SQLAlchemy leaves the bound values out of the
+parameter block of its exception messages and of the SQL echo. PostgreSQL's own error text can still
+quote a value, in a `DETAIL` line or in the message of a type error, so `api/db/error_text.py`
+reduces it before it reaches Sentry or a log handler. A database error reaches Sentry and the logs
+as its exception type, the first line of its message cut at the first quote mark, the SQLSTATE and
+the constraint, table and column names; the `DETAIL`, `HINT` and `CONTEXT` lines and the SQL
+statement are dropped. The Sentry filter does this for every exception of an event's chain. The JSON
+and text log formatters, the Better Stack handler and Python's last-resort handler do it for the
+traceback of a log record. A traceback in a log record prints every other exception by its class
+name alone, because the message of any exception can hold what a user wrote. The frames and the
+chain of causes and contexts stay. `SafeTextFormatter` and the JSON formatter rebuild the traceback
+each time they format a record, so a handler that ran earlier with a plain formatter cannot leave
+the standard library's text for them to reuse. A class whose message is built from a type name and a
+code place can mark itself with `keeps_its_message` and then prints the first line of that message.
+Only `AssistantTurnFailedError` does, so a stream that fails after it started still shows the failed
+type and place. The error tracker's event carries no exception message other than two kinds. One is
+a database error's reduced text, which an unpaired entry from a SQLAlchemy or driver module also
+keeps. The other is the first line of a marked class. The Sentry filter sets the `value` of every
+entry of `exception.values` to an empty string, and the `type`, `module`, `mechanism` and frames
+stay. A database error keeps its reduced text, and an exception of a class marked
+`keeps_its_message` keeps the first line of its message when the filter can pair the event's entry
+with the exception. An entry it cannot pair is blanked, except one that names a SQLAlchemy or driver
+module, which keeps the first line of its message cut at the first quote mark. An exception of any
+other kind reported without a traceback reaches the tracker as its type alone, with no frames. A
+failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
 carries one fixed reason label, `(connection failure: <label>)`, and the Sentry event gets the tag
 `db.connection_failure` with the same label. The labels are `authentication`, `unknown_database`,
 `too_many_connections`, `unavailable`, `ssl`, `refused`, `timeout`, `dns`, `unreachable`, `closed`
