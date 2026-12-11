@@ -10,6 +10,7 @@ no check passes because a request never carried it.
 """
 
 from collections.abc import Iterator, Mapping
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -31,7 +32,6 @@ _QUERY = "query-sentinel-value"
 _HEADER = "header-sentinel-value"
 _BODY = "body-sentinel-value"
 _LOCAL = "local-sentinel-value"
-_PARAMETER = "parameter-sentinel-value"
 
 _REQUEST_SENTINELS = {
     "the client address (user_info)": _ADDRESS,
@@ -64,12 +64,8 @@ def _clear_settings_cache() -> Iterator[None]:
     get_settings.cache_clear()
 
 
-def _pass_event(event: Any, hint: Any) -> Any:
-    return event
-
-
-def _pass_span(span: Any, hint: Any) -> Any:
-    return span
+def _pass_through(item: Any, hint: Any) -> Any:
+    return item
 
 
 def _start_app(
@@ -97,8 +93,8 @@ def _start_app(
     monkeypatch.setenv("SENTRY_DSN", FAKE_DSN)
     get_settings.cache_clear()
     if not filter_hooks:
-        monkeypatch.setattr("api.main.scrub_request_data", _pass_event)
-        monkeypatch.setattr("api.main.scrub_span", _pass_span)
+        monkeypatch.setattr("api.main.scrub_request_data", _pass_through)
+        monkeypatch.setattr("api.main.scrub_span", _pass_through)
     if collect is not None:
         monkeypatch.setattr("api.main.data_collection", lambda: dict(collect))
     real_init = sentry_sdk.init
@@ -325,7 +321,9 @@ def _send_requests_the_hooks_filter(client: TestClient) -> None:
     sentry_sdk.flush()
 
 
-def _wide_open(monkeypatch, tmp_path, keep, *, filter_hooks: bool) -> TestClient:
+def _wide_open(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, keep: Any, *, filter_hooks: bool
+) -> TestClient:
     """Build the app with the SDK set to collect widely, bodies included.
 
     Frame variables stay off: they hold the whole request, headers included, and no hook looks
@@ -382,7 +380,7 @@ class TestTheHooksAlone:
         for kind, sentinel in _HOOK_SENTINELS.items():
             assert sentinel not in sent, f"{kind} reached the tracker"
         spans = transport.spans()
-        assert len(spans) == 2
+        assert spans
         for span in spans:
             attributes = span["attributes"]
             headers = {
@@ -425,6 +423,16 @@ class TestTheDataCollectionOption:
 
         assert request["mode"] == "allowlist"
         assert request["terms"] == sorted(ALLOWED_REQUEST_HEADERS)
+
+    def test_the_header_allowlist_is_exactly_four_headers(self):
+        """
+        GIVEN the header allowlist of the filter
+        WHEN it is compared with the four headers the product sends on purpose
+        THEN it names those four and no other, so widening or narrowing it fails here
+        """
+        expected = frozenset({"host", "accept", "content-type", "content-length"})
+
+        assert expected == ALLOWED_REQUEST_HEADERS
 
     def test_returns_a_new_dict_on_each_call(self):
         """

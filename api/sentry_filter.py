@@ -269,18 +269,26 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
 
 
 def _without_query(url: object) -> str | None:
-    """Return a URL without its query string and fragment, or ``None`` when it cannot be read.
+    """Return a URL without credentials, query string and fragment, or ``None`` when unreadable.
 
     :param url: The value of the ``url.full`` attribute.
-    :return: The URL cut after the path, or ``None`` for a value that is no string or no URL.
+    :return: The URL without user and password, cut after the path, or ``None`` for a value
+        that is no string or no URL.
     """
     if not isinstance(url, str):
         return None
     try:
         parts = urlsplit(url)
+        netloc = parts.netloc
+        if "@" in netloc:
+            host = parts.hostname or ""
+            if ":" in host:
+                host = f"[{host}]"
+            port = parts.port
+            netloc = host if port is None else f"{host}:{port}"
     except ValueError:
         return None
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+    return urlunsplit((parts.scheme, netloc, parts.path, "", ""))
 
 
 def _span_attribute_is_dropped(name: object) -> bool:
@@ -303,9 +311,9 @@ def scrub_span(span: "SpanJSON", hint: "Hint") -> "SpanJSON":
     Used as ``before_send_span``. Keeps the ``http.request.header.<name>`` attributes whose name
     is in ``ALLOWED_REQUEST_HEADERS``, drops the request body, the user agent, the client
     address, every ``user.*`` attribute and the query and fragment attributes, and cuts the
-    query and fragment off ``url.full``. A ``url.full`` that is no string or cannot be parsed is
-    dropped. A span without attributes, or with attributes of an unexpected type, is passed
-    through unchanged.
+    credentials, the query and the fragment off ``url.full``. A ``url.full`` that is no string
+    or cannot be parsed is dropped. A span without attributes, or with attributes of an
+    unexpected type, is passed through unchanged.
 
     The function never raises: the SDK sends the original span, with every attribute, when a
     ``before_send_span`` hook raises or returns something without a ``name``, and a span cannot

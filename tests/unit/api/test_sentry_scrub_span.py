@@ -142,19 +142,33 @@ class TestFullUrl:
             ("https://api.example.com/p?", "https://api.example.com/p"),
             ("https://api.example.com:8443/p", "https://api.example.com:8443/p"),
             ("/relative/path?a=1", "/relative/path"),
+            ("https://user:pw@h.example:8443/p?a=1#f", "https://h.example:8443/p"),
+            ("https://user@h.example/p", "https://h.example/p"),
+            ("https://user:pw@[2001:db8::1]:8443/p?a=1", "https://[2001:db8::1]:8443/p"),
+            ("https://user:pw@[2001:db8::1]/p", "https://[2001:db8::1]/p"),
         ],
     )
     def test_cuts_the_query_and_the_fragment(self, url, expected):
         """
         GIVEN a span whose address has a query string, a fragment, both or neither
         WHEN the filter runs
-        THEN the address ends after the path
+        THEN the address has no user or password and ends after the path
         """
         result = scrub_span(_span({"url.full": url}), {})
 
         assert result["attributes"] == {"url.full": expected}
 
-    @pytest.mark.parametrize("url", [None, 3, ["http://a/b"], b"http://a/b", "http://[::1/b?a=1"])
+    @pytest.mark.parametrize(
+        "url",
+        [
+            None,
+            3,
+            ["http://a/b"],
+            b"http://a/b",
+            "http://[::1/b?a=1",
+            "https://user:pw@h.example:notaport/p",
+        ],
+    )
     def test_drops_an_address_it_cannot_read(self, url):
         """
         GIVEN a span whose address is no string, or a string that is no URL

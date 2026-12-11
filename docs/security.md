@@ -963,10 +963,10 @@ receive, so that trigger stays unwatched until it is decided where metrics live.
 
 What Sentry receives of a request, and the frame locals of a traceback, are limited by
 separate settings, and the product needs both. Two layers keep request data out, and each is
-tested without the other (`tests/unit/api/test_sentry_collection.py`). The first is the SDK's
-own `data_collection` option (sentry-sdk 3.0.2), which `data_collection()` in
-`api/sentry_filter.py` builds and `api/main.py` passes to
-`sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the query string, request
+tested without the other (`tests/unit/api/test_sentry_collection.py`); frame locals are the
+exception, because no hook looks into frame variables and only the SDK setting keeps them out.
+The first is the SDK's own `data_collection` option (sentry-sdk 3.0.2), which `data_collection()`
+in `api/sentry_filter.py` builds and `api/main.py` passes to `sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the query string, request
 bodies, model and GraphQL data, the parameters of a query and frame locals. So every key is set
 on purpose. `user_info` is off, which leaves the client address off events and spans. Cookies and
 the query string are off, and `http_bodies` is empty. The header allowlist names `host`,
@@ -998,7 +998,7 @@ a segment span, and `before_send_span` runs `scrub_span` on every span. It keeps
 `http.request.header.*` attributes of the same four headers and drops the others, the request
 body, the user agent (which no `data_collection` key covers), the client address, every `user.*`
 attribute, the query attributes `http.query` and `url.query`, and `url.fragment`. It cuts the
-query string and the fragment off `url.full`. Spans also carry the process command line, the
+credentials, the query string and the fragment off `url.full`. Spans also carry the process command line, the
 database and storage host names and the storage object key, which holds a user id. None of them
 is a request value, and the logging rules allow ids. The SDK sends the original span, with every
 attribute, when this hook raises, so the function never raises.
