@@ -480,8 +480,10 @@ jobs:
 
       - uses: ./.github/actions/setup-node-ci
 
+      # The script retries a slow pull; the limit covers its worst case (780 s by
+      # default), well inside the job's 30 minutes.
       - name: Pull Playwright image
-        timeout-minutes: 5
+        timeout-minutes: 14
         run: scripts/ci/playwright-image.sh pull
 
       - name: Start API server
