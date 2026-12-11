@@ -758,7 +758,7 @@ class TestScrubOutgoingRequestBreadcrumbs:
     def test_drops_an_address_that_the_sdk_masked_in_its_credentials(self, key):
         """
         GIVEN an event with a breadcrumb whose address holds the SDK's mask in place of the
-            credentials, ``[Filtered]:[Filtered]@``, which no URL parser accepts
+            credentials, ``[Filtered]:[Filtered]@``, which does not parse with a host name
         WHEN the filter runs
         THEN the address is removed from the breadcrumb and the other fields stay
         """
@@ -773,10 +773,14 @@ class TestScrubOutgoingRequestBreadcrumbs:
     def test_keeps_an_ipv6_address_that_the_sdk_masked_without_its_credentials(self):
         """
         GIVEN an event with a breadcrumb whose address has an IPv6 literal host and the SDK's
-            mask in place of the credentials, which parses because the brackets end the host
+            mask in place of the credentials
         WHEN the filter runs
         THEN the address is the scheme, host, port and path alone, with no credentials and no
-            fragment
+            fragment, or it is removed
+
+        Whether ``urlsplit`` accepts the mask before a bracketed host depends on the patch
+        release of Python (3.13.0 refuses it, 3.13.7 accepts it); either outcome sends no
+        credentials.
         """
         data = {"url.full": "http://[Filtered]:[Filtered]@[::1]:81/p#f"}
         event: Any = {"breadcrumbs": {"values": [{"data": data}]}}
@@ -784,7 +788,7 @@ class TestScrubOutgoingRequestBreadcrumbs:
         result = scrub_request_data(event, {})
 
         assert result is event
-        assert data == {"url.full": "http://[::1]:81/p"}
+        assert data in ({"url.full": "http://[::1]:81/p"}, {})
 
     @pytest.mark.parametrize("key", ["url", "url.full"])
     @pytest.mark.parametrize("value", [7, None, ["http://h/p"], {"a": "http://h/p"}])

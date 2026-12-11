@@ -997,8 +997,8 @@ in the crumbs of the httpx and httpx2 integrations, `url.full` in those of the s
 ones) and drops `http.query`, `http.fragment`, `url.query` and `url.fragment`, because the SDK
 appends the fragment to that address whatever `data_collection` says. An address it cannot parse is
 dropped. The SDK masks credentials as `[Filtered]:[Filtered]@`, which does not parse with a host
-name or an IPv4 address, so such an address is dropped; with an IPv6 literal it parses and is kept
-without the credentials. Since sentry-sdk 3 there
+name or an IPv4 address, so such an address is dropped. With an IPv6 literal, recent Python patch
+releases parse it, and the address is kept without the credentials. Since sentry-sdk 3 there
 are no transactions: a sampled request is a segment span, and `before_send_span` runs `scrub_span`
 on every span. It keeps the `http.request.header.*` attributes of the same four headers and drops
 the others, the request body, the user agent (which no `data_collection` key covers), the client
@@ -1021,7 +1021,7 @@ The request lines of the HTTP clients stay out of those breadcrumbs: `httpx`, `h
 and `botocore` are pinned at WARNING in `api/logging_config.py`, because `httpx2` logs every request
 at INFO with its full URL and `urllib3` a redirect with its target and the new location. The
 WARNING records of `urllib3.connectionpool` and `urllib3.connection` carry a request target too,
-and the SDK's logging integration ignores both loggers by default; a test notices if it stops.
+and the SDK's logging integration ignores both loggers by default. A test notices if it stops.
 No record is sent as a Sentry log, because such a log would carry the message and the extra fields
 of the record past both hooks. `attach_stacktrace` is off, as it was by default in sentry-sdk 2.
 Version 3 would attach the current stack to a message without an exception, and the issue of such an
