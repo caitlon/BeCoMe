@@ -126,7 +126,6 @@ class TestLogging:
 
         assert kept.items("event")
         assert kept.items("log") == []
-        assert kept.logs() == []
 
     def test_a_message_gets_no_stack_trace(self, sentry_events, probe_logger):
         """

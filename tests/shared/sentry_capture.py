@@ -47,10 +47,6 @@ class KeepEnvelopes(Transport):
         """
         return [span for payload in self.items("span") for span in payload["items"]]
 
-    def logs(self) -> list[dict[str, Any]]:
-        """Return every Sentry log sent, whichever envelope item batched it."""
-        return [log for payload in self.items("log") for log in payload["items"]]
-
     def serialized(self) -> str:
         """Return every envelope payload as one string."""
         return json.dumps(

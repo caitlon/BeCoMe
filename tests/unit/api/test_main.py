@@ -372,13 +372,11 @@ class TestSentryInit:
         Frame locals, the user and the query string default to on in the SDK. The auth
         handlers bind the parsed request body to a local, so with locals enabled any fault
         under register / change-password / reset-password would ship plaintext passwords and
-        reset tokens to the tracker. What each key does is pinned by the envelope tests in
-        ``test_sentry_collection.py``.
+        reset tokens to the tracker. The literal below pins the value of every key.
         """
         # GIVEN
         from api.config import Settings
         from api.main import _init_sentry
-        from api.sentry_filter import data_collection
 
         settings = Settings(sentry_dsn=_FAKE_DSN)
 
@@ -388,7 +386,25 @@ class TestSentryInit:
 
         # THEN
         kwargs = mock_init.call_args.kwargs
-        assert kwargs["data_collection"] == data_collection()
+        assert kwargs["data_collection"] == {
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_headers": {
+                "request": {
+                    "mode": "allowlist",
+                    "terms": ["accept", "content-length", "content-type", "host"],
+                }
+            },
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "graphql": {"document": False, "variables": False},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "queues": False,
+            "stack_frame_variables": False,
+            "frame_context_lines": 5,
+        }
         assert not {"send_default_pii", "include_local_variables"} & kwargs.keys()
 
     def test_disables_the_redis_integration(self):
