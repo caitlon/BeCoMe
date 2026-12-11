@@ -962,9 +962,10 @@ Sustained CPU above 70 % is not alerted. CPU is a Railway metric that Better Sta
 receive, so that trigger stays unwatched until it is decided where metrics live.
 
 What Sentry receives of a request, and the frame locals of a traceback, are limited by
-separate settings, and the product needs both. Two layers keep request data out.
-The first is the SDK's own `data_collection` option (sentry-sdk 3.0.2), which
-`data_collection()` in `api/sentry_filter.py` builds and `api/main.py` passes to
+separate settings, and the product needs both. Two layers keep request data out, and each is
+tested without the other (`tests/unit/api/test_sentry_collection.py`). The first is the SDK's
+own `data_collection` option (sentry-sdk 3.0.2), which `data_collection()` in
+`api/sentry_filter.py` builds and `api/main.py` passes to
 `sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the query string, request
 bodies, model and GraphQL data, the parameters of a query and frame locals. So every key is set
 on purpose. `user_info` is off, which leaves the client address off events and spans. Cookies and
