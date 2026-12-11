@@ -151,9 +151,9 @@ class TestFullUrl:
             (f"https://{_CREDENTIALS}@[2001:db8::1]/p", "https://[2001:db8::1]/p"),
         ],
     )
-    def test_cuts_the_query_and_the_fragment(self, url, expected):
+    def test_cuts_the_credentials_the_query_and_the_fragment(self, url, expected):
         """
-        GIVEN a span whose address has a query string, a fragment, both or neither
+        GIVEN a span whose address has a user and password, a query string, a fragment, any mix or none
         WHEN the filter runs
         THEN the address has no user or password and ends after the path
         """

@@ -70,7 +70,7 @@ def _pass_through(item: Any, hint: Any) -> Any:
 
 def _start_app(
     monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Any,
+    tmp_path: Path,
     keep: KeepEnvelopes,
     *,
     collect: Mapping[str, Any] | None = None,
@@ -322,7 +322,7 @@ def _send_requests_the_hooks_filter(client: TestClient) -> None:
 
 
 def _wide_open(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, keep: Any, *, filter_hooks: bool
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, keep: KeepEnvelopes, *, filter_hooks: bool
 ) -> TestClient:
     """Build the app with the SDK set to collect widely, bodies included.
 

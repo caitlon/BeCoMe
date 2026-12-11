@@ -268,7 +268,7 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     return event
 
 
-def _without_query(url: object) -> str | None:
+def _without_credentials_or_query(url: object) -> str | None:
     """Return a URL without credentials, query string and fragment, or ``None`` when unreadable.
 
     :param url: The value of the ``url.full`` attribute.
@@ -330,7 +330,7 @@ def scrub_span(span: "SpanJSON", hint: "Hint") -> "SpanJSON":
         name: value for name, value in attributes.items() if not _span_attribute_is_dropped(name)
     }
     if _SPAN_URL_ATTRIBUTE in kept:
-        url = _without_query(kept[_SPAN_URL_ATTRIBUTE])
+        url = _without_credentials_or_query(kept[_SPAN_URL_ATTRIBUTE])
         if url is None:
             del kept[_SPAN_URL_ATTRIBUTE]
         else:
