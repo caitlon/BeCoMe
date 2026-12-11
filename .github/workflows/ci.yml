@@ -485,6 +485,9 @@ jobs:
       - name: Pull Playwright image
         timeout-minutes: 14
         run: scripts/ci/playwright-image.sh pull
+        # PLANT, reverted before merge: webkit-1 stalls on every attempt, the others on the first.
+        env:
+          PLANT_STALL: ${{ matrix.name == 'webkit-1' && 'all' || 'first' }}
 
       - name: Start API server
         run: scripts/ci/start-api.sh
