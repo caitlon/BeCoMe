@@ -65,37 +65,15 @@ case "${1:-}" in
       exit 2
     }
 
-    # PLANT, reverted before merge: stall the docker daemon's registry connections by
-    # dropping root's outgoing packets on every port-443 connection that has received
-    # more than 1 MiB, so the auth and manifest requests pass and each layer stalls.
-    if [[ -n "${PLANT_STALL:-}" ]]; then docker info --format 'PLANT: docker {{.ServerVersion}}, storage driver {{.Driver}}' || true; fi
-    plant_rule=(OUTPUT -p tcp --dport 443 -m owner --uid-owner 0 -m connbytes
-      --connbytes 1048576: --connbytes-dir reply --connbytes-mode bytes -j DROP)
-    plant_pid=
     for ((attempt = 1; attempt <= attempts; attempt++)); do
       echo "Pull attempt $attempt/$attempts of $image, limit ${limit}s"
       started=$SECONDS
-      if [[ "${PLANT_STALL:-}" == all || ("${PLANT_STALL:-}" == first && "$attempt" -eq 1) ]]; then
-        sudo iptables -I "${plant_rule[@]}"
-        sudo sysctl -qw net.netfilter.nf_conntrack_acct=1
-        echo "PLANT: port-443 connections of root stall after their first MiB"
-        plant_pid=armed
-      fi
       # timeout exits 124 after SIGTERM and 137 when SIGKILL was needed.
       if timeout -k "$kill_after" "$limit" docker pull "$image"; then
-        rc=0
-      else
-        rc=$?
-      fi
-      if [[ -n "$plant_pid" ]]; then
-        plant_pid=
-        while sudo iptables -D "${plant_rule[@]}" 2>/dev/null; do
-          echo "PLANT: rule removed"
-        done
-      fi
-      if [[ "$rc" -eq 0 ]]; then
         echo "Pull attempt $attempt/$attempts succeeded after $((SECONDS - started))s"
         exit 0
+      else
+        rc=$?
       fi
       if [[ "$rc" -eq 124 || "$rc" -eq 137 ]]; then
         echo "Pull attempt $attempt/$attempts timed out after ${limit}s"
