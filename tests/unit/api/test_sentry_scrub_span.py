@@ -6,6 +6,9 @@ import pytest
 
 from api.sentry_filter import ALLOWED_REQUEST_HEADERS, scrub_span
 
+# Not a credential: user and password of a test URL whose credentials scrub_span must cut.
+_CREDENTIALS = "user:pw"  # pragma: allowlist secret
+
 
 def _span(attributes: Any = None, **fields: Any) -> Any:
     """Build a span in the shape the SDK hands to ``before_send_span``."""
@@ -142,10 +145,10 @@ class TestFullUrl:
             ("https://api.example.com/p?", "https://api.example.com/p"),
             ("https://api.example.com:8443/p", "https://api.example.com:8443/p"),
             ("/relative/path?a=1", "/relative/path"),
-            ("https://user:pw@h.example:8443/p?a=1#f", "https://h.example:8443/p"),
+            (f"https://{_CREDENTIALS}@h.example:8443/p?a=1#f", "https://h.example:8443/p"),
             ("https://user@h.example/p", "https://h.example/p"),
-            ("https://user:pw@[2001:db8::1]:8443/p?a=1", "https://[2001:db8::1]:8443/p"),
-            ("https://user:pw@[2001:db8::1]/p", "https://[2001:db8::1]/p"),
+            (f"https://{_CREDENTIALS}@[2001:db8::1]:8443/p?a=1", "https://[2001:db8::1]:8443/p"),
+            (f"https://{_CREDENTIALS}@[2001:db8::1]/p", "https://[2001:db8::1]/p"),
         ],
     )
     def test_cuts_the_query_and_the_fragment(self, url, expected):
@@ -166,7 +169,7 @@ class TestFullUrl:
             ["http://a/b"],
             b"http://a/b",
             "http://[::1/b?a=1",
-            "https://user:pw@h.example:notaport/p",
+            f"https://{_CREDENTIALS}@h.example:notaport/p",
         ],
     )
     def test_drops_an_address_it_cannot_read(self, url):
