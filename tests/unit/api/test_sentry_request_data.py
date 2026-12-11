@@ -526,12 +526,23 @@ class TestScrubRequestData:
             {"request": {"headers": None}},
             {"request": {"headers": [("x-custom", "value")]}},
             {"request": {"headers": {1: "value", None: "value"}}},
+            {"breadcrumbs": [{"data": {"url": 7, "url.full": ["u"], "http.query": 3}}]},
+            {"breadcrumbs": [{"data": {"url": None, "url.full": {"a": 1}, "url.query": 1.5}}]},
         ],
-        ids=["none", "text-and-list", "headers-none", "headers-list", "headers-odd-keys"],
+        ids=[
+            "none",
+            "text-and-list",
+            "headers-none",
+            "headers-list",
+            "headers-odd-keys",
+            "crumb-address-fields-not-text",
+            "crumb-address-fields-none-or-mapping",
+        ],
     )
     def test_never_raises_on_unexpected_types(self, event):
         """
-        GIVEN an event whose request, user or headers have unexpected types
+        GIVEN an event whose request, user or headers have unexpected types, or whose
+            breadcrumb holds an address or a query that is no string
         WHEN the filter runs
         THEN it returns the event without raising
         AND no header of an unreadable shape is kept
@@ -605,6 +616,12 @@ class TestScrubLogRecordFields:
             {"breadcrumbs": {"values": [None, "text", 3, {"data": None}, {"data": "text"}]}},
             {"breadcrumbs": [None, {"data": ["ip"]}], "extra": ["ip"]},
             {"breadcrumbs": {"other": [{"data": {"ip": "x"}}]}},
+            {"breadcrumbs": [{"data": {"url": 7}}, {"data": {"url.full": None}}]},
+            {"breadcrumbs": [{"data": {"url.full": "http://u:p@h:abc/p"}}]},
+            {"breadcrumbs": [{"data": {"url": "http://u:p@[::1/p#f"}}]},
+            {"breadcrumbs": [{"data": {"http.query": 3, "url.query": None, "http.fragment": []}}]},
+            {"breadcrumbs": [{"data": "http://u:p@h/p?x=1#f"}, {"data": ["url"]}]},
+            {"breadcrumbs": [{"data": None}, "http://u:p@h/p", None, 3]},
         ],
         ids=[
             "none",
@@ -614,15 +631,225 @@ class TestScrubLogRecordFields:
             "values-odd-items",
             "list-odd-items",
             "no-values-key",
+            "address-not-text",
+            "address-unparsable-port",
+            "address-unparsable-host",
+            "query-and-fragment-fields-odd",
+            "data-not-a-mapping",
+            "crumb-not-a-mapping",
         ],
     )
     def test_never_raises_on_unexpected_shapes(self, event):
         """
-        GIVEN an event whose breadcrumbs or extra have unexpected shapes
+        GIVEN an event whose breadcrumbs or extra have unexpected shapes, among them a
+            breadcrumb whose address is no string or cannot be parsed
         WHEN the filter runs
         THEN it returns the event without raising
         """
         assert scrub_request_data(event, {}) is event
+
+
+# Not credentials: the user and password of a test URL whose credentials the filter must cut.
+_URL_CREDENTIALS = "user:pw"  # pragma: allowlist secret
+_RAW_ADDRESS = f"http://{_URL_CREDENTIALS}@host:8080/p?x=1#f"
+_BARE_ADDRESS = "http://host:8080/p"
+
+
+class TestScrubOutgoingRequestBreadcrumbs:
+    """The filter cuts the address of an outgoing request in a breadcrumb to its bare form."""
+
+    def test_cuts_the_address_in_the_httpx_breadcrumb(self):
+        """
+        GIVEN an event with the breadcrumb that the httpx and httpx2 integrations write, whose
+            ``url`` holds credentials, a port, a query and a fragment
+        WHEN the filter runs
+        THEN ``url`` is the scheme, host, port and path alone, and ``http.query`` and
+            ``http.fragment`` are gone
+        AND the method, the status code and the reason stay, and the same event is returned
+        """
+        crumb = {
+            "type": "http",
+            "category": "httplib",
+            "level": "warning",
+            "data": {
+                "http.method": "GET",
+                "http.response.status_code": 404,
+                "reason": "Not Found",
+                "url": _RAW_ADDRESS,
+                "http.query": "x=1",
+                "http.fragment": "f",
+            },
+        }
+        event: Any = {"breadcrumbs": {"values": [crumb]}}
+
+        result = scrub_request_data(event, {})
+
+        assert result is event
+        assert crumb["data"] == {
+            "http.method": "GET",
+            "http.response.status_code": 404,
+            "reason": "Not Found",
+            "url": _BARE_ADDRESS,
+        }
+        assert crumb["level"] == "warning"
+
+    def test_cuts_the_address_in_the_standard_library_breadcrumb(self):
+        """
+        GIVEN an event with the breadcrumb that the ``http.client`` integration writes, whose
+            ``url.full`` holds credentials, a port, a query and a fragment
+        WHEN the filter runs
+        THEN ``url.full`` is the scheme, host, port and path alone, and ``url.query`` and
+            ``url.fragment`` are gone
+        AND the method and the status code stay, and the same event is returned
+        """
+        crumb = {
+            "type": "http",
+            "category": "httplib",
+            "data": {
+                "http.request.method": "POST",
+                "http.response.status_code": 200,
+                "url.full": _RAW_ADDRESS,
+                "url.query": "x=1",
+                "url.fragment": "f",
+            },
+        }
+        event: Any = {"breadcrumbs": {"values": [crumb]}}
+
+        result = scrub_request_data(event, {})
+
+        assert result is event
+        assert crumb["data"] == {
+            "http.request.method": "POST",
+            "http.response.status_code": 200,
+            "url.full": _BARE_ADDRESS,
+        }
+
+    def test_cuts_the_address_in_the_boto3_breadcrumb(self):
+        """
+        GIVEN an event with the breadcrumb that the boto3 integration writes, whose
+            ``url.full`` holds credentials, a port, a query and a fragment
+        WHEN the filter runs
+        THEN ``url.full`` is the scheme, host, port and path alone, and ``url.query`` and
+            ``url.fragment`` are gone
+        AND the method stays, and the same event is returned
+
+        A real botocore call would need a bucket stub, so the shape the integration writes
+        (``integrations/boto3/_instrumentation.py``, ``_add_request_breadcrumb``, which has no
+        status code) is built by hand.
+        """
+        crumb = {
+            "type": "http",
+            "category": "httplib",
+            "data": {
+                "http.request.method": "GET",
+                "url.full": _RAW_ADDRESS,
+                "url.query": "x=1",
+                "url.fragment": "f",
+            },
+        }
+        event: Any = {"breadcrumbs": {"values": [crumb]}}
+
+        result = scrub_request_data(event, {})
+
+        assert result is event
+        assert crumb["data"] == {"http.request.method": "GET", "url.full": _BARE_ADDRESS}
+
+    @pytest.mark.parametrize("key", ["url", "url.full"])
+    def test_drops_an_address_that_the_sdk_masked_in_its_credentials(self, key):
+        """
+        GIVEN an event with a breadcrumb whose address holds the SDK's mask in place of the
+            credentials, ``[Filtered]:[Filtered]@``, which does not parse with a host name
+        WHEN the filter runs
+        THEN the address is removed from the breadcrumb and the other fields stay
+        """
+        data = {key: "http://[Filtered]:[Filtered]@h:8080/p#f", "http.response.status_code": 200}
+        event: Any = {"breadcrumbs": {"values": [{"data": data}]}}
+
+        result = scrub_request_data(event, {})
+
+        assert result is event
+        assert data == {"http.response.status_code": 200}
+
+    def test_keeps_an_ipv6_address_that_the_sdk_masked_without_its_credentials(self):
+        """
+        GIVEN an event with a breadcrumb whose address has an IPv6 literal host and the SDK's
+            mask in place of the credentials
+        WHEN the filter runs
+        THEN the address is the scheme, host, port and path alone, with no credentials and no
+            fragment, or it is removed
+
+        Whether ``urlsplit`` accepts the mask before a bracketed host depends on the patch
+        release of Python (3.13.0 refuses it, 3.13.7 accepts it); either outcome sends no
+        credentials.
+        """
+        data = {"url.full": "http://[Filtered]:[Filtered]@[::1]:81/p#f"}
+        event: Any = {"breadcrumbs": {"values": [{"data": data}]}}
+
+        result = scrub_request_data(event, {})
+
+        assert result is event
+        assert data in ({"url.full": "http://[::1]:81/p"}, {})
+
+    @pytest.mark.parametrize("key", ["url", "url.full"])
+    @pytest.mark.parametrize("value", [7, None, ["http://h/p"], {"a": "http://h/p"}])
+    def test_drops_an_address_that_is_no_string(self, key, value):
+        """
+        GIVEN an event with a breadcrumb whose address is a number, ``None``, a list or a mapping
+        WHEN the filter runs
+        THEN the address is removed from the breadcrumb and the other fields stay
+        """
+        data = {key: value, "http.response.status_code": 200}
+        event: Any = {"breadcrumbs": {"values": [{"data": data}]}}
+
+        result = scrub_request_data(event, {})
+
+        assert result is event
+        assert data == {"http.response.status_code": 200}
+
+    def test_cuts_the_addresses_in_a_bare_list_of_breadcrumbs(self):
+        """
+        GIVEN an event whose breadcrumbs are a plain list, one of them with a raw address
+        WHEN the filter runs
+        THEN the address of that breadcrumb is cut and the other breadcrumb is as it was
+        """
+        event: Any = {
+            "breadcrumbs": [
+                {"data": {"url.full": _RAW_ADDRESS, "url.query": "x=1"}},
+                {"message": "no data"},
+            ]
+        }
+
+        result = scrub_request_data(event, {})
+
+        assert result["breadcrumbs"] == [
+            {"data": {"url.full": _BARE_ADDRESS}},
+            {"message": "no data"},
+        ]
+
+    def test_removes_the_address_field_of_a_log_record_from_the_same_data(self):
+        """
+        GIVEN a breadcrumb whose data holds the ``ip`` field of a log record and the address
+            of an outgoing request
+        WHEN the filter runs
+        THEN ``ip`` is removed and the address is cut
+        """
+        event: Any = {"breadcrumbs": [{"data": {"ip": "x", "url": _RAW_ADDRESS}}]}
+
+        result = scrub_request_data(event, {})
+
+        assert result["breadcrumbs"] == [{"data": {"url": _BARE_ADDRESS}}]
+
+    def test_leaves_an_address_without_credentials_query_or_fragment_as_it_is(self):
+        """
+        GIVEN a breadcrumb whose address is already the bare one
+        WHEN the filter runs
+        THEN the address is unchanged
+        """
+        event: Any = {"breadcrumbs": [{"data": {"url": _BARE_ADDRESS}}]}
+
+        result = scrub_request_data(event, {})
+
+        assert result["breadcrumbs"] == [{"data": {"url": _BARE_ADDRESS}}]
 
 
 def _event_from(exc_info: Any) -> tuple[Any, Any]:

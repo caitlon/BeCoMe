@@ -95,7 +95,7 @@ api/
 ├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
 ├── exceptions.py       # API exception hierarchy
-├── sentry_filter.py    # What reaches the error tracker: data_collection, request and span allowlists, exception values
+├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
 ├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```
@@ -387,10 +387,12 @@ Records carry structured `extra` fields under an `event` name rather than free t
 JSON on every deployed service, the Railway `dev` service included, since it is a deploy and not
 a laptop. A drain can then index `event`, `request_id`, `status_code`, and `duration_ms`.
 
-Five third-party loggers share those handlers at pinned levels (`_EXTERNAL_LOG_LEVELS` in
+Seven third-party loggers share those handlers at pinned levels (`_EXTERNAL_LOG_LEVELS` in
 `api/logging_config.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
 in the drain. `httpx` and `botocore` sit at WARNING, since `email_sent` and `s3_upload` already
-cover their successful calls. `uvicorn.access` stays silent on purpose, because `api.request`
+cover their successful calls. `httpx2` and `urllib3`, the transports under the model, trace and
+storage clients, sit at WARNING too, because their INFO records carry a request's full URL with its
+query. `uvicorn.access` stays silent on purpose, because `api.request`
 logs the same requests with more fields. **`sqlalchemy.engine` is pinned at WARNING and must
 stay there:** its DEBUG level prints bound query parameters, which on this schema means password
 hashes, addresses, and reset-token hashes going to the drain in the clear. The read services log

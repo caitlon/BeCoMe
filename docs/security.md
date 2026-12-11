@@ -991,7 +991,15 @@ which includes the events of the logging integration and of the SDK's unraisable
 keeps the headers `host`, `accept`, `content-type` and `content-length` only, and removes the
 cookies, the request body, the environment block, the query string, and the client address on the
 user. It also removes the `ip` field from the data of log breadcrumbs and from the extras of an
-error event, because the SDK copies the extra fields of a log record there. Since sentry-sdk 3 there
+error event, because the SDK copies the extra fields of a log record there. In the breadcrumb of an
+outgoing request it cuts the credentials, the query string and the fragment off the address (`url`
+in the crumbs of the httpx and httpx2 integrations, `url.full` in those of the stdlib and boto3
+ones) and drops `http.query`, `http.fragment`, `url.query` and `url.fragment`, because the SDK
+appends the fragment to that address whatever `data_collection` says. An address it cannot parse is
+dropped. The SDK masks credentials as `[Filtered]:[Filtered]@`, which does not parse with a host
+name or an IPv4 address, so such an address is dropped. With an IPv6 literal, whether it parses depends
+on the Python patch release: where it does, the address is kept without the credentials, and where
+it does not, the address is dropped. Since sentry-sdk 3 there
 are no transactions: a sampled request is a segment span, and `before_send_span` runs `scrub_span`
 on every span. It keeps the `http.request.header.*` attributes of the same four headers and drops
 the others, the request body, the user agent (which no `data_collection` key covers), the client
@@ -1010,6 +1018,11 @@ sentry-sdk 3 the SDK no longer switches `OpenAIIntegration` off while `Langchain
 so all three are listed. A failure of the assistant reaches Sentry through its log record, which
 names the exception type only. The app passes `LoggingIntegration(level=None, event_level=ERROR,
 breadcrumb_level=INFO)`. An ERROR record becomes an issue and an INFO record becomes a breadcrumb.
+The request lines of the HTTP clients stay out of those breadcrumbs: `httpx`, `httpx2`, `urllib3`
+and `botocore` are pinned at WARNING in `api/logging_config.py`, because `httpx2` logs every request
+at INFO with its full URL and `urllib3` a redirect with its target and the new location. The
+WARNING records of `urllib3.connectionpool` and `urllib3.connection` carry a request target too,
+and the SDK's logging integration ignores both loggers by default. A test notices if it stops.
 No record is sent as a Sentry log, because such a log would carry the message and the extra fields
 of the record past both hooks. `attach_stacktrace` is off, as it was by default in sentry-sdk 2.
 Version 3 would attach the current stack to a message without an exception, and the issue of such an

@@ -46,12 +46,19 @@ _DEBUG_FORMAT = "%(asctime)s %(levelname)-8s [%(name)s] %(message)s (%(filename)
 #                      covers the case echo does not: SQLAlchemy's own INFO/DEBUG records.
 #   httpx / botocore   the Resend and S3 calls, already covered by ``email_sent`` and
 #                      ``s3_upload`` with timings. Only transport failures add anything.
+#   httpx2 / urllib3   the transports under the model client, the trace client and botocore.
+#                      httpx2 logs every request at INFO with its full URL, and urllib3 logs
+#                      a redirect at INFO with the request target and the new location, so
+#                      either would carry a query, a fragment or credentials into the drain
+#                      and, as a breadcrumb, into the error tracker. Like httpx, WARNING.
 _EXTERNAL_LOG_LEVELS: dict[str, int] = {
     "uvicorn.error": logging.INFO,
     "uvicorn.access": logging.WARNING,
     "sqlalchemy.engine": logging.WARNING,
     "httpx": logging.WARNING,
     "botocore": logging.WARNING,
+    "httpx2": logging.WARNING,
+    "urllib3": logging.WARNING,
 }
 
 # Built-in LogRecord attributes; anything else on a record came from ``extra``.

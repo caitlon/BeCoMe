@@ -749,6 +749,28 @@ class TestExternalLoggers:
         assert logging.getLogger("api").level == logging.DEBUG
         assert logging.getLogger("sqlalchemy.engine").level == logging.WARNING
 
+    @pytest.mark.parametrize("name", ["httpx", "httpx2", "urllib3", "botocore"])
+    def test_url_carrying_client_loggers_stay_at_warning_when_log_level_is_debug(self, name):
+        """
+        GIVEN settings asking for DEBUG everywhere
+        WHEN setup_logging runs
+        THEN the logger of each HTTP client that logs a request's address is pinned at WARNING
+
+        Regression guard for a leak of request addresses: the INFO records of these clients
+        carry the full URL of an outgoing request, query string, fragment and credentials
+        included (httpx and httpx2 log every request, urllib3 a redirect with its target and
+        location). They would reach the log drain, and as Sentry breadcrumbs the error
+        tracker, which the filter of the request breadcrumb does not cover.
+        """
+        # GIVEN
+        settings = _settings(log_level="DEBUG")
+
+        # WHEN
+        setup_logging(settings)
+
+        # THEN
+        assert logging.getLogger(name).level == logging.WARNING
+
     def test_repeated_calls_do_not_stack_external_handlers(self):
         """
         GIVEN setup_logging has already run
