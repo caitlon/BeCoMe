@@ -287,6 +287,32 @@ class TestClientLogRecords:
         assert _QUERY_VALUE not in keep.serialized()
         assert _FRAGMENT not in keep.serialized()
 
+    @pytest.mark.parametrize("name", ["urllib3.connectionpool", "urllib3.connection"])
+    def test_urllib3_warnings_with_the_request_target_are_no_breadcrumb(self, name):
+        """
+        GIVEN Sentry started by the app's own initialisation
+
+        These two loggers write the request target, query included, at WARNING
+        (``urllib3/connectionpool.py`` retry line, ``urllib3/connection.py`` header-parse
+        line), which passes the WARNING pin. The SDK's logging integration ignores both by
+        default (``_IGNORED_LOGGERS_EVENTS`` in ``sentry_sdk/integrations/logging.py``), and
+        this test notices when that default moves.
+
+        WHEN the logger writes a WARNING record whose message holds a path and a query
+        THEN no breadcrumb message holds the path
+        AND the query value is in no envelope
+        """
+        with app_sentry() as keep:
+            logging.getLogger(name).warning(
+                "Retrying after connection broken: %s", f"{_PATH}?probe={_QUERY_VALUE}"
+            )
+
+            event = _event_with_the_request_crumb(keep)
+
+        crumbs = event.get("breadcrumbs", {}).get("values", [])
+        assert not [crumb for crumb in crumbs if _PATH in str(crumb.get("message", ""))]
+        assert _QUERY_VALUE not in keep.serialized()
+
 
 class TestQueryTheSdkAllows:
     """The query stays out of the breadcrumb when ``url_query_params`` lets the SDK keep it."""
@@ -344,7 +370,7 @@ class TestQueryTheSdkAllows:
 
 
 class TestCredentialsInTheAddress:
-    """An address with credentials leaves no address in the breadcrumb."""
+    """An address with credentials leaves no credentials in the breadcrumb."""
 
     def test_an_address_with_credentials_is_dropped(self, stub_port):
         """
@@ -352,7 +378,9 @@ class TestCredentialsInTheAddress:
         WHEN ``http.client`` sends a request whose absolute-form target holds a user and a
             password
         THEN the breadcrumb has neither ``url`` nor ``url.full``, because the SDK masks the
-            credentials in a way the filter cannot parse and drops the address then
+            credentials in a way the filter cannot parse and drops the address then (an IPv6
+            literal host is the exception: its masked form parses, and the address is kept
+            without the credentials)
         AND the password is in no envelope
         """
         target = f"http://user:{_PASSWORD}@127.0.0.1:{stub_port}{_PATH}"

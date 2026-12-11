@@ -9,13 +9,14 @@ is dropped or a SDK default that moves does not let request data through unnotic
 Only the request data listed here reaches the error tracker. Log records the SDK turns into
 breadcrumbs or event extras lose their ``ip`` field, which the access, auth, CSRF and
 rate-limit records carry. The breadcrumb of an outgoing request keeps its address without
-credentials, query and fragment, and loses its query and fragment fields. The message of every exception in an event is dropped, because the
-message of any exception can hold what a user wrote or what a row held; ``type``, ``module``
-and the frames stay. Two kinds of message are kept: the text of a database error, cut to its
-first line at the first quote mark, because PostgreSQL's own message can quote row values, and
-the first line of the message of a class that marks itself with
-:func:`api.db.error_text.keeps_its_message`. A failed database connection also gets the tag
-``db.connection_failure``, a fixed reason label, and none of its names.
+credentials, query and fragment, and loses its query and fragment fields. The message of every
+exception in an event is dropped, because the message of any exception can hold what a user
+wrote or what a row held; ``type``, ``module`` and the frames stay. Two kinds of message are
+kept: the text of a database error, cut to its first line at the first quote mark, because
+PostgreSQL's own message can quote row values, and the first line of the message of a class
+that marks itself with :func:`api.db.error_text.keeps_its_message`. A failed database
+connection also gets the tag ``db.connection_failure``, a fixed reason label, and none of its
+names.
 """
 
 from typing import TYPE_CHECKING
