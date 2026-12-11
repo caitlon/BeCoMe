@@ -378,9 +378,8 @@ class TestCredentialsInTheAddress:
         WHEN ``http.client`` sends a request whose absolute-form target holds a user and a
             password
         THEN the breadcrumb has neither ``url`` nor ``url.full``, because the SDK masks the
-            credentials in a way the filter cannot parse and drops the address then (an IPv6
-            literal host is the exception: its masked form parses, and the address is kept
-            without the credentials)
+            credentials in a way the filter cannot parse before an IPv4 host and drops the
+            address then
         AND the password is in no envelope
         """
         target = f"http://user:{_PASSWORD}@127.0.0.1:{stub_port}{_PATH}"
