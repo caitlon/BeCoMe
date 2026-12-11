@@ -28,8 +28,8 @@ set -euo pipefail
 #   PLAYWRIGHT_PULL_TIMEOUT     seconds per attempt before SIGTERM, default 240
 #   PLAYWRIGHT_PULL_KILL_AFTER  seconds after SIGTERM before SIGKILL, default 10
 #   PLAYWRIGHT_PULL_PAUSE       seconds, the pause after attempt n is n times this, default 10
-# The default worst case is 3 x (240 + 10) + 10 + 20 = 780 s, which the 14 minute
-# timeout of the workflow steps covers.
+# The default worst case is 3 x (240 + 10) + 10 + 20 = 780 s, which the timeout of
+# the workflow steps that run `pull` must cover (a unit test checks both).
 #
 # Usage:
 #   scripts/ci/playwright-image.sh pull                # docker pull the image, with retries
