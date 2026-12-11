@@ -362,16 +362,17 @@ class TestSentryInit:
         # THEN
         mock_init.assert_not_called()
 
-    def test_disables_frame_locals_and_pii(self):
+    def test_passes_the_apps_data_collection_and_no_removed_option(self):
         """
         GIVEN a configured Sentry DSN
         WHEN _init_sentry runs
-        THEN frame locals are off as well as default PII
+        THEN data_collection is the app's own setting, and none of the 2.x switches that
+            sentry-sdk 3 no longer knows is passed
 
-        include_local_variables is a separate switch that send_default_pii does not
-        govern, and it defaults to on. The auth handlers bind the parsed request body
-        to a local, so with locals enabled any fault under register / change-password /
-        reset-password would ship plaintext passwords and reset tokens to the tracker.
+        Frame locals, the user and the query string default to on in the SDK. The auth
+        handlers bind the parsed request body to a local, so with locals enabled any fault
+        under register / change-password / reset-password would ship plaintext passwords and
+        reset tokens to the tracker. The literal below pins the value of every key.
         """
         # GIVEN
         from api.config import Settings
@@ -385,8 +386,26 @@ class TestSentryInit:
 
         # THEN
         kwargs = mock_init.call_args.kwargs
-        assert kwargs["include_local_variables"] is False
-        assert kwargs["send_default_pii"] is False
+        assert kwargs["data_collection"] == {
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_headers": {
+                "request": {
+                    "mode": "allowlist",
+                    "terms": ["accept", "content-length", "content-type", "host"],
+                }
+            },
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "graphql": {"document": False, "variables": False},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "queues": False,
+            "stack_frame_variables": False,
+            "frame_context_lines": 5,
+        }
+        assert not {"send_default_pii", "include_local_variables"} & kwargs.keys()
 
     def test_disables_the_redis_integration(self):
         """
@@ -412,14 +431,15 @@ class TestSentryInit:
 
     def test_disables_the_model_integrations(self):
         """
-        GIVEN a configured Sentry DSN and langchain and openai installed
+        GIVEN a configured Sentry DSN and langchain, langgraph and openai installed
         WHEN _init_sentry runs
-        THEN the Redis, LangChain and OpenAI integrations are disabled: the last two report a
-            failed model call as an event that holds the exception's message, and the SDK
-            switches OpenAI off only while LangChain is on
+        THEN RedisIntegration, LangchainIntegration, LanggraphIntegration and OpenAIIntegration
+            are disabled: the model ones report a failed model call as an event that holds the
+            exception's message, and switching one off leaves the others on
         """
         # GIVEN
         from sentry_sdk.integrations.langchain import LangchainIntegration
+        from sentry_sdk.integrations.langgraph import LanggraphIntegration
         from sentry_sdk.integrations.openai import OpenAIIntegration
         from sentry_sdk.integrations.redis import RedisIntegration
 
@@ -437,23 +457,25 @@ class TestSentryInit:
         assert [type(integration) for integration in disabled] == [
             RedisIntegration,
             LangchainIntegration,
+            LanggraphIntegration,
             OpenAIIntegration,
         ]
 
     @pytest.mark.parametrize(
         ("absent", "still_disabled"),
         [
-            ("langchain_core", "OpenAIIntegration"),
-            ("openai", "LangchainIntegration"),
+            ("langchain_core", ["OpenAIIntegration"]),
+            ("langgraph", ["LangchainIntegration", "OpenAIIntegration"]),
+            ("openai", ["LangchainIntegration", "LanggraphIntegration"]),
         ],
     )
     def test_starts_with_one_model_package_absent(self, monkeypatch, absent, still_disabled):
         """
-        GIVEN a configured Sentry DSN and a process where one of langchain and openai cannot
-            be imported
+        GIVEN a configured Sentry DSN and a process where one of langchain, langgraph and
+            openai cannot be imported (the LangGraph integration needs langchain too)
         WHEN _init_sentry runs
-        THEN Sentry is still initialised, with the Redis integration and the integration of
-            the package that is there disabled
+        THEN Sentry is still initialised, with the Redis integration and the integrations of
+            the packages that are there disabled
         """
         # GIVEN
         from api.config import Settings
@@ -470,13 +492,13 @@ class TestSentryInit:
         disabled = mock_init.call_args.kwargs["disabled_integrations"]
         assert [type(integration).__name__ for integration in disabled] == [
             "RedisIntegration",
-            still_disabled,
+            *still_disabled,
         ]
 
     def test_starts_without_the_assistant_extra(self, monkeypatch):
         """
-        GIVEN a configured Sentry DSN and a process where neither langchain nor openai can be
-            imported
+        GIVEN a configured Sentry DSN and a process where none of langchain, langgraph and
+            openai can be imported
         WHEN _init_sentry runs
         THEN Sentry is still initialised, with only the Redis integration disabled
         """
@@ -488,6 +510,7 @@ class TestSentryInit:
 
         settings = Settings(sentry_dsn=_FAKE_DSN)
         self._make_unimportable(monkeypatch, "langchain_core")
+        self._make_unimportable(monkeypatch, "langgraph")
         self._make_unimportable(monkeypatch, "openai")
 
         # WHEN
@@ -500,14 +523,22 @@ class TestSentryInit:
 
     @staticmethod
     def _make_unimportable(monkeypatch: pytest.MonkeyPatch, package: str) -> None:
-        """Make a package unimportable for the test, and the SDK module that needs it too.
+        """Make a package unimportable for the test, and the SDK modules that need it too.
 
-        The SDK's integration module imports the package when it is first imported, so it is
-        taken out of the module table. The package and every submodule already loaded are set
-        to ``None``, because an import finds a loaded submodule without asking its parent.
+        The SDK's integration modules import the package when they are first imported, so they
+        are taken out of the module table; the LangGraph one imports the LangChain one as well.
+        The package and every submodule already loaded are set to ``None``, because an import
+        finds a loaded submodule without asking its parent.
         """
-        integration = {"langchain_core": "langchain", "openai": "openai"}[package]
-        monkeypatch.delitem(sys.modules, f"sentry_sdk.integrations.{integration}", raising=False)
+        integrations = {
+            "langchain_core": ("langchain", "langgraph"),
+            "langgraph": ("langgraph",),
+            "openai": ("openai",),
+        }[package]
+        for integration in integrations:
+            monkeypatch.delitem(
+                sys.modules, f"sentry_sdk.integrations.{integration}", raising=False
+            )
         for name in [*sys.modules, package]:
             if name == package or name.startswith(f"{package}."):
                 monkeypatch.setitem(sys.modules, name, None)
@@ -517,12 +548,12 @@ class TestSentryInit:
         GIVEN a configured Sentry DSN
         WHEN _init_sentry runs
         THEN no request body is attached
-        AND events and transactions both pass through the request-data filter
+        AND events pass through the request-data filter and spans through the span filter
         """
         # GIVEN
         from api.config import Settings
         from api.main import _init_sentry
-        from api.sentry_filter import scrub_request_data
+        from api.sentry_filter import scrub_request_data, scrub_span
 
         settings = Settings(sentry_dsn=_FAKE_DSN)
 
@@ -534,7 +565,8 @@ class TestSentryInit:
         kwargs = mock_init.call_args.kwargs
         assert kwargs["max_request_body_size"] == "never"
         assert kwargs["before_send"] is scrub_request_data
-        assert kwargs["before_send_transaction"] is scrub_request_data
+        assert kwargs["before_send_span"] is scrub_span
+        assert "before_send_transaction" not in kwargs
 
 
 class TestBotCheckStartupRecord:

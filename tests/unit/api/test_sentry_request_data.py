@@ -29,7 +29,12 @@ from tests.shared.database_errors import (
     psycopg3_unique_violation,
     raised,
 )
-from tests.shared.sentry_capture import FAKE_DSN, KeepEnvelopes, capturing_transport
+from tests.shared.sentry_capture import (
+    FAKE_DSN,
+    KeepEnvelopes,
+    capturing_transport,
+    event_builder_client,
+)
 
 _ORIGIN = "https://app.example.com"
 # A placeholder for the origin-verify value that makes the app trust ``CF-Connecting-IP``.
@@ -160,6 +165,13 @@ def _clear_settings_cache() -> Iterator[None]:
 
     yield
     get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def _event_builder() -> Iterator[None]:
+    """Bind a client with the app's data collection, so ``event_from_exception`` holds no locals."""
+    with event_builder_client():
+        yield
 
 
 class TestErrorEventRequestData:
@@ -347,16 +359,16 @@ class TestLogRecordFields:
         assert _CLIENT_ADDRESS not in transport.serialized()
 
 
-class TestTransactionRequestData:
-    """A sampled transaction carries only the allowlisted request data."""
+class TestSpanRequestData:
+    """A sampled request's span carries only the allowlisted request data."""
 
-    def test_sampled_transaction_headers_are_within_the_allowlist(
-        self, monkeypatch, tmp_path, transport
-    ):
+    def test_sampled_span_headers_are_within_the_allowlist(self, monkeypatch, tmp_path, transport):
         """
         GIVEN the real app with Sentry on and every request sampled
-        WHEN an ordinary request carries extra headers, a cookie and a query string
-        THEN the transaction's headers are within the allowlist
+        WHEN an ordinary request carries extra headers, a cookie, a query string and a user agent
+        THEN the span's request headers are within the allowlist
+        AND it has no body, query, user agent, client address or user attribute
+        AND its address has no query string
         AND no sentinel value appears anywhere in the envelopes
         """
         client = _build_client(monkeypatch, tmp_path, transport, traces=1.0)
@@ -365,11 +377,25 @@ class TestTransactionRequestData:
         sentry_sdk.flush()
 
         assert response.status_code == 200
-        transactions = transport.items("transaction")
-        assert len(transactions) == 1
-        request = transactions[0]["request"]
-        assert not {"data", "cookies", "env", "query_string"} & request.keys()
-        _assert_only_allowed(request["headers"])
+        (span,) = transport.spans()
+        attributes = span["attributes"]
+        headers = {
+            name.removeprefix("http.request.header.")
+            for name in attributes
+            if name.startswith("http.request.header.")
+        }
+        assert {"host"} <= headers <= ALLOWED_REQUEST_HEADERS
+        assert (
+            not {
+                "http.request.body.data",
+                "http.query",
+                "user_agent.original",
+                "client.address",
+            }
+            & attributes.keys()
+        )
+        assert not [name for name in attributes if name.startswith("user.")]
+        assert attributes["url.full"]["value"] == "http://testserver/api/v1/health"
         serialized = transport.serialized()
         for sentinel in _SENTINELS:
             assert sentinel not in serialized
@@ -381,7 +407,7 @@ class TestRedisCommands:
     def test_a_throttle_call_leaves_no_key_in_the_envelopes(self, monkeypatch, tmp_path, transport):
         """
         GIVEN the real app with Sentry on and every request sampled
-        WHEN a login throttle works against Redis inside a transaction that captures a message
+        WHEN a login throttle works against Redis inside a span that captures a message
         THEN no envelope holds the throttle's key prefix or the digest of the identifier
         """
         _build_client(monkeypatch, tmp_path, transport, traces=1.0)
@@ -390,14 +416,14 @@ class TestRedisCommands:
         )
         digest = hashlib.sha256(b"person@example.com").hexdigest()
 
-        with sentry_sdk.start_transaction(name="redis-probe"):
+        with sentry_sdk.start_span(name="redis-probe"):
             throttle.reserve("person@example.com")
             throttle.confirm_failure("person@example.com")
             sentry_sdk.capture_message("probe")
         sentry_sdk.flush()
 
         assert transport.items("event")
-        assert transport.items("transaction")
+        assert transport.spans()
         serialized = transport.serialized()
         assert f"{LOGIN_KEY_PREFIX}:fail:" not in serialized
         assert digest not in serialized
@@ -599,17 +625,8 @@ class TestScrubLogRecordFields:
         assert scrub_request_data(event, {}) is event
 
 
-# The options of the app's Sentry client that the event builder reads; frame locals are off there
-# (``include_local_variables=False``), so a test event carries none either.
-_EVENT_OPTIONS = {
-    "include_local_variables": False,
-    "include_source_context": True,
-    "max_value_length": 1024,
-}
-
-
 def _event_from(exc_info: Any) -> tuple[Any, Any]:
-    return event_from_exception(exc_info, client_options=_EVENT_OPTIONS)
+    return event_from_exception(exc_info)
 
 
 class TestScrubDatabaseErrors:

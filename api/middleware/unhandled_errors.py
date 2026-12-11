@@ -21,9 +21,10 @@ class UnhandledErrorMiddleware:
     The exception is not re-raised, so it is reported to Sentry here, marked unhandled as the
     Starlette integration marked it before: Sentry ranks issue priority on that flag. The
     ERROR record the handler writes would also reach Sentry through the logging integration,
-    as a handled event; this report goes first, so Sentry's dedupe drops that one. Once the
-    response has started (a stream that fails midway) a 500 can no longer be sent, and the
-    exception goes on to ``ServerErrorMiddleware`` as before.
+    as a handled event; this report goes first, so the SDK's dedupe integration drops that
+    one, because it is about the same exception instance. Once the response has started (a
+    stream that fails midway) a 500 can no longer be sent, and the exception goes on to
+    ``ServerErrorMiddleware`` as before.
     """
 
     def __init__(self, app: ASGIApp) -> None:
@@ -67,9 +68,5 @@ def _report_unhandled(exc: Exception) -> None:
 
     :param exc: The exception the app raised.
     """
-    event, hint = event_from_exception(
-        exc,
-        client_options=sentry_sdk.get_client().options,
-        mechanism={"type": "starlette", "handled": False},
-    )
+    event, hint = event_from_exception(exc, mechanism={"type": "starlette", "handled": False})
     sentry_sdk.capture_event(event, hint=hint)

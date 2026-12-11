@@ -9,6 +9,7 @@ import sentry_sdk
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sentry_sdk.integrations import DidNotEnable, Integration
+from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
 from slowapi.errors import RateLimitExceeded
 
@@ -24,7 +25,7 @@ from api.middleware.request_logging import RequestLoggingMiddleware
 from api.middleware.security_headers import SecurityHeadersMiddleware
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from api.routes import auth, calculate, health, invitations, opinions, projects, users
-from api.sentry_filter import scrub_request_data
+from api.sentry_filter import data_collection, scrub_request_data, scrub_span
 from api.startup_checks import run_startup_checks
 
 logger = logging.getLogger("api.main")
@@ -77,9 +78,19 @@ def _init_sentry(settings: Settings) -> None:
     exception a route raises is reported by ``UnhandledErrorMiddleware``; one
     that escapes to Starlette's ``ServerErrorMiddleware`` is reported by the
     integration. A no-op when the DSN is unset, which keeps development and
-    tests offline. :func:`api.sentry_filter.scrub_request_data` reduces request data to an
-    allowlist and empties the value of every exception in an event. A database error keeps its
-    reduced text, and an exception of a marked class keeps the first line of its message.
+    tests offline.
+
+    What the SDK collects is set by :func:`api.sentry_filter.data_collection`, and two hooks
+    apply the allowlist again on the result: :func:`api.sentry_filter.scrub_request_data` for
+    every event, which also empties the value of every exception (a database error keeps its
+    reduced text, and an exception of a marked class keeps the first line of its message), and
+    :func:`api.sentry_filter.scrub_span` for every span. There are no transactions: a sampled
+    request is a segment span. The logging integration turns an ERROR record into an event and
+    an INFO record into a breadcrumb, and sends no record as a Sentry log. The SDK attaches no
+    stack trace to an event that has no exception, so such an ERROR record stays grouped by its
+    message. The Redis integration is switched off, and so are ``LangchainIntegration``,
+    ``LanggraphIntegration`` and ``OpenAIIntegration``: the assistant's failures reach Sentry
+    through its log record.
 
     :param settings: Application settings.
     """
@@ -89,14 +100,19 @@ def _init_sentry(settings: Settings) -> None:
             # ids and a digest of the email address.
             RedisIntegration()
         ]
-        # The LangChain and OpenAI integrations both report a failed model call with the
-        # exception's message. Both are listed because the SDK switches OpenAI off while
-        # LangChain is on. DidNotEnable is suppressed because each package comes only with the
-        # assistant extra, and then the integration cannot enable itself.
+        # LangchainIntegration, LanggraphIntegration and OpenAIIntegration enable themselves
+        # when their package is installed, and each reports a failed model call with the
+        # exception's message. All three are listed because switching one off leaves the others on.
+        # DidNotEnable is suppressed because each package comes only with the assistant
+        # extra, and then the integration cannot enable itself.
         with suppress(DidNotEnable):
             from sentry_sdk.integrations.langchain import LangchainIntegration
 
             disabled_integrations.append(LangchainIntegration())
+        with suppress(DidNotEnable):
+            from sentry_sdk.integrations.langgraph import LanggraphIntegration
+
+            disabled_integrations.append(LanggraphIntegration())
         with suppress(DidNotEnable):
             from sentry_sdk.integrations.openai import OpenAIIntegration
 
@@ -105,19 +121,27 @@ def _init_sentry(settings: Settings) -> None:
             dsn=settings.sentry_dsn,
             traces_sample_rate=0.1,
             environment=settings.environment.value,
-            # Keeps the SDK's integrations from adding user data of their own. The request
-            # data that is attached anyway is cut down by the filter below.
-            send_default_pii=False,
-            # Frame locals are a separate switch that send_default_pii does not cover, and
-            # they default to on. Auth handlers bind the parsed body to a local, so a fault
-            # anywhere in the request would ship repr(ChangePasswordRequest) to the
-            # tracker, meaning the plaintext passwords or a still-valid reset token.
-            include_local_variables=False,
+            # What the SDK collects, key by key (api/sentry_filter.py). This replaces the
+            # 2.x switches send_default_pii and include_local_variables; the SDK's defaults
+            # for it collect the user, the query string, bodies and frame locals.
+            data_collection=data_collection(),
             disabled_integrations=disabled_integrations,
-            # Request data is reduced to an allowlist (api/sentry_filter.py).
+            # The logging integration is not installed unless it is passed: an ERROR record
+            # becomes an issue, an INFO record becomes a breadcrumb and no record leaves as a
+            # Sentry log, which would carry its message and extra fields.
+            integrations=[
+                LoggingIntegration(
+                    level=None, event_level=logging.ERROR, breadcrumb_level=logging.INFO
+                )
+            ],
+            # Since 3.0 the SDK attaches the current stack to every message without an
+            # exception. That would change the grouping of an ERROR record without one,
+            # which is grouped by its message.
+            attach_stacktrace=False,
+            # A second layer behind data_collection, whose http_bodies is empty.
             max_request_body_size="never",
             before_send=scrub_request_data,
-            before_send_transaction=scrub_request_data,
+            before_send_span=scrub_span,
         )
 
 

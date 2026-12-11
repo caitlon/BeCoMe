@@ -49,6 +49,7 @@ from api.services.project_service import ProjectService
 from api.services.user_service import UserService
 from tests.shared.database_errors import SENTINEL
 from tests.shared.helpers import add_project
+from tests.shared.sentry_capture import event_builder_client
 
 # Skip all tests in this module if PostgreSQL is not installed
 pytestmark = pytest.mark.skipif(
@@ -1539,14 +1540,8 @@ class TestDatabaseErrorTextReduction:
         assert SENTINEL in str(exc_info[1].orig), "the driver's own text must carry the value"
         logged = format_exception_safely(exc_info)
         assert logged is not None
-        event, hint = event_from_exception(
-            exc_info,
-            client_options={
-                "include_local_variables": False,
-                "include_source_context": True,
-                "max_value_length": 1024,
-            },
-        )
+        with event_builder_client():
+            event, hint = event_from_exception(exc_info)
         sent = json.dumps(scrub_request_data(event, hint), default=str)
         for output in (logged, sent):
             assert SENTINEL not in output

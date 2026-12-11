@@ -96,9 +96,9 @@ def _log_store_unavailable(op: str, exc: redis.RedisError, key_prefix: str) -> N
     observable.
 
     ERROR, not WARNING, and for the same reason as the swallowed email failures in
-    ``api/routes/auth.py``: Sentry is initialised without a ``LoggingIntegration``, so the
-    SDK's default ``event_level`` of ERROR decides what becomes an issue, and a warning
-    would only ever be a breadcrumb on some later event. Nothing else marks the outage,
+    ``api/routes/auth.py``: Sentry is initialised with a ``LoggingIntegration`` whose
+    ``event_level`` is ERROR (``api/main.py``), which decides what becomes an issue, and a
+    warning would only ever be a breadcrumb on some later event. Nothing else marks the outage,
     since the request it happened during succeeds and the caller sees a normal response.
     At WARNING the brute-force lockout could stay off for as long as Redis is down with no
     alert anywhere. The level *is* the alert.
