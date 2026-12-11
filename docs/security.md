@@ -997,9 +997,9 @@ in the crumbs of the httpx and httpx2 integrations, `url.full` in those of the s
 ones) and drops `http.query`, `http.fragment`, `url.query` and `url.fragment`, because the SDK
 appends the fragment to that address whatever `data_collection` says. An address it cannot parse is
 dropped. The SDK masks credentials as `[Filtered]:[Filtered]@`, which does not parse with a host
-name or an IPv4 address, so such an address is dropped. With an IPv6 literal, Python 3.13.7 (the
-version CI runs) parses it and the address is kept without the credentials, while 3.13.0 refuses it
-and the address is dropped. Since sentry-sdk 3 there
+name or an IPv4 address, so such an address is dropped. With an IPv6 literal, whether it parses depends
+on the Python patch release: where it does, the address is kept without the credentials, and where
+it does not, the address is dropped. Since sentry-sdk 3 there
 are no transactions: a sampled request is a segment span, and `before_send_span` runs `scrub_span`
 on every span. It keeps the `http.request.header.*` attributes of the same four headers and drops
 the others, the request body, the user agent (which no `data_collection` key covers), the client
