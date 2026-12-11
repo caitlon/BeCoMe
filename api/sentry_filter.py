@@ -8,7 +8,8 @@ is dropped or a SDK default that moves does not let request data through unnotic
 
 Only the request data listed here reaches the error tracker. Log records the SDK turns into
 breadcrumbs or event extras lose their ``ip`` field, which the access, auth, CSRF and
-rate-limit records carry. The message of every exception in an event is dropped, because the
+rate-limit records carry. The breadcrumb of an outgoing request keeps its address without
+credentials, query and fragment, and loses its query and fragment fields. The message of every exception in an event is dropped, because the
 message of any exception can hold what a user wrote or what a row held; ``type``, ``module``
 and the frames stay. Two kinds of message are kept: the text of a database error, cut to its
 first line at the first quote mark, because PostgreSQL's own message can quote row values, and
@@ -43,6 +44,14 @@ _DROPPED_REQUEST_KEYS = ("cookies", "data", "env", "query_string")
 # Field of a log record's ``extra`` that holds the client address. The SDK copies the
 # extra fields of a log record into breadcrumb data and into the extra of an error event.
 _LOG_ADDRESS_FIELD = "ip"
+
+# Breadcrumb data that holds the address of an outgoing request: ``url`` in the crumbs of the
+# httpx and httpx2 integrations, ``url.full`` in those of the stdlib and boto3 ones. The SDK
+# appends the fragment to it whatever ``data_collection`` says, so the credentials, the query
+# and the fragment are cut off here.
+_BREADCRUMB_URL_KEYS = ("url", "url.full")
+# Breadcrumb data that holds the query or the fragment of that address, in either family.
+_DROPPED_BREADCRUMB_KEYS = ("http.query", "http.fragment", "url.query", "url.fragment")
 
 # Event tag that holds the reason label of a failed database connection.
 CONNECTION_FAILURE_TAG = "db.connection_failure"
@@ -121,8 +130,29 @@ def _drop_log_address(fields: object) -> None:
         fields.pop(_LOG_ADDRESS_FIELD, None)
 
 
-def _drop_breadcrumb_addresses(breadcrumbs: object) -> None:
-    """Remove the client address from the data of every breadcrumb.
+def _scrub_breadcrumb_data(data: object) -> None:
+    """Reduce the data of one breadcrumb, if it is a mapping.
+
+    Removes the client address of a log record, cuts the credentials, the query and the
+    fragment off the address of an outgoing request, and drops the query and fragment fields.
+    An address that is no string or cannot be parsed is dropped.
+    """
+    if not isinstance(data, dict):
+        return
+    _drop_log_address(data)
+    for key in _DROPPED_BREADCRUMB_KEYS:
+        data.pop(key, None)
+    for key in _BREADCRUMB_URL_KEYS:
+        if key in data:
+            url = _without_credentials_or_query(data[key])
+            if url is None:
+                del data[key]
+            else:
+                data[key] = url
+
+
+def _scrub_breadcrumbs(breadcrumbs: object) -> None:
+    """Reduce the data of every breadcrumb with :func:`_scrub_breadcrumb_data`.
 
     The SDK stores breadcrumbs as ``{"values": [...]}``; a bare list is handled as well.
     Any other shape is left alone.
@@ -132,7 +162,7 @@ def _drop_breadcrumb_addresses(breadcrumbs: object) -> None:
     if isinstance(breadcrumbs, list):
         for crumb in breadcrumbs:
             if isinstance(crumb, dict):
-                _drop_log_address(crumb.get("data"))
+                _scrub_breadcrumb_data(crumb.get("data"))
 
 
 def _tag_connection_failure(event: "Event", exc: BaseException) -> None:
@@ -231,7 +261,10 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     hook's and the logging integration's included. Keeps the request headers
     named in ``ALLOWED_REQUEST_HEADERS``, drops cookies, body, environment and query string,
     removes the client address from the user, and removes the ``ip`` field from the data of log
-    breadcrumbs and from the event extras. It also sets the ``value`` of every exception in the
+    breadcrumbs and from the event extras. In the breadcrumb of an outgoing request it cuts the
+    credentials, the query and the fragment off ``url`` and ``url.full``, drops such an address
+    when it cannot be parsed, and drops ``http.query``, ``http.fragment``, ``url.query`` and
+    ``url.fragment``. It also sets the ``value`` of every exception in the
     event to the empty string, except two kinds. A database error keeps the first line of the
     message cut at the first quote mark, plus the SQLSTATE and the constraint, table and column
     names; the ``DETAIL`` line and the SQL statement are dropped. An exception of a class marked
@@ -262,7 +295,7 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     user = event.get("user")
     if isinstance(user, dict):
         user.pop("ip_address", None)
-    _drop_breadcrumb_addresses(event.get("breadcrumbs"))
+    _scrub_breadcrumbs(event.get("breadcrumbs"))
     _drop_log_address(event.get("extra"))
     _reduce_exception_values(event, hint)
     return event
@@ -271,7 +304,8 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
 def _without_credentials_or_query(url: object) -> str | None:
     """Return a URL without credentials, query string and fragment, or ``None`` when unreadable.
 
-    :param url: The value of the ``url.full`` attribute.
+    :param url: The ``url.full`` attribute of a span, or the ``url`` or ``url.full`` field of
+        the breadcrumb of an outgoing request.
     :return: The URL without user and password, cut after the path, or ``None`` for a value
         that is no string or no URL.
     """
