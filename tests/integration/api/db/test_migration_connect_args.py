@@ -14,7 +14,7 @@ from alembic import command
 from alembic.config import Config
 
 from api.config import Environment, Settings
-from tests.integration.api.db.test_infrastructure import _postgres_settings
+from tests.shared.helpers import postgres_settings
 
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 _REMOTE = "postgresql://u:p@db.internal:5432/app"
@@ -62,7 +62,7 @@ class TestMigrationConnectArgs:
     ) -> None:
         """A deployed run gets require, a tagged session and keepalives, but no options."""
         # GIVEN: the production profile and a remote URL with no sslmode
-        settings = _postgres_settings(
+        settings = postgres_settings(
             Environment.PROD, testing=False, railway_environment_name=None, database_url=_REMOTE
         )
 
@@ -86,7 +86,7 @@ class TestMigrationConnectArgs:
     ) -> None:
         """An ALEMBIC_DATABASE_URL asking for prefer does not weaken a deployed run."""
         # GIVEN: the production profile and an override asking for prefer
-        settings = _postgres_settings(
+        settings = postgres_settings(
             Environment.PROD, testing=False, railway_environment_name=None, database_url=_REMOTE
         )
 
@@ -102,7 +102,7 @@ class TestMigrationConnectArgs:
         """A verifying mode in the override is obeyed and the URL keeps sslrootcert."""
         # GIVEN: a laptop profile and an override naming verify-full and a root certificate
         url = f"{_REMOTE}?sslmode=verify-full&sslrootcert=/x/root.crt"
-        settings = _postgres_settings(
+        settings = postgres_settings(
             Environment.DEV, testing=False, railway_environment_name=None, database_url=_LOCALHOST
         )
 
@@ -113,12 +113,28 @@ class TestMigrationConnectArgs:
         assert kwargs["connect_args"]["sslmode"] == "verify-full"
         assert "sslrootcert=/x/root.crt" in args[0]["sqlalchemy.url"]
 
+    def test_the_migrated_url_is_judged_not_the_application_url(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A remote override is held to TLS even when the application URL is local."""
+        # GIVEN: a laptop profile whose application URL is local and a remote override with
+        # no sslmode
+        settings = postgres_settings(
+            Environment.DEV, testing=False, railway_environment_name=None, database_url=_LOCALHOST
+        )
+
+        # WHEN
+        _, kwargs = _run_upgrade(monkeypatch, settings, _REMOTE)
+
+        # THEN: the rule saw the remote host the migration connects to, not the local one
+        assert kwargs["connect_args"]["sslmode"] == "require"
+
     def test_testing_run_on_a_local_database_prefers_tls(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A test run against a loopback host only prefers TLS, as the engine does."""
         # GIVEN: the testing profile and a localhost URL
-        settings = _postgres_settings(
+        settings = postgres_settings(
             Environment.TEST, testing=True, railway_environment_name=None, database_url=_LOCALHOST
         )
 
@@ -133,7 +149,7 @@ class TestMigrationConnectArgs:
     ) -> None:
         """Without an override the privileged migration URL is the one connected, over TLS."""
         # GIVEN: a deployed profile whose migration URL is remote and whose app URL is local
-        settings = _postgres_settings(
+        settings = postgres_settings(
             Environment.PROD,
             testing=False,
             railway_environment_name=None,
@@ -150,7 +166,7 @@ class TestMigrationConnectArgs:
     def test_sqlite_run_gets_no_postgres_arguments(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """A SQLite URL reaches the driver without libpq arguments."""
         # GIVEN: a laptop profile and a SQLite override
-        settings = _postgres_settings(
+        settings = postgres_settings(
             Environment.DEV, testing=False, railway_environment_name=None, database_url=_LOCALHOST
         )
 

@@ -1329,7 +1329,9 @@ for the Alembic connection too, so the pre-deploy migration follows the same rul
   still connects. A test run uses `prefer`, since CI's service containers serve no TLS.
 
 The mode is always passed to the driver, `prefer` included, because an explicit `sslmode`
-keyword wins over `PGSSLMODE` and a service file. The migrations also take the connect timeout
+keyword wins over `PGSSLMODE` and a service file. For that reason a migration or the app run
+through the SSH tunnel described below sets `sslmode=verify-full` and `sslrootcert` in its own URL, since the
+`PGSSLMODE` the tunnel exports does not reach it. The migrations also take the connect timeout
 and the TCP keepalives, but not the session timeouts, which would cut a long data migration
 short. The PostgreSQL in `docker/docker-compose.yml` has TLS on with the Debian image's
 self-signed certificate, because the compose `api` and `migrate` services reach it as `db` and

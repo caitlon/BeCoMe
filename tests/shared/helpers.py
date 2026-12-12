@@ -11,6 +11,7 @@ from unittest.mock import patch
 from sqlmodel import Session
 
 from api.auth.password import hash_password
+from api.config import Environment, Settings
 from api.data.example_project import EXAMPLE_EXPERTS
 from api.db.models import MemberRole, Project, ProjectMember, User
 from api.db.utils import utc_now
@@ -144,3 +145,41 @@ def captured_log_records(name: str) -> Iterator[list[logging.LogRecord]]:
         logger.setLevel(saved_level)
         for existing in silenced:
             existing.disabled = True
+
+
+def postgres_settings(
+    environment: Environment,
+    *,
+    testing: bool,
+    railway_environment_name: str | None,
+    database_url: str,
+) -> Settings:
+    """Build Settings that satisfy every deploy invariant, whatever the profile.
+
+    ``TESTING`` and ``RAILWAY_ENVIRONMENT_NAME`` are passed under their validation
+    aliases: the fields declare one and the model does not set ``populate_by_name``,
+    so the field names alone would be silently ignored.
+
+    :param environment: Deployment profile of the settings.
+    :param testing: Value of ``TESTING``.
+    :param railway_environment_name: Value of ``RAILWAY_ENVIRONMENT_NAME``, or None.
+    :param database_url: Value of ``DATABASE_URL``.
+    :return: Settings that pass every deploy invariant.
+    """
+    return Settings(
+        environment=environment,
+        TESTING=testing,
+        RAILWAY_ENVIRONMENT_NAME=railway_environment_name,
+        secret_key="a-sufficiently-strong-secret-value-for-tests",  # pragma: allowlist secret
+        database_url=database_url,
+        redis_url="redis://localhost:6379/0",
+        cloudflare_origin_secret="an-origin-verify-secret-for-tests",  # pragma: allowlist secret
+        cors_origins=["https://app.example.com"],
+        frontend_base_url="https://app.example.com",
+        email_provider="http",
+        email_api_key="a-resend-api-key-for-tests",  # pragma: allowlist secret
+        migration_database_url="postgresql://migrator@host:5432/db",
+        turnstile_enabled=True,
+        turnstile_secret_key="a-turnstile-secret-for-tests",  # pragma: allowlist secret
+        turnstile_hostnames=["app.example.com"],
+    )

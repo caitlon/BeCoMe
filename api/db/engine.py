@@ -88,12 +88,10 @@ def database_sslmode(database_url: str, settings: Settings) -> str:
     """
     on_deploy = settings.is_deploy or settings.railway_environment_name is not None
     requested = make_url(database_url).query.get("sslmode")
-    if on_deploy:
-        if isinstance(requested, str) and requested in TLS_REQUIRING_SSLMODES:
-            return requested
-        return "require"
     if isinstance(requested, tuple):
         return "require"
+    if on_deploy:
+        return requested if requested in TLS_REQUIRING_SSLMODES else "require"
     if requested:
         return requested
     if settings.testing or _is_local_database(database_url):

@@ -11,6 +11,10 @@ A PostgreSQL connection gets the same libpq arguments as the application engine,
 minus its session timeouts, which would cut a long data migration short. Its TLS mode
 comes from :func:`api.db.engine.database_sslmode`, so a deployed run never falls back
 to clear text.
+
+A PostgreSQL run loads the application settings even when ``ALEMBIC_DATABASE_URL`` names the
+database, so that the deploy rule applies to an override too. An ad-hoc run therefore needs the
+variables ``Settings`` requires, such as ``SECRET_KEY``, which a local ``.env`` provides.
 """
 
 import os
