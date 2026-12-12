@@ -1312,25 +1312,40 @@ for the exposed role), and the role-level
 `statement_timeout`/`idle_in_transaction_session_timeout`/ `lock_timeout`. Passwords stay
 out of the file: they live in Railway variables.
 
-`api/db/engine.py` hardens the connection itself. It requires TLS on deployed databases
-(`sslmode=require`), tags each connection with an `application_name`, and repeats the
-per-session statement and idle-in-transaction timeouts client-side through libpq `options`,
-so a single runaway query cannot monopolize the database. A laptop run outside tests,
-whose database is on a loopback host or a Unix socket, uses `sslmode=prefer` instead, so a
-local server without TLS still connects. The PostgreSQL in `docker/docker-compose.yml` has
-TLS on with the Debian image's self-signed certificate, because the compose `api` service
-reaches it as `db` and therefore requires TLS.
+`api/db/engine.py` hardens the connection itself. It tags each connection with an
+`application_name` and repeats the per-session statement and idle-in-transaction timeouts
+client-side through libpq `options`, so a single runaway query cannot monopolize the database.
+The TLS mode comes from `database_sslmode` in the same module, and `migrations/env.py` uses it
+for the Alembic connection too, so the pre-deploy migration follows the same rule as the backend:
 
-It stops at `require` and does not use `verify-full`. The databases run Railway's
-`postgres-ssl` image, whose `init-ssl.sh` signs the server certificate with a root CA that it
-generates itself on its own volume, not with a public CA. The image regenerates the certificate,
-with a new root, on boot when the certificate is missing, close to expiry or lacks `DNS:localhost`,
-and after a backup restore. A pinned root (`sslrootcert` with `verify-full`) would break silently
-at the next regeneration, and the backend could no longer reach the application database or the
-assistant's corpus database. The backend reaches both by their private-network names (see Network
-exposure below), so for its connections the residual risk is an active man-in-the-middle inside
-the project's private network. This was weighed again on 2026-11-24, with the same result:
-verification for the backend moves to the next hosting.
+- On a deployed service or any process on Railway the mode is never weaker than `require`. An
+  `sslmode` of `verify-ca` or `verify-full` in the URL is kept. Any other value, an empty or a
+  repeated one included, becomes `require`.
+- Elsewhere an `sslmode` in the URL is obeyed as written, `disable` included, so a laptop can
+  connect with `verify-full` and an `sslrootcert` set in the URL alone. A repeated `sslmode`
+  becomes `require`.
+- With no `sslmode` in the URL, a laptop run outside tests requires TLS unless its database is
+  on a loopback host or a Unix socket, where it uses `prefer`, so a local server without TLS
+  still connects. A test run uses `prefer`, since CI's service containers serve no TLS.
+
+The mode is always passed to the driver, `prefer` included, because an explicit `sslmode`
+keyword wins over `PGSSLMODE` and a service file. The migrations also take the connect timeout
+and the TCP keepalives, but not the session timeouts, which would cut a long data migration
+short. The PostgreSQL in `docker/docker-compose.yml` has TLS on with the Debian image's
+self-signed certificate, because the compose `api` and `migrate` services reach it as `db` and
+therefore require TLS.
+
+On Railway the backend stays on `require`, and its URLs set no `verify-full`. The databases run
+Railway's `postgres-ssl` image, whose `init-ssl.sh` signs the server certificate with a root CA
+that it generates itself on its own volume, not with a public CA. The image regenerates the
+certificate, with a new root, on boot when the certificate is missing, close to expiry or lacks
+`DNS:localhost`, and after a backup restore. A pinned root (`sslrootcert` with `verify-full`)
+would break silently at the next regeneration, and the backend could no longer reach the
+application database or the assistant's corpus database. The backend reaches both by their
+private-network names (see Network exposure below), so for its connections the residual risk is
+an active man-in-the-middle inside the project's private network. This was weighed again on
+2026-11-24, with the same result: verification for the backend moves to the next hosting, whose
+URLs can then set `sslmode=verify-full` with an `sslrootcert`, which the rule above keeps.
 
 A dump and a corpus ingest do verify. They go through an SSH tunnel (`scripts/db/tunnel.sh`) and
 connect with `sslmode=verify-full` against the database's own root CA, which each run fetches

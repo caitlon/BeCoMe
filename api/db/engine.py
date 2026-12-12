@@ -11,7 +11,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlmodel import SQLModel, create_engine
 
-from api.config import LOOPBACK_HOSTS, Settings, get_settings
+from api.config import LOOPBACK_HOSTS, TLS_REQUIRING_SSLMODES, Settings, get_settings
 
 logger = logging.getLogger("api.db.engine")
 
@@ -58,11 +58,19 @@ def _is_local_database(database_url: str) -> bool:
     return all(host in LOOPBACK_HOSTS or host.startswith("/") for host in hosts)
 
 
-def _requires_tls(settings: Settings) -> bool:
-    """Decide whether a PostgreSQL connection must use TLS.
+def database_sslmode(database_url: str, settings: Settings) -> str:
+    """Choose the libpq ``sslmode`` for a PostgreSQL URL.
 
-    A deployed service or any process on Railway always requires it, even with
-    ``TESTING`` set. A test run otherwise only prefers it, since CI service
+    A deployed service or any process on Railway always requires TLS, even with
+    ``TESTING`` set: the URL's own ``sslmode`` is kept only when it is one of
+    ``require``, ``verify-ca`` and ``verify-full``, and anything else (absent,
+    empty, ``prefer``, ``disable``, ``allow``, an unknown or differently cased
+    value, a repeated parameter) becomes ``require``. Elsewhere a single
+    ``sslmode`` in the URL is obeyed as written, ``disable`` and the verifying modes
+    included, and libpq itself refuses an unknown value; a repeated one is
+    ambiguous and becomes ``require``.
+
+    With no ``sslmode`` in the URL a test run only prefers TLS, since CI service
     containers offer no TLS. Any other process requires it unless the database is
     local, so a laptop whose ``DATABASE_URL`` points at a deployed database keeps
     the encrypted connection, while a server on a loopback host that offers no TLS
@@ -74,21 +82,58 @@ def _requires_tls(settings: Settings) -> bool:
     and a URL with no host defers to libpq's own defaults (``PGHOST``,
     ``PGHOSTADDR``, ``PGSERVICE``), which settings cannot see.
 
+    :param database_url: SQLAlchemy URL of the PostgreSQL database.
     :param settings: Application settings.
-    :return: True when ``sslmode=require`` must be used, False for ``prefer``.
+    :return: The ``sslmode`` value to hand to the driver.
     """
-    if settings.is_deploy or settings.railway_environment_name is not None:
-        return True
-    return not settings.testing and not _is_local_database(settings.database_url)
+    on_deploy = settings.is_deploy or settings.railway_environment_name is not None
+    requested = make_url(database_url).query.get("sslmode")
+    if on_deploy:
+        if isinstance(requested, str) and requested in TLS_REQUIRING_SSLMODES:
+            return requested
+        return "require"
+    if isinstance(requested, tuple):
+        return "require"
+    if requested:
+        return requested
+    if settings.testing or _is_local_database(database_url):
+        return "prefer"
+    return "require"
+
+
+def postgres_connect_args(
+    database_url: str, settings: Settings, *, application_name: str
+) -> dict[str, object]:
+    """Build the libpq connect arguments shared by the app engine and the migrations.
+
+    :param database_url: SQLAlchemy URL of the PostgreSQL database.
+    :param settings: Application settings.
+    :param application_name: Tag shown in ``pg_stat_activity``, to tell the callers apart.
+    :return: A TLS mode (see :func:`database_sslmode`), a connect timeout, the application
+        name and TCP keepalives.
+    """
+    return {
+        "sslmode": database_sslmode(database_url, settings),
+        "connect_timeout": 10,
+        "application_name": application_name,
+        # TCP keepalives: the private Railway network can silently drop an idle
+        # socket, which otherwise surfaces as a stalled first query. Keepalives
+        # detect a dead connection promptly and complement pool_pre_ping (which
+        # only checks at checkout).
+        "keepalives": 1,
+        "keepalives_idle": 30,
+        "keepalives_interval": 10,
+        "keepalives_count": 5,
+    }
 
 
 def _create_engine() -> Engine:
     """Create database engine based on settings.
 
     SQLite uses check_same_thread=False for FastAPI compatibility. PostgreSQL
-    gets a tuned connection pool plus hardened connect arguments: a TLS mode (see
-    :func:`_requires_tls`), a connect timeout, an application name, and per-session
-    statement and idle-in-transaction timeouts.
+    gets a tuned connection pool plus hardened connect arguments: those of
+    :func:`postgres_connect_args` and per-session statement and idle-in-transaction
+    timeouts.
 
     :return: Configured SQLAlchemy Engine instance
     """
@@ -100,23 +145,17 @@ def _create_engine() -> Engine:
         connect_args["check_same_thread"] = False
     else:
         # Harden the PostgreSQL connection: TLS is required unless the database is
-        # a local one that may not offer it (see _requires_tls), fail fast on a slow
-        # connect, tag connections for observability, and cap runaway work with
+        # a local one that may not offer it (see database_sslmode), fail fast on a
+        # slow connect, tag connections for observability, and cap runaway work with
         # per-session statement and idle-in-transaction timeouts (milliseconds) so a
         # single query cannot exhaust the managed database.
         connect_args = {
-            "sslmode": "require" if _requires_tls(settings) else "prefer",
-            "connect_timeout": 10,
-            "application_name": f"become-{settings.environment.value}",
+            **postgres_connect_args(
+                settings.database_url,
+                settings,
+                application_name=f"become-{settings.environment.value}",
+            ),
             "options": "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000",
-            # TCP keepalives: the private Railway network can silently drop an idle
-            # socket, which otherwise surfaces as a stalled first query. Keepalives
-            # detect a dead connection promptly and complement pool_pre_ping (which
-            # only checks at checkout).
-            "keepalives": 1,
-            "keepalives_idle": 30,
-            "keepalives_interval": 10,
-            "keepalives_count": 5,
         }
         # Keep the pool small to stay within the managed Postgres connection limit.
         # pool_pre_ping drops stale connections before reuse; pool_timeout fails a
