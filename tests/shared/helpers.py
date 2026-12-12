@@ -158,7 +158,9 @@ def postgres_settings(
 
     ``TESTING`` and ``RAILWAY_ENVIRONMENT_NAME`` are passed under their validation
     aliases: the fields declare one and the model does not set ``populate_by_name``,
-    so the field names alone would be silently ignored.
+    so the field names alone would be silently ignored. ``Settings`` still reads the
+    repository's ``.env`` for every field not passed here, so a caller first moves to an
+    empty directory (``monkeypatch.chdir(tmp_path)``).
 
     :param environment: Deployment profile of the settings.
     :param testing: Value of ``TESTING``.
