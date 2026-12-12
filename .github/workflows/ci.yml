@@ -228,9 +228,11 @@ jobs:
 
       # ubuntu-24.04 installs postgresql-16 (see the runner-images toolset manifest)
       # but does not put its version-specific binaries on PATH, so
-      # shutil.which("pg_ctl") returns None and the PostgreSQL-gated tests (the
-      # migration tests, test_postgres_integration.py and the three assistant store,
-      # pipeline and retrieval files, 37 tests total) silently skip instead of running.
+      # shutil.which("pg_ctl") returns None and the PostgreSQL-gated tests silently
+      # skip instead of running: the seven files test_migrations.py,
+      # test_postgres_integration.py, test_sanitized_text_length.py and
+      # test_migration_unescape_stored_text.py in tests/integration/api/db/, and the
+      # three assistant store, pipeline and retrieval files in tests/integration/api/.
       - name: Add PostgreSQL 16 binaries to PATH
         run: echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
 
@@ -256,6 +258,19 @@ jobs:
             echo "::error::vector.control not found; postgresql-16-pgvector did not install"
             exit 1
           }
+
+      # The nginx origin-lock tests (TestOriginLockInNginx in
+      # tests/integration/test_frontend_origin_lock.py) run the real nginx image and skip
+      # when docker is not on PATH or `docker info` fails, which are their only two skip
+      # conditions. The runner ships Docker, so fail loudly if it ever does not, instead
+      # of letting those tests go silently green. A check before the run, and not a rule
+      # on skipped tests after it, because the run always has one unrelated skip. The
+      # timeout bounds a daemon that hangs instead of refusing.
+      - name: Verify the Docker daemon answers
+        run: |
+          command -v docker || { echo "::error::docker not found on PATH; the nginx origin-lock tests would silently skip"; exit 1; }
+          timeout 30 docker info > /dev/null || { echo "::error::docker info failed or did not answer within 30 s; the nginx origin-lock tests would silently skip"; exit 1; }
+          docker version --format 'Docker server {{.Server.Version}}'
 
       # --cov-fail-under lives here and not in pyproject's addopts on purpose: there it
       # would apply to every local run, so `pytest tests/unit/api/services/test_x.py`
