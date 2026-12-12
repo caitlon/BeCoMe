@@ -157,7 +157,7 @@ _LANGSMITH_LOCAL_PROJECT = "become-assistant-local"
 _TRUE_VALUES = frozenset({"true", "1", "yes", "on"})
 
 # sslmode values under which libpq refuses to fall back to a connection in clear text.
-_TLS_REQUIRING_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
+TLS_REQUIRING_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
 
 _POSTGRES_DEFAULT_PORT = 5432
 _VECTOR_DB_DRIVERNAME = "postgresql+psycopg"
@@ -254,7 +254,7 @@ def _demands_tls(url: URL) -> bool:
     :return: True for ``require``, ``verify-ca`` and ``verify-full``. A repeated parameter
         reaches libpq as a tuple it rejects, so it never counts as demanding TLS.
     """
-    return url.query.get("sslmode") in _TLS_REQUIRING_SSLMODES
+    return url.query.get("sslmode") in TLS_REQUIRING_SSLMODES
 
 
 class Settings(BaseSettings):

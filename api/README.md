@@ -364,7 +364,12 @@ disabled and every other feature keeps working.
 
 **Migrations.** Alembic owns the PostgreSQL schema (`migrations/`), and `alembic upgrade head`
 runs before each Railway deploy. To apply it by hand against one database, run
-`ALEMBIC_DATABASE_URL=<url> uv run alembic upgrade head`. Local development runs on the same
+`ALEMBIC_DATABASE_URL=<url> uv run alembic upgrade head`. That run loads the application
+settings too, so it needs a loadable `.env`. The migration passes its own `sslmode` to the driver
+(the database TLS rule in [docs/security.md](https://github.com/caitlon/BeCoMe/blob/prod/docs/security.md)), which wins over libpq's
+`PGSSLMODE`, so a run through `scripts/db/tunnel.sh` puts
+`sslmode=verify-full&sslrootcert=$DB_TUNNEL_ROOT_CERT` in the URL, as the corpus ingest does in
+the [assistant README](https://github.com/caitlon/BeCoMe/blob/prod/api/assistant/README.md). Local development runs on the same
 engine, the PostgreSQL in `docker/docker-compose.yml` (`docker compose --env-file .env -f docker/docker-compose.yml up -d db`), so a migration is exercised
 before it reaches a deployment rather than after. SQLite still works as a fallback and for the
 test suite, but it reaches the schema through `create_all` and skips migrations entirely.

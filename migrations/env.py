@@ -6,6 +6,15 @@ settings: ``migration_database_url`` (the privileged role used for DDL), falling
 back to ``database_url``. This keeps migrations and the running application aimed
 at the same database while allowing a separate privileged connection for schema
 changes.
+
+A PostgreSQL connection gets the same libpq arguments as the application engine,
+minus its session timeouts, which would cut a long data migration short. Its TLS mode
+comes from :func:`api.db.engine.database_sslmode`, so a deployed run never falls back
+to clear text.
+
+An online PostgreSQL run loads the application settings even when ``ALEMBIC_DATABASE_URL`` names the
+database, so that the deploy rule applies to an override too. An ad-hoc run therefore needs the
+variables ``Settings`` requires, such as ``SECRET_KEY``, which a local ``.env`` provides.
 """
 
 import os
@@ -14,10 +23,12 @@ from typing import Literal
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
+from sqlalchemy.engine import make_url
 from sqlmodel import SQLModel
 
 from api.config import get_settings
 from api.db import models  # noqa: F401, imported so tables register on SQLModel.metadata
+from api.db.engine import postgres_connect_args
 
 config = context.config
 
@@ -73,8 +84,22 @@ def run_migrations_offline() -> None:
 def run_migrations_online() -> None:
     """Run migrations in online mode against a live connection."""
     section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = _database_url()
-    connectable = engine_from_config(section, prefix="sqlalchemy.", poolclass=pool.NullPool)
+    url = _database_url()
+    section["sqlalchemy.url"] = url
+    connect_args: dict[str, object] = {}
+    if make_url(url).get_backend_name() == "postgresql":
+        # Settings are read here even when ALEMBIC_DATABASE_URL names the database, on
+        # purpose: the deploy guard in database_sslmode must apply to an override set on a
+        # deployed service, and a run where Settings cannot load fails loudly instead of
+        # connecting without the profile. No statement_timeout: it would cut a long
+        # data migration.
+        settings = get_settings()
+        connect_args = postgres_connect_args(
+            url, settings, application_name=f"become-{settings.environment.value}-migrations"
+        )
+    connectable = engine_from_config(
+        section, prefix="sqlalchemy.", poolclass=pool.NullPool, connect_args=connect_args
+    )
 
     with connectable.connect() as connection:
         context.configure(

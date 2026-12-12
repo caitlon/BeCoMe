@@ -25,10 +25,10 @@ services:
     container_name: become-db
     restart: unless-stopped
     # TLS on, with the self-signed "snakeoil" certificate the Debian image ships (the
-    # Alpine image has none). The api container reaches this database as "db", which
-    # api/db/engine.py treats as remote and connects to with sslmode=require. The key
-    # is not secret (every copy of the image has it): this only gives the local stack
-    # the same TLS requirement the deploys have.
+    # Alpine image has none). The api and migrate containers reach this database as "db",
+    # which database_sslmode in api/db/engine.py treats as remote, so both connect with
+    # sslmode=require. The key is not secret (every copy of the image has it): this only
+    # gives the local stack the same TLS requirement the deploys have.
     command: postgres -c ssl=on -c ssl_cert_file=/etc/ssl/certs/ssl-cert-snakeoil.pem -c ssl_key_file=/etc/ssl/private/ssl-cert-snakeoil.key
     # WARNING: Default credentials for LOCAL DEVELOPMENT ONLY
     # For production: use environment variables or secrets management

@@ -9,9 +9,10 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 from sqlmodel import Session
 
-from api.config import Environment, Settings
+from api.config import Environment
 from api.db.engine import create_db_and_tables, get_engine, warm_up_connection_pool
 from api.db.session import get_session
+from tests.shared.helpers import postgres_settings
 
 
 def _dispose_and_clear_engine() -> None:
@@ -271,38 +272,6 @@ _LOCALHOST = "postgresql://user@localhost:5432/db"
 _REMOTE = "postgresql://user@host:5432/db"
 
 
-def _postgres_settings(
-    environment: Environment,
-    *,
-    testing: bool,
-    railway_environment_name: str | None,
-    database_url: str,
-) -> Settings:
-    """Build Settings that satisfy every deploy invariant, whatever the profile.
-
-    ``TESTING`` and ``RAILWAY_ENVIRONMENT_NAME`` are passed under their validation
-    aliases: the fields declare one and the model does not set ``populate_by_name``,
-    so the field names alone would be silently ignored.
-    """
-    return Settings(
-        environment=environment,
-        TESTING=testing,
-        RAILWAY_ENVIRONMENT_NAME=railway_environment_name,
-        secret_key="a-sufficiently-strong-secret-value-for-tests",  # pragma: allowlist secret
-        database_url=database_url,
-        redis_url="redis://localhost:6379/0",
-        cloudflare_origin_secret="an-origin-verify-secret-for-tests",  # pragma: allowlist secret
-        cors_origins=["https://app.example.com"],
-        frontend_base_url="https://app.example.com",
-        email_provider="http",
-        email_api_key="a-resend-api-key-for-tests",  # pragma: allowlist secret
-        migration_database_url="postgresql://migrator@host:5432/db",
-        turnstile_enabled=True,
-        turnstile_secret_key="a-turnstile-secret-for-tests",  # pragma: allowlist secret
-        turnstile_hostnames=["app.example.com"],
-    )
-
-
 class TestEngineHardening:
     """Tests for PostgreSQL connection-pool and connect-arg hardening."""
 
@@ -446,6 +415,128 @@ class TestEngineHardening:
             pytest.param(
                 Environment.TEST, True, "test", _LOCALHOST, "require", id="testing-on-railway"
             ),
+            pytest.param(
+                Environment.TEST,
+                True,
+                "test",
+                f"{_LOCALHOST}?sslmode=disable",
+                "require",
+                id="testing-on-railway-disable",
+            ),
+            # An sslmode in the URL is obeyed outside a deploy, and an ambiguous one fails closed.
+            pytest.param(
+                Environment.DEV,
+                False,
+                None,
+                f"{_LOCALHOST}?sslmode=verify-full&sslrootcert=/tmp/root.crt",
+                "verify-full",
+                id="laptop-localhost-verify-full",
+            ),
+            pytest.param(
+                Environment.DEV,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=disable",
+                "disable",
+                id="laptop-remote-disable",
+            ),
+            pytest.param(
+                Environment.DEV,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=verify-ca",
+                "verify-ca",
+                id="laptop-remote-verify-ca",
+            ),
+            pytest.param(
+                Environment.TEST,
+                True,
+                None,
+                f"{_LOCALHOST}?sslmode=require",
+                "require",
+                id="testing-localhost-require",
+            ),
+            pytest.param(
+                Environment.DEV,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=disable&sslmode=disable",
+                "require",
+                id="laptop-remote-repeated-sslmode",
+            ),
+            pytest.param(
+                Environment.DEV,
+                False,
+                None,
+                f"{_LOCALHOST}?sslmode=",
+                "prefer",
+                id="laptop-localhost-empty-sslmode",
+            ),
+            # A deployed service keeps only a mode that refuses clear text.
+            pytest.param(
+                Environment.PROD,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=prefer",
+                "require",
+                id="prod-prefer",
+            ),
+            pytest.param(
+                Environment.PROD,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=disable",
+                "require",
+                id="prod-disable",
+            ),
+            pytest.param(
+                Environment.PROD,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=REQUIRE",
+                "require",
+                id="prod-other-case",
+            ),
+            pytest.param(
+                Environment.PROD,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=",
+                "require",
+                id="prod-empty-sslmode",
+            ),
+            pytest.param(
+                Environment.PROD,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=verify-full&sslmode=verify-full",
+                "require",
+                id="prod-repeated-sslmode",
+            ),
+            pytest.param(
+                Environment.PROD,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=verify-full",
+                "verify-full",
+                id="prod-verify-full",
+            ),
+            pytest.param(
+                Environment.PROD,
+                False,
+                None,
+                f"{_REMOTE}?sslmode=verify-ca",
+                "verify-ca",
+                id="prod-verify-ca",
+            ),
+            pytest.param(
+                Environment.DEV,
+                False,
+                "dev",
+                f"{_LOCALHOST}?sslmode=allow",
+                "require",
+                id="dev-on-railway-allow",
+            ),
         ],
     )
     @patch("api.db.engine.create_engine")
@@ -465,7 +556,7 @@ class TestEngineHardening:
         """TLS is required on a deployed service or a remote database, else only preferred."""
         # GIVEN: settings for one place the process can run; no .env is read
         monkeypatch.chdir(tmp_path)
-        mock_get_settings.return_value = _postgres_settings(
+        mock_get_settings.return_value = postgres_settings(
             environment,
             testing=testing,
             railway_environment_name=railway_environment_name,
@@ -480,6 +571,36 @@ class TestEngineHardening:
             # THEN
             _, kwargs = mock_create_engine.call_args
             assert kwargs["connect_args"]["sslmode"] == expected
+        finally:
+            get_engine.cache_clear()
+
+    @patch("api.db.engine.create_engine")
+    @patch("api.db.engine.get_settings")
+    def test_verifying_sslmode_in_the_url_reaches_the_driver_unchanged(
+        self,
+        mock_get_settings: MagicMock,
+        mock_create_engine: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+    ) -> None:
+        """A verify-full URL keeps its sslmode and root certificate outside a deploy."""
+        # GIVEN: a laptop whose URL names the verifying mode and the root certificate
+        monkeypatch.chdir(tmp_path)
+        url = f"{_REMOTE}?sslmode=verify-full&sslrootcert=/tmp/root.crt"
+        mock_get_settings.return_value = postgres_settings(
+            Environment.DEV, testing=False, railway_environment_name=None, database_url=url
+        )
+        get_engine.cache_clear()
+
+        try:
+            # WHEN
+            get_engine()
+
+            # THEN: the URL still carries both parameters and the connect argument agrees
+            args, kwargs = mock_create_engine.call_args
+            assert "sslrootcert=/tmp/root.crt" in args[0]
+            assert "sslmode=verify-full" in args[0]
+            assert kwargs["connect_args"]["sslmode"] == "verify-full"
         finally:
             get_engine.cache_clear()
 
