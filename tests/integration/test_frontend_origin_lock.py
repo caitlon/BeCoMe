@@ -670,6 +670,50 @@ class TestServingNginxHelper:
         recorded = _recorded_calls(calls)
         assert ["rm", "-f", _container_name(recorded)] in recorded
 
+    def test_an_undecodable_refusal_keeps_its_readable_part(self, tmp_path, conf):
+        """
+        GIVEN a stub docker whose run is refused with a message that is not valid UTF-8
+        WHEN _serving_nginx is entered
+        THEN the test fails with the readable part of the message, and the container is removed
+
+        Decoding strictly would raise UnicodeDecodeError and lose the refusal.
+        """
+        stub, calls = _write_docker_stub(
+            tmp_path, refuse_run="refused marker 5d2e", run_stderr_bytes=b"\xff\xfe "
+        )
+
+        with (
+            pytest.raises(pytest.fail.Exception, match="refused marker 5d2e"),
+            _serving_nginx(str(stub), tmp_path, conf),
+        ):
+            pytest.fail("the with block must not run")
+
+        recorded = _recorded_calls(calls)
+        assert ["rm", "-f", _container_name(recorded)] in recorded
+
+    def test_an_undecodable_timeout_keeps_its_readable_part(self, tmp_path, conf, monkeypatch):
+        """
+        GIVEN a stub docker whose run writes bytes that are not valid UTF-8 to stderr and then
+            takes longer than the timeout
+        WHEN _serving_nginx is entered
+        THEN the test fails saying the call timed out, with the readable part of what the run
+            wrote, and the container is removed
+        """
+        monkeypatch.setattr(sys.modules[__name__], "_DOCKER_TIMEOUT", 2)
+        stub, calls = _write_docker_stub(
+            tmp_path, run_stderr_bytes=b"readable marker 8c1d \xff\xfe", run_sleep=5
+        )
+
+        with (
+            pytest.raises(pytest.fail.Exception, match="timed out") as failure,
+            _serving_nginx(str(stub), tmp_path, conf),
+        ):
+            pytest.fail("the with block must not run")
+
+        assert "readable marker 8c1d" in str(failure.value)
+        recorded = _recorded_calls(calls)
+        assert ["rm", "-f", _container_name(recorded)] in recorded
+
     def test_a_hung_run_fails_as_a_timeout_and_removes_the_container(
         self, tmp_path, conf, monkeypatch
     ):
@@ -778,13 +822,15 @@ def _fail_with_logs(docker: str, name: str, message: str) -> NoReturn:
     """Fail the test with ``message`` followed by the logs of container ``name``.
 
     A timeout or undecodable bytes in the logs never replace ``message``: the first leaves a
-    line saying the logs timed out, the second is shown with replacement characters.
+    line saying the logs timed out, the second is shown with replacement characters. The
+    output is decoded as UTF-8 whatever the locale.
     """
     try:
         logs = subprocess.run(  # noqa: S603
             [docker, "logs", name],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="replace",
             check=False,
             timeout=_DOCKER_TIMEOUT,
@@ -801,13 +847,14 @@ def _docker_call(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
             [docker, *args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             errors="replace",
             check=False,
             timeout=_DOCKER_TIMEOUT,
         )
     except subprocess.TimeoutExpired as error:
         stderr = (
-            error.stderr.decode(errors="replace")
+            error.stderr.decode("utf-8", errors="replace")
             if isinstance(error.stderr, bytes)
             else error.stderr or ""
         )
@@ -819,9 +866,9 @@ _PORT_ERROR = "no public port '8080/tcp' published for the container"
 _NGINX_LAST_WORDS = "[emerg] stub marker 4b1c"
 
 # The stub's source, a str.format template: {python}, {log}, {refusal}, {run_sleep},
-# {rm_sleep}, {port_error}, {port_stdout}, {logs_sleep}, {logs_text} and {logs_bytes} are
-# filled in when it is written. The stub logs its argv as one JSON line and answers like the
-# docker commands _serving_nginx uses.
+# {run_stderr_bytes}, {rm_sleep}, {port_error}, {port_stdout}, {logs_sleep}, {logs_text} and
+# {logs_bytes} are filled in when it is written. The stub logs its argv as one JSON line and
+# answers like the docker commands _serving_nginx uses.
 _DOCKER_STUB = """#!{python}
 import json
 import re
@@ -832,6 +879,8 @@ with open({log!r}, "a", encoding="utf-8") as log:
     print(json.dumps(sys.argv[1:]), file=log)
 command, args = sys.argv[1], sys.argv[2:]
 if command == "run":
+    sys.stderr.buffer.write({run_stderr_bytes!r})
+    sys.stderr.flush()
     time.sleep({run_sleep!r})
     if {refusal!r}:
         print("0123456789abcdef" * 4)  # docker prints an id even when it refuses
@@ -867,6 +916,7 @@ def _write_docker_stub(
     published_port: int = 1,
     refuse_run: str = "",
     run_sleep: float = 0,
+    run_stderr_bytes: bytes = b"",
     rm_sleep: float = 0,
     port_error: str = "",
     port_stdout: str | None = None,
@@ -881,6 +931,7 @@ def _write_docker_stub(
         ``port_stdout`` replaces them.
     :param refuse_run: When set, every ``run`` prints this on stderr and exits 125.
     :param run_sleep: Seconds every ``run`` sleeps before it answers.
+    :param run_stderr_bytes: Raw bytes ``run`` writes to stderr first, before it sleeps.
     :param rm_sleep: Seconds every ``rm`` sleeps before it answers.
     :param port_error: When set, ``port`` prints this on stderr and exits 1.
     :param port_stdout: Exact text ``port`` prints on stdout, in place of the three lines.
@@ -902,6 +953,7 @@ def _write_docker_stub(
             log=str(calls),
             refusal=refuse_run,
             run_sleep=run_sleep,
+            run_stderr_bytes=run_stderr_bytes,
             rm_sleep=rm_sleep,
             port_error=port_error,
             port_stdout=port_stdout,
