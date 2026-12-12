@@ -714,6 +714,45 @@ class TestServingNginxHelper:
         recorded = _recorded_calls(calls)
         assert ["rm", "-f", _container_name(recorded)] in recorded
 
+    def test_docker_output_is_decoded_as_utf8_in_any_locale(self, tmp_path):
+        """
+        GIVEN a stub docker whose run is refused with a UTF-8 message, and an interpreter that
+            runs in the C locale with its UTF-8 mode off
+        WHEN _docker_call runs the stub in that interpreter
+        THEN the message comes back decoded as UTF-8, not as the locale's ASCII
+
+        The test process itself runs in a UTF-8 locale, where dropping the explicit encoding
+        would go unnoticed.
+        """
+        stub, _ = _write_docker_stub(
+            tmp_path, refuse_run="refused", run_stderr_bytes="caf\u00e9 ".encode()
+        )
+        env = {
+            "PATH": os.environ["PATH"],
+            "PYTHONPATH": str(_PROJECT_ROOT),
+            "LC_ALL": "C",
+            "LANG": "C",
+            "PYTHONCOERCECLOCALE": "0",
+        }
+        code = (
+            "import sys\n"
+            "from tests.integration import test_frontend_origin_lock as module\n"
+            "print(ascii(module._docker_call(sys.argv[1], 'run').stderr))\n"
+        )
+
+        child = subprocess.run(  # noqa: S603
+            [sys.executable, "-X", "utf8=0", "-c", code, str(stub)],
+            env=env,
+            cwd=_PROJECT_ROOT,
+            capture_output=True,
+            encoding="ascii",
+            check=False,
+            timeout=60,
+        )
+
+        assert child.returncode == 0, child.stderr
+        assert "caf\\xe9 refused" in child.stdout
+
     def test_a_hung_run_fails_as_a_timeout_and_removes_the_container(
         self, tmp_path, conf, monkeypatch
     ):
@@ -829,7 +868,6 @@ def _fail_with_logs(docker: str, name: str, message: str) -> NoReturn:
         logs = subprocess.run(  # noqa: S603
             [docker, "logs", name],
             capture_output=True,
-            text=True,
             encoding="utf-8",
             errors="replace",
             check=False,
@@ -846,7 +884,6 @@ def _docker_call(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(  # noqa: S603
             [docker, *args],
             capture_output=True,
-            text=True,
             encoding="utf-8",
             errors="replace",
             check=False,
