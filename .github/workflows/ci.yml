@@ -268,7 +268,7 @@ jobs:
       # timeout bounds a daemon that hangs instead of refusing.
       - name: Verify the Docker daemon answers
         run: |
-          command -v docker || { echo "::error::docker not found on PATH; the nginx origin-lock tests would silently skip"; exit 1; }
+          command -v docker-missing-control-run || { echo "::error::docker not found on PATH; the nginx origin-lock tests would silently skip"; exit 1; }
           timeout 30 docker info > /dev/null || { echo "::error::docker info failed or did not answer within 30 s; the nginx origin-lock tests would silently skip"; exit 1; }
           docker version --format 'Docker server {{.Server.Version}}'
 
