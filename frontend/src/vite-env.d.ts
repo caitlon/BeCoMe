@@ -10,8 +10,8 @@ interface ImportMetaEnv {
   readonly VITE_TURNSTILE_SITE_KEY?: string;
   /**
    * Build-time kill switch for the AI assistant. Only the exact string `true`
-   * includes it: set in a developer's frontend/.env.development.local or on the
-   * dev frontend service, left unset in prod. See components/assistant/index.tsx.
+   * includes it: set in a developer's frontend/.env.development.local and on the
+   * dev and prod frontend services. See components/assistant/index.tsx.
    */
   readonly VITE_ASSISTANT_ENABLED?: string;
 }
