@@ -582,7 +582,9 @@ class TestServingNginxHelper:
         recorded = _recorded_calls(calls)
         assert ["rm", "-f", _container_name(recorded)] in recorded
 
-    @pytest.mark.parametrize("port_output", ["", "\n", "garbage\n", "127.0.0.1:abc\n"])
+    @pytest.mark.parametrize(
+        "port_output", ["", "\n", "garbage\n", "127.0.0.1:abc\n", "127.0.0.1:\u00b2\n"]
+    )
     def test_an_unusable_port_output_fails_with_the_logs(self, tmp_path, conf, port_output):
         """
         GIVEN a stub docker whose port lookup succeeds but prints no port number
@@ -625,7 +627,7 @@ class TestServingNginxHelper:
 
         A run that times out may still have created the container, so it is removed by name.
         """
-        monkeypatch.setattr(sys.modules[__name__], "_DOCKER_TIMEOUT", 1)
+        monkeypatch.setattr(sys.modules[__name__], "_DOCKER_TIMEOUT", 2)
         stub, calls = _write_docker_stub(tmp_path, run_sleep=5)
 
         with (
@@ -643,7 +645,7 @@ class TestServingNginxHelper:
         WHEN _serving_nginx is entered
         THEN the test still fails with the refusal, not with the timeout of the cleanup
         """
-        monkeypatch.setattr(sys.modules[__name__], "_DOCKER_TIMEOUT", 1)
+        monkeypatch.setattr(sys.modules[__name__], "_DOCKER_TIMEOUT", 2)
         stub, _ = _write_docker_stub(tmp_path, refuse_run=_REFUSAL, rm_sleep=5)
 
         with (
