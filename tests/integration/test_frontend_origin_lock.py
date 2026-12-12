@@ -589,15 +589,21 @@ class TestServingNginxHelper:
         """
         GIVEN a stub docker whose port lookup succeeds but prints no port number
         WHEN _serving_nginx is entered
-        THEN the test fails with nginx's logs, not with an IndexError or a ValueError
+        THEN the test fails with nginx's logs, not with an IndexError or a ValueError, and the
+            container is removed
         """
-        stub, _ = _write_docker_stub(tmp_path, port_stdout=port_output, logs_text=_NGINX_LAST_WORDS)
+        stub, calls = _write_docker_stub(
+            tmp_path, port_stdout=port_output, logs_text=_NGINX_LAST_WORDS
+        )
 
         with (
             pytest.raises(pytest.fail.Exception, match=re.escape(_NGINX_LAST_WORDS)),
             _serving_nginx(str(stub), tmp_path, conf),
         ):
             pytest.fail("the with block must not run")
+
+        recorded = _recorded_calls(calls)
+        assert ["rm", "-f", _container_name(recorded)] in recorded
 
     def test_nginx_that_does_not_answer_fails_with_the_logs(self, tmp_path, conf, monkeypatch):
         """
@@ -614,6 +620,29 @@ class TestServingNginxHelper:
         ):
             pytest.fail("the with block must not run")
 
+        recorded = _recorded_calls(calls)
+        assert ["rm", "-f", _container_name(recorded)] in recorded
+
+    def test_hung_logs_do_not_hide_the_failure(self, tmp_path, conf, monkeypatch):
+        """
+        GIVEN a stub docker whose port lookup fails and whose logs take longer than the timeout
+        WHEN _serving_nginx is entered
+        THEN the test fails with the port error and says the logs timed out, and the container
+            is removed
+
+        The port error is the only clue left when the logs cannot be read.
+        """
+        monkeypatch.setattr(sys.modules[__name__], "_DOCKER_TIMEOUT", 2)
+        stub, calls = _write_docker_stub(tmp_path, port_error=_PORT_ERROR, logs_sleep=5)
+
+        with (
+            pytest.raises(pytest.fail.Exception) as failure,
+            _serving_nginx(str(stub), tmp_path, conf),
+        ):
+            pytest.fail("the with block must not run")
+
+        assert _PORT_ERROR in str(failure.value)
+        assert "docker logs timed out" in str(failure.value)
         recorded = _recorded_calls(calls)
         assert ["rm", "-f", _container_name(recorded)] in recorded
 
@@ -723,7 +752,16 @@ def _serving_nginx(docker: str, tmp_path: Path, conf: Path) -> Iterator[int]:
 
 def _fail_with_logs(docker: str, name: str, message: str) -> NoReturn:
     """Fail the test with ``message`` followed by the logs of container ``name``."""
-    logs = _docker_call(docker, "logs", name)
+    try:
+        logs = subprocess.run(  # noqa: S603
+            [docker, "logs", name],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=_DOCKER_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        pytest.fail(f"{message}\n--- docker logs timed out after {_DOCKER_TIMEOUT} s ---")
     pytest.fail(f"{message}\n--- docker logs ---\n{logs.stdout}{logs.stderr}")
 
 
@@ -747,8 +785,8 @@ _PORT_ERROR = "no public port '8080/tcp' published for the container"
 _NGINX_LAST_WORDS = "[emerg] stub marker 4b1c"
 
 # The stub's source, a str.format template: {python}, {log}, {refusal}, {run_sleep},
-# {rm_sleep}, {port_error}, {port_stdout} and {logs_text} are filled in when it is written.
-# The stub logs its argv as one JSON line and answers like the docker commands
+# {rm_sleep}, {port_error}, {port_stdout}, {logs_sleep} and {logs_text} are filled in when it
+# is written. The stub logs its argv as one JSON line and answers like the docker commands
 # _serving_nginx uses.
 _DOCKER_STUB = """#!{python}
 import json
@@ -780,6 +818,7 @@ elif command == "port":
         sys.exit(1)
     sys.stdout.write({port_stdout!r})
 elif command == "logs":
+    time.sleep({logs_sleep!r})
     sys.stdout.write({logs_text!r})
 elif command == "rm":
     time.sleep({rm_sleep!r})
@@ -795,6 +834,7 @@ def _write_docker_stub(
     rm_sleep: float = 0,
     port_error: str = "",
     port_stdout: str | None = None,
+    logs_sleep: float = 0,
     logs_text: str = "",
 ) -> tuple[Path, Path]:
     """Write a stub ``docker`` executable and return it with the log of its calls.
@@ -807,6 +847,7 @@ def _write_docker_stub(
     :param rm_sleep: Seconds every ``rm`` sleeps before it answers.
     :param port_error: When set, ``port`` prints this on stderr and exits 1.
     :param port_stdout: Exact text ``port`` prints on stdout, in place of the three lines.
+    :param logs_sleep: Seconds every ``logs`` sleeps before it answers.
     :param logs_text: What ``logs`` prints on stdout.
     :return: The path of the executable and the path of the log, one JSON argv per line.
     """
@@ -826,6 +867,7 @@ def _write_docker_stub(
             rm_sleep=rm_sleep,
             port_error=port_error,
             port_stdout=port_stdout,
+            logs_sleep=logs_sleep,
             logs_text=logs_text,
         ),
         encoding="utf-8",
