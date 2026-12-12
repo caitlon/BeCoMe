@@ -30,6 +30,7 @@ import uuid
 from collections.abc import Iterator
 from email.message import Message
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -409,23 +410,17 @@ class TestOriginLockInNginx:
         _, out = _run_script(tmp_path, **variables)
         out.chmod(0o644)  # the nginx user in the container is not the file's owner
 
-        result = subprocess.run(  # noqa: S603
-            [
-                docker,
-                "run",
-                "--rm",
-                "-v",
-                f"{out}:/etc/nginx/conf.d/00-origin-lock.conf:ro",
-                "-v",
-                f"{_NGINX_CONF}:/etc/nginx/conf.d/default.conf:ro",
-                _NGINX_IMAGE,
-                "nginx",
-                "-t",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=_DOCKER_TIMEOUT,
+        result = _docker_call(
+            docker,
+            "run",
+            "--rm",
+            "-v",
+            f"{out}:/etc/nginx/conf.d/00-origin-lock.conf:ro",
+            "-v",
+            f"{_NGINX_CONF}:/etc/nginx/conf.d/default.conf:ro",
+            _NGINX_IMAGE,
+            "nginx",
+            "-t",
         )
 
         assert result.returncode == 0, result.stderr
@@ -506,18 +501,24 @@ class TestServingNginxHelper:
     no Docker daemon.
     """
 
-    def test_docker_picks_the_port_and_the_container_is_removed(self, tmp_path):
+    @pytest.fixture
+    def conf(self, tmp_path: Path) -> Path:
+        """Return an empty stand-in for the generated maps file."""
+        path = tmp_path / "00-origin-lock.conf"
+        path.write_text("", encoding="utf-8")
+        return path
+
+    def test_docker_picks_the_port_and_the_container_is_removed(self, tmp_path, conf):
         """
         GIVEN a stub docker that refuses any explicit host port and reports a published one
         WHEN _serving_nginx starts a container and the with block ends
-        THEN the port is the one docker reported, the run asked docker to choose it, and
-            the container was removed by the name it was started under
+        THEN the port is the one docker reported, the run asked docker to choose it and kept
+            the container after it exits, the port was looked up by name, and the container was
+            removed by the name it was started under
 
         Choosing a free port first and binding it later lets another process take it in
         between, and docker then exits 125.
         """
-        conf = tmp_path / "00-origin-lock.conf"
-        conf.write_text("", encoding="utf-8")
         with _loopback_server() as served:
             stub, calls = _write_docker_stub(tmp_path, published_port=served)
 
@@ -525,13 +526,14 @@ class TestServingNginxHelper:
                 assert port == served
 
         recorded = _recorded_calls(calls)
-        runs = [call for call in recorded if call[0] == "run"]
-        assert len(runs) == 1
-        name = runs[0][runs[0].index("--name") + 1]
-        assert runs[0][runs[0].index("-p") + 1] == "127.0.0.1::8080"
+        run = _the_run(recorded)
+        name = _container_name(recorded)
+        assert run[run.index("-p") + 1] == "127.0.0.1::8080"
+        assert "--rm" not in run
+        assert ["port", name, "8080/tcp"] in recorded
         assert ["rm", "-f", name] in recorded
 
-    def test_a_refused_run_fails_with_docker_stderr_and_removes_the_container(self, tmp_path):
+    def test_a_refused_run_fails_with_docker_stderr_and_removes_the_container(self, tmp_path, conf):
         """
         GIVEN a stub docker whose run always exits 125 with a message on stderr
         WHEN _serving_nginx is entered
@@ -541,9 +543,7 @@ class TestServingNginxHelper:
         Docker prints a container id on stdout even when it refuses, so the id is no proof
         that nothing was created.
         """
-        conf = tmp_path / "00-origin-lock.conf"
-        conf.write_text("", encoding="utf-8")
-        stub, calls = _write_docker_stub(tmp_path, published_port=1, refuse_run=_REFUSAL)
+        stub, calls = _write_docker_stub(tmp_path, refuse_run=_REFUSAL)
 
         with (
             pytest.raises(pytest.fail.Exception, match=re.escape(_REFUSAL)),
@@ -552,10 +552,105 @@ class TestServingNginxHelper:
             pytest.fail("the with block must not run")
 
         recorded = _recorded_calls(calls)
-        runs = [call for call in recorded if call[0] == "run"]
-        assert len(runs) == 1
-        name = runs[0][runs[0].index("--name") + 1]
-        assert ["rm", "-f", name] in recorded
+        assert ["rm", "-f", _container_name(recorded)] in recorded
+
+    def test_a_failed_port_lookup_fails_with_the_logs_and_removes_the_container(
+        self, tmp_path, conf
+    ):
+        """
+        GIVEN a stub docker whose port lookup exits 1 because nginx died, and whose logs
+            carry nginx's last words
+        WHEN _serving_nginx is entered
+        THEN the test fails with both the port error and the logs, and the container is
+            removed
+
+        When nginx dies at start the port is never published, so the lookup is the first thing
+        to fail and the reason is only in the logs.
+        """
+        stub, calls = _write_docker_stub(
+            tmp_path, port_error=_PORT_ERROR, logs_text=_NGINX_LAST_WORDS
+        )
+
+        with (
+            pytest.raises(pytest.fail.Exception) as failure,
+            _serving_nginx(str(stub), tmp_path, conf),
+        ):
+            pytest.fail("the with block must not run")
+
+        assert _PORT_ERROR in str(failure.value)
+        assert _NGINX_LAST_WORDS in str(failure.value)
+        recorded = _recorded_calls(calls)
+        assert ["rm", "-f", _container_name(recorded)] in recorded
+
+    @pytest.mark.parametrize("port_output", ["", "\n", "garbage\n", "127.0.0.1:abc\n"])
+    def test_an_unusable_port_output_fails_with_the_logs(self, tmp_path, conf, port_output):
+        """
+        GIVEN a stub docker whose port lookup succeeds but prints no port number
+        WHEN _serving_nginx is entered
+        THEN the test fails with nginx's logs, not with an IndexError or a ValueError
+        """
+        stub, _ = _write_docker_stub(tmp_path, port_stdout=port_output, logs_text=_NGINX_LAST_WORDS)
+
+        with (
+            pytest.raises(pytest.fail.Exception, match=re.escape(_NGINX_LAST_WORDS)),
+            _serving_nginx(str(stub), tmp_path, conf),
+        ):
+            pytest.fail("the with block must not run")
+
+    def test_nginx_that_does_not_answer_fails_with_the_logs(self, tmp_path, conf, monkeypatch):
+        """
+        GIVEN a stub docker that reports a port, nothing answering there, and logs from nginx
+        WHEN _serving_nginx waits for nginx and gives up
+        THEN the test fails with the logs, and the container is removed
+        """
+        monkeypatch.setattr(sys.modules[__name__], "_is_serving", lambda *_args: False)
+        stub, calls = _write_docker_stub(tmp_path, published_port=1, logs_text=_NGINX_LAST_WORDS)
+
+        with (
+            pytest.raises(pytest.fail.Exception, match=re.escape(_NGINX_LAST_WORDS)),
+            _serving_nginx(str(stub), tmp_path, conf),
+        ):
+            pytest.fail("the with block must not run")
+
+        recorded = _recorded_calls(calls)
+        assert ["rm", "-f", _container_name(recorded)] in recorded
+
+    def test_a_hung_run_fails_as_a_timeout_and_removes_the_container(
+        self, tmp_path, conf, monkeypatch
+    ):
+        """
+        GIVEN a docker whose run takes longer than the timeout
+        WHEN _serving_nginx is entered
+        THEN the test fails saying the call timed out, and the container is removed anyway
+
+        A run that times out may still have created the container, so it is removed by name.
+        """
+        monkeypatch.setattr(sys.modules[__name__], "_DOCKER_TIMEOUT", 1)
+        stub, calls = _write_docker_stub(tmp_path, run_sleep=5)
+
+        with (
+            pytest.raises(pytest.fail.Exception, match="timed out"),
+            _serving_nginx(str(stub), tmp_path, conf),
+        ):
+            pytest.fail("the with block must not run")
+
+        recorded = _recorded_calls(calls)
+        assert ["rm", "-f", _container_name(recorded)] in recorded
+
+    def test_a_hung_cleanup_does_not_hide_the_failure(self, tmp_path, conf, monkeypatch):
+        """
+        GIVEN a docker whose run is refused and whose rm takes longer than the timeout
+        WHEN _serving_nginx is entered
+        THEN the test still fails with the refusal, not with the timeout of the cleanup
+        """
+        monkeypatch.setattr(sys.modules[__name__], "_DOCKER_TIMEOUT", 1)
+        stub, _ = _write_docker_stub(tmp_path, refuse_run=_REFUSAL, rm_sleep=5)
+
+        with (
+            pytest.raises(pytest.fail.Exception, match=re.escape(_REFUSAL)),
+            _serving_nginx(str(stub), tmp_path, conf),
+        ):
+            pytest.fail("the with block must not run")
 
 
 @contextlib.contextmanager
@@ -563,7 +658,8 @@ def _serving_nginx(docker: str, tmp_path: Path, conf: Path) -> Iterator[int]:
     """Run nginx with the generated maps and the repository's config, yield its port.
 
     Docker chooses the host port, so no other process can take it between the choice and the
-    bind. The container is removed by name however the run ends.
+    bind. The container is removed by name however the run ends, and a failure after the run
+    carries the container's logs.
     """
     html = tmp_path / "html"
     html.mkdir()
@@ -579,6 +675,7 @@ def _serving_nginx(docker: str, tmp_path: Path, conf: Path) -> Iterator[int]:
     (html / "index.html").chmod(0o644)
     name = f"origin-lock-{uuid.uuid4().hex}"
     try:
+        # No --rm: a container removed on exit loses its logs. The finally removes it by name.
         started = _docker_call(
             docker,
             "run",
@@ -599,21 +696,33 @@ def _serving_nginx(docker: str, tmp_path: Path, conf: Path) -> Iterator[int]:
             pytest.fail(f"docker run exited {started.returncode}:\n{started.stderr}")
         published = _docker_call(docker, "port", name, "8080/tcp")
         if published.returncode != 0:
-            pytest.fail(f"docker port exited {published.returncode}:\n{published.stderr}")
+            _fail_with_logs(
+                docker, name, f"docker port exited {published.returncode}:\n{published.stderr}"
+            )
         # Lines look like "127.0.0.1:55001", "0.0.0.0:55001" or "[::]:55001".
-        first = next(line for line in published.stdout.splitlines() if line.strip())
-        port = int(first.strip().rsplit(":", 1)[1])
+        fields = published.stdout.split()
+        port_text = fields[0].rpartition(":")[2] if fields else ""
+        if not (port_text.isascii() and port_text.isdigit()):
+            _fail_with_logs(docker, name, f"docker port printed no port:\n{published.stdout!r}")
+        port = int(port_text)
         if not _is_serving(port, {"Host": "healthcheck.railway.app"}):
-            logs = _docker_call(docker, "logs", name)
-            pytest.fail(f"nginx did not answer on port {port}:\n{logs.stdout}{logs.stderr}")
+            _fail_with_logs(docker, name, f"nginx did not answer on port {port}")
         yield port
     finally:
-        subprocess.run(  # noqa: S603
-            [docker, "rm", "-f", name],
-            capture_output=True,
-            check=False,
-            timeout=_DOCKER_TIMEOUT,
-        )
+        # A timeout here must not hide the failure that is already on its way out.
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            subprocess.run(  # noqa: S603
+                [docker, "rm", "-f", name],
+                capture_output=True,
+                check=False,
+                timeout=_DOCKER_TIMEOUT,
+            )
+
+
+def _fail_with_logs(docker: str, name: str, message: str) -> NoReturn:
+    """Fail the test with ``message`` followed by the logs of container ``name``."""
+    logs = _docker_call(docker, "logs", name)
+    pytest.fail(f"{message}\n--- docker logs ---\n{logs.stdout}{logs.stderr}")
 
 
 def _docker_call(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
@@ -632,18 +741,24 @@ def _docker_call(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
 
 
 _REFUSAL = "stub docker refuses every run (marker 7f3a)"
+_PORT_ERROR = "no public port '8080/tcp' published for the container"
+_NGINX_LAST_WORDS = "[emerg] stub marker 4b1c"
 
-# The stub's source: it logs its argv as one JSON line and answers like the docker commands
-# _serving_nginx uses. The values between the markers are filled in when it is written.
+# The stub's source, a str.format template: {python}, {log}, {refusal}, {run_sleep},
+# {rm_sleep}, {port_error}, {port_stdout} and {logs_text} are filled in when it is written.
+# The stub logs its argv as one JSON line and answers like the docker commands
+# _serving_nginx uses.
 _DOCKER_STUB = """#!{python}
 import json
 import re
 import sys
+import time
 
 with open({log!r}, "a", encoding="utf-8") as log:
     print(json.dumps(sys.argv[1:]), file=log)
 command, args = sys.argv[1], sys.argv[2:]
 if command == "run":
+    time.sleep({run_sleep!r})
     if {refusal!r}:
         print("0123456789abcdef" * 4)  # docker prints an id even when it refuses
         print({refusal!r}, file=sys.stderr)
@@ -658,31 +773,76 @@ if command == "run":
         sys.exit(125)
     print("0123456789abcdef" * 4)
 elif command == "port":
-    for host in ("127.0.0.1", "0.0.0.0", "[::]"):
-        print("%s:{port}" % host)
+    if {port_error!r}:
+        print({port_error!r}, file=sys.stderr)
+        sys.exit(1)
+    sys.stdout.write({port_stdout!r})
+elif command == "logs":
+    sys.stdout.write({logs_text!r})
+elif command == "rm":
+    time.sleep({rm_sleep!r})
 """
 
 
 def _write_docker_stub(
-    tmp_path: Path, published_port: int, refuse_run: str = ""
+    tmp_path: Path,
+    *,
+    published_port: int = 1,
+    refuse_run: str = "",
+    run_sleep: float = 0,
+    rm_sleep: float = 0,
+    port_error: str = "",
+    port_stdout: str | None = None,
+    logs_text: str = "",
 ) -> tuple[Path, Path]:
     """Write a stub ``docker`` executable and return it with the log of its calls.
 
     :param tmp_path: Directory the stub and its log are written into.
-    :param published_port: Port that ``docker port`` reports on each of its three lines.
+    :param published_port: Port on each of the three lines ``docker port`` prints, unless
+        ``port_stdout`` replaces them.
     :param refuse_run: When set, every ``run`` prints this on stderr and exits 125.
+    :param run_sleep: Seconds every ``run`` sleeps before it answers.
+    :param rm_sleep: Seconds every ``rm`` sleeps before it answers.
+    :param port_error: When set, ``port`` prints this on stderr and exits 1.
+    :param port_stdout: Exact text ``port`` prints on stdout, in place of the three lines.
+    :param logs_text: What ``logs`` prints on stdout.
     :return: The path of the executable and the path of the log, one JSON argv per line.
     """
     calls = tmp_path / "docker-calls.log"
     stub = tmp_path / "docker"
+    if port_stdout is None:
+        port_stdout = "".join(
+            f"{host}:{published_port}\n"
+            for host in ("127.0.0.1", "0.0.0.0", "[::]")  # noqa: S104
+        )
     stub.write_text(
         _DOCKER_STUB.format(
-            python=sys.executable, log=str(calls), refusal=refuse_run, port=published_port
+            python=sys.executable,
+            log=str(calls),
+            refusal=refuse_run,
+            run_sleep=run_sleep,
+            rm_sleep=rm_sleep,
+            port_error=port_error,
+            port_stdout=port_stdout,
+            logs_text=logs_text,
         ),
         encoding="utf-8",
     )
     stub.chmod(0o755)
     return stub, calls
+
+
+def _container_name(recorded: list[list[str]]) -> str:
+    """Return the name the one ``run`` call in the stub's log gave its container."""
+    run = _the_run(recorded)
+    return run[run.index("--name") + 1]
+
+
+def _the_run(recorded: list[list[str]]) -> list[str]:
+    """Return the arguments of the one ``run`` call in the stub's log."""
+    runs = [call for call in recorded if call[0] == "run"]
+    assert len(runs) == 1
+    return runs[0]
 
 
 def _recorded_calls(calls: Path) -> list[list[str]]:
