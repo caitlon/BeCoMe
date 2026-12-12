@@ -646,6 +646,30 @@ class TestServingNginxHelper:
         recorded = _recorded_calls(calls)
         assert ["rm", "-f", _container_name(recorded)] in recorded
 
+    def test_undecodable_logs_do_not_hide_the_failure(self, tmp_path, conf):
+        """
+        GIVEN a stub docker whose port lookup fails and whose logs are not valid UTF-8
+        WHEN _serving_nginx is entered
+        THEN the test fails with the port error and the readable part of the logs, and the
+            container is removed
+
+        Decoding the logs strictly would raise UnicodeDecodeError and lose the port error.
+        """
+        stub, calls = _write_docker_stub(
+            tmp_path, port_error=_PORT_ERROR, logs_bytes=b"bad \xff\xfe"
+        )
+
+        with (
+            pytest.raises(pytest.fail.Exception) as failure,
+            _serving_nginx(str(stub), tmp_path, conf),
+        ):
+            pytest.fail("the with block must not run")
+
+        assert _PORT_ERROR in str(failure.value)
+        assert "bad " in str(failure.value)
+        recorded = _recorded_calls(calls)
+        assert ["rm", "-f", _container_name(recorded)] in recorded
+
     def test_a_hung_run_fails_as_a_timeout_and_removes_the_container(
         self, tmp_path, conf, monkeypatch
     ):
@@ -751,12 +775,17 @@ def _serving_nginx(docker: str, tmp_path: Path, conf: Path) -> Iterator[int]:
 
 
 def _fail_with_logs(docker: str, name: str, message: str) -> NoReturn:
-    """Fail the test with ``message`` followed by the logs of container ``name``."""
+    """Fail the test with ``message`` followed by the logs of container ``name``.
+
+    A timeout or undecodable bytes in the logs never replace ``message``: the first leaves a
+    line saying the logs timed out, the second is shown with replacement characters.
+    """
     try:
         logs = subprocess.run(  # noqa: S603
             [docker, "logs", name],
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
             timeout=_DOCKER_TIMEOUT,
         )
@@ -772,11 +801,16 @@ def _docker_call(docker: str, *args: str) -> subprocess.CompletedProcess[str]:
             [docker, *args],
             capture_output=True,
             text=True,
+            errors="replace",
             check=False,
             timeout=_DOCKER_TIMEOUT,
         )
     except subprocess.TimeoutExpired as error:
-        stderr = error.stderr.decode() if isinstance(error.stderr, bytes) else error.stderr or ""
+        stderr = (
+            error.stderr.decode(errors="replace")
+            if isinstance(error.stderr, bytes)
+            else error.stderr or ""
+        )
         pytest.fail(f"docker {args[0]} timed out after {_DOCKER_TIMEOUT} s:\n{stderr}")
 
 
@@ -785,9 +819,9 @@ _PORT_ERROR = "no public port '8080/tcp' published for the container"
 _NGINX_LAST_WORDS = "[emerg] stub marker 4b1c"
 
 # The stub's source, a str.format template: {python}, {log}, {refusal}, {run_sleep},
-# {rm_sleep}, {port_error}, {port_stdout}, {logs_sleep} and {logs_text} are filled in when it
-# is written. The stub logs its argv as one JSON line and answers like the docker commands
-# _serving_nginx uses.
+# {rm_sleep}, {port_error}, {port_stdout}, {logs_sleep}, {logs_text} and {logs_bytes} are
+# filled in when it is written. The stub logs its argv as one JSON line and answers like the
+# docker commands _serving_nginx uses.
 _DOCKER_STUB = """#!{python}
 import json
 import re
@@ -820,6 +854,8 @@ elif command == "port":
 elif command == "logs":
     time.sleep({logs_sleep!r})
     sys.stdout.write({logs_text!r})
+    sys.stdout.flush()
+    sys.stdout.buffer.write({logs_bytes!r})
 elif command == "rm":
     time.sleep({rm_sleep!r})
 """
@@ -836,6 +872,7 @@ def _write_docker_stub(
     port_stdout: str | None = None,
     logs_sleep: float = 0,
     logs_text: str = "",
+    logs_bytes: bytes = b"",
 ) -> tuple[Path, Path]:
     """Write a stub ``docker`` executable and return it with the log of its calls.
 
@@ -849,6 +886,7 @@ def _write_docker_stub(
     :param port_stdout: Exact text ``port`` prints on stdout, in place of the three lines.
     :param logs_sleep: Seconds every ``logs`` sleeps before it answers.
     :param logs_text: What ``logs`` prints on stdout.
+    :param logs_bytes: Raw bytes ``logs`` prints on stdout after ``logs_text``.
     :return: The path of the executable and the path of the log, one JSON argv per line.
     """
     calls = tmp_path / "docker-calls.log"
@@ -869,6 +907,7 @@ def _write_docker_stub(
             port_stdout=port_stdout,
             logs_sleep=logs_sleep,
             logs_text=logs_text,
+            logs_bytes=logs_bytes,
         ),
         encoding="utf-8",
     )
