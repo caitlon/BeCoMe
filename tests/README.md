@@ -1,8 +1,10 @@
 # BeCoMe test suite
 
-Tests for the BeCoMe implementation: 3,266 backend tests, plus 59 end-to-end tests that skip
-unless a server and PostgreSQL are up. Coverage is 100% on the core library and 99% overall,
-and CI fails the run below 98%.
+Tests for the BeCoMe implementation: unit and integration tiers that run by default, plus
+end-to-end tests that skip unless a server and PostgreSQL are up. Coverage is 100% on the core
+library and 99% overall, and CI fails the run below 98%. The current counts, with the commit and
+the machine they were measured on, are in the
+[quality report](https://docs.becomify.app/quality-report/).
 
 ## Contents
 
@@ -103,18 +105,9 @@ uv run pytest --cov=src --cov-report=term-missing
 uv run pytest --cov=src --cov-report=html          # generates htmlcov/
 ```
 
-Current coverage: 100% on `src/`, and 99% across `src/` and `api/` together. Of the 58
-uncovered lines, 18 sit in the Redis paths: fourteen are the `RedisRevocationStore` error
-handlers, which need a Redis that fails rather than one that works, two are the retry in
-`rotate_session` when a watched key changes under it, and two are the branch that hands out
-the Redis cache. The other 40 are the legacy-refresh-token branch in `api/routes/auth.py`
-(5 lines, for a token minted before sessions existed); the two fail-closed handlers in
-`api/auth/jwt.py` that reject a token when the revocation store is down (4); the `clear()`
-test helper (5) and two in-memory expiry paths (4), one for a revoked session and one for a
-cached user past their lifetime; the `PackageNotFoundError` version fallback (2); three
-`RuntimeError` guards in `api/assistant/rag/retrieval.py` that cannot be reached (3); parse
-guards in `login_throttle.py` and `body_size.py` (4); and 13 single-line guards and branches
-spread over nine modules. CI measures the same number over `tests/unit/` and
+Current coverage: 100% on `src/`, and 99% across `src/` and `api/` together. The
+[quality report](https://docs.becomify.app/quality-report/#coverage-by-module) lists the
+uncovered lines by file, as CI measured them. CI measures over `tests/unit/` and
 `tests/integration/` only, because the end-to-end tests drive a separate uvicorn process that
 in-process coverage cannot see.
 
@@ -171,29 +164,31 @@ tests/
     └── pendlers_case.py  # 22 experts, Likert scale
 ```
 
-**Unit tests** (2,611) check individual components in isolation, including API auth, schemas,
-services, and middleware. **Integration tests** (655) validate core calculations against Excel
-results (tolerance: 0.001) and test API routes with a real database. **End-to-end tests** (59)
+**Unit tests** check individual components in isolation, including API auth, schemas,
+services, and middleware. **Integration tests** validate core calculations against Excel
+results (tolerance: 0.001) and test API routes with a real database. **End-to-end tests**
 exercise complete API workflows including auth, projects, and invitations. **Reference data**
 contains expected values from the original Excel implementation.
 
-To regenerate those counts, run `uv run pytest tests/unit/ --collect-only -q` and the same
-command for `tests/integration/` and `tests/e2e/`.
+The [quality report](https://docs.becomify.app/quality-report/#test-breakdown) gives the count
+of each tier and the commands that regenerate it.
 
 ## Frontend tests
 
 The frontend has its own suites, run with npm from `frontend/`. They are not part of
 `uv run pytest`.
 
-- **Vitest unit tests** live in `frontend/tests`: 1,237 tests in 95 files. Seven directories
-  hold them (`components`, `contexts`, `data`, `hooks`, `i18n`, `lib` and `pages`), and
-  `App.test.tsx` sits at the top level. `factories` and `mocks` hold support code rather than
-  tests, as do `setup.ts` and `utils.tsx`.
-- **Playwright end-to-end specs** live in `frontend/e2e`: 292 tests in six projects from
-  `frontend/playwright.config.ts`. `chromium`, `firefox` and `webkit` run the same 88
-  functional specs, `wcag-audit` runs 16 accessibility checks, `visual-regression` 9
-  screenshot comparisons, and `docs-screenshots` 3 that photograph the app for the
-  documentation site.
+- **Vitest unit tests** live in `frontend/tests`. Ten directories hold them (`components`,
+  `contexts`, `data`, `hooks`, `i18n`, `lib`, `pages`, `public`, `seo` and `ssr`), and
+  `App.test.tsx`, `App.assistant.test.tsx`, `network-guard.test.ts` and
+  `network-guard.node.test.ts` sit at the top level. `factories`, `mocks` and `support` hold
+  support code rather than tests, as do `setup.ts` and `utils.tsx`.
+- **Playwright end-to-end specs** live in `frontend/e2e`, in six projects from
+  `frontend/playwright.config.ts`. `chromium`, `firefox` and `webkit` run the same functional
+  specs, `wcag-audit` runs the accessibility checks, `visual-regression` the screenshot
+  comparisons, and `docs-screenshots` photographs the app for the documentation site.
+
+The quality report gives the count of each suite and project.
 
 ```bash
 npm run test                            # vitest in watch mode
