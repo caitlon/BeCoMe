@@ -40,9 +40,9 @@ With fewer services, more of the backend run skips. Measured locally with the py
 |---------|---------|--------|----------|
 | pgvector | 22: the three assistant files that need it (`test_assistant_store.py`, `test_assistant_pipeline.py` and `test_assistant_retrieval.py` in `tests/integration/api/`) | 9183 | 99.11% (82 uncovered) |
 | pgvector and `pg_ctl` | 99: all seven PostgreSQL files | 9106 | 99.11%, the same uncovered lines |
-| a Docker daemon | 7 more: the `TestOriginLockInNginx` items in `tests/integration/test_frontend_origin_lock.py`, counted with `--collect-only` | not run | not run |
+| a Docker daemon | 7: the `TestOriginLockInNginx` items in `tests/integration/test_frontend_origin_lock.py`, counted with `--collect-only` | not run | not run |
 
-The local machine is macOS, where the loader test that CI skips runs and passes. On a case-sensitive filesystem, as on Linux, it skips too, so each row there has one skip more and one pass fewer. To take `pg_ctl` off `PATH`, drop every directory that holds one (Homebrew puts one in `/opt/homebrew/bin` as well), and check that `command -v pg_ctl` prints nothing.
+The local machine is macOS, where the loader test that CI skips runs and passes. On a case-sensitive filesystem, as on Linux, it skips too, so each of the first two rows there has one skip more and one pass fewer. To take `pg_ctl` off `PATH`, drop every directory that holds one (Homebrew puts one in `/opt/homebrew/bin` as well), and check that `command -v pg_ctl` prints nothing.
 
 ## Running checks
 
