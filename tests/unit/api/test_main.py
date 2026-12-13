@@ -909,6 +909,7 @@ _ASSISTANT_LIBRARIES = (
     "langchain_openai",
     "langgraph",
     "langsmith",
+    "markdown_it",
     "openai",
 )
 
