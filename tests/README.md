@@ -106,7 +106,7 @@ uv run pytest --cov=src --cov-report=html          # generates htmlcov/
 ```
 
 Current coverage: 100% on `src/`, and 99% across `src/` and `api/` together. The [quality
-report](https://docs.becomify.app/quality-report/#coverage-by-module) lists the uncovered lines by
+report](https://docs.becomify.app/quality-report/#coverage-by-module) counts the uncovered lines by
 file, as CI measured them. In `api/auth/revocation_store.py`, the file with the most, they are an
 in-memory expiry path, the `clear()` test helper, the retry when a watched key changes and most of
 the handlers for a Redis that fails rather than one that works. CI measures over `tests/unit/` and
