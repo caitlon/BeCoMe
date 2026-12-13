@@ -406,10 +406,11 @@ jobs:
           DATABASE_URL: postgresql://become:become@localhost:5432/become_e2e
           SECRET_KEY: test-secret-key-for-ci
 
-  # One shard per browser. The three of them run the same functional specs, and a
-  # single runner cannot go wider than two workers: it advertises four cores over two
-  # physical ones, and at four workers the summed test time grew 70% while the wall
-  # clock fell only 13%. Extra parallelism therefore has to come from extra machines.
+  # Each browser has shards of its own, webkit and firefox two each. The three run the
+  # same functional specs, and a single runner cannot go wider than two workers: it
+  # advertises four cores over two physical ones, and at four workers the summed test
+  # time grew 70% while the wall clock fell only 13%. Extra parallelism therefore has
+  # to come from extra machines.
   # Shares of one run, summed over its tests: webkit 442s, firefox 304s, chromium 225s,
   # the accessibility audit 47s and the screenshots 31s. Those are the numbers the split
   # below is cut from, and they are worth re-reading before changing it.
