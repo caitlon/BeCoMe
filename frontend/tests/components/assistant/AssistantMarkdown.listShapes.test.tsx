@@ -42,24 +42,27 @@ describe('AssistantMarkdown list shapes', () => {
     expect(new Set(shapes.map((shape) => shape.id)).size).toBe(shapes.length);
   });
 
-  it.each(shapes)('renders $id as the shared file says', (shape) => {
-    const { container } = render(<AssistantMarkdown content={shape.markdown} messageId="m1" />);
+  it.each(shapes.map((shape) => [shape.id, shape] as const))(
+    'renders %s as the shared file says',
+    (_id, shape) => {
+      const { container } = render(<AssistantMarkdown content={shape.markdown} messageId="m1" />);
 
-    const lists = [...container.querySelectorAll('ol')].map((list) => ({
-      start: Number(list.getAttribute('start') ?? '1'),
-      items: list.querySelectorAll(':scope > li').length,
-    }));
-    expect(lists).toEqual(shape.ols);
-    expect(container.querySelectorAll('ul')).toHaveLength(shape.uls ?? 0);
-    expect([...container.querySelectorAll('li')].map(ownText)).toEqual(shape.li);
-    const paragraphs = [...container.querySelectorAll('p')].filter(
-      (paragraph) => !paragraph.closest('li'),
-    );
-    expect(paragraphs.map((paragraph) => normalised(paragraph.textContent))).toEqual(shape.p);
-    const codes = [...container.querySelectorAll('code')];
-    expect(codes.map((code) => normalised(code.textContent))).toEqual(shape.code);
-    if (shape.text !== undefined) {
-      expect(normalised(container.textContent)).toBe(shape.text);
-    }
-  });
+      const lists = [...container.querySelectorAll('ol')].map((list) => ({
+        start: Number(list.getAttribute('start') ?? '1'),
+        items: list.querySelectorAll(':scope > li').length,
+      }));
+      expect(lists).toEqual(shape.ols);
+      expect(container.querySelectorAll('ul')).toHaveLength(shape.uls ?? 0);
+      expect([...container.querySelectorAll('li')].map(ownText)).toEqual(shape.li);
+      const paragraphs = [...container.querySelectorAll('p')].filter(
+        (paragraph) => !paragraph.closest('li'),
+      );
+      expect(paragraphs.map((paragraph) => normalised(paragraph.textContent))).toEqual(shape.p);
+      const codes = [...container.querySelectorAll('code')];
+      expect(codes.map((code) => normalised(code.textContent))).toEqual(shape.code);
+      if (shape.text !== undefined) {
+        expect(normalised(container.textContent)).toBe(shape.text);
+      }
+    },
+  );
 });

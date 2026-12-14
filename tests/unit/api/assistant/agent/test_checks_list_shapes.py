@@ -4,9 +4,10 @@ The shapes are in ``tests/shared/assistant_list_shapes.json``, which the fronten
 ``AssistantMarkdown.listShapes.test.tsx`` reads too. It renders each shape with the chat panel
 (react-markdown, so micromark) and asserts the lists, the items and the text the panel shows. This
 file asserts that the number check reads the same lists, with the parser it uses (markdown-it and
-the rules of ``checks.py`` for what the two read differently), and reports the numbers the panel
-shows as text. A shape that the two tests read differently is a number the check skips and the
-reader sees, so a new one goes in the file first.
+the rules of ``checks.py`` for what the two read differently), and reports the numbers listed
+for it: those the panel shows as text, and the opening numbers above 1 of the lists it shows. A
+shape that the two tests read differently is a number the check skips and the reader sees, so a
+new one goes in the file first.
 """
 
 import json
@@ -26,8 +27,8 @@ def _lists_as_read(markdown: str) -> list[dict[str, int]]:
     """List the ordered lists the number check reads in a text, in document order.
 
     A list the check reads as text (its first item is on a line where the panel shows no list,
-    see ``_ListReader``, or on or after a line that may start HTML) is left out, and so is a
-    bullet list.
+    see ``_ListReader``, or on or after a line that may start HTML or holds only a no-break
+    space) is left out, and so is a bullet list.
 
     :param markdown: The answer.
     :return: The ``start`` number and the count of ``items`` of each ordered list.
@@ -72,9 +73,10 @@ class TestSharedShapes:
         """
         assert _lists_as_read(shape["markdown"]) == shape.get("checkOls", shape["ols"])
 
-    def test_the_check_reports_the_numbers_the_panel_shows_as_text(self, shape):
+    def test_the_check_reports_the_numbers_the_file_lists(self, shape):
         """
-        GIVEN a shape and the numbers the panel shows as written, not as list numbering
+        GIVEN a shape and the numbers the check reports for it: those the panel shows as text,
+              and the opening numbers above 1 of the lists it shows
         WHEN the numbers are checked against no grounding
         THEN exactly those numbers are reported
         """
