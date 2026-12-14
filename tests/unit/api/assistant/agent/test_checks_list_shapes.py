@@ -10,16 +10,14 @@ reader sees, so a new one goes in the file first.
 """
 
 import json
-import re
 from pathlib import Path
 
 import pytest
 
 from api.assistant.agent import list_numbering
-from api.assistant.agent.checks import find_ungrounded_numbers
+from api.assistant.agent.checks import _DATE_AT_MARKER, find_ungrounded_numbers
 from api.utils.invisible import strip_invisible
 
-_NO_DATE = re.compile(r"(?!)")
 _FIXTURE = Path(__file__).resolve().parents[4] / "shared" / "assistant_list_shapes.json"
 _SHAPES = json.loads(_FIXTURE.read_text(encoding="utf-8"))["shapes"]
 
@@ -34,17 +32,12 @@ def _lists_as_read(markdown: str) -> list[dict[str, int]]:
     :param markdown: The answer.
     :return: The ``start`` number and the count of ``items`` of each ordered list.
     """
-    text = strip_invisible(markdown)
-    lines = list_numbering._NEWLINE.split(text)
-    tokens = list_numbering._MARKDOWN.parse(list_numbering._neutralise_definitions(text))
-    _items, cut = list_numbering._ListReader(tokens, lines, _NO_DATE).read()
+    neutral = list_numbering._neutralise_definitions(strip_invisible(markdown))
+    lines = list_numbering._NEWLINE.split(neutral)
+    tokens = list_numbering._MARKDOWN.parse(neutral)
+    _items, cut = list_numbering._ListReader(tokens, lines, _DATE_AT_MARKER).read()
     html = next(
-        (
-            n
-            for n, line in enumerate(lines)
-            if list_numbering._HTML_START.match(list_numbering._DEFINITION_PREFIX.sub("", line))
-        ),
-        len(lines),
+        (n for n, line in enumerate(lines) if list_numbering._unsure_line(line)), len(lines)
     )
     lists: list[dict[str, int]] = []
     open_lists: list[dict[str, int] | None] = []
