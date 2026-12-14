@@ -7,7 +7,6 @@ ordinals of the text as written, so that it never changes whether a number is on
 """
 
 import re
-import time
 
 import pytest
 
@@ -17,6 +16,7 @@ from api.assistant.agent.checks import (
     find_ungrounded_numbers,
     numbers_in,
 )
+from tests.shared.timing import assert_linear_time
 
 
 def _case(name, answer, expected):
@@ -202,16 +202,18 @@ class TestOrdinalRunsInLinearTime:
     """A long run that ends in no word is read in linear time, with and without copies."""
 
     @pytest.mark.parametrize("unit", _UNITS)
-    def test_a_hundred_thousand_characters_of_one_run_finish_quickly(self, unit):
+    def test_a_run_takes_time_in_proportion_to_its_length(self, unit):
         """
-        GIVEN 100 000 characters made of one repeated unit of a run of numbers
-        WHEN the numbers are checked, and checked again with a copy of a name
-        THEN both finish within a few seconds
+        GIVEN one repeated unit of a run of numbers, made once at 25 000 characters and once at
+              100 000
+        WHEN the numbers are checked, and checked again with a copy of a name, each text read
+             three times and the shortest time kept
+        THEN the full size takes at most eight times as long as the quarter (a linear reader
+             takes about four, a quadratic one about sixteen) and under thirty seconds
         """
-        text = unit * (100_000 // len(unit))
-        started = time.perf_counter()
 
-        find_ungrounded_numbers(text, [text])
-        find_ungrounded_numbers(text, [text], copies=("Plan 1 x",))
+        def read(text):
+            find_ungrounded_numbers(text, [text])
+            find_ungrounded_numbers(text, [text], copies=("Plan 1 x",))
 
-        assert time.perf_counter() - started < 5.0
+        assert_linear_time(lambda n: unit * (n // len(unit)), 100_000, read)

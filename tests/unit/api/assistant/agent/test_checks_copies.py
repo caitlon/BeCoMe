@@ -1,10 +1,9 @@
 """Tests for the number check's treatment of verbatim copies of a name, and for NumberCheck."""
 
-import time
-
 import pytest
 
 from api.assistant.agent.checks import NumberCheck, find_ungrounded_numbers, numbers_in
+from tests.shared.timing import assert_linear_time
 
 _B = "Budget 2027"
 _GAPS = ("\n", "\t", "   ", " \n ")
@@ -133,19 +132,21 @@ class TestCopies:
 
         assert find_ungrounded_numbers(answer, []) == find_ungrounded_numbers(answer, [], copies=[])
 
-    def test_many_copies_and_a_long_answer_run_fast(self):
+    def test_many_copies_and_a_long_answer_take_time_in_proportion_to_the_answer(self):
         """
-        GIVEN a hundred copies and an answer of a hundred thousand characters
-        WHEN it is checked
-        THEN it finishes at once
+        GIVEN a hundred copies and an answer of a hundred thousand characters, made once at a
+              quarter of its length and once at its full length
+        WHEN it is checked, each answer read three times and the shortest time kept
+        THEN the full length takes at most eight times as long as the quarter (a linear reader
+             takes about four, a quadratic one about sixteen) and under thirty seconds
         """
         copies = [f"Project number {i} of the long set" for i in range(100)]
-        answer = "Project number 7 of the long " * 4000
-        started = time.perf_counter()
 
-        find_ungrounded_numbers(answer, [], copies=copies)
-
-        assert time.perf_counter() - started < 5
+        assert_linear_time(
+            lambda n: "Project number 7 of the long " * n,
+            4000,
+            lambda answer: find_ungrounded_numbers(answer, [], copies=copies),
+        )
 
 
 def _merge(name, first, second, expected):

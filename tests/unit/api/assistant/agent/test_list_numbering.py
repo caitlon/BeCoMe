@@ -10,12 +10,12 @@ marker at all (the text unchanged).
 """
 
 import re
-import time
 from itertools import pairwise
 
 import pytest
 
 from api.assistant.agent import list_numbering
+from tests.shared.timing import assert_linear_time
 
 # A Czech ordinal as the number check's pattern sees it, cut down to what the rows need.
 _ORDINAL = re.compile(r"[0-9]{1,2}\. (?:kv\u011btna|kroku)")
@@ -818,28 +818,36 @@ class TestTheReaderIsReadInLinearTime:
     """A long answer of one shape is read in time that grows with its length."""
 
     @pytest.mark.parametrize(
-        "answer",
+        ("build", "size"),
         [
             pytest.param(
-                "text\n" + "\n".join(f"- {n}. a" for n in range(2, 6002)), id="refused-items"
+                lambda n: "text\n" + "\n".join(f"- {i}. a" for i in range(2, n + 2)),
+                6000,
+                id="refused-items",
             ),
-            pytest.param("1. a\n" * 20_000, id="the-first-number-on-every-line"),
-            pytest.param(" " * 100_000 + ">>>\tx", id="a-long-indentation-before-quote-marks"),
+            pytest.param(lambda n: "1. a\n" * n, 20_000, id="the-first-number-on-every-line"),
             pytest.param(
-                "- " * 50_000 + ">>>\t 1. a", id="a-long-run-of-bullets-before-quote-marks"
+                lambda n: " " * n + ">>>\tx", 100_000, id="a-long-indentation-before-quote-marks"
             ),
-            pytest.param("> \t" * 33_000 + "7. a", id="a-long-run-of-tabbed-quote-marks"),
-            pytest.param("> " * 50_000 + "1. a", id="a-long-run-of-quote-marks"),
+            pytest.param(
+                lambda n: "- " * n + ">>>\t 1. a",
+                50_000,
+                id="a-long-run-of-bullets-before-quote-marks",
+            ),
+            pytest.param(
+                lambda n: "> \t" * n + "7. a", 33_000, id="a-long-run-of-tabbed-quote-marks"
+            ),
+            pytest.param(lambda n: "> " * n + "1. a", 50_000, id="a-long-run-of-quote-marks"),
         ],
     )
-    def test_a_long_answer_finishes_quickly(self, answer):
+    def test_a_long_answer_takes_time_in_proportion_to_its_length(self, build, size):
         """
-        GIVEN an answer of one repeated shape that makes a quadratic reader slow
-        WHEN the reader says what to break
-        THEN it finishes within a few seconds
+        GIVEN an answer of one repeated shape that makes a quadratic reader slow, made once at a
+              quarter of its size and once at its full size
+        WHEN the reader says what to break, each answer read three times and the shortest time kept
+        THEN the full size takes at most eight times as long as the quarter (a linear reader
+             takes about four, a quadratic one about sixteen) and under thirty seconds
         """
-        started = time.perf_counter()
-
-        list_numbering.break_ranges(answer, _ORDINAL, _DATE)
-
-        assert time.perf_counter() - started < 5.0
+        assert_linear_time(
+            build, size, lambda answer: list_numbering.break_ranges(answer, _ORDINAL, _DATE)
+        )

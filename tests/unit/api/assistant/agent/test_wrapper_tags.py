@@ -1,12 +1,12 @@
 """Tests for removing the assistant's wrapper tags from an answer, whole and piece by piece."""
 
 import random
-import time
 
 import pytest
 
 from api.assistant.agent.wrapper_tags import WrapperTagStreamFilter, remove_wrapper_tags
 from tests.shared.assistant_fakes import WRAPPER_TAG_PATTERN
+from tests.shared.timing import assert_linear_time
 
 _REMOVED = [
     ("<docs>", ""),
@@ -322,31 +322,35 @@ class TestWrapperTagStreamFilter:
 
     def test_a_long_run_of_blanks_after_an_angle_bracket_costs_no_more_than_its_length(self):
         """
-        GIVEN a less-than sign and name, then thousands of pieces of blanks
-        WHEN they are fed through the filter
-        THEN it finishes in a small fraction of the time a rescan per piece takes (seconds),
-             and the closing sign still removes the tag
+        GIVEN a less-than sign and name, then thousands of pieces of blanks, made once at a
+              quarter of the run and once at its full length
+        WHEN they are fed through the filter, each run fed three times and the shortest time kept
+        THEN the closing sign still removes the tag, and the full run takes at most eight times as
+             long as the quarter (a linear filter takes about four, a rescan per piece about
+             sixteen) and under thirty seconds
         """
-        stream = WrapperTagStreamFilter()
-        started = time.perf_counter()
 
-        shown = [stream.feed("<docs")]
-        shown.extend(stream.feed(" " * 16) for _ in range(4000))
-        shown.append(stream.feed(">end"))
+        def feed_in_pieces(blanks: str) -> str:
+            stream = WrapperTagStreamFilter()
+            shown = [stream.feed("<docs")]
+            shown.extend(stream.feed(blanks[i : i + 16]) for i in range(0, len(blanks), 16))
+            shown.append(stream.feed(">end"))
+            return "".join(shown) + stream.finish()
 
-        assert time.perf_counter() - started < 1.0
-        assert "".join(shown) + stream.finish() == "end"
+        assert feed_in_pieces(" " * 64000) == "end"
+        assert_linear_time(lambda n: " " * n, 64000, feed_in_pieces)
 
     def test_deeply_nested_angle_brackets_cost_no_more_than_their_length(self):
         """
-        GIVEN tens of thousands of opening signs followed by as many closing ones
-        WHEN they are removed
-        THEN it finishes in a small fraction of the time a rescan per sign takes (seconds)
+        GIVEN tens of thousands of opening signs followed by as many closing ones, made once at
+              a quarter of the depth and once at its full depth
+        WHEN they are removed, each text read three times and the shortest time kept
+        THEN the full depth takes at most eight times as long as the quarter (a linear reader
+             takes about four, a rescan per sign about sixteen) and under thirty seconds
         """
-        text = "<" * 30000 + "docs" + ">" * 30000
-        started = time.perf_counter()
 
-        result = remove_wrapper_tags(text)
+        def nested(depth: int) -> str:
+            return "<" * depth + "docs" + ">" * depth
 
-        assert time.perf_counter() - started < 1.0
-        assert result == "<" * 29999 + ">" * 29999
+        assert remove_wrapper_tags(nested(30000)) == "<" * 29999 + ">" * 29999
+        assert_linear_time(nested, 30000, remove_wrapper_tags)
