@@ -283,7 +283,8 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     (``**1. Million``) or that cannot open (``__1. foo__bar``) is literal text, a heading that
     holds only ``1.`` has no title in it (nor ``**1.**`` alone, nor ``**1.**-5``, where no blank
     follows the emphasis, nor ``**1.*** Title``, where a mark is left over, nor a number whose
-    text starts on the next line, as after a hard break), and a bare
+    text starts on the next line, as after a hard break or a backslash at the end of the line), and
+    a bare
     ``1. Title`` in a paragraph opens a list instead. The text after the number is read as the
     block holds it, with the marks of the emphasis that closes right after the number taken off,
     not as the parser trims the line, because the panel shows what stands there: a no-break space
@@ -308,7 +309,8 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     ends = found.end() == len(children[index].content)
     closing = _closing_marks(children, index + 1) if ends else 0
     tail = block.content[offset + len(found[0]) + closing :].split("\n", 1)[0]
-    if tail[:1] not in (" ", "\t") or all(char in "*_" or char.isspace() for char in tail):
+    text = tail.rstrip().removesuffix("\\")
+    if tail[:1] not in (" ", "\t") or all(char in "*_" or char.isspace() for char in text):
         return None
     return offset, found[1]
 
@@ -444,10 +446,11 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
     number is numbering by the rule of a list's first number, on a chain of its own that only a
     title that counted moves, so a number the check reports never makes the next one numbering,
     and neither does a number kept whole because a dotted date starts at it (``## 1. 2. 2027``).
-    There is one title chain for the whole answer, whatever the titles sit in, and a list chain is keyed by the number of quotes and of items around a list, not by
-    the item it sits in; both are design choices, bounded by the rules in :class:`_ListReader`. A
-    number the parser reads as text is no marker: a line joined to the paragraph before it,
-    ``(3)``, a full-width digit, a number in code or in an HTML block.
+    There is one title chain for the whole answer, whatever the titles sit in, and a list chain
+    is keyed by the number of quotes and of items around a list, not by the item it sits in; both
+    are design choices, bounded by the rules in :class:`_ListReader`. A number the parser reads as
+    text is no marker: a line joined to the paragraph before it, ``(3)``, a full-width digit, a
+    number in code or in an HTML block.
 
     :param text: The answer, with the invisible characters already removed.
     :param ordinal: The pattern of a Czech ordinal (see :func:`break_ranges`).
