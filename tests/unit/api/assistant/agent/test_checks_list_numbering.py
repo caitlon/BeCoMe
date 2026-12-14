@@ -158,19 +158,24 @@ _DATA = [
           "**1.** a\n\n[a]: b\n    code\n**2.** t", ["2"]),
     _case("an-item-in-the-lines-of-a-refused-list", "    e\n0. #\n\n\t1.", ["0", "1"]),
     # From a line that may start an HTML block to the end, nothing is numbering: the parsers
-    # disagree on where such a block ends and what it swallows. These rows are deliberate
-    # over-checks. Numbers before the line count as before.
+    # disagree on where such a block ends and what it swallows. The first four rows are deliberate
+    # over-checks, the panel shows a list there. The last two agree with the panel, which shows
+    # text. Numbers before the line count as before.
     _case("an-html-line-before-a-list", "<div>\n\n1. a\n2. b", ["1", "2"]),
     _case("an-html-comment-line-before-a-list", "<!-- x -->\n\n1. a\n2. b", ["1", "2"]),
     _case("a-closing-tag-line-in-a-quote-before-a-list", "> </p>\n\n1. a\n2. b", ["1", "2"]),
     _case("an-html-line-under-an-item-before-a-title", "- a\n  <?x?>\n\n**1.** t", ["1"]),
+    # The panel shows text under a tag line in an item, so reporting the 1 is right.
     _case("a-tag-line-under-an-item-paragraph", "* a\n<b>\n\t1. x", ["1"]),
+    # The 3 opens a list above 1 and the lone 2 in a heading is text: both are right.
     _case("a-heading-line-inside-an-html-block", "**1.** a\n\n3. b\n<b>\n# **2.**", ["3", "2"]),
     # More shapes of a refused item, a definition and an empty item.
     _case("an-empty-item-then-a-definition-then-an-empty-item", "3.\n[a]:b\n1.", ["3", "1"]),
     _case("a-code-line-under-a-definition-takes-the-lines-after-it",
           "1. a\n\n[a]: b\n    code\n2. x", ["2"]),
-    # Where the two parsers measure a prefix differently, the line is text: a deliberate over-check.
+    # Where the two parsers measure a prefix differently, the line is text. The first row is a
+    # deliberate over-check, the panel shows a list. In the second the panel shows code. In the
+    # third both sides read the same two lists, and the 2 opens one above 1.
     _case("an-indentation-that-mixes-tabs-and-spaces", "1. a\n\n \t1. b", ["1"]),
     _case("a-quote-marker-after-four-spaces", "1. a\n\n>\n    > 1. b", ["1"]),
     _case("a-tab-after-a-nested-marker", "> 1. \t2. x", ["2"]),
@@ -291,6 +296,8 @@ _DATA = [
     _case("an-iso-date-eats-the-year-of-a-dotted-one", "1. 3. 2027-05-17 Plan", ["3"]),
     _case("a-year-joined-to-its-dot-is-no-iso-date", "1. 1.2027-05-17", ["05", "17"]),
     _case("a-year-joined-to-its-dot-after-an-opening", "3. 5.2027-05-17", ["05", "17"]),
+    # A fifth digit makes the year no year, joined to its dot or not.
+    _case("a-year-of-five-digits-joined-to-its-dot", "1. 2.20277 x", ["2.20277"]),
     # A digit after the day of an ISO date makes it none, as it does anywhere else in the text.
     _case("an-iso-date-with-a-digit-after-it-eats-nothing", "1. 3. 2027-05-170", ["05", "170"]),
     _case("an-iso-date-with-an-eight-after-it-eats-nothing", "1. 2. 2027-05-178", ["05", "178"]),
