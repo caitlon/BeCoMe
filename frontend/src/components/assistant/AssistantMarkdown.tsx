@@ -96,6 +96,9 @@ function escapeDefinition(line: string): string {
 // Escaping the opening bracket makes the line plain text, so no definition exists and
 // the "[n]" in it is a citation like any other. Top-level fenced and indented code is left as
 // written; code inside lists and quotes is only approximated.
+// The server reads answers the same way to decide which numbers are list numbering: the Python
+// port is in api/assistant/agent/list_numbering.py (_neutralise_definitions, which also escapes
+// inside code, where it changes nothing). A change here must be made there too.
 function neutraliseDefinitions(content: string): string {
   let fence: string | undefined;
   return content
