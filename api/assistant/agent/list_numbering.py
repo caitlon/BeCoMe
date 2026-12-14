@@ -1,23 +1,27 @@
 """How an assistant answer numbers its lists and titles, as the chat panel is expected to show them.
 
-The panel renders an answer with react-markdown (micromark, CommonMark) and numbers an ordered
-list itself. The number check must not take such a number for a quantity. This module reads the
-block structure of an answer with markdown-it, which follows CommonMark as micromark does, and
-says which numbers at the start of a line are list numbering or the number of a title. It reads
-with markdown-it alone: where micromark reads a line differently, a number can be read as
-numbering that the panel shows as text.
+The panel renders an answer with react-markdown (micromark, CommonMark). It numbers an ordered
+list itself, so the number an item is written with is never seen, except on the first item. The
+number check must not take such a number for a quantity. This module reads the block structure of
+an answer with markdown-it, which follows CommonMark as micromark does, and says which numbers at
+the start of a line are list numbering or the number of a title. Where the two parsers differ it
+follows rules that read the line as text, so that its number is checked, which costs at most a
+warning.
 
-Two rules bound what such a shape can hide. An item after the first is numbering only when its
-number is 1, equals the number the panel shows there (the number of the list's first item plus
-the item's index) or repeats the item before it; the first item is numbering only when its number
-is 1 or goes on from the last list at the same place. So the only numbers the reader can skip
-wrongly are numbers equal to their place in a list or a chain.
+The reader is not exact: in rare shapes the parsers still disagree on where a list ends or on what
+counts as a list, and a number can then be read as numbering where the panel shows text. Two rules
+bound what such a shape can hide. An item after the first is numbering only when its number is 1,
+equals the number the panel shows there (the number of the list's first item plus the item's
+index) or repeats the item before it; the first item is numbering only when its number is 1 or
+goes on from the last list at the same place. So the only numbers the reader can skip wrongly are
+numbers equal to their place in a list or a chain.
 
 The one entry is :func:`break_ranges`.
 """
 
 import re
-from collections import defaultdict
+from bisect import bisect_left
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from itertools import pairwise
 
@@ -28,7 +32,19 @@ from markdown_it.token import Token
 # (react-markdown) parses it, so that a number is list numbering exactly where the panel shows a
 # list.
 _MARKDOWN = MarkdownIt("commonmark")
+# ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
+# so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
+_NEWLINE_KEPT = re.compile(r"(\r\n|\r|\n)")
+# The panel hides a ``[n]:`` line from its parser (``neutraliseDefinitions`` in
+# ``frontend/src/components/assistant/AssistantMarkdown.tsx``), and these are its patterns, with
+# ``[0-9]`` for the ``\d`` of JavaScript, which matches no other digit.
+_DEFINITION_PREFIX = re.compile(r"^(?:[ \t]*(?:>|[-*+]|[0-9]+[.)]))*[ \t]*")
+_DEFINITION_LABEL = re.compile(r"\[[ \t]*[1-9][0-9]*[ \t]*\]:")
+# The lines the panel leaves as written: the opening of a fenced code block, and a line with four
+# leading spaces or a tab (the ``FENCE`` and ``INDENTED_CODE`` of the same file).
+_PANEL_FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*\Z)|~{3,})")
+_INDENTED_CODE = re.compile(r"(?: {4}|\t)")
 # What may stand in front of a list marker on its line (the indentation, the ``>`` of a block quote)
 # and the two kinds of marker the CommonMark parser reads there: a bullet, and an ordered marker of
 # one to nine digits. A marker ends at a space, a tab or the end of its line.
@@ -36,7 +52,84 @@ _BEFORE_MARKER = re.compile(r"[ \t>]*")
 _BULLET_MARKER = re.compile(r"[-+*](?=[ \t]|\Z)")
 _ORDERED_MARKER = re.compile(r"([0-9]{1,9})([.)])(?=[ \t]|\Z)")
 _BLANKS_AFTER_MARKER = re.compile(r"[ \t]*")
+_BLANK_OR_QUOTE = " \t>"
+# A line that ends a paragraph without a blank line before it (after the quote marks, each behind
+# up to three spaces; four spaces make it text of the paragraph): an ATX heading, a code fence, a
+# thematic break.
+_LEAD = r"(?: {0,3}>)* {0,3}"
+_ENDS_PARAGRAPH = re.compile(
+    rf"{_LEAD}(?:#{{1,6}}(?:[ \t]|\Z)|`{{3,}}|~{{3,}}"
+    r"|(?:\*[ \t]*){3,}\Z|(?:-[ \t]*){3,}\Z|(?:_[ \t]*){3,}\Z)"
+)
+# The opening of a code fence, under the same rules.
+_FENCE_LINE = re.compile(rf"{_LEAD}(?:`{{3,}}|~{{3,}})")
+# An item with nothing after its marker: the whole line is quote marks, bullets and ordered markers
+# (``1.``, ``- 2.``), not a line whose text ends in a number (``Read chapter 2.``).
+_ONLY_MARKERS = re.compile(r"(?:[ \t]*(?:>|[-+*]|[0-9]{1,9}[.)]))+\Z")
+# What a line starts with, once its quote and list marks are off, when a parser may take it for the
+# start of an HTML block of any kind: ``<`` and a letter, ``/``, ``!`` or ``?``, but not an autolink
+# (``<https://a.example>``, ``<a@b.c>``), which is a paragraph with a link for both parsers.
+_AUTOLINK = (
+    r"[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\x00-\x20<>]*>"
+    r"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+    r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>"
+)
+_HTML_START = re.compile(rf"<(?!{_AUTOLINK})[A-Za-z/!?]")
+# What a line starts with when the parsers measure its columns differently: a tab beside a space
+# in the indentation; a quote mark behind four columns; a tab after three quote marks, whatever
+# stands before them, with blanks or tabs between them; a tab after one to three spaces that
+# follow a quote mark.
+_MISREAD_PREFIX = re.compile(
+    r"[ \t]*(?: \t|\t )|(?: {0,3}>)*(?: {4}|\t)[ \t]*>"
+    r"|(?:[ \t]|[-*+]|[0-9]{1,9}[.)])*(?:>[ \t]*){3,}\t"
+    r"|[ \t>]*>[ ]{1,3}\t[ \t]*>"
+)
 _HEADING_PREFIX = re.compile(r"#{1,6}[ \t]*")
+
+
+def _escape_definition(line: str) -> str:
+    """Escape the opening bracket of a ``[n]:`` line, as the chat panel does.
+
+    :param line: One line of the answer.
+    :return: The line, with a backslash before the bracket of a numeric reference definition
+        behind its quote and list markers; any other line unchanged.
+    """
+    rest = _DEFINITION_PREFIX.sub("", line, count=1)
+    if not _DEFINITION_LABEL.match(rest):
+        return line
+    return f"{line[: len(line) - len(rest)]}\\[{rest[1:]}"
+
+
+def _neutralise_definitions(text: str) -> str:
+    """Hide the ``[n]:`` lines of a text from the parser, as the chat panel does.
+
+    The panel escapes the bracket of a numeric reference definition, so that the line is text and
+    shows as written (it would otherwise be swallowed as a definition, and with it the item or
+    paragraph it starts). This is ``neutraliseDefinitions`` in
+    ``frontend/src/components/assistant/AssistantMarkdown.tsx``, port for port: a line inside a
+    top-level fenced code block, a line that opens or closes one, and a line with four leading
+    spaces or a tab are left as written, so a definition there is one for the parser here as it
+    is for the panel's. Nothing before a bracket it escapes changes, so the positions of the
+    markers are the answer's.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The text the panel's parser reads.
+    """
+    pieces = _NEWLINE_KEPT.split(text)
+    fence: str | None = None
+    for index in range(0, len(pieces), 2):
+        line = pieces[index]
+        found = _PANEL_FENCE.match(line)
+        run = found[1] if found else None
+        if fence:
+            if line.strip() == run and len(run) >= len(fence) and run.startswith(fence[0]):
+                fence = None
+            continue
+        if run:
+            fence = run
+        elif not _INDENTED_CODE.match(line):
+            pieces[index] = _escape_definition(line)
+    return "".join(pieces)
 
 
 @dataclass(frozen=True)
@@ -68,6 +161,10 @@ class _OpenList:
     :ivar previous: The number the last item is written with.
     :ivar numbering: Whether its first item's marker is numbering.
     :ivar dated: Whether a dotted date starts at its first item's marker.
+    :ivar text: Whether the panel shows the list as text, not as a list (see
+        :func:`_interrupting_lines`).
+    :ivar markup: The closing mark of an ordered list, ``.`` or ``)``.
+    :ivar span: The lines the list covers, as the parser has it (the last one excluded).
     """
 
     ordered: bool
@@ -77,6 +174,329 @@ class _OpenList:
     previous: int = 0
     numbering: bool = False
     dated: bool = False
+    text: bool = False
+    markup: str = ""
+    span: tuple[int, int] = (0, 0)
+
+
+_CONTAINERS = ("blockquote_open", "ordered_list_open", "bullet_list_open", "list_item_open")
+
+
+def _run_from(lines: list[str], number: int) -> range:
+    """Find the lines that a paragraph which starts on one runs on over.
+
+    A paragraph ends at a blank line, and at a line that starts a block which interrupts one: a
+    heading with ``#``, a code fence, a thematic break. A fence the panel opens here has no
+    parser to end it at the end of an item, as markdown-it ends it, so it runs to the end of the
+    answer.
+
+    :param lines: The lines of the answer.
+    :param number: The line to start from.
+    :return: The line numbers from ``number`` up to the last line before the end of the paragraph,
+        or to the last line of the answer when a code fence ends it.
+    """
+    end = number + 1
+    while (
+        end < len(lines)
+        and lines[end].strip(_BLANK_OR_QUOTE)
+        and not _ENDS_PARAGRAPH.match(lines[end])
+    ):
+        end += 1
+    if end < len(lines) and _FENCE_LINE.match(lines[end]):
+        end = len(lines)
+    return range(number, end)
+
+
+def _covering(tokens: list[Token]) -> dict[int, tuple[str, int]]:
+    """Find, for each line a leaf block covers, the type and the nesting level of the block.
+
+    :param tokens: The block tokens of the answer (see :func:`_ordered_markers`).
+    :return: The ``(token type, level)`` of the paragraph, heading, code, fence, rule or HTML
+        block on each line; a line no block covers is a link reference definition (the parser
+        keeps no token for it) or the marker line of an empty item.
+    """
+    covering: dict[int, tuple[str, int]] = {}
+    for token in tokens:
+        if (
+            token.map
+            and token.nesting >= 0
+            and token.type not in _CONTAINERS
+            and token.type != "inline"
+        ):
+            for number in range(token.map[0], token.map[1]):
+                covering[number] = (token.type, token.level)
+    return covering
+
+
+def _ends_definition(lines: list[str], covering: dict[int, tuple[str, int]], number: int) -> bool:
+    """Tell whether a line that no block covers is a line of a link reference definition.
+
+    A definition runs over several lines when its destination or its title sits on the next one
+    (``[a]:`` and ``b``), so the line is looked up from the first line of the run of such lines it
+    ends, which is the one that starts with a bracket. A blank line, an item with nothing in it or
+    a block ends the run above.
+
+    :param lines: The lines of the answer.
+    :param covering: The lines a leaf block covers (see :func:`_covering`).
+    :param number: The line, which no block covers.
+    :return: Whether the run of lines that no block covers, up to this one, starts a definition.
+    """
+    while (
+        number > 0 and number - 1 not in covering and _DEFINITION_PREFIX.sub("", lines[number - 1])
+    ):
+        number -= 1
+    return _DEFINITION_PREFIX.sub("", lines[number]).startswith("[")
+
+
+def _misread_runs(lines: list[str]) -> set[int]:
+    """Find the lines from one whose prefix the parsers measure differently to the end of its run.
+
+    :param lines: The lines of the answer.
+    :return: The lines (from 0) of each such line and the lines under it up to the next blank one.
+    """
+    joined: set[int] = set()
+    for number, line in enumerate(lines):
+        if number not in joined and _MISREAD_PREFIX.match(line):
+            joined.update(_run_from(lines, number))
+    return joined
+
+
+def _container_ends(tokens: list[Token]) -> dict[int, int]:
+    """Find where the quotes and items of the answer end.
+
+    :param tokens: The block tokens of the answer (see :func:`_ordered_markers`).
+    :return: For each line a quote or an item ends before, the deepest level of those that end
+        there.
+    """
+    ends: dict[int, int] = {}
+    for token in tokens:
+        if token.map and token.type in ("list_item_open", "blockquote_open"):
+            ends[token.map[1]] = max(token.level, ends.get(token.map[1], -1))
+    return ends
+
+
+def _closes_definition(
+    token: Token,
+    number: int,
+    lines: list[str],
+    covering: dict[int, tuple[str, int]],
+    ends: dict[int, int],
+) -> bool:
+    """Tell whether a paragraph or setext heading comes right under a definition that ends a quote.
+
+    :param token: The first token of the block.
+    :param number: The line the block starts on.
+    :param lines: The lines of the answer.
+    :param covering: The lines a leaf block covers (see :func:`_covering`).
+    :param ends: The lines the containers end before (see :func:`_container_ends`).
+    :return: Whether the block under the line above is read as the text of the container above.
+    """
+    paragraph = token.type == "paragraph_open" or (
+        token.type == "heading_open" and token.markup in "=-"
+    )
+    return (
+        paragraph
+        and ends.get(number, -1) >= token.level
+        and _ends_definition(lines, covering, number - 1)
+    )
+
+
+def _join_range(
+    token: Token,
+    number: int,
+    lines: list[str],
+    covering: dict[int, tuple[str, int]],
+    ends: dict[int, int],
+) -> range | None:
+    """Find the lines the panel shows as the text of a paragraph above, from the block on a line.
+
+    :param token: The first token of the block.
+    :param number: The line the block starts on.
+    :param lines: The lines of the answer.
+    :param covering: The lines a leaf block covers (see :func:`_covering`).
+    :param ends: The lines the containers end before (see :func:`_container_ends`).
+    :return: The lines to read as text, or None when the block starts a block of its own.
+    """
+    above = covering.get(number - 1)
+    if above is None:
+        if token.type == "code_block":
+            return _run_from(lines, number)
+        if _closes_definition(token, number, lines, covering, ends):
+            # The panel goes on with the item or the quote, over blank lines and indented lines,
+            # for as far as the answer goes on, so nothing after it is read.
+            return range(number, len(lines))
+        return None
+    under_paragraph = (
+        token.type in ("paragraph_open", "code_block")
+        and above[0] == "paragraph_open"
+        and above[1] > token.level
+    )
+    return _run_from(lines, number) if under_paragraph else None
+
+
+def _joined_lines(
+    tokens: list[Token], lines: list[str], covering: dict[int, tuple[str, int]]
+) -> set[int]:
+    """Find the lines the panel shows as the continuation of a paragraph that the parser ends.
+
+    CommonMark lets a paragraph run on over lazy lines, and the panel's parser does it in two
+    places where markdown-it starts a block instead: a line indented by four spaces or a tab
+    right after a link reference definition (it is no code there), a paragraph right under a
+    definition that ends a quote or an item, and a paragraph or an indented line right under a
+    paragraph held in a quote or an item (the quote ends at an indented line here). A line that
+    opens a container (``- B`` under the nested list of ``- A``) continues nothing. The lines
+    after such a line, up to the next blank one, are part of the same paragraph, so no
+    list item or title that starts on them is one. A line whose prefix the parsers measure
+    differently is left to the text as well, with the lines after it: indentation that mixes tabs
+    and spaces, and a quote marker after four columns of indentation or a tab, which markdown-it
+    takes for the continuation of a quote and micromark for code.
+
+    :param tokens: The block tokens of the answer (see :func:`_ordered_markers`).
+    :param lines: The lines of the answer.
+    :param covering: The lines a leaf block covers (see :func:`_covering`).
+    :return: The lines (from 0) that are text of an earlier paragraph, or that no list item or
+        title may start on.
+    """
+    joined = _misread_runs(lines)
+    ends = _container_ends(tokens)
+    starts, _held = _container_maps(tokens)
+    for token in tokens:
+        number = token.map[0] if token.map else 0
+        if number < 1 or number in starts or not lines[number - 1].strip(_BLANK_OR_QUOTE):
+            continue
+        found = _join_range(token, number, lines, covering, ends)
+        if found is not None:
+            joined.update(found)
+    return joined
+
+
+def _container_maps(tokens: list[Token]) -> tuple[dict[int, int], dict[int, int]]:
+    """Find where the containers of the answer start, and how deep they hold each line.
+
+    :param tokens: The block tokens of the answer (see :func:`_ordered_markers`).
+    :return: The level of the first container on each line it starts on; and the number of
+        containers (a quote or an item) that hold each line, as a level above the deepest.
+    """
+    first_container: dict[int, int] = {}
+    held: dict[int, int] = {}
+    for token in tokens:
+        if not token.map:
+            continue
+        if token.type in ("blockquote_open", "list_item_open"):
+            for number in range(token.map[0], token.map[1]):
+                held[number] = token.level + 1
+        if token.type in _CONTAINERS:
+            first_container.setdefault(token.map[0], token.level)
+    return first_container, held
+
+
+def _last_content_line(lines: list[str], covering: dict[int, tuple[str, int]], number: int) -> int:
+    """Find the nearest line above a line that holds something: text, or a block.
+
+    A line that no block covers and that holds only blanks and quote marks is passed over, so the
+    walk goes up across the blank lines between two blocks and stops at the first line that a
+    block covers or that has text on it (a definition or the marker of an empty item).
+
+    :param lines: The lines of the answer.
+    :param covering: The lines a leaf block covers (see :func:`_covering`).
+    :param number: The line to look up from.
+    :return: The line, or -1 when there is none.
+    """
+    previous = number - 1
+    while previous >= 0 and previous not in covering and not lines[previous].strip(_BLANK_OR_QUOTE):
+        previous -= 1
+    return previous
+
+
+def _interrupts(
+    number: int,
+    level: int,
+    lines: list[str],
+    covering: dict[int, tuple[str, int]],
+    held: dict[int, int],
+) -> bool:
+    """Tell whether a container that starts on a line interrupts what stands above it.
+
+    :param number: The line the container starts on.
+    :param level: Its level.
+    :param lines: The lines of the answer.
+    :param covering: The lines a leaf block covers (see :func:`_covering`).
+    :param held: How deep the containers hold each line (see :func:`_container_maps`).
+    :return: Whether the line is an interruption in the sense of :func:`_interrupting_lines`.
+    """
+    previous = _last_content_line(lines, covering, number)
+    if previous < 0:
+        return False
+    kind = covering.get(previous)
+    if kind is None:
+        return (
+            previous == number - 1
+            and held.get(previous, 0) == level
+            and _ends_definition(lines, covering, previous)
+        )
+    if kind[0] == "code_block":
+        return kind[1] == level
+    return previous == number - 1 and kind[0] == "paragraph_open" and kind[1] == level
+
+
+def _interrupting_lines(
+    tokens: list[Token], lines: list[str], covering: dict[int, tuple[str, int]]
+) -> set[int]:
+    """Find the lines on which a new container starts where the panel cannot start a list item.
+
+    The panel's parser (micromark) refuses some list items that the parser used here (markdown-it)
+    accepts, and every refusal would be a number read as numbering that the panel shows as text.
+    Both follow CommonMark: an ordered item that does not start at 1, and an item with nothing
+    after its marker, cannot interrupt a paragraph. They differ in how long a line is an
+    interruption. In micromark it holds for the whole line, so it covers an item nested in the
+    first one (``text`` then ``- 2. x``), while markdown-it asks only of the first item. And it
+    holds after indented code, even with blank lines between, and after a link reference
+    definition, where markdown-it sees a line that interrupts nothing.
+
+    A line is an interruption when the first container on it (a quote, a list or an item) is a
+    sibling of the paragraph that ends just before it, so that no open container closes (``1. a``
+    then ``2) b`` closes the first item, and the new list is not an interruption), or when the
+    nearest line before it that is not blank is a definition or the last line of an indented code
+    block at the same level. A definition shows in the tokens as a line no block covers, and starts
+    with a bracket; an empty item is a line no block covers either, and interrupts nothing.
+
+    :param tokens: The block tokens of the answer (see :func:`_ordered_markers`).
+    :param lines: The lines of the answer.
+    :param covering: The lines a leaf block covers (see :func:`_covering`).
+    :return: The lines (from 0) on which the container construct rules for an interruption apply.
+    """
+    first_container, held = _container_maps(tokens)
+    return {
+        number
+        for number, level in first_container.items()
+        if _interrupts(number, level, lines, covering, held)
+    }
+
+
+def _only_one_kind(gap: list[str]) -> bool:
+    """Tell whether the lines between two lists are all blank, or all link reference definitions.
+
+    :param gap: The lines between the end of one list and the start of the next.
+    :return: True for blank lines alone or definitions alone, which the panel lets a list go on
+        across; a definition followed by a blank line ends the list for it.
+    """
+    blank = [not line.strip(_BLANK_OR_QUOTE) for line in gap]
+    return all(blank) or (
+        not any(blank) and all(_DEFINITION_PREFIX.sub("", line).startswith("[") for line in gap)
+    )
+
+
+def _refused(item: Token, line: int, lines: list[str], interrupting: set[int]) -> bool:
+    """Tell whether the panel cannot start a list with the item that starts on a line.
+
+    :param item: The first item of the list, as the parser reads it.
+    :param line: The line the list starts on.
+    :param lines: The lines of the answer.
+    :param interrupting: The lines on which an item cannot start (see :func:`_interrupting_lines`).
+    :return: True for an item on such a line that is empty or does not start at 1.
+    """
+    empty = bool(_ONLY_MARKERS.match(lines[line].rstrip()))
+    return line in interrupting and (empty or item.info != "1")
 
 
 class _ListReader:
@@ -95,81 +515,197 @@ class _ListReader:
     that opens at 0, 3 or 5 by itself) is data and is checked, and the list it opens does not
     advance the chain, so that a number the check reports never makes the next one numbering. A
     chain is one place in the nesting: the number of block quotes around a list and the number of
-    list items around it, not the item it sits in; ``.`` and ``)`` lists share one. The last
-    number of a list the panel shows is its first number plus its items less one.
+    list items around it; ``.`` and ``)`` lists share one. The last number of a list the panel
+    shows is its first number plus its items less one.
 
     So a number is skipped only where it is 1, continues a chain, repeats the number before it, or
     is its place counted from the first number of its list, and that first number is itself checked
     unless it is 1 or continues a chain: a list that opens at 2024 has its 2024 checked, and the
     2025 and 2026 after it, which the panel shows as its second and third items, are skipped.
 
+    A list that a joined line follows sets no count, because the panel may read items in the lines
+    after it that the parser used here takes for text.
+
+    A list that is followed by a list with the same closing mark, with only blank lines or only
+    link reference definitions between them, is one list for the panel when the second starts
+    with an item the panel can start there, and two for markdown-it. They are joined, so that the
+    items of the second are later items of the first. A definition joins them only under a
+    paragraph or another definition, which it cannot interrupt; under a heading, a fence or code,
+    and after a blank line, it ends the first list.
+
+    An item that cannot start where the panel reads it, as :func:`_interrupting_lines` says, is
+    text there: the list it opens is no list, and nothing on its line after it is one either. Its
+    text is a paragraph, which the lines under it join up to the next blank line, and what the
+    parser puts in the refused list's items after that is text too, so no item or title that
+    starts on one of those lines is read either (the panel shows them as text of that
+    paragraph, which the parser used here does not know). More numbers are read as text than the
+    panel shows in a few odd shapes, and that is the safe way to be wrong.
+
     A list whose first marker starts a dotted date (``1. 5. 2027``) is left whole for the date step
     and sets no count.
 
     :ivar items: The items that start on each line, left to right.
+    :ivar cut: The lines the panel shows as text.
     """
 
     def __init__(self, tokens: list[Token], lines: list[str], date: re.Pattern[str]) -> None:
         self.tokens = tokens
         self.lines = lines
         self.date = date
+        self.covering = _covering(tokens)
+        self.interrupting = _interrupting_lines(tokens, lines, self.covering)
+        self.cut = _joined_lines(tokens, lines, self.covering)
         self.items: defaultdict[int, list[_ListItem]] = defaultdict(list)
         self.lists: list[_OpenList] = []
         self.shown: dict[tuple[int, int], int] = {}
         self.quotes = self.depth = 0
+        self.closed: tuple[int, _OpenList] | None = None
+        self.per_line = Counter(t.map[0] for t in tokens if t.type == "list_item_open" and t.map)
+        self.seen: Counter[int] = Counter()
+        self.fences = sorted(t.map[0] for t in tokens if t.type == "fence" and t.map)
+        self.runs: set[int] = set()
 
-    def read(self) -> dict[int, list[_ListItem]]:
+    def read(self) -> tuple[dict[int, list[_ListItem]], set[int]]:
         """Read every token.
 
-        :return: The items by line.
+        :return: The items by line, and the lines shown as text.
         """
-        for token in self.tokens:
-            self._token(token)
-        return self.items
+        for index, token in enumerate(self.tokens):
+            self._token(index, token)
+        return self.items, self.cut
 
-    def _token(self, token: Token) -> None:
+    def _token(self, index: int, token: Token) -> None:
         kind = token.type
         if kind == "blockquote_open":
             self.quotes += 1
         elif kind == "blockquote_close":
             self.quotes -= 1
         elif kind in ("ordered_list_open", "bullet_list_open"):
-            ordered = kind == "ordered_list_open"
-            self.lists.append(_OpenList(ordered, (self.quotes, self.depth)))
+            self._open_list(index, token)
         elif kind in ("ordered_list_close", "bullet_list_close"):
-            self._close_list()
+            self._close_list(index)
         elif kind == "list_item_open":
             self._open_item(token)
         elif kind == "list_item_close":
             self.depth -= 1
 
-    def _close_list(self) -> None:
+    def _joins(self, index: int, token: Token, span: tuple[int, int]) -> bool:
+        """Tell whether a list goes on the list that closed just before it, for the panel."""
+        closed = self.closed
+        return (
+            closed is not None
+            and closed[0] == index - 1
+            and token.type == "ordered_list_open"
+            and closed[1].ordered
+            and closed[1].markup == token.markup
+            and self._goes_on_across(closed[1], span[0])
+            and not _refused(self.tokens[index + 1], span[0], self.lines, self.interrupting)
+        )
+
+    def _goes_on_across(self, closed: _OpenList, start: int) -> bool:
+        """Tell whether the lines between two lists leave them one list for the panel.
+
+        markdown-it keeps one list across blank lines, so two lists that follow each other have
+        definitions between them, with one exception: after an empty item (``1.``, a line of
+        blanks, a blank line and ``2.``) it gives two lists with only blank lines between them.
+        That item's line has no covering block, so ``last is None`` decides it. The panel reads a
+        definition as a line of the paragraph above, which a definition cannot interrupt, so the
+        lists are one only when the first ends in a paragraph or in another definition; under a
+        heading, a fence, code or any other block, and after a blank line, a definition ends the
+        list.
+
+        :param closed: The list that closed just before.
+        :param start: The line the next list starts on.
+        :return: Whether the second list goes on the first.
+        """
+        previous = _last_content_line(self.lines, self.covering, closed.span[1])
+        if not _only_one_kind(self.lines[previous + 1 : start]):
+            return False
+        last = self.covering.get(previous)
+        return last is None or last[0] == "paragraph_open"
+
+    def _open_list(self, index: int, token: Token) -> None:
+        span = (token.map[0], token.map[1]) if token.map else (0, 0)
+        if self.closed is not None and self._joins(index, token, span):
+            self.lists.append(self.closed[1])
+            return
+        ordered = token.type == "ordered_list_open"
+        self.lists.append(
+            _OpenList(ordered, (self.quotes, self.depth), markup=token.markup, span=span)
+        )
+
+    def _close_list(self, index: int) -> None:
         finished = self.lists.pop()
-        if finished.numbering and not finished.dated:
+        self.closed = (index, finished)
+        if finished.numbering and not finished.dated and finished.span[1] not in self.cut:
             self.shown[finished.chain] = finished.start + finished.items - 1
 
     def _open_item(self, token: Token) -> None:
         self.depth += 1
         current = self.lists[-1]
+        line = token.map[0] if token.map else -1
+        self.seen[line] += 1
+        last_on_line = self.per_line[line] == self.seen[line]
+        empty = last_on_line and bool(_ONLY_MARKERS.match(self.lines[line].rstrip()))
+        if self._refuse(current, token, line, empty):
+            return
         numbering = current.ordered and self._numbering(current, int(token.info))
         if token.map:
-            line = token.map[0]
             item = _ListItem(current.ordered, token.markup, token.info, numbering)
             if current.ordered and current.items == 1:
                 current.dated = self._starts_date(line, item)
             self.items[line].append(item)
 
     def _starts_date(self, line: int, item: _ListItem) -> bool:
-        """Tell whether a dotted date starts at the marker of an item, walking its line."""
+        """Tell whether a dotted date starts at the marker of an item, walking its line.
+
+        The walk goes over the items the parser reports on the line, the way the marker reader does
+        (see :meth:`_MarkerReader._items`). No shape is known in which a marker is not found; one
+        that was not would leave the walk where it was.
+        """
         text = self.lines[line]
         position = _skip(_BEFORE_MARKER, text, 0)
         start = position
         for previous in [*self.items.get(line, ()), item]:
             found = _match_item(text, position, previous)
-            if found is None:
-                return False
-            start, position = found.start(), _skip(_BEFORE_MARKER, text, found.end())
+            if found:
+                start, position = found.start(), _skip(_BEFORE_MARKER, text, found.end())
         return bool(self.date.match(text, start))
+
+    def _refuse(self, current: _OpenList, token: Token, line: int, empty: bool) -> bool:
+        """Tell whether the panel shows an item as text, and count it when it does."""
+        became_text = False
+        if line in self.cut and not current.text:
+            if current.items > 0:
+                current.items += 1
+                return True
+            current.text = became_text = True
+        if line in self.interrupting and current.items == 0 and not current.text:
+            current.text = became_text = empty or (current.ordered and token.info != "1")
+        if not current.text:
+            return False
+        # The whole span goes in when the list turns to text, so that a long list is not walked
+        # item by item, whatever state its first line was in.
+        if became_text or line not in self.cut:
+            self._cut_list(current, line)
+        current.items += 1
+        return True
+
+    def _cut_list(self, current: _OpenList, line: int) -> None:
+        tail = max(line, current.span[1] - 1)
+        while tail > line and not self.lines[tail].strip(_BLANK_OR_QUOTE):
+            tail -= 1
+        for start in (line, tail):
+            # The run from a line that an earlier run holds ends where that one ends.
+            if start not in self.runs:
+                run = _run_from(self.lines, start)
+                self.runs.update(run)
+                self.cut.update(run)
+        self.cut.update(range(*current.span))
+        # A fence inside the list has no item to end it in the panel: it runs on.
+        first = bisect_left(self.fences, current.span[0])
+        if first < len(self.fences) and self.fences[first] < current.span[1]:
+            self.cut.update(range(self.fences[first], len(self.lines)))
 
     def _numbering(self, current: _OpenList, number: int) -> bool:
         """Tell whether the marker of an ordered item is numbering, and count the item."""
@@ -199,19 +735,23 @@ class _TitleBlock:
     children: list[Token]
 
 
-def _titles(tokens: list[Token]) -> dict[int, _TitleBlock]:
+def _titles(tokens: list[Token], cut: set[int]) -> dict[int, _TitleBlock]:
     """Find the blocks that could start with the number of a title, by the line each starts on.
 
     A title is the first line of a paragraph or a heading (ATX or setext) as the parser reads the
     block. A line that joins a paragraph (``1. a`` and ``2. b`` and then ``**3.** Million``) is no
-    block start and stays text.
+    block start and stays text, and so is a block that starts in the text of a refused list item
+    (see :class:`_ListReader`).
 
     :param tokens: The block tokens of the answer (see :func:`_ordered_markers`).
+    :param cut: The lines on which the panel shows a list item as text (see :class:`_ListReader`).
     :return: The blocks, with their text.
     """
     blocks: dict[int, _TitleBlock] = {}
     for token, inline in pairwise(tokens):
         if token.type not in ("paragraph_open", "heading_open") or not token.map:
+            continue
+        if token.map[0] in cut:
             continue
         children = [c for c in inline.children or [] if c.type != "text" or c.content]
         blocks[token.map[0]] = _TitleBlock(inline.content, token.type == "heading_open", children)
@@ -264,10 +804,10 @@ def _opens_and_closes_on_one_line(children: list[Token], start: int) -> bool:
             depth += 1
         elif child.type in ("em_close", "strong_close"):
             depth -= 1
-            if depth == 0:
-                return True
         elif child.type in ("softbreak", "hardbreak"):
             return False
+        if depth == 0:
+            break
     return True
 
 
@@ -283,12 +823,14 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     (``**1. Million``) or that cannot open (``__1. foo__bar``) is literal text, a heading that
     holds only ``1.`` has no title in it (nor ``**1.**`` alone, nor ``**1.**-5``, where no blank
     follows the emphasis, nor ``**1.*** Title``, where a mark is left over, nor a number whose
-    text starts on the next line, as after a hard break or a backslash at the end of the line), and
-    a bare
-    ``1. Title`` in a paragraph opens a list instead. The text after the number is read as the
-    block holds it, with the marks of the emphasis that closes right after the number taken off,
-    not as the parser trims the line, because the panel shows what stands there: a no-break space
-    after ``1.`` makes it part of a word.
+    text starts on the next line, as after a hard break or a backslash at the end of the line),
+    and a bare ``1. Title`` in a paragraph opens a list instead. A line that ends in a backslash
+    and a blank (``**1.** \\ ``) is over-checked the same way: micromark reads that backslash as
+    text, so the panel shows text after the number, and the number is left checked, the safe
+    direction. The text after the number is read as the block holds it, with the marks of the
+    emphasis that closes right after the number taken off, not as the parser trims the line,
+    because the panel shows what stands there: a no-break space after ``1.`` makes it part of a
+    word.
 
     :param block: The paragraph or heading.
     :return: How many characters of emphasis come before the number and the number as written;
@@ -334,6 +876,20 @@ class _Marker:
     numbering: bool
 
 
+def _unsure_line(line: str) -> bool:
+    """Tell whether a line is one the two parsers read differently in too many ways for a rule.
+
+    These are a line that may start an HTML block, and a line that holds only a space of another
+    kind than a blank or a tab (a no-break space), which one parser counts as a blank line and the
+    other as text.
+
+    :param line: One line of the answer.
+    :return: Whether nothing from this line to the end of the answer is read as numbering.
+    """
+    rest = _DEFINITION_PREFIX.sub("", line)
+    return bool(_HTML_START.match(rest)) or (rest.strip() == "" and rest.strip(" \t") != "")
+
+
 class _MarkerReader:
     """The state of one pass over the lines that start a list item or a title.
 
@@ -353,6 +909,7 @@ class _MarkerReader:
         self.date = date
         self.markers: list[_Marker] = []
         self.last_title: int | None = None
+        self.blocked: set[int] = set()
 
     def _add(self, number: int, start: int, stop: int, numbering: bool) -> None:
         """Add the marker whose number and closing mark lie at a place on a line.
@@ -400,6 +957,9 @@ class _MarkerReader:
                 if self.date.match(line, found.start()):
                     return None
             position = _skip(_BEFORE_MARKER, line, found.end())
+            if line[: found.start()].strip() and "\t" in line[found.end() : position]:
+                self.blocked.update(_run_from(self.lines, number))
+                return None
         return position
 
     def _title(self, number: int, block: _TitleBlock, position: int) -> None:
@@ -438,33 +998,61 @@ def _match_item(line: str, position: int, item: _ListItem) -> re.Match[str] | No
 def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str]) -> list[_Marker]:
     """Find the ordered list markers and the title numbers of a text, and tell which are numbering.
 
-    The parser says which lines start a list item and which start a paragraph or heading; the
-    markers of a line are then found by walking it: the indentation and the ``>`` of block quotes,
-    a bullet or an ordered marker for each item that starts on the line (``1. 2. x`` is two
-    items), then the marks of a heading and the title's number. A marker the walk does not find as
-    the parser reported it ends the walk of its line, so a doubt leaves a number checked. A title
-    number is numbering by the rule of a list's first number, on a chain of its own that only a
-    title that counted moves, so a number the check reports never makes the next one numbering,
-    and neither does a number kept whole because a dotted date starts at it (``## 1. 2. 2027``).
-    There is one title chain for the whole answer, whatever the titles sit in, and a list chain
-    is keyed by the number of quotes and of items around a list, not by the item it sits in; both
-    are design choices, bounded by the rules in :class:`_ListReader`. A number the parser reads as
-    text is no marker: a line joined to the paragraph before it, ``(3)``, a full-width digit, a
-    number in code or in an HTML block.
+    The parser says which lines start a list item and of what kind, left to right, and which
+    start a paragraph or heading; the markers of a line are then found by walking it: the
+    indentation and the ``>`` of block quotes, then a bullet or an ordered marker, again for each
+    item that starts on the line (``1. 2. x`` is two items), then the marks of a heading and the
+    title's number. A marker the walk does not find as the parser reported it (another kind,
+    another number or closing mark) ends the walk of its line, and it and what follows it on the
+    line are not read as numbering, so a doubt leaves a number checked. So does a tab after a
+    marker that is not the first on its line: the parsers count the columns of a tab inside the
+    prefix of a quote or an item differently, so one may take what follows for code, and the
+    paragraph the lines after it join.
+
+    A number is numbering where the panel shows list numbering (see :class:`_ListReader`), and a
+    title number is numbering by the same kind of rule on a chain of its own: it is 1, or equals
+    or is one more than the number of the last title that counted (see :func:`_title_number`).
+    Only a title that counted moves the chain, so a number the check reports (``**7.** Million``)
+    never makes the next one numbering, and neither does a number kept whole because a dotted
+    date starts at it (``## 1. 2. 2027``), which is left for the check like any other. There is
+    one title chain for the whole answer: headings and bold titles share it, whatever they sit
+    in, and the list chains never mix with it. A list chain is keyed by the number of quotes and
+    of items around a list, not by the item it sits in, so lists in two items of the same depth
+    share one. Both are design choices: what a shared chain can wrongly skip is a number equal to
+    the last one or one more.
+
+    From the first line that may start an HTML block (``<`` and a letter, ``/``, ``!`` or ``?``,
+    after the quote and list marks) to the end of the answer, nothing is numbering. The two
+    parsers disagree on where such a block ends and on what it swallows under a list item, in
+    more shapes than are worth a rule each, so the numbers after it are checked, which costs a
+    warning in a rare answer and never a skipped number.
+
+    A number the parser reads as text is no marker: a line joined to the paragraph before it
+    (``The total is`` and ``3. Million`` on the next line), ``(3)``, a full-width digit, a number
+    in code or in an HTML block, and a bold or heading number that no title rule counts. A list
+    nested deeper than the parser's limit is text as well.
+
+    The lines are the ones the parser reads, with the bracket of a ``[n]:`` line escaped; the
+    escape comes after every marker, so the positions are the answer's.
 
     :param text: The answer, with the invisible characters already removed.
     :param ordinal: The pattern of a Czech ordinal (see :func:`break_ranges`).
     :param date: The pattern of a dotted date (see :func:`break_ranges`).
     :return: The markers, in order and apart.
     """
-    lines = _NEWLINE.split(text)
+    neutral = _neutralise_definitions(text)
+    lines = _NEWLINE.split(neutral)
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text))]
-    tokens = _MARKDOWN.parse(text)
-    items = _ListReader(tokens, lines, date).read()
-    titles = _titles(tokens)
+    tokens = _MARKDOWN.parse(neutral)
+    items, cut = _ListReader(tokens, lines, date).read()
+    titles = _titles(tokens, cut)
     reader = _MarkerReader(lines, starts, ordinal, date)
+    html = next((n for n, line in enumerate(lines) if _unsure_line(line)), len(lines))
     for number in sorted(items.keys() | titles.keys()):
-        reader.read_line(number, items.get(number, []), titles.get(number))
+        if number >= html:
+            break
+        if number not in reader.blocked:
+            reader.read_line(number, items.get(number, []), titles.get(number))
     return reader.markers
 
 
