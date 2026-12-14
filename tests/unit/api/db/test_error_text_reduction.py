@@ -5,6 +5,7 @@ was raised, so the traceback of any log record is reduced, not only the one of a
 Each text is built at run time, so no source line printed in a frame holds it.
 """
 
+import gc
 import json
 import logging
 import sys
@@ -158,6 +159,10 @@ class TestWhereAMessageCanHide:
         WHEN a record that holds it is rendered
         THEN the formatter does not raise, the output names the types and has no text
         """
+        # Free what earlier tests on this worker left for the collector now, at a shallow stack:
+        # near the recursion limit a finalizer reports through the unraisable hook, which pytest
+        # can no longer format there, so the test failed or passed with the test distribution.
+        gc.collect()
         exc_info = _exc_info_of(lambda: getattr(self, build)(text))
 
         printed = _render(formatter, exc_info)
