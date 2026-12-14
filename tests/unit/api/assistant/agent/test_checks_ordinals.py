@@ -208,8 +208,7 @@ class TestOrdinalRunsInLinearTime:
               100 000
         WHEN the numbers are checked, and checked again with a copy of a name, each text read
              three times and the shortest time kept
-        THEN the full size takes at most eight times as long as the quarter (a linear reader
-             takes about four, a quadratic one about sixteen) and under thirty seconds
+        THEN the time grows in proportion to the length
         """
 
         def read(text):

@@ -125,7 +125,12 @@ class TestWhichNumbersAreListNumbering:
 
 
 def _indented_lines(characters):
-    """Build lines of one number each, indented one space more than the line before, to a length."""
+    """Build lines of one number each, indented one space more than the line before, to a length.
+
+    The indent grows by a space per line, so the number of lines grows with the square root of
+    the length. A reader quadratic in the characters is caught, one quadratic only in the lines
+    is not: that follows from the shape.
+    """
     lines = []
     length = 0
     while length + len(lines) + 5 <= characters:
@@ -157,8 +162,7 @@ class TestNumberingIsReadInLinearTime:
         GIVEN a list of about 100 000 characters, with one number or a new indentation per line,
               made once at a quarter of its size and once at its full size
         WHEN the numbers are checked, each list read three times and the shortest time kept
-        THEN the full size takes at most eight times as long as the quarter (a linear reader
-             takes about four, a quadratic one about sixteen) and under thirty seconds
+        THEN the time grows in proportion to the length
         """
         assert_linear_time(build, size, lambda text: find_ungrounded_numbers(text, [text]))
 

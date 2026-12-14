@@ -845,8 +845,7 @@ class TestTheReaderIsReadInLinearTime:
         GIVEN an answer of one repeated shape that makes a quadratic reader slow, made once at a
               quarter of its size and once at its full size
         WHEN the reader says what to break, each answer read three times and the shortest time kept
-        THEN the full size takes at most eight times as long as the quarter (a linear reader
-             takes about four, a quadratic one about sixteen) and under thirty seconds
+        THEN the time grows in proportion to the length
         """
         assert_linear_time(
             build, size, lambda answer: list_numbering.break_ranges(answer, _ORDINAL, _DATE)

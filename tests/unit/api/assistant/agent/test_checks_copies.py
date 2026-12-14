@@ -137,8 +137,7 @@ class TestCopies:
         GIVEN a hundred copies and an answer of a hundred thousand characters, made once at a
               quarter of its length and once at its full length
         WHEN it is checked, each answer read three times and the shortest time kept
-        THEN the full length takes at most eight times as long as the quarter (a linear reader
-             takes about four, a quadratic one about sixteen) and under thirty seconds
+        THEN the time grows in proportion to the length
         """
         copies = [f"Project number {i} of the long set" for i in range(100)]
 

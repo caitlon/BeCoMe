@@ -325,9 +325,8 @@ class TestWrapperTagStreamFilter:
         GIVEN a less-than sign and name, then thousands of pieces of blanks, made once at a
               quarter of the run and once at its full length
         WHEN they are fed through the filter, each run fed three times and the shortest time kept
-        THEN the closing sign still removes the tag, and the full run takes at most eight times as
-             long as the quarter (a linear filter takes about four, a rescan per piece about
-             sixteen) and under thirty seconds
+        THEN the closing sign still removes the tag, and the time grows in proportion to the
+             length
         """
 
         def feed_in_pieces(blanks: str) -> str:
@@ -345,8 +344,7 @@ class TestWrapperTagStreamFilter:
         GIVEN tens of thousands of opening signs followed by as many closing ones, made once at
               a quarter of the depth and once at its full depth
         WHEN they are removed, each text read three times and the shortest time kept
-        THEN the full depth takes at most eight times as long as the quarter (a linear reader
-             takes about four, a rescan per sign about sixteen) and under thirty seconds
+        THEN the time grows in proportion to the length
         """
 
         def nested(depth: int) -> str:

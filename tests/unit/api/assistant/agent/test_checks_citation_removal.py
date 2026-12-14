@@ -614,9 +614,8 @@ class TestCitationStreamFilter:
         GIVEN thousands of pieces of blanks, which are all held back until text follows, made
               once at a quarter of the run and once at its full length
         WHEN they are fed through the filter, each run fed three times and the shortest time kept
-        THEN the blanks are let out once the text arrives, and the full run takes at most eight
-             times as long as the quarter (a linear filter takes about four, a rescan of the run
-             per piece about sixteen) and under thirty seconds
+        THEN the blanks are let out once the text arrives, and the time grows in proportion to
+             the length
         """
 
         def feed_in_pieces(blanks: str) -> str:
