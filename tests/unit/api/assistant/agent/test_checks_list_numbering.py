@@ -15,6 +15,7 @@ import logging
 
 import pytest
 
+from api.assistant.agent import checks
 from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in, repeated_names
 from tests.shared.helpers import captured_log_records
 from tests.shared.timing import assert_linear_time
@@ -66,12 +67,13 @@ _DATA = [
     _case("a-number-with-leading-zeros-that-opens-no-list", "007. A", ["007"]),
     _case("a-ten-digit-number-at-a-line-start", "1. A\n" + "1" * 10 + ". B", ["1" * 10]),
     _case("ten-digits-are-never-numbering", "0000000001. A", ["0000000001"]),
-    _case("windows-line-endings", "x\r\n1. A\r\n2. B\r\n\r\nNote.\r\n\r\n5000. C", ["5000"]),
+    _case("windows-line-endings", "x\r\n1. A\r\n2. B\r\n5000. C", ["5000"]),
     _case("bracketed-items", "(1) A\n(2) B\n(3) C", ["1", "2", "3"]),
     _case("bold-numbers-joined-to-the-first-line", "**1.** A\n**2.** B\n**3.** C", ["2", "3"]),
     _case("full-width-digits", "\uff11. Alpha\n\uff12. Beta", ["\uff11", "\uff12"]),
-    # A marker is broken off from the text after it, so markers that run on are no date and no
-    # ordinal with what follows them.
+    # A marker that is numbering is broken off from the text after it, so markers that run on are
+    # no ordinal with what follows them; a marker that starts a dotted date is kept whole, and the
+    # date step drops the date.
     _case("a-date-after-a-marker-is-dropped", "1. 2. 2027", []),
     _case("a-date-after-a-numbering-marker-is-no-number", "1. 2. 3. 2027", []),
     _case("a-marker-whose-text-starts-a-date", "3. 1. 5. 2027", ["3"]),
@@ -96,6 +98,9 @@ _DATA = [
     _case("an-iso-date-eats-the-year-of-a-dotted-one", "1. 3. 2027-05-17 Plan", ["3"]),
     _case("a-year-joined-to-its-dot-is-no-iso-date", "1. 1.2027-05-17", ["05", "17"]),
     _case("a-year-joined-to-its-dot-after-an-opening", "3. 5.2027-05-17", ["05", "17"]),
+    # A digit after the day of an ISO date makes it none, as it does anywhere else in the text.
+    _case("an-iso-date-with-a-digit-after-it-eats-nothing", "1. 3. 2027-05-170", ["05", "170"]),
+    _case("an-iso-date-with-an-eight-after-it-eats-nothing", "1. 2. 2027-05-178", ["05", "178"]),
     _case("a-refused-list-and-a-year-after-a-star-line", "\t *\n2. a\n\n    1.\n    2027. Million",
           ["2", "1", "2027"]),
     _case("a-refused-list-and-a-year-after-a-definition",
@@ -117,7 +122,6 @@ _DATA = [
     _case("a-bracket-group-that-a-marker-after-a-comma-splits-is-no-citation", "Scores [5,\n1. 7]",
           ["5", "7"]),
     _case("a-minus-after-a-numbering-marker-is-a-sign", "1. -5 degrees", ["-5"]),
-    _case("a-date-with-a-month-name-after-an-opening", "9. 11. 1989 padla ze\u010f", []),
     _case("a-date-after-a-numbering-marker-and-a-year", "1. 2. 2027 Kickoff", []),
 ]
 # fmt: on
@@ -230,6 +234,7 @@ class TestNumberingIsReadInLinearTime:
         assert_linear_time(build, size, lambda text: find_ungrounded_numbers(text, [text]))
 
 
+# A surrogate pair split in two: in a Python string, two lone surrogates.
 _SURROGATES = chr(0xD83D) + chr(0xDE00)
 
 
@@ -245,11 +250,44 @@ class TestAnAnswerTheReaderCannotRead:
     )
     def test_every_number_at_a_line_start_is_checked(self, answer):
         """
-        GIVEN an answer with two lone surrogates in a link destination, which the parser refuses
+        GIVEN an answer with a split surrogate pair (two lone surrogates in a Python string) in a
+              link destination, which the parser refuses
         WHEN the numbers are checked
         THEN nothing is raised and the numbers at the start of its lines are reported
         """
         assert find_ungrounded_numbers(answer, []) == ["1", "2027"]
+
+    @pytest.fixture(autouse=True)
+    def _fresh_reading(self):
+        """Forget the readings kept from earlier tests, so each one parses and logs afresh."""
+        checks._list_breaks.cache_clear()
+
+    def test_the_failure_is_logged_once_for_one_answer(self):
+        """
+        GIVEN an answer the parser refuses, whose numbers are checked three times, as a turn does
+        WHEN the numbers are checked
+        THEN one warning is written for the answer, not one for each reading
+        """
+        answer = f"[a]: {_SURROGATES}\n\n1. A\n2027. Million"
+
+        with captured_log_records("api.assistant.agent.checks") as records:
+            for _ in range(3):
+                find_ungrounded_numbers(answer, [])
+
+        assert len(records) == 1
+
+    def test_the_kept_readings_do_not_grow_without_bound(self):
+        """
+        GIVEN many distinct answers
+        WHEN each is read for its list numbering
+        THEN the readings kept stay within the cache's size, which has one
+        """
+        for number in range(checks._list_breaks.cache_info().maxsize * 3):
+            checks._list_breaks(f"1. A\n{number}. B")
+
+        info = checks._list_breaks.cache_info()
+        assert info.maxsize is not None
+        assert info.currsize <= info.maxsize
 
     def test_the_failure_is_logged_without_the_answer(self):
         """

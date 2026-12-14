@@ -104,12 +104,12 @@ _SETTINGS = settings(max_examples=_MAX_EXAMPLES, deadline=None, derandomize=True
 
 # The pieces of a list-shaped answer, built from CommonMark containers. A list is an ordered list
 # (``.`` or ``)``) at the top, in a block quote, or in the item of a bullet list, written after a
-# blank line; its first item is written with 1, with a number that goes on from an earlier list
-# at the same place, or with a number that is data, and its later items with any number, which
-# the panel never shows. A title is a bold or heading number at the start of a paragraph. A
-# paragraph between the blocks keeps lists apart. The words hold no digit and start with a
-# capital, so that no ordinal rule can hide a number, and the data numbers are four digits, so
-# that none can be a chain number.
+# blank line; its first item is written with 1, with a number that goes on from an earlier list at
+# the same place, or with a number that is data, and its later items with 1, with their place in the
+# list, with a repeat of the item before, or with a number off its place, which is data. A title is
+# a bold or heading number at the start of a paragraph. A paragraph between the blocks keeps lists
+# apart. The words hold no digit and start with a capital, so that no ordinal rule can hide a
+# number, and the data numbers are four digits, so that none can be a chain number.
 # fmt: off
 _LIST_CLOSERS = [".", ")"]
 _LIST_WORDS = ["Alpha", "Beta", "Budget plan", "Units", "First item", "Plan"]
@@ -502,11 +502,12 @@ def _goes_on(number: str, last: int | None) -> bool:
 def _list_turns(draw: st.DrawFn) -> _ListTurn:
     """Draw an answer of lists, titles and paragraphs, and copies of names that may cover a marker.
 
-    The numbers are sorted as the panel shows them: a list that opens at 1 or goes on from the
-    last list at the same place (the same number of quotes and of items around it) has its
-    opening number as numbering, any other opening number is data and moves no chain, and a later
-    item's number is never shown. A title number follows the same rule on a chain of its own. A
-    line that joins a paragraph, or that is indented as code, is text, so its number is data.
+    The numbers are sorted as the panel shows them: a list that opens at 1 or goes on from the last
+    list at the same place (the same number of quotes and of items around it) has its opening number
+    as numbering, any other opening number is data and moves no chain, and a later item's number is
+    numbering where it is 1, its place or a repeat, and data anywhere else. A title number follows
+    the same rule on a chain of its own. A line that joins a paragraph, or that is indented as code,
+    is text, so its number is data.
     """
     blocks: list[str] = []
     candidates: list[str] = []
@@ -679,11 +680,11 @@ _ORDINAL_PREFIXES = ["", "Ve ", "na ", "v ", "Podle "]
 _ORDINAL_TAKERS = [
     "kroku", "místě", "ročník", "st.", "nejlepší", "hodnota", "sloupci",
 ]
+_ORDINAL_DASH_RUN = "{a}. - {b}. {w}"
 _ORDINAL_RUNS = [
     "{a}. {w}", "{a}. a {b}. {w}", "{a}., {b}. a {c}. {w}", "{a}.\u2013{b}. {w}",
-    "{a}. do {b}. {w}", "{a}. - {b}. {w}",
+    "{a}. do {b}. {w}", _ORDINAL_DASH_RUN,
 ]
-_ORDINAL_DASH_RUN = "{a}. - {b}. {w}"
 _ORDINAL_DATA = ["57", "68", "79", "86", "93"]
 _ORDINAL_DATA_WORDS = ["million", "units", "total", "pilot"]
 _ORDINAL_DATA_SENTENCES = ["The value {n}. {w} here", "{n}. {w} more"]

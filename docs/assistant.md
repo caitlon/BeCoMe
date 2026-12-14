@@ -228,7 +228,7 @@ without calling any model.
   the panel shows 3. The first item shows the number it was written with. That number counts as list
   numbering when it is 1, or when it equals the count the last numbering list in the same place
   ended on, or is one more. A place is the pair of how many block quotes and how many list items
-  (bullet or ordered) enclose the list, and `.` and `)` lists share a place; the item a list sits in
+  (bullet or ordered) enclose the list, and `.` and `)` lists share a place. The item a list sits in
   does not matter. A list that goes on after a paragraph or a nested list keeps counting. Any other
   opening number, such as a year or a total, is checked, and so is only that number: `3. A` then
   `4. B` reports 3, and a list that opens at 7 does not make a later list that opens at 8 a
@@ -303,21 +303,22 @@ attached to the wrong quantity passes. Numbers written as words are not checked,
 number written inside a URL or a link's target.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
-Both follow CommonMark, but a few odd shapes read differently. Where only markdown-it opens a list
-or starts a title, the check reads the line as text, so its number is checked and the panel may show
-it as numbering. The cost is a warning the reader cannot explain. The other way round is a number
-the check skips that the panel shows as text. The check is built so that this can hide very little:
-an item after the first is skipped only when its number is 1, its place in the list or a repeat of
-the item before it, and a first item only when its number is 1 or goes on from the last list at the
-same place. So the only numbers that can be skipped wrongly are 1, a number that continues a chain,
-a repeat, and a number equal to its place counted from the first number of its list. That first
-number is checked unless it is 1 or continues a chain, so where the parsers differ a checked 2024
-lets the 2025 and 2026 after it be skipped. A known remainder is rare: where the two parsers end an earlier list in different
-places, a first item written with 2, 3 or 5 can be read as going on from it, and so skipped, while
-the panel shows it as text. Another rare remainder: markdown-it does not see an indented code block
-that micromark sees after a list item that the panel reads as text, and the panel then also refuses
-the list that follows the code when it opens at a number other than 1 or has nothing after its
-marker. The same bound holds: only a number equal to its place can be skipped.
+Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
+starts a title, or where one of the reader's guards falls back to text on a shape the panel shows as
+a list, the number is checked and the panel may show it as numbering. The cost is a warning the
+reader cannot explain. The other way round is a number the check skips that the panel shows as text.
+The check is built so that this can hide very little: an item after the first is skipped only when
+its number is 1, its place in the list or a repeat of the item before it, and a first item only when
+its number is 1 or goes on from the last list at the same place. So the only numbers that can be
+skipped wrongly are 1, a number that continues a chain, a repeat, and a number equal to its place
+counted from the first number of its list. That first number is checked unless it is 1 or continues
+a chain, so where the parsers differ a checked 2024 lets the 2025 and 2026 after it be skipped. A
+known remainder is rare: where the two parsers end an earlier list in different places, a first item
+written with 2, 3 or 5 can be read as going on from it, and so skipped, while the panel shows it as
+text. Another rare remainder: markdown-it does not see an indented code block that micromark sees
+after a list item that the panel reads as text, and the panel then also refuses the list that
+follows the code when it opens at a number other than 1 or has nothing after its marker. The same
+bound holds: only a number equal to its place can be skipped.
 
 The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
 than 1, or nothing after the marker) does so when it is nested in the first item of its line,

@@ -11,6 +11,7 @@ from collections import deque
 from collections.abc import Callable, Collection, Iterable
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
+from functools import lru_cache
 
 from api.assistant.agent.list_numbering import break_ranges
 from api.utils.invisible import strip_invisible
@@ -60,14 +61,14 @@ _CITED_RANGE = re.compile(r"(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?")
 # makes the scan run to the end of the text once per bracket.
 _LINK_TARGET = re.compile(r"\]\([^()\[\]\s]+\)")
 _BARE_URL = re.compile(r"https?://\S+")
-_DATE_ISO = re.compile(r"(?<![\w.])\d{4}-\d{2}-\d{2}(?!\d)")
-_DATE_DOTTED = re.compile(r"(?<![\w.])\d{1,2}\. ?\d{1,2}\. ?\d{4}(?!\d)")
+_ISO_REST = r"-\d{2}-\d{2}(?!\d)"
+_DOTTED_HEAD = r"(?<![\w.])\d{1,2}\. ?\d{1,2}\."
+_DATE_ISO = re.compile(rf"(?<![\w.])\d{{4}}{_ISO_REST}")
+_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD} ?\d{{4}}(?!\d)")
 # A dotted date as it stands when the scan reaches it: no ISO date takes its year (``2027-05-17``),
 # which the scan drops first. The list reader leaves a list marker alone where such a date starts.
 # A year joined to its dot (``1.2027-05-17``) is no ISO date: the scan's own lookbehind refuses it.
-_DATE_AT_MARKER = re.compile(
-    r"(?<![\w.])\d{1,2}\. ?\d{1,2}\.(?: \d{4}(?!\d|-\d\d-\d\d)|\d{4}(?!\d))"
-)
+_DATE_AT_MARKER = re.compile(rf"{_DOTTED_HEAD}(?: \d{{4}}(?!\d|{_ISO_REST})|\d{{4}}(?!\d))")
 # A word, its hyphen-joined digit run, and its dot- or comma-joined digit tail (v1.2.3,
 # Qwen3,5, COVID-19.5). Whether the word holds a digit and a letter, or is a capitalised
 # name before a hyphen and digits, is decided in _drop_words. A word never starts right
@@ -868,17 +869,6 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
     return drops
 
 
-def _map_ranges(index: list[int], ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """Move ranges of a text to the same characters in a text made from it.
-
-    :param index: For each character of the made text, the position it came from; it grows with
-        every character, as the index of :func:`_replace_mapped` does.
-    :param ranges: ``(start, end)`` pairs in the first text, in order and apart.
-    :return: The pairs in the made text: the characters whose origin lies in each range.
-    """
-    return [(bisect_left(index, start), bisect_left(index, end)) for start, end in ranges]
-
-
 def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str]) -> tuple[str, list[int]]:
     """Replace every verbatim copy of a free-text field in a text by a filler.
 
@@ -1098,24 +1088,27 @@ def repeated_names(answer: str, names: Iterable[str]) -> list[str]:
     return [name for name in names if _copy_prefixes([name]) & matched]
 
 
-def _list_breaks(text: str) -> list[tuple[int, int]]:
+@lru_cache(maxsize=32)
+def _list_breaks(text: str) -> tuple[tuple[int, int], ...]:
     """Find the list markers to break off, or none when the reader cannot read the answer.
 
     The reader parses the answer with markdown-it, which raises on an answer the regular
-    expressions never minded (two lone surrogates in a link destination). The answer then has no
-    structure: every number at the start of a line is checked, as it was before the reader.
+    expressions never minded (a split surrogate pair, two lone surrogates in a Python string, in a
+    link destination). The answer then has no structure: every number at the start of a line is
+    checked, as it was before the reader. A turn reads the same text several times, so the reading
+    is kept for the last few texts: one parse, and one warning, for each distinct text.
 
     :param text: The answer, with the invisible characters already removed.
     :return: The ranges of the markers that are list numbering (see :func:`break_ranges`).
     """
     try:
-        return break_ranges(text, _ORDINAL, _DATE_AT_MARKER)
+        return tuple(break_ranges(text, _ORDINAL, _DATE_AT_MARKER))
     except ValueError as error:  # UnicodeError is a ValueError
         logger.warning(
             "assistant answer could not be read for list numbering, all its numbers are checked",
             extra={"event": "assistant_list_numbering_unread", "reason": type(error).__name__},
         )
-        return []
+        return ()
 
 
 def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] = ()) -> str:
@@ -1148,7 +1141,8 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     text = strip_invisible(answer)
     breaks = _list_breaks(text)
     text, index = _mask_copies(text, copies, kept)
-    text = _replace_ranges(text, _map_ranges(index, breaks), _BREAK)
+    moved = [(bisect_left(index, start), bisect_left(index, end)) for start, end in breaks]
+    text = _replace_ranges(text, moved, _BREAK)
     for find, filler, _is_drop in _DROP_STEPS:
         text = _replace_ranges(text, find(text), filler)
     return _drop_ordinals(_drop_words(text))
@@ -1235,23 +1229,23 @@ def find_ungrounded_numbers(
     chat panel shows as such (see :mod:`api.assistant.agent.list_numbering`): an item of a list
     after the first when it is written with 1, with its place in the list or with the number of the
     item before it, the first item when it is 1 or goes on from an earlier list, and the number a
-    title starts with. Any other number the panel shows is checked like a number anywhere, an opening above 1 and
-    a joined line (``3.`` under a line of text) among them. A number is then a digit run, with a
-    sign when a minus opens the text or follows whitespace, an opening bracket, an equals sign or a
-    separator (comma, semicolon, colon), and never one that sits next to a letter or an underscore,
-    so a number glued to a unit (``8mm``, ``5 000km``, ``12.5m2``) is not checked. The digit class
-    of the patterns matches every Unicode decimal digit, full-width ones included, and stays that
-    way because the patterns also rely on Unicode word characters: a full-width digit is a number
-    like an ASCII one. Thousands may be grouped with spaces (``1 000``), commas (``1,234.56``) or
-    dots with a decimal comma (``1.000,50``). A token is read every way it can be, and is grounded
-    when one reading has all its numbers grounded: ``14,19`` is 14.19 or 14 and 19, ``1,234`` is
-    1234 or 1 and 234, ``1.234`` is 1.234 or 1234, ``12.345.678`` is only 12345678, ``6,8.75,11`` is
-    three numbers, and ``100 200 300`` is one number or three. A group of exactly three digits that
-    starts with zero (``5,000,000``, ``5 000``) is a thousands group and never a list member, but
-    ``5,000`` still passes when the data holds 5, because a comma before three digits may be a
-    decimal comma. ``1.422,7`` is one number with dot-grouped thousands and a decimal comma, never a
-    list of two, unless a dot or a comma and a digit follow it (``(1.500,2.500)``,
-    ``(1.884,90,12.1)`` are lists).
+    title starts with. Any other number the panel shows is checked like a number anywhere, an
+    opening above 1 and a joined line (``3.`` under a line of text) among them. A number is then a
+    digit run, with a sign when a minus opens the text or follows whitespace, an opening bracket, an
+    equals sign or a separator (comma, semicolon, colon), and never one that sits next to a letter
+    or an underscore, so a number glued to a unit (``8mm``, ``5 000km``, ``12.5m2``) is not checked.
+    The digit class of the patterns matches every Unicode decimal digit, full-width ones included,
+    and stays that way because the patterns also rely on Unicode word characters: a full-width digit
+    is a number like an ASCII one. Thousands may be grouped with spaces (``1 000``), commas
+    (``1,234.56``) or dots with a decimal comma (``1.000,50``). A token is read every way it can be,
+    and is grounded when one reading has all its numbers grounded: ``14,19`` is 14.19 or 14 and 19,
+    ``1,234`` is 1234 or 1 and 234, ``1.234`` is 1.234 or 1234, ``12.345.678`` is only 12345678,
+    ``6,8.75,11`` is three numbers, and ``100 200 300`` is one number or three. A group of exactly
+    three digits that starts with zero (``5,000,000``, ``5 000``) is a thousands group and never a
+    list member, but ``5,000`` still passes when the data holds 5, because a comma before three
+    digits may be a decimal comma. ``1.422,7`` is one number with dot-grouped thousands and a
+    decimal comma, never a list of two, unless a dot or a comma and a digit follow it
+    (``(1.500,2.500)``, ``(1.884,90,12.1)`` are lists).
 
     A token that fits no reading (``1,000,5``, ``5.5,000``, ``0.000.000``) is reported
     as written, even when the grounding holds the same text.
