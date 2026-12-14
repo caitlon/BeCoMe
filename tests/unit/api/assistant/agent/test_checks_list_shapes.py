@@ -5,9 +5,10 @@ The shapes are in ``tests/shared/assistant_list_shapes.json``, which the fronten
 (react-markdown, so micromark) and asserts the lists, the items and the text the panel shows. This
 file asserts that the number check reads the same lists, with the parser it uses (markdown-it and
 the rules of ``checks.py`` for what the two read differently), and reports the numbers listed
-for it: those the panel shows as text, and the opening numbers above 1 of the lists it shows. A
-shape that the two tests read differently is a number the check skips and the reader sees, so a
-new one goes in the file first.
+for it, the numbers the check reports with no grounding: a number the panel shows as text, an
+opening number above 1, a later item off its place, a number on a line the reader leaves checked.
+A shape that the two tests read differently is a number the check skips and the reader sees, so
+a new one goes in the file first.
 """
 
 import json
@@ -75,8 +76,9 @@ class TestSharedShapes:
 
     def test_the_check_reports_the_numbers_the_file_lists(self, shape):
         """
-        GIVEN a shape and the numbers the check reports for it: those the panel shows as text,
-              and the opening numbers above 1 of the lists it shows
+        GIVEN a shape and the numbers the check reports for it with no grounding, such as a
+              number the panel shows as text, an opening number above 1, a later item off its
+              place or a number on a line the reader leaves checked
         WHEN the numbers are checked against no grounding
         THEN exactly those numbers are reported
         """
