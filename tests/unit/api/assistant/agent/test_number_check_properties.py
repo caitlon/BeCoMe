@@ -80,9 +80,12 @@ _MARKERS = [
     # Shapes that may be a list marker, a title's number or text, as the parser reads the lines
     # around them (the pieces come in any order, so which of these a draw accepts is not fixed).
     "\n1. ", "\n2. ", "\n1) ", "\n2) ", "\n(1) ", "\n(2) ", "- ", "2. pilot ", "3. Plan ",
-    "\n-  1. \n", " -1.*_\t", "\n>  1. ", "\n#  1. ", "\n*  1.* ", "\n_  1. ",
+    "\n-  1. x\n", " -1.*_\t", "\n>  1. x", "\n#  1. ", "\n*  1.* ", "\n_  1. ",
+    "\n**1.** ", "\n**1. Plan** ", "\n## 2. Plan\n", "\n1. 2. ", "\n+ 1. ", "\n   1. ", "\n    1. ",
+    "\n> 1. ", "\n- - ", "\n1.\t",
     # A number that opens no list and follows none: checked.
-    "\n5000. ", "\n2027) ", "\n# 2027. ", "\n>  4. ", "\n-  4. \n", "\n(7) ", "\n9. Total ",
+    "\n5000. ", "\n2027) ", "\n# 2027. ", "\n>  4. x", "\n-  4. x\n", "\n(7) ", "\n9. Total ",
+    "\n**7.** ", "\n## 8. Plan\n",
 ]
 # Czech ordinals (alone, in runs, glued to a name that the scan takes away) and numbers before
 # words that no ordinal takes: the first group is no data, the second is checked.
