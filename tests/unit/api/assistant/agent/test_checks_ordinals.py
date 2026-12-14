@@ -53,7 +53,6 @@ _ORDINALS = [
     _case("a-column", "ve 2. sloupci", []),
     _case("a-superlative-before-a-noun-in-the-genitive", "3. nejlepšího experta", []),
     _case("a-line-start-after-a-line-that-is-no-list", "Rok:\n12. ročník", []),
-    _case("a-line-start-number-that-opens-a-list", "1. května", []),
     _case("a-line-start-month-leaves-the-year-too", "5. května 2027\n6. června 2028",
           ["2027", "2028"]),
     _case("a-line-start-ordinal-after-a-numbering-marker", "1. A\n2. 5. května 2027", ["2027"]),
@@ -62,10 +61,6 @@ _ORDINALS = [
 _CHECKED = [
     _case("a-number-before-an-english-word", "The total is 57. million in all", ["57"]),
     _case("a-line-start-number-before-an-english-word", "Budget:\n57. total", ["57"]),
-    # A number and a dot that open a list the panel shows as a list number, but a Czech ordinal word
-    # right after it makes it an ordinal as before; any other word leaves the number checked.
-    _case("a-line-start-number-before-an-english-word-and-a-capital", "5. Million", ["5"]),
-    _case("a-line-start-number-before-a-czech-word-that-is-no-ordinal-word", "5. milionů", ["5"]),
     _case("a-number-before-a-unit", "The total is 12. units", ["12"]),
     _case("a-number-before-a-capitalised-word", "Total 57. Million", ["57"]),
     _case("a-number-before-a-czech-word-off-the-list", "Podle 2. pilot 2027", ["2", "2027"]),

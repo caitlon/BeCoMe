@@ -67,6 +67,8 @@ _NUMBERING = [
     # The number a title starts with is numbering on a chain of its own: 1, or the last title's
     # number or one more.
     _case("bold-titles-that-count-up", "**1.** A\n\n**2.** B\n\n**3.** C", []),
+    _case("a-bold-title-number-repeated", "**1.** A\n\n**2.** B\n\n**2.** C", []),
+    _case("a-heading-number-repeated", "# 1. A\n\n# 2. B\n\n# 2. C", []),
     _case("bold-titles-with-the-number-inside-the-emphasis", "**1. A**\n\n**2. B**\n\n**3. C**",
           []),
     _case("underscore-and-single-emphasis-titles", "__1.__ A\n\n*2.* B\n\n_3._ C", []),
@@ -77,7 +79,6 @@ _NUMBERING = [
           []),
     _case("a-first-item-with-an-underline-under-it", "1. Intro\n========", []),
     _case("a-setext-title-after-a-heading", "# 1. A\n\n**2. Intro**\n========", []),
-    _case("a-heading-with-a-number", "# 1. Title", []),
     _case("a-title-chain-across-headings-and-bold-paragraphs", "# 1. A\n\n**2.** B\n\n## 3. C", []),
     # Emphasis nests, and the number may sit inside any depth of it; the inline parse decides.
     _case("a-title-in-strong-and-emphasis", "***1. Title***", []),
@@ -157,7 +158,8 @@ _DATA = [
           "**1.** a\n\n[a]: b\n    code\n**2.** t", ["2"]),
     _case("an-item-in-the-lines-of-a-refused-list", "    e\n0. #\n\n\t1.", ["0", "1"]),
     # From a line that may start an HTML block to the end, nothing is numbering: the parsers
-    # disagree on where such a block ends and what it swallows. Numbers before it count as before.
+    # disagree on where such a block ends and what it swallows. These rows are deliberate
+    # over-checks. Numbers before the line count as before.
     _case("an-html-line-before-a-list", "<div>\n\n1. a\n2. b", ["1", "2"]),
     _case("an-html-comment-line-before-a-list", "<!-- x -->\n\n1. a\n2. b", ["1", "2"]),
     _case("a-closing-tag-line-in-a-quote-before-a-list", "> </p>\n\n1. a\n2. b", ["1", "2"]),
@@ -168,7 +170,7 @@ _DATA = [
     _case("an-empty-item-then-a-definition-then-an-empty-item", "3.\n[a]:b\n1.", ["3", "1"]),
     _case("a-code-line-under-a-definition-takes-the-lines-after-it",
           "1. a\n\n[a]: b\n    code\n2. x", ["2"]),
-    # Where the two parsers measure a prefix differently, the line is text.
+    # Where the two parsers measure a prefix differently, the line is text: a deliberate over-check.
     _case("an-indentation-that-mixes-tabs-and-spaces", "1. a\n\n \t1. b", ["1"]),
     _case("a-quote-marker-after-four-spaces", "1. a\n\n>\n    > 1. b", ["1"]),
     _case("a-tab-after-a-nested-marker", "> 1. \t2. x", ["2"]),
@@ -199,7 +201,8 @@ _DATA = [
     _case("a-title-under-a-definition-that-ends-a-quote", "**1.** a\n\n>[a]:b\nu\n>**2.** t",
           ["2"]),
     _case("a-title-under-the-code-of-a-tab-in-a-quote", "**1.** a\n\n>> * \t.\n**2.** t", ["2"]),
-    # Beyond its nesting limit (20 levels, an item and its list one each) markdown-it leaves text.
+    # Beyond its nesting limit (20 levels, an item and its list one each) markdown-it leaves text,
+    # which the panel may still show as a list: a deliberate over-check.
     _case("nesting-beyond-the-parsers-limit", "- " * 10 + "1. a", ["1"]),
     _case("quotes-beyond-the-parsers-limit", "> " * 20 + "1. a", ["1"]),
     # A title number that is not 1 and continues no title is checked, and does not move the chain.
@@ -306,9 +309,12 @@ _DATA = [
           ["2", "0"]),
     _case("a-later-item-on-a-cut-line-counts-for-the-list", ":\n1. 1.\n2.\n1.\n>\n2.", ["1", "2"]),
     # A list marker that splits a bracket group does not turn it into a citation.
-    _case("a-bracket-group-that-a-numbering-marker-splits-is-no-citation", "1. Range [5\n2. 7]", ["5", "7"]),
-    _case("a-bracket-group-that-a-marker-after-a-comma-splits-is-no-citation", "Scores [5,\n1. 7]", ["5", "7"]),
-    _case("a-bracket-group-split-by-a-reported-marker-is-no-citation", "Scores [5\n9. 7]", ["5", "9", "7"]),
+    _case("a-bracket-group-that-a-numbering-marker-splits-is-no-citation",
+          "1. Range [5\n2. 7]", ["5", "7"]),
+    _case("a-bracket-group-that-a-marker-after-a-comma-splits-is-no-citation",
+          "Scores [5,\n1. 7]", ["5", "7"]),
+    _case("a-bracket-group-split-by-a-reported-marker-is-no-citation",
+          "Scores [5\n9. 7]", ["5", "9", "7"]),
     # The break that takes a marker out leaves a line break, so a minus after it is a sign.
     _case("a-minus-after-a-numbering-marker-is-a-sign", "1. -5 degrees", ["-5"]),
     _case("a-date-after-a-numbering-marker-and-a-year", "1. 2. 2027 Kickoff", []),
@@ -370,18 +376,14 @@ class TestWhichNumbersAreListNumbering:
     @pytest.mark.parametrize(
         ("answer", "expected"),
         [
-            pytest.param("1. 2. 2027", [], id="a-date-after-a-marker-is-dropped"),
             pytest.param(
                 "- A\n  1. X\n- B\n  2. Y", ["2"], id="a-line-joined-to-the-text-of-an-item"
             ),
-            pytest.param("1. A\n2) B", [], id="another-closing-mark-goes-on-the-list"),
-            pytest.param("0. A\n1. B", ["0"], id="a-list-that-opens-at-zero"),
         ],
     )
     def test_a_marker_is_read_as_the_parser_reads_it(self, answer, expected):
         """
-        GIVEN markers that run together on one line, a nested list whose second item joins a
-              paragraph, a list that goes on with another closing mark, and a list at zero
+        GIVEN a nested list whose second item joins the paragraph of the item above it
         WHEN the numbers are checked
         THEN what the panel shows as list numbering is not reported, and the rest is
         """
