@@ -605,21 +605,21 @@ class _ListReader:
     def _goes_on_across(self, closed: _OpenList, start: int) -> bool:
         """Tell whether the lines between two lists leave them one list for the panel.
 
-        Blank lines do. Definitions do only under a paragraph or another definition, which a
-        definition cannot interrupt, so the panel reads it as a line of the same paragraph; a
-        definition under a heading, a fence, code or any other block ends the list, and so does a
-        blank line between the content of the first list and a definition.
+        markdown-it keeps one list across blank lines, so two lists that follow each other have
+        definitions between them. The panel reads a definition as a line of the paragraph above,
+        which a definition cannot interrupt, so the lists are one only when the first ends in a
+        paragraph or in another definition; under a heading, a fence, code or any other block,
+        and after a blank line, a definition ends the list.
 
         :param closed: The list that closed just before.
         :param start: The line the next list starts on.
+        :return: Whether the second list goes on the first.
         """
         previous = _last_content_line(self.lines, self.covering, closed.span[1])
-        gap = self.lines[previous + 1 : start]
-        if not _only_one_kind(gap):
+        if not _only_one_kind(self.lines[previous + 1 : start]):
             return False
         last = self.covering.get(previous)
-        under_text = last is None or last[0] == "paragraph_open"
-        return under_text or not any(line.strip(_BLANK_OR_QUOTE) for line in gap)
+        return last is None or last[0] == "paragraph_open"
 
     def _open_list(self, index: int, token: Token) -> None:
         span = (token.map[0], token.map[1]) if token.map else (0, 0)

@@ -506,6 +506,10 @@ _PARITY = [
           "> \t> > \t7. a\n> \t> > \t8. b"),
     _case("a-tab-between-three-quote-marks", "> \t>\t> 7. a\n> \t>\t> 8. b",
           "> \t>\t> 7. a\n> \t>\t> 8. b"),
+    _case("a-tab-between-quote-marks-behind-a-bullet", "- >>\t>\t1. a\n- >>\t>\t2. b",
+          "- >>\t>\t1. a\n- >>\t>\t2. b"),
+    _case("a-tab-between-spaced-quote-marks-behind-a-marker",
+          "2) > \t> > \t1. a\n2) > \t> > \t2. b", "2) > \t> > \t1. a\n2) > \t> > \t2. b"),
     _case("a-space-and-a-tab-between-quote-marks", ">>>1. a\n> > \t>2. b", ">>>#a\n> > \t>2. b"),
     _case("a-tab-after-quote-marks-behind-a-space", " >>>\t 1. a\n >>>\t 2027. Million",
           " >>>\t 1. a\n >>>\t 2027. Million"),
@@ -679,6 +683,8 @@ _PARITY = [
           "``` \n``` \n[1]: u\n**1.** x\ntext"),
     _case("a-backtick-fence-with-a-backtick-in-its-info-is-no-fence",
           "```x`\n```\n  ```\n[1]: u\n**1.** x", "```x`\n```\n  ```\n[1]: u\n**1.** x"),
+    _case("a-shorter-fence-does-not-close-a-longer-one",
+          "1. a\n   ````\n   ```\n[1]: u\n**1.** x", "#a\n   ````\n   ```\n[1]: u\n**#** x"),
     _case("a-definition-at-two-spaces-and-a-title", "  [1]: u\n**1.** x", "  [1]: u\n**1.** x"),
     _case("a-definition-at-four-spaces-and-a-title", "    [1]: u\n**1.** x", "    [1]: u\n**#** x"),
     _case("a-definition-in-a-quote-and-a-title", ">[1]: u\n>**1.** x", ">[1]: u\n>**1.** x"),
@@ -827,10 +833,10 @@ class TestTheReaderIsReadInLinearTime:
         """
         GIVEN an answer of one repeated shape that makes a quadratic reader slow
         WHEN the reader says what to break
-        THEN it finishes within a few seconds
+        THEN it finishes within two seconds
         """
         started = time.perf_counter()
 
         list_numbering.break_ranges(answer, _ORDINAL, _DATE)
 
-        assert time.perf_counter() - started < 5.0
+        assert time.perf_counter() - started < 2.0
