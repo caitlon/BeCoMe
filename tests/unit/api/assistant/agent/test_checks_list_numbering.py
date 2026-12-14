@@ -252,12 +252,13 @@ class TestAnAnswerTheReaderCannotRead:
         [
             pytest.param(f"[a]: {_SURROGATES}\n\n1. A\n2027. Million", id="a-definition"),
             pytest.param(f"[x]({_SURROGATES})\n\n1. A\n2027. Million", id="an-inline-link"),
+            pytest.param(f"1. A\n2027. Million {_SURROGATES}", id="plain-text"),
         ],
     )
     def test_every_number_at_a_line_start_is_checked(self, answer):
         """
-        GIVEN an answer with a split surrogate pair (two lone surrogates in a Python string) in a
-              link destination, which the parser refuses
+        GIVEN an answer with a split surrogate pair (two lone surrogates in a Python string)
+              anywhere in the answer, a link destination among them, which the parser refuses
         WHEN the numbers are checked
         THEN nothing is raised and the numbers at the start of its lines are reported
         """

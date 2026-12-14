@@ -1094,9 +1094,10 @@ def _list_breaks(text: str) -> tuple[tuple[int, int], ...]:
     """Find the list markers to break off, or none when the reader cannot read the answer.
 
     The reader parses the answer with markdown-it, which raises on an answer the regular
-    expressions never minded (a split surrogate pair, two lone surrogates in a Python string). The answer then has no structure: every number at the start of a line is
-    checked, as it was before the reader. A turn reads the same text several times, so the reading
-    is kept for the last few texts: one parse, and one warning, for each distinct text.
+    expressions never minded (a split surrogate pair, two lone surrogates in a Python string).
+    The answer then has no structure: every number at the start of a line is checked, as it was
+    before the reader. A turn reads the same text several times, so the reading is kept for the
+    last few texts: one parse, and one warning, for each distinct text.
 
     :param text: The answer, with the invisible characters already removed.
     :return: The ranges of the markers that are list numbering (see :func:`break_ranges`).
