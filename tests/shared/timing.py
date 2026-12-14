@@ -5,8 +5,9 @@ reader that is fast enough on a fast machine. Growth does not depend on the mach
 character, a linear reader takes about as long on the full input as on a quarter of it, a
 quadratic one about four times as long.
 
-Each run is timed in process time with the cyclic collector off, so that a pause of the machine
-or a collection that falls in one run does not read as growth.
+Each run is timed in the CPU time of the calling thread with the cyclic collector off, so that a
+pause of the machine, another thread's work or a collection that falls in one run does not read
+as growth. The readers are single-threaded, so nothing of theirs is left out.
 """
 
 import gc
@@ -23,17 +24,23 @@ _BACKSTOP = 30.0
 
 
 def _timed(run: Callable[[str], object], text: str) -> float:
-    """Return the process time ``run`` takes on ``text``, with the collector off during it."""
+    """Return the thread CPU time ``run`` takes on ``text``, with the collector off during it.
+
+    The collector is left as it was found: on again if it was on, off if it was off, also when
+    ``run`` raises.
+    """
     gc.collect()
     was_enabled = gc.isenabled()
-    gc.disable()
     try:
-        started = time.process_time()
+        gc.disable()
+        started = time.thread_time()
         run(text)
-        return time.process_time() - started
+        return time.thread_time() - started
     finally:
         if was_enabled:
             gc.enable()
+        else:
+            gc.disable()
 
 
 def assert_linear_time(
@@ -41,12 +48,19 @@ def assert_linear_time(
 ) -> None:
     """Fail when ``run`` takes much more time per character on ``size`` than on ``size // 4``.
 
-    The two inputs are timed in turn, three times each, and the shortest time of each counts.
+    The two inputs are timed in turn (quarter, full, quarter, full, ...), three times each, and
+    the shortest time of each counts. The comparison is per character of the text ``build``
+    returned, not per unit of ``size``, so a builder whose text is not proportional to its size
+    is still compared fairly. A quarter time under 5 ms is read as 5 ms. The full run must also
+    take under 30 s, whatever the growth.
 
     :param build: makes the input from its size (the units are the caller's)
-    :param size: the full size
+    :param size: the full size, at least 4 so that the quarter is not empty
     :param run: the call to time, given the input
+    :raises ValueError: when ``size`` is under 4
     """
+    if size < 4:
+        raise ValueError(f"size must be at least 4, got {size}")
     quarter_text = build(size // 4)
     full_text = build(size)
     quarter = full = float("inf")
