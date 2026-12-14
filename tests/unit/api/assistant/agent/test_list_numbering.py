@@ -366,7 +366,7 @@ _CORE = [
           "**1.** \\\nTitle"),
     _case("a-backslash-break-after-a-bold-number-and-a-tab", "**1.**\t\\\nTitle",
           "**1.**\t\\\nTitle"),
-    _case("a-backslash-break-and-a-space-after-a-bold-number", "**1.** \\ \nTitle",
+    _case("a-backslash-and-a-space-after-a-bold-number-is-over-checked", "**1.** \\ \nTitle",
           "**1.** \\ \nTitle"),
     _case("a-backslash-break-after-title-text", "**1.** x\\\nTitle", "**#** x\\\nTitle"),
     _case("a-closing-bracket-heading", "## 1) Intro", "## #Intro"),

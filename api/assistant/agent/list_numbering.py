@@ -755,12 +755,14 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     (``**1. Million``) or that cannot open (``__1. foo__bar``) is literal text, a heading that
     holds only ``1.`` has no title in it (nor ``**1.**`` alone, nor ``**1.**-5``, where no blank
     follows the emphasis, nor ``**1.*** Title``, where a mark is left over, nor a number whose
-    text starts on the next line, as after a hard break or a backslash at the end of the line), and
-    a bare
-    ``1. Title`` in a paragraph opens a list instead. The text after the number is read as the
-    block holds it, with the marks of the emphasis that closes right after the number taken off,
-    not as the parser trims the line, because the panel shows what stands there: a no-break space
-    after ``1.`` makes it part of a word.
+    text starts on the next line, as after a hard break or a backslash at the end of the line),
+    and a bare ``1. Title`` in a paragraph opens a list instead. A line that ends in a backslash
+    and a blank (``**1.** \\ ``) is over-checked the same way: micromark reads that backslash as
+    text, so the panel shows text after the number, and the number is left checked, the safe
+    direction. The text after the number is read as the block holds it, with the marks of the
+    emphasis that closes right after the number taken off, not as the parser trims the line,
+    because the panel shows what stands there: a no-break space after ``1.`` makes it part of a
+    word.
 
     :param block: The paragraph or heading.
     :return: How many characters of emphasis come before the number and the number as written;
