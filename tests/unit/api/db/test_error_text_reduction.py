@@ -123,6 +123,11 @@ class TestWhereAMessageCanHide:
 
     @staticmethod
     def _past_the_recursion_limit(text: str) -> BaseException:
+        # Free what earlier tests on this worker left for the collector now, at a shallow stack:
+        # near the recursion limit a finalizer reports through the unraisable hook, which pytest
+        # can no longer format there, so a test that renders this chain failed or passed with
+        # the test distribution.
+        gc.collect()
         error: BaseException = KeyError(text)
         for _ in range(sys.getrecursionlimit() + 100):
             outer = ValueError(text)
@@ -159,10 +164,6 @@ class TestWhereAMessageCanHide:
         WHEN a record that holds it is rendered
         THEN the formatter does not raise, the output names the types and has no text
         """
-        # Free what earlier tests on this worker left for the collector now, at a shallow stack:
-        # near the recursion limit a finalizer reports through the unraisable hook, which pytest
-        # can no longer format there, so the test failed or passed with the test distribution.
-        gc.collect()
         exc_info = _exc_info_of(lambda: getattr(self, build)(text))
 
         printed = _render(formatter, exc_info)
