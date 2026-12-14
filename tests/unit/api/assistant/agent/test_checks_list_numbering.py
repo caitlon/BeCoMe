@@ -6,9 +6,11 @@ the item's index) or repeats the item before it, and the marker of a list's firs
 1, or equals or follows the last number of an earlier list at the same place in the nesting. A
 list that opens at any other number (a year, a total) has that number checked, and so has a later
 item off its place, and every number the panel shows as text: one that joins the paragraph before
-it, ``**3.**``, ``(3)``, a heading's only when it breaks its own chain, one in code. The masked
-scan of a turn (the answer with the copies of the names it repeats) must keep the numbering the
-plain scan accepts, so that it reads no number the plain scan does not.
+it, ``**3.**`` inside a line, ``(3)``, one in code. A bold numbered title and a numbered heading
+are text in the panel but follow a chain of their own: their number is checked unless it is 1 or
+equals or follows the last title's. The masked scan of a turn (the answer with the copies of the
+names it repeats) must keep the numbering the plain scan accepts, so that it reads no number the
+plain scan does not.
 """
 
 import logging
