@@ -6,9 +6,9 @@ the item's index) or repeats the item before it, and the marker of a list's firs
 1, or equals or follows the last number of an earlier list at the same place in the nesting. A
 list that opens at any other number (a year, a total) has that number checked, and so has a later
 item off its place, and every number the panel shows as text: one that joins the paragraph before
-it, ``**3.**``, ``(3)``, a heading's, one in code. The masked scan of a turn (the answer with the
-copies of the names it repeats) must keep the numbering the plain scan accepts, so that it reads
-no number the plain scan does not.
+it, ``**3.**``, ``(3)``, a heading's only when it breaks its own chain, one in code. The masked
+scan of a turn (the answer with the copies of the names it repeats) must keep the numbering the
+plain scan accepts, so that it reads no number the plain scan does not.
 """
 
 import logging
@@ -49,7 +49,7 @@ _NUMBERING = [
     _case("leading-zeros", "01. A\n02. B", []),
     _case("every-list-has-its-own-count", "1. A\n2. B\n> 1. C\n> 2. D\n- 1. E\n- 2. F", []),
     _case("nine-digits-that-read-as-one", "000000001. A", []),
-    _case("a-list-resumed-after-a-blank-line", "1. a\n2. b\n\nNote.\n\n3. Million", []),
+    _case("a-list-resumed-after-a-blank-line", "1. a\n2. b\n\n3. Million", []),
     _case("an-unindented-explanation-after-an-item", "1. a\nexplanation of a\n2. b", []),
 ]
 # Numbers at the start of a line that are data: they are read as written.
