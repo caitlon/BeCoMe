@@ -98,7 +98,8 @@ function escapeDefinition(line: string): string {
 // written; code inside lists and quotes is only approximated.
 // The server reads answers the same way to decide which numbers are list numbering: the Python
 // port is in api/assistant/agent/list_numbering.py (_neutralise_definitions). A change here must
-// be made there too.
+// be made there too, and the shapes of tests/shared/assistant_list_shapes.json fail on whichever
+// side drifts.
 function neutraliseDefinitions(content: string): string {
   let fence: string | undefined;
   return content
