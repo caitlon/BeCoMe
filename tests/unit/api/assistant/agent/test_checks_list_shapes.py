@@ -6,9 +6,9 @@ The shapes are in ``tests/shared/assistant_list_shapes.json``, which the fronten
 file asserts that the number check reads the same lists, with the parser it uses (markdown-it and
 the rules of ``checks.py`` for what the two read differently), and reports the numbers listed
 for it, the numbers the check reports with no grounding: a number the panel shows as text, an
-opening number above 1, a later item off its place, a number on a line the reader leaves checked.
-A shape that the two tests read differently is a number the check skips and the reader sees, so
-a new one goes in the file first.
+opening number above 1, a later item off its place, a number on a line the list-numbering reader
+leaves checked. A shape that the two tests read differently is a number the check skips and
+someone reading the panel sees, so a new one goes in the file first.
 """
 
 import json

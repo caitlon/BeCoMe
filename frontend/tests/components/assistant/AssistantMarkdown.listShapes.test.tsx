@@ -6,9 +6,10 @@ import { AssistantMarkdown } from '@/components/assistant/AssistantMarkdown';
 import '@/components/assistant/i18n';
 
 // The shapes are shared with tests/unit/api/assistant/agent/test_checks_list_shapes.py, which
-// asserts that the server's number check reads the same lists and reports the numbers this panel
-// shows as text. A shape the panel renders differently from what the file says fails here, and
-// the Python test is where the check's reading of it is pinned.
+// asserts that the server's number check reads the same lists and reports the numbers listed for
+// each shape (the numbers it reports with no grounding). A shape the panel renders differently
+// from what the file says fails here, and the Python test is where the check's reading of it is
+// pinned.
 interface Shape {
   readonly id: string;
   readonly markdown: string;
