@@ -606,8 +606,9 @@ class _ListReader:
         """Tell whether the lines between two lists leave them one list for the panel.
 
         markdown-it keeps one list across blank lines, so two lists that follow each other have
-        definitions between them, with one exception: after an empty item (``1.``, a line of
-        blanks, a blank line and ``2.``) it gives two lists with only blank lines between them.
+        definitions between them, with one exception: after an empty item followed by two or more
+        blank lines, with or without blanks on them (``1.``, a line of blanks, a blank line and
+        ``2.``), it gives two lists with only blank lines between them.
         That item's line has no covering block, so ``last is None`` decides it. The panel reads a
         definition as a line of the paragraph above, which a definition cannot interrupt, so the
         lists are one only when the first ends in a paragraph or in another definition; under a

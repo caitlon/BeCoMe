@@ -506,10 +506,13 @@ _PARITY = [
           "> \t> > \t7. a\n> \t> > \t8. b"),
     _case("a-tab-between-three-quote-marks", "> \t>\t> 7. a\n> \t>\t> 8. b",
           "> \t>\t> 7. a\n> \t>\t> 8. b"),
-    # Both parsers read a nested quote and list here; the reader still over-checks it, the safe
-    # direction, because its prefix rule cannot tell this from the shapes they measure differently.
+    # Both parsers read a nested quote and list in the first row; the reader still over-checks it,
+    # the safe direction, because its prefix rule cannot tell it from the shapes they measure
+    # differently.
     _case("a-tab-between-quote-marks-behind-a-bullet", "- >>\t>\t1. a\n- >>\t>\t2. b",
           "- >>\t>\t1. a\n- >>\t>\t2. b"),
+    # In the second row micromark reads code inside three quotes and markdown-it nested lists, so
+    # the reader's reading is exact parity.
     _case("a-tab-between-spaced-quote-marks-behind-a-marker",
           "2) > \t> > \t1. a\n2) > \t> > \t2. b", "2) > \t> > \t1. a\n2) > \t> > \t2. b"),
     _case("a-space-and-a-tab-between-quote-marks", ">>>1. a\n> > \t>2. b", ">>>#a\n> > \t>2. b"),
