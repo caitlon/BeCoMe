@@ -8,9 +8,9 @@ list that opens at any other number (a year, a total) has that number checked, a
 item off its place, and every number the panel shows as text: one that joins the paragraph before
 it (``**3.**`` on such a line too), ``(3)``, one in code. A bold numbered title and a numbered
 heading are text in the panel but follow a chain of their own: their number is checked unless it
-is 1 or equals or follows the number of the last title that was not checked. The masked scan of a turn (the answer with the copies of the
-names it repeats) must keep the numbering the plain scan accepts, so that it reads no number the
-plain scan does not.
+is 1 or equals or follows the number of the last title that was not checked. The masked scan of
+a turn (the answer with the copies of the names it repeats) must keep the numbering the plain
+scan accepts, so that it reads no number the plain scan does not.
 """
 
 import logging
