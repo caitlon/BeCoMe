@@ -10,6 +10,7 @@ marker at all (the text unchanged).
 """
 
 import re
+import time
 from itertools import pairwise
 
 import pytest
@@ -384,7 +385,8 @@ _CORE = [
 _PARITY = [
     # Where markdown-it opens a list that the panel's parser reads as text, the number is left as
     # it stands. An item that cannot interrupt a paragraph (a number that is not 1, an empty item)
-    # cannot, whatever its depth on the line, and cannot after indented code or a definition.
+    # cannot, whatever its depth on the line, and cannot where the nearest line above is indented
+    # code at its own level or a definition.
     _case("an-empty-item-nested-in-a-line-that-interrupts-a-paragraph", "u\n- 1.", "u\n- 1."),
     _case("a-nested-number-in-a-line-that-interrupts-a-paragraph",
           "- a\n\n  1. x\n  2. y\n\ntext\n- 3. z", "- a\n\n  #x\n  #y\n\ntext\n- 3. z"),
@@ -487,8 +489,10 @@ _PARITY = [
           "1.\n\t \t\n1. a\n\n2. b", "#\n\t \t\n1. a\n\n2.#b"),
     _case("a-definition-and-an-empty-item-after-a-blank-line", "- [a]:b\n[0]:u\n\n  2.\n0.",
           "- [a]:b\n[0]:u\n\n  2.\n0."),
-    # A tab after three quote marks is code for micromark and an item for markdown-it; after one
-    # or two it is the same for both.
+    # A tab after four quote marks is code for micromark and an item for markdown-it. After three
+    # spaced marks micromark reads an item nested in the quotes, and the reader leaves its numbers
+    # checked all the same (over-checking is the safe direction). After one or two marks both read
+    # it the same.
     _case("a-tab-after-four-quote-marks", ">>>>\t 1. a\n>>>>\t 2027. Million",
           ">>>>\t 1. a\n>>>>\t 2027. Million"),
     _case("a-tab-after-one-quote-mark", ">\t 1. a\n>\t 2027. Million", ">\t #a\n>\t 2027.#Million"),
@@ -498,6 +502,11 @@ _PARITY = [
           ">>\t #a\n>>\t 2027.#Million"),
     _case("a-tab-after-three-spaced-quote-marks", "> > > \t1. a\n> > > \t2027. Million",
           "> > > \t1. a\n> > > \t2027. Million"),
+    _case("a-tab-between-quote-marks-after-a-tab", "> \t> > \t7. a\n> \t> > \t8. b",
+          "> \t> > \t7. a\n> \t> > \t8. b"),
+    _case("a-tab-between-three-quote-marks", "> \t>\t> 7. a\n> \t>\t> 8. b",
+          "> \t>\t> 7. a\n> \t>\t> 8. b"),
+    _case("a-space-and-a-tab-between-quote-marks", ">>>1. a\n> > \t>2. b", ">>>#a\n> > \t>2. b"),
     _case("a-tab-after-quote-marks-behind-a-space", " >>>\t 1. a\n >>>\t 2027. Million",
           " >>>\t 1. a\n >>>\t 2027. Million"),
     _case("a-tab-after-quote-marks-behind-a-bullet", "- >>>\t  1. a\n- >>>\t  2027. Million",
@@ -590,7 +599,9 @@ _PARITY = [
           "**#** a\n\n>[a]:b\nu\n>**2.** t"),
     _case("a-title-under-a-definition-over-two-lines-that-ends-a-quote",
           "**1.** a\n\n>[a]:\n>b\nu\n>**2.** t", "**#** a\n\n>[a]:\n>b\nu\n>**2.** t"),
-    _case("a-title-under-the-code-of-a-tab-in-a-quote", "**1.** a\n\n>> * \t.\n**2.** t",
+    # ``>> * \t.`` is a paragraph that the line under it continues lazily, not code; the number is
+    # left checked as a line the parsers measure differently.
+    _case("a-title-under-a-paragraph-ending-in-a-tab-in-a-quote", "**1.** a\n\n>> * \t.\n**2.** t",
           "**#** a\n\n>> * \t.\n**2.** t"),
     # An item that opens at 1 interrupts nothing, so it is numbering after code.
     _case("a-list-after-code-that-opens-at-one", "1. a\n\n---\n\n    code\n1. x",
@@ -646,6 +657,67 @@ _PARITY = [
     _case("a-numeric-definition-in-a-quote", "> [1]: u\n> **1.** x", "> [1]: u\n> **1.** x"),
     _case("a-named-definition-is-hidden-and-the-number-starts-a-paragraph", "[a]: u\n**1.** x",
           "[a]: u\n**#** x"),
+    # The panel hides a ``[n]:`` line from its parser except in top-level fenced code and on a line
+    # with four spaces or a tab, where it is a definition for both parsers.
+    _case("a-definition-at-four-spaces-in-an-item", "- a\n\n    [1]: u\n    3. z",
+          "- a\n\n    [1]: u\n    3. z"),
+    _case("a-definition-in-a-top-level-fence", "```\n[1]: u\n1. x\n```\n\n1. a\n2. b",
+          "```\n[1]: u\n1. x\n```\n\n#a\n#b"),
+    _case("a-definition-at-a-tab-and-an-item-under-a-definition", "2. b\n\n\t[1]: u\n[1]:\n1. a",
+          "2.#b\n\n\t[1]: u\n[1]:\n1. a"),
+    _case("a-definition-at-a-tab-under-a-bullet", "- a\n\n\t[1]: u\n[1]:\n1. a",
+          "- a\n\n\t[1]: u\n[1]:\n1. a"),
+    _case("a-definition-after-a-fence-opened-inside-an-item", "1. a\n   ```\n[1]: u\n**1.** x",
+          "#a\n   ```\n[1]: u\n**#** x"),
+    _case("a-definition-at-a-tab-and-a-definition-and-an-item", "- a\n\n\t[1]: u\n[1]: u\n2. b",
+          "- a\n\n\t[1]: u\n[1]: u\n2. b"),
+    _case("a-longer-fence-closes-a-fence", "```\n````\n[1]: u\n**1.** x",
+          "```\n````\n[1]: u\n**1.** x"),
+    _case("a-fence-of-another-mark-does-not-close-a-fence", "```\n~~~~\n```\n[1]: u\n**1.** x",
+          "```\n~~~~\n```\n[1]: u\n**1.** x"),
+    _case("a-closing-fence-with-a-trailing-blank", "``` \n``` \n[1]: u\n**1.** x\ntext",
+          "``` \n``` \n[1]: u\n**1.** x\ntext"),
+    _case("a-backtick-fence-with-a-backtick-in-its-info-is-no-fence",
+          "```x`\n```\n  ```\n[1]: u\n**1.** x", "```x`\n```\n  ```\n[1]: u\n**1.** x"),
+    _case("a-definition-at-two-spaces-and-a-title", "  [1]: u\n**1.** x", "  [1]: u\n**1.** x"),
+    _case("a-definition-at-four-spaces-and-a-title", "    [1]: u\n**1.** x", "    [1]: u\n**#** x"),
+    _case("a-definition-in-a-quote-and-a-title", ">[1]: u\n>**1.** x", ">[1]: u\n>**1.** x"),
+    _case("a-definition-over-two-lines-and-a-title", "[1]:\nu\n**1.** x", "[1]:\nu\n**1.** x"),
+    _case("a-definition-and-an-item", "[1]: u\n1. a", "[1]: u\n#a"),
+    _case("a-text-definition-and-an-item", "[a]: b\n1. x", "[a]: b\n#x"),
+    # Two lists with only definitions between them are one list for the panel when the first ends
+    # in a paragraph, which a definition cannot interrupt, and two when it ends in a heading.
+    _case("a-definition-between-two-items-of-a-quote", "> 1. a\n> [b]: u\n> 1. c\n\n> 3. e",
+          "> #a\n> [b]: u\n> #c\n\n> #e"),
+    _case("a-blank-line-before-a-definition-ends-the-list",
+          "> 1. a\n>\n> [b]: u\n> 1. c\n\n> 3. e", "> #a\n>\n> [b]: u\n> #c\n\n> 3.#e"),
+    _case("a-definition-under-a-heading-ends-the-list",
+          "> 1. # a\n> [b]: u\n> 1. c\n\n> 3. e", "> ## a\n> [b]: u\n> #c\n\n> 3.#e"),
+    # The numbers a later item can have: 1, a repeat, its place counted from the first number.
+    _case("a-repeat-of-an-item-that-is-not-one", "1. x\n\nNote\n\n2. a\n2. b",
+          "#x\n\nNote\n\n#a\n#b"),
+    _case("a-place-apart-from-the-chain", "1. a\n5. b\n3. c", "#a\n5.#b\n#c"),
+    _case("a-closed-fence-in-a-refused-list-and-items-after-it",
+          "u\n2. a\n   ```\n   x\n   ```\n3. b\n4. c", "u\n2. a\n   ```\n   x\n   ```\n3.#b\n#c"),
+    _case("a-quote-item-that-cannot-interrupt", "u\n> 2. a", "u\n> 2. a"),
+    _case("two-quote-items-that-cannot-interrupt", "u\n> 2. a\n> 3. b", "u\n> 2. a\n> 3. b"),
+    _case("an-item-text-ending-in-a-star", "Intro:\n1. Read *\n2. Done\n3. x",
+          "Intro:\n#Read *\n#Done\n#x"),
+    # The guard of an HTML line holds for a tag at four spaces, and lets an autolink in a quote or
+    # in a line of text through.
+    _case("an-indented-tag-line-before-a-list", "    <div>\n\n1. a", "    <div>\n\n1. a"),
+    _case("an-autolink-in-a-quote-before-a-list", "> <https://a.example>\n\n1. a",
+          "> <https://a.example>\n\n#a"),
+    _case("an-autolink-and-text-before-a-list", "<https://a.example> text\n\n1. a",
+          "<https://a.example> text\n\n#a"),
+    # A later item on a line the panel shows as text, and a definition that ends a quote over an
+    # indented line.
+    _case("a-later-item-on-a-line-with-a-tab-and-a-space", "   1. a\n \t2. b\n\nPara\n\n   3. c",
+          "   #a\n \t2. b\n\nPara\n\n   3.#c"),
+    _case("an-indented-line-after-a-definition-in-a-quote",
+          "> [a]: https://example.com\n    b\n\n1. c", "> [a]: https://example.com\n    b\n\n#c"),
+    _case("a-line-after-a-definition-in-a-quote",
+          "> [a]: https://example.com\nb\n\n1. c", "> [a]: https://example.com\nb\n\n1. c"),
 ]
 # fmt: on
 
@@ -731,3 +803,34 @@ class TestWhichNumbersTheReaderBreaks:
 
         assert all(start < stop for start, stop in ranges)
         assert all(left[1] <= right[0] for left, right in pairwise(ranges))
+
+
+class TestTheReaderIsReadInLinearTime:
+    """A long answer of one shape is read in time that grows with its length."""
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            pytest.param(
+                "text\n" + "\n".join(f"- {n}. a" for n in range(2, 6002)), id="refused-items"
+            ),
+            pytest.param("1. a\n" * 20_000, id="the-first-number-on-every-line"),
+            pytest.param(" " * 100_000 + ">>>\tx", id="a-long-indentation-before-quote-marks"),
+            pytest.param(
+                "- " * 50_000 + ">>>\t 1. a", id="a-long-run-of-bullets-before-quote-marks"
+            ),
+            pytest.param("> \t" * 33_000 + "7. a", id="a-long-run-of-tabbed-quote-marks"),
+            pytest.param("> " * 50_000 + "1. a", id="a-long-run-of-quote-marks"),
+        ],
+    )
+    def test_a_long_answer_finishes_quickly(self, answer):
+        """
+        GIVEN an answer of one repeated shape that makes a quadratic reader slow
+        WHEN the reader says what to break
+        THEN it finishes within a few seconds
+        """
+        started = time.perf_counter()
+
+        list_numbering.break_ranges(answer, _ORDINAL, _DATE)
+
+        assert time.perf_counter() - started < 5.0
