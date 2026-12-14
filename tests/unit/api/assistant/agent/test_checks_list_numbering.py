@@ -49,6 +49,8 @@ _NUMBERING = [
     _case("leading-zeros", "01. A\n02. B", []),
     _case("every-list-has-its-own-count", "1. A\n2. B\n> 1. C\n> 2. D\n- 1. E\n- 2. F", []),
     _case("nine-digits-that-read-as-one", "000000001. A", []),
+    _case("a-list-resumed-after-a-blank-line", "1. a\n2. b\n\nNote.\n\n3. Million", []),
+    _case("an-unindented-explanation-after-an-item", "1. a\nexplanation of a\n2. b", []),
 ]
 # Numbers at the start of a line that are data: they are read as written.
 _DATA = [
@@ -60,6 +62,8 @@ _DATA = [
     _case("a-two-digit-number-before-a-capital", "It is\n12. Units", ["12"]),
     _case("a-number-with-no-list-before-it", "Intro\n2. Alpha", ["2"]),
     _case("a-list-that-opens-at-three", "3. Alpha\n4. Beta\n5. Gamma", ["3"]),
+    _case("total-joined-to-a-paragraph-after-a-list", "1. a\n2. b\n\nThe total is\n3. Million", ["3"]),
+    _case("a-bold-line-that-joins-the-item", "1. a\n2. b\n**3.** Million", ["3"]),
     _case("a-list-that-opens-at-five", "5. Alpha\n6. Beta", ["5"]),
     _case("a-list-that-opens-at-zero", "0. A\n1. B", ["0"]),
     _case("a-number-of-another-decoration", "1. A\n2. B\n> 3. Units", ["3"]),

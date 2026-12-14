@@ -1,7 +1,8 @@
 """Post-generation checks on an assistant answer: its citations and its numbers.
 
-Pure text functions: no model calls, no retries, and no dependency on the rest of the
-assistant, so an offline evaluation script can use them as they are.
+Pure text functions: no model calls and no retries. The only assistant module they import is
+`api.assistant.agent.list_numbering`, which needs markdown-it-py from the `assistant` extra, so
+an offline evaluation script can use them wherever that extra is installed.
 """
 
 import logging
