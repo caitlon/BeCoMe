@@ -909,6 +909,7 @@ _ASSISTANT_LIBRARIES = (
     "langchain_openai",
     "langgraph",
     "langsmith",
+    "markdown_it",
     "openai",
 )
 
@@ -960,8 +961,9 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         """
         GIVEN a fresh interpreter with the assistant switched off
         WHEN it imports api.main, which builds the app, its middleware and its routers
-        THEN neither the assistant package nor langchain, langgraph, langsmith or openai
-             was imported, so a deployed image without the assistant extra still starts
+        THEN neither the assistant package nor any library of ``_ASSISTANT_LIBRARIES``
+             (langchain and its core and OpenAI parts, langgraph, langsmith, markdown-it and
+             openai) was imported, so a deployed image without the assistant extra still starts
         """
         # WHEN
         loaded = self._modules_loaded_by_importing_api_main(tmp_path, "false")
