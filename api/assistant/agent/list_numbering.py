@@ -47,7 +47,7 @@ class _ListItem:
     :ivar mark: The closing mark of an ordered item, ``.`` or ``)``; the bullet of any other.
     :ivar digits: The number of an ordered item as written; empty for a bullet.
     :ivar numbering: Whether the chat panel shows an ordered item's marker as list numbering
-        (see :func:`_list_items`).
+        (see :class:`_ListReader`).
     """
 
     ordered: bool
@@ -67,6 +67,7 @@ class _OpenList:
     :ivar items: How many items it has had.
     :ivar previous: The number the last item is written with.
     :ivar numbering: Whether its first item's marker is numbering.
+    :ivar dated: Whether a dotted date starts at its first item's marker.
     """
 
     ordered: bool
@@ -75,16 +76,43 @@ class _OpenList:
     items: int = 0
     previous: int = 0
     numbering: bool = False
+    dated: bool = False
 
 
 class _ListReader:
     """The state of one pass over the block tokens of an answer, read for its list items.
 
-    :ivar items: The items that start on each line (see :func:`_list_items`).
+    The panel numbers the items of an ordered list itself, from the number its first item is
+    written with, so the number an item is written with is never shown, except the first. A later
+    item is numbering when its number is 1, or equals the number the panel shows there (the
+    list's first number plus the item's index), or repeats the number of the item before it; any
+    other number (``42.`` as the third item) is checked, so that a number the panel never shows
+    as a count can only be skipped where it equals its place. The first item of an ordered list
+    has a number (``1.``, ``3.``) the panel shows, and it is numbering when the number is 1, or
+    equals or follows the last number of an earlier list in the same chain that was numbering
+    (the numbering of a list that goes on after a paragraph or a nested list: a list that opens
+    at 3 after two items is the third item); any other opening number (a year, a total, a list
+    that opens at 0, 3 or 5 by itself) is data and is checked, and the list it opens does not
+    advance the chain, so that a number the check reports never makes the next one numbering. A
+    chain is one place in the nesting: the number of block quotes around a list and the number of
+    list items around it, not the item it sits in; ``.`` and ``)`` lists share one. The last
+    number of a list the panel shows is its first number plus its items less one.
+
+    So a number is skipped only where it is 1, continues a chain, repeats the number before it, or
+    is its place counted from the first number of its list, and that first number is itself checked
+    unless it is 1 or continues a chain: a list that opens at 2024 has its 2024 checked, and the
+    2025 and 2026 after it, which the panel shows as its second and third items, are skipped.
+
+    A list whose first marker starts a dotted date (``1. 5. 2027``) is left whole for the date step
+    and sets no count.
+
+    :ivar items: The items that start on each line, left to right.
     """
 
-    def __init__(self, tokens: list[Token]) -> None:
+    def __init__(self, tokens: list[Token], lines: list[str], date: re.Pattern[str]) -> None:
         self.tokens = tokens
+        self.lines = lines
+        self.date = date
         self.items: defaultdict[int, list[_ListItem]] = defaultdict(list)
         self.lists: list[_OpenList] = []
         self.shown: dict[tuple[int, int], int] = {}
@@ -117,7 +145,7 @@ class _ListReader:
 
     def _close_list(self) -> None:
         finished = self.lists.pop()
-        if finished.numbering:
+        if finished.numbering and not finished.dated:
             self.shown[finished.chain] = finished.start + finished.items - 1
 
     def _open_item(self, token: Token) -> None:
@@ -125,8 +153,23 @@ class _ListReader:
         current = self.lists[-1]
         numbering = current.ordered and self._numbering(current, int(token.info))
         if token.map:
+            line = token.map[0]
             item = _ListItem(current.ordered, token.markup, token.info, numbering)
-            self.items[token.map[0]].append(item)
+            if current.ordered and current.items == 1:
+                current.dated = self._starts_date(line, item)
+            self.items[line].append(item)
+
+    def _starts_date(self, line: int, item: _ListItem) -> bool:
+        """Tell whether a dotted date starts at the marker of an item, walking its line."""
+        text = self.lines[line]
+        position = _skip(_BEFORE_MARKER, text, 0)
+        start = position
+        for previous in [*self.items.get(line, ()), item]:
+            found = _match_item(text, position, previous)
+            if found is None:
+                return False
+            start, position = found.start(), _skip(_BEFORE_MARKER, text, found.end())
+        return bool(self.date.match(text, start))
 
     def _numbering(self, current: _OpenList, number: int) -> bool:
         """Tell whether the marker of an ordered item is numbering, and count the item."""
@@ -140,32 +183,6 @@ class _ListReader:
         current.previous = number
         current.items += 1
         return numbering
-
-
-def _list_items(tokens: list[Token]) -> dict[int, list[_ListItem]]:
-    """Read the list items of a text, by the line each one starts on, as the chat panel does.
-
-    The panel numbers the items of an ordered list itself, from the number its first item is
-    written with, so the number an item is written with is never shown, except the first. A later
-    item is numbering when its number is 1, or equals the number the panel shows there (the
-    list's first number plus the item's index), or repeats the number of the item before it; any
-    other number (``42.`` as the third item) is checked, so that a number the panel never shows
-    as a count can only be skipped where it equals its place. The first item of an ordered list
-    has a number (``1.``, ``3.``) the panel shows, and it is numbering when the number is 1, or
-    equals or follows the last number of an earlier list in the same chain that was numbering
-    (the numbering of a list that goes on after a paragraph or a nested list: a list that opens
-    at 3 after two items is the third item); any other opening number (a year, a total, a list
-    that opens at 0, 3 or 5 by itself) is data and is checked, and the list it opens does not
-    advance the chain, so that a number the check reports never makes the next one numbering. A
-    chain is one place in the nesting: the number of block quotes around a list and the number of
-    list items around it, not the item it sits in; ``.`` and ``)`` lists share one. The last
-    number of a list the panel shows is its first number plus its items less one.
-
-    :param tokens: The block tokens of the answer (see :func:`_ordered_markers`).
-    :return: For each line (from 0) on which an item starts, the items that start there, left to
-        right.
-    """
-    return _ListReader(tokens).read()
 
 
 @dataclass(frozen=True)
@@ -234,16 +251,22 @@ def _opens_and_closes_on_one_line(children: list[Token], start: int) -> bool:
 
     The parsers pair the star and underscore runs of a paragraph that goes on over several lines
     differently (``*1. n`` and ``**a* x**t*``), so only a title whose emphasis closes on its first
-    line is read.
+    line is read. Every emphasis that opens before the number has to close first; an emphasis
+    opened and closed after the number (``**1. *a*``), and a link, are passed over.
 
     :param children: The inline tokens of the block.
     :param start: The token the number's text is.
-    :return: False when a line break comes before the first closing mark.
+    :return: False when a line break comes before the close of the emphasis around the number.
     """
+    depth = start
     for child in children[start:]:
-        if child.type.endswith("_close"):
-            return True
-        if child.type in ("softbreak", "hardbreak"):
+        if child.type in ("em_open", "strong_open"):
+            depth += 1
+        elif child.type in ("em_close", "strong_close"):
+            depth -= 1
+            if depth == 0:
+                return True
+        elif child.type in ("softbreak", "hardbreak"):
             return False
     return True
 
@@ -259,7 +282,8 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     the start of a heading's text, followed by more text. An emphasis that never closes
     (``**1. Million``) or that cannot open (``__1. foo__bar``) is literal text, a heading that
     holds only ``1.`` has no title in it (nor ``**1.**`` alone, nor ``**1.**-5``, where no blank
-    follows the emphasis, nor ``**1.*** Title``, where a mark is left over), and a bare
+    follows the emphasis, nor ``**1.*** Title``, where a mark is left over, nor a number whose
+    text starts on the next line, as after a hard break), and a bare
     ``1. Title`` in a paragraph opens a list instead. The text after the number is read as the
     block holds it, with the marks of the emphasis that closes right after the number taken off,
     not as the parser trims the line, because the panel shows what stands there: a no-break space
@@ -283,7 +307,7 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
         return None
     ends = found.end() == len(children[index].content)
     closing = _closing_marks(children, index + 1) if ends else 0
-    tail = block.content[offset + len(found[0]) + closing :]
+    tail = block.content[offset + len(found[0]) + closing :].split("\n", 1)[0]
     if tail[:1] not in (" ", "\t") or all(char in "*_" or char.isspace() for char in tail):
         return None
     return offset, found[1]
@@ -297,8 +321,8 @@ class _Marker:
     :ivar stop: Where the closing mark ends.
     :ivar end: Where the part that is broken off ends: the spaces and tabs after the marker on its
         line, none when the marker is a reported opening that an ordinal word follows (see
-        :func:`_marker_at`).
-    :ivar numbering: Whether the chat panel shows it as list numbering (see :func:`_list_items`),
+        :meth:`_MarkerReader._add`).
+    :ivar numbering: Whether the chat panel shows it as list numbering (see :class:`_ListReader`),
         or the number is a title's numbering (see :func:`_titles`).
     """
 
@@ -306,43 +330,6 @@ class _Marker:
     stop: int
     end: int
     numbering: bool
-
-
-def _marker_at(
-    line: str,
-    base: int,
-    start: int,
-    stop: int,
-    numbering: bool,
-    ordinal: re.Pattern[str],
-    date: re.Pattern[str],
-) -> _Marker:
-    """Build the marker whose number and closing mark lie at a place on a line.
-
-    A marker that is no numbering is a number the check reads, and its blanks are broken off so
-    that it never joins the text after it into a date. Two cases keep them: an ordinal word right
-    after it, and a dotted date that starts at it. ``5. listopadu 2027`` and ``9. 11. 1989`` at the
-    start of a line open a list at 5 or 9 for the parser, but they are Czech dates, and the rules
-    of the number check must read them as they read the same words in a sentence, which a line
-    break would hide. A dotted date that starts at a marker that is numbering stays whole as well
-    (``1. 2. 2027 Kickoff``): the date step drops the date, as it does in a sentence, and the
-    marker is not taken out of it.
-
-    :param line: The line the marker is on.
-    :param base: The position of the line's start in the text.
-    :param start: Where the number starts on the line.
-    :param stop: Where its closing mark ends on the line.
-    :param numbering: Whether it is numbering.
-    :param ordinal: The pattern of a Czech ordinal (see :func:`break_ranges`).
-    :param date: The pattern of a dotted date (see :func:`break_ranges`).
-    :return: The marker, in the positions of the text.
-    """
-    if date.match(line, start):
-        return _Marker(base + start, base + stop, base + stop, False)
-    end = _skip(_BLANKS_AFTER_MARKER, line, stop)
-    if not numbering and ordinal.match(line, start):
-        end = stop
-    return _Marker(base + start, base + stop, base + end, numbering)
 
 
 class _MarkerReader:
@@ -366,10 +353,31 @@ class _MarkerReader:
         self.last_title: int | None = None
 
     def _add(self, number: int, start: int, stop: int, numbering: bool) -> None:
-        line = self.lines[number]
-        self.markers.append(
-            _marker_at(line, self.starts[number], start, stop, numbering, self.ordinal, self.date)
-        )
+        """Add the marker whose number and closing mark lie at a place on a line.
+
+        A marker that is no numbering is a number the check reads, and its blanks are broken off
+        so that it never joins the text after it into a date. Two cases keep them: an ordinal
+        word right after it, and a dotted date that starts at it. ``5. listopadu 2027`` and
+        ``9. 11. 1989`` at the start of a line open a list at 5 or 9 for the parser, but they are
+        Czech dates, and the rules of the number check must read them as they read the same words
+        in a sentence, which a line break would hide. A dotted date that starts at a marker that
+        is numbering stays whole as well (``1. 2. 2027 Kickoff``): the date step drops the date,
+        as it does in a sentence, and the marker is not taken out of it.
+
+        :param number: The line the marker is on.
+        :param start: Where the number starts on the line.
+        :param stop: Where its closing mark ends on the line.
+        :param numbering: Whether it is numbering.
+        """
+        line, base = self.lines[number], self.starts[number]
+        if self.date.match(line, start):
+            marker = _Marker(base + start, base + stop, base + stop, False)
+        else:
+            end = _skip(_BLANKS_AFTER_MARKER, line, stop)
+            if not numbering and self.ordinal.match(line, start):
+                end = stop
+            marker = _Marker(base + start, base + stop, base + end, numbering)
+        self.markers.append(marker)
 
     def read_line(self, number: int, items: list[_ListItem], block: _TitleBlock | None) -> None:
         """Find the markers of one line: those of its items, then a title's number."""
@@ -404,9 +412,9 @@ class _MarkerReader:
         value = int(digits)
         last = self.last_title
         counted = value == 1 or (last is not None and value in (last, last + 1))
-        if counted:
-            self.last_title = value
         start = position + offset
+        if counted and not self.date.match(line, start):
+            self.last_title = value
         self._add(number, start, start + len(digits) + 1, counted)
 
 
@@ -434,9 +442,10 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
     items), then the marks of a heading and the title's number. A marker the walk does not find as
     the parser reported it ends the walk of its line, so a doubt leaves a number checked. A title
     number is numbering by the rule of a list's first number, on a chain of its own that only a
-    title that counted moves. There is one title chain for the whole answer, whatever the titles
-    sit in, and a list chain is keyed by the number of quotes and of items around a list, not by
-    the item it sits in; both are design choices, bounded by the rules in :func:`_list_items`. A
+    title that counted moves, so a number the check reports never makes the next one numbering,
+    and neither does a number kept whole because a dotted date starts at it (``## 1. 2. 2027``).
+    There is one title chain for the whole answer, whatever the titles sit in, and a list chain is keyed by the number of quotes and of items around a list, not by
+    the item it sits in; both are design choices, bounded by the rules in :class:`_ListReader`. A
     number the parser reads as text is no marker: a line joined to the paragraph before it,
     ``(3)``, a full-width digit, a number in code or in an HTML block.
 
@@ -448,7 +457,7 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
     lines = _NEWLINE.split(text)
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text))]
     tokens = _MARKDOWN.parse(text)
-    items = _list_items(tokens)
+    items = _ListReader(tokens, lines, date).read()
     titles = _titles(tokens)
     reader = _MarkerReader(lines, starts, ordinal, date)
     for number in sorted(items.keys() | titles.keys()):
@@ -496,7 +505,5 @@ def break_ranges(
         stays joined to in the same way.
     :return: The non-empty ``(start, end)`` ranges of the text, in order and apart.
     """
-    ranges = [
-        (m.start if m.numbering else m.stop, m.end) for m in _ordered_markers(text, ordinal, date)
-    ]
-    return [span for span in ranges if span[0] < span[1]]
+    markers = _ordered_markers(text, ordinal, date)
+    return [(a, m.end) for m in markers if (a := m.start if m.numbering else m.stop) < m.end]

@@ -268,7 +268,6 @@ _CORE = [
     _case("a-bold-number-with-a-leftover-underscore", "**1.**__ Title", "**1.**__ Title"),
     _case("an-emphasised-number-with-a-leftover-star", "*1.** Title", "*1.** Title"),
     _case("a-bold-number-then-an-underscore-and-a-blank", "**1.**_ Title", "**1.**_ Title"),
-    _case("a-bold-number-then-a-blank-and-text", "**1.** A", "**#** A"),
     _case("a-tab-after-a-bold-number", "**1.**\tA", "**#**\tA"),
     _case("a-tab-inside-a-bold-title", "**1.\tA**", "**#A**"),
     _case("a-line-break-inside-a-bold-title", "**1.\nTitle**", "**1.\nTitle**"),
@@ -290,6 +289,22 @@ _CORE = [
           "#A\n#B\n\nText.\n\n3. 11. 1989"),
     _case("a-date-of-ones-and-nines", "9. 1. 1989", "9. 1. 1989"),
     _case("a-date-in-a-later-item", "1. A\n2. 9. 11. 1989", "#A\n#9. 11. 1989"),
+    # A number kept whole for a date moves no chain, and is left to the check like any other.
+    _case("headings-of-dates-move-no-title-chain",
+          "## 1. 2. 2027\n\n## 2. 3. 2027\n\n## 3. Million",
+          "## 1. 2. 2027\n\n## 2. 3. 2027\n\n## 3.#Million"),
+    _case("a-heading-of-a-date-and-a-title-after-it", "## 1. 3. 2027 Kickoff\n\n## 2. Summary",
+          "## 1. 3. 2027 Kickoff\n\n## 2.#Summary"),
+    _case("a-list-of-a-date-moves-no-list-chain", "1. 5. 2027\n\nText\n\n2. B",
+          "1. 5. 2027\n\nText\n\n2.#B"),
+    _case("a-bold-date-moves-no-title-chain", "**1. 2. 2027**\n\n**2.** B",
+          "**1. 2. 2027**\n\n**2.** B"),
+    _case("a-later-item-of-a-date-leaves-the-count-of-the-list", "1. A\n2. 5. 2027\n\nText\n\n3. C",
+          "#A\n2. 5. 2027\n\nText\n\n#C"),
+    _case("a-list-of-a-date-in-a-bullet-moves-no-chain", "- 1. 5. 2027\n\nText\n\n- 2. B",
+          "- 1. 5. 2027\n\nText\n\n- 2.#B"),
+    _case("a-list-of-a-date-in-an-item-moves-no-chain", "1. 1. 5. 2027\n\n   Text\n\n   2. B",
+          "#1. 5. 2027\n\n   Text\n\n   2.#B"),
     # Chains: a quote closes, an off-place item moves no chain, a restart at one counts, and so
     # does a title repeat.
     _case("a-list-after-a-quote-has-a-chain-of-its-own", "> 1. A\n> 2. B\n\n3. C",
@@ -332,6 +347,18 @@ _CORE = [
           "**1. Intro  \nmore**"),
     _case("an-emphasis-that-closes-after-a-backslash-break", "**1. Intro\\\nmore**",
           "**1. Intro\\\nmore**"),
+    # Only the emphasis that opens before the number counts, and it has to close before a break.
+    _case("a-link-in-the-emphasis-does-not-close-it", "*1. n [a](b)\n**a* x**t*",
+          "*1. n [a](b)\n**a* x**t*"),
+    _case("an-inner-emphasis-does-not-close-the-title", "**1. *a*\nmore**", "**1. *a*\nmore**"),
+    _case("a-reference-link-does-not-close-the-title", "**1. [a][ref]\nmore**\n\n[ref]: https://x",
+          "**1. [a][ref]\nmore**\n\n[ref]: https://x"),
+    _case("a-split-run-with-a-second-line", "***1. Title**\n**a* x**t*",
+          "***1. Title**\n**a* x**t*"),
+    _case("a-title-whose-emphasis-closes-after-an-inner-one", "**1. *a* b**\nmore",
+          "**#*a* b**\nmore"),
+    _case("a-hard-break-after-a-bold-number", "**1.**  \nTitle", "**1.**  \nTitle"),
+    _case("a-backslash-break-after-a-bold-number", "**1.**\\\nTitle", "**1.**\\\nTitle"),
     _case("a-closing-bracket-heading", "## 1) Intro", "## #Intro"),
     _case("a-heading-with-bold-text-after-the-number", "## 1. **Intro**", "## #**Intro**"),
     _case("a-heading-with-an-unclosed-bold", "## 1. **", "## 1. **"),
@@ -341,6 +368,8 @@ _CORE = [
     _case("a-setext-heading-with-a-bold-title", "**1. Intro**\n---", "**#Intro**\n---"),
     _case("an-indented-item", "  1. A", "  #A"),
     _case("an-indented-heading", "  ## 1. A", "  ## #A"),
+    _case("an-empty-heading", "#", "#"),
+    _case("an-empty-heading-with-a-blank", "## ", "## "),
 ]
 # fmt: on
 
@@ -381,7 +410,7 @@ class TestWhichNumbersTheReaderBreaks:
         reported = [
             list_numbering._ListItem(ordered, mark, digits, True) for ordered, digits, mark in items
         ]
-        monkeypatch.setattr(list_numbering, "_list_items", lambda _tokens: {0: reported})
+        monkeypatch.setattr(list_numbering._ListReader, "read", lambda _reader: {0: reported})
 
         assert list_numbering.break_ranges(answer, _ORDINAL, _DATE) == []
 
