@@ -7,14 +7,14 @@ explains. The example tests in ``test_checks_copy_boundaries.py`` and
 targets, brackets, URL schemes (whole and cut), dates, citations, list markers (numbering and
 numbers that are data), Czech ordinals (alone, in runs, glued to a name) and numbers before other
 words, copies of names and stated numbers, and check what must hold for every one of them. The
-last two classes draw lists, and sentences with ordinals and with data numbers, with copies of
-names that may cover a marker or cut an ordinal.
+last two classes draw lists built from CommonMark containers (ordered and bullet lists, quotes,
+blank lines, lazy lines, titles), and sentences with ordinals and with data numbers, with copies
+of names that may cover a marker or cut an ordinal.
 
 The name lists of a turn are named in ``_LISTS`` and the names the answers repeat come from
 ``_NAME_POOL``, so a further list or a further shape of a name is a line there.
 """
 
-import itertools
 import re
 from dataclasses import dataclass
 
@@ -77,11 +77,11 @@ _CITATIONS = [
 ]
 _DATES = ["1. 2. 2027", "12. 11. 2026", "1.2.2027", "2027-05-17", "2027-5-1", "1. 2.", "3. 4. 2028"]
 _MARKERS = [
-    # Numbering: a first item, or the number of an item before it or the next (the pieces come in
-    # any order, so which of these a draw accepts is not fixed).
+    # Shapes that may be a list marker, a title's number or text, as the parser reads the lines
+    # around them (the pieces come in any order, so which of these a draw accepts is not fixed).
     "\n1. ", "\n2. ", "\n1) ", "\n2) ", "\n(1) ", "\n(2) ", "- ", "2. pilot ", "3. Plan ",
     "\n-  1. \n", " -1.*_\t", "\n>  1. ", "\n#  1. ", "\n*  1.* ", "\n_  1. ",
-    # Not numbering: a number that opens no list and follows none.
+    # A number that opens no list and follows none: checked.
     "\n5000. ", "\n2027) ", "\n# 2027. ", "\n>  4. ", "\n-  4. \n", "\n(7) ", "\n9. Total ",
 ]
 # Czech ordinals (alone, in runs, glued to a name that the scan takes away) and numbers before
@@ -102,17 +102,28 @@ _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 
 _MAX_EXAMPLES = 300
 _SETTINGS = settings(max_examples=_MAX_EXAMPLES, deadline=None, derandomize=True)
 
-# The pieces of a list-shaped answer. A marker is its decoration, a number and a closing mark. A
-# number that continues a list is 1, or repeats or follows the last item under the same
-# decoration; a data number is one the answer writes nowhere else. The words hold no digit and
-# start with a capital, so that no ordinal rule can hide a number.
+# The pieces of a list-shaped answer, built from CommonMark containers. A list is an ordered list
+# (``.`` or ``)``) at the top, in a block quote, or in the item of a bullet list, written after a
+# blank line; its first item is written with 1, with a number that goes on from an earlier list
+# at the same place, or with a number that is data, and its later items with any number, which
+# the panel never shows. A title is a bold or heading number at the start of a paragraph. A
+# paragraph between the blocks keeps lists apart. The words hold no digit and start with a
+# capital, so that no ordinal rule can hide a number, and the data numbers are four digits, so
+# that none can be a chain number.
 # fmt: off
-_LIST_PREFIXES = ["", "  ", "    ", "\t", "> ", "### ", "- ", "**"]
-_LIST_CLOSERS = [".", ")", ".**"]
+_LIST_CLOSERS = [".", ")"]
 _LIST_WORDS = ["Alpha", "Beta", "Budget plan", "Units", "First item", "Plan"]
-_LIST_TEXT = ["A paragraph of text.", "Plan", "Budget", "", "- a bullet", "* another bullet"]
+_LIST_TEXT = ["A paragraph of text.", "Plan", "Budget", "More text", "Total is"]
+_LIST_INDENTS = ["", " ", "  ", "   "]
+_LIST_LAZY = ["A line that goes on", "Lazy text"]
+_TITLE_FORMS = [
+    "**{n}.** {w}", "**{n}. {w}**", "## {n}. {w}", "__{n}.__ {w}", "*{n})* {w}", "### **{n}.** {w}",
+]
+_TITLE_FORMS_NO_UNDERSCORE = [form for form in _TITLE_FORMS if "_" not in form]
 _DATA_NUMBERS = ["4821", "7733", "6190", "2468", "8350", "1999"]
-_LIST_NAMES = ["1. Budget plan", "Plan\n1", "Budget\n2", "Plan\n1. Alpha", "### 1. Plan"]
+_LIST_NAMES = [
+    "1. Budget plan", "Plan\n1", "Budget\n2", "Plan\n1. Alpha", "> 1. Plan", "**1.** Plan",
+]
 # fmt: on
 
 
@@ -300,8 +311,10 @@ def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, tuple[str, ...]]:
         # The decoration before a list number stays, or the marker is no marker.
         name, core = draw(st.sampled_from(["_", "*_", "_*"])) + "\thttp://x", " -1.*_\thttp://x"
     elif family == "list-decoration":
-        mark = draw(st.sampled_from([">", "#", "*", "_", "-"]))
-        name, core = f"Plan A {n}\ndoc x\n{mark}", f"Plan A {n}\ndoc x\n{mark}  1. \n"
+        # Each of these starts a quote, a heading or a bullet, so the ``1.`` after it is numbering;
+        # after an underscore it is text, which the answer would state outside the name.
+        mark = draw(st.sampled_from([">", "#", "*", "-"]))
+        name, core = f"Plan A {n}\ndoc x\n{mark}", f"Plan A {n}\ndoc x\n{mark}  1. x\n"
         only_in_name = (n,)
     elif family == "date-middle":
         name, core = f"{word} 1. 2. 2027 x {n}", f"see {word} 1. 2. 2027 x {n}"
@@ -472,44 +485,129 @@ class TestCopiesCutFromTheAnswer:
 
 @dataclass(frozen=True)
 class _ListTurn:
-    """A turn whose answer is a list: the numbers of its items, and the numbers that are data."""
+    """A turn whose answer is made of lists and titles: the numbers the panel shows as numbering
+    and the numbers it shows as text."""
 
     turn: _Turn
     numbering: list[str]
     data: list[str]
 
 
+def _goes_on(number: str, last: int | None) -> bool:
+    """Tell whether a first number is numbering: 1, or the last number of its chain or one more."""
+    return number == "1" or (last is not None and int(number) in (last, last + 1))
+
+
 @st.composite
 def _list_turns(draw: st.DrawFn) -> _ListTurn:
-    """Draw a list-shaped answer and copies of names that may cover a marker of it."""
-    lines: list[str] = []
+    """Draw an answer of lists, titles and paragraphs, and copies of names that may cover a marker.
+
+    The numbers are sorted as the panel shows them: a list that opens at 1 or goes on from the
+    last list at the same place (the same number of quotes and of items around it) has its
+    opening number as numbering, any other opening number is data and moves no chain, and a later
+    item's number is never shown. A title number follows the same rule on a chain of its own. A
+    line that joins a paragraph, or that is indented as code, is text, so its number is data.
+    """
+    blocks: list[str] = []
+    candidates: list[str] = []
     numbering: list[str] = []
     data: list[str] = []
-    latest: dict[str, int] = {}
-    for _ in range(draw(st.integers(2, 9))):
-        kind = draw(st.sampled_from(["next", "next", "repeat", "first", "data", "text"]))
-        if kind == "text":
-            lines.append(draw(st.sampled_from(_LIST_TEXT)))
-            continue
-        prefix = draw(st.sampled_from(_LIST_PREFIXES))
-        key = re.sub(r"[\s*_]", "", prefix)
-        if kind == "data":
-            number = draw(st.sampled_from(_DATA_NUMBERS))
-            data.append(number)
-        else:
-            if kind == "first":
-                latest[key] = 1
-            elif kind == "repeat":
-                latest[key] = latest.get(key, 1)
-            else:
-                latest[key] = latest.get(key, 0) + 1
-            number = str(latest[key])
-            numbering.append(number)
+    chains: dict[tuple[int, bool], int] = {}
+    titles: int | None = None
+
+    def ordered_list(quoted: bool, nested: bool, indent: str) -> str:
+        """Draw one ordered list at a place, and sort its numbers into the two lists."""
+        key = (int(quoted), nested)
+        number = _opening(
+            draw, draw(st.sampled_from(["first", "goes-on", "data"])), chains.get(key)
+        )
         closer = draw(st.sampled_from(_LIST_CLOSERS))
-        lines.append(f"{prefix}{number}{closer} {draw(st.sampled_from(_LIST_WORDS))}")
-    answer = "\n".join(lines)
-    candidates = [*lines, *("\n".join(pair) for pair in itertools.pairwise(lines))]
-    candidates += _LIST_NAMES
+        items = draw(st.integers(1, 3))
+        lines = [number]
+        shown: list[str] = []
+        previous_counts = _goes_on(number, chains.get(key))
+        for index in range(1, items):
+            # A later item is numbering where it is 1, where it equals its place (the first
+            # number plus its index) or where it repeats the item before it; any other number is
+            # checked, so it is data.
+            kind = draw(st.sampled_from(["place", "place", "one", "repeat", "off"]))
+            if kind == "repeat" and not previous_counts:
+                kind = "off"
+            if kind == "off":
+                taken = {number, lines[-1]}
+                typed = draw(st.sampled_from([n for n in _DATA_NUMBERS if n not in taken]))
+                data.append(typed)
+                previous_counts = False
+            else:
+                typed = {"place": str(int(number) + index), "one": "1", "repeat": lines[-1]}[kind]
+                shown.append(typed)
+                previous_counts = True
+            lines.append(typed)
+        if _goes_on(number, chains.get(key)):
+            chains[key] = int(number) + items - 1
+            numbering.append(number)
+        else:
+            data.append(number)
+        numbering.extend(shown)
+        lines = [
+            f"{indent}{typed}{closer} {draw(st.sampled_from(_LIST_WORDS))}"
+            + ("\n" + draw(st.sampled_from(_LIST_LAZY)) if draw(st.booleans()) else "")
+            for typed in lines
+        ]
+        candidates.append(lines[0].splitlines()[0])
+        body = "\n".join(lines)
+        if quoted:
+            body = "\n".join("> " + line for line in body.splitlines())
+        elif nested:
+            body = "- Outer item\n\n" + "\n".join("  " + line for line in body.splitlines())
+        candidates.append(body)
+        return body
+
+    for _ in range(draw(st.integers(2, 6))):
+        shape = draw(
+            st.sampled_from(
+                ["list", "list", "list", "title", "joined", "bullets", "interleaved", "code"]
+            )
+        )
+        word = draw(st.sampled_from(_LIST_WORDS))
+        if shape == "bullets":
+            blocks.append("- a bullet\n- another bullet")
+        elif shape == "joined":
+            number = draw(st.sampled_from(_DATA_NUMBERS))
+            marker = draw(st.sampled_from(["{n}. {w}", "**{n}.** {w}", "{n}) {w}"]))
+            blocks.append("Total is\n" + marker.format(n=number, w=word))
+            data.append(number)
+        elif shape == "code":
+            number = draw(st.sampled_from(_DATA_NUMBERS))
+            blocks.append(draw(st.sampled_from(["    ", "\t"])) + f"{number}. {word}")
+            data.append(number)
+        elif shape == "title":
+            last = titles
+            number = _opening(draw, draw(st.sampled_from(["first", "goes-on", "data"])), last)
+            # A number glued to an underscore is never read, as for any other text, so a title
+            # that is data is written without one.
+            forms = _TITLE_FORMS if _goes_on(number, last) else _TITLE_FORMS_NO_UNDERSCORE
+            blocks.append(draw(st.sampled_from(forms)).format(n=number, w=word))
+            candidates.append(blocks[-1])
+            if _goes_on(number, last):
+                titles = int(number)
+                numbering.append(number)
+            else:
+                data.append(number)
+        elif shape == "interleaved":
+            # Two lists at the top with a bullet between them and no blank line: the bullet
+            # ends the first list, and the second opens as any list does.
+            first = ordered_list(False, False, draw(st.sampled_from(_LIST_INDENTS)))
+            # Two spaces or more would make the second list the content of the bullet.
+            second = ordered_list(False, False, draw(st.sampled_from(_LIST_INDENTS[:2])))
+            blocks.append(first + "\n- a bullet\n" + second)
+        else:
+            quoted = draw(st.booleans())
+            nested = not quoted and draw(st.booleans())
+            indent = "" if quoted or nested else draw(st.sampled_from(_LIST_INDENTS))
+            blocks.append(ordered_list(quoted, nested, indent))
+    answer = ("\n\n" + draw(st.sampled_from(_LIST_TEXT)) + "\n\n").join(blocks)
+    candidates += [*_LIST_NAMES, *answer.splitlines()]
     shown = draw(st.lists(st.sampled_from(candidates), min_size=1, max_size=4, unique=True))
     if answer and draw(st.booleans()):
         start = draw(st.integers(0, len(answer) - 1))
@@ -519,6 +617,15 @@ def _list_turns(draw: st.DrawFn) -> _ListTurn:
         for kind in draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1)):
             names[kind].append(name)
     return _ListTurn(_Turn(answer, names, []), numbering, data)
+
+
+def _opening(draw: st.DrawFn, wanted: str, last: int | None) -> str:
+    """Draw the number a list or title opens with: 1, one that goes on from ``last``, or data."""
+    if wanted == "data":
+        return draw(st.sampled_from(_DATA_NUMBERS))
+    if wanted == "goes-on" and last is not None:
+        return str(last + draw(st.integers(0, 1)))
+    return "1"
 
 
 class TestListShapedAnswers:
@@ -576,6 +683,7 @@ _ORDINAL_RUNS = [
     "{a}. {w}", "{a}. a {b}. {w}", "{a}., {b}. a {c}. {w}", "{a}.\u2013{b}. {w}",
     "{a}. do {b}. {w}", "{a}. - {b}. {w}",
 ]
+_ORDINAL_DASH_RUN = "{a}. - {b}. {w}"
 _ORDINAL_DATA = ["57", "68", "79", "86", "93"]
 _ORDINAL_DATA_WORDS = ["million", "units", "total", "pilot"]
 _ORDINAL_DATA_SENTENCES = ["The value {n}. {w} here", "{n}. {w} more"]
@@ -601,6 +709,10 @@ def _ordinal_turns(draw: st.DrawFn) -> _OrdinalTurn:
         run = draw(st.sampled_from(_ORDINAL_RUNS))
         ordinals.extend(str(n) for n, key in ((a, "{a}"), (b, "{b}"), (c, "{c}")) if key in run)
         prefix = draw(st.sampled_from(_ORDINAL_PREFIXES))
+        if run == _ORDINAL_DASH_RUN and not prefix:
+            # At the start of a line ``2. - 1. kroku`` is a list item that holds a bullet that
+            # holds a list, which the panel shows as three markers, not as an ordinal run.
+            prefix = "Ve "
         word = draw(st.sampled_from(_ORDINAL_TAKERS))
         sentences.append(prefix + run.format(a=a, b=b, c=c, w=word))
     data = draw(st.lists(st.sampled_from(_ORDINAL_DATA), max_size=3, unique=True))

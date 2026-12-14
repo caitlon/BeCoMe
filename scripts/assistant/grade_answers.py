@@ -187,10 +187,12 @@ def read_citations(answer: str, source_numbers: set[int]) -> tuple[dict[str, Any
 def stated_numbers(answer: str) -> set[Decimal]:
     """Read the numbers an answer states, as the product's grounding check reads them.
 
-    Links, URLs, citations, dates, identifiers such as ``COVID-19``, list numbering (a number at
-    the start of a line that is 1, or repeats or follows the latest item of an earlier list
-    written the same way) and Czech ordinals (one or two digits and a dot before a Czech word that
-    follows an ordinal) are not numbers. A token that can be read several ways (``30,68`` is 30.68
+    Links, URLs, citations, dates, identifiers such as ``COVID-19``, list numbering (what the
+    chat panel shows as the numbers of an ordered list: an item after the first when it is written
+    with 1, with its place in the list or with the number of the item before it, the first when it
+    is 1 or goes on from an earlier list, and the number a title starts with) and Czech
+    ordinals (one or two digits and a dot before a Czech word that follows an ordinal) are not
+    numbers. A token that can be read several ways (``30,68`` is 30.68
     or 30 and 68) contributes every reading.
 
     :param answer: The answer text.

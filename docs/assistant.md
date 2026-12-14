@@ -218,18 +218,48 @@ without calling any model.
   shown. A number that appears only in the project's name, description or unit, or in an
   expert's name or position, does not count (the next point covers a name the answer repeats). A
   rounded or shortened value counts as found: if the data says 14.19, an answer that says 14.2
-  passes. A list item's own number is not checked: a number at the start of a line counts as list
-  numbering when it is 1, or repeats or follows the number of the latest item of an earlier list
-  written the same way: the same quote, heading or dash mark, with `*` and `_` making no
-  difference. A paragraph between items does not end a list. Any other number there, such as a
-  year or a total, is checked like any other. A Czech ordinal is not checked either: one or two
-  digits and a dot before one of a fixed list of Czech words that follow an ordinal, such as a
-  month ("5. května"), "kroku", "ročník", "století", "st." or a superlative such as "nejlepší", and
-  each number of a run joined by a conjunction ("a", "i", "až", "nebo", "či" or "do"), a comma or a
-  dash ("11. a 12. hodnota"), up to ten numbers. An abbreviation such as "st." counts whatever
-  follows its dot. The same number before any other word ("57. million", "12. units") is
-  checked. The limit: a one- or two-digit number written right before one of those Czech words is
-  not checked, in an answer in any language.
+  passes. A list item's own number is not checked. The check reads the answer the way the chat panel
+  shows it, and the panel numbers an ordered list itself, from the number its first item is written
+  with. An item after the first is numbering when it is written with 1, with the number the panel
+  shows there (the first number plus the item's place) or with the number of the item before it, so
+  `1. a`, `2. b` and `2. c` pass. A list that opens at 5 and goes on with 6 and 7 reports the 5,
+  which is its opening number, and not the 6 and the 7, which are where the panel shows them. Any
+  other number in a later item is checked: in `1. a`, `2. b` and `42. c` the 42 is reported, because
+  the panel shows 3. The first item shows the number it was written with. That number counts as list
+  numbering when it is 1, or when it equals the count the last numbering list in the same place
+  ended on, or is one more. A place is the pair of how many block quotes and how many list items
+  (bullet or ordered) enclose the list, and `.` and `)` lists share a place; the item a list sits in
+  does not matter. A list that goes on after a paragraph or a nested list keeps counting. Any other
+  opening number, such as a year or a total, is checked, and so is only that number: `3. A` then
+  `4. B` reports 3, and a list that opens at 7 does not make a later list that opens at 8 a
+  continuation.
+
+  The number a section starts with is read the same way, on one chain of its own for the whole
+  answer, which headings and bold titles share. At the start of a paragraph or a heading,
+  `**1. Title**`, `**1.** Title`, `***1.*** Title`, `__2.__ Title`, `## 1. Intro` and
+  `### **2.** Method` count when the number is 1, or equals the last title number that counted or is
+  one more, and text follows the number. Emphasis counts only when it opens and closes around the
+  number: `**1. Million` and `*1. Million` never close, so the number is checked, and a lone
+  `**1.**`, or one that runs into punctuation (`**1.**-5`), has no title text. Any other number,
+  such as a lone `**7.** Million`, is checked. A dotted date that starts at a list marker or at a
+  number the check reads is kept whole, so `9. 11. 1989 padla zeď`, `1. 2. 2027 Kickoff`,
+  `## 12. 3. 2027 Kickoff` and `**12. 3. 2027** zahájení` report nothing, as the date does in a
+  sentence.
+
+  The check reads as text, and so checks, whatever the panel shows as text: a line that joins the
+  paragraph above it (`The total is`, then `3. Million` on the next line, because a number other
+  than 1 cannot interrupt a paragraph, and a bold `**3.**` right under a list item), a bracketed
+  `(3)`, a full-width digit, a number followed by a no-break space, a number in fenced or indented
+  code or in an HTML block, and the number of a heading that no title number accounts for. A Czech
+  ordinal is not checked either: one or two digits and a dot before one of a fixed list of Czech
+  words that follow an ordinal, such as a month ("5. května"), "kroku", "ročník", "století", "st."
+  or a superlative such as "nejlepší", and each number of a run joined by a conjunction ("a", "i",
+  "až", "nebo", "či" or "do"), a comma or a dash ("11. a 12. hodnota"), up to ten numbers. An
+  abbreviation such as "st." counts whatever follows its dot. The same number before any other word
+  ("57. million", "12. units") is checked, and a number that opens a list keeps this rule: "5.
+  května 2027" at the start of a line reports only 2027, and "5. Million" reports 5. The limit: a
+  one- or two-digit number written right before one of those Czech words is not checked, in an
+  answer in any language.
 - **Numbers from a name.** The digits of a project name or an expert name that this turn's data
   showed are part of the name, and the answer may repeat the name. When it repeats a name exactly as
   shown, a number that appears only inside such a repeat is not reported as unconfirmed. The repeat
@@ -242,8 +272,10 @@ without calling any model.
   7351" gives that line when the answer says "The best compromise is 7351." A number is shown as
   from a name only when a name the answer repeats holds it, so a number next to a name stays among
   the unconfirmed ones, as does a number that is also written anywhere else in the answer. A number
-  from both kinds of name is listed as from the project name. A number that another rule already
-  drops from the check (a date, a name such as "COVID-19", list numbering, a Czech ordinal) gets no
+  from both kinds of name is listed as from the project name. A name that starts at a list marker
+  ("1. Alpha 500" at the start of a line) is still a repeat: the check reads the marker first, as
+  numbering, and then hides the rest of the name. A number that another rule already drops from
+  the check (a date, a name such as "COVID-19", list numbering, a Czech ordinal) gets no
   line. The response's `checks` carries the two lists as `project_name_numbers` and
   `expert_name_numbers`, empty by default, and `numbers_grounded` stays true while only they are
   filled. A client that does not read them shows no line for such a number, so the panel that reads
@@ -269,6 +301,38 @@ their own lines, so later runs are not comparable with it.
 The number check has limits. It sees the numbers but not what they belong to, so a real number
 attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
 number written inside a URL or a link's target.
+
+The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
+Both follow CommonMark, but a few odd shapes read differently. Where only markdown-it opens a list
+or starts a title, the check reads the line as text, so its number is checked and the panel may show
+it as numbering. The cost is a warning the reader cannot explain. The other way round is a number
+the check skips that the panel shows as text. The check is built so that this can hide very little:
+an item after the first is skipped only when its number is 1, its place in the list or a repeat of
+the item before it, and a first item only when its number is 1 or goes on from the last list at the
+same place. So the only numbers that can be skipped wrongly are 1, a number that continues a chain,
+a repeat, and a number equal to its place counted from the first number of its list. That first
+number is checked unless it is 1 or continues a chain, so where the parsers differ a checked 2024
+lets the 2025 and 2026 after it be skipped. A known remainder is rare: where the two parsers end an earlier list in different
+places, a first item written with 2, 3 or 5 can be read as going on from it, and so skipped, while
+the panel shows it as text. Another rare remainder: markdown-it does not see an indented code block
+that micromark sees after a list item that the panel reads as text, and the panel then also refuses
+the list that follows the code when it opens at a number other than 1 or has nothing after its
+marker. The same bound holds: only a number equal to its place can be skipped.
+
+The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
+than 1, or nothing after the marker) does so when it is nested in the first item of its line,
+comes after indented code, or follows a link reference definition. The lines under such an item
+read as text up to the next blank line. So does a quote marker after four columns of indentation
+or a tab, indentation that mixes tabs and spaces, and a tab after a marker that is not the first
+on its line. A link reference definition may run over several lines, and an item that cannot
+interrupt a paragraph cannot interrupt it after the last of them either. A title whose emphasis
+the parsers split differently (`**1. a* x**t`) is text. The last rules are the widest. From the
+first line that may start an HTML block (`<` and a letter, `/`, `!` or `?`, after any quote and
+list marks), or that holds only a space that is neither a blank nor a tab (a no-break space), to
+the end of the answer, nothing counts as numbering, because the two parsers disagree on where such
+a block ends and what it swallows under a list item, and one counts that line as blank and the
+other as text. Lists nested deeper than 20 levels (an item and its list count one each) are text to
+markdown-it, so their numbers are checked while the panel shows list numbers.
 
 ## How the answer streams
 

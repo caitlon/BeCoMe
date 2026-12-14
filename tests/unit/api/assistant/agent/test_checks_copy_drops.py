@@ -57,9 +57,10 @@ _AS_PLAIN = [
     _case("copy-ends-in-a-closing-fullwidth-bracket", "\u3010doc[1] Plan\u3011 x", "Plan\u3011", ["1"]),
     _case("copy-starts-in-a-citation-and-ends-in-a-fullwidth-bracket",
           "\u3010[Source 1, 3]ref\u3010 ; 4242 ; \u3011](. http:2027", "3]ref\u3010", ["4242", "2027"]),
-    # A list marker may start with decoration, which a copy keeps as written.
-    _case("copy-starts-in-the-decoration-of-a-list-marker", " -1.*_\thttp://", "_\thttp://", []),
-    _case("copy-holds-a-list-marker-and-a-link", " -1.*_\thttp://", " -1.*_\thttp://", []),
+    # The decoration characters that can stand before a number (a hyphen is its minus sign) are
+    # kept by a copy as written; this line is no list item (``-1`` is no bullet), so its number
+    # is read, with or without the copy.
+    _case("copy-starts-in-the-decoration-before-a-number", " -1.*_\thttp://", "_\thttp://", ["-1"]),
     # A copy that cuts a citation, from either side or with a link target after it.
     _case("copy-ends-at-the-first-number", "[Source 1, 3]", "Source 1", []),
     _case("copy-ends-at-the-first-number-of-a-label", "[doc 2, 5]", "doc 2", []),
@@ -157,9 +158,17 @@ _BESIDE = [
     _case("iso-date-eats-the-dotted-one", "1. 3. 2027-05-17 Plan 5", "1. 3. 2027-05-17 Plan 5", ([], ["3", "5"])),
     _case("iso-date-eats-the-dotted-one-and-the-copy-starts-in-it", "1. 3. 2027-05-17 Plan 5", "2027-05-17 Plan 5", (["3"], ["5"])),
     # A copy that ends in the decoration of a list marker keeps it, or the marker is gone and the
-    # number after it is read.
-    *[_case(f"copy-ends-in-the-decoration-{name}", f"Plan A 2\ndoc x\n{mark}  1. \n", f"Plan A 2\ndoc x\n{mark}", ([], ["2"]))
+    # number after it is read. After ``_`` there is no list: the ``1`` is text, as the panel shows
+    # it, and it is read. After ``#`` it is a heading's number, which counts as numbering.
+    *[_case(f"copy-ends-in-the-decoration-{name}", f"Plan A 2\ndoc x\n{mark}  1. x\n",
+            f"Plan A 2\ndoc x\n{mark}", ([], ["2"]) if mark in ">*-#" else (["1"], ["2"]))
       for name, mark in _DECORATION.items()],
+    # Markers at the start of the line are broken off after the copy is found, at the places the
+    # masking moved them to; a copy that starts after them keeps its place.
+    _case("copy-after-a-bullet-and-a-marker-at-the-line-start", "- 3. 2027 Plan 5",
+          "2027 Plan 5", (["3"], ["2027", "5"])),
+    _case("copy-holds-a-list-marker-and-a-link", " -1.*_\thttp://", " -1.*_\thttp://",
+          ([], ["-1"])),
     _case("iso-date-in-a-url-ends-in-the-copy", "see https://x.y/2027-05-17 Plan 5", "x.y/2027-05-17 Plan 5", ([], ["5"])),
     _case("dotted-date-in-a-url", "see https://x.y/1.2.2027 Plan 5", "x.y/1.2.2027 Plan 5", ([], ["5"])),
     _case("citation-in-a-url", "see https://x.y/[1,3] Plan 5", "x.y/[1,3] Plan 5", ([], ["5"])),
