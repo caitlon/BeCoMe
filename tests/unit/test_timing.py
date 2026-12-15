@@ -5,8 +5,9 @@ The tests of the verdict (``TestGrowthLimit``, ``TestFloor``, ``TestBestOfThree`
 alone: the test hands the check the exact times of its six runs (quarter, full, quarter, full,
 quarter, full), and the ``run`` it passes moves the clock on by the time of that run. A reader
 that does not run between the two clock reads therefore measures nothing, and the just-over cases
-fail. The tests of the clock and of the collector (``TestRealReaders``, ``TestClock``,
-``TestCollectorState``) and of the size guard (``TestSizeGuard``) use the real clock.
+fail. The tests of the verdict on real readers (``TestRealReaders``), of the clock (``TestClock``),
+of the collector (``TestCollectorState``) and of the size guard (``TestSizeGuard``) use the real
+clock.
 """
 
 import gc
@@ -203,6 +204,23 @@ class TestBackstop:
         THEN the check passes, because the backstop itself is allowed
         """
         _check(monkeypatch, (7.5, 7.5, 7.5), (30.0, 30.0, 30.0))
+
+    def test_the_backstop_applies_to_the_fastest_full_run(self, monkeypatch):
+        """
+        GIVEN full runs of 29.9 s, 31 s and 31 s, with a quarter that keeps the growth in bounds
+        WHEN the growth is checked
+        THEN the check passes, because the backstop is applied to the fastest full run
+        """
+        _check(monkeypatch, (7.4, 7.4, 7.4), (29.9, 31.0, 31.0))
+
+    def test_a_fastest_full_run_over_the_backstop_fails_whatever_the_others_take(self, monkeypatch):
+        """
+        GIVEN full runs of 30.1 s, 31 s and 31 s, with a quarter that keeps the growth in bounds
+        WHEN the growth is checked
+        THEN the check fails on the backstop, naming the fastest full time
+        """
+        with pytest.raises(AssertionError, match=r"^30\.1 s on 400 characters$"):
+            _check(monkeypatch, (7.5, 7.5, 7.5), (30.1, 31.0, 31.0))
 
     def test_a_full_run_just_over_the_backstop_fails_without_a_comparison(self, monkeypatch):
         """

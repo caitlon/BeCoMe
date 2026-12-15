@@ -29,7 +29,7 @@ def _timed(run: Callable[[str], object], text: str) -> float:
     The collector is left as it was found: on again if it was on, off if it was off, also when
     ``run`` raises.
     """
-    # A collection left over from building the input must not fall inside the timed run.
+    # The collector stays off across all six runs, so free the previous run's cyclic garbage here.
     gc.collect()
     was_enabled = gc.isenabled()
     try:
