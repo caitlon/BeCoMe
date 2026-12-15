@@ -98,7 +98,12 @@ function escapeDefinition(line: string): string {
 // written; code inside lists and quotes is only approximated.
 // The server reads answers the same way to decide which numbers are list numbering: the Python
 // port is in api/assistant/agent/list_numbering.py (_neutralise_definitions). A change here must
-// be made there too.
+// be made there too. The shapes of tests/shared/assistant_list_shapes.json pin on both sides the
+// blanks and the zero of the label, the quote prefix, the `-`, `*` and `+` bullets, the `.` and `)`
+// ordered markers, tilde fences, the length of a closing fence and the four-space and tab indented
+// code. The same-mark close is pinned on this side by the shapes and on the server by
+// tests/unit/api/assistant/agent/test_list_numbering.py. The reader's rules for quote marks and
+// tabs have no counterpart here and are pinned there too.
 function neutraliseDefinitions(content: string): string {
   let fence: string | undefined;
   return content
