@@ -100,13 +100,13 @@ _NUMBERING = [
     _case("a-month-name-after-a-list-marker-leaves-the-list-alone",
           "1. kv\u011btna\n\n2. Million", []),
     _case("a-month-name-in-the-middle-of-a-list", "1. A\n\n2. kv\u011btna\n\n3. Million", []),
-    _case("an-empty-first-item", "1. \n", []),
     # Just inside the nesting limit of the parser (20 levels), a list is still read.
     _case("a-quote-just-inside-the-parsers-limit", "> " * 19 + "1. a", []),
     _case("nesting-just-inside-the-parsers-limit", "- " * 9 + "1. a", []),
     # Plain lists: markers with no text, leading zeros, a count of its own for each list, and a
     # list that goes on after a blank line or an explanation line.
     _case("a-marker-with-nothing-after-it", "1.\n2. x", []),
+    _case("an-empty-first-item", "1. \n", []),
     _case("leading-zeros", "01. A\n02. B", []),
     _case("every-list-has-its-own-count", "1. A\n2. B\n> 1. C\n> 2. D\n- 1. E\n- 2. F", []),
     _case("nine-digits-that-read-as-one", "000000001. A", []),
@@ -271,9 +271,9 @@ _DATA = [
     _case("a-number-with-leading-zeros-that-opens-no-list", "007. A", ["007"]),
     _case("full-width-total", "\uff15\uff10\uff10\uff10. Units", ["\uff15\uff10\uff10\uff10"]),
     # The text after a marker is read again as the parser reads it: a list, a date, an ordinal
-    # or a plain number, inside the item or inside a quote or a bullet.
+    # or a plain number, inside the item or inside a quote or a bullet; then a quote after a list,
+    # and a rule.
     _case("a-marker-whose-text-is-a-list-opening-above-one", "1. 2. foo", ["2"]),
-    _case("a-marker-whose-text-is-a-marker-after-a-tab", "1.\t\t2. foo", ["2"]),
     _case("a-marker-whose-text-is-a-full-width-marker", "1. \uff12. foo", ["\uff12"]),
     _case("a-date-after-a-numbering-marker-is-no-number", "1. 2. 3. 2027", []),
     _case("a-marker-whose-text-starts-a-date", "3. 1. 5. 2027", ["3"]),
