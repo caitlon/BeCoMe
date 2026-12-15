@@ -237,7 +237,12 @@ class TestNumberingIsReadInLinearTime:
         WHEN the numbers are checked, each list read three times and the shortest time kept
         THEN the time grows in proportion to the length
         """
-        assert_linear_time(build, size, lambda text: find_ungrounded_numbers(text, [text]))
+
+        def read(text):
+            checks._list_breaks.cache_clear()  # a cached reading would time nothing
+            find_ungrounded_numbers(text, [text])
+
+        assert_linear_time(build, size, read)
 
 
 # A surrogate pair split in two: in a Python string, two lone surrogates.
