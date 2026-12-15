@@ -98,6 +98,8 @@
   {"id": "definition-in-an-item-with-a-closing-bracket", "markdown": "1) [1]: u\n   **1.** x", "ols": [{"start": 1, "items": 1}], "li": ["[1]: u 1. x"], "p": [], "code": [], "reported": ["1"]},
   {"id": "definition-in-a-star-bullet", "markdown": "* [1]: u\n  **1.** x", "ols": [], "uls": 1, "li": ["[1]: u 1. x"], "p": [], "code": [], "reported": ["1"]},
   {"id": "definition-in-a-plus-bullet", "markdown": "+ [1]: u\n  **1.** x", "ols": [], "uls": 1, "li": ["[1]: u 1. x"], "p": [], "code": [], "reported": ["1"]},
-  {"id": "a-tilde-fence-holds-a-backtick-fence-and-closes", "markdown": "~~~\n```\n~~~\n[1]: u\n**1.** x", "ols": [], "li": [], "p": ["[1]: u 1. x"], "code": ["```"], "reported": ["1"]}
+  {"id": "a-tilde-fence-holds-a-backtick-fence-and-closes", "markdown": "~~~\n```\n~~~\n[1]: u\n**1.** x", "ols": [], "li": [], "p": ["[1]: u 1. x"], "code": ["```"], "reported": ["1"]},
+  {"id": "a-closing-fence-with-blanks-around-it", "markdown": "```\nx\n  ```  \n[1]: u\n**1.** x", "ols": [], "li": [], "p": ["[1]: u 1. x"], "code": ["x"], "reported": ["1"]},
+  {"id": "four-spaces-before-a-fence-mark-make-code", "markdown": "    ```\n[1]: u\n**1.** x", "ols": [], "li": [], "p": ["[1]: u 1. x"], "code": ["```"], "reported": ["1"]}
  ]
 }

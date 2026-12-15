@@ -27,7 +27,9 @@ const shapesFile = path.resolve(
 );
 const shapes: readonly Shape[] = JSON.parse(readFileSync(shapesFile, 'utf8')).shapes;
 
-// Blanks collapse the way the browser shows them, and a no-break space stays one.
+// Runs of spaces, tabs and line breaks collapse into one space, as the browser shows them. A
+// no-break space inside the text stays one; at either end it is trimmed too (`# 1.<no-break
+// space>` is listed as `1.`), because it shows as nothing there.
 const normalised = (text: string | null) => (text ?? '').replace(/[ \t\r\n]+/g, ' ').trim();
 
 // What an item holds without the lists nested in it.
