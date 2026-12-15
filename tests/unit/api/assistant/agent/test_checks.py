@@ -1,10 +1,9 @@
 """Tests for the citation and number grounding checks."""
 
-import time
-
 import pytest
 
 from api.assistant.agent.checks import check_citations, find_ungrounded_numbers, strip_citations
+from tests.shared.timing import assert_linear_time
 
 # Every citation-like form, with the numbers it names.
 _CITATION_FORMS = [
@@ -1188,20 +1187,20 @@ class TestAdversarialInputs:
         "unit",
         ["a", "1", "1.", "1,", "[", "]", "(", "1 ", "-", "\n1.", "a1", "1.000", "[1](", "  "],
     )
-    def test_a_hundred_thousand_characters_of_one_shape_finish_quickly(self, unit: str):
+    def test_a_text_of_one_shape_takes_time_in_proportion_to_its_length(self, unit: str):
         """
-        GIVEN 100 000 characters made of one repeated unit
-        WHEN the numbers are checked and the citations are read
-        THEN both finish within a few seconds
+        GIVEN one repeated unit, made once at 25 000 characters and once at 100 000
+        WHEN the numbers are checked and the citations are read, each text read three times and
+             the shortest time kept
+        THEN the time grows in proportion to the length
         """
-        text = unit * (100_000 // len(unit))
-        started = time.perf_counter()
 
-        find_ungrounded_numbers(text, [text])
-        check_citations(text, set())
-        strip_citations(text)
+        def read(text: str) -> None:
+            find_ungrounded_numbers(text, [text])
+            check_citations(text, set())
+            strip_citations(text)
 
-        assert time.perf_counter() - started < 5.0
+        assert_linear_time(lambda n: unit * (n // len(unit)), 100_000, read)
 
 
 class TestDecimalsInCompactLists:

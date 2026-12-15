@@ -1,7 +1,6 @@
 """Tests for removing citations from an answer, whole and piece by piece."""
 
 import random
-import time
 
 import pytest
 
@@ -11,6 +10,7 @@ from api.assistant.agent.checks import (
     cited_numbers,
     remove_citations,
 )
+from tests.shared.timing import assert_linear_time
 
 SOURCES = {1, 2, 3}
 
@@ -611,16 +611,18 @@ class TestCitationStreamFilter:
 
     def test_a_long_run_of_blanks_arriving_in_pieces_costs_no_more_than_its_length(self):
         """
-        GIVEN thousands of pieces of blanks, which are all held back until text follows
-        WHEN they are fed through the filter
-        THEN it finishes in a small fraction of the time a rescan of the run per piece takes
-             (seconds), and the blanks are let out once the text arrives
+        GIVEN thousands of pieces of blanks, which are all held back until text follows, made
+              once at a quarter of the run and once at its full length
+        WHEN they are fed through the filter, each run fed three times and the shortest time kept
+        THEN the blanks are let out once the text arrives, and the time grows in proportion to
+             the length
         """
-        stream = CitationStreamFilter(SOURCES)
-        started = time.perf_counter()
 
-        shown = [stream.feed(" " * 16) for _ in range(4000)]
-        shown.append(stream.feed("end"))
+        def feed_in_pieces(blanks: str) -> str:
+            stream = CitationStreamFilter(SOURCES)
+            shown = [stream.feed(blanks[i : i + 16]) for i in range(0, len(blanks), 16)]
+            shown.append(stream.feed("end"))
+            return "".join(shown)
 
-        assert time.perf_counter() - started < 1.0
-        assert "".join(shown) == " " * 64000 + "end"
+        assert feed_in_pieces(" " * 64000) == " " * 64000 + "end"
+        assert_linear_time(lambda n: " " * n, 64000, feed_in_pieces)

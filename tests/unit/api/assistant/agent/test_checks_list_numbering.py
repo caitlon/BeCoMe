@@ -7,11 +7,10 @@ the names it repeats) must keep the numbering the plain scan accepts, so that it
 the plain scan does not.
 """
 
-import time
-
 import pytest
 
 from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in, repeated_names
+from tests.shared.timing import assert_linear_time
 from tests.unit.api.assistant.agent.test_checks_copy_drops import _DECORATION, _sorted_out
 
 _COUNTING = "Plan:\n1. First\n2. Second\n3. Third"
@@ -125,29 +124,47 @@ class TestWhichNumbersAreListNumbering:
         assert find_ungrounded_numbers(f"{digits}. Units", []) == [digits]
 
 
+def _indented_lines(characters):
+    """Build lines of one number each, indented one space more than the line before, to a length.
+
+    The indent grows by a space per line, so the number of lines grows with the square root of
+    the length. A reader quadratic in the characters is caught, one quadratic only in the lines
+    is not: that follows from the shape.
+    """
+    lines = []
+    length = 0
+    while length + len(lines) + 5 <= characters:
+        lines.append(" " * (len(lines) + 1) + "1. a")
+        length += len(lines) + 4
+    return "\n".join(lines)
+
+
 class TestNumberingIsReadInLinearTime:
-    """Long lists of one shape are read in linear time."""
+    """Long lists of one shape are read in time that grows with their length."""
 
     @pytest.mark.parametrize(
-        "text",
+        ("build", "size"),
         [
-            pytest.param("1. a\n" * 20_000, id="the-first-number-on-every-line"),
-            pytest.param("\n".join(f"{n}. a" for n in range(1, 15_000)), id="counting-up"),
-            pytest.param("\n".join(" " * n + "1. a" for n in range(1, 440)), id="every-indent"),
-            pytest.param("\n".join(f"{n}. a" for n in range(5000, 20_000)), id="data-numbers"),
+            pytest.param(lambda n: "1. a\n" * n, 20_000, id="the-first-number-on-every-line"),
+            pytest.param(
+                lambda n: "\n".join(f"{i}. a" for i in range(1, n)), 15_000, id="counting-up"
+            ),
+            pytest.param(_indented_lines, 98_774, id="every-indent"),
+            pytest.param(
+                lambda n: "\n".join(f"{i}. a" for i in range(5000, 5000 + n)),
+                15_000,
+                id="data-numbers",
+            ),
         ],
     )
-    def test_a_long_list_finishes_quickly(self, text):
+    def test_a_long_list_takes_time_in_proportion_to_its_length(self, build, size):
         """
-        GIVEN a list of about 100 000 characters, with one number or a new indentation per line
-        WHEN the numbers are checked
-        THEN it finishes within a few seconds
+        GIVEN a list of about 100 000 characters, with one number or a new indentation per line,
+              made once at a quarter of its size and once at its full size
+        WHEN the numbers are checked, each list read three times and the shortest time kept
+        THEN the time grows in proportion to the length
         """
-        started = time.perf_counter()
-
-        find_ungrounded_numbers(text, [text])
-
-        assert time.perf_counter() - started < 5.0
+        assert_linear_time(build, size, lambda text: find_ungrounded_numbers(text, [text]))
 
 
 # A name that covers numbering the plain scan accepts: the masked scan keeps the marker, so the
