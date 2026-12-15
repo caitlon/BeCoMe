@@ -36,7 +36,7 @@ def _lists_as_read(markdown: str) -> list[dict[str, int]]:
     """
     neutral = list_numbering._neutralise_definitions(strip_invisible(markdown))
     lines = list_numbering._NEWLINE.split(neutral)
-    tokens = list_numbering._MARKDOWN.parse(neutral)
+    tokens = list_numbering._BLOCKS.parse(neutral, {})
     _items, cut = list_numbering._ListReader(tokens, lines, _DATE_AT_MARKER).read()
     html = next(
         (n for n, line in enumerate(lines) if list_numbering._unsure_line(line)), len(lines)
