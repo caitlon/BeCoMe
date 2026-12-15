@@ -207,7 +207,7 @@ class TestBackstop:
 
     def test_the_backstop_applies_to_the_fastest_full_run(self, monkeypatch):
         """
-        GIVEN full runs of 29.9 s, 31 s and 31 s, with a quarter that keeps the growth in bounds
+        GIVEN full runs of 31 s, 29.9 s and 31 s, with a quarter that keeps the growth in bounds
         WHEN the growth is checked
         THEN the check passes, because the backstop is applied to the fastest full run
         """
@@ -215,7 +215,7 @@ class TestBackstop:
 
     def test_a_fastest_full_run_over_the_backstop_fails_whatever_the_others_take(self, monkeypatch):
         """
-        GIVEN full runs of 30.1 s, 31 s and 31 s, with a quarter that keeps the growth in bounds
+        GIVEN full runs of 31 s, 31 s and 30.1 s, with a quarter that keeps the growth in bounds
         WHEN the growth is checked
         THEN the check fails on the backstop, naming the fastest full time
         """
