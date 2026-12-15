@@ -2,6 +2,7 @@
 
 import pytest
 
+from api.assistant.agent import checks
 from api.assistant.agent.checks import NumberCheck, find_ungrounded_numbers, numbers_in
 from tests.shared.timing import assert_linear_time
 
@@ -141,11 +142,11 @@ class TestCopies:
         """
         copies = [f"Project number {i} of the long set" for i in range(100)]
 
-        assert_linear_time(
-            lambda n: "Project number 7 of the long " * n,
-            4000,
-            lambda answer: find_ungrounded_numbers(answer, [], copies=copies),
-        )
+        def read(answer):
+            checks._list_breaks.cache_clear()  # a cached reading would time nothing
+            find_ungrounded_numbers(answer, [], copies=copies)
+
+        assert_linear_time(lambda n: "Project number 7 of the long " * n, 4000, read)
 
 
 def _merge(name, first, second, expected):

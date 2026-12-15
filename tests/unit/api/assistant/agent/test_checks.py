@@ -2,6 +2,7 @@
 
 import pytest
 
+from api.assistant.agent import checks
 from api.assistant.agent.checks import check_citations, find_ungrounded_numbers, strip_citations
 from tests.shared.timing import assert_linear_time
 
@@ -513,22 +514,37 @@ class TestFindUngroundedNumbers:
     @pytest.mark.parametrize(
         "line",
         [
-            "(1) first",
-            "**1.** Compute the mean",
             "- 1) item",
-            "### 1. Result",
             "> 1. quoted",
             "* _1._ emphasised",
-            "  - (1) nested",
+            "### 1. Result",
         ],
     )
     def test_decorated_list_numbering_is_not_a_number(self, line: str):
         """
-        GIVEN a list item numbered with brackets or behind markdown decoration
+        GIVEN a list item numbered behind a bullet, a quote or a heading mark, and a number in
+              emphasis (a title number) behind a bullet
         WHEN the numbers are checked against a grounding with no digits
-        THEN the item number is not flagged
+        THEN the number is not flagged
         """
         assert find_ungrounded_numbers(f"Steps:\n{line}", ["no digits"]) == []
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "(1) first",
+            "**1.** Compute the mean",
+            "  - (1) nested",
+        ],
+    )
+    def test_a_number_the_panel_shows_as_text_is_a_number(self, line: str):
+        """
+        GIVEN a line whose number the chat panel shows as written, not as list numbering: a
+              bracketed number, a bold one that joins the paragraph before it, a bullet's text
+        WHEN the numbers are checked against a grounding with no digits
+        THEN the number is flagged
+        """
+        assert find_ungrounded_numbers(f"Steps:\n{line}", ["no digits"]) == ["1"]
 
     def test_an_ordinal_inside_a_sentence_is_not_a_number(self):
         """
@@ -1196,6 +1212,7 @@ class TestAdversarialInputs:
         """
 
         def read(text: str) -> None:
+            checks._list_breaks.cache_clear()  # a cached reading would time nothing
             find_ungrounded_numbers(text, [text])
             check_citations(text, set())
             strip_citations(text)
@@ -1269,15 +1286,17 @@ class TestOneListMarkerPerLine:
             ("1) (42) x", ["42"]),
             ("- 1. (42) x", ["42"]),
             ("1. - (2) x", ["2"]),
-            ("(1) (42) x", ["42"]),
+            ("(1) (42) x", ["1", "42"]),
             ("**1.** (42) x", ["42"]),
         ],
     )
     def test_a_bracketed_number_after_a_marker_is_scanned(self, answer: str, reported: list[str]):
         """
-        GIVEN a line that opens with a list marker and then a bracketed number
+        GIVEN a line that opens with a list marker or a bold title number and then a bracketed
+              number, or with a bracketed number that is no marker
         WHEN the grounding lacks the bracketed number
-        THEN the marker is dropped and the bracketed number is reported
+        THEN a list marker or title number is dropped and the bracketed number is reported; a
+             bracketed number that is no marker is reported with it
         """
         assert find_ungrounded_numbers(answer, ["nothing"]) == reported
 
@@ -1287,7 +1306,16 @@ class TestOneListMarkerPerLine:
         WHEN the grounding has no digits
         THEN nothing is flagged
         """
-        assert find_ungrounded_numbers("1. First\n(2) Second\n3) Third", ["nothing"]) == []
+        assert find_ungrounded_numbers("1. First\n2. Second\n3) Third", ["nothing"]) == []
+
+    def test_a_bracketed_number_is_no_marker_and_a_later_item_joins_the_paragraph(self):
+        """
+        GIVEN a list item followed by a line that opens with a bracketed number and a line that
+              opens with ``3)``, which a paragraph does not let a list start
+        WHEN the grounding has no digits
+        THEN both numbers are flagged: the panel shows both lines as text of the item
+        """
+        assert find_ungrounded_numbers("1. First\n(2) Second\n3) Third", ["nothing"]) == ["2", "3"]
 
     def test_an_unbalanced_parenthesis_is_not_a_marker(self):
         """

@@ -13,6 +13,10 @@ import re
 from itertools import pairwise
 
 import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+from markdown_it.token import Token
+from markdown_it.utils import EnvType
 
 from api.assistant.agent import list_numbering
 from tests.shared.timing import assert_linear_time
@@ -233,6 +237,15 @@ _CORE = [
     _case("a-title-whose-reference-link-closes-inside-it",
           "**1. [foo][ref]**\n\n[ref]: https://example.com",
           "**#[foo][ref]**\n\n[ref]: https://example.com"),
+    _case("a-title-whose-emphasis-a-reference-link-defined-above-breaks",
+          "[a]: https://example.com\n\n**1. [a**][a]",
+          "[a]: https://example.com\n\n**1. [a**][a]"),
+    _case("a-title-whose-emphasis-a-reference-link-defined-below-breaks",
+          "**1. [a**][a]\n\n[a]: https://example.com",
+          "**1. [a**][a]\n\n[a]: https://example.com"),
+    _case("a-title-whose-text-is-a-reference-link",
+          "[a]: https://example.com\n\n**1.** [a] text",
+          "[a]: https://example.com\n\n**#** [a] text"),
     _case("a-heading-ordinal-that-does-not-count", "## 5. kv\u011btna 2027",
           "## 5. kv\u011btna 2027"),
     _case("a-bold-title-ordinal-that-does-not-count", "**5. kv\u011btna 2027**",
@@ -506,10 +519,13 @@ _PARITY = [
           "> \t> > \t7. a\n> \t> > \t8. b"),
     _case("a-tab-between-three-quote-marks", "> \t>\t> 7. a\n> \t>\t> 8. b",
           "> \t>\t> 7. a\n> \t>\t> 8. b"),
-    # Both parsers read a nested quote and list here; the reader still over-checks it, the safe
-    # direction, because its prefix rule cannot tell this from the shapes they measure differently.
+    # Both parsers read a nested quote and list in the first row; the reader still over-checks it,
+    # the safe direction, because its prefix rule cannot tell it from the shapes they measure
+    # differently.
     _case("a-tab-between-quote-marks-behind-a-bullet", "- >>\t>\t1. a\n- >>\t>\t2. b",
           "- >>\t>\t1. a\n- >>\t>\t2. b"),
+    # In the second row micromark reads code inside three quotes and markdown-it nested lists, so
+    # the reader's reading is exact parity.
     _case("a-tab-between-spaced-quote-marks-behind-a-marker",
           "2) > \t> > \t1. a\n2) > \t> > \t2. b", "2) > \t> > \t1. a\n2) > \t> > \t2. b"),
     _case("a-space-and-a-tab-between-quote-marks", ">>>1. a\n> > \t>2. b", ">>>#a\n> > \t>2. b"),
@@ -812,6 +828,54 @@ class TestWhichNumbersTheReaderBreaks:
 
         assert all(start < stop for start, stop in ranges)
         assert all(left[1] <= right[0] for left, right in pairwise(ranges))
+
+
+# Pieces of an answer that start, join or break a title, a list or a definition.
+# fmt: off
+_PIECES = [
+    "**1.** x", "_1._ y", "## 2. z", "[a]: b", "[a]", "[a**][a]", "***3. t***", "**1. [a**][a]",
+    "*", "_", "**", "`", "1. ", "2. ", "- ", "> ", " ", "\t", "x", "\n", "\n\n", "===", "<b>",
+]
+# fmt: on
+
+
+def _titles_from_a_full_parse(
+    tokens: list[Token], cut: set[int], _env: EnvType
+) -> dict[int, list_numbering._TitleBlock]:
+    """Read every paragraph and heading with the inline tokens the full parse gave it."""
+    blocks = {}
+    for token, inline in pairwise(tokens):
+        if (
+            token.type in ("paragraph_open", "heading_open")
+            and token.map
+            and token.map[0] not in cut
+        ):
+            children = [c for c in inline.children or [] if c.type != "text" or c.content]
+            blocks[token.map[0]] = list_numbering._TitleBlock(
+                inline.content, token.type == "heading_open", children
+            )
+    return blocks
+
+
+class TestTheInlineParseIsLimitedToTheBlocksThatCanBeTitles:
+    """Parsing inline text only where a title may start changes no range the reader breaks."""
+
+    @settings(max_examples=500, deadline=None, derandomize=True)
+    @given(st.lists(st.sampled_from(_PIECES), max_size=14).map("".join))
+    def test_the_ranges_equal_those_of_a_parse_of_every_block(self, answer):
+        """
+        GIVEN an answer drawn from title numbers, headings, definitions, brackets, emphasis marks,
+              list and quote marks and blank lines
+        WHEN the reader breaks what it reads as numbering, once as it is and once with the inline
+             tokens of every paragraph and heading from the full parse
+        THEN the two give the same ranges
+        """
+        found = list_numbering.break_ranges(answer, _ORDINAL, _DATE)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(list_numbering, "_BLOCKS", list_numbering._MARKDOWN)
+            patch.setattr(list_numbering, "_titles", _titles_from_a_full_parse)
+
+            assert found == list_numbering.break_ranges(answer, _ORDINAL, _DATE)
 
 
 class TestTheReaderIsReadInLinearTime:

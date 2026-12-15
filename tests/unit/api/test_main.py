@@ -975,8 +975,8 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         """
         GIVEN the same probe with the assistant switched on
         WHEN api.main is imported
-        THEN the assistant package and langchain_core are reported, so the empty list above
-             means "not imported" and not "not looked for"
+        THEN the assistant package, langchain_core and markdown_it are reported, so the empty
+             list above means "not imported" and not "not looked for"
         """
         # WHEN
         loaded = self._modules_loaded_by_importing_api_main(tmp_path, "true")
@@ -984,6 +984,7 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         # THEN
         assert "api.assistant.deps" in loaded
         assert "langchain_core" in loaded
+        assert "markdown_it" in loaded
 
 
 class TestAssistantShutdown:

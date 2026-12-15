@@ -10,6 +10,7 @@ import re
 
 import pytest
 
+from api.assistant.agent import checks
 from api.assistant.agent.checks import (
     _ORDINAL_ABBREVIATIONS,
     _ORDINAL_WORDS,
@@ -212,6 +213,7 @@ class TestOrdinalRunsInLinearTime:
         """
 
         def read(text):
+            checks._list_breaks.cache_clear()  # a cached reading would time nothing
             find_ungrounded_numbers(text, [text])
             find_ungrounded_numbers(text, [text], copies=("Plan 1 x",))
 

@@ -14,7 +14,7 @@ bound what such a shape can hide. An item after the first is numbering only when
 equals the number the panel shows there (the number of the list's first item plus the item's
 index) or repeats the item before it; the first item is numbering only when its number is 1 or
 goes on from the last list at the same place. So the only numbers the reader can skip wrongly are
-numbers equal to their place in a list or a chain.
+1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
 The one entry is :func:`break_ranges`.
 """
@@ -27,11 +27,15 @@ from itertools import pairwise
 
 from markdown_it import MarkdownIt
 from markdown_it.token import Token
+from markdown_it.utils import EnvType
 
 # The block structure of an answer, read as the chat panel reads it: CommonMark, as micromark
 # (react-markdown) parses it, so that a number is list numbering exactly where the panel shows a
 # list.
 _MARKDOWN = MarkdownIt("commonmark")
+# The same parser without the inline rule, which costs most of the parse and is needed for the few
+# blocks that may carry a title number only (see :func:`_titles`).
+_BLOCKS = MarkdownIt("commonmark").disable("inline")
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
@@ -606,8 +610,9 @@ class _ListReader:
         """Tell whether the lines between two lists leave them one list for the panel.
 
         markdown-it keeps one list across blank lines, so two lists that follow each other have
-        definitions between them, with one exception: after an empty item (``1.``, a line of
-        blanks, a blank line and ``2.``) it gives two lists with only blank lines between them.
+        definitions between them, with one exception: after an empty item followed by two or more
+        blank lines, with or without blanks on them (``1.``, a line of blanks, a blank line and
+        ``2.``), it gives two lists with only blank lines between them.
         That item's line has no covering block, so ``last is None`` decides it. The panel reads a
         definition as a line of the paragraph above, which a definition cannot interrupt, so the
         lists are one only when the first ends in a paragraph or in another definition; under a
@@ -735,7 +740,7 @@ class _TitleBlock:
     children: list[Token]
 
 
-def _titles(tokens: list[Token], cut: set[int]) -> dict[int, _TitleBlock]:
+def _titles(tokens: list[Token], cut: set[int], env: EnvType) -> dict[int, _TitleBlock]:
     """Find the blocks that could start with the number of a title, by the line each starts on.
 
     A title is the first line of a paragraph or a heading (ATX or setext) as the parser reads the
@@ -745,7 +750,10 @@ def _titles(tokens: list[Token], cut: set[int]) -> dict[int, _TitleBlock]:
 
     :param tokens: The block tokens of the answer (see :func:`_ordered_markers`).
     :param cut: The lines on which the panel shows a list item as text (see :class:`_ListReader`).
-    :return: The blocks, with their text.
+    :param env: What the block parse collected, the link reference definitions among it, for the
+        inline parse of a block.
+    :return: The blocks, with their text. Only a heading and a paragraph that starts with ``*`` or
+        ``_`` are read inline, as no other block can carry a title number.
     """
     blocks: dict[int, _TitleBlock] = {}
     for token, inline in pairwise(tokens):
@@ -753,8 +761,12 @@ def _titles(tokens: list[Token], cut: set[int]) -> dict[int, _TitleBlock]:
             continue
         if token.map[0] in cut:
             continue
-        children = [c for c in inline.children or [] if c.type != "text" or c.content]
-        blocks[token.map[0]] = _TitleBlock(inline.content, token.type == "heading_open", children)
+        heading = token.type == "heading_open"
+        if not heading and not inline.content.startswith(("*", "_")):
+            continue
+        parsed = _MARKDOWN.parseInline(inline.content, env)[0].children or []
+        children = [c for c in parsed if c.type != "text" or c.content]
+        blocks[token.map[0]] = _TitleBlock(inline.content, heading, children)
     return blocks
 
 
@@ -1035,17 +1047,24 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
     The lines are the ones the parser reads, with the bracket of a ``[n]:`` line escaped; the
     escape comes after every marker, so the positions are the answer's.
 
+    The text is encoded first, so that a split surrogate pair (two lone surrogates in a Python
+    string) raises :class:`UnicodeEncodeError` wherever it stands, as the parser raises on it in a
+    link destination: the inline parse reaches only some of the blocks, and the answer is then
+    unreadable in every shape.
+
     :param text: The answer, with the invisible characters already removed.
     :param ordinal: The pattern of a Czech ordinal (see :func:`break_ranges`).
     :param date: The pattern of a dotted date (see :func:`break_ranges`).
     :return: The markers, in order and apart.
     """
     neutral = _neutralise_definitions(text)
+    neutral.encode()
     lines = _NEWLINE.split(neutral)
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text))]
-    tokens = _MARKDOWN.parse(neutral)
+    env: EnvType = {}
+    tokens = _BLOCKS.parse(neutral, env)
     items, cut = _ListReader(tokens, lines, date).read()
-    titles = _titles(tokens, cut)
+    titles = _titles(tokens, cut, env)
     reader = _MarkerReader(lines, starts, ordinal, date)
     html = next((n for n, line in enumerate(lines) if _unsure_line(line)), len(lines))
     for number in sorted(items.keys() | titles.keys()):
