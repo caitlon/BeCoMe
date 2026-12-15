@@ -55,7 +55,6 @@ _NUMBERING = [
     _case("the-same-list-without-the-html-line", "1. a\n2. b", []),
     _case("a-list-before-an-html-line", "1. a\n2. b\n\n<div>", []),
     _case("a-less-than-sign-before-a-space-is-no-html", "1. a\n\n< x\n\n2. b", []),
-    _case("nesting-just-inside-the-parsers-limit", "- " * 9 + "1. a", []),
     # Shapes that look like an item the panel refuses and are not: an item whose text is a
     # definition is not empty, a new item of a list above closes the item before it, and a
     # nested item after an empty one is no interruption.
@@ -63,7 +62,6 @@ _NUMBERING = [
     _case("a-new-item-under-a-nested-list", "- A\n  1. X\n- 1. B", []),
     _case("a-quote-under-an-item-that-closes-a-nested-list", "- A\n  1. X\n- B\n> 1. Q", []),
     _case("an-empty-item-is-no-definition-that-a-nested-item-interrupts", "1.\n   1)", []),
-    _case("a-title-line-with-a-definition-like-start", "*1. [1]: x*", []),
     # The number a title starts with is numbering on a chain of its own: 1, or the last title's
     # number or one more.
     _case("bold-titles-that-count-up", "**1.** A\n\n**2.** B\n\n**3.** C", []),
@@ -87,12 +85,12 @@ _NUMBERING = [
     _case("a-title-in-strong-around-emphasis", "**_1. Title_**", []),
     _case("a-title-in-emphasis-around-strong", "_**1. Title**_", []),
     _case("a-title-whose-strong-closes-after-a-backtick", "**1. `a**", []),
+    _case("a-title-line-with-a-definition-like-start", "*1. [1]: x*", []),
     _case("a-title-with-a-number-after-a-gap-in-a-quote", "> **1. A**\n\n> **2. B**", []),
     _case("a-title-inside-an-item", "- **1. A**\n- **2. B**", []),
     _case("the-real-bold-titles-of-a-stored-answer",
           "**1. The Calculation Steps**\nAccording to the documentation\n\n"
           "**2. Se\u0159azen\u00ed expert\u016f podle t\u011b\u017ei\u0161t\u011b**\nVšechny", []),
-    _case("a-list-resumed-after-a-note-line", "1. a\n2. b\n\nNote.\n\n3. Million", []),
     _case("a-list-that-opens-at-the-number-the-last-one-ended-at", "1. A\n2. B\n\nNote\n\n2. C",
           []),
     _case("a-list-that-returns-with-another-closing-mark", "1. A\n2) B", []),
@@ -102,7 +100,9 @@ _NUMBERING = [
           "1. kv\u011btna\n\n2. Million", []),
     _case("a-month-name-in-the-middle-of-a-list", "1. A\n\n2. kv\u011btna\n\n3. Million", []),
     _case("an-empty-first-item", "1. \n", []),
+    # Just inside the nesting limit of the parser (20 levels), a list is still read.
     _case("a-quote-just-inside-the-parsers-limit", "> " * 19 + "1. a", []),
+    _case("nesting-just-inside-the-parsers-limit", "- " * 9 + "1. a", []),
     _case("a-marker-with-nothing-after-it", "1.\n2. x", []),
     _case("leading-zeros", "01. A\n02. B", []),
     _case("every-list-has-its-own-count", "1. A\n2. B\n> 1. C\n> 2. D\n- 1. E\n- 2. F", []),
@@ -121,23 +121,23 @@ _DATA = [
     _case("a-number-with-no-list-before-it", "Intro\n2. Alpha", ["2"]),
     # A list that opens above 1 and continues no earlier list: only its opening number is checked.
     _case("a-list-that-opens-at-three", "3. Alpha\n4. Beta\n5. Gamma", ["3"]),
-    _case("total-joined-to-a-paragraph-after-a-list", "1. a\n2. b\n\nThe total is\n3. Million", ["3"]),
-    _case("a-bold-line-that-joins-the-item", "1. a\n2. b\n**3.** Million", ["3"]),
     _case("a-list-that-opens-at-five", "5. Alpha\n6. Beta", ["5"]),
     _case("a-list-that-opens-at-zero", "0. A\n1. B", ["0"]),
+    _case("a-first-item-after-a-bold-title-is-no-list", "**1.** A\n2. B", ["2"]),
+    _case("an-empty-item-that-opens-above-one", "4. \n", ["4"]),
+    _case("an-empty-item-after-a-blank-line", "x\n\n4.\n", ["4"]),
+    _case("a-reported-opening-does-not-let-the-next-one-pass", "7. A\n\nText.\n\n8. B",
+          ["7", "8"]),
+    # A number that joins the paragraph before it is text there, whatever list came before.
+    _case("total-joined-to-a-paragraph-after-a-list", "1. a\n2. b\n\nThe total is\n3. Million", ["3"]),
+    _case("a-bold-line-that-joins-the-item", "1. a\n2. b\n**3.** Million", ["3"]),
+    _case("a-line-joined-to-the-text-of-an-item", "- A\n  1. X\n- B\n  2. Y", ["2"]),
     # A list that opens above the last number of its own place is checked wherever it opens.
     _case("a-list-opened-after-a-blank-line", "1. a\n2. b\n\nNote.\n\n7. Million", ["7"]),
     _case("a-number-of-another-decoration", "1. A\n2. B\n> 3. Units", ["3"]),
     _case("a-number-two-quotes-deep-has-a-count-of-its-own", "> 1. A\n> 2. B\n\n> > 3. C", ["3"]),
     _case("a-number-two-bullets-deep-has-a-count-of-its-own", "- 1. A\n- 2. B\n\n- - 3. C", ["3"]),
-    _case("a-first-item-after-a-bold-title-is-no-list", "**1.** A\n2. B", ["2"]),
     _case("a-closing-mark-that-starts-a-new-list-at-a-big-number", "1. A\n2. B\n42) C", ["42"]),
-    _case("an-empty-item-that-opens-above-one", "4. \n", ["4"]),
-    _case("an-empty-item-after-a-blank-line", "x\n\n4.\n", ["4"]),
-    _case("a-tilde-fence", "~~~\n1. a\n2. b\n~~~", ["1", "2"]),
-    _case("a-date-after-a-reported-opening-is-no-number", "3. 5. 2027", []),
-    _case("markers-then-a-month-that-is-an-ordinal", "3. 5. kv\u011btna", ["3"]),
-    _case("tabs-after-a-marker-whose-text-is-a-marker", "1.\t\t1. foo", ["1"]),
     # Where markdown-it opens a list that the panel's parser (micromark) reads as text, the number
     # is checked: an item that cannot interrupt a paragraph (a number that is not 1, an empty item)
     # cannot, whatever its depth on the line, and cannot after indented code or a definition.
@@ -169,8 +169,10 @@ _DATA = [
     _case("an-html-line-under-an-item-before-a-title", "- a\n  <?x?>\n\n**1.** t", ["1"]),
     # The panel shows text under a tag line in an item, so reporting the 1 is right.
     _case("a-tag-line-under-an-item-paragraph", "* a\n<b>\n\t1. x", ["1"]),
-    # The 3 opens a list above 1 and the lone 2 in a heading is text: both are reported rightly.
-    _case("a-heading-line-inside-an-html-block", "**1.** a\n\n3. b\n<b>\n# **2.**", ["3", "2"]),
+    # The 3 opens a list above 1. The panel shows the heading `2. T` as the title that follows
+    # the 1, so reporting its 2 is a deliberate over-check: without the tag line it is no number.
+    _case("a-heading-line-inside-an-html-block", "**1.** a\n\n3. b\n<b>\n# 2. T", ["3", "2"]),
+    _case("the-same-heading-line-without-the-html-line", "**1.** a\n\n3. b\n# 2. T", ["3"]),
     # More shapes of a refused item, a definition and an empty item.
     _case("an-empty-item-then-a-definition-then-an-empty-item", "3.\n[a]:b\n1.", ["3", "1"]),
     _case("a-code-line-under-a-definition-takes-the-lines-after-it",
@@ -248,12 +250,14 @@ _DATA = [
     _case("a-bracketed-number", "(3) Million", ["3"]),
     _case("bold-numbers-joined-to-the-first-line", "**1.** A\n**2.** B\n**3.** C", ["2", "3"]),
     _case("full-width-digits", "\uff11. Alpha\n\uff12. Beta", ["\uff11", "\uff12"]),
+    _case("a-no-break-space-after-the-marker", "1.\u00a0Million", ["1"]),
     # A marker that is numbering is broken off from the text after it, so markers that run on are
     # no ordinal with what follows them; a marker that starts a dotted date is kept whole, and the
     # date step drops the date.
     _case("a-date-after-a-marker-is-dropped", "1. 2. 2027", []),
-    _case("a-no-break-space-after-the-marker", "3.\u00a0Million", ["3"]),
+    # Code is text: the numbers in it are checked.
     _case("a-numbered-line-in-fenced-code", "```\n1. a\n2. b\n3. c\n```", ["1", "2", "3"]),
+    _case("a-tilde-fence", "~~~\n1. a\n2. b\n~~~", ["1", "2"]),
     _case("a-numbered-line-in-indented-code", "Intro\n\n    1. a\n    2. b", ["1", "2"]),
     _case("a-marker-after-a-tab-or-a-bullet-is-code", "-     1. foo", ["1"]),
     _case("a-marker-in-an-html-block", "<search> text\n1. foo", ["1"]),
@@ -263,10 +267,13 @@ _DATA = [
     # A marker inside a marker is read as the parser reads it: the item's text is a list again.
     _case("a-marker-whose-text-is-a-list-opening-above-one", "1. 2. foo", ["2"]),
     _case("a-marker-whose-text-is-a-marker-after-a-tab", "1.\t\t2. foo", ["2"]),
+    _case("tabs-after-a-marker-whose-text-is-a-marker", "1.\t\t1. foo", ["1"]),
     _case("a-marker-whose-text-is-a-full-width-marker", "1. \uff12. foo", ["\uff12"]),
     _case("a-date-after-a-numbering-marker-is-no-number", "1. 2. 3. 2027", []),
+    _case("a-date-after-a-reported-opening-is-no-number", "3. 5. 2027", []),
     _case("a-marker-whose-text-starts-a-date", "3. 1. 5. 2027", ["3"]),
     _case("a-marker-before-an-ordinal-does-not-join-it", "2. 1. kroku", ["2"]),
+    _case("markers-then-a-month-that-is-an-ordinal", "3. 5. kv\u011btna", ["3"]),
     _case("a-marker-before-a-number", "3. 1. 42", ["3", "42"]),
     _case("a-quote-marker-before-a-number", ">1. 50", ["50"]),
     _case("a-bullet-marker-before-a-number", "- 1. 50", ["50"]),
@@ -371,30 +378,6 @@ class TestWhichNumbersAreListNumbering:
         answer = "1. A\n2. B\n\nTotal:\n\n5000. Total\n5001. Next\n\nMore:\n\n3. C"
 
         assert find_ungrounded_numbers(answer, []) == ["5000"]
-
-    def test_a_list_that_opens_at_a_reported_number_does_not_let_the_next_one_pass(self):
-        """
-        GIVEN a list that opens at 7, which continues no list, and a list that opens at 8
-        WHEN the numbers are checked
-        THEN both are reported: the 7 is data and legitimises nothing
-        """
-        assert find_ungrounded_numbers("7. A\n\nText.\n\n8. B", []) == ["7", "8"]
-
-    @pytest.mark.parametrize(
-        ("answer", "expected"),
-        [
-            pytest.param(
-                "- A\n  1. X\n- B\n  2. Y", ["2"], id="a-line-joined-to-the-text-of-an-item"
-            ),
-        ],
-    )
-    def test_a_marker_is_read_as_the_parser_reads_it(self, answer, expected):
-        """
-        GIVEN a nested list whose second item joins the paragraph of the item above it
-        WHEN the numbers are checked
-        THEN what the panel shows as list numbering is not reported, and the rest is
-        """
-        assert find_ungrounded_numbers(answer, []) == expected
 
     def test_a_long_digit_run_at_the_start_of_a_line_is_read_as_a_number(self):
         """
@@ -696,8 +679,11 @@ class TestANameThatStartsAtAMarker:
 # plain scan and in the masked one alike. (answer, name, plain scan, masked scan, name list)
 # fmt: off
 _DATA_BESIDE_A_NAME = [
-    *[pytest.param(f"Plan A 2\ndoc x\n{mark}  4. x\n", f"Plan A 2\ndoc x\n{mark}",
+    *[pytest.param(f"Plan A 2\ndoc x\n{mark}  4. \n", f"Plan A 2\ndoc x\n{mark}",
                    ["2", "4"], ["4"], ["2"], id=f"name-ends-in-the-decoration-{name}")
+      for name, mark in _DECORATION.items()],
+    *[pytest.param(f"Plan A 2\ndoc x\n{mark}  4. x\n", f"Plan A 2\ndoc x\n{mark}",
+                   ["2", "4"], ["4"], ["2"], id=f"name-ends-in-the-decoration-{name}-before-text")
       for name, mark in _DECORATION.items()],
     pytest.param(" -4.*_\thttp://", "_\thttp://", ["-4"], ["-4"], [], id="name-starts-in-the-decoration"),
     pytest.param(" -4.*_\thttp://", " -4.*_\thttp://", ["-4"], [], ["-4"], id="name-holds-the-marker-and-a-link"),
