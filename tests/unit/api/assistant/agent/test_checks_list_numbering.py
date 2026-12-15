@@ -19,6 +19,7 @@ import pytest
 
 from api.assistant.agent import checks
 from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in, repeated_names
+from tests.shared.emitted_records import _STANDARD_ATTRIBUTES
 from tests.shared.helpers import captured_log_records
 from tests.shared.timing import assert_linear_time
 from tests.unit.api.assistant.agent.test_checks_copy_drops import _DECORATION, _sorted_out
@@ -313,9 +314,9 @@ class TestAnAnswerTheReaderCannotRead:
             find_ungrounded_numbers(answer, [])
 
         (record,) = records
-        plain = logging.LogRecord("name", logging.WARNING, "path", 1, "message", None, None)
-        # The handler formats the record, which sets ``message``; the message is read apart below.
-        left_out = {*vars(plain), "message"}
+        # A handler on the logger can add ``asctime``, and the context filter ``request_id`` and
+        # ``user_id``: none of them is a field of the record's own.
+        left_out = _STANDARD_ATTRIBUTES | {"request_id", "user_id"}
         added = {key: value for key, value in vars(record).items() if key not in left_out}
         message = record.getMessage()
         assert record.levelno == logging.WARNING

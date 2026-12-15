@@ -320,7 +320,8 @@ after a list item that the panel reads as text, and the panel then also refuses 
 follows the code when it opens at a number other than 1 or has nothing after its marker. The same
 bound holds: only 1, a number that continues a chain, a repeat or a number equal to its place can
 be skipped. An answer the parser cannot read at all (a lone surrogate) has every number at the
-start of a line checked, and the check logs `assistant_list_numbering_unread` once for that text.
+start of a line checked, and the check logs `assistant_list_numbering_unread` once for that text
+while its reading stays in the small cache of recent texts.
 
 The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
 than 1, or nothing after the marker) does so when it is nested in the first item of its line,
