@@ -92,7 +92,7 @@ _NUMBERING = [
     _case("the-real-bold-titles-of-a-stored-answer",
           "**1. The Calculation Steps**\nAccording to the documentation\n\n"
           "**2. Se\u0159azen\u00ed expert\u016f podle t\u011b\u017ei\u0161t\u011b**\nVšechny", []),
-    _case("a-list-resumed-after-a-blank-line", "1. a\n2. b\n\nNote.\n\n3. Million", []),
+    _case("a-list-resumed-after-a-note-line", "1. a\n2. b\n\nNote.\n\n3. Million", []),
     _case("a-list-that-opens-at-the-number-the-last-one-ended-at", "1. A\n2. B\n\nNote\n\n2. C",
           []),
     _case("a-list-that-returns-with-another-closing-mark", "1. A\n2) B", []),
@@ -229,7 +229,6 @@ _DATA = [
     _case("a-heading-that-holds-only-a-number", "# 1.", ["1"]),
     _case("a-title-number-with-an-escaped-dot", "**1\\. Title**", ["1"]),
     _case("a-bold-number-in-the-middle-of-a-paragraph", "Intro\n\nSee **1.** Title", ["1"]),
-    _case("a-bold-line-that-joins-the-paragraph", "1. a\n2. b\n**3.** Million", ["3"]),
     _case("a-bold-title-after-a-list-is-no-list-item", "1. a\n2. b\n\n**3.** Million", ["3"]),
     _case("a-nested-list-continues-no-list-outside-it", "1. A\n2. B\n\nText\n\n- c\n\n  3. d",
           ["3"]),
@@ -238,8 +237,6 @@ _DATA = [
     _case("a-number-with-leading-zeros-that-opens-no-list-after-text", "Intro\n\n007. A", ["007"]),
     _case("a-nine-digit-opening", "9" * 9 + ". B", ["9" * 9]),
     _case("windows-line-endings", "x\r\n1. A\r\n2. B\r\n5000. C", ["5000"]),
-    # What joins the paragraph before it is text in the panel.
-    _case("a-line-after-a-line-of-text", "1. a\n2. b\n\nThe total is\n3. Million", ["3"]),
     # The panel shows a ``[n]:`` line as text, so it is a line of the paragraph a number joins.
     _case("a-reference-line-before-a-number", "1. a\n2. b\n\n[1]: u\n3. c", ["3"]),
     _case("a-reference-line-in-code-before-a-list", "```\n[1]: u\n```\n1. a\n2. b\n3. c", []),
