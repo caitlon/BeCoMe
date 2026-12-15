@@ -399,14 +399,22 @@ class TestCollectorState:
 
         assert not gc.isenabled()
 
-    def test_the_heap_is_collected_in_full_before_each_run(self):
+    def test_the_heap_is_collected_in_full_before_each_run(self, monkeypatch):
         """
         GIVEN the cyclic collector is off, so that no automatic collection can interleave
-        WHEN a reader is checked, and every collection and every run is recorded in order
-        THEN a full (generation 2) collection starts before each of the six runs
+        WHEN a reader is checked, and every collection, clock read and run is recorded in order
+        THEN a full (generation 2) collection starts before each of the six runs, outside the
+            two clock reads that time it
         """
         gc.disable()
         events: list[tuple[str, int | None]] = []
+        real_clock = time.thread_time
+
+        def clock() -> float:
+            events.append(("clock", None))
+            return real_clock()
+
+        monkeypatch.setattr(time, "thread_time", clock)
 
         def on_collection(phase: str, info: dict[str, int]) -> None:
             if phase == "start":
@@ -421,4 +429,4 @@ class TestCollectorState:
         finally:
             gc.callbacks.remove(on_collection)
 
-        assert events == [("start", 2), ("run", None)] * 6
+        assert events == [("start", 2), ("clock", None), ("run", None), ("clock", None)] * 6
