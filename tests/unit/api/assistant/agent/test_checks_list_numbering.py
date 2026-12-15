@@ -91,6 +91,7 @@ _NUMBERING = [
     _case("the-real-bold-titles-of-a-stored-answer",
           "**1. The Calculation Steps**\nAccording to the documentation\n\n"
           "**2. Se\u0159azen\u00ed expert\u016f podle t\u011b\u017ei\u0161t\u011b**\nVšechny", []),
+    # Plain lists that go on after a gap, another closing mark, a nested list or a month name.
     _case("a-list-that-opens-at-the-number-the-last-one-ended-at", "1. A\n2. B\n\nNote\n\n2. C",
           []),
     _case("a-list-that-returns-with-another-closing-mark", "1. A\n2) B", []),
@@ -103,6 +104,8 @@ _NUMBERING = [
     # Just inside the nesting limit of the parser (20 levels), a list is still read.
     _case("a-quote-just-inside-the-parsers-limit", "> " * 19 + "1. a", []),
     _case("nesting-just-inside-the-parsers-limit", "- " * 9 + "1. a", []),
+    # Plain lists: markers with no text, leading zeros, a count of its own for each list, and a
+    # list that goes on after a blank line or an explanation line.
     _case("a-marker-with-nothing-after-it", "1.\n2. x", []),
     _case("leading-zeros", "01. A\n02. B", []),
     _case("every-list-has-its-own-count", "1. A\n2. B\n> 1. C\n> 2. D\n- 1. E\n- 2. F", []),
@@ -123,7 +126,6 @@ _DATA = [
     _case("a-list-that-opens-at-three", "3. Alpha\n4. Beta\n5. Gamma", ["3"]),
     _case("a-list-that-opens-at-five", "5. Alpha\n6. Beta", ["5"]),
     _case("a-list-that-opens-at-zero", "0. A\n1. B", ["0"]),
-    _case("a-first-item-after-a-bold-title-is-no-list", "**1.** A\n2. B", ["2"]),
     _case("an-empty-item-that-opens-above-one", "4. \n", ["4"]),
     _case("an-empty-item-after-a-blank-line", "x\n\n4.\n", ["4"]),
     _case("a-reported-opening-does-not-let-the-next-one-pass", "7. A\n\nText.\n\n8. B",
@@ -132,6 +134,7 @@ _DATA = [
     _case("total-joined-to-a-paragraph-after-a-list", "1. a\n2. b\n\nThe total is\n3. Million", ["3"]),
     _case("a-bold-line-that-joins-the-item", "1. a\n2. b\n**3.** Million", ["3"]),
     _case("a-line-joined-to-the-text-of-an-item", "- A\n  1. X\n- B\n  2. Y", ["2"]),
+    _case("a-first-item-after-a-bold-title-is-no-list", "**1.** A\n2. B", ["2"]),
     # A list that opens above the last number of its own place is checked wherever it opens.
     _case("a-list-opened-after-a-blank-line", "1. a\n2. b\n\nNote.\n\n7. Million", ["7"]),
     _case("a-number-of-another-decoration", "1. A\n2. B\n> 3. Units", ["3"]),
@@ -171,7 +174,7 @@ _DATA = [
     _case("a-tag-line-under-an-item-paragraph", "* a\n<b>\n\t1. x", ["1"]),
     # The 3 opens a list above 1. The panel shows the heading `2. T` as the title that follows
     # the 1, so reporting its 2 is a deliberate over-check: without the tag line it is no number.
-    _case("a-heading-line-inside-an-html-block", "**1.** a\n\n3. b\n<b>\n# 2. T", ["3", "2"]),
+    _case("a-heading-line-after-an-html-line", "**1.** a\n\n3. b\n<b>\n# 2. T", ["3", "2"]),
     _case("the-same-heading-line-without-the-html-line", "**1.** a\n\n3. b\n# 2. T", ["3"]),
     # More shapes of a refused item, a definition and an empty item.
     _case("an-empty-item-then-a-definition-then-an-empty-item", "3.\n[a]:b\n1.", ["3", "1"]),
@@ -260,6 +263,9 @@ _DATA = [
     _case("a-tilde-fence", "~~~\n1. a\n2. b\n~~~", ["1", "2"]),
     _case("a-numbered-line-in-indented-code", "Intro\n\n    1. a\n    2. b", ["1", "2"]),
     _case("a-marker-after-a-tab-or-a-bullet-is-code", "-     1. foo", ["1"]),
+    _case("tabs-after-a-marker-make-its-text-code", "1.\t\t1. foo", ["1"]),
+    # Other numbers at the start of a line that are text: after an HTML line, in an unclosed
+    # bracket, with leading zeros or in full-width digits.
     _case("a-marker-in-an-html-block", "<search> text\n1. foo", ["1"]),
     _case("a-bracketed-number-with-no-closing-bracket", "(1. Alpha", ["1"]),
     _case("a-number-with-leading-zeros-that-opens-no-list", "007. A", ["007"]),
@@ -267,10 +273,8 @@ _DATA = [
     # A marker inside a marker is read as the parser reads it: the item's text is a list again.
     _case("a-marker-whose-text-is-a-list-opening-above-one", "1. 2. foo", ["2"]),
     _case("a-marker-whose-text-is-a-marker-after-a-tab", "1.\t\t2. foo", ["2"]),
-    _case("tabs-after-a-marker-whose-text-is-a-marker", "1.\t\t1. foo", ["1"]),
     _case("a-marker-whose-text-is-a-full-width-marker", "1. \uff12. foo", ["\uff12"]),
     _case("a-date-after-a-numbering-marker-is-no-number", "1. 2. 3. 2027", []),
-    _case("a-date-after-a-reported-opening-is-no-number", "3. 5. 2027", []),
     _case("a-marker-whose-text-starts-a-date", "3. 1. 5. 2027", ["3"]),
     _case("a-marker-before-an-ordinal-does-not-join-it", "2. 1. kroku", ["2"]),
     _case("markers-then-a-month-that-is-an-ordinal", "3. 5. kv\u011btna", ["3"]),
@@ -297,6 +301,7 @@ _DATA = [
     _case("a-date-after-a-reported-opening-with-a-capital", "12. 3. 2027 Kickoff", []),
     _case("a-date-after-a-heading-number", "## 12. 3. 2027 Kickoff", []),
     _case("a-date-in-a-bold-title", "**12. 3. 2027** zah\u00e1jen\u00ed", []),
+    _case("a-dotted-date-at-the-start-of-a-line-is-the-date", "3. 5. 2027", []),
     # A year behind a blank is eaten by an ISO date that starts there, and a year joined to its dot
     # is not.
     _case("an-iso-date-eats-the-year-of-a-dotted-one", "1. 3. 2027-05-17 Plan", ["3"]),
