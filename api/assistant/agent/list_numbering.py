@@ -14,7 +14,7 @@ bound what such a shape can hide. An item after the first is numbering only when
 equals the number the panel shows there (the number of the list's first item plus the item's
 index) or repeats the item before it; the first item is numbering only when its number is 1 or
 goes on from the last list at the same place. So the only numbers the reader can skip wrongly are
-numbers equal to their place in a list or a chain.
+1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
 The one entry is :func:`break_ranges`.
 """

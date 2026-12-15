@@ -318,7 +318,9 @@ written with 2, 3 or 5 can be read as going on from it, and so skipped, while th
 text. Another rare remainder: markdown-it does not see an indented code block that micromark sees
 after a list item that the panel reads as text, and the panel then also refuses the list that
 follows the code when it opens at a number other than 1 or has nothing after its marker. The same
-bound holds: only a number equal to its place can be skipped.
+bound holds: only 1, a number that continues a chain, a repeat or a number equal to its place can
+be skipped. An answer the parser cannot read at all (a lone surrogate) has every number at the
+start of a line checked, and the check logs `assistant_list_numbering_unread` once for that text.
 
 The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
 than 1, or nothing after the marker) does so when it is nested in the first item of its line,

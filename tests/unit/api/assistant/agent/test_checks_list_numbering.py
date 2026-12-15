@@ -313,11 +313,19 @@ class TestAnAnswerTheReaderCannotRead:
             find_ungrounded_numbers(answer, [])
 
         (record,) = records
+        plain = logging.LogRecord("name", logging.WARNING, "path", 1, "message", None, None)
+        # The handler formats the record, which sets ``message``; the message is read apart below.
+        left_out = {*vars(plain), "message"}
+        added = {key: value for key, value in vars(record).items() if key not in left_out}
+        message = record.getMessage()
         assert record.levelno == logging.WARNING
-        assert record.event == "assistant_list_numbering_unread"
-        assert record.reason == "UnicodeEncodeError"
-        assert "secret" not in str(vars(record).values())
-        assert "2027" not in str(vars(record).values())
+        assert added == {
+            "event": "assistant_list_numbering_unread",
+            "reason": "UnicodeEncodeError",
+        }
+        assert record.exc_info is None
+        assert "secret" not in message
+        assert "2027" not in message
 
 
 # A name that covers numbering the plain scan accepts: the masked scan keeps the marker, so the

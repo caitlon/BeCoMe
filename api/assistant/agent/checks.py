@@ -1093,11 +1093,14 @@ def repeated_names(answer: str, names: Iterable[str]) -> list[str]:
 def _list_breaks(text: str) -> tuple[tuple[int, int], ...]:
     """Find the list markers to break off, or none when the reader cannot read the answer.
 
-    The reader parses the answer with markdown-it, which raises on an answer the regular
-    expressions never minded (a split surrogate pair, two lone surrogates in a Python string).
-    The answer then has no structure: every number at the start of a line is checked, as it was
-    before the reader. A turn reads the same text several times, so the reading is kept for the
-    last few texts: one parse, and one warning, for each distinct text.
+    The reader parses the answer with markdown-it, which raises a ``ValueError`` (a
+    ``UnicodeError`` is one) on an answer the regular expressions never minded (a split surrogate
+    pair, two lone surrogates in a Python string). The answer then has no structure and no marker
+    is broken off, so every number at the start of a line is checked like a number anywhere, the
+    ``1.``, ``2.`` and ``3.`` of a numbered list included: they are reported, where the check
+    before the reader skipped them. Any other exception propagates and fails the turn, so that an
+    answer never passes unchecked. A turn reads the same text several times, so the reading is
+    kept for the last few texts: one parse, and one warning, for each distinct text.
 
     :param text: The answer, with the invisible characters already removed.
     :return: The ranges of the markers that are list numbering (see :func:`break_ranges`).
@@ -1116,23 +1119,25 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     """Remove what is not a data point from an answer, before its numbers are scanned.
 
     The drops run in this order: first the characters that render as nothing (see
-    :func:`~api.utils.invisible.strip_invisible`), so that none can hide a digit or split a number;
-    then the list markers (see :func:`break_ranges`); then the target of every markdown link, bare
-    URLs, citation-like brackets, dates, the digits of identifiers and names (see
-    :func:`_drop_words`: a word that mixes letters and digits stays, only its digit tail goes, and a
-    capitalised name before a hyphen and digits goes whole), and last Czech ordinals (one or two
+    :func:`~api.utils.invisible.strip_invisible`), so that none can hide a digit or
+    split a number; then the list markers (see :func:`break_ranges`); then the target of
+    every markdown link, bare URLs, citation-like
+    brackets, dates, the digits of identifiers and names (see :func:`_drop_words`: a word
+    that mixes letters and digits stays, only its digit tail goes, and a capitalised name
+    before a hyphen and digits goes whole), and last Czech ordinals (one or two
     digits and a dot before a Czech word that follows an ordinal, see :func:`_drop_ordinals`).
     Invisible characters go before everything else so that no pattern is cut by one. What is a
-    marker depends on the lines around it, which a later drop would change, so the markers are read
-    once, on the text the panel is sent. Copies of the fields the model was shown are found in that
-    same text (see :func:`_mask_copies`), as :func:`repeated_names` finds them, and the markers are
-    broken off after that, at the places the masking moved them to, so a copy that holds a marker is
-    still a copy. Links and URLs go next so that a digit in an address is never read; citations go
-    before the words because ``[doc1]`` is a citation; dates and words go before the ordinals
-    because those match on a number and a dot. A URL, a citation, a date, a name and a digit tail
-    are each replaced by a filler that is not whitespace, so a hyphen right after one (``[1]-5``) is
-    not read as a minus sign and the digits around it do not run together. A list marker is replaced
-    by a line break, so that it joins nothing.
+    marker depends on the lines around it, which a later drop would change, so the markers are
+    read once, on the text the panel is sent. Copies of the fields the model was shown are found
+    in that same text (see :func:`_mask_copies`), as :func:`repeated_names` finds them, and the
+    markers are broken off after that, at the places the masking moved them to, so a copy that
+    holds a marker is still a copy. Links and URLs go next so that a digit
+    in an address is never read; citations go before the words because ``[doc1]`` is a
+    citation; dates and words go before the ordinals because those match on a
+    number and a dot. A URL, a citation, a date, a name and a digit tail are each replaced by
+    a filler that is not whitespace, so a hyphen right after one (``[1]-5``) is not read as a
+    minus sign and the digits around it do not run together. A list marker is replaced by a line
+    break, so that it joins nothing.
 
     :param answer: The model's final answer text.
     :param copies: The free-text fields whose digits are part of a copy.
@@ -1216,37 +1221,40 @@ def find_ungrounded_numbers(
 ) -> list[str]:
     """Return the numbers in the answer that no grounding text supports.
 
-    Before scanning, the answer and every grounding text lose the characters that render as nothing
-    (see :func:`~api.utils.invisible.strip_invisible`): a bidirectional override cannot hide a
-    number, a zero-width space cannot split one, and a soft hyphen inside a source number does not
-    stop it grounding. The answer then loses the target of markdown links, bare URLs, citation-like
-    brackets (see :func:`strip_citations`), dates, the dot- or comma-joined digit tail of an
-    identifier (``v1.2.3``, ``Qwen3,5``), names that start with a capital of any script before a
-    hyphen and digits (``COVID-19``), list numbering and Czech ordinals; the order is in
-    ``_strip_answer``. An ordinal is one or two digits and a dot before one of the Czech words that
-    follow an ordinal (``Ve 2. kroku``, ``5. listopadu``; see ``_ORDINAL_WORDS`` and
-    ``_ORDINAL_ABBREVIATIONS``), or each number of a run (``11. a 12. hodnota``); the same number
-    before any other word (``57. million``, ``12. units``) is checked. List numbering is what the
-    chat panel shows as such (see :mod:`api.assistant.agent.list_numbering`): an item of a list
-    after the first when it is written with 1, with its place in the list or with the number of the
-    item before it, the first item when it is 1 or goes on from an earlier list, and the number a
-    title starts with. Any other number the panel shows is checked like a number anywhere, an
-    opening above 1 and a joined line (``3.`` under a line of text) among them. A number is then a
-    digit run, with a sign when a minus opens the text or follows whitespace, an opening bracket, an
-    equals sign or a separator (comma, semicolon, colon), and never one that sits next to a letter
-    or an underscore, so a number glued to a unit (``8mm``, ``5 000km``, ``12.5m2``) is not checked.
-    The digit class of the patterns matches every Unicode decimal digit, full-width ones included,
-    and stays that way because the patterns also rely on Unicode word characters: a full-width digit
-    is a number like an ASCII one. Thousands may be grouped with spaces (``1 000``), commas
-    (``1,234.56``) or dots with a decimal comma (``1.000,50``). A token is read every way it can be,
-    and is grounded when one reading has all its numbers grounded: ``14,19`` is 14.19 or 14 and 19,
-    ``1,234`` is 1234 or 1 and 234, ``1.234`` is 1.234 or 1234, ``12.345.678`` is only 12345678,
-    ``6,8.75,11`` is three numbers, and ``100 200 300`` is one number or three. A group of exactly
-    three digits that starts with zero (``5,000,000``, ``5 000``) is a thousands group and never a
-    list member, but ``5,000`` still passes when the data holds 5, because a comma before three
-    digits may be a decimal comma. ``1.422,7`` is one number with dot-grouped thousands and a
-    decimal comma, never a list of two, unless a dot or a comma and a digit follow it
-    (``(1.500,2.500)``, ``(1.884,90,12.1)`` are lists).
+    Before scanning, the answer and every grounding text lose the characters that render as
+    nothing (see :func:`~api.utils.invisible.strip_invisible`): a bidirectional override
+    cannot hide a number, a zero-width space cannot split one, and a soft hyphen inside a
+    source number does not stop it grounding. The answer then loses the target of markdown
+    links, bare URLs, citation-like brackets (see :func:`strip_citations`), dates, the dot-
+    or comma-joined digit tail of an identifier (``v1.2.3``, ``Qwen3,5``), names that start
+    with a capital of any script before a hyphen and digits (``COVID-19``), list numbering
+    and Czech ordinals; the order is in ``_strip_answer``. An ordinal is one or two digits and a dot
+    before one of the Czech words that follow an ordinal (``Ve 2. kroku``, ``5. listopadu``; see
+    ``_ORDINAL_WORDS`` and ``_ORDINAL_ABBREVIATIONS``), or each number of a run (``11. a 12.
+    hodnota``); the same number before any other word (``57. million``, ``12. units``) is checked.
+    List numbering is what the chat panel shows as such (see
+    :mod:`api.assistant.agent.list_numbering`): an item of a list after the first when it is written
+    with 1, with its place in the list or with the number of the item before it, the first item when
+    it is 1 or goes on from an earlier list, and the number a title starts with. Any other number
+    the panel shows is checked like a number anywhere, an opening above 1 and a joined line
+    (``3.`` under a line of text) among them. A number is then a digit run, with a sign when a
+    minus opens the text or
+    follows whitespace, an opening bracket, an equals sign or a separator (comma, semicolon,
+    colon), and never one that sits next to a letter or an underscore, so a number glued to a unit
+    (``8mm``, ``5 000km``, ``12.5m2``) is not checked. The digit class of the patterns matches
+    every Unicode decimal digit, full-width ones included, and stays that way because the patterns
+    also rely on Unicode word characters: a full-width digit is a number like an ASCII
+    one. Thousands may be grouped with spaces (``1 000``),
+    commas (``1,234.56``) or dots with a decimal comma (``1.000,50``). A token is read
+    every way it can be, and is grounded when one reading has all its numbers grounded:
+    ``14,19`` is 14.19 or 14 and 19, ``1,234`` is 1234 or 1 and 234, ``1.234`` is 1.234
+    or 1234, ``12.345.678`` is only 12345678, ``6,8.75,11`` is three numbers, and
+    ``100 200 300`` is one number or three. A group of exactly three digits that starts
+    with zero (``5,000,000``, ``5 000``) is a thousands group and never a list member,
+    but ``5,000`` still passes when the data holds 5, because a comma before three
+    digits may be a decimal comma. ``1.422,7`` is one number with dot-grouped thousands
+    and a decimal comma, never a list of two, unless a dot or a comma and a digit
+    follow it (``(1.500,2.500)``, ``(1.884,90,12.1)`` are lists).
 
     A token that fits no reading (``1,000,5``, ``5.5,000``, ``0.000.000``) is reported
     as written, even when the grounding holds the same text.
