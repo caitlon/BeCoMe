@@ -1099,8 +1099,9 @@ def _list_breaks(text: str) -> tuple[tuple[int, int], ...]:
     is broken off, so every number at the start of a line is checked like a number anywhere, the
     ``1.``, ``2.`` and ``3.`` of a numbered list included: they are reported when the data does not
     hold them, where the check before the reader skipped them. Any other exception propagates and
-    fails the turn, so that an answer never passes unchecked. A turn reads the same text several times, so the reading is
-    kept for the last few texts: one parse, and one warning, for each distinct text.
+    fails the turn, so that an answer never passes unchecked. A turn reads the same text several
+    times, so the reading is kept for the last few texts: one parse, and one warning, for each
+    distinct text.
 
     :param text: The answer, with the invisible characters already removed.
     :return: The ranges of the markers that are list numbering (see :func:`break_ranges`).
