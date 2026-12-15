@@ -29,6 +29,7 @@ def _timed(run: Callable[[str], object], text: str) -> float:
     The collector is left as it was found: on again if it was on, off if it was off, also when
     ``run`` raises.
     """
+    # A collection left over from building the input must not fall inside the timed run.
     gc.collect()
     was_enabled = gc.isenabled()
     try:
@@ -52,7 +53,7 @@ def assert_linear_time(
     the shortest time of each counts. The comparison is per character of the text ``build``
     returned, not per unit of ``size``, so a builder whose text is not proportional to its size
     is still compared fairly. A quarter time under 5 ms is read as 5 ms. The full run must also
-    take under 30 s, whatever the growth.
+    take at most 30 s, whatever the growth.
 
     :param build: makes the input from its size (the units are the caller's)
     :param size: the full size, at least 4 so that the quarter is not empty
