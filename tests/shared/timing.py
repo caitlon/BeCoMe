@@ -29,7 +29,8 @@ def _timed(run: Callable[[str], object], text: str) -> float:
     The collector is left as it was found: on again if it was on, off if it was off, also when
     ``run`` raises.
     """
-    # The collector stays off across all six runs, so free the previous run's cyclic garbage here.
+    # Start each run on a collected heap, so garbage left by the build or an earlier run does
+    # not change what the run costs.
     gc.collect()
     was_enabled = gc.isenabled()
     try:

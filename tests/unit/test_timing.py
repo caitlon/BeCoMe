@@ -211,7 +211,7 @@ class TestBackstop:
         WHEN the growth is checked
         THEN the check passes, because the backstop is applied to the fastest full run
         """
-        _check(monkeypatch, (7.4, 7.4, 7.4), (29.9, 31.0, 31.0))
+        _check(monkeypatch, (7.4, 7.4, 7.4), (31.0, 29.9, 31.0))
 
     def test_a_fastest_full_run_over_the_backstop_fails_whatever_the_others_take(self, monkeypatch):
         """
@@ -220,7 +220,7 @@ class TestBackstop:
         THEN the check fails on the backstop, naming the fastest full time
         """
         with pytest.raises(AssertionError, match=r"^30\.1 s on 400 characters$"):
-            _check(monkeypatch, (7.5, 7.5, 7.5), (30.1, 31.0, 31.0))
+            _check(monkeypatch, (7.5, 7.5, 7.5), (31.0, 31.0, 30.1))
 
     def test_a_full_run_just_over_the_backstop_fails_without_a_comparison(self, monkeypatch):
         """
