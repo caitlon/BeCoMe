@@ -270,7 +270,8 @@ _DATA = [
     _case("a-bracketed-number-with-no-closing-bracket", "(1. Alpha", ["1"]),
     _case("a-number-with-leading-zeros-that-opens-no-list", "007. A", ["007"]),
     _case("full-width-total", "\uff15\uff10\uff10\uff10. Units", ["\uff15\uff10\uff10\uff10"]),
-    # A marker inside a marker is read as the parser reads it: the item's text is a list again.
+    # The text after a marker is read again as the parser reads it: a list, a date, an ordinal
+    # or a plain number, inside the item or inside a quote or a bullet.
     _case("a-marker-whose-text-is-a-list-opening-above-one", "1. 2. foo", ["2"]),
     _case("a-marker-whose-text-is-a-marker-after-a-tab", "1.\t\t2. foo", ["2"]),
     _case("a-marker-whose-text-is-a-full-width-marker", "1. \uff12. foo", ["\uff12"]),
