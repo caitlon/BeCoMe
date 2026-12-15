@@ -53,6 +53,10 @@ _ORDINALS = [
     _case("a-column", "ve 2. sloupci", []),
     _case("a-superlative-before-a-noun-in-the-genitive", "3. nejlepšího experta", []),
     _case("a-line-start-after-a-line-that-is-no-list", "Rok:\n12. ročník", []),
+    _case("a-line-start-month-leaves-the-year-too", "5. května 2027\n6. června 2028",
+          ["2027", "2028"]),
+    _case("a-line-start-ordinal-after-a-numbering-marker", "1. A\n2. 5. května 2027", ["2027"]),
+    _case("a-line-start-ordinal-in-a-bullet-item", "- 5. května 2027", ["2027"]),
 ]
 _CHECKED = [
     _case("a-number-before-an-english-word", "The total is 57. million in all", ["57"]),
