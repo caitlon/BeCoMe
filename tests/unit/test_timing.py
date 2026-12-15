@@ -398,3 +398,27 @@ class TestCollectorState:
             assert_linear_time(_text, 40, raising)
 
         assert not gc.isenabled()
+
+    def test_the_heap_is_collected_in_full_before_each_run(self):
+        """
+        GIVEN the cyclic collector is off, so that no automatic collection can interleave
+        WHEN a reader is checked, and every collection and every run is recorded in order
+        THEN a full (generation 2) collection starts before each of the six runs
+        """
+        gc.disable()
+        events: list[tuple[str, int | None]] = []
+
+        def on_collection(phase: str, info: dict[str, int]) -> None:
+            if phase == "start":
+                events.append(("start", info["generation"]))
+
+        def run(text: str) -> None:
+            events.append(("run", None))
+
+        gc.callbacks.append(on_collection)
+        try:
+            assert_linear_time(_text, 40, run)
+        finally:
+            gc.callbacks.remove(on_collection)
+
+        assert events == [("start", 2), ("run", None)] * 6
