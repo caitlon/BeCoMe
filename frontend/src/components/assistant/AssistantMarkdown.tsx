@@ -97,7 +97,7 @@ function escapeDefinition(line: string): string {
 // the "[n]" in it is a citation like any other. Top-level fenced and indented code is left as
 // written; code inside lists and quotes is only approximated.
 // The server reads answers the same way to decide which numbers are list numbering: the Python
-// port is in api/assistant/agent/list_numbering.py (_neutralise_definitions). A change here must
+// port is in api/assistant/agent/list_numbering.py (neutralise_definitions). A change here must
 // be made there too. The shapes of tests/shared/assistant_list_shapes.json pin on both sides the
 // blanks and the zero of the label, the quote prefix, the `-`, `*` and `+` bullets, the `.` and `)`
 // ordered markers, tilde fences, the length of a closing fence and the four-space and tab indented
