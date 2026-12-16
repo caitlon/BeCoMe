@@ -130,7 +130,8 @@ _LIST_LAZY = ["A line that goes on", "Lazy text"]
 _TITLE_FORMS = [
     "**{n}.** {w}", "**{n}. {w}**", "## {n}. {w}", "__{n}.__ {w}", "*{n})* {w}", "### **{n}.** {w}",
 ]
-# A data number written as emphasis inside a block: the panel shows it bare, so the check reports it.
+# A data number written as emphasis inside a block: the panel shows it bare, so the check
+# reports it.
 _EMPHASIS_FORMS = [
     "Total is _{n}_ CZK", "Total is __{n}__.", "(_{n}_) in all", "**_{n}_** total", "- __{n}__ x",
     "> _{n}_ x", "# __{n}__", "___{n}___ in all", "Total \u20ac_{n}_",
