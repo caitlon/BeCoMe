@@ -19,6 +19,7 @@ interface Shape {
   readonly shown: 'bare' | 'underscore';
   readonly reported: readonly string[];
   readonly shown_numbers: readonly string[];
+  readonly shows_no_number?: string;
   readonly exempt?: readonly { readonly number: string; readonly reason: string }[];
 }
 
@@ -51,10 +52,10 @@ describe('AssistantMarkdown emphasis shapes', () => {
     expect(new Set(shapes.map((shape) => shape.id)).size).toBe(shapes.length);
   });
 
-  it('holds both kinds of shape, and every bare shape shows a number', () => {
+  it('holds both kinds of shape, and every bare shape shows a number or says why not', () => {
     expect(new Set(shapes.map((shape) => shape.shown))).toEqual(new Set(['bare', 'underscore']));
     for (const shape of shapes.filter((each) => each.shown === 'bare')) {
-      expect(shape.shown_numbers.length, shape.id).toBeGreaterThan(0);
+      expect(shape.shown_numbers.length > 0 || shape.shows_no_number, shape.id).toBeTruthy();
     }
   });
 

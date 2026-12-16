@@ -1,5 +1,5 @@
 {
- "about": "Shapes of numbers beside underscores in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_checks_emphasis_shapes.py checks what the number check reports with no grounding, and frontend/tests/components/assistant/AssistantMarkdown.emphasisShapes.test.tsx renders each shape with the chat panel (react-markdown, so micromark). shown: bare when the panel shows the number with no underscore beside it (the underscores were emphasis marks), underscore when it shows an underscore beside a digit (a minus sign or a dot may stand between). reported: the numbers the check reports with no grounding. shown_numbers: the numbers the panel's text shows standing on their own with no underscore beside them, as the check writes them; each is in reported, except a number listed in exempt with its reason (a title's number or a citation marker). The check reads an underscore run that could open or close emphasis next to a digit as a mark, even where the panel prints it, so an underscore shape outside a word is reported too. The reading never leaves a number glued to an underscore that the panel hides, and taking a run out never joins text, so it can only add a warning; a run inside a word (an identifier, a glued run) stays and its number is not reported.",
+ "about": "Shapes of numbers beside underscores in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_checks_emphasis_shapes.py checks what the number check reports with no grounding, and frontend/tests/components/assistant/AssistantMarkdown.emphasisShapes.test.tsx renders each shape with the chat panel (react-markdown, so micromark). shown: bare when the panel shows the number with no underscore beside it (the underscores were emphasis marks), underscore when it shows an underscore beside a digit (a minus sign or a dot may stand between). reported: the numbers the check reports with no grounding. shown_numbers: the numbers the panel's text shows standing on their own with no underscore beside them, as the check writes them; each is in reported, except a number listed in exempt with its reason (a title's number or a citation marker). The check reads an underscore run that could open or close emphasis next to a digit as a mark, even where the panel prints it, so an underscore shape outside a word is reported too. The reading never leaves a number glued to an underscore that the panel hides, and taking a run out never joins text or makes a sign; a number the panel shows across a mark is read in pieces (3.93 across a mark is 3 and 93, exempt with its reason); a run inside a word (an identifier, a glued run) stays and its number is not reported. shows_no_number: the reason a bare shape lists no number, when its numbers are not in the panel's text (a link target).",
  "shapes": [
   {"id": "bold-with-underscores", "markdown": "The total is __7000__ CZK.", "shown": "bare", "reported": ["7000"], "shown_numbers": ["7000"]},
   {"id": "italic", "markdown": "The total is _7000_ CZK.", "shown": "bare", "reported": ["7000"], "shown_numbers": ["7000"]},
@@ -16,6 +16,12 @@
   {"id": "minus-sign-between-runs-keeps-its-sign", "markdown": "__-_5_ x__", "shown": "bare", "reported": ["-5"], "shown_numbers": ["-5"]},
   {"id": "minus-in-a-range-is-no-sign", "markdown": "3-_5_", "shown": "bare", "reported": ["3", "5"], "shown_numbers": ["3", "5"]},
   {"id": "minus-sign-in-brackets", "markdown": "(_-5_)", "shown": "bare", "reported": ["-5"], "shown_numbers": ["-5"]},
+  {"id": "range-after-a-mark-is-no-sign", "markdown": "_20_-40", "shown": "bare", "reported": ["20", "40"], "shown_numbers": ["20", "40"]},
+  {"id": "range-in-a-sentence-is-no-sign", "markdown": "Range _10_-20 CZK", "shown": "bare", "reported": ["10", "20"], "shown_numbers": ["10", "20"]},
+  {"id": "date-after-a-mark-is-no-sign", "markdown": "2027-_05_-17", "shown": "bare", "reported": ["2027", "05", "17"], "shown_numbers": ["2027", "05", "17"]},
+  {"id": "two-numbers-after-a-mark-are-no-sign", "markdown": "_5_-3", "shown": "bare", "reported": ["5", "3"], "shown_numbers": ["5", "3"]},
+  {"id": "number-shown-across-a-mark-is-read-in-pieces", "markdown": "x 3._93_", "shown": "bare", "reported": ["3", "93"], "shown_numbers": ["3.93"], "exempt": [{"number": "3.93", "reason": "shown across a mark, so read in pieces (3 and 93)"}]},
+  {"id": "decimal-comma-across-a-mark-is-read-in-pieces", "markdown": "7,_5_", "shown": "bare", "reported": ["7", "5"], "shown_numbers": ["7,5"], "exempt": [{"number": "7,5", "reason": "shown across a mark, so read in pieces (7 and 5)"}]},
   {"id": "ordinal-then-a-closing-run-is-a-safe-over-report", "markdown": "__7.__ listopadu", "shown": "bare", "reported": ["7"], "shown_numbers": ["7"]},
   {"id": "bold-then-a-full-stop", "markdown": "__7000__.", "shown": "bare", "reported": ["7000"], "shown_numbers": ["7000"]},
   {"id": "italic-inside-bold", "markdown": "**_7000_**", "shown": "bare", "reported": ["7000"], "shown_numbers": ["7000"]},
@@ -31,6 +37,8 @@
   {"id": "after-a-no-break-space", "markdown": "\u00a0_7000_", "shown": "bare", "reported": ["7000"], "shown_numbers": ["7000"]},
   {"id": "after-a-line-separator", "markdown": "\u2028__7000__", "shown": "bare", "reported": ["7000"], "shown_numbers": ["7000"]},
   {"id": "after-a-currency-sign", "markdown": "\u20ac_7000_", "shown": "bare", "reported": ["7000"], "shown_numbers": ["7000"]},
+  {"id": "an-emphasised-ordinal-is-a-safe-over-report", "markdown": "Term\u00edn je _5. listopadu_.", "shown": "bare", "reported": ["5"], "shown_numbers": ["5"]},
+  {"id": "an-emphasised-ordinal-phrase-is-reported-on-dev-too", "markdown": "_Ve 2. kroku_", "shown": "bare", "reported": ["2"], "shown_numbers": ["2"]},
   {"id": "inside-a-sentence", "markdown": "We read Plan _7_ beta today.", "shown": "bare", "reported": ["7"], "shown_numbers": ["7"]},
   {"id": "in-brackets-is-no-citation", "markdown": "[_7_]", "shown": "bare", "reported": ["7"], "shown_numbers": ["7"]},
   {"id": "in-brackets-around-four-digits", "markdown": "[_7000_] CZK", "shown": "bare", "reported": ["7000"], "shown_numbers": ["7000"]},
@@ -45,7 +53,7 @@
   {"id": "after-bold-is-a-safe-over-report", "markdown": "**x**_1", "shown": "underscore", "reported": ["1"], "shown_numbers": []},
   {"id": "before-a-file-name-is-a-safe-over-report", "markdown": "see _1.txt", "shown": "underscore", "reported": ["1"], "shown_numbers": []},
   {"id": "minus-after-a-run-inside-a-word", "markdown": "a_-5", "shown": "underscore", "reported": ["5"], "shown_numbers": []},
-  {"id": "minus-after-a-closing-run-gets-a-sign", "markdown": "7_-5", "shown": "underscore", "reported": ["7", "-5"], "shown_numbers": []},
+  {"id": "minus-after-a-closing-run-is-no-sign", "markdown": "7_-5", "shown": "underscore", "reported": ["7", "5"], "shown_numbers": []},
   {"id": "literal-underscore-after-an-ordinal-is-checked", "markdown": "3._ kroku", "shown": "underscore", "reported": ["3"], "shown_numbers": []},
   {"id": "a-run-after-a-dot-joins-nothing", "markdown": "The values are 1._7x.", "shown": "underscore", "reported": ["1"], "shown_numbers": []},
   {"id": "a-run-in-a-citation-shape-joins-nothing", "markdown": "see [4, 12_ 48]", "shown": "underscore", "reported": ["4", "12", "48"], "shown_numbers": ["4", "48"]},
@@ -66,6 +74,12 @@
   {"id": "glued-on-both-sides", "markdown": "a_5 and 5_b", "shown": "underscore", "reported": [], "shown_numbers": []},
   {"id": "after-a-dot-identifier", "markdown": "see x.y6_1,3 here", "shown": "underscore", "reported": [], "shown_numbers": []},
   {"id": "latex-subscripts", "markdown": "\\frac{C_m}{C_0}", "shown": "underscore", "reported": [], "shown_numbers": []},
-  {"id": "after-an-emoji", "markdown": "\ud83d\ude00_7000_", "shown": "underscore", "reported": [], "shown_numbers": []}
+  {"id": "after-an-emoji", "markdown": "\ud83d\ude00_7000_", "shown": "underscore", "reported": [], "shown_numbers": []},
+  {"id": "url-with-emphasis-is-never-read", "markdown": "see https://a.b/_2027_", "shown": "bare", "reported": [], "shown_numbers": ["2027"], "exempt": [{"number": "2027", "reason": "inside a URL, which the check never reads (the documented limit)"}]},
+  {"id": "url-with-a-lone-underscore-is-never-read", "markdown": "see https://a.b/x?id=_2027", "shown": "underscore", "reported": [], "shown_numbers": []},
+  {"id": "url-after-emphasis-is-never-read", "markdown": "https://example.com/_2024_/x", "shown": "bare", "reported": [], "shown_numbers": ["2024"], "exempt": [{"number": "2024", "reason": "inside a URL, which the check never reads (the documented limit)"}]},
+  {"id": "link-target-with-a-lone-underscore-is-never-read", "markdown": "see [doc](http://a.b/_2027)", "shown": "bare", "reported": [], "shown_numbers": [], "shows_no_number": "the number is in a link target, which the panel does not show"},
+  {"id": "link-target-with-emphasis-is-never-read", "markdown": "see [doc](http://a.b/x/_5_/y)", "shown": "bare", "reported": [], "shown_numbers": [], "shows_no_number": "the number is in a link target, which the panel does not show"},
+  {"id": "link-target-after-a-word-is-never-read", "markdown": "[docs](https://example.com/report_2024_?page=3)", "shown": "bare", "reported": [], "shown_numbers": [], "shows_no_number": "the numbers are in a link target, which the panel does not show"}
  ]
 }

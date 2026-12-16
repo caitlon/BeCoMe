@@ -53,11 +53,12 @@ class TestSharedShapes:
         WHEN the numbers are checked against no grounding
         THEN each of them is reported as written, except the numbers the file exempts with a
              reason (a title's number, a citation marker), and a bare shape shows at least one
+             or says why none is in the panel's text
         """
         exempt = {each["number"] for each in shape.get("exempt", [])}
         shown = shape["shown_numbers"]
         reported = find_ungrounded_numbers(shape["markdown"], [])
 
         assert exempt <= set(shown)
-        assert shape["shown"] == "underscore" or shown
+        assert shape["shown"] == "underscore" or shown or shape.get("shows_no_number")
         assert [number for number in shown if number not in exempt and number not in reported] == []

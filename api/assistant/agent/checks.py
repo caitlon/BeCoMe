@@ -545,8 +545,9 @@ def _underscore_marks(text: str) -> list[tuple[int, int]]:
     neither and is no mark, so an identifier keeps the underscore that glues its digits. An
     underscore outside a word next to a number (``_7000``, ``7000_``) is read as a mark though
     the panel may show it as it is. The reading never leaves a number glued to an underscore the
-    panel hides, and taking a run out never joins text (see :func:`_underscore_cuts`), so it can
-    only add a warning.
+    panel hides, and taking a run out never joins text or makes a sign (see
+    :func:`_underscore_cuts`). A number the panel shows across a mark is read in pieces:
+    ``x 3._93_`` shows 3.93 and reads 3 and 93.
 
     :param text: The answer, with the invisible characters already removed.
     :return: The ``(start, end)`` range of each run to take out, in order and apart.
@@ -566,18 +567,19 @@ def _underscore_marks(text: str) -> list[tuple[int, int]]:
     return marks
 
 
-@lru_cache(maxsize=32)
 def _underscore_cuts(text: str) -> tuple[tuple[int, int, str], ...]:
     """Find the underscore marks of a text and what stands in place of each.
 
-    A run is replaced by a break (``_BREAK``), which joins nothing: no date, ordinal or
-    thousands pattern crosses a line break, and its invisible separator is no whitespace, so no
-    citation forms across it. Taking a run out is then never a reason for the scan to read less
-    than it did with the run in. One exception keeps a sign: a run between a minus sign and the
-    digit after it is replaced by nothing when that minus is a sign in the text with every mark
-    taken out (it opens that text or follows whitespace or one of ``_SIGN_PREFIXES``, as
-    :func:`_has_minus_sign` decides), so ``x -_5_`` is -5 and ``3-_5_`` is 3 and 5. The texts a
-    turn reads several times are read once, as for :func:`_list_breaks`.
+    The filler of a run is chosen by what follows it, and whether a minus is a sign is decided on
+    the text with every mark taken out (it opens that text or follows whitespace or one of
+    ``_SIGN_PREFIXES``, as :func:`_has_minus_sign` decides). A run between a sign minus and its
+    digit is replaced by nothing, so the sign stays on its digit: ``x -_5_`` is -5. A run right
+    before a sign minus is replaced by a break (``_BREAK``), whose line break is whitespace, so
+    the minus stays a sign: ``_-5_`` is -5. Every other run is replaced by ``_DROPPED``, which is
+    no whitespace, so it never makes a sign (``_20_-40`` is a range, not 20 and -40), and no word
+    character, so it glues nothing. No citation, date, ordinal or thousands pattern crosses it,
+    and a bare URL or a link target, which end at whitespace, run on through it and stay whole.
+    Taking a run out then never joins text and never makes a sign.
 
     :param text: The answer or a grounding text, with the invisible characters already removed.
     :return: ``(start, end, filler)`` for each mark, in order and apart.
@@ -587,7 +589,7 @@ def _underscore_cuts(text: str) -> tuple[tuple[int, int, str], ...]:
     cuts: list[tuple[int, int, str]] = []
     taken = 0
     for start, end in marks:
-        filler = _BREAK
+        filler = _DROPPED
         if (
             start
             and text[start - 1] in _MINUS_SIGNS
@@ -595,6 +597,8 @@ def _underscore_cuts(text: str) -> tuple[tuple[int, int, str], ...]:
             and _has_minus_sign(free, start - taken)
         ):
             filler = ""
+        elif _SIGN_THEN_DIGIT.match(text, end) and _has_minus_sign(free, start - taken + 1):
+            filler = _BREAK
         cuts.append((start, end, filler))
         taken += end - start
     return tuple(cuts)
@@ -1328,16 +1332,6 @@ def _quantized(value: Decimal, places: int, rounding: str) -> Decimal:
     return value.quantize(Decimal(1).scaleb(-places), context=context)
 
 
-def _read_grounding(text: str) -> str:
-    """Read a grounding text as an answer is read: no invisible characters, no underscore marks.
-
-    :param text: A grounding text.
-    :return: The text the number scan reads.
-    """
-    clean = strip_invisible(text)
-    return _take_out_marks(clean, list(range(len(clean))), _underscore_cuts(clean))[0]
-
-
 class _Grounding:
     """The values a text collection states, and what a written number may round from."""
 
@@ -1350,10 +1344,13 @@ class _Grounding:
             states 7000, and one text read the same way as an answer or as grounding grounds
             itself.
         """
+        cleaned = (strip_invisible(text) for text in texts)
         self._values = {
             number
-            for text in texts
-            for token in _scan_numbers(_read_grounding(text))
+            for text in cleaned
+            for token in _scan_numbers(
+                _take_out_marks(text, list(range(len(text))), _underscore_cuts(text))[0]
+            )
             for reading in token.readings
             for number in reading
         }
@@ -1413,12 +1410,13 @@ def find_ungrounded_numbers(
     ``__7000__`` and ``_7000_`` are the number 7000 and ``_-5_`` is -5. No pairing and no parsing
     decide this, so an underscore the panel prints as it is (``_7000``, ``7000_``) goes too, and
     a run inside a word (``a_1``, ``foo_7000_bar``) stays. The reading never leaves a number glued
-    to an underscore that the panel hides, and taking a run out never joins text (``1._7x`` and
-    ``[4, 12_ 48]`` read as they did with the run in), so it can only add a warning. A closing
-    run after a dot stays (``__7.__ listopadu`` reports 7). The digit class of the patterns matches
-    every Unicode decimal digit, full-width ones included, and stays that way because the patterns
-    also rely on Unicode word characters: a full-width digit is a number like an ASCII
-    one. Thousands may be grouped with spaces (``1 000``),
+    to an underscore that the panel hides, and taking a run out never joins text or makes a sign
+    (``1._7x``, ``[4, 12_ 48]`` and ``_20_-40`` read as they did with the run in, or with more
+    numbers). A number the panel shows across a mark is read in pieces (``x 3._93_`` shows 3.93
+    and reads 3 and 93). A closing run after a dot stays (``__7.__ listopadu`` reports 7). The digit
+    class of the patterns matches every Unicode decimal digit, full-width ones included, and stays
+    that way because the patterns also rely on Unicode word characters: a full-width digit is a
+    number like an ASCII one. Thousands may be grouped with spaces (``1 000``),
     commas (``1,234.56``) or dots with a decimal comma (``1.000,50``). A token is read
     every way it can be, and is grounded when one reading has all its numbers grounded:
     ``14,19`` is 14.19 or 14 and 19, ``1,234`` is 1234 or 1 and 234, ``1.234`` is 1.234

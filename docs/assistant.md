@@ -311,15 +311,17 @@ so the check takes the whole run out before it reads the numbers, and the number
 its sign: `_-5_` reports -5. It does not pair runs or parse the text for this, and it takes out a
 run the panel prints as a literal underscore as well (`_7000`, `7000_`, `` `_7000_` ``,
 `x\_7000\_`, `see _1.txt`). The reading never leaves a number glued to an underscore that the
-panel hides, and taking a run out never joins text: a break stands where the run stood, so
-`1._7x`, `[4, 12_ 48]` and `5 _000` read as they did with the run in, or with more numbers. That
-can only add a warning. A run inside a word (`a_1`, `foo_7000_bar`, the closing run of
-`__7000__CZK`) can do neither and stays. A closing run after a dot stays as well, so
-`__7.__ listopadu` reports 7: taking the run out would also turn `3._ kroku`, with a literal
-underscore, into an ordinal and hide the 3. The deleted marks of `[_7_]` no longer leave a
-citation, so that 7 is reported. The texts the answer is checked against (the passages, the
-project's values and the user's own messages) are read the same way, so a passage that writes
-`_7000_` states 7000.
+panel hides, and taking a run out never joins text or makes a sign: a filler stands where the run
+stood, so `1._7x`, `[4, 12_ 48]`, `5 _000` and `_20_-40` read as they did with the run in, or with
+more numbers, and a URL or a link target that holds a run stays whole and unread. A number the
+panel shows across a mark is read in pieces: `x 3._93_` shows 3.93 and reads 3 and 93. A run
+inside a word (`a_1`, `foo_7000_bar`, the closing run of `__7000__CZK`) can do neither and stays.
+A closing run after a dot stays as well, so `__7.__ listopadu` reports 7: taking the run out would
+also turn `3._ kroku`, with a literal underscore, into an ordinal and hide the 3. A closing run
+after a word is no mark either, so `_5. listopadu_` reports 5, as `_Ve 2. kroku_` reports 2. The
+deleted marks of `[_7_]` no longer leave a citation, so that 7 is reported. The texts the answer is
+checked against (the passages, the project's values and the user's own messages) are read the same
+way, so a passage that writes `_7000_` states 7000.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or

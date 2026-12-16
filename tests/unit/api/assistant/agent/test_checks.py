@@ -1234,7 +1234,6 @@ class TestAdversarialInputs:
 
         def read(text: str) -> None:
             checks._list_breaks.cache_clear()  # a cached reading would time nothing
-            checks._underscore_cuts.cache_clear()
             find_ungrounded_numbers(text, [text])
             check_citations(text, set())
             strip_citations(text)
@@ -1864,19 +1863,49 @@ class TestUnderscoreEmphasis:
         assert checks._underscore_marks("_-a") == []
         assert checks._underscore_marks("a_-5 _x") == []
 
-    def test_a_mark_is_replaced_by_a_break_unless_it_stands_in_a_sign(self):
+    def test_a_mark_is_filled_by_what_follows_it(self):
         """
         GIVEN marks in a text
         WHEN their fillers are found
-        THEN each is a break, except a run between a minus and its digit where the minus is a
-             sign in the text with every mark taken out
+        THEN a run between a sign minus and its digit is empty, a run right before a sign minus
+             is a break, and any other run is the dropped filler, which makes no sign
         """
-        breaks = checks._BREAK
+        dropped, breaks = checks._DROPPED, checks._BREAK
 
-        assert checks._underscore_cuts("x -_5_") == ((3, 4, ""), (5, 6, breaks))
-        assert checks._underscore_cuts("3-_5_") == ((2, 3, breaks), (4, 5, breaks))
+        assert checks._underscore_cuts("x -_5_") == ((3, 4, ""), (5, 6, dropped))
+        assert checks._underscore_cuts("_-5_") == ((0, 1, breaks), (3, 4, dropped))
+        assert checks._underscore_cuts("3-_5_") == ((2, 3, dropped), (4, 5, dropped))
+        assert checks._underscore_cuts("_20_-40") == ((0, 1, dropped), (3, 4, dropped))
         assert checks._underscore_cuts("__-_5_ x__") == (
             (0, 2, breaks),
             (3, 4, ""),
-            (5, 6, breaks),
+            (5, 6, dropped),
         )
+
+    def test_a_range_after_a_mark_does_not_ground_a_sign(self):
+        """
+        GIVEN a range written with a mark, and a grounding that holds a negative number
+        WHEN the numbers are checked
+        THEN the 40 is reported: the panel shows 20-40, not 20 and -40
+        """
+        assert find_ungrounded_numbers("_20_-40", ["20 and -40"]) == ["40"]
+        assert find_ungrounded_numbers("Range _10_-20 CZK", ["10, 20"]) == []
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "see https://a.b/_2027_",
+            "see https://a.b/x?id=_2027",
+            "see [doc](http://a.b/_2027)",
+            "see [doc](http://a.b/x/_5_/y)",
+            "[docs](https://example.com/report_2024_?page=3)",
+            "https://example.com/_2024_/x",
+        ],
+    )
+    def test_a_mark_in_a_url_or_a_link_target_leaves_it_whole(self, answer: str):
+        """
+        GIVEN a bare URL or a link target with an underscore mark in it
+        WHEN the numbers are checked
+        THEN nothing is reported, as before: the address is dropped whole and its digits unread
+        """
+        assert find_ungrounded_numbers(answer, []) == []
