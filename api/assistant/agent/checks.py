@@ -627,7 +627,8 @@ def _take_out_marks(
     """Take the underscore marks out of a text, and keep the map of each character to its origin.
 
     This is the one place that takes marks out, for the answer, for the drops that a copy must
-    follow and for the grounding texts, so that all three read the same text.
+    follow and for the grounding texts, so that all three read the same text (the grounding
+    texts without the address rule, see :func:`_underscore_cuts`).
 
     :param text: The text to change; it may be the first text with copies masked.
     :param index: For each character of ``text``, the position it came from in the first text,
@@ -1356,7 +1357,8 @@ class _Grounding:
 
         :param texts: The grounding texts, scanned after their invisible characters are
             removed and the underscore runs that read as emphasis marks are taken out (see
-            :func:`_take_out_marks`), as the answer's text is. A text that writes ``_7000_``
+            :func:`_take_out_marks`), as the answer's text is, but without the address rule, so
+            a run before a minus inside a URL keeps its sign. A text that writes ``_7000_``
             states 7000, and one text read the same way as an answer or as grounding grounds
             itself.
         """
@@ -1365,7 +1367,9 @@ class _Grounding:
             number
             for text in cleaned
             for token in _scan_numbers(
-                _take_out_marks(text, list(range(len(text))), _underscore_cuts(text, False))[0]
+                _take_out_marks(
+                    text, list(range(len(text))), _underscore_cuts(text, address_rule=False)
+                )[0]
             )
             for reading in token.readings
             for number in reading

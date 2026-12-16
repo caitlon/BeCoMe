@@ -321,7 +321,8 @@ also turn `3._ kroku`, with a literal underscore, into an ordinal and hide the 3
 after a word is no mark either, so `_5. listopadu_` reports 5, as `_Ve 2. kroku_` reports 2. The
 deleted marks of `[_7_]` no longer leave a citation, so that 7 is reported. The texts the answer is
 checked against (the passages, the project's values and the user's own messages) are read the same
-way, so a passage that writes `_7000_` states 7000.
+way, except that their URLs are read too, so a passage that writes `_7000_` states 7000 and a run
+before a minus inside a URL keeps its sign.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
