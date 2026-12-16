@@ -573,13 +573,15 @@ def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, i
     The filler of a run is chosen by what follows it, and whether a minus is a sign is decided on
     the text with every mark taken out (it opens that text or follows whitespace or one of
     ``_SIGN_PREFIXES``, as :func:`_has_minus_sign` decides). A run between a sign minus and its
-    digit is replaced by nothing, so the sign stays on its digit: ``x -_5_`` is -5. A run right
-    before a sign minus is replaced by a break (``_BREAK``), whose line break is whitespace, so
-    the minus stays a sign: ``_-5_`` is -5. Every other run is replaced by ``_DROPPED``, which is
-    no whitespace, so it never makes a sign (``_20_-40`` is a range, not 20 and -40), and no word
-    character, so it glues nothing. No citation, date, ordinal or thousands pattern crosses it,
-    and a bare URL or a link target, which end at whitespace, run on through it and stay whole.
-    Taking a run out then never joins text and never makes a sign.
+    digit is replaced by nothing, and a break goes in front of the minus (an insertion of its
+    own, which keeps the minus in place), so that the minus stays a sign and no citation forms
+    across it: ``x -_5_`` is -5 and ``[4,-_5]`` is 4 and -5. A run right before a sign minus is
+    replaced by a break (``_BREAK``), whose line break is whitespace, so the minus stays a sign:
+    ``_-5_`` is -5; the minus then has its break already. Every other run is replaced by
+    ``_DROPPED``, which is no whitespace, so it never makes a sign (``_20_-40`` is a range, not
+    20 and -40), and no word character, so it glues nothing. No citation, date, ordinal or
+    thousands pattern crosses it, and a bare URL or a link target, which end at whitespace, run
+    on through it and stay whole. Taking a run out then never joins text and never makes a sign.
 
     The address rule: a run inside a link target, or inside a bare URL, is always replaced by
     ``_DROPPED``, wherever a minus is, because a break would end the address and leave its digits
@@ -592,7 +594,8 @@ def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, i
     :param text: The answer or a grounding text, with the invisible characters already removed.
     :param address_rule: Whether the runs inside an address are always ``_DROPPED``; false for a
         grounding text.
-    :return: ``(start, end, filler)`` for each mark, in order and apart.
+    :return: ``(start, end, filler)`` for each mark, in order and apart, and for each break put
+        in front of a minus a zero-width ``(start, start, filler)``.
     """
     marks = _underscore_marks(text)
     free = _replace_ranges(text, marks, "")
@@ -610,6 +613,8 @@ def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, i
         sign_before = start and text[start - 1] in _MINUS_SIGNS and text[end : end + 1].isdecimal()
         if not addresses[start] and sign_before and _has_minus_sign(free, start - taken):
             filler = ""
+            if not (cuts and cuts[-1][1] == start - 1):
+                cuts.append((start - 1, start - 1, _BREAK))
         elif (
             not addresses[start]
             and _SIGN_THEN_DIGIT.match(text, end)
@@ -635,8 +640,9 @@ def _take_out_marks(
         the one ``cuts`` were found in.
     :param cuts: The marks of the first text and their fillers (see :func:`_underscore_cuts`). A
         copy of a name never holds an underscore (see ``_COPY_RUN``), so every mark is in
-        ``index`` whole, and each is found by the position of its first character.
-    :return: The new text and its index; a filler maps to where its mark started.
+        ``index`` whole, and each is found by the position of its first character. A zero-width
+        cut is an insertion in front of the character at its position, which it leaves in place.
+    :return: The new text and its index; a filler maps to where its cut started.
     """
     pieces: list[str] = []
     origins: list[int] = []
