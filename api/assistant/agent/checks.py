@@ -527,6 +527,26 @@ def _flank_class(char: str) -> int:
     return _PUNCTUATION if category[0] in "PS" or category == "Cn" else _OTHER
 
 
+def _flanks(text: str, start: int, end: int) -> tuple[bool, bool]:
+    """Tell whether an underscore run can open emphasis and whether it can close it.
+
+    It can open when it is left-flanking (the next character is no whitespace, and is no
+    punctuation unless the one before is whitespace or punctuation) and it is not right-flanking
+    or the one before is punctuation; it can close by the mirror rule. The start and the end of
+    the text are whitespace.
+
+    :param text: The text, with the invisible characters already removed.
+    :param start: Index of the run's first underscore.
+    :param end: Index after the run's last underscore.
+    :return: ``(can_open, can_close)``.
+    """
+    before = _flank_class(text[start - 1]) if start else _WHITESPACE
+    after = _flank_class(text[end]) if end < len(text) else _WHITESPACE
+    opens = not after or (after == _PUNCTUATION and before)
+    closes = not before or (before == _PUNCTUATION and after)
+    return bool(opens and (before or not closes)), bool(closes and (after or not opens))
+
+
 def _underscore_marks(text: str) -> list[tuple[int, int]]:
     """Find the underscore runs next to a number that could open or close emphasis in the panel.
 
@@ -538,16 +558,13 @@ def _underscore_marks(text: str) -> list[tuple[int, int]]:
     the whole run markup. No parser runs and nothing pairs: the reading looks at the two
     characters beside each run, so it is linear and holds for any text.
 
-    A run can open when it is left-flanking (the next character is no whitespace, and is no
-    punctuation unless the one before is whitespace or punctuation) and it is not right-flanking
-    or the one before is punctuation; it can close by the mirror rule. The start and the end of
-    the text are whitespace. A run inside a word (``a_1``, ``x_2027``, ``foo_7000_bar``) can do
-    neither and is no mark, so an identifier keeps the underscore that glues its digits. An
-    underscore outside a word next to a number (``_7000``, ``7000_``) is read as a mark though
-    the panel may show it as it is. The reading never leaves a number glued to an underscore the
-    panel hides, and taking a run out never joins text or makes a sign (see
-    :func:`_underscore_cuts`). A number the panel shows across a mark is read in pieces:
-    ``x 3._93_`` shows 3.93 and reads 3 and 93.
+    A run can open or close by CommonMark's rules (see :func:`_flanks`). A run inside a word
+    (``a_1``, ``x_2027``, ``foo_7000_bar``) can do neither and is no mark, so an identifier
+    keeps the underscore that glues its digits. An underscore outside a word next to a number
+    (``_7000``, ``7000_``) is read as a mark though the panel may show it as it is. The reading
+    never leaves a number glued to an underscore the panel hides, and taking a run out never
+    joins text or makes a sign (see :func:`_underscore_cuts`). A number the panel shows across a
+    mark is read in pieces: ``x 3._93_`` shows 3.93 and reads 3 and 93.
 
     :param text: The answer, with the invisible characters already removed.
     :return: The ``(start, end)`` range of each run to take out, in order and apart.
@@ -555,16 +572,30 @@ def _underscore_marks(text: str) -> list[tuple[int, int]]:
     marks: list[tuple[int, int]] = []
     for run in _UNDERSCORE_RUN.finditer(text):
         start, end = run.span()
-        before = _flank_class(text[start - 1]) if start else _WHITESPACE
-        after = _flank_class(text[end]) if end < len(text) else _WHITESPACE
-        opens = not after or (after == _PUNCTUATION and before)
-        closes = not before or (before == _PUNCTUATION and after)
-        can_open = opens and (before or not closes)
-        can_close = closes and (after or not opens)
+        can_open, can_close = _flanks(text, start, end)
         number_after = text[end : end + 1].isdecimal() or _SIGN_THEN_DIGIT.match(text, end)
         if (can_open and number_after) or (can_close and start and text[start - 1].isdecimal()):
             marks.append((start, end))
     return marks
+
+
+def _address_mask(text: str) -> bytearray:
+    """Mark the characters of a text that lie in a link target or in a bare URL.
+
+    The addresses are found as the drop steps find them (``_DROP_STEPS``): the link targets
+    first, then the bare URLs in the text with the targets replaced by ``]`` of the same length,
+    so that a URL that starts inside a target is no URL and the positions stay those of ``text``.
+
+    :param text: The text, with the invisible characters already removed.
+    :return: One byte per character: 1 inside an address, else 0.
+    """
+    addresses = bytearray(len(text))
+    spans = [found.span() for found in _LINK_TARGET.finditer(text)]
+    left = _LINK_TARGET.sub(lambda found: "]" * len(found[0]), text)
+    spans += [found.span() for found in _BARE_URL.finditer(left)]
+    for start, end in spans:
+        addresses[start:end] = b"\x01" * (end - start)
+    return addresses
 
 
 def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, str], ...]:
@@ -599,13 +630,7 @@ def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, i
     """
     marks = _underscore_marks(text)
     free = _replace_ranges(text, marks, "")
-    addresses = bytearray(len(text))
-    if address_rule:
-        spans = [found.span() for found in _LINK_TARGET.finditer(text)]
-        left = _LINK_TARGET.sub(lambda found: "]" * len(found[0]), text)
-        spans += [found.span() for found in _BARE_URL.finditer(left)]
-        for start, end in spans:
-            addresses[start:end] = b"\x01" * (end - start)
+    addresses = _address_mask(text) if address_rule else bytearray(len(text))
     cuts: list[tuple[int, int, str]] = []
     taken = 0
     for start, end in marks:
