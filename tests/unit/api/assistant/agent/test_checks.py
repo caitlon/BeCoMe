@@ -1201,7 +1201,28 @@ class TestAdversarialInputs:
 
     @pytest.mark.parametrize(
         "unit",
-        ["a", "1", "1.", "1,", "[", "]", "(", "1 ", "-", "\n1.", "a1", "1.000", "[1](", "  "],
+        [
+            "a",
+            "1",
+            "1.",
+            "1,",
+            "[",
+            "]",
+            "(",
+            "1 ",
+            "-",
+            "\n1.",
+            "a1",
+            "1.000",
+            "[1](",
+            "  ",
+            "_",
+            "1_",
+            "_1_ ",
+            "[_1_](",
+            "1_a_",
+            "1_ 1",
+        ],
     )
     def test_a_text_of_one_shape_takes_time_in_proportion_to_its_length(self, unit: str):
         """
@@ -1729,3 +1750,220 @@ class TestInvisibleCharacters:
         THEN 23 is reported
         """
         assert find_ungrounded_numbers("It is 2\x003.", ["2 and 3"]) == ["23"]
+
+
+class TestUnderscoreEmphasis:
+    """An underscore run that the chat panel takes for emphasis is no glue to a number.
+
+    The shapes the panel and the check read alike are in
+    ``tests/shared/assistant_emphasis_shapes.json`` (``test_checks_emphasis_shapes.py``). Here is
+    what that file cannot say: grounding, copies, names, and the readers themselves.
+    """
+
+    def test_a_grounded_number_in_emphasis_is_not_reported(self):
+        """
+        GIVEN a number the data holds, written in bold with underscores
+        WHEN the numbers are checked
+        THEN nothing is reported
+        """
+        assert find_ungrounded_numbers("The total is __7000__ CZK.", ["7000"]) == []
+
+    def test_a_grounding_text_is_read_with_its_emphasis_marks_taken_out(self):
+        """
+        GIVEN a grounding text whose 7000 is written in underscores
+        WHEN an answer states 7000, written in underscores as well
+        THEN nothing is reported: a text that writes _7000_ states 7000, read as the answer is
+        """
+        assert find_ungrounded_numbers("__7000__", ["The total is _7000_."]) == []
+        assert find_ungrounded_numbers("It is 7000", ["a _7000_ b"]) == []
+
+    def test_a_grounding_text_keeps_the_underscores_inside_a_word(self):
+        """
+        GIVEN a grounding text whose 7000 is glued to letters by underscores
+        WHEN an answer states 7000
+        THEN it is reported, as the glued number is no number there either
+        """
+        assert find_ungrounded_numbers("It is 7000", ["foo_7000_bar"]) == ["7000"]
+
+    def test_a_name_with_underscores_is_masked_as_a_copy(self):
+        """
+        GIVEN a name that holds an emphasised number, repeated in the answer
+        WHEN the numbers are checked with the name as a copy, and without it
+        THEN the copy hides the 7, and without it the 7 is reported
+        """
+        answer = "We read Plan _7_ beta today."
+
+        assert find_ungrounded_numbers(answer, [], copies=["Plan _7_ beta"]) == []
+        assert find_ungrounded_numbers(answer, []) == ["7"]
+
+    def test_a_copy_that_is_emphasised_in_the_answer_is_masked(self):
+        """
+        GIVEN a name repeated between underscores, with a number in it
+        WHEN the numbers are checked with the name as a copy, and without it
+        THEN the copy hides the 2027, and without it the 2027 is reported
+        """
+        answer = "The _Budget 2027_ is big."
+
+        assert find_ungrounded_numbers(answer, [], copies=["Budget 2027"]) == []
+        assert find_ungrounded_numbers(answer, []) == ["2027"]
+
+    def test_a_copy_that_overlaps_a_date_after_a_mark_leaves_the_date_whole(self):
+        """
+        GIVEN a dotted date written after an underscore mark, and a name that starts inside the
+              date and goes on past it
+        WHEN the numbers are checked with the name as a copy, and without it
+        THEN the date is dropped whole as the plain scan drops it, so the copy adds no number
+             (the masked scan must take the marks out as the plain scan does: a literal
+             underscore before the 1 would keep ``_1. 2. 2027`` from being a date)
+        """
+        answer = "on _1. 2. 2027 Plan 5 end"
+
+        assert find_ungrounded_numbers(answer, []) == ["5"]
+        assert find_ungrounded_numbers(answer, [], copies=["2027 Plan 5"]) == []
+
+    def test_numbers_in_reads_a_name_as_the_answer_reads_its_copy(self):
+        """
+        GIVEN names whose numbers are in underscore emphasis or glued to a word
+        WHEN the numbers the names hold are read
+        THEN the emphasised one is read and the glued one is not
+        """
+        assert checks.numbers_in(["_Budget 2027_", "Plan_7", "_Plan 5"]) == {"2027", "5"}
+
+    def test_a_character_no_table_knows_before_a_run_reads_as_punctuation(self):
+        """
+        GIVEN a run after U+0378, which Python's tables do not know (category Cn)
+        WHEN the numbers are checked
+        THEN the run is a mark, as after any punctuation (a browser that knows the character
+             may read it as a letter, so this can only add a warning)
+        """
+        assert find_ungrounded_numbers("\u0378_7000", []) == ["7000"]
+
+    def test_the_marks_of_a_text_are_its_runs_next_to_a_digit_that_can_open_or_close(self):
+        """
+        GIVEN texts with underscore runs
+        WHEN their marks are found
+        THEN a run is a mark when it can open and a digit follows it, or can close and a digit
+             precedes it, and the range is the whole run
+        """
+        assert checks._underscore_marks("a __7__ b") == [(2, 4), (5, 7)]
+        assert checks._underscore_marks("a_7 _ b __ c") == []
+        assert checks._underscore_marks("_7") == [(0, 1)]
+        assert checks._underscore_marks("7_") == [(1, 2)]
+
+    def test_a_run_before_a_minus_and_a_digit_is_a_mark(self):
+        """
+        GIVEN runs before a minus sign, with more runs between the minus and the digit
+        WHEN their marks are found
+        THEN each is a mark when a digit follows the minus and the runs, and none is when nothing
+             does (a minus at the end of the text, before a letter, or after a letter)
+        """
+        assert checks._underscore_marks("a _-5_") == [(2, 3), (5, 6)]
+        assert checks._underscore_marks("__-_5_ x__") == [(0, 2), (3, 4), (5, 6)]
+        assert checks._underscore_marks("x _-") == []
+        assert checks._underscore_marks("_-a") == []
+        assert checks._underscore_marks("a_-5 _x") == []
+
+    def test_a_mark_is_filled_by_what_follows_it(self):
+        """
+        GIVEN marks in a text
+        WHEN their fillers are found
+        THEN a run between a sign minus and its digit is empty, with a break put in front of the
+             minus, a run right before a sign minus is a break, and any other run is the dropped
+             filler, which makes no sign
+        """
+        dropped, breaks = checks._DROPPED, checks._BREAK
+
+        assert checks._underscore_cuts("x -_5_") == ((2, 2, breaks), (3, 4, ""), (5, 6, dropped))
+        assert checks._underscore_cuts("[4,-_5]") == ((3, 3, breaks), (4, 5, ""))
+        assert checks._underscore_cuts("_-5_") == ((0, 1, breaks), (3, 4, dropped))
+        assert checks._underscore_cuts("3-_5_") == ((2, 3, dropped), (4, 5, dropped))
+        assert checks._underscore_cuts("_20_-40") == ((0, 1, dropped), (3, 4, dropped))
+        assert checks._underscore_cuts("__-_5_ x__") == (
+            (0, 2, breaks),
+            (3, 4, ""),
+            (5, 6, dropped),
+        )
+
+    def test_a_range_after_a_mark_does_not_ground_a_sign(self):
+        """
+        GIVEN a range written with a mark, and a grounding that holds a negative number
+        WHEN the numbers are checked
+        THEN the 40 is reported: the panel shows 20-40, not 20 and -40
+        """
+        assert find_ungrounded_numbers("_20_-40", ["20 and -40"]) == ["40"]
+        assert find_ungrounded_numbers("Range _10_-20 CZK", ["10, 20"]) == []
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "see https://a.b/_2027_",
+            "see https://a.b/x?id=_2027",
+            "see [doc](http://a.b/_2027)",
+            "see [doc](http://a.b/x/_5_/y)",
+            "[docs](https://example.com/report_2024_?page=3)",
+            "https://example.com/_2024_/x",
+            "see https://a.b/x?id=_-5_",
+            "[doc](http://a.b/x?q=_-5_)",
+        ],
+    )
+    def test_a_mark_in_a_url_or_a_link_target_leaves_it_whole(self, answer: str):
+        """
+        GIVEN a bare URL or a link target with an underscore mark in it
+        WHEN the numbers are checked
+        THEN nothing is reported, as before: the address is dropped whole and its digits unread
+        """
+        assert find_ungrounded_numbers(answer, []) == []
+
+    def test_a_run_before_a_minus_in_an_address_is_dropped_and_elsewhere_a_break(self):
+        """
+        GIVEN a run before a sign minus, inside a URL, and the same run after a comma in text
+        WHEN the fillers are found and the numbers are checked
+        THEN inside the address it is the dropped filler, which keeps the address whole, and in
+             text it is a break, so that ``[4,_-5]`` is no citation as ``[4,-5]`` is
+        """
+        dropped, breaks = checks._DROPPED, checks._BREAK
+
+        assert checks._underscore_cuts("see https://a.b/x?id=_-5_") == (
+            (21, 22, dropped),
+            (24, 25, dropped),
+        )
+        assert checks._underscore_cuts("[4,_-5]") == ((3, 4, breaks),)
+        assert find_ungrounded_numbers("[4,-5]", []) == []
+        assert find_ungrounded_numbers("[4,_-5]", []) == ["4", "-5"]
+        assert find_ungrounded_numbers("1.](__-100)2027", []) == ["1", "2027"]
+
+    @pytest.mark.parametrize("after", [",", ";", "(", "="])
+    def test_a_run_after_a_link_target_that_holds_a_scheme_keeps_its_sign(self, after: str):
+        """
+        GIVEN a link whose target holds ``https://``, then a run before a sign minus, with a
+              grounding that holds -5
+        WHEN the numbers are checked
+        THEN nothing is reported: the drop steps replace the target first, so no bare URL starts
+             inside it and the run after the link is read as text, the minus staying a sign
+        """
+        answer = f"[doc](https://a.b/x){after}_-5_"
+
+        assert find_ungrounded_numbers(answer, ["-5"]) == []
+        assert find_ungrounded_numbers(answer, []) == ["-5"]
+
+    def test_a_grounding_text_reads_the_digits_of_an_address_as_text(self):
+        """
+        GIVEN a grounding text with a URL that holds a run before a sign minus
+        WHEN an answer states -5
+        THEN it is grounded, as it is by the same URL written without the run
+        """
+        grounding = "see https://a.b/x?id=_-5_"
+
+        assert find_ungrounded_numbers("-5", [grounding]) == []
+        assert find_ungrounded_numbers("-5", ["see https://a.b/x?id=-5"]) == []
+        assert checks._underscore_cuts(grounding)[0][2] == checks._DROPPED
+        assert checks._underscore_cuts(grounding, address_rule=False)[0][2] == checks._BREAK
+
+    def test_a_minus_that_a_run_separates_from_its_digit_does_not_make_a_citation(self):
+        """
+        GIVEN ``[4,-_5]``, which dev checked as 4 because the run kept it from being a citation
+        WHEN the numbers are checked
+        THEN the 4 is reported, with the -5, and a plain ``[4,-5]`` is still a citation
+        """
+        assert find_ungrounded_numbers("[4,-5]", []) == []
+        assert find_ungrounded_numbers("[4,-_5]", []) == ["4", "-5"]

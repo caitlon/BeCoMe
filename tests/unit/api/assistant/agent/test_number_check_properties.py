@@ -54,6 +54,10 @@ _NAME_POOL = [
     # follows a word of the list.
     "kroku 2027", "hodnota 5", "a 12. hodnota", "12. hodnota x", "Plan 2. kroku", "st. Plan 7",
     "nejlep\u0161\u00ed 42", "st.COVID-19", "st.Plan 7",
+    # Names with underscores: an emphasised number inside a name, a name between marks, an
+    # underscore glued to the number or to a letter.
+    "Plan _7_ beta", "__Plan 7__", "Budget _2027_", "_Plan_ 5", "Plan 5_", "x_Plan 7_y", "_Plan 7",
+    "Plan __12__ x", "a _Source 1_, 3",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
@@ -99,6 +103,8 @@ _ORDINAL_PIECES = [
 _WORDS = [
     "and", "gave", "Pilot", "v2", "is", "total", "COVID-19", "Qwen3", "a.b", "\u3010", "\u3011",
 ]
+# The underscore runs that wrap a stated number: the panel shows it in italic, in bold or in both.
+_MARKS = ["_", "__", "___"]
 _SEPARATORS = [" ", ";", ".", ",", "-", ""]
 _GAPS = [" ", "\t", "\n", "   ", " \n "]
 _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 12", "9 17 99"]
@@ -124,7 +130,15 @@ _LIST_LAZY = ["A line that goes on", "Lazy text"]
 _TITLE_FORMS = [
     "**{n}.** {w}", "**{n}. {w}**", "## {n}. {w}", "__{n}.__ {w}", "*{n})* {w}", "### **{n}.** {w}",
 ]
-_TITLE_FORMS_NO_UNDERSCORE = [form for form in _TITLE_FORMS if "_" not in form]
+# A data number written as emphasis inside a block: the panel shows it bare, so the check
+# reports it.
+_EMPHASIS_FORMS = [
+    "Total is _{n}_ CZK", "Total is __{n}__.", "(_{n}_) in all", "**_{n}_** total", "- __{n}__ x",
+    "> _{n}_ x", "# __{n}__", "___{n}___ in all", "Total \u20ac_{n}_",
+]
+_BLOCK_SHAPES = [
+    "list", "list", "list", "title", "joined", "bullets", "interleaved", "code", "emphasis",
+]
 _DATA_NUMBERS = ["4821", "7733", "6190", "2468", "8350", "1999"]
 _LIST_NAMES = [
     "1. Budget plan", "Plan\n1", "Budget\n2", "Plan\n1. Alpha", "> 1. Plan", "**1.** Plan",
@@ -158,7 +172,10 @@ def _run(turn: _Turn) -> tuple[list[str], dict[str, list[str]]]:
 
 
 def _isolated_stated(answer: str) -> list[str]:
-    """Return the numbers the answer states as ``; N ;`` outside every bracket."""
+    """Return the numbers the answer states as ``; N ;`` outside every bracket.
+
+    A number may be wrapped in underscore runs (``; _N_ ;``), which the panel shows as emphasis.
+    """
     depth = 0
     inside: list[bool] = []
     for char in answer:
@@ -169,7 +186,7 @@ def _isolated_stated(answer: str) -> list[str]:
         inside.append(depth > 0)
     return [
         found[1]
-        for found in re.finditer(r"(?<= ; )(\d+(?:\.\d+)?)(?= ; )", answer)
+        for found in re.finditer(r"(?<= ; )_{0,3}(\d+(?:\.\d+)?)_{0,3}(?= ; )", answer)
         if not inside[found.start()]
     ]
 
@@ -211,6 +228,9 @@ def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
         st.sampled_from(_WORDS),
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
+        st.tuples(st.sampled_from(_MARKS), st.sampled_from(_NUMBERS)).map(
+            lambda pair: f" ; {pair[0]}{pair[1]}{pair[0]} ; "
+        ),
     ]
     copy_piece = st.tuples(st.sampled_from(shown), st.sampled_from(_GAPS)).map(
         lambda pair: pair[0].replace(" ", pair[1])
@@ -570,13 +590,13 @@ def _list_turns(draw: st.DrawFn) -> _ListTurn:
         return body
 
     for _ in range(draw(st.integers(2, 6))):
-        shape = draw(
-            st.sampled_from(
-                ["list", "list", "list", "title", "joined", "bullets", "interleaved", "code"]
-            )
-        )
+        shape = draw(st.sampled_from(_BLOCK_SHAPES))
         word = draw(st.sampled_from(_LIST_WORDS))
-        if shape == "bullets":
+        if shape == "emphasis":
+            number = draw(st.sampled_from(_DATA_NUMBERS))
+            blocks.append(draw(st.sampled_from(_EMPHASIS_FORMS)).format(n=number))
+            data.append(number)
+        elif shape == "bullets":
             blocks.append("- a bullet\n- another bullet")
         elif shape == "joined":
             number = draw(st.sampled_from(_DATA_NUMBERS))
@@ -590,10 +610,7 @@ def _list_turns(draw: st.DrawFn) -> _ListTurn:
         elif shape == "title":
             last = titles
             number = _opening(draw, draw(st.sampled_from(["first", "goes-on", "data"])), last)
-            # A number glued to an underscore is never read, as for any other text, so a title
-            # that is data is written without one.
-            forms = _TITLE_FORMS if _goes_on(number, last) else _TITLE_FORMS_NO_UNDERSCORE
-            blocks.append(draw(st.sampled_from(forms)).format(n=number, w=word))
+            blocks.append(draw(st.sampled_from(_TITLE_FORMS)).format(n=number, w=word))
             candidates.append(blocks[-1])
             if _goes_on(number, last):
                 titles = int(number)
