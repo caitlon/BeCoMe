@@ -567,7 +567,7 @@ def _underscore_marks(text: str) -> list[tuple[int, int]]:
     return marks
 
 
-def _underscore_cuts(text: str) -> tuple[tuple[int, int, str], ...]:
+def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, str], ...]:
     """Find the underscore marks of a text and what stands in place of each.
 
     The filler of a run is chosen by what follows it, and whether a minus is a sign is decided on
@@ -579,28 +579,42 @@ def _underscore_cuts(text: str) -> tuple[tuple[int, int, str], ...]:
     no whitespace, so it never makes a sign (``_20_-40`` is a range, not 20 and -40), and no word
     character, so it glues nothing. No citation, date, ordinal or thousands pattern crosses it,
     and a bare URL or a link target, which end at whitespace, run on through it and stay whole.
-    Taking a run out then never joins text and never makes a sign. A run inside a bare URL or a
-    link target (found on the text as it stands) is always replaced by ``_DROPPED``, wherever a
-    minus is: a break would end the address and leave its digits to be read.
+    Taking a run out then never joins text and never makes a sign.
+
+    The address rule: a run inside a link target, or inside a bare URL, is always replaced by
+    ``_DROPPED``, wherever a minus is, because a break would end the address and leave its digits
+    to be read. The addresses are found as the drop steps find them (``_DROP_STEPS``): the link
+    targets first, then the bare URLs in the text with the targets replaced, so that a URL that
+    starts inside a target is no URL and the marks after the link are read as text. The grounding
+    texts do not use the rule: they are scanned with their addresses, so the digits of an address
+    ground what they state, and a run there is read as anywhere else.
 
     :param text: The answer or a grounding text, with the invisible characters already removed.
+    :param address_rule: Whether the runs inside an address are always ``_DROPPED``; false for a
+        grounding text.
     :return: ``(start, end, filler)`` for each mark, in order and apart.
     """
     marks = _underscore_marks(text)
     free = _replace_ranges(text, marks, "")
     addresses = bytearray(len(text))
-    for found in (*_LINK_TARGET.finditer(text), *_BARE_URL.finditer(text)):
-        addresses[found.start() : found.end()] = b"\x01" * (found.end() - found.start())
+    if address_rule:
+        spans = [found.span() for found in _LINK_TARGET.finditer(text)]
+        left = _LINK_TARGET.sub(lambda found: "]" * len(found[0]), text)
+        spans += [found.span() for found in _BARE_URL.finditer(left)]
+        for start, end in spans:
+            addresses[start:end] = b"\x01" * (end - start)
     cuts: list[tuple[int, int, str]] = []
     taken = 0
     for start, end in marks:
         filler = _DROPPED
         sign_before = start and text[start - 1] in _MINUS_SIGNS and text[end : end + 1].isdecimal()
-        if addresses[start]:
-            pass
-        elif sign_before and _has_minus_sign(free, start - taken):
+        if not addresses[start] and sign_before and _has_minus_sign(free, start - taken):
             filler = ""
-        elif _SIGN_THEN_DIGIT.match(text, end) and _has_minus_sign(free, start - taken + 1):
+        elif (
+            not addresses[start]
+            and _SIGN_THEN_DIGIT.match(text, end)
+            and _has_minus_sign(free, start - taken + 1)
+        ):
             filler = _BREAK
         cuts.append((start, end, filler))
         taken += end - start
@@ -1351,7 +1365,7 @@ class _Grounding:
             number
             for text in cleaned
             for token in _scan_numbers(
-                _take_out_marks(text, list(range(len(text))), _underscore_cuts(text))[0]
+                _take_out_marks(text, list(range(len(text))), _underscore_cuts(text, False))[0]
             )
             for reading in token.readings
             for number in reading
@@ -1410,21 +1424,20 @@ def find_ungrounded_numbers(
     and a digit) that CommonMark's flanking rules let open emphasis, or with a digit right before
     it that they let close it, is taken out with a filler that joins nothing and makes no sign
     (see :func:`_underscore_cuts`), so ``__7000__`` and ``_7000_`` are the number 7000 and
-    ``_-5_`` is -5. No pairing and no parsing
-    decide this, so an underscore the panel prints as it is (``_7000``, ``7000_``) goes too, and
-    a run inside a word (``a_1``, ``foo_7000_bar``) stays. The reading never leaves a number glued
-    to an underscore that the panel hides, and taking a run out never joins text or makes a sign
-    (``1._7x``, ``[4, 12_ 48]`` and ``_20_-40`` read as they did with the run in, or with more
-    numbers). A number the panel shows across a mark is read in pieces (``x 3._93_`` shows 3.93
-    and reads 3 and 93). A closing run after a dot stays (``__7.__ listopadu`` reports 7). The digit
-    class of the patterns matches every Unicode decimal digit, full-width ones included, and stays
-    that way because the patterns also rely on Unicode word characters: a full-width digit is a
-    number like an ASCII one. Thousands may be grouped with spaces (``1 000``),
-    commas (``1,234.56``) or dots with a decimal comma (``1.000,50``). A token is read
-    every way it can be, and is grounded when one reading has all its numbers grounded:
-    ``14,19`` is 14.19 or 14 and 19, ``1,234`` is 1234 or 1 and 234, ``1.234`` is 1.234
-    or 1234, ``12.345.678`` is only 12345678, ``6,8.75,11`` is three numbers, and
-    ``100 200 300`` is one number or three. A group of exactly three digits that starts
+    ``_-5_`` is -5. No pairing and no parsing decide this, so an underscore the panel prints as it
+    is (``_7000``, ``7000_``) goes too, and a run inside a word (``a_1``, ``foo_7000_bar``) stays.
+    The reading never leaves a number glued to an underscore that the panel hides, and taking a
+    run out never joins text or makes a sign (``1._7x``, ``[4, 12_ 48]`` and ``_20_-40`` read as
+    they did with the run in, or with more numbers). A number the panel shows across a mark is
+    read in pieces (``x 3._93_`` shows 3.93 and reads 3 and 93). A closing run after a dot stays
+    (``__7.__ listopadu`` reports 7). The digit class of the patterns matches every Unicode
+    decimal digit, full-width ones included, and stays that way because the patterns also rely on
+    Unicode word characters: a full-width digit is a number like an ASCII one. Thousands may be
+    grouped with spaces (``1 000``), commas (``1,234.56``) or dots with a decimal comma
+    (``1.000,50``). A token is read every way it can be, and is grounded when one reading has all
+    its numbers grounded: ``14,19`` is 14.19 or 14 and 19, ``1,234`` is 1234 or 1 and 234,
+    ``1.234`` is 1.234 or 1234, ``12.345.678`` is only 12345678, ``6,8.75,11`` is three numbers,
+    and ``100 200 300`` is one number or three. A group of exactly three digits that starts
     with zero (``5,000,000``, ``5 000``) is a thousands group and never a list member,
     but ``5,000`` still passes when the data holds 5, because a comma before three
     digits may be a decimal comma. ``1.422,7`` is one number with dot-grouped thousands

@@ -1929,3 +1929,30 @@ class TestUnderscoreEmphasis:
         assert find_ungrounded_numbers("[4,-5]", []) == []
         assert find_ungrounded_numbers("[4,_-5]", []) == ["4", "-5"]
         assert find_ungrounded_numbers("1.](__-100)2027", []) == ["1", "2027"]
+
+    @pytest.mark.parametrize("after", [",", ";", "(", "="])
+    def test_a_run_after_a_link_target_that_holds_a_scheme_keeps_its_sign(self, after: str):
+        """
+        GIVEN a link whose target holds ``https://``, then a run before a sign minus, with a
+              grounding that holds -5
+        WHEN the numbers are checked
+        THEN nothing is reported: the drop steps replace the target first, so no bare URL starts
+             inside it and the run after the link is read as text, the minus staying a sign
+        """
+        answer = f"[doc](https://a.b/x){after}_-5_"
+
+        assert find_ungrounded_numbers(answer, ["-5"]) == []
+        assert find_ungrounded_numbers(answer, []) == ["-5"]
+
+    def test_a_grounding_text_reads_the_digits_of_an_address_as_text(self):
+        """
+        GIVEN a grounding text with a URL that holds a run before a sign minus
+        WHEN an answer states -5
+        THEN it is grounded, as it is by the same URL written without the run
+        """
+        grounding = "see https://a.b/x?id=_-5_"
+
+        assert find_ungrounded_numbers("-5", [grounding]) == []
+        assert find_ungrounded_numbers("-5", ["see https://a.b/x?id=-5"]) == []
+        assert checks._underscore_cuts(grounding)[0][2] == checks._DROPPED
+        assert checks._underscore_cuts(grounding, address_rule=False)[0][2] == checks._BREAK
