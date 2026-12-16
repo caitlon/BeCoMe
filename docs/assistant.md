@@ -302,6 +302,21 @@ The number check has limits. It sees the numbers but not what they belong to, so
 attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
 number written inside a URL or a link's target.
 
+A number next to a letter or an underscore is not checked, so that a unit, a model name or an
+identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. One kind of
+underscore is the exception, a run outside a word that could open or close emphasis by CommonMark's
+rules, with a digit right after a run that can open (or a minus sign and then a digit) or right
+before a run that can close. The panel shows `__7000__` as bold 7000 and `_7000_` as italic 7000,
+so the check takes the whole run out before it reads the numbers, and the number is checked, with
+its sign: `_-5_` reports -5. It does not pair runs or parse the text for this, and it takes out a
+run the panel prints as a literal underscore as well (`_7000`, `7000_`, `` `_7000_` ``,
+`x\_7000\_`): reading more marks than the panel hides can only add a warning, never hide a number.
+A run inside a word (`a_1`, `foo_7000_bar`, the closing run of `__7000__CZK`) can do neither and
+stays. A closing run after a dot stays as well: `__7.__ listopadu` reports 7, because taking the
+run out would also turn `3._ kroku`, with a literal underscore, into an ordinal and hide the 3. The
+deleted marks of `[_7_]` leave `[7]`, which the check reads as a citation like a plain `[7]`, so
+that number is not checked either.
+
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
 starts a title, or where one of the reader's guards falls back to text on a shape the panel shows as

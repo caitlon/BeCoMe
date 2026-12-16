@@ -1201,7 +1201,28 @@ class TestAdversarialInputs:
 
     @pytest.mark.parametrize(
         "unit",
-        ["a", "1", "1.", "1,", "[", "]", "(", "1 ", "-", "\n1.", "a1", "1.000", "[1](", "  "],
+        [
+            "a",
+            "1",
+            "1.",
+            "1,",
+            "[",
+            "]",
+            "(",
+            "1 ",
+            "-",
+            "\n1.",
+            "a1",
+            "1.000",
+            "[1](",
+            "  ",
+            "_",
+            "1_",
+            "_1_ ",
+            "[_1_](",
+            "1_a_",
+            "1_ 1",
+        ],
     )
     def test_a_text_of_one_shape_takes_time_in_proportion_to_its_length(self, unit: str):
         """
@@ -1729,3 +1750,167 @@ class TestInvisibleCharacters:
         THEN 23 is reported
         """
         assert find_ungrounded_numbers("It is 2\x003.", ["2 and 3"]) == ["23"]
+
+
+# What the chat panel shows for a number inside underscore emphasis (read from micromark, the
+# parser of react-markdown 10.1.0, with ``fromMarkdown``): ``__7000__`` is bold, ``_7000_`` is
+# italic, and either way the text is the bare number. The same rows are in the shared file
+# ``tests/shared/assistant_emphasis_shapes.json``, which the frontend test renders.
+# fmt: off
+_EMPHASIS_ROWS = [
+    ("bold", "The total is __7000__ CZK.", ["7000"]),
+    ("italic", "The total is _7000_ CZK.", ["7000"]),
+    ("bold-italic", "The total is ___7000___ CZK.", ["7000"]),
+    ("stars-for-comparison", "The total is **7000** CZK.", ["7000"]),
+    ("title-above-one", "__7.__ Million", ["7"]),
+    ("title-one-is-numbering", "__1.__ Million", []),
+    ("title-after-a-title", "**1.** Intro\n__7.__ Million", ["7"]),
+    ("separator-is-a-space", "_7 000_", ["7 000"]),
+    ("separator-is-a-comma", "_7,5_", ["7,5"]),
+    # A minus sign and a digit after an opening run count as a digit: the run goes, and the
+    # minus is the number's sign (the hyphen and U+2212).
+    ("minus-after-the-opening-run", "_-5_", ["-5"]),
+    ("true-minus-after-the-opening-run", "_\u22125_", ["\u22125"]),
+    ("minus-after-a-run-inside-a-word", "a_-5", ["5"]),
+    # The closing run is not next to a digit (a dot is), and it stays on purpose: taking it out
+    # would turn ``3._ kroku`` (a literal underscore the panel shows) into the ordinal
+    # ``3. kroku`` and hide the 3. A safe over-report, as ``**7.** listopadu`` is on dev.
+    ("ordinal-then-a-closing-run-is-a-safe-over-report", "__7.__ listopadu", ["7"]),
+    ("literal-underscore-after-an-ordinal-is-checked", "3._ kroku", ["3"]),
+    # The deleted marks leave ``[7]``, which the check reads as a citation exactly as it reads a
+    # plain ``[7]`` (the documented limit on bracketed integers); the panel shows a bare 7.
+    ("marks-in-brackets-leave-a-citation-shape", "[_7_]", []),
+    ("plain-brackets-hold-a-citation-shape", "[7]", []),
+    # Four digits are no citation, so the number is reported, as in a plain ``[7000] CZK``.
+    ("marks-in-brackets-around-four-digits", "[_7000_] CZK", ["7000"]),
+    ("plain-brackets-around-four-digits", "[7000] CZK", ["7000"]),
+    ("bold-then-a-full-stop", "__7000__.", ["7000"]),
+    ("italic-in-bold", "**_7000_**", ["7000"]),
+    ("bullet", "- __7000__ x", ["7000"]),
+    ("quote", "> __7000__ x", ["7000"]),
+    ("heading", "# __7000__", ["7000"]),
+    # The link text is the number; ``[7000]`` is no citation (three digits at most), and the plain
+    # link behaves the same.
+    ("link-text", "[_7000_](http://a.b)", ["7000"]),
+    ("link-text-without-emphasis", "[7000](http://a.b)", ["7000"]),
+    ("emphasis-over-a-line-break", "_7000\nand more_", ["7000"]),
+    ("emphasis-around-a-citation", "_[1]_ 7000", ["7000"]),
+    ("typographic-quotes", "\u201e__7000__\u201c", ["7000"]),
+    # Underscores outside a word that the panel shows as they are: read as marks, so the number
+    # is checked (reading more marks than it hides can only add a warning).
+    ("lone-opening-underscore", "_7000", ["7000"]),
+    ("lone-closing-underscore", "7000_", ["7000"]),
+    ("in-code", "`_7000_`", ["7000"]),
+    ("after-an-escape", "x\\_7000\\_ y", ["7000"]),
+    # Inside a word an underscore can neither open nor close: the digits stay glued to it.
+    ("closing-run-in-a-word", "__7000__CZK", []),
+    ("subscript-digit", "a_1", []),
+    ("subscript-year", "x_2027", []),
+    ("snake-case", "snake_case_2", []),
+    ("number-between-letters", "foo_7000_bar", []),
+    ("subscript-zero", "C_0", []),
+    ("between-digits", "1_000", []),
+    ("between-digits-of-a-date", "2027_05_17", []),
+    ("latex-subscripts", "\\frac{C_m}{C_0}", []),
+    ("glued-both-sides", "a_5 and 5_b", []),
+    ("after-a-dot-identifier", "see x.y6_1,3 here", []),
+    ("code-without-underscores", "Use `7000` CZK.", ["7000"]),
+    # The class of the character before the run: JavaScript whitespace, punctuation (a symbol),
+    # a letter (an emoji is two UTF-16 halves), and a character no table knows.
+    ("no-break-space-before", "\u00a0_7000_", ["7000"]),
+    ("line-separator-before", "\u2028__7000__", ["7000"]),
+    ("symbol-before", "\u20ac_7000_", ["7000"]),
+    ("emoji-before-is-a-letter", "\U0001f600_7000_", []),
+    ("unassigned-before-is-punctuation", "\u0378_7000", ["7000"]),
+]
+# fmt: on
+
+
+class TestUnderscoreEmphasis:
+    """An underscore run that the chat panel takes for emphasis is no glue to a number."""
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [pytest.param(answer, reported, id=name) for name, answer, reported in _EMPHASIS_ROWS],
+    )
+    def test_the_numbers_reported_for_a_shape(self, answer: str, reported: list[str]):
+        """
+        GIVEN an answer with a number beside underscores, as the panel shows it
+        WHEN the numbers are checked against no grounding
+        THEN the number is reported when the run can open or close emphasis, and it is not when
+             the run is inside a word
+        """
+        assert find_ungrounded_numbers(answer, []) == reported
+
+    def test_a_grounded_number_in_emphasis_is_not_reported(self):
+        """
+        GIVEN a number the data holds, written in bold with underscores
+        WHEN the numbers are checked
+        THEN nothing is reported
+        """
+        assert find_ungrounded_numbers("The total is __7000__ CZK.", ["7000"]) == []
+
+    def test_a_grounding_text_keeps_its_underscores(self):
+        """
+        GIVEN a grounding text whose 7000 is written in underscores
+        WHEN an answer states 7000
+        THEN it is reported: the panel shows no grounding text, so the text is read as before
+        """
+        assert find_ungrounded_numbers("It is 7000", ["a _7000_ b"]) == ["7000"]
+
+    def test_a_name_with_underscores_is_masked_as_a_copy(self):
+        """
+        GIVEN a name that holds an emphasised number, repeated in the answer
+        WHEN the numbers are checked with the name as a copy, and without it
+        THEN the copy hides the 7, and without it the 7 is reported
+        """
+        answer = "We read Plan _7_ beta today."
+
+        assert find_ungrounded_numbers(answer, [], copies=["Plan _7_ beta"]) == []
+        assert find_ungrounded_numbers(answer, []) == ["7"]
+
+    def test_a_copy_that_is_emphasised_in_the_answer_is_masked(self):
+        """
+        GIVEN a name repeated between underscores, with a number in it
+        WHEN the numbers are checked with the name as a copy, and without it
+        THEN the copy hides the 2027, and without it the 2027 is reported
+        """
+        answer = "The _Budget 2027_ is big."
+
+        assert find_ungrounded_numbers(answer, [], copies=["Budget 2027"]) == []
+        assert find_ungrounded_numbers(answer, []) == ["2027"]
+
+    def test_a_copy_inside_a_citation_that_underscores_cut_leaves_the_citation_whole(self):
+        """
+        GIVEN a citation whose first number is wrapped in underscores, and a name that is the
+              wrapped text
+        WHEN the numbers are checked with the name as a copy
+        THEN the citation is dropped whole as the plain scan drops it, so the 3 is not reported
+             (the masked scan must delete the marks as the plain scan does)
+        """
+        answer = "See [Source _1_, 3] now"
+
+        assert find_ungrounded_numbers(answer, []) == []
+        assert find_ungrounded_numbers(answer, [], copies=["Source _1_"]) == []
+
+    def test_numbers_in_reads_a_name_as_the_answer_reads_its_copy(self):
+        """
+        GIVEN names whose numbers are in underscore emphasis or glued to a word
+        WHEN the numbers the names hold are read
+        THEN the emphasised one is read and the glued one is not
+        """
+        assert checks.numbers_in(["_Budget 2027_", "Plan_7", "_Plan 5"]) == {"2027", "5"}
+
+    def test_the_marks_of_a_text_are_its_runs_next_to_a_digit_that_can_open_or_close(self):
+        """
+        GIVEN texts with underscore runs
+        WHEN their marks are found
+        THEN a run is a mark when it can open and a digit follows it, or can close and a digit
+             precedes it, and the range is the whole run
+        """
+        assert checks._underscore_marks("a __7__ b") == [(2, 4), (5, 7)]
+        assert checks._underscore_marks("a_7 _ b __ c") == []
+        assert checks._underscore_marks("a _-5_") == [(2, 3), (5, 6)]
+        assert checks._underscore_marks("a_-5 _x") == []
+        assert checks._underscore_marks("_7") == [(0, 1)]
+        assert checks._underscore_marks("7_") == [(1, 2)]

@@ -7,6 +7,7 @@ an offline evaluation script can use them wherever that extra is installed.
 
 import logging
 import re
+import unicodedata
 from bisect import bisect_left
 from collections import deque
 from collections.abc import Callable, Collection, Iterable
@@ -468,7 +469,9 @@ def _scan_numbers(text: str) -> list[_Token]:
     """Find the numbers in a text.
 
     A token next to a letter or an underscore (``Qwen3``, ``1st``, ``H2O``) is not a
-    number.
+    number. The answer reaches this scan with the underscores that the chat panel takes for
+    emphasis marks already taken out (see :func:`_underscore_marks`), so the underscore that is
+    left next to a number is one that cannot be one: ``a_1``, ``x_2027``, ``foo_7000_bar``.
 
     :param text: The text to scan.
     :return: The number tokens, in reading order.
@@ -489,6 +492,84 @@ def _scan_numbers(text: str) -> list[_Token]:
             )
         )
     return tokens
+
+
+# What micromark, the chat panel's markdown parser, counts as whitespace: the characters of
+# JavaScript's ``\s``. Python's ``str.isspace`` would add U+001C to U+001F and U+0085, which the
+# panel reads as ordinary characters.
+_PANEL_WHITESPACE = frozenset(
+    "\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff"
+    + "".join(chr(code) for code in range(0x2000, 0x200B))
+)
+_UNDERSCORE_RUN = re.compile(r"_+")
+# The classes of the character before or after a run: none of the two, whitespace, punctuation.
+_OTHER, _WHITESPACE, _PUNCTUATION = 0, 1, 2
+
+
+def _flank_class(char: str) -> int:
+    """Classify a character as micromark does when it decides whether an emphasis run can open.
+
+    Whitespace is what JavaScript's whitespace class matches (see ``_PANEL_WHITESPACE``).
+    Punctuation is any character of the Unicode categories P and S, which holds every ASCII
+    punctuation mark. Anything else is a letter, digit or other character. The panel's parser
+    reads UTF-16 code units, so a character outside the Basic Multilingual Plane is two surrogate
+    halves, which are neither: it is a letter, an emoji included. A character that Python's tables
+    do not know (category Cn) counts as punctuation, the choice that can only add marks, since a
+    browser may know a newer one. A null character is read as U+FFFD, which is a symbol.
+
+    :param char: One character.
+    :return: ``_WHITESPACE``, ``_PUNCTUATION`` or ``_OTHER``.
+    """
+    if char in _PANEL_WHITESPACE:
+        return _WHITESPACE
+    if ord(char) > 0xFFFF:
+        return _OTHER
+    category = unicodedata.category(char)
+    if category[0] in "PS" or category == "Cn" or char == "\x00":
+        return _PUNCTUATION
+    return _OTHER
+
+
+def _underscore_marks(text: str) -> list[tuple[int, int]]:
+    """Find the underscore runs next to a digit that could open or close emphasis in the panel.
+
+    The panel shows ``__7000__`` as bold 7000 and ``_7000_`` as italic 7000, with no underscore, but
+    the scan skips a number next to an underscore. A run is read as markup when CommonMark's
+    flanking rules let it open or close, whether or not another run pairs with it: a digit right
+    after a run that can open (or a minus sign and then a digit, so that ``_-5_`` keeps its sign),
+    or a digit right before a run that can close, makes the whole run markup. No parser runs and
+    nothing pairs: the reading looks at the two characters beside each run, so it is linear and
+    holds for any text.
+
+    A run can open when it is left-flanking (the next character is no whitespace, and is no
+    punctuation unless the one before is whitespace or punctuation) and it is not right-flanking
+    or the one before is punctuation; it can close by the mirror rule. The start and the end of
+    the text are whitespace. A run inside a word (``a_1``, ``x_2027``, ``foo_7000_bar``) can do
+    neither and is no mark, so an identifier keeps the underscore that glues its digits. An
+    underscore outside a word next to a number (``_7000``, ``7000_``) is read as a mark though
+    the panel may show it as it is: reading more marks than it hides can only make the check ask
+    about a number, never hide one.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The ``(start, end)`` range of each run to take out, in order and apart.
+    """
+    marks: list[tuple[int, int]] = []
+    for run in _UNDERSCORE_RUN.finditer(text):
+        start, end = run.span()
+        before = _flank_class(text[start - 1]) if start else _WHITESPACE
+        after = _flank_class(text[end]) if end < len(text) else _WHITESPACE
+        opens = not after or (after == _PUNCTUATION and before)
+        closes = not before or (before == _PUNCTUATION and after)
+        can_open = opens and (before or not closes)
+        can_close = closes and (after or not opens)
+        # A minus sign and a digit after a run that can open count as a digit: the run is
+        # taken out, so the minus is the sign of the number, as the panel shows it.
+        sign = 1 if text[end : end + 1] and text[end] in _MINUS_SIGNS else 0
+        if (can_open and text[end + sign : end + sign + 1].isdecimal()) or (
+            can_close and start and text[start - 1].isdecimal()
+        ):
+            marks.append((start, end))
+    return marks
 
 
 def strip_citations(text: str) -> str:
@@ -962,6 +1043,10 @@ def _drop_marks(text: str) -> bytearray:
     They are what the plain scan drops as a citation, a date or an ordinal, and the words that
     make a number an ordinal.
 
+    The scan first takes out the underscore runs that the panel shows as emphasis (see
+    :func:`_underscore_marks`), and so does this function, so that a citation or a date that an
+    underscore cut (``[_5_]``) is marked as the plain scan reads it.
+
     The scan drops what it drops in turn: the targets of links, the bare URLs, the citations with
     the link target after each, the ISO dates, the dotted dates (``_DROP_STEPS``, which
     ``_strip_answer`` runs as well). Each step here reads the text the step before it left, and an
@@ -988,6 +1073,7 @@ def _drop_marks(text: str) -> bytearray:
     """
     marks = bytearray(len(text))
     index = list(range(len(text)))
+    text, index = _replace_mapped(text, index, _underscore_marks(text), "")
     for find, filler, is_drop in _DROP_STEPS:
         ranges = find(text)
         if is_drop:
@@ -1132,7 +1218,9 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     read once, on the text the panel is sent. Copies of the fields the model was shown are found
     in that same text (see :func:`_mask_copies`), as :func:`repeated_names` finds them, and the
     markers are broken off after that, at the places the masking moved them to, so a copy that
-    holds a marker is still a copy. Links and URLs go next so that a digit
+    holds a marker is still a copy. The underscore runs that the panel shows as emphasis (see
+    :func:`_underscore_marks`) are found in the same text and go with the breaks, so that
+    ``__7000__`` is read as 7000. Links and URLs go next so that a digit
     in an address is never read; citations go before the words because ``[doc1]`` is a
     citation; dates and words go before the ordinals because those match on a
     number and a dot. A URL, a citation, a date, a name and a digit tail are each replaced by
@@ -1147,7 +1235,19 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     """
     text = strip_invisible(answer)
     breaks = _list_breaks(text)
+    marks = _underscore_marks(text)
     text, index = _mask_copies(text, copies, kept)
+    # A run of underscore marks is taken out whole and replaced by nothing, so that the scan reads
+    # the text the panel shows: ``_-5_`` keeps its sign and ``_7,5_`` reads 7,5. A copy never holds
+    # an underscore (see ``_COPY_RUN``), so a run stays in the index; a run it no longer holds is
+    # left out. The breaks and the marks never overlap, and a break is mapped after the marks are
+    # gone, so a mark inside one could only make the break shorter.
+    carried = [
+        (first, bisect_left(index, end))
+        for start, end in marks
+        if (first := bisect_left(index, start)) < len(index) and index[first] == start
+    ]
+    text, index = _replace_mapped(text, index, carried, "")
     moved = [(bisect_left(index, start), bisect_left(index, end)) for start, end in breaks]
     text = _replace_ranges(text, moved, _BREAK)
     for find, filler, _is_drop in _DROP_STEPS:
@@ -1184,7 +1284,9 @@ class _Grounding:
         """Read every number of every reading of every token in the texts.
 
         :param texts: The grounding texts, scanned after their invisible characters are
-            removed.
+            removed. They keep their underscores: the panel does not show a grounding text, so
+            ``a_1`` and ``_7000_`` in one are read as the plain scan reads them, and reading
+            fewer of its numbers can only add warnings, never hide one.
         """
         self._values = {
             number
@@ -1242,7 +1344,14 @@ def find_ungrounded_numbers(
     minus opens the text or
     follows whitespace, an opening bracket, an equals sign or a separator (comma, semicolon,
     colon), and never one that sits next to a letter or an underscore, so a number glued to a unit
-    (``8mm``, ``5 000km``, ``12.5m2``) is not checked. The digit class of the patterns matches
+    (``8mm``, ``5 000km``, ``12.5m2``) is not checked. An underscore run that the chat panel can
+    show as emphasis is no such underscore: a run with a digit right after it that CommonMark's
+    flanking rules let open emphasis, or with a digit right before it that they let close it, is
+    taken out of the answer first (see :func:`_underscore_marks`), so ``__7000__`` and ``_7000_``
+    are the number 7000. No pairing and no parsing decide this, so an underscore the panel prints
+    as it is (``_7000``, ``7000_``) goes too, and a run inside a word (``a_1``, ``foo_7000_bar``)
+    stays. The run is taken out whole, so ``_7,5_`` is 7,5 and ``_-5_`` is -5; a closing run after
+    a dot stays (``__7.__ listopadu`` reports 7). The digit class of the patterns matches
     every Unicode decimal digit, full-width ones included, and stays that way because the patterns
     also rely on Unicode word characters: a full-width digit is a number like an ASCII
     one. Thousands may be grouped with spaces (``1 000``),
@@ -1320,6 +1429,10 @@ def find_ungrounded_numbers(
 
 def numbers_in(names: Iterable[str]) -> set[str]:
     """Read the numbers that names hold, each name on its own, with the answer's drops.
+
+    A name goes through the answer's reading, underscore marks included, because the answer holds
+    it as a copy and the copy is read as the answer's text is read: a name such as ``_Budget 2027_``
+    holds 2027 here as it does where the answer repeats it.
 
     :param names: Names as the model was shown them.
     :return: The numbers the scan finds in them, as written.

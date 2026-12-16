@@ -104,7 +104,7 @@ def _escape_definition(line: str) -> str:
     return f"{line[: len(line) - len(rest)]}\\[{rest[1:]}"
 
 
-def neutralise_definitions(text: str) -> str:
+def _neutralise_definitions(text: str) -> str:
     """Hide the ``[n]:`` lines of a text from the parser, as the chat panel does.
 
     The panel escapes the bracket of a numeric reference definition, so that the line is text and
@@ -888,7 +888,7 @@ class _Marker:
     numbering: bool
 
 
-def unsure_line(line: str) -> bool:
+def _unsure_line(line: str) -> bool:
     """Tell whether a line is one the two parsers read differently in too many ways for a rule.
 
     These are a line that may start an HTML block, and a line that holds only a space of another
@@ -1057,7 +1057,7 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
     :param date: The pattern of a dotted date (see :func:`break_ranges`).
     :return: The markers, in order and apart.
     """
-    neutral = neutralise_definitions(text)
+    neutral = _neutralise_definitions(text)
     neutral.encode()
     lines = _NEWLINE.split(neutral)
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text))]
@@ -1066,7 +1066,7 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
     items, cut = _ListReader(tokens, lines, date).read()
     titles = _titles(tokens, cut, env)
     reader = _MarkerReader(lines, starts, ordinal, date)
-    html = next((n for n, line in enumerate(lines) if unsure_line(line)), len(lines))
+    html = next((n for n, line in enumerate(lines) if _unsure_line(line)), len(lines))
     for number in sorted(items.keys() | titles.keys()):
         if number >= html:
             break
