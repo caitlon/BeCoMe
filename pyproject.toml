@@ -110,7 +110,8 @@ assistant = [
     "numpy==2.5.5",
     "rank-bm25==0.2.2",
     # The list numbering reader (api/assistant/agent/list_numbering.py) reads an answer's block
-    # structure with it, as the chat panel's markdown parser does. It needs only mdurl, which
+    # structure with it, as the chat panel's markdown parser does, and the emphasis reader
+    # (api/assistant/agent/inline_markup.py) its inline structure. It needs only mdurl, which
     # comes with it.
     "markdown-it-py==4.0.0",
 ]

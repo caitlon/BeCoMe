@@ -10,8 +10,13 @@ rows where the reader reads more than micromark does say why.
 """
 
 import pytest
+from markdown_it import MarkdownIt
 
-from api.assistant.agent.inline_markup import doubtful_underscores, emphasis_underscores
+from api.assistant.agent.inline_markup import (
+    _LARGEST_BLOCK,
+    doubtful_underscores,
+    emphasis_underscores,
+)
 from tests.shared.timing import assert_linear_time
 
 # A surrogate pair split in two: in a Python string, two lone surrogates.
@@ -19,6 +24,14 @@ _SURROGATES = chr(0xD83D) + chr(0xDE00)
 # The digits 7000 in full width, and a no-break space.
 _WIDE = "".join(chr(code) for code in (0xFF17, 0xFF10, 0xFF10, 0xFF10))
 _NBSP = chr(0xA0)
+# A character beyond the BMP (two code units in JavaScript), the line and paragraph separators and
+# the byte order mark, which the ``\s`` of JavaScript takes for spaces, and one that Python's
+# tables (Unicode 15.1) do not have: it is a currency sign in the newer ones.
+_FACE = chr(0x1F600)
+_LINE_SEPARATOR = chr(0x2028)
+_PARAGRAPH_SEPARATOR = chr(0x2029)
+_BYTE_ORDER_MARK = chr(0xFEFF)
+_UNASSIGNED = chr(0x20C1)
 
 
 def _shown(text):
@@ -135,6 +148,70 @@ _DOUBT = [
     _case("a-paragraph-above-the-html-region", '\ttotal x\n0. (_2097\n2) <a title="_8848_">x</a> _3191__',
           '\ttotal x\n0. (^2097\n2) <a title="^8848^">x</a> ^3191^^'),
 ]
+
+# Shapes where micromark pairs the marks and markdown-it, left alone, does not (or pairs others).
+_PARSERS_DIFFER = [
+    # A run of stars that can open and close takes part in the rule of three, which the parsers
+    # apply differently; it can cancel an opening mark inside the span.
+    _case("a-star-run-that-opens-and-closes", "*(_7 *a (***) 8_", "*(^7 *a (***) 8^"),
+    # markdown-it takes the end of the text of a link for a space, micromark sees the bracket.
+    _case("a-run-at-the-end-of-a-link-label", "[_7 __-_]()", "[^7 __-_]()"),
+    _case("a-run-before-a-star-at-the-end-of-a-label", "[_7#__x*_]()", "[^7#__x*_]()"),
+    _case("a-run-before-a-bracket-at-the-end-of-a-label", "[_7 __(_]()", "[^7 __(_]()"),
+    # markdown-it takes an emoji for punctuation; micromark sees two code units that are neither
+    # punctuation nor a space.
+    _case("an-emoji-is-a-letter", f"_7 x {_FACE}_8 y_", f"^7 x {_FACE}_8 y_"),
+    _case("a-line-separator-is-a-space", f"__7__{_LINE_SEPARATOR}x", f"^^7^^{_LINE_SEPARATOR}x"),
+    _case("a-paragraph-separator-is-a-space", f"__7__{_PARAGRAPH_SEPARATOR}x",
+          f"^^7^^{_PARAGRAPH_SEPARATOR}x"),
+    _case("a-byte-order-mark-is-a-space", f"__7__{_BYTE_ORDER_MARK}x",
+          f"^^7^^{_BYTE_ORDER_MARK}x"),
+    # The class of a character the tables do not have is not known, so a mark beside it is read.
+    _case("a-character-the-tables-do-not-have", f"_7_{_UNASSIGNED}", f"^7^{_UNASSIGNED}"),
+    # A silent scan for the end of a link's text leaves markdown-it a note of where the backticks
+    # are, so that the code span after it reads as text.
+    _case("a-backtick-and-a-bracket", "_7[`_x`[`_", "^7[`_x`[`_"),
+    # The panel hides a numeric definition and leaves the rest to the parsers, which split the
+    # blocks around one differently.
+    _case("a-definition-in-a-quote-and-a-lazy-line", "> [x]: y\nThe note _(\n> 7000_ CZK",
+          "> [x]: y\nThe note _(\n> 7000^ CZK"),
+    _case("a-definition-micromark-reads-as-a-heading", "Total cost:\n\n[x]:\n=\n(_7000_ CZK)",
+          "Total cost:\n\n[x]:\n=\n(^7000^ CZK)"),
+]
+
+# Where a doubt stretches, and where it stops: at the blank lines around its lines, and not at the
+# edge of a block.
+_STRETCHES = [
+    _case("above-an-html-line-with-no-blank-between", "_7\n<div>", "^7\n<div>"),
+    _case("an-indented-line-under-a-paragraph", "_7\n    _8_", "_7\n    ^8^"),
+    _case("below-code-a-blank-line-ends-it", "    _1_\n\n_7000", "    ^1^\n\n_7000"),
+    _case("above-code-a-blank-line-ends-it", "_7000\n\n    _7_", "_7000\n\n    ^7^"),
+    _case("a-line-of-a-tab-is-blank", "    _1_\n\t\n_7000", "    ^1^\n\t\n_7000"),
+    _case("a-line-of-spaces-is-blank", "    _1_\n   \n_7000", "    ^1^\n   \n_7000"),
+]
+
+# The lines of an answer end at a line feed, a carriage return or both.
+_LINE_ENDS = [
+    _case("crlf", "- __7__ x\r\n- y _8_\r\n", "- ^^7^^ x\r\n- y ^8^\r\n"),
+    _case("cr", "- __7__ x\r- y _8_\r", "- ^^7^^ x\r- y ^8^\r"),
+]
+
+# Underscores that stand in no emphasis, and shapes at the edge of the reading.
+_MORE = [
+    _case("a-link-destination", "[a](http://x/_7000_)", "[a](http://x/_7000_)"),
+    _case("an-autolink", "<http://x/_7000_>", "<http://x/_7000_>"),
+    _case("a-link-title", '[a](u "_7000_")', '[a](u "_7000_")'),
+    _case("an-unpaired-mark-in-link-text-does-not-pair-outside", "[_7](http://a.b) 8_",
+          "[_7](http://a.b) 8_"),
+    # The panel makes the line text before the parsers read it.
+    _case("a-numeric-definition-line-is-text", "[1]: _7_", "[1]: ^7^"),
+    _case("a-heading-with-strong", "## __7__", "## ^^7^^"),
+    _case("a-tab-after-the-quote-mark", ">\t_7_", ">\t^7^"),
+    _case("a-thousands-separator", "1_000", "1_000"),
+    _case("an-empty-answer", "", ""),
+    # The description of an image is read on its own, so the block is read as doubt.
+    _case("a-mark-before-an-image", "_7 ![_a_](http://a.b)", "^7 ![_a_](http://a.b)"),
+]
 # fmt: on
 
 
@@ -142,7 +219,18 @@ class TestEmphasisUnderscores:
     """The underscores of an answer that the panel reads as emphasis marks."""
 
     @pytest.mark.parametrize(
-        ("answer", "expected"), [*_EMPHASIS, *_BLOCKS, *_LINKS, *_TEXT, *_DOUBT]
+        ("answer", "expected"),
+        [
+            *_EMPHASIS,
+            *_BLOCKS,
+            *_LINKS,
+            *_TEXT,
+            *_DOUBT,
+            *_PARSERS_DIFFER,
+            *_STRETCHES,
+            *_LINE_ENDS,
+            *_MORE,
+        ],
     )
     def test_marks_are_read_where_the_panel_hides_them(self, answer, expected):
         """
@@ -164,13 +252,23 @@ class TestEmphasisUnderscores:
         assert list(positions) == sorted(set(positions))
         assert len(positions) == 4 + 2 + 2
 
-    def test_a_block_too_long_for_the_exact_reading_is_read_by_the_doubt_rule(self):
+    def test_a_block_of_the_longest_length_is_read_exactly(self):
         """
-        GIVEN a paragraph of 40 000 characters with a mark that has no closing one
+        GIVEN a paragraph of exactly as many characters as the reader parses, with a mark that has
+              no closing one
+        WHEN the marks are read
+        THEN the mark is no mark, as the exact reading finds
+        """
+        assert emphasis_underscores("_7000 " + "x" * (_LARGEST_BLOCK - 6)) == ()
+
+    def test_a_block_one_character_over_the_longest_length_is_read_by_the_doubt_rule(self):
+        """
+        GIVEN a paragraph of one character more than the reader parses, with a mark that has no
+              closing one
         WHEN the marks are read
         THEN the mark is read as one, where the exact reading would find none
         """
-        assert emphasis_underscores("_7000 " + "x " * 20_000) == (0,)
+        assert emphasis_underscores("_7000 " + "x" * (_LARGEST_BLOCK - 5)) == (0,)
 
     def test_a_split_surrogate_pair_raises_a_value_error(self):
         """
@@ -195,6 +293,9 @@ class TestDoubtfulUnderscores:
             _case("inside-a-word", "snake_case_2 and a_7_b", ()),
             _case("a-run-with-no-digit-beside-it", "_x_ y", ()),
             _case("a-run-between-a-digit-and-a-letter", "7__a", ()),
+            _case("a-line-separator-is-a-space", f"__7__{_LINE_SEPARATOR}x", (0, 1, 3, 4)),
+            _case("an-emoji-is-a-letter", f"x {_FACE}_8", ()),
+            _case("a-character-the-tables-do-not-have", f"_7_{_UNASSIGNED}", (0, 2)),
             _case("a-run-and-a-digit-with-a-space-between", "_ 7 _", ()),
         ],
     )
@@ -234,48 +335,71 @@ class TestDoubtfulUnderscores:
         assert doubtful_underscores(f"_7000_ {_SURROGATES}") == (0, 5)
 
 
-def _a_long_unpaired_run(size):
-    """Make a run of ``size`` underscores in front of a number."""
-    return "_" * size + "7000"
+def _longest_block(text):
+    """Return the length of the longest text of a block that the reader would parse for marks."""
+    blocks = MarkdownIt("commonmark").disable("inline").parse(text)
+    return max((len(token.content) for token in blocks if token.type == "inline"), default=0)
+
+
+# Each shape stays on one path of the reader at both sizes of the timing: the exact reading when no
+# block has more than the longest text it parses, the doubt rule when a block of a quarter of the
+# size has more. The tests below check which, so that a shape that crosses the limit between the
+# two sizes is found.
+_ONE_LONG_BLOCK = [
+    pytest.param(lambda n: "_" * n + "7000", 100_000, id="a-long-unpaired-run"),
+    pytest.param(lambda n: "7" + "_" * n + "7", 100_000, id="a-long-run-between-two-digits"),
+    pytest.param(lambda n: "_1 " * n, 30_000, id="a-mark-and-a-number-on-and-on"),
+    pytest.param(lambda n: "_1_ " * n, 24_000, id="pairs-on-and-on"),
+    pytest.param(lambda n: "_1" * n + "_" * n, 40_000, id="marks-nested-deep"),
+    pytest.param(lambda n: "[_1_](" * n, 20_000, id="links-that-never-close"),
+    pytest.param(lambda n: "[_1 " * n, 30_000, id="brackets-that-never-close"),
+    pytest.param(lambda n: "[_1_](http://a.b) " * n, 6_000, id="links-on-and-on"),
+    pytest.param(lambda n: "_7 x\n" * n, 30_000, id="a-paragraph-of-many-lines"),
+    pytest.param(lambda n: "\x00 _7000\n" * n, 12_000, id="lines-that-cannot-be-placed"),
+    pytest.param(lambda n: "_>____>7__\n" * n, 10_000, id="lines-with-a-run-for-the-rule-of-three"),
+]
+_MANY_SMALL_BLOCKS = [
+    pytest.param(lambda n: "\n".join(["- _7_ x"] * n), 15_000, id="a-list-item-per-line"),
+    pytest.param(lambda n: "_1_ x\n\n" * n, 15_000, id="a-paragraph-per-pair"),
+    pytest.param(lambda n: "[_1_](http://a.b) x\n\n" * n, 5_000, id="a-link-per-paragraph"),
+    pytest.param(lambda n: "\x00 _7000\n\n" * n, 10_000, id="paragraphs-that-cannot-be-placed"),
+    pytest.param(
+        lambda n: "_>____>7__\n\n" * n, 8_000, id="paragraphs-with-a-run-for-the-rule-of-three"
+    ),
+    pytest.param(lambda n: "_7 ![_a_](http://a.b)\n\n" * n, 7_000, id="an-image-per-paragraph"),
+    pytest.param(lambda n: "[x]: y\n_7_ z\n\n" * n, 7_000, id="a-definition-per-paragraph"),
+    pytest.param(lambda n: "# h\n    _1_\n" * n, 3_000, id="code-blocks-that-end-at-a-heading"),
+    pytest.param(
+        lambda n: "# h\n    _1_\nx __2__ y\n" * n,
+        3_000,
+        id="code-blocks-and-paragraphs-in-one-run-of-lines",
+    ),
+]
 
 
 class TestMarksAreReadInLinearTime:
     """Long answers of one shape are read in time that grows with their length."""
 
-    @pytest.mark.parametrize(
-        ("build", "size"),
-        [
-            pytest.param(_a_long_unpaired_run, 100_000, id="a-long-unpaired-run"),
-            pytest.param(
-                lambda n: "7" + "_" * n + "7", 100_000, id="a-long-run-between-two-digits"
-            ),
-            pytest.param(lambda n: "_1 " * n, 20_000, id="a-mark-and-a-number-on-and-on"),
-            pytest.param(lambda n: "_1_ " * n, 20_000, id="pairs-on-and-on"),
-            pytest.param(lambda n: "_1" * n + "_" * n, 15_000, id="marks-nested-deep"),
-            pytest.param(lambda n: "[_1_](" * n, 10_000, id="links-that-never-close"),
-            pytest.param(lambda n: "[_1 " * n, 20_000, id="brackets-that-never-close"),
-            pytest.param(lambda n: "[_1_](http://a.b) " * n, 10_000, id="links-on-and-on"),
-            pytest.param(lambda n: "\n".join(["- _7_ x"] * n), 15_000, id="a-list-item-per-line"),
-            pytest.param(lambda n: "_7 x\n" * n, 15_000, id="a-paragraph-of-many-lines"),
-            pytest.param(lambda n: "\x00 _7000\n" * n, 10_000, id="blocks-that-cannot-be-placed"),
-            pytest.param(
-                lambda n: "_>____>7__\n" * n, 10_000, id="blocks-with-a-run-for-the-rule-of-three"
-            ),
-            pytest.param(
-                lambda n: "# h\n    _1_\n" * n, 3_000, id="code-blocks-that-end-at-a-heading"
-            ),
-            pytest.param(
-                lambda n: "# h\n    _1_\nx __2__ y\n" * n,
-                3_000,
-                id="code-blocks-and-paragraphs-in-one-run-of-lines",
-            ),
-        ],
-    )
-    def test_a_long_answer_takes_time_in_proportion_to_its_length(self, build, size):
+    @pytest.mark.parametrize(("build", "size"), _ONE_LONG_BLOCK)
+    def test_one_long_block_takes_time_in_proportion_to_its_length(self, build, size):
         """
-        GIVEN an answer of about 100 000 characters of one shape, made once at a quarter of its
-              size and once at its full size
+        GIVEN an answer that is one block of more than 100 000 characters, made once at a quarter
+              of its size and once at its full size, both longer than the reader parses
         WHEN the marks are read, each answer read three times and the shortest time kept
         THEN the time grows in proportion to the length
         """
+        assert _longest_block(build(size // 4)) > _LARGEST_BLOCK
+
+        assert_linear_time(build, size, emphasis_underscores)
+
+    @pytest.mark.parametrize(("build", "size"), _MANY_SMALL_BLOCKS)
+    def test_many_small_blocks_take_time_in_proportion_to_their_number(self, build, size):
+        """
+        GIVEN an answer of many blocks, none of them longer than the reader parses, made once at a
+              quarter of its size and once at its full size
+        WHEN the marks are read, each answer read three times and the shortest time kept
+        THEN the time grows in proportion to the length
+        """
+        assert _longest_block(build(size)) <= _LARGEST_BLOCK
+
         assert_linear_time(build, size, emphasis_underscores)

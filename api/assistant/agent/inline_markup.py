@@ -21,6 +21,7 @@ own, for a text the exact reading cannot take.
 """
 
 import re
+import unicodedata
 from bisect import bisect_right
 from dataclasses import dataclass
 from itertools import accumulate, pairwise
@@ -44,6 +45,24 @@ _RUNS = "inline_markup_runs"
 # A line ends at ``\r\n``, ``\r`` or ``\n``, as for the panel and for the parser.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
 _UNDERSCORES = re.compile(r"_+")
+# A line that may hold a piece of a link reference definition, behind its quote, list and
+# indentation marks: a label that opens, and either closes with a colon or goes on over the lines
+# (``[x]: y``, ``[x``), or the end of a label that began above (``x]: y``). The panel hides a
+# numeric ``[n]:`` line from the parsers (see :func:`neutralise_definitions`), which leaves every
+# other definition to them, and they split the blocks around one differently (the lines of a
+# definition that is not complete, a title on the next line, a lazy line under one in a quote).
+_DEFINITION = re.compile(
+    r"(?:[ \t]*(?:>|[-*+]|[0-9]+[.)]))*[ \t]*"
+    r"(?:\[(?:\\.|[^\]\\])*(?:\]:|$)|(?:\\.|[^\[\]\\])*\]:)"
+)
+# How micromark reads the characters that its parser and markdown-it class differently: a character
+# beyond the BMP is two code units that are neither punctuation nor a space (markdown-it takes the
+# emoji for punctuation), and U+2028, U+2029 and U+FEFF are spaces to the ``\s`` of JavaScript.
+# The map keeps the length of the text, so that no position moves. The two classifiers were
+# compared for every code point of the BMP: no other difference but the characters that Python's
+# Unicode tables do not have yet (see :func:`_unassigned`).
+_OUTSIDE_BMP = re.compile("[\U00010000-\U0010ffff]")
+_SPACES = str.maketrans({"\u2028": "\u2000", "\u2029": "\u2000", "\ufeff": "\u2000"})
 # The longest text of a block that is parsed for its marks. markdown-it joins the text between its
 # marks in a way that takes time in proportion to the square of the length of an unpaired
 # stretch (a paragraph of a hundred thousand characters takes a second), so a longer block is read
@@ -51,31 +70,58 @@ _UNDERSCORES = re.compile(r"_+")
 _LARGEST_BLOCK = 20_000
 
 
+def _as_micromark_reads(text: str) -> str:
+    """Give the text the characters that micromark classes as they stand there.
+
+    :param text: Any text.
+    :return: The same text, as long, with each character outside the BMP a letter and U+2028,
+        U+2029 and U+FEFF spaces of another kind than a blank or a tab.
+    """
+    return _OUTSIDE_BMP.sub("a", text).translate(_SPACES)
+
+
+def _unassigned(char: str) -> bool:
+    """Tell whether Python's Unicode tables have no character at a code point.
+
+    Such a character may be punctuation in the newer tables of the browser, which micromark
+    asks, so its class is not known here.
+
+    :param char: A character of the text, as micromark reads it (see :func:`_as_micromark_reads`).
+    :return: Whether the character is unassigned.
+    """
+    return unicodedata.category(char) == "Cn"
+
+
 @dataclass(frozen=True)
 class _Run:
-    """A run of underscores that the inline parse tokenized as emphasis delimiters.
+    """A run of emphasis marks that the inline parse tokenized as delimiters.
 
     :ivar delimiters: The delimiter list the run was appended to; the text of a link or an image
         has a list of its own.
     :ivar first: The index in that list of the delimiter of the run's first character.
     :ivar length: How many characters the run has; each has a delimiter of its own.
     :ivar position: Where the run starts in the text that was parsed.
-    :ivar both: Whether the run can open and can close emphasis, which the rule of three of
-        CommonMark then applies to.
-    :ivar own: Whether the run stands in the text of the block. The description of an image is cut
-        out of it and parsed on its own, so the positions of its runs are those of the cut text.
+    :ivar underscores: Whether the marks are underscores, not stars. A star run is recorded too,
+        because the pairing of stars takes the underscores between them out of the pairing.
+    :ivar unsure: Whether the two parsers may pair the run differently, so that the block has no
+        exact reading: the run can both open and close emphasis, which the rule of three of
+        CommonMark then applies to (they add up the lengths differently once part of a run is
+        used); the run stands in the description of an image, which is cut out of the text and
+        parsed on its own, so its positions are those of the cut text; the run ends where the
+        text of a link ends, which markdown-it takes for a space and micromark for the ``]``; or
+        a character beside it is one Python's tables do not have.
     """
 
     delimiters: list[Delimiter]
     first: int
     length: int
     position: int
-    both: bool
-    own: bool
+    underscores: bool
+    unsure: bool
 
 
 def _record_emphasis(state: StateInline, silent: bool) -> bool:
-    """Tokenize a run of emphasis marks as markdown-it does, and record a run of underscores.
+    """Tokenize a run of emphasis marks as markdown-it does, and record the run.
 
     The marks are paired after the whole block is tokenized, so the delimiters are read from their
     lists afterwards, not here. A silent call only skips over a token (to find the end of a link's
@@ -90,10 +136,21 @@ def _record_emphasis(state: StateInline, silent: bool) -> bool:
     start = state.pos
     if not emphasis.tokenize(state, silent):
         return False
-    if state.src[start] == "_":
-        both = delimiters[first].open and delimiters[first].close
-        own = state.src is state.env[_SOURCE]
-        state.env[_RUNS].append(_Run(delimiters, first, state.pos - start, start, both, own))
+    end = state.pos
+    first_delimiter = delimiters[first]
+    neighbours = (
+        state.src[start - 1] if start else " ",
+        state.src[end] if end < len(state.src) else " ",
+    )
+    unsure = (
+        (first_delimiter.open and first_delimiter.close)
+        or state.src is not state.env[_SOURCE]
+        or end == state.posMax < len(state.src)
+        or any(_unassigned(char) for char in neighbours)
+    )
+    state.env[_RUNS].append(
+        _Run(delimiters, first, end - start, start, state.src[start] == "_", unsure)
+    )
     return True
 
 
@@ -120,12 +177,14 @@ def _flanking(before: str, after: str) -> tuple[bool, bool]:
 
     This is ``scanDelims`` of markdown-it for ``_``, which may not open or close inside a word: the
     run is left-flanking when no blank follows it and any punctuation after it has a blank or
-    punctuation before it, and right-flanking the other way round.
+    punctuation before it, and right-flanking the other way round. The characters are classed as
+    micromark does (see :func:`_as_micromark_reads`).
 
     :param before: The character before the run; a space at the start of the text.
     :param after: The character after it; a space at the end of the text.
     :return: Whether the run can open and whether it can close.
     """
+    before, after = _as_micromark_reads(before), _as_micromark_reads(after)
     before_punct = isMdAsciiPunct(ord(before)) or isPunctChar(before)
     after_punct = isMdAsciiPunct(ord(after)) or isPunctChar(after)
     before_space = isWhiteSpace(ord(before))
@@ -146,7 +205,9 @@ def doubtful_underscores(text: str, start: int = 0, stop: int | None = None) -> 
 
     A run of underscores with a decimal digit after it is read as marks when it can open emphasis
     there, and one with a digit before it when it can close, by the flanking rules of CommonMark
-    (see :func:`_flanking`); every character of such a run is read as a mark.
+    (see :func:`_flanking`); every character of such a run is read as a mark. So is one with a
+    digit beside it and a character on its other side that Python's Unicode tables do not have, as
+    the class of that character is not known.
 
     :param text: The answer, with the invisible characters already removed.
     :param start: Where the stretch starts in the text; the start of a line.
@@ -159,7 +220,10 @@ def doubtful_underscores(text: str, start: int = 0, stop: int | None = None) -> 
         before = text[run.start() - 1] if run.start() else " "
         after = text[run.end()] if run.end() < len(text) else " "
         can_open, can_close = _flanking(before, after)
-        if (after.isdecimal() and can_open) or (before.isdecimal() and can_close):
+        unknown = _unassigned(before) or _unassigned(after)
+        if (after.isdecimal() and (can_open or unknown)) or (
+            before.isdecimal() and (can_close or unknown)
+        ):
             found.extend(range(run.start(), run.end()))
     return tuple(found)
 
@@ -198,7 +262,10 @@ class _Lines:
         starts = [0, *(found.end() for found in _NEWLINE.finditer(text))]
         # The one change to a line is a backslash put in at the first place the two differ.
         escapes = {
-            number: next(i for i, (a, b) in enumerate(zip(line, original, strict=False)) if a != b)
+            number: next(
+                (i for i, (a, b) in enumerate(zip(line, original, strict=False)) if a != b),
+                len(original),
+            )
             for number, (line, original) in enumerate(zip(read, written, strict=True))
             if line != original
         }
@@ -295,22 +362,30 @@ def _paired(content: str, env: EnvType) -> list[int] | None:
     closes (the parser has set where it ends), or is where one of those ends. So a run of three
     that closes one emphasis leaves two of its characters as text.
 
-    A run that can both open and close is where the rule of three applies, and markdown-it and
-    micromark count the lengths it adds up differently once part of a run is used (``_a ____ b__``
-    and its like): the block then has no exact reading.
+    The text is read with the characters classed as micromark classes them (see
+    :func:`_as_micromark_reads`), and a block where a run of marks, stars included, is one the
+    parsers may pair differently has no exact reading (see :class:`_Run`). Nor has one with a
+    backtick and a bracket: a silent scan for the end of a link's text leaves markdown-it a
+    note of where the backticks are, which later makes a code span there read as text
+    (``_7[`_x`[`_``).
 
     :param content: The text of one block, as the parser has it.
     :param env: What the block parse collected, the link reference definitions among it.
-    :return: The positions in the text of those underscores; None when a run has the rule of
-        three to apply to it, or a run is in the description of an image.
+    :return: The positions in the text of those underscores; None when the block has no exact
+        reading.
     """
+    if "`" in content and "[" in content:
+        return None
+    seen = _as_micromark_reads(content)
     runs: list[_Run] = []
-    _INLINE.inline.parse(content, _INLINE, {**env, _SOURCE: content, _RUNS: runs}, [])
-    if any(run.both or not run.own for run in runs):
+    _INLINE.inline.parse(seen, _INLINE, {**env, _SOURCE: seen, _RUNS: runs}, [])
+    if any(run.unsure for run in runs):
         return None
     closers: dict[int, set[int]] = {}
     found: list[int] = []
     for run in runs:
+        if not run.underscores:
+            continue
         if id(run.delimiters) not in closers:
             closers[id(run.delimiters)] = {d.end for d in run.delimiters if d.end >= 0}
         for offset in range(run.length):
@@ -374,11 +449,6 @@ def _restrict(text: str, marks: set[int]) -> tuple[int, ...]:
     return tuple(kept)
 
 
-def _touching(content: str) -> bool:
-    """Tell whether a text has a run of underscores with a decimal digit beside it."""
-    return any(_touches_digit(content, f.start(), f.end()) for f in _UNDERSCORES.finditer(content))
-
-
 def _merged(stretches: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """Join the stretches that overlap or touch, so that no character is read twice.
 
@@ -410,15 +480,20 @@ def emphasis_underscores(text: str) -> tuple[int, ...]:
     the link reference definitions of the answer, and with the text of a link or an image paired
     by itself. A position in a block is then traced back to the answer.
 
-    The doubt rule (:func:`doubtful_underscores`) reads three places instead, where it is safe to
-    read a mark that is not one: from the first line the parsers may read differently on, which
-    is where :mod:`list_numbering` stops reading numbering for the same reason, to the end of the
-    answer, with any block that crosses into it; an indented code block, which micromark reads as
-    a paragraph in some shapes (a line indented by four spaces or a tab under a link reference
-    definition); and a block that has no exact reading, is too long to parse in time or has a
-    position that cannot be traced back with certainty. Each place is widened to the lines between
-    the blank lines around it, because a paragraph of micromark can take lines that markdown-it
-    gives to another block.
+    The doubt rule (:func:`doubtful_underscores`) reads these places instead, where it is safe to
+    read a mark that is not one:
+
+    - from the first line the parsers may read differently on, which is where
+      :mod:`list_numbering` stops reading numbering for the same reason, to the end of the answer;
+    - an indented code block, which micromark reads as a paragraph in some shapes (a line indented
+      by four spaces or a tab under a link reference definition);
+    - a line that may hold a piece of a link reference definition, around which the parsers split
+      the blocks differently (the panel hides the numeric ones only);
+    - a block that has no exact reading (see :func:`_paired`), is too long to parse in time, or
+      has a position that cannot be traced back with certainty.
+
+    Each place is widened to the lines between the blank lines around it, because a paragraph of
+    micromark can take lines that markdown-it gives to another block.
 
     The text is encoded first, so that a split surrogate pair (two lone surrogates in a Python
     string) raises :class:`UnicodeEncodeError` wherever it stands, as the parser raises on it in a
@@ -438,14 +513,21 @@ def emphasis_underscores(text: str) -> tuple[int, ...]:
         (o, i, i.map[0], i.map[1]) for o, i in pairwise(tokens) if i.type == "inline" and i.map
     ]
     unsure = next((n for n, line in enumerate(lines.read) if unsure_line(line)), len(lines.read))
-    doubt = min([unsure, *(first for _, _, first, last in blocks if first < unsure < last)])
-    stretches = [lines.stretch(doubt, len(lines.read))] if doubt < len(lines.read) else []
+    stretches = [lines.stretch(unsure, len(lines.read))] if unsure < len(lines.read) else []
     stretches.extend(
         lines.stretch(*token.map) for token in tokens if token.type == "code_block" and token.map
     )
+    stretches.extend(
+        lines.stretch(number, number + 1)
+        for number, line in enumerate(lines.read)
+        if _DEFINITION.match(line)
+    )
     marks: set[int] = set()
     for opening, inline, first, last in blocks:
-        if last > doubt or not _touching(inline.content):
+        if last > unsure or not any(
+            _touches_digit(inline.content, run.start(), run.end())
+            for run in _UNDERSCORES.finditer(inline.content)
+        ):
             continue
         found = _block_marks(opening, inline, first, lines, env)
         if found is None:
