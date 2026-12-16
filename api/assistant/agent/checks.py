@@ -579,23 +579,26 @@ def _underscore_cuts(text: str) -> tuple[tuple[int, int, str], ...]:
     no whitespace, so it never makes a sign (``_20_-40`` is a range, not 20 and -40), and no word
     character, so it glues nothing. No citation, date, ordinal or thousands pattern crosses it,
     and a bare URL or a link target, which end at whitespace, run on through it and stay whole.
-    Taking a run out then never joins text and never makes a sign.
+    Taking a run out then never joins text and never makes a sign. A run inside a bare URL or a
+    link target (found on the text as it stands) is always replaced by ``_DROPPED``, wherever a
+    minus is: a break would end the address and leave its digits to be read.
 
     :param text: The answer or a grounding text, with the invisible characters already removed.
     :return: ``(start, end, filler)`` for each mark, in order and apart.
     """
     marks = _underscore_marks(text)
     free = _replace_ranges(text, marks, "")
+    addresses = bytearray(len(text))
+    for found in (*_LINK_TARGET.finditer(text), *_BARE_URL.finditer(text)):
+        addresses[found.start() : found.end()] = b"\x01" * (found.end() - found.start())
     cuts: list[tuple[int, int, str]] = []
     taken = 0
     for start, end in marks:
         filler = _DROPPED
-        if (
-            start
-            and text[start - 1] in _MINUS_SIGNS
-            and text[end : end + 1].isdecimal()
-            and _has_minus_sign(free, start - taken)
-        ):
+        sign_before = start and text[start - 1] in _MINUS_SIGNS and text[end : end + 1].isdecimal()
+        if addresses[start]:
+            pass
+        elif sign_before and _has_minus_sign(free, start - taken):
             filler = ""
         elif _SIGN_THEN_DIGIT.match(text, end) and _has_minus_sign(free, start - taken + 1):
             filler = _BREAK
@@ -1281,15 +1284,14 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     in that same text (see :func:`_mask_copies`), as :func:`repeated_names` finds them, and the
     markers are broken off after that, at the places the masking moved them to, so a copy that
     holds a marker is still a copy. The underscore runs that the panel shows as emphasis (see
-    :func:`_underscore_marks`) are found in the same text and replaced by breaks too (see
-    :func:`_underscore_cuts`), so that ``__7000__`` is read as 7000 and nothing is joined. Links
-    and URLs go next so that a digit
-    in an address is never read; citations go before the words because ``[doc1]`` is a
-    citation; dates and words go before the ordinals because those match on a
-    number and a dot. A URL, a citation, a date, a name and a digit tail are each replaced by
-    a filler that is not whitespace, so a hyphen right after one (``[1]-5``) is not read as a
-    minus sign and the digits around it do not run together. A list marker is replaced by a line
-    break, so that it joins nothing.
+    :func:`_underscore_marks`) are found in the same text and taken out with a filler that joins
+    nothing and makes no sign (see :func:`_underscore_cuts`), so that ``__7000__`` is read as
+    7000. Links and URLs go next so that a digit in an address is never read; citations go
+    before the words because ``[doc1]`` is a citation; dates and words go before the ordinals
+    because those match on a number and a dot. A URL, a citation, a date, a name and a digit
+    tail are each replaced by a filler that is not whitespace, so a hyphen right after one
+    (``[1]-5``) is not read as a minus sign and the digits around it do not run together. A list
+    marker is replaced by a line break, so that it joins nothing.
 
     :param answer: The model's final answer text.
     :param copies: The free-text fields whose digits are part of a copy.
@@ -1406,8 +1408,9 @@ def find_ungrounded_numbers(
     (``8mm``, ``5 000km``, ``12.5m2``) is not checked. An underscore run that the chat panel can
     show as emphasis is no such underscore: a run with a digit right after it (or a minus sign
     and a digit) that CommonMark's flanking rules let open emphasis, or with a digit right before
-    it that they let close it, is replaced by a break (see :func:`_underscore_cuts`), so
-    ``__7000__`` and ``_7000_`` are the number 7000 and ``_-5_`` is -5. No pairing and no parsing
+    it that they let close it, is taken out with a filler that joins nothing and makes no sign
+    (see :func:`_underscore_cuts`), so ``__7000__`` and ``_7000_`` are the number 7000 and
+    ``_-5_`` is -5. No pairing and no parsing
     decide this, so an underscore the panel prints as it is (``_7000``, ``7000_``) goes too, and
     a run inside a word (``a_1``, ``foo_7000_bar``) stays. The reading never leaves a number glued
     to an underscore that the panel hides, and taking a run out never joins text or makes a sign

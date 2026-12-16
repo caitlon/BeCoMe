@@ -80,6 +80,10 @@
   {"id": "url-after-emphasis-is-never-read", "markdown": "https://example.com/_2024_/x", "shown": "bare", "reported": [], "shown_numbers": ["2024"], "exempt": [{"number": "2024", "reason": "inside a URL, which the check never reads (the documented limit)"}]},
   {"id": "link-target-with-a-lone-underscore-is-never-read", "markdown": "see [doc](http://a.b/_2027)", "shown": "bare", "reported": [], "shown_numbers": [], "shows_no_number": "the number is in a link target, which the panel does not show"},
   {"id": "link-target-with-emphasis-is-never-read", "markdown": "see [doc](http://a.b/x/_5_/y)", "shown": "bare", "reported": [], "shown_numbers": [], "shows_no_number": "the number is in a link target, which the panel does not show"},
-  {"id": "link-target-after-a-word-is-never-read", "markdown": "[docs](https://example.com/report_2024_?page=3)", "shown": "bare", "reported": [], "shown_numbers": [], "shows_no_number": "the numbers are in a link target, which the panel does not show"}
+  {"id": "link-target-after-a-word-is-never-read", "markdown": "[docs](https://example.com/report_2024_?page=3)", "shown": "bare", "reported": [], "shown_numbers": [], "shows_no_number": "the numbers are in a link target, which the panel does not show"},
+  {"id": "url-with-a-run-before-a-minus-is-never-read", "markdown": "see https://a.b/x?id=_-5_", "shown": "bare", "reported": [], "shown_numbers": ["-5"], "exempt": [{"number": "-5", "reason": "inside a URL, which the check never reads (the documented limit)"}]},
+  {"id": "link-target-with-a-run-before-a-minus-is-never-read", "markdown": "[doc](http://a.b/x?q=_-5_)", "shown": "bare", "reported": [], "shown_numbers": [], "shows_no_number": "the number is in a link target, which the panel does not show"},
+  {"id": "link-target-after-a-stray-bracket-is-never-read", "markdown": "1.](__-100)2027", "shown": "underscore", "reported": ["1", "2027"], "shown_numbers": ["1", "2027"]},
+  {"id": "run-before-a-minus-after-a-comma-is-no-citation", "markdown": "[4,_-5]", "shown": "underscore", "reported": ["4", "-5"], "shown_numbers": ["4"]}
  ]
 }

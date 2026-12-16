@@ -1900,6 +1900,8 @@ class TestUnderscoreEmphasis:
             "see [doc](http://a.b/x/_5_/y)",
             "[docs](https://example.com/report_2024_?page=3)",
             "https://example.com/_2024_/x",
+            "see https://a.b/x?id=_-5_",
+            "[doc](http://a.b/x?q=_-5_)",
         ],
     )
     def test_a_mark_in_a_url_or_a_link_target_leaves_it_whole(self, answer: str):
@@ -1909,3 +1911,21 @@ class TestUnderscoreEmphasis:
         THEN nothing is reported, as before: the address is dropped whole and its digits unread
         """
         assert find_ungrounded_numbers(answer, []) == []
+
+    def test_a_run_before_a_minus_in_an_address_is_dropped_and_elsewhere_a_break(self):
+        """
+        GIVEN a run before a sign minus, inside a URL, and the same run after a comma in text
+        WHEN the fillers are found and the numbers are checked
+        THEN inside the address it is the dropped filler, which keeps the address whole, and in
+             text it is a break, so that ``[4,_-5]`` is no citation as ``[4,-5]`` is
+        """
+        dropped, breaks = checks._DROPPED, checks._BREAK
+
+        assert checks._underscore_cuts("see https://a.b/x?id=_-5_") == (
+            (21, 22, dropped),
+            (24, 25, dropped),
+        )
+        assert checks._underscore_cuts("[4,_-5]") == ((3, 4, breaks),)
+        assert find_ungrounded_numbers("[4,-5]", []) == []
+        assert find_ungrounded_numbers("[4,_-5]", []) == ["4", "-5"]
+        assert find_ungrounded_numbers("1.](__-100)2027", []) == ["1", "2027"]

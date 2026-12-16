@@ -67,6 +67,9 @@ describe('AssistantMarkdown emphasis shapes', () => {
       const beside = textNodes(container).some((text) => UNDERSCORE_BESIDE_A_DIGIT.test(text));
       expect(beside).toBe(shape.shown === 'underscore');
       const shownText = container.textContent ?? '';
+      if (shape.shows_no_number) {
+        expect(shownText, shape.id).not.toMatch(/\d/);
+      }
       for (const number of shape.shown_numbers) {
         expect(shownText, `${shape.id}: ${number}`).toMatch(
           new RegExp(`(?<![_\\d])${escaped(number)}(?![_\\d])`),
