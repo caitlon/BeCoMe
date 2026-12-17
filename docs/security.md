@@ -1069,8 +1069,15 @@ class name only, as above. The message and the arguments of a log record are lit
 fields: a caught exception reaches a log call only as `exc_info`, as its type name, or as the place
 it was raised (`raised_at`), apart from two listed functions that read a role tag (`role_of`) or an
 S3 error code and status (`_gateway_error_fields`) off it.
-`tests/unit/api/test_exception_text_in_logs.py` walks `api/` and fails on a call that breaks this,
-including `print`, `warnings.warn` and the Sentry scope and message calls. Three hooks of the
+`tests/unit/api/test_exception_text_in_logs.py` walks `api/` and fails on an exception variable in a
+log call outside these forms. It fails on the same in `print`, `warnings.warn` and the Sentry calls
+that write text (`capture_message`, `capture_event`, `set_context`, `set_extra`, `set_tag`,
+`set_tags`, `set_user` and `add_breadcrumb`), and on the `traceback` functions that print or format
+the current exception, `sys.exc_info()` and `sys.exception()`, wherever they stand. It does not
+follow a value derived from an exception, such as `message = str(error)`, an exception kept in a
+container or an attribute, or text put into the message of a new exception.
+
+Three hooks of the
 interpreter and the event loop print the message on their own, past the formatters, to stderr, which
 Railway keeps: the loop's default handler, which puts the `repr()` of its context into a log message
 (for a task nobody awaited, that `repr()` holds `exception=<Type('message')>`),
