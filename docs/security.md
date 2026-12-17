@@ -1069,24 +1069,38 @@ class name only, as above. The message and the arguments of a log record are lit
 fields: a caught exception reaches a log call only as `exc_info`, as its type name, or as the place
 it was raised (`raised_at`), apart from two listed functions that read a role tag (`role_of`) or an
 S3 error code and status (`_gateway_error_fields`) off it.
-`tests/unit/api/test_exception_text_in_logs.py` walks `api/` and fails on a call that breaks this,
-including `print`, `warnings.warn` and the Sentry scope and message calls. Three hooks of the
-interpreter and the event loop print the message on their own, past the formatters, to stderr, which
-Railway keeps: the loop's default handler, which puts the `repr()` of its context into a log message
-(for a task nobody awaited, that `repr()` holds `exception=<Type('message')>`),
-`threading.excepthook` and `sys.unraisablehook`. The lifespan installs `api/error_hooks.py` in their
-place at startup and puts the previous server-loop handler and the two hooks back at shutdown, even
-if another step of the shutdown raises. While the app runs, the handlers cover the server's event
-loop, the background loop that the vector store's connection pool runs its queries on (`make_engine`
-in `api/assistant/rag/store.py` sets it), every thread, and every unraisable exception. The loop
-handler logs the exception type and `exc_info` when the context holds an exception, and otherwise a
-warning with only the context's key names (`context_keys`). The thread and unraisable hooks log a
-literal message with the exception type and `exc_info`. All log on the `api.runtime` logger. None
-logs the asyncio context's message, task or future, or the unraisable object, and none calls the
-handler it replaced, since those end in the defaults that print the message. The thread hook never
-reads the thread, but the record is created in the failing thread, so the drain's standard
-thread-name field (Better Stack's `runtime.thread_name`) carries that thread's name, as it does for
-every other record from that thread. Thread names are set by code.
+`tests/unit/api/test_exception_text_in_logs.py` walks `api/` and fails on an exception variable in a
+log call outside these forms. It fails on the same in `print`, `warnings.warn` and these Sentry
+calls, matched by method name on any receiver: `capture_message`, `capture_event`,
+`set_context`, `set_extra`, `set_tag`, `set_tags`, `set_user` and `add_breadcrumb`. It also fails
+on the `traceback` functions `format_exc`, `print_exc`, `format_exception`,
+`format_exception_only`, `print_exception` and `print_last`, on a `TracebackException` built by
+its constructor or by `from_exception`, and on `sys.exc_info()`,
+`sys.exception()`, `sys.last_value` and `sys.last_exc`, wherever they are called or referenced,
+except `exc_info=sys.exc_info()` and `exc_info=sys.exception()` on a logger call. A plain
+assignment to or a delete of `sys.last_value` and `sys.last_exc` is not a read, while `+=` is, and a
+parameter hides a name imported from `sys` or `traceback` but never a module or a sink. `exc_info`
+is allowed on logger calls only. The rule does not follow a value derived from an exception, such as
+`message = str(error)`, an exception kept in a container or an attribute, or text put into the
+message of a new exception. The docstring of the test module lists everything else it does not
+follow.
+
+Three hooks of the interpreter and the event loop print the message on their own, past the
+formatters, to stderr, which Railway keeps: the loop's default handler, which puts the `repr()` of
+its context into a log message (for a task nobody awaited, that `repr()` holds
+`exception=<Type('message')>`), `threading.excepthook` and `sys.unraisablehook`. The lifespan
+installs `api/error_hooks.py` in their place at startup and puts the previous server-loop handler
+and the two hooks back at shutdown, even if another step of the shutdown raises. While the app runs,
+the handlers cover the server's event loop, the background loop that the vector store's connection
+pool runs its queries on (`make_engine` in `api/assistant/rag/store.py` sets it), every thread, and
+every unraisable exception. The loop handler logs the exception type and `exc_info` when the context
+holds an exception, and otherwise a warning with only the context's key names (`context_keys`). The
+thread and unraisable hooks log a literal message with the exception type and `exc_info`. All log on
+the `api.runtime` logger. None logs the asyncio context's message, task or future, or the unraisable
+object, and none calls the handler it replaced, since those end in the defaults that print the
+message. The thread hook never reads the thread, but the record is created in the failing thread, so
+the drain's standard thread-name field (Better Stack's `runtime.thread_name`) carries that thread's
+name, as it does for every other record from that thread. Thread names are set by code.
 
 The vector store's shared loop keeps its handler for the life of the process: the lifespan
 restores only the server loop and the two hooks. A process that never calls `setup_logging`, such

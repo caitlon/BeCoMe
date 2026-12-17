@@ -6,9 +6,11 @@ variable, a call, a concatenation or a ``%`` expression could carry a question, 
 model's text into the record. The rule reads the message argument only: positional ``%s``
 arguments and the values of ``extra`` are out of its scope, and the names of the ``extra``
 keys are checked by ``tests/unit/api/test_logging_pii.py``. A traceback is the other way text
-reaches a record, because it prints the message of the exception: so every ``exc_info=``,
-every ``stack_info=`` other than ``False`` and every ``.exception(...)`` call carries a
-comment that says why that traceback is needed and what it holds.
+reaches a record. The formatters print the exception of a traceback by its class name, except
+a database error (cut to its first line) and a class that marks itself with
+``keeps_its_message`` (its first line), but the frames still name code and files. So every
+``exc_info=``, every ``stack_info=`` other than ``False`` and every ``.exception(...)`` call
+carries a comment that says why that traceback is needed and what it holds.
 
 This walks the syntax tree of ``api/assistant/`` and ``api/routes/assistant.py``, in the style
 of ``tests/unit/api/test_logging_pii.py``, which does the same for the names of the ``extra``

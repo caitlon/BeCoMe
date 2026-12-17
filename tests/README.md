@@ -154,6 +154,7 @@ tests/
 │   ├── assistant_fakes.py    # scripted chat model for the assistant tests
 │   ├── assistant_list_shapes.json # shapes of numbered lines, read by a pytest file and a Vitest file
 │   ├── assistant_probe_fakes.py # probes and doubles for the assistant's security tests
+│   ├── ast_scopes.py         # reads the nodes of a syntax-tree block without entering nested scopes
 │   ├── database_errors.py    # database errors built the way the engine raises them
 │   ├── emitted_records.py    # reads log records at the moment they are emitted
 │   ├── helpers.py            # constants and helpers used across tiers
