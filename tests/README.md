@@ -1,8 +1,10 @@
 # BeCoMe test suite
 
-Tests for the BeCoMe implementation: 3,266 backend tests, plus 59 end-to-end tests that skip
-unless a server and PostgreSQL are up. Coverage is 100% on the core library and 99% overall,
-and CI fails the run below 98%.
+Tests for the BeCoMe implementation: unit and integration tiers that run by default, plus
+end-to-end tests that skip unless a server and PostgreSQL are up. Coverage is 100% on the core
+library and 99% overall, and CI fails the run below 98%. The current counts, with the commit and
+the machine they were measured on, are in the
+[quality report](https://docs.becomify.app/quality-report/).
 
 ## Contents
 
@@ -12,11 +14,12 @@ and CI fails the run below 98%.
 - [Test structure](#test-structure)
 - [Frontend tests](#frontend-tests)
 - [Writing tests](#writing-tests)
+- [Keeping tests on this machine](#keeping-tests-on-this-machine)
 - [Related documentation](#related-documentation)
 
 ## Overview
 
-Unit tests cover models, calculators, interpreters, utilities, and API components in isolation. Integration tests validate core results against the original Excel implementation (tolerance: 0.001) and drive the API routes against a database. That database is in-memory SQLite. The engine fixture turns on `PRAGMA foreign_keys`, so the `ondelete` rules declared on the models are enforced here too. A broken CASCADE or a missing RESTRICT goes red on this tier rather than waiting for Postgres. A smaller tier runs against a real PostgreSQL and covers what SQLite cannot express: `tests/integration/api/db/test_postgres_integration.py` and `test_migrations.py` beside it, and `test_assistant_store.py`, `test_assistant_pipeline.py` and `test_assistant_retrieval.py` in `tests/integration/api/`, which also need pgvector. All five skip when `pg_ctl` is not on `PATH`. End-to-end tests exercise full API workflows. All tests follow the GIVEN-WHEN-THEN pattern.
+Unit tests cover models, calculators, interpreters, utilities, and API components in isolation. A unit test never opens a database, in a test or in its fixtures: `tests/unit/conftest.py` fails a connection checked out of a SQLAlchemy pool or opened with `sqlite3`, `psycopg` or `psycopg2`, and fails the test at teardown when the code under test swallowed the refusal. A unit test may still build an engine, which does not connect. One that needs a database goes in `tests/integration`. Integration tests validate core results against the original Excel implementation (tolerance: 0.001) and drive the API routes against a database. That database is in-memory SQLite. The engine fixture turns on `PRAGMA foreign_keys`, so the `ondelete` rules declared on the models are enforced here too. A broken CASCADE or a missing RESTRICT goes red on this tier rather than waiting for Postgres. A smaller tier runs against a real PostgreSQL and covers what SQLite cannot express: `tests/integration/api/db/test_postgres_integration.py` and, beside it, `test_migrations.py`, `test_sanitized_text_length.py` and `test_migration_unescape_stored_text.py`, and `test_assistant_store.py`, `test_assistant_pipeline.py` and `test_assistant_retrieval.py` in `tests/integration/api/`, which also need pgvector. All seven skip when `pg_ctl` is not on `PATH`. The nginx origin-lock tests (`TestOriginLockInNginx` in `tests/integration/test_frontend_origin_lock.py`) run the real nginx image and skip when `docker` is not on `PATH` or no Docker daemon answers. Both skips are expected on a machine without them; in CI the `python-tests` job checks for `pg_ctl`, pgvector and a Docker daemon before the run and fails instead of letting these tests skip. End-to-end tests exercise full API workflows. All tests follow the GIVEN-WHEN-THEN pattern.
 
 ## Running tests
 
@@ -83,9 +86,9 @@ photographs only seeds when the demo expert pool exists, and that pool is create
 migration while the test profile builds its schema with `create_all`. Without the
 migration the seed is skipped, and the failure reads as a missing link on an empty
 project list rather than as a missing pool. And its screenshots are not the ones in
-`visual-regression.spec.ts-snapshots`: those are byte-compared baselines rendered on
-Linux, these are illustrations, and keeping them apart stops the documentation from
-dictating what the regression suite checks.
+`visual-regression.spec.ts-snapshots`: those are baselines compared exactly (no allowance)
+rendered on Linux, these are illustrations, and keeping them apart stops the
+documentation from dictating what the regression suite checks.
 
 Passing `-n 0` in those two places is not enough on its own, because `addopts`
 applies to every invocation: a plain `pytest tests/` sweeps the directory in at
@@ -102,18 +105,11 @@ uv run pytest --cov=src --cov-report=term-missing
 uv run pytest --cov=src --cov-report=html          # generates htmlcov/
 ```
 
-Current coverage: 100% on `src/`, and 99% across `src/` and `api/` together. Of the 58
-uncovered lines, 18 sit in the Redis paths: fourteen are the `RedisRevocationStore` error
-handlers, which need a Redis that fails rather than one that works, two are the retry in
-`rotate_session` when a watched key changes under it, and two are the branch that hands out
-the Redis cache. The other 40 are the legacy-refresh-token branch in `api/routes/auth.py`
-(5 lines, for a token minted before sessions existed); the two fail-closed handlers in
-`api/auth/jwt.py` that reject a token when the revocation store is down (4); the `clear()`
-test helper (5) and two in-memory expiry paths (4), one for a revoked session and one for a
-cached user past their lifetime; the `PackageNotFoundError` version fallback (2); three
-`RuntimeError` guards in `api/assistant/rag/retrieval.py` that cannot be reached (3); parse
-guards in `login_throttle.py` and `body_size.py` (4); and 13 single-line guards and branches
-spread over nine modules. CI measures the same number over `tests/unit/` and
+Current coverage: 100% on `src/`, and 99% across `src/` and `api/` together. The [quality
+report](https://docs.becomify.app/quality-report/#coverage-by-module) counts the uncovered lines by
+file, as CI measured them. In `api/auth/revocation_store.py`, the file with the most, they are an
+in-memory expiry path, the `clear()` test helper, the retry when a watched key changes and most of
+the handlers for a Redis that fails rather than one that works. CI measures over `tests/unit/` and
 `tests/integration/` only, because the end-to-end tests drive a separate uvicorn process that
 in-process coverage cannot see.
 
@@ -122,6 +118,7 @@ in-process coverage cannot see.
 ```
 tests/
 ├── unit/
+│   ├── conftest.py      # fails a unit test that opens a database connection
 │   ├── strategies.py    # Hypothesis strategies for the property tests
 │   ├── models/          # FuzzyTriangleNumber, ExpertOpinion, BeCoMeResult
 │   ├── calculators/     # arithmetic mean, median, centroid sort, compromise
@@ -134,7 +131,7 @@ tests/
 │       │   └── rag/             # chunkers, corpus, loaders, retrieval, store
 │       ├── auth/            # JWT, password hashing, token blacklist
 │       ├── data/            # example project seeding
-│       ├── db/              # example columns, demo expert pool
+│       ├── db/              # example columns, error text
 │       ├── middleware/      # rate limiting, security headers, exceptions
 │       ├── schemas/         # request/response validation
 │       ├── services/        # business logic (users, projects, opinions)
@@ -143,19 +140,28 @@ tests/
 │   ├── test_excel_reference.py   # validates against Excel (3 case studies)
 │   ├── test_data_loading.py      # text file parsing
 │   ├── test_frontend_*.py        # frontend build args, CSP, case-study numbers
+│   ├── scripts/assistant/        # the evaluation fixture seeder
 │   └── api/                      # API integration tests
 │       ├── test_assistant_*.py   # assistant chat, client, config and RAG
 │       ├── auth/            # authentication flows
 │       ├── db/              # database models, relationships, cascades, migrations
 │       ├── middleware/      # request logging wiring
 │       ├── routes/          # HTTP endpoint integration tests
-│       └── services/        # user cache invalidation
+│       └── services/        # user cache, account tokens, the example project
 ├── e2e/                 # end-to-end API workflow tests
 ├── performance/         # Locust load test, not collected by pytest
 ├── shared/
 │   ├── assistant_fakes.py    # scripted chat model for the assistant tests
+│   ├── assistant_list_shapes.json # shapes of numbered lines, read by a pytest file and a Vitest file
+│   ├── assistant_probe_fakes.py # probes and doubles for the assistant's security tests
+│   ├── ast_scopes.py         # reads the nodes of a syntax-tree block without entering nested scopes
+│   ├── database_errors.py    # database errors built the way the engine raises them
+│   ├── emitted_records.py    # reads log records at the moment they are emitted
 │   ├── helpers.py            # constants and helpers used across tiers
-│   └── pdf_inspection.py     # reads colours back out of a rendered PDF
+│   ├── pdf_inspection.py     # reads colours back out of a rendered PDF
+│   ├── resp_stub.py          # loopback Redis stub that answers like a read-only replica
+│   ├── sentry_capture.py     # starts Sentry against a transport that keeps the envelopes, and reads their spans
+│   └── timing.py             # fails a reader whose time per character grows with the size of its input
 └── reference/
     ├── _case_factory.py  # builds a reference case from its data file
     ├── budget_case.py    # 22 experts, expected results
@@ -163,29 +169,31 @@ tests/
     └── pendlers_case.py  # 22 experts, Likert scale
 ```
 
-**Unit tests** (2,611) check individual components in isolation, including API auth, schemas,
-services, and middleware. **Integration tests** (655) validate core calculations against Excel
-results (tolerance: 0.001) and test API routes with a real database. **End-to-end tests** (59)
+**Unit tests** check individual components in isolation, including API auth, schemas,
+services, and middleware. **Integration tests** validate core calculations against Excel
+results (tolerance: 0.001) and test API routes with a real database. **End-to-end tests**
 exercise complete API workflows including auth, projects, and invitations. **Reference data**
 contains expected values from the original Excel implementation.
 
-To regenerate those counts, run `uv run pytest tests/unit/ --collect-only -q` and the same
-command for `tests/integration/` and `tests/e2e/`.
+The [quality report](https://docs.becomify.app/quality-report/#test-breakdown) gives the count
+of each tier and the commands that regenerate it.
 
 ## Frontend tests
 
 The frontend has its own suites, run with npm from `frontend/`. They are not part of
 `uv run pytest`.
 
-- **Vitest unit tests** live in `frontend/tests`: 1,237 tests in 95 files. Seven directories
-  hold them (`components`, `contexts`, `data`, `hooks`, `i18n`, `lib` and `pages`), and
-  `App.test.tsx` sits at the top level. `factories` and `mocks` hold support code rather than
-  tests, as do `setup.ts` and `utils.tsx`.
-- **Playwright end-to-end specs** live in `frontend/e2e`: 292 tests in six projects from
-  `frontend/playwright.config.ts`. `chromium`, `firefox` and `webkit` run the same 88
-  functional specs, `wcag-audit` runs 16 accessibility checks, `visual-regression` 9
-  screenshot comparisons, and `docs-screenshots` 3 that photograph the app for the
-  documentation site.
+- **Vitest unit tests** live in `frontend/tests`. Ten directories hold them (`components`,
+  `contexts`, `data`, `hooks`, `i18n`, `lib`, `pages`, `public`, `seo` and `ssr`), and
+  `App.test.tsx`, `App.assistant.test.tsx`, `network-guard.test.ts` and
+  `network-guard.node.test.ts` sit at the top level. `factories`, `mocks` and `support` hold
+  support code rather than tests, as do `setup.ts` and `utils.tsx`.
+- **Playwright end-to-end specs** live in `frontend/e2e`, in six projects from
+  `frontend/playwright.config.ts`. `chromium`, `firefox` and `webkit` run the same functional
+  specs, `wcag-audit` runs the accessibility checks, `visual-regression` the screenshot
+  comparisons, and `docs-screenshots` photographs the app for the documentation site.
+
+The quality report gives the count of each suite and project.
 
 ```bash
 npm run test                            # vitest in watch mode
@@ -221,6 +229,22 @@ def test_example():
 ```
 
 Each test runs in isolation: no shared state, fresh fixtures, and deterministic outcomes.
+
+## Keeping tests on this machine
+
+No test may reach another host, and no unit test opens a database. The root `tests/conftest.py` enforces the first with the environment file and the socket guard; `tests/unit/conftest.py` enforces the second.
+
+**The environment.** `tests/test.env` lists the variables every run starts from: the test profile, the console mail sender, blank keys and hosts for Sentry, Better Stack, the bucket, Redis, LangSmith and the hosted model, blank `MIGRATION_DATABASE_URL` and `ASSISTANT_VECTOR_DB_URL`, and the assistant's answer, LLM and embedding providers set to `local` with their base URLs on `127.0.0.1`. The file is read before anything imports `api`, and a process variable beats `.env`, so a developer's `.env` cannot select a live service. A blank value overrides `.env`; a missing one would not. `scripts/ci/test-env.sh` exports the same file for the scripts that start the tests or the API, and the CI jobs append it to `$GITHUB_ENV`. A test of a default that the file blanks removes the variable itself (`monkeypatch.delenv`) and runs from `tmp_path`, as `tests/unit/api/test_config.py` does.
+
+**The socket guard.** `tests/network_guard.py` patches the socket calls that connect, send a datagram or look up a name. Loopback addresses and the names `localhost` and `localhost.` (the only ones every resolver answers locally), the unspecified addresses (`0.0.0.0`, `::`), unix sockets, `bind` and `listen` pass. This machine's own host name does not, because resolving it goes to the system resolver and can send a real DNS query: `socket.getfqdn()` and `email.utils.make_msgid()` are refused, and a test that needs them mocks them. A reverse lookup passes only for what every hosts file maps: `gethostbyaddr` for `localhost`, `127.0.0.1` and `::1`, `getnameinfo` without `NI_NUMERICHOST` for `127.0.0.1` and `::1`, because the resolver may ask an outside DNS server about any other address. Anything else raises `NetworkBlockedError` and is recorded, because several clients swallow their own errors: a test during which a refusal was recorded fails at teardown with `the test tried to leave the machine: <operation> to <host>`, whatever the code did with the error. A refusal swallowed outside any test, in a module or session fixture or its teardown, fails the run when the session ends (exit code 1, or 2 under xdist). The database drivers open their sockets in C, below the guard, so a `DATABASE_URL` (the one an E2E or DAST run sets; `tests/test.env` blanks the other two database URLs) with a host outside this machine, in the authority or in a `host` or `hostaddr` query parameter, or with a `service` parameter, is refused at start-up instead. libpq fills a host the URL leaves out from `PGHOST` and `PGHOSTADDR`, so a non-local value of either stops the run whatever the URL says, and so does a set `PGSERVICE`, because its service file cannot be read here. The guard does not cover C code other than libpq, a module that bound `socket` functions before the root conftest ran, or a subprocess a test starts. A subprocess is covered only when it installs the guard itself. The four probes that import application code in a fresh interpreter do: the route-table probe (`tests/unit/api/test_route_table.py`), the two `api.main` import probes (`tests/unit/api/test_main.py`) and the probe without psycopg 3 (`tests/unit/api/db/test_error_text.py`). Each calls `network_guard.install()` before it imports the application and fails on any attempt the guard recorded before the probe ends, also one the code swallowed.
+
+- A test that needs a server starts a stub on `127.0.0.1`, bound to port 0 so the system picks a free port.
+- A test that reaches an outside client (a mail provider, LangSmith, a model host) mocks it. A real client object may be built, but its transport must not connect, as `_offline_client` in `tests/unit/api/assistant/agent/test_tracing.py` does.
+- `NETWORK_GUARD_LOG=<file>` appends every refused attempt to that file as a JSON line with the test, the operation and the target, which is the quick way to find the test behind a failure.
+- `tests/unit/test_network_guard.py` triggers the guard on purpose and removes what it recorded.
+- The frontend unit tests have a guard of their own over `fetch`, `XMLHttpRequest`, `WebSocket` and `navigator.sendBeacon` (`frontend/tests/support/network-guard.ts`, installed by `frontend/tests/setup.ts`). A test mocks a request with `vi.stubGlobal('fetch', vi.fn(...))` (`vi.spyOn(navigator, 'sendBeacon').mockReturnValue(true)` for sendBeacon); see "Testing" in `frontend/README.md`.
+
+**The database guard.** `tests/unit/conftest.py` wraps `Pool.connect` (so `Engine.connect`, `raw_connection`, `Session` and `create_all` are caught), `sqlite3.connect`, `sqlite3.dbapi2.connect`, `psycopg.connect`, `psycopg.Connection.connect`, `psycopg.AsyncConnection.connect` and `psycopg2.connect` once, when the file is imported. While an item under `tests/unit` runs, from the setup of its fixtures to their teardown, a wrapper fails with "unit tests use mocks; a test that needs a database belongs in tests/integration"; for every other item it calls the original, which keeps an xdist worker that mixes both tiers correct. The wrappers are never undone, so a fixture or test that mocks one of these functions replaces the wrapper and the mock is honoured. A refusal the code swallowed (a thread, an `except BaseException`) fails the teardown of the item that met it, naming the entry points, and one recorded after that check fails the run when the session ends. Two things are outside it: a connection made while pytest imports or collects a module, and the teardown of the last item of the run, where the guard is off because pytest tears down the session fixtures of every tree there and an integration fixture may close its database (a session fixture of a unit item torn down after a last item outside `tests/unit` is unguarded for the same reason). `create_engine` is not guarded, because settings and config tests build engines without connecting; `tests/unit/test_database_guard.py` shows both sides. A unit test that needs a connection moves to `tests/integration`, where the in-memory SQLite engine fixtures live.
 
 ## Related documentation
 

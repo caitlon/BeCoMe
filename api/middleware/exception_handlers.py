@@ -19,6 +19,7 @@ from api.auth.logging import (
     log_password_change_failure,
 )
 from api.auth.revocation_store import RevocationStoreError
+from api.db.error_text import first_exception
 from api.exceptions import (
     AccountHasOwnedProjectsError,
     AdminCannotLeaveProjectError,
@@ -286,10 +287,11 @@ EXCEPTION_MAP: dict[type[BeCoMeAPIError], tuple[int, str | None]] = {
     ValuesOutOfRangeError: (status.HTTP_422_UNPROCESSABLE_CONTENT, None),  # Use exception message
     ScaleRangeError: (status.HTTP_422_UNPROCESSABLE_CONTENT, None),  # Use exception message
     # 503 Service Unavailable, for storage faults.
-    # These carry the raw botocore text (bucket host, object key, S3 error code), and the
-    # lookup below matches types exactly, so every subclass needs its own entry: without
-    # one it falls through to BeCoMeAPIError and returns str(exc) to the caller. The photo
-    # endpoint is public, so that text would be world-readable.
+    # No storage exception's text may reach the caller, whichever service raised it: the
+    # error behind one can name the bucket host and object key. The lookup below matches
+    # types exactly, so every subclass needs its own entry: without one it falls through
+    # to BeCoMeAPIError and returns str(exc). The photo endpoint is public, so that text
+    # would be world-readable.
     StorageError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Storage temporarily unavailable"),
     StorageConfigurationError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Storage is not available"),
     StorageUploadError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Failed to upload photo"),
@@ -414,8 +416,11 @@ def become_api_error_handler(request: Request, exc: BeCoMeAPIError) -> JSONRespo
 def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Handle any exception not covered by a more specific handler.
 
-    Logs the full traceback at ERROR level and returns an opaque 500 so internal
-    details never leak to the client.
+    Logs the traceback at ERROR level, with the exceptions reduced as ``SafeTextFormatter`` in
+    ``api/logging_config.py`` reduces them, and returns an opaque 500 so internal details never
+    leak to the client. The record names the type of the exception and the type of the first
+    exception its traceback prints (``root_cause_type``), which differ when the exception was
+    raised from or while handling another.
 
     :param request: FastAPI request
     :param exc: The unhandled exception
@@ -429,6 +434,7 @@ def unhandled_exception_handler(request: Request, exc: Exception) -> JSONRespons
             "request_id": getattr(request.state, "request_id", None),
             "path": request.url.path,
             "exception_type": type(exc).__name__,
+            "root_cause_type": type(first_exception(exc)).__name__,
         },
     )
     return JSONResponse(

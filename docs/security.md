@@ -338,6 +338,15 @@ for a page reload. The usual cause is a sign-in in another tab: the first tab st
 token of the session it replaced. The client does not retry on its own, since the other tab may
 have signed in as a different user.
 
+Tabs of one browser also follow each other's sign-out. A sign-out, a refused session probe, or
+an expired session once a probe has confirmed that the session ended, posts a `signed-out`
+message in one tab on a same-origin `BroadcastChannel` (`frontend/src/lib/auth-broadcast.ts`),
+and every other open tab drops its user, clears its query cache and the assistant's conversation
+without a request. A sign-in posts
+`signed-in`, and the other tabs re-read the session. A message carries its type and nothing
+else, never a user id, email or token. A browser without `BroadcastChannel` falls back to each
+tab noticing at its own next request.
+
 Reading the `sid` deliberately skips expiry, revocation, and the per-user cutoff
 (`session_id_from_access_token`). It still verifies the signature, but the rest is the
 authentication layer's job, and checking it here would put three Redis round trips in front
@@ -423,7 +432,8 @@ limit applies on top of the defaults:
 | Photo | `120/minute` | The public avatar proxy, which a page loads once per member |
 | Assistant chat | `20/minute` | The assistant's chat route, which exists only when `ASSISTANT_ENABLED` is on: on a developer's machine and on the dev and prod services |
 | Assistant messages | `60/hour` per user | The same route, as a fixed one-hour window per account (`ASSISTANT_RATE_LIMIT_PER_HOUR`, `0` switches it off on a laptop). A spent budget answers `429` |
-| Assistant global ceiling | `600/hour` for all users | The same route, as one fixed one-hour window counted under the Redis key `assistant:chat:all` (`ASSISTANT_GLOBAL_TURNS_PER_HOUR`, `0` switches it off on a laptop). It is spent after the user's own budget, so an account with a spent budget cannot drain it; a turn the ceiling refuses has therefore already spent one of that user's own hourly messages. A reached ceiling answers `503` with `Retry-After` set to the seconds until the window closes and the same body as an unreachable model server |
+| Assistant per-address cap | `240/hour` per client address | The same route and `/chat/stream` together, as a fixed one-hour window per address (`ASSISTANT_ADDRESS_TURNS_PER_HOUR`, default 240; `0` switches it off on a laptop, and a deployed service refuses `0` and a value at or above the global ceiling). Everyone behind one address shares it, an office or university network included. The key is a keyed hash of the address (HMAC under `LOG_HASH_KEY`, or `SECRET_KEY` when unset), an IPv6 address cut to its /64, so this cap's counter key and its refusal record hold no address. It is taken before the turn slot and before either budget, and is given back when the turn is refused or fails before it is prepared. A spent cap answers `429` with `Retry-After`, and a fixed window allows up to twice the cap across a window edge |
+| Assistant global ceiling | `600/hour` for all users | The same route, as one fixed one-hour window counted under the Redis key `assistant:chat:all` (`ASSISTANT_GLOBAL_TURNS_PER_HOUR`, `0` switches it off on a laptop). It is spent after the user's own budget, so an account with a spent budget cannot drain it; a turn the ceiling refuses gives the user's message back. A reached ceiling answers `503` with `Retry-After` set to the seconds until the window closes and the same body as an unreachable model server |
 | Assistant concurrent turns | `8` per process, `2` per user | The same route, as a count of turns running at once (`ASSISTANT_MAX_CONCURRENT_TURNS`); a streamed answer holds its slot until the stream ends. A full process, or a user already running two turns, answers `503` with `Retry-After: 5` and the same body as an unreachable model server, instead of queueing, and spends no message of the hourly budget, since the slot is taken before the message limit |
 
 Only those routes carry a limit of their own. The defaults do not count the health route
@@ -431,21 +441,33 @@ Only those routes carry a limit of their own. The defaults do not count the heal
 docs and the OpenAPI schema (`/docs`, `/redoc`, `/openapi.json`, which prod hides), or a body
 FastAPI refuses as malformed before it runs any dependency (`422`). The count is per path, so a
 client that fetches many different photo URLs has a count for each, while one URL asked for in a
-loop reaches the burst limit. The three assistant caps (the hourly messages per
-account, the global hourly ceiling counted for everyone, and the concurrent turns per process) are
-applied through dependencies, and the `20/minute` per-IP limit is one too. The per-IP limit runs
-first, so a request it refuses takes no slot, spends no message and builds no API client; the
-`hold_turn_slot` dependency follows, so a request refused for a full process spends no message of
-the hourly budget, and the message limit comes last. It is no longer a route dependency:
+loop reaches the burst limit. The four assistant caps (the hourly messages per
+account, the hourly turns per client address, the global hourly ceiling counted for everyone, and
+the concurrent turns per process) are applied through dependencies, and the `20/minute` per-IP
+limit is one too. The per-IP limit runs first, so a request it refuses takes no slot, spends no
+message and builds no API client. The per-address cap (`charge_address_turn`) follows, so a turn
+it refuses takes no slot and spends no message of the hourly budget. The `hold_turn_slot`
+dependency comes next, so a request refused for a full process spends no message of the hourly
+budget, and the message limit comes last. It is no longer a route dependency:
 `open_chat_turn` calls `enforce_message_limit` after the request body check and the documentation
 retriever, so a message that is too long or an invalid body (`422`) and a retriever that cannot be
 built (`503`) are refused before a message is spent.
 `api/assistant/rate_limit.py` keeps the hourly counter in Redis when `REDIS_URL` is set and in
-memory otherwise. A deployed service refuses to start with the per-user or the global hourly
-limit at `0`, so neither cap can be switched off there.
+memory otherwise. A deployed service refuses to start with the per-user, the per-address or the
+global hourly limit at `0`, so no cap can be switched off there, and with a per-address limit that
+is not below the global one. A message the global ceiling refuses is
+given back to the user's own budget, and a message a budget refuses is given back too: in
+memory it is never stored, and in Redis its increment is given back by a guarded script. If that
+give-back fails with a store error, the counter stays above its budget until the window closes.
+A turn that fails while it is prepared, before the answer model is called (an unknown project, a
+retrieval error, a timeout), gives back all three of its messages, the user's, the global
+ceiling's and the address's; in the `agent` mode a project is looked up only when the model
+calls a tool, so an unknown project there keeps them. A failure of the answer model, and a client
+that goes away, keep them.
 
-The slowapi limits and the hourly assistant cap answer `429` with a `Retry-After` header in whole
-seconds: the time left in the limit's window, or until that user's hourly window closes.
+The slowapi limits and the user's and the address's hourly assistant caps answer `429` with a `Retry-After` header in whole
+seconds: the time left in the limit's window, or until that user's or that address's hourly
+window closes.
 `CORSMiddleware` lists the header in `expose_headers`, so the SPA can read it and start its retry
 timer.
 
@@ -537,6 +559,26 @@ unbounded result set. The GDPR export is the one deliberate exception to the lis
 Article 20 requires the full dataset. `api/README.md` records the exemption, and the route itself
 carries no note.
 
+Stored user text is cleaned of more than HTML. A project's name, description and unit and an
+opinion's position lose their tags and every character that renders as nothing: control characters
+except the line break and the tab, Unicode format characters (bidirectional overrides, zero-width
+characters, the soft hyphen), variation selectors and the other default-ignorable code points
+(`api/utils/invisible.py`, called from `sanitize_text`). Such a character could reorder what a
+reader sees or split a number in two. Some visible text changes with it: an emoji built with a
+zero-width joiner is stored as its separate emoji and one with a presentation selector as its plain
+form, while the line and paragraph separators and the braille blank (U+2800) are kept as visible
+space. A name that is empty after the cleaning is refused. User first and last names are not cleaned
+but refused when they hold one (`validate_name_format`).
+
+The cleaning strips tags but leaves `&`, `<` and `>` as typed, so "R&D" is stored as "R&D" and not
+as an HTML entity. The text is stored as plain text: React renders it as text nodes, the PDF
+renderer escapes it, the assistant's context cleaning removes angle brackets, and no page, export
+or e-mail renders it as HTML (e-mails do not carry these fields). A new place that puts this text
+into HTML must escape it. Cleaning never makes a value longer, so the text always fits its column.
+Text stored escaped before the sanitizer stopped escaping was decoded once by the data migration
+`3d7a9e5c1f42`.
+Input whose tags are nested five or more levels deep cannot be cleaned and is refused.
+
 Text a model writes reaches the browser only through the optional assistant panel, which
 renders answers with react-markdown limited to an element allowlist (`p`, `strong`, `em`,
 `ul`, `ol`, `li`, `code`, `br`, and `h1` to `h6` re-rendered as semibold paragraphs, with
@@ -571,8 +613,9 @@ check of its own, separate from the nine invariants. `assistant_enabled` default
 name is not `dev` or `prod` (compared stripped and case-insensitively, so an unknown or
 renamed environment is refused). The `prod` profile is a deploy like the dev service and is held to
 the rules that follow. On any deploy the validator also requires the three model roles to be `api`, since a local model
-server is not reachable there, and refuses `ASSISTANT_RATE_LIMIT_PER_HOUR` or
-`ASSISTANT_GLOBAL_TURNS_PER_HOUR` at `0`, which would switch the cap off. The model is shown each
+server is not reachable there, and refuses `ASSISTANT_RATE_LIMIT_PER_HOUR`,
+`ASSISTANT_ADDRESS_TURNS_PER_HOUR` or `ASSISTANT_GLOBAL_TURNS_PER_HOUR` at `0`, which would switch
+the cap off, and an address limit that is not below the global one. The model is shown each
 expert's name and position in the opinions block, except for members who objected to the assistant
 (`users.assistant_objection`, set through `PUT /api/v1/users/me`): their rows are left out for
 everyone but themselves. The result block still includes their values in the aggregates (mean,
@@ -589,7 +632,13 @@ another project's experts. The full list is in
 on, a deployed service must use the EU endpoint and a named project other than the local default,
 and the LangSmith library's own switches (`LANGSMITH_TRACING` and its `LANGCHAIN_` variants) and its
 `RUNS_ENDPOINTS` lists are refused there: `assistant_langsmith_enabled` is the only way to turn
-tracing on. The key, https and loopback checks stay in `_validate_assistant_providers`. The
+tracing on. The key, https and loopback checks stay in `_validate_assistant_providers`. On a
+deployed service with the assistant on the validator also pins each hosted role: the base URL host must be in
+`_ASSISTANT_PROVIDER_HOSTS` (exact match without regard to case, no user, password or port other than 443) and the model
+id must be in the role's reviewed set, both constants in `api/config.py`, so a changed variable
+cannot send prompts and the provider key to a host or model that nobody reviewed. It also refuses
+a mode outside `_ASSISTANT_DEPLOY_MODES` (`workflow` only): the tool modes wait for a review of
+their controls. The
 environment-name refusal, the hosted-roles rule and the tracing rules also fire when
 `RAILWAY_ENVIRONMENT_NAME` is set, so a Railway process that carries `TESTING=1` and slips past
 `is_deploy` is still held to them. The assistant router is registered only when the setting is on,
@@ -778,7 +827,10 @@ themselves. Allowed are `user_id`, `project_id`, `invitation_id`, `jti`, `sid`, 
 `status_code`, `duration_ms`, `row_count`, and the `reason` for refusing a request. The
 assistant's `assistant_turn` record also lists the sources a turn used, by number, title,
 section heading and layer; it never holds a source's excerpt, address or file path, or the
-question. Never
+question. The object storage failure records (`s3_upload_failed`, `s3_open_failed`,
+`s3_delete_failed` and the `s3_open_miss` record) carry the gateway's error code as
+`s3_error_code` and the HTTP status as `s3_http_status` when the gateway answered, never the
+gateway's message. Never
 logged, at any level: passwords and password hashes, raw JWTs, the CSRF cookie or header
 value, the email API key or bucket credentials, the `Authorization` header, any request or
 response body, raw email addresses, activation or reset tokens and the URLs carrying them,
@@ -807,35 +859,46 @@ Two specific traps are worth naming. First, `_digest()` in `api/auth/login_throt
 `api/auth/email_throttle.py` and `api/assistant/rate_limit.py` is a **plain, unkeyed** SHA-256 of
 the identifier. It exists to key the store, not to reach a log. Writing it out would rebuild
 exactly the oracle the key in `hash_email` prevents, so no record in those modules names the
-account. The two in `api/auth/` name the flow (`key_prefix`, `op`), and the assistant's names only
-its event. The address-scoped event belongs at the call site in
-`api/routes/auth.py`, which has the keyed tag. Second, `api/logging_config.py` pins
-`sqlalchemy.engine` at WARNING, and that logger must stay above DEBUG on any deployed
-service: its DEBUG level prints bound query parameters, which on this schema means bcrypt
-hashes, addresses, names, and reset-token hashes shipped to the log drain in the clear. That
-pin matters because the dev deploy now runs at `LOG_LEVEL=DEBUG` against a real database.
+account. That covers the traceback too: redis-py writes the text of a failed pipeline command, key
+included, into the error's message. A log traceback prints only the class of the error, and the
+error tracker's event holds no message of a Redis error, so for both the cut is a second layer.
+`api/redis_error_text.py` still cuts the error back to the server's reason before the three
+throttles and the revocation store log it, and the cut still decides the message the revocation
+store copies into the `RevocationStoreError` it raises. A connection error keeps the address of
+the store. The two in `api/auth/` name the flow (`key_prefix`, `op`), and the assistant's names
+only its event. The address-scoped event belongs at the call site in `api/routes/auth.py`, which
+has the keyed tag. Second, `api/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that
+logger must stay above DEBUG on any deployed service: its DEBUG level prints bound query
+parameters, which on this schema means bcrypt hashes, addresses, names, and reset-token hashes
+shipped to the log drain in the clear. That pin matters because the dev deploy now runs at
+`LOG_LEVEL=DEBUG` against a real database.
 
 The login lockout, the current-password lockout and the email cap all fail open, and that is
 now alerted rather than silent. A Redis outage lifts the per-account login lockout, the
 per-account current-password lockout and the per-address email cap while the request still
 succeeds, so each failure path logs `throttle_store_unavailable` naming the
 operation and the flow. Those records go out at **ERROR**, and that level is the alert. The app
-initializes Sentry without a `LoggingIntegration`, so the SDK's default `event_level` of
-ERROR is what turns a record into an issue, and an issue is the only thing that pages. At
+initializes Sentry with a `LoggingIntegration` whose `event_level` is ERROR (`api/main.py`),
+so ERROR is what turns a record into an issue, and an issue is the only thing that pages. At
 WARNING these records were a breadcrumb on some later event, which meant the brute-force
 lockout could stay off for the length of an outage with nothing raised anywhere, since the
 request it happened during returns normally, so there is no other symptom to notice. The
 accepted risk is unchanged. What changed is that it now announces itself. The assistant's
-hourly cap does not fail open. On a Redis error each process counts in its own memory with the
-same budget, so a store outage leaves a cap per process, not none, and the record
+hourly cap does not fail open: on a Redis error the turn is refused with `503` and the body of
+an unreachable model server, and nothing is counted in memory (a read timeout after Redis ran
+the count can leave at most one message counted until the window closes), since a per-process
+count that
+starts at zero would give a user who had spent the hour in Redis a second budget. The record
 `assistant_throttle_unavailable` goes out at ERROR. Where the assistant runs
 in production, the alert rule below fires for it as for the other throttles; on the dev
 service the record is for whoever reads its log.
 
 The level alone is not the whole alert, because the Sentry project's only other rule fires on
 *high priority* issues and Sentry does not necessarily rank a logged error that high. A
-dedicated rule, **"Fail-open throttle: store unavailable"** on the `python-fastapi` project,
-matches any event whose message contains `throttle store unavailable` and notifies on a new
+dedicated rule, **"Fail-open throttle: store unavailable"** on the `python-fastapi` project
+(the name stays from when the throttles only failed open), matches any event whose message
+contains `throttle store unavailable`. For the assistant's cap it now fires when a turn is
+refused, not when a fallback count starts. It notifies on a new
 issue, a regression, **or** five events in an hour. That last condition is what covers a
 second outage weeks later: by then the issue is neither new nor a regression, and a rule
 without it would stay silent exactly when the lockout is off again.
@@ -843,11 +906,13 @@ without it would stay silent exactly when the lockout is off again.
 The revocation store fails *closed* instead. A decode-path error surfaces as a plain 401,
 while a failed session write on login, refresh, or logout surfaces as a 503 through
 `revocation_store_unavailable_handler`, so a Redis outage is visible to the caller either
-way. It logs `revocation_store_unavailable` at WARNING rather than ERROR, because the
-request already failed and the caller already knows.
+way. The store's own record, `revocation_store_unavailable`, is at WARNING, because the
+request already fails and the caller already knows. A request that ends in the 503 also gets the
+handler's `revocation_store_request_failed` record at ERROR.
 
 Unhandled errors hit a catch-all `500` handler and, when `SENTRY_DSN` carries a value,
-Sentry.
+Sentry. The handler's `unhandled_exception` record carries `exception_type`, the class of the
+exception, and `root_cause_type`, the class of the first exception its traceback prints.
 
 Better Stack watches the deployed services from outside and from the logs. Besides the
 monitor on `https://www.becomify.app/`, two uptime monitors call `/api/v1/health` through
@@ -899,33 +964,167 @@ testing, not users.
 Sustained CPU above 70 % is not alerted. CPU is a Railway metric that Better Stack does not
 receive, so that trigger stays unwatched until it is decided where metrics live.
 
-What Sentry receives of a request, and the frame locals of a traceback, are limited by
-separate settings, and the product needs both. The request is reduced to an allowlist on every
-error event and every sampled transaction: `before_send` and `before_send_transaction` both run
-`api/sentry_filter.py`, which keeps the headers `host`, `accept`, `content-type` and
-`content-length` only, and removes the cookies, the request body, the environment block, the
-query string, and the client address on the user. The same filter removes the `ip` field from
-the data of log breadcrumbs and from the extras of an error event, because the SDK copies the
-extra fields of a log record there. The Redis integration is disabled
-(`disabled_integrations`), since it records the first argument of each command, which for the
-throttles and the revocation store is a key built from a digest or an id.
-`max_request_body_size="never"` keeps the SDK from attaching a body in the first place.
-`send_default_pii=False` stays on as well; it keeps the SDK's integrations from adding user
-data, and does not by itself remove what the filter removes.
-`include_local_variables=False` drops the frame locals of every traceback frame, which
-`send_default_pii` does not cover and which default to on: the auth handlers bind the parsed
-request body to a local, so with locals enabled a fault anywhere under `register`,
-`change-password`, or `reset-password` would ship `repr()` of that model to the tracker,
-meaning the plaintext passwords, or a reset token that is still redeemable. Sentry's own
-scrubber does not catch this, because it matches local *names* against a denylist and the
-leaking local goes by `data`. As a second layer, the credential fields in
-`api/schemas/auth.py` carry `repr=False`, so those values stay out of any `repr()`
-regardless of who calls it.
-The database engine is created with `hide_parameters=True` (`api/db/engine.py`), so
-SQLAlchemy leaves the bound values out of the parameter block of its exception messages and of
-the SQL echo. PostgreSQL's own error text is not affected: a constraint or type error can quote
-a value in its message or its `DETAIL` line. The one constraint on personal data, the unique
-email, is caught where it can fire (registration), so that text does not reach the tracker.
+What Sentry receives of a request, and the frame locals of a traceback, are limited by separate
+settings, and the product needs both. Two layers keep request data out, and each is tested without
+the other (`tests/unit/api/test_sentry_collection.py`). The first is the SDK's own `data_collection`
+option (sentry-sdk 3.0.2), which `data_collection()` in `api/sentry_filter.py` builds and
+`api/main.py` passes to `sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the
+query string, request bodies, model and GraphQL data, the parameters of a query and frame locals. So
+every key is set on purpose. `user_info` is off, which leaves the client address off events and
+spans. Cookies and the query string are off, and `http_bodies` is empty. The header allowlist names
+`host`, `accept`, `content-type` and `content-length`. `gen_ai`, `mcp`, `graphql` and `queues` are
+off, so no prompt, completion or message body is collected. `database_query_data` is off, so the
+breadcrumb of a query carries no bound parameter. `stack_frame_variables` is off, and
+`frame_context_lines` stays at 5, the source lines around each frame, of the app and of the
+libraries, as sentry-sdk 2 sent them by default. The SDK matches an allowlisted header name as a
+substring, so `accept-encoding` passes, and it replaces the value of any other header with
+`[Filtered]` and keeps the name. That is why the second layer applies the exact allowlist again. The
+settings `send_default_pii` and `include_local_variables` of sentry-sdk 2 no longer exist, and
+`user_info` and `stack_frame_variables` replace them. Frame locals matter because the auth handlers
+bind the parsed request body to a local, so with locals enabled a fault anywhere under `register`,
+`change-password`, or `reset-password` would ship `repr()` of that model to the tracker, meaning the
+plaintext passwords, or a reset token that is still redeemable. The frames of Starlette and FastAPI
+also hold the whole request, headers included, in their locals. Sentry's own scrubber does not catch
+this, because it matches local *names* against a denylist and the leaking local goes by `data`. No
+hook looks into frame variables, so frame locals are the one kind of request data that only the SDK
+setting keeps out. As a second line of defence, the credential fields in `api/schemas/auth.py` carry
+`repr=False`, so those values stay out of any `repr()` regardless of who calls it. The second layer
+is two hooks in `api/sentry_filter.py`. `before_send` runs `scrub_request_data` on every event,
+which includes the events of the logging integration and, outside the app's lifespan, of the SDK's
+unraisable-exception hook (inside it the app's own hook logs the exception and the logging
+integration reports it). It
+keeps the headers `host`, `accept`, `content-type` and `content-length` only, and removes the
+cookies, the request body, the environment block, the query string, and the client address on the
+user. It also removes the `ip` field from the data of log breadcrumbs and from the extras of an
+error event, because the SDK copies the extra fields of a log record there. In the breadcrumb of an
+outgoing request it cuts the credentials, the query string and the fragment off the address (`url`
+in the crumbs of the httpx and httpx2 integrations, `url.full` in those of the stdlib and boto3
+ones) and drops `http.query`, `http.fragment`, `url.query` and `url.fragment`, because the SDK
+appends the fragment to that address whatever `data_collection` says. An address it cannot parse is
+dropped. The SDK masks credentials as `[Filtered]:[Filtered]@`, which does not parse with a host
+name or an IPv4 address, so such an address is dropped. With an IPv6 literal, whether it parses depends
+on the Python patch release: where it does, the address is kept without the credentials, and where
+it does not, the address is dropped. Since sentry-sdk 3 there
+are no transactions: a sampled request is a segment span, and `before_send_span` runs `scrub_span`
+on every span. It keeps the `http.request.header.*` attributes of the same four headers and drops
+the others, the request body, the user agent (which no `data_collection` key covers), the client
+address, every `user.*` attribute, the query attributes `http.query` and `url.query`, and
+`url.fragment`. It cuts the credentials, the query string and the fragment off `url.full`. Spans
+also carry the process command line, the database and storage host names and the storage object key,
+which holds a user id. None of them is a request value, and the logging rules allow ids. The SDK
+sends the original span, with every attribute, when this hook raises, so the function never raises.
+`max_request_body_size="never"` is a third guard behind the empty `http_bodies`. The Redis
+integration is disabled (`disabled_integrations`), since it records the first argument of each
+command, which for the throttles and the revocation store is a key built from a digest or an id.
+`LangchainIntegration`, `LanggraphIntegration` and `OpenAIIntegration` are disabled there too, since
+each enables itself when its package is installed, with the assistant extra, and reports a failed
+model call with the exception's message, which can hold a question or the model's text. Since
+sentry-sdk 3 the SDK no longer switches `OpenAIIntegration` off while `LangchainIntegration` is on,
+so all three are listed. A failure of the assistant reaches Sentry through its log record, which
+names the exception type only. The app passes `LoggingIntegration(level=None, event_level=ERROR,
+breadcrumb_level=INFO)`. An ERROR record becomes an issue and an INFO record becomes a breadcrumb.
+The request lines of the HTTP clients stay out of those breadcrumbs: `httpx`, `httpx2`, `urllib3`
+and `botocore` are pinned at WARNING in `api/logging_config.py`, because `httpx2` logs every request
+at INFO with its full URL and `urllib3` a redirect with its target and the new location. The
+WARNING records of `urllib3.connectionpool` and `urllib3.connection` carry a request target too,
+and the SDK's logging integration ignores both loggers by default. A test notices if it stops.
+No record is sent as a Sentry log, because such a log would carry the message and the extra fields
+of the record past both hooks. `attach_stacktrace` is off, as it was by default in sentry-sdk 2.
+Version 3 would attach the current stack to a message without an exception, and the issue of such an
+ERROR record, which is grouped by its message, would change. The SDK's dedupe integration drops the
+ERROR record of the handler for an exception that `UnhandledErrorMiddleware` has already reported,
+so that exception is one issue, marked unhandled. The database engine is created with
+`hide_parameters=True` (`api/db/engine.py`), so SQLAlchemy leaves the bound values out of the
+parameter block of its exception messages and of the SQL echo. PostgreSQL's own error text can still
+quote a value, in a `DETAIL` line or in the message of a type error, so `api/db/error_text.py`
+reduces it before it reaches Sentry or a log handler. A database error reaches Sentry and the logs
+as its exception type, the first line of its message cut at the first quote mark, the SQLSTATE and
+the constraint, table and column names; the `DETAIL`, `HINT` and `CONTEXT` lines and the SQL
+statement are dropped. The Sentry filter does this for every exception of an event's chain. The JSON
+and text log formatters, the Better Stack handler and Python's last-resort handler do it for the
+traceback of a log record. A traceback in a log record prints every other exception by its class
+name alone, because the message of any exception can hold what a user wrote. The frames and the
+chain of causes and contexts stay. `SafeTextFormatter` and the JSON formatter rebuild the traceback
+each time they format a record, so a handler that ran earlier with a plain formatter cannot leave
+the standard library's text for them to reuse. A class whose message is built from a type name and a
+code place can mark itself with `keeps_its_message` and then prints the first line of that message.
+Only `AssistantTurnFailedError` does, so a stream that fails after it started still shows the failed
+type and place. The error tracker's event carries no exception message other than two kinds. One is
+a database error's reduced text, which an unpaired entry from a SQLAlchemy or driver module also
+keeps. The other is the first line of a marked class. The Sentry filter sets the `value` of every
+entry of `exception.values` to an empty string, and the `type`, `module`, `mechanism` and frames
+stay. A database error keeps its reduced text, and an exception of a class marked
+`keeps_its_message` keeps the first line of its message when the filter can pair the event's entry
+with the exception. An entry it cannot pair is blanked, except one that names a SQLAlchemy or driver
+module, which keeps the first line of its message cut at the first quote mark. An exception of any
+other kind reported without a traceback reaches the tracker as its type alone, with no frames. A
+failed connection has no SQLSTATE, and its first line breaks off at the host name, so it also
+carries one fixed reason label, `(connection failure: <label>)`, and the Sentry event gets the tag
+`db.connection_failure` with the same label. The labels are `authentication`, `unknown_database`,
+`too_many_connections`, `unavailable`, `ssl`, `refused`, `timeout`, `dns`, `unreachable`, `closed`
+and `other`. The host, address, port, user and database name never appear.
+
+The formatters and the Sentry filter act on a logged traceback only, and a traceback prints the
+class name only, as above. The message and the arguments of a log record are literal text and
+fields: a caught exception reaches a log call only as `exc_info`, as its type name, or as the place
+it was raised (`raised_at`), apart from two listed functions that read a role tag (`role_of`) or an
+S3 error code and status (`_gateway_error_fields`) off it.
+`tests/unit/api/test_exception_text_in_logs.py` walks `api/` and fails on an exception variable in a
+log call outside these forms. It fails on the same in `print`, `warnings.warn` and these Sentry
+calls, matched by method name on any receiver: `capture_message`, `capture_event`,
+`set_context`, `set_extra`, `set_tag`, `set_tags`, `set_user` and `add_breadcrumb`. It also fails
+on the `traceback` functions `format_exc`, `print_exc`, `format_exception`,
+`format_exception_only`, `print_exception` and `print_last`, on a `TracebackException` built by
+its constructor or by `from_exception`, and on `sys.exc_info()`,
+`sys.exception()`, `sys.last_value` and `sys.last_exc`, wherever they are called or referenced,
+except `exc_info=sys.exc_info()` and `exc_info=sys.exception()` on a logger call. A plain
+assignment to or a delete of `sys.last_value` and `sys.last_exc` is not a read, while `+=` is, and a
+parameter hides a name imported from `sys` or `traceback` but never a module or a sink. `exc_info`
+is allowed on logger calls only. The rule does not follow a value derived from an exception, such as
+`message = str(error)`, an exception kept in a container or an attribute, or text put into the
+message of a new exception. The docstring of the test module lists everything else it does not
+follow.
+
+Three hooks of the interpreter and the event loop print the message on their own, past the
+formatters, to stderr, which Railway keeps: the loop's default handler, which puts the `repr()` of
+its context into a log message (for a task nobody awaited, that `repr()` holds
+`exception=<Type('message')>`), `threading.excepthook` and `sys.unraisablehook`. The lifespan
+installs `api/error_hooks.py` in their place at startup and puts the previous server-loop handler
+and the two hooks back at shutdown, even if another step of the shutdown raises. While the app runs,
+the handlers cover the server's event loop, the background loop that the vector store's connection
+pool runs its queries on (`make_engine` in `api/assistant/rag/store.py` sets it), every thread, and
+every unraisable exception. The loop handler logs the exception type and `exc_info` when the context
+holds an exception, and otherwise a warning with only the context's key names (`context_keys`). The
+thread and unraisable hooks log a literal message with the exception type and `exc_info`. All log on
+the `api.runtime` logger. None logs the asyncio context's message, task or future, or the unraisable
+object, and none calls the handler it replaced, since those end in the defaults that print the
+message. The thread hook never reads the thread, but the record is created in the failing thread, so
+the drain's standard thread-name field (Better Stack's `runtime.thread_name`) carries that thread's
+name, as it does for every other record from that thread. Thread names are set by code.
+
+The vector store's shared loop keeps its handler for the life of the process: the lifespan
+restores only the server loop and the two hooks. A process that never calls `setup_logging`, such
+as the ingest script (`scripts/assistant/ingest.py`), has no handler on the `api` loggers, so the
+standard library's last-resort handler prints these records with the standard formatter, which
+writes the exception's message in the traceback.
+
+`sys.excepthook` is not replaced. An exception that ends the process, and a traceback printed while
+the lifespan starts or stops, still go through the interpreter's and uvicorn's own output, which
+prints the message. Under uvicorn the lifespan has already restored the previous hooks when an
+exception escapes `asyncio.run`, so a replacement would never run.
+
+Before the lifespan starts and after it restores the previous hooks, the interpreter's defaults
+apply again. The `warnings` module and the `handleError` method of `logging` still write to
+stderr, and so does uvicorn's own startup output.
+
+Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration`,
+`ThreadingIntegration` and `UnraisablehookIntegration` are on, and `AsyncioIntegration` is not.
+For an unraisable exception, the hook above replaces the integration's own, so the event now comes
+through the logging integration (mechanism `logging`, marked handled) with an exception value that
+the filter empties. A thread still comes through the threading integration, which captures the
+exception before the hook runs, and the dedupe integration drops the event of the log record.
+`tests/unit/api/test_error_hooks.py` runs the loop, thread and unraisable paths with a marker text
+and looks for it in the output of both formatters, in the serialized envelopes and on stderr.
 
 The browser SDK needs its own guard, since the reset link carries its token in the query
 string: `frontend/src/main.tsx` installs `beforeSend` and `beforeBreadcrumb` hooks
@@ -982,7 +1181,7 @@ November 2026, with the exact-pins row added on 23 November 2026 and the pip-aud
 | CodeQL | Python, JavaScript/TypeScript and Actions, default query suite | GitHub default setup, on pull requests and weekly | On `dev` only |
 | SonarCloud | Code quality and security issues | `SonarCloud Analysis` in `ci.yml`, on pull requests and pushes to `prod` | Not on the quality gate |
 | Semgrep | The diff on a pull request, the whole tree on the weekly and manual runs | `semgrep.yml`, on pull requests into `dev` and `prod` | Yes |
-| Dependabot version updates | uv, npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the Node build image of the frontend, weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
+| Dependabot version updates | uv (the application and the scanner tooling in `scripts/dast`), npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the Node and nginx images of the frontend, weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
 | Dependabot alerts and security updates | Known advisories in the dependency graph | GitHub repository settings | No |
 | Secret scanning with push protection | Provider credential patterns | GitHub repository settings | Refuses the push instead |
 
@@ -999,11 +1198,12 @@ The ruleset `dev code scanning` covers `dev` and has no bypass actors. It refuse
 CodeQL reports a security alert of High or above, or an alert at error level. `prod`
 carries no such rule, and code reaches it only through `dev`.
 
-Some things are not covered. `dependabot.yml` has a `docker` entry only for the Node build
-stage of the frontend image, which is pinned to an exact tag. The nginx stage and the API
-image's `python:3.13-alpine` stages use moving tags that Dependabot does not bump. A pinned Node
-tag picks up a patch only through that pull request, so a Node fix can lag by up to about two
-weeks (the weekly run plus the 7-day cooldown) unless it is merged by hand sooner. Node runs
+Some things are not covered. `dependabot.yml` has a `docker` entry only for the frontend
+image: the Node build stage, pinned to an exact tag, and the nginx stage, pinned to the digest
+of its `alpine` tag. The API image's `python:3.13-alpine` stages use moving tags that Dependabot
+does not bump. A pinned Node tag picks up a patch only through that pull request, so a Node
+fix can lag by up to about two weeks (the weekly run plus the 7-day cooldown) unless it is
+merged by hand sooner. Node runs
 only in the build stage, not in the served image. Both images upgrade their distribution
 packages when they are built, so a build that does not reuse a cached upgrade layer takes
 Alpine's security fixes before the base image is refreshed, and the API runtime stage removes the base
@@ -1016,6 +1216,20 @@ the `node` image (the build stays on 22, the version CI uses), for the reasons i
 the comments beside those entries. Dependabot and fork pull requests get no repository secrets
 and a read-only token, so Semgrep skips them, SonarCloud has no token for them, and the image
 scan runs on them without uploading to code scanning.
+
+Dynamic scanning runs as `dast.yml`: on pull requests into `dev` from this repository, weekly,
+and by hand. The job starts the API and the frontend image on the runner and never touches a
+deployed host. Schemathesis and the ZAP API scan test the API; the ZAP baseline scan tests the
+frontend image. A run fails on a server error (the Content-Type variant included), on
+authentication that is not enforced, on one user's object returned to another user, on a ZAP
+alert of Medium risk or higher, on a scan that did not finish, and when the reports could not be
+stored. The API runs in the test profile, with the rate limiter off and the schema made by
+`create_all`, so rate limits are out of its reach. The API scan ignores ZAP's card-number rule
+(10062): random UUIDs trip it and the API holds no payment data. The public log and step summary
+carry totals per tool only, and the full reports go to a private repository with
+`DAST_REPORTS_TOKEN`. That token exists as an Actions secret and as a Dependabot secret, and
+losing the Dependabot copy turns Dependabot pull requests red. A manual run with `control` set
+starts an app with one planted fault and passes only when both API scanners report it.
 
 GitHub private vulnerability reporting is on. `.github/SECURITY.md` describes how to report.
 
@@ -1165,25 +1379,42 @@ for the exposed role), and the role-level
 `statement_timeout`/`idle_in_transaction_session_timeout`/ `lock_timeout`. Passwords stay
 out of the file: they live in Railway variables.
 
-`api/db/engine.py` hardens the connection itself. It requires TLS on deployed databases
-(`sslmode=require`), tags each connection with an `application_name`, and repeats the
-per-session statement and idle-in-transaction timeouts client-side through libpq `options`,
-so a single runaway query cannot monopolize the database. A laptop run outside tests,
-whose database is on a loopback host or a Unix socket, uses `sslmode=prefer` instead, so a
-local server without TLS still connects. The PostgreSQL in `docker/docker-compose.yml` has
-TLS on with the Debian image's self-signed certificate, because the compose `api` service
-reaches it as `db` and therefore requires TLS.
+`api/db/engine.py` hardens the connection itself. It tags each connection with an
+`application_name` and repeats the per-session statement and idle-in-transaction timeouts
+client-side through libpq `options`, so a single runaway query cannot monopolize the database.
+The TLS mode comes from `database_sslmode` in the same module, and `migrations/env.py` uses it
+for the Alembic connection too, so the pre-deploy migration follows the same rule as the backend:
 
-It stops at `require` and does not use `verify-full`. The databases run Railway's
-`postgres-ssl` image, whose `init-ssl.sh` signs the server certificate with a root CA that it
-generates itself on its own volume, not with a public CA. The image regenerates the certificate,
-with a new root, on boot when the certificate is missing, close to expiry or lacks `DNS:localhost`,
-and after a backup restore. A pinned root (`sslrootcert` with `verify-full`) would break silently
-at the next regeneration, and the backend could no longer reach the application database or the
-assistant's corpus database. The backend reaches both by their private-network names (see Network
-exposure below), so for its connections the residual risk is an active man-in-the-middle inside
-the project's private network. This was weighed again on 2026-11-24, with the same result:
-verification for the backend moves to the next hosting.
+- On a deployed service or any process on Railway the mode is never weaker than `require`. An
+  `sslmode` of `verify-ca` or `verify-full` in the URL is kept. Any other value, an empty or a
+  repeated one included, becomes `require`.
+- Elsewhere an `sslmode` in the URL is obeyed as written, `disable` included, so a laptop can
+  connect with `verify-full` and an `sslrootcert` set in the URL alone. A repeated `sslmode`
+  becomes `require`.
+- With no `sslmode` in the URL, a laptop run outside tests requires TLS unless its database is
+  on a loopback host or a Unix socket, where it uses `prefer`, so a local server without TLS
+  still connects. A test run uses `prefer`, since CI's service containers serve no TLS.
+
+The mode is always passed to the driver, `prefer` included, because an explicit `sslmode`
+keyword wins over `PGSSLMODE` and a service file. For that reason a migration or the app run
+through the SSH tunnel described below sets `sslmode=verify-full` and `sslrootcert` in its own URL, since the
+`PGSSLMODE` the tunnel exports does not reach it. The migrations also take the connect timeout
+and the TCP keepalives, but not the session timeouts, which would cut a long data migration
+short. The PostgreSQL in `docker/docker-compose.yml` has TLS on with the Debian image's
+self-signed certificate, because the compose `api` and `migrate` services reach it as `db` and
+therefore require TLS.
+
+On Railway the backend stays on `require`, and its URLs set no `verify-full`. The databases run
+Railway's `postgres-ssl` image, whose `init-ssl.sh` signs the server certificate with a root CA
+that it generates itself on its own volume, not with a public CA. The image regenerates the
+certificate, with a new root, on boot when the certificate is missing, close to expiry or lacks
+`DNS:localhost`, and after a backup restore. A pinned root (`sslrootcert` with `verify-full`)
+would break silently at the next regeneration, and the backend could no longer reach the
+application database or the assistant's corpus database. The backend reaches both by their
+private-network names (see Network exposure below), so for its connections the residual risk is
+an active man-in-the-middle inside the project's private network. This was weighed again on
+2026-11-24, with the same result: verification for the backend moves to the next hosting, whose
+URLs can then set `sslmode=verify-full` with an `sslrootcert`, which the rule above keeps.
 
 A dump and a corpus ingest do verify. They go through an SSH tunnel (`scripts/db/tunnel.sh`) and
 connect with `sslmode=verify-full` against the database's own root CA, which each run fetches

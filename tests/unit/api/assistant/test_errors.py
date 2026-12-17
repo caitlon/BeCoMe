@@ -5,6 +5,7 @@ from api.assistant.errors import (
     AssistantError,
     AssistantNotFoundError,
     AssistantRateLimitedError,
+    AssistantTurnFailedError,
     AssistantUnavailableError,
     AssistantUpstreamError,
 )
@@ -67,6 +68,20 @@ class TestChatErrorHierarchy:
         """
         assert issubclass(AssistantRateLimitedError, AssistantError)
 
+    def test_rate_limited_names_the_user_unless_told_it_was_the_address(self):
+        """
+        GIVEN AssistantRateLimitedError built with and without a reason
+        WHEN its attributes are inspected
+        THEN the reason is user by default and address when given, and the wait is kept
+        """
+        # WHEN
+        default = AssistantRateLimitedError("x", retry_after=7)
+        by_address = AssistantRateLimitedError("x", retry_after=9, reason="address")
+
+        # THEN
+        assert (default.reason, default.retry_after) == ("user", 7)
+        assert (by_address.reason, by_address.retry_after) == ("address", 9)
+
     def test_busy_is_an_assistant_error_and_carries_retry_after(self):
         """
         GIVEN AssistantBusyError built with a wait of 5 seconds and the process limit
@@ -92,3 +107,21 @@ class TestChatErrorHierarchy:
         """
         assert not issubclass(AssistantUnavailableError, AssistantUpstreamError)
         assert not issubclass(AssistantUpstreamError, AssistantUnavailableError)
+
+
+class TestAssistantTurnFailedError:
+    """A failed turn's error names the type and the place, in its message too."""
+
+    def test_the_message_names_the_type_and_the_place(self):
+        """
+        GIVEN an AssistantTurnFailedError for a ValueError raised at a place
+        WHEN it is turned into text, as a traceback or an error report does
+        THEN the text is the fixed sentence naming the type and the place, and the attributes
+            hold the same two values
+        """
+        # WHEN
+        error = AssistantTurnFailedError("ValueError", "api/x.py:12")
+
+        # THEN
+        assert str(error) == "a chat turn failed on ValueError raised at api/x.py:12"
+        assert (error.failed_type, error.where) == ("ValueError", "api/x.py:12")

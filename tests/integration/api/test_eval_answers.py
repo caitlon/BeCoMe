@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+import httpx
 import langsmith as ls
 import psycopg
 import pytest
@@ -28,7 +29,11 @@ from api.assistant import deps
 from api.assistant.agent import tracing
 from api.assistant.agent.prompt import SYSTEM_PROMPT
 from api.assistant.rag.retrieval import RetrievedChunk
-from api.assistant.rate_limit import get_assistant_global_throttle, get_assistant_throttle
+from api.assistant.rate_limit import (
+    get_assistant_address_throttle,
+    get_assistant_global_throttle,
+    get_assistant_throttle,
+)
 from api.config import get_settings
 from tests.integration.api.conftest import create_project, register_and_login, stored_accounts
 from tests.shared.assistant_fakes import (
@@ -54,6 +59,7 @@ GOOD_ROW = json.dumps({"id": "q0", "arm": "cli", "status": "ok"})
 _ENV = {
     "ASSISTANT_MODE": "workflow",
     "ASSISTANT_RATE_LIMIT_PER_HOUR": "0",
+    "ASSISTANT_ADDRESS_TURNS_PER_HOUR": "0",
     "ASSISTANT_GLOBAL_TURNS_PER_HOUR": "0",
     "ASSISTANT_RETRIEVAL_K": "3",
     "ASSISTANT_LANGSMITH_ENABLED": "false",
@@ -88,6 +94,7 @@ def _reset() -> None:
     deps.clear_caches()
     get_assistant_throttle.cache_clear()
     get_assistant_global_throttle.cache_clear()
+    get_assistant_address_throttle.cache_clear()
 
 
 @pytest.fixture(autouse=True)
@@ -209,7 +216,13 @@ class TestRunEval:
         assert (first["status"], first["answer"]) == ("ok", "It combines two.")
         assert first["question"] == "What does BeCoMe combine?"
         assert (first["lang"], first["project"], first["tool_calls"]) == ("en", None, [])
-        assert set(first["checks"]) == {"citations_valid", "numbers_grounded", "ungrounded_numbers"}
+        assert set(first["checks"]) == {
+            "citations_valid",
+            "numbers_grounded",
+            "ungrounded_numbers",
+            "project_name_numbers",
+            "expert_name_numbers",
+        }
         assert [(s["n"], s["has_url"]) for s in first["sources"]] == [(1, True), (2, False)]
         assert set(first["sources"][0]) == {"n", "title", "section", "layer", "has_url"}
         assert isinstance(first["latency_s"], float)
@@ -263,7 +276,7 @@ class TestRunEval:
         """
         GIVEN a question about another user's project, a plain one, and a model with one answer
         WHEN the runner asks three questions
-        THEN the tenant check's 404 and the model's exception are rows, and the plain one is ok
+        THEN the tenant check's 404 and the 500 of the model's failure are rows, and the plain one is ok
         """
         # GIVEN
         model = _scripted("Plain answer.")
@@ -283,8 +296,43 @@ class TestRunEval:
         assert (first["status"], first["answer"], first["usage"]) == ("http_404", None, None)
         assert OTHER_PROJECT not in _shown(model)
         assert second["status"] == "ok"
-        assert third["status"] == "IndexError"
+        assert third["status"] == "http_500"
         assert (summary["ok"], summary["failed"]) == (1, 2)
+
+    def test_a_transport_error_becomes_a_row_and_the_run_goes_on(
+        self, assistant_settings, client, tmp_path, monkeypatch
+    ):
+        """
+        GIVEN an http client whose first request raises httpx.ConnectError
+        WHEN the runner asks two questions
+        THEN the first row's status is the error's type name and the second question is still asked
+        """
+        # GIVEN
+        fixtures = _setup(client, _scripted("Unused."))
+        questions = [
+            {"id": "q1", "question": "What is BeCoMe?"},
+            {"id": "q2", "question": "And again?"},
+        ]
+        output = tmp_path / "out.jsonl"
+        asked: list[str] = []
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            asked.append(request.url.path)
+            if len(asked) == 1:
+                raise httpx.ConnectError("no route", request=request)
+            return httpx.Response(404)
+
+        monkeypatch.setattr(ea.httpx, "ASGITransport", lambda app: httpx.MockTransport(handler))
+
+        # WHEN
+        summary = _run(client, fixtures, questions, output)
+
+        # THEN
+        first, second = _rows(output)
+        assert (first["id"], first["status"], first["answer"]) == ("q1", "ConnectError", None)
+        assert (second["id"], second["status"]) == ("q2", "http_404")
+        assert len(asked) == 2
+        assert (summary["ok"], summary["failed"], summary["stop"]) == (0, 2, None)
 
     def test_done_rows_of_the_same_arm_are_skipped(self, assistant_settings, client, tmp_path):
         """
@@ -857,7 +905,7 @@ class TestFailureHandling:
 
         # THEN
         assert (plain["rows"], retried["rows"]) == (0, 1)
-        assert [row["status"] for row in _rows(output)] == ["RuntimeError", "ok"]
+        assert [row["status"] for row in _rows(output)] == ["http_500", "ok"]
         assert ea.latest_rows(output)[("q1", "test-arm")]["status"] == "ok"
 
     def test_three_failures_in_a_row_stop_the_run_with_exit_3(
@@ -898,7 +946,7 @@ class TestFailureHandling:
 
         # THEN
         assert (stopped, rows_after_stop) == (3, 3)
-        assert "RuntimeError" in message
+        assert "http_500" in message
         assert "--retry-failed" in message
         assert (second, asked_by_second) == (0, 22)
         assert "unresolved=3" in second_out

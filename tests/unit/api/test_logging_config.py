@@ -3,12 +3,25 @@
 import json
 import logging
 from logging.handlers import RotatingFileHandler
+from unittest.mock import patch
 
 import pytest
 
 from api.config import Environment, Settings
-from api.logging_config import _EXTERNAL_LOG_LEVELS, JsonLogFormatter, setup_logging
+from api.logging_config import (
+    _EXTERNAL_LOG_LEVELS,
+    JsonLogFormatter,
+    SafeTextFormatter,
+    setup_logging,
+)
 from api.logging_context import ContextFilter
+from tests.shared.database_errors import (
+    CONNECT_NAMES,
+    SENTINEL,
+    psycopg2_connection_refused,
+    psycopg2_unique_violation,
+    raised,
+)
 
 _CONFIGURED_LOGGERS = ("api", *_EXTERNAL_LOG_LEVELS)
 
@@ -177,7 +190,8 @@ class TestJsonLogFormatter:
         """
         GIVEN a record created from an active exception
         WHEN JsonLogFormatter formats it
-        THEN the traceback is included under an exception field
+        THEN the traceback is included under an exception field, naming the type and not the
+            message
         """
         # GIVEN
         formatter = JsonLogFormatter()
@@ -192,7 +206,228 @@ class TestJsonLogFormatter:
         parsed = json.loads(formatter.format(record))
 
         # THEN
-        assert "ValueError: boom" in parsed["exception"]
+        assert parsed["exception"].splitlines()[-1] == "ValueError"
+        assert "ValueError: boom" not in parsed["exception"]
+
+
+class _PlainHandler(logging.Handler):
+    """Stands in for ``LogtailHandler``, which would start a network thread."""
+
+    def __init__(self, source_token: str, host: str) -> None:
+        super().__init__()
+
+    def emit(self, record: logging.LogRecord) -> None:
+        pass
+
+
+def _database_error_record() -> logging.LogRecord:
+    """Build an ERROR record whose traceback holds a unique violation that quotes a value."""
+    wrapped, orig = psycopg2_unique_violation()
+    return _make_record(
+        name="api.test",
+        level=logging.ERROR,
+        msg="Unhandled exception",
+        exc_info=raised(wrapped, orig),
+    )
+
+
+def _plain_error_record(text: str) -> logging.LogRecord:
+    """Build an ERROR record whose exception is not a database error and holds ``text``."""
+    import sys
+
+    try:
+        raise KeyError(text)
+    except KeyError:
+        return _make_record(
+            name="api.test", level=logging.ERROR, msg="Unhandled exception", exc_info=sys.exc_info()
+        )
+
+
+class TestDatabaseErrorTextInLogs:
+    """Every handler this module builds prints database errors without the quoted values."""
+
+    @staticmethod
+    def _assert_reduced(output: str) -> None:
+        assert SENTINEL not in output
+        assert "DETAIL" not in output
+        assert "INSERT INTO" not in output
+        assert "UniqueViolation" in output
+
+    def test_json_formatter_reduces_the_exception_field(self):
+        """
+        GIVEN a record whose traceback holds a unique violation that quotes a value
+        WHEN JsonLogFormatter formats it
+        THEN the exception field still names the error and holds no value, DETAIL or statement
+        """
+        # GIVEN
+        record = _database_error_record()
+
+        # WHEN
+        parsed = json.loads(JsonLogFormatter().format(record))
+
+        # THEN
+        self._assert_reduced(parsed["exception"])
+        assert parsed["message"] == "Unhandled exception"
+
+    def test_local_text_formatter_reduces_the_traceback(self):
+        """
+        GIVEN the development profile on a laptop
+        WHEN its stream handler formats a record with a unique violation
+        THEN the traceback in the line holds no value, DETAIL or statement
+        """
+        # GIVEN
+        setup_logging(_settings(environment=Environment.DEV))
+        handler = logging.getLogger("api").handlers[0]
+
+        # WHEN
+        output = handler.format(_database_error_record())
+
+        # THEN
+        self._assert_reduced(output)
+        assert "Unhandled exception" in output
+
+    def test_better_stack_handler_ships_a_reduced_message(self):
+        """
+        GIVEN Better Stack settings and a handler that stands in for the real one
+        WHEN the handler formats a record with a unique violation
+        THEN the shipped text keeps the message and holds no value, DETAIL or statement
+        """
+        # GIVEN
+        settings = _settings(
+            betterstack_source_token="tok",
+            betterstack_ingesting_host="s1.example.betterstackdata.com",
+        )
+        with patch("api.logging_config.LogtailHandler", _PlainHandler):
+            setup_logging(settings)
+        handler = next(h for h in logging.getLogger("api").handlers if isinstance(h, _PlainHandler))
+
+        # WHEN
+        output = handler.format(_database_error_record())
+
+        # THEN
+        self._assert_reduced(output)
+        assert output.startswith("Unhandled exception")
+
+    def test_last_resort_handler_prints_a_reduced_traceback(self, monkeypatch):
+        """
+        GIVEN setup_logging has run
+        WHEN the last-resort handler formats a record with a unique violation
+        THEN the traceback holds no value, DETAIL or statement
+        """
+        # GIVEN
+        last_resort = logging.lastResort
+        assert last_resort is not None
+        monkeypatch.setattr(last_resort, "formatter", None)
+        setup_logging(_settings())
+
+        # WHEN
+        output = last_resort.format(_database_error_record())
+
+        # THEN
+        self._assert_reduced(output)
+
+    def test_better_stack_handler_ships_a_non_database_error_by_its_class(self):
+        """
+        GIVEN Better Stack settings and a handler that stands in for the real one
+        WHEN the handler formats a record whose exception holds a text
+        THEN the shipped text names the class and not the text
+        """
+        # GIVEN
+        import uuid
+
+        text = f"secret-{uuid.uuid4().hex}"
+        settings = _settings(
+            betterstack_source_token="tok",
+            betterstack_ingesting_host="s1.example.betterstackdata.com",
+        )
+        with patch("api.logging_config.LogtailHandler", _PlainHandler):
+            setup_logging(settings)
+        handler = next(h for h in logging.getLogger("api").handlers if isinstance(h, _PlainHandler))
+
+        # WHEN
+        output = handler.format(_plain_error_record(text))
+
+        # THEN
+        assert text not in output
+        assert output.splitlines()[-1] == "KeyError"
+
+    def test_last_resort_handler_prints_a_non_database_error_by_its_class(self, monkeypatch):
+        """
+        GIVEN setup_logging has run
+        WHEN the last-resort handler formats a record whose exception holds a text
+        THEN the traceback names the class and not the text
+        """
+        # GIVEN
+        import uuid
+
+        text = f"secret-{uuid.uuid4().hex}"
+        last_resort = logging.lastResort
+        assert last_resort is not None
+        monkeypatch.setattr(last_resort, "formatter", None)
+        setup_logging(_settings())
+
+        # WHEN
+        output = last_resort.format(_plain_error_record(text))
+
+        # THEN
+        assert text not in output
+        assert output.splitlines()[-1] == "KeyError"
+
+    @pytest.mark.parametrize("formatter", [JsonLogFormatter(), SafeTextFormatter()])
+    def test_traceback_text_without_an_exception_is_not_written(self, formatter):
+        """
+        GIVEN a record that carries traceback text but no exception, as a socket handler's
+            receiver builds it
+        WHEN the text or the JSON formatter writes it
+        THEN the text is not in the output
+        """
+        # GIVEN
+        import uuid
+
+        text = f"secret-{uuid.uuid4().hex}"
+        record = _make_record(name="api.test", level=logging.ERROR, msg="Unhandled exception")
+        record.exc_text = f"KeyError: {text}"
+
+        # WHEN
+        output = formatter.format(record)
+
+        # THEN
+        assert text not in output
+
+    def test_cached_traceback_on_the_record_is_the_reduced_one(self):
+        """
+        GIVEN a record formatted by the safe text formatter
+        WHEN the traceback the base class cached on the record is read
+        THEN it holds no value, DETAIL or statement
+        """
+        # GIVEN
+        record = _database_error_record()
+
+        # WHEN
+        SafeTextFormatter().format(record)
+
+        # THEN
+        assert record.exc_text is not None
+        self._assert_reduced(record.exc_text)
+
+    @pytest.mark.parametrize("formatter", [JsonLogFormatter(), SafeTextFormatter()])
+    def test_failed_connection_logs_its_reason_and_no_name(self, formatter):
+        """
+        GIVEN a record whose traceback holds a refused connection that names a host, an address
+            and a port
+        WHEN the JSON formatter and the text formatter format it
+        THEN the output holds the reason label
+        AND no host, address, port, user or database name
+        """
+        exc_info = raised(*psycopg2_connection_refused())
+        record = _make_record(
+            name="api.test", level=logging.ERROR, msg="Unhandled exception", exc_info=exc_info
+        )
+
+        output = formatter.format(record)
+
+        assert "(connection failure: refused)" in output
+        assert not [name for name in CONNECT_NAMES if name in output]
 
 
 class TestSetupLogging:
@@ -514,6 +749,28 @@ class TestExternalLoggers:
         assert logging.getLogger("api").level == logging.DEBUG
         assert logging.getLogger("sqlalchemy.engine").level == logging.WARNING
 
+    @pytest.mark.parametrize("name", ["httpx", "httpx2", "urllib3", "botocore"])
+    def test_url_carrying_client_loggers_stay_at_warning_when_log_level_is_debug(self, name):
+        """
+        GIVEN settings asking for DEBUG everywhere
+        WHEN setup_logging runs
+        THEN the logger of each HTTP client that logs a request's address is pinned at WARNING
+
+        Regression guard for a leak of request addresses: the INFO records of these clients
+        carry the full URL of an outgoing request, query string, fragment and credentials
+        included (httpx and httpx2 log every request, urllib3 a redirect with its target and
+        location). They would reach the log drain, and as Sentry breadcrumbs the error
+        tracker, which the filter of the request breadcrumb does not cover.
+        """
+        # GIVEN
+        settings = _settings(log_level="DEBUG")
+
+        # WHEN
+        setup_logging(settings)
+
+        # THEN
+        assert logging.getLogger(name).level == logging.WARNING
+
     def test_repeated_calls_do_not_stack_external_handlers(self):
         """
         GIVEN setup_logging has already run
@@ -561,7 +818,7 @@ class TestSentryInit:
         """
         GIVEN settings carrying a Sentry DSN
         WHEN _init_sentry runs
-        THEN sentry_sdk.init is called once with PII sending disabled
+        THEN sentry_sdk.init is called once with the user data of the SDK switched off
         """
         # GIVEN
         from unittest.mock import MagicMock, patch
@@ -577,7 +834,7 @@ class TestSentryInit:
             _init_sentry(settings)
 
         mock_init.assert_called_once()
-        assert mock_init.call_args.kwargs["send_default_pii"] is False
+        assert mock_init.call_args.kwargs["data_collection"]["user_info"] is False
 
     def test_skipped_when_dsn_absent(self):
         """

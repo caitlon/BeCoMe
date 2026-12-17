@@ -8,11 +8,14 @@ from contextlib import asynccontextmanager, suppress
 import sentry_sdk
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sentry_sdk.integrations import DidNotEnable, Integration
+from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
 from slowapi.errors import RateLimitExceeded
 
 from api.config import Environment, Settings, get_settings
 from api.db.engine import create_db_and_tables, warm_up_connection_pool
+from api.error_hooks import install_error_hooks
 from api.logging_config import setup_logging
 from api.middleware.body_size import BodySizeLimitMiddleware
 from api.middleware.csrf import CSRFMiddleware
@@ -23,7 +26,7 @@ from api.middleware.request_logging import RequestLoggingMiddleware
 from api.middleware.security_headers import SecurityHeadersMiddleware
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from api.routes import auth, calculate, health, invitations, opinions, projects, users
-from api.sentry_filter import scrub_request_data
+from api.sentry_filter import data_collection, scrub_request_data, scrub_span
 from api.startup_checks import run_startup_checks
 
 logger = logging.getLogger("api.main")
@@ -38,7 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     The backends are checked in a background task once the app has started, so
     the app serves at once, and the task is cancelled if it is still running at
     shutdown, including when the app exits on an exception. Test runs skip the
-    checks, which would reach the network.
+    checks, which would reach the network. It also installs the loop handler and the thread and
+    unraisable hooks of ``api/error_hooks.py`` and puts the previous ones back at shutdown.
     """
     settings = get_settings()
     lifecycle = {"api_version": settings.api_version, "environment": settings.environment.value}
@@ -48,25 +52,32 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # instead of paying the TCP + TLS + auth cost (a no-op for SQLite/test runs).
     warm_up_connection_pool()
     logger.info("Application started", extra={"event": "app_startup", **lifecycle})
-    checks = None if settings.testing else asyncio.create_task(run_startup_checks(settings))
+    # Before the checks task exists, so its failures and those of every task and thread the
+    # app starts reach handlers that keep the message of an exception out of stderr.
+    restore_error_hooks = install_error_hooks(asyncio.get_running_loop())
     try:
-        yield
-    finally:
-        if checks is not None:
-            checks.cancel()
-            with suppress(asyncio.CancelledError):
-                await checks
-        if settings.assistant_enabled:
-            # Imported only when the flag is on, like the router in create_app(), so a
-            # deployed process never loads the assistant package.
-            from api.assistant.agent.tracing import shutdown_tracing
-            from api.assistant.deps import close_assistant_resources
+        checks = None if settings.testing else asyncio.create_task(run_startup_checks(settings))
+        try:
+            yield
+        finally:
+            if checks is not None:
+                checks.cancel()
+                with suppress(asyncio.CancelledError):
+                    await checks
+            if settings.assistant_enabled:
+                # Imported only when the flag is on, like the router in create_app(), so a
+                # deployed process never loads the assistant package.
+                from api.assistant.agent.tracing import shutdown_tracing
+                from api.assistant.deps import close_assistant_resources
 
-            try:
-                shutdown_tracing()
-            finally:
-                await close_assistant_resources()
-        logger.info("Application stopped", extra={"event": "app_shutdown", **lifecycle})
+                try:
+                    shutdown_tracing()
+                finally:
+                    await close_assistant_resources()
+            logger.info("Application stopped", extra={"event": "app_shutdown", **lifecycle})
+    finally:
+        # Outermost, so the interpreter's own hooks come back even when the cleanup above raises.
+        restore_error_hooks()
 
 
 def _init_sentry(settings: Settings) -> None:
@@ -76,31 +87,70 @@ def _init_sentry(settings: Settings) -> None:
     exception a route raises is reported by ``UnhandledErrorMiddleware``; one
     that escapes to Starlette's ``ServerErrorMiddleware`` is reported by the
     integration. A no-op when the DSN is unset, which keeps development and
-    tests offline. Request data is reduced to an allowlist by
-    :func:`api.sentry_filter.scrub_request_data`.
+    tests offline.
+
+    What the SDK collects is set by :func:`api.sentry_filter.data_collection`, and two hooks
+    apply the allowlist again on the result: :func:`api.sentry_filter.scrub_request_data` for
+    every event, which also empties the value of every exception (a database error keeps its
+    reduced text, and an exception of a marked class keeps the first line of its message), and
+    :func:`api.sentry_filter.scrub_span` for every span. There are no transactions: a sampled
+    request is a segment span. The logging integration turns an ERROR record into an event and
+    an INFO record into a breadcrumb, and sends no record as a Sentry log. The SDK attaches no
+    stack trace to an event that has no exception, so such an ERROR record stays grouped by its
+    message. The Redis integration is switched off, and so are ``LangchainIntegration``,
+    ``LanggraphIntegration`` and ``OpenAIIntegration``: the assistant's failures reach Sentry
+    through its log record.
 
     :param settings: Application settings.
     """
     if settings.sentry_dsn:
+        disabled_integrations: list[Integration] = [
+            # The Redis integration records command keys, which hold token and session
+            # ids and a digest of the email address.
+            RedisIntegration()
+        ]
+        # LangchainIntegration, LanggraphIntegration and OpenAIIntegration enable themselves
+        # when their package is installed, and each reports a failed model call with the
+        # exception's message. All three are listed because switching one off leaves the others on.
+        # DidNotEnable is suppressed because each package comes only with the assistant
+        # extra, and then the integration cannot enable itself.
+        with suppress(DidNotEnable):
+            from sentry_sdk.integrations.langchain import LangchainIntegration
+
+            disabled_integrations.append(LangchainIntegration())
+        with suppress(DidNotEnable):
+            from sentry_sdk.integrations.langgraph import LanggraphIntegration
+
+            disabled_integrations.append(LanggraphIntegration())
+        with suppress(DidNotEnable):
+            from sentry_sdk.integrations.openai import OpenAIIntegration
+
+            disabled_integrations.append(OpenAIIntegration())
         sentry_sdk.init(
             dsn=settings.sentry_dsn,
             traces_sample_rate=0.1,
             environment=settings.environment.value,
-            # Keeps the SDK's integrations from adding user data of their own. The request
-            # data that is attached anyway is cut down by the filter below.
-            send_default_pii=False,
-            # Frame locals are a separate switch that send_default_pii does not cover, and
-            # they default to on. Auth handlers bind the parsed body to a local, so a fault
-            # anywhere in the request would ship repr(ChangePasswordRequest) to the
-            # tracker, meaning the plaintext passwords or a still-valid reset token.
-            include_local_variables=False,
-            # The Redis integration records command keys, which hold token and session
-            # ids and a digest of the email address.
-            disabled_integrations=[RedisIntegration()],
-            # Request data is reduced to an allowlist (api/sentry_filter.py).
+            # What the SDK collects, key by key (api/sentry_filter.py). This replaces the
+            # 2.x switches send_default_pii and include_local_variables; the SDK's defaults
+            # for it collect the user, the query string, bodies and frame locals.
+            data_collection=data_collection(),
+            disabled_integrations=disabled_integrations,
+            # The logging integration is not installed unless it is passed: an ERROR record
+            # becomes an issue, an INFO record becomes a breadcrumb and no record leaves as a
+            # Sentry log, which would carry its message and extra fields.
+            integrations=[
+                LoggingIntegration(
+                    level=None, event_level=logging.ERROR, breadcrumb_level=logging.INFO
+                )
+            ],
+            # Since 3.0 the SDK attaches the current stack to every message without an
+            # exception. That would change the grouping of an ERROR record without one,
+            # which is grouped by its message.
+            attach_stacktrace=False,
+            # A second layer behind data_collection, whose http_bodies is empty.
             max_request_body_size="never",
             before_send=scrub_request_data,
-            before_send_transaction=scrub_request_data,
+            before_send_span=scrub_span,
         )
 
 
@@ -239,12 +289,16 @@ def create_app() -> FastAPI:
     if settings.assistant_enabled:
         from api.assistant.errors import (
             AssistantBusyError,
+            AssistantError,
+            AssistantNotFoundError,
             AssistantRateLimitedError,
             AssistantUnavailableError,
             AssistantUpstreamError,
         )
         from api.assistant.exception_handlers import (
             assistant_busy_handler,
+            assistant_error_handler,
+            assistant_not_found_handler,
             assistant_rate_limited_handler,
             assistant_unavailable_handler,
             assistant_upstream_handler,
@@ -254,11 +308,14 @@ def create_app() -> FastAPI:
         app.include_router(assistant.router)
         # Registered here, not in EXCEPTION_MAP, so a deployed process never imports
         # the assistant package to build its error table. A specific class outranks
-        # the BeCoMeAPIError handler, so these answer before the generic one.
+        # the BeCoMeAPIError handler, and a subclass's own handler outranks the
+        # AssistantError one, so these answer before the generic ones.
         app.add_exception_handler(AssistantBusyError, assistant_busy_handler)  # type: ignore[arg-type]
         app.add_exception_handler(AssistantRateLimitedError, assistant_rate_limited_handler)  # type: ignore[arg-type]
         app.add_exception_handler(AssistantUnavailableError, assistant_unavailable_handler)  # type: ignore[arg-type]
         app.add_exception_handler(AssistantUpstreamError, assistant_upstream_handler)  # type: ignore[arg-type]
+        app.add_exception_handler(AssistantNotFoundError, assistant_not_found_handler)  # type: ignore[arg-type]
+        app.add_exception_handler(AssistantError, assistant_error_handler)  # type: ignore[arg-type]
 
     return app
 

@@ -20,6 +20,14 @@ position, which an opinions row shows after the name.
 The functions that write a data block (``render_project``, ``render_project_list``,
 ``render_opinions``) are public: the chat service calls the same ones for what it
 fetches ahead of the model, so a fact is written one way wherever the model meets it.
+Each has a companion (``project_values``, ``project_list_values``, ``opinion_values``, and
+``result_values`` in the prompt module) that lists only the numbers of the data, written
+the way the block writes them. Those values, and not the blocks, ground the number check,
+so a number typed into a name or a description grounds nothing. A second companion per
+block (``project_copies``, ``project_list_copies``, ``opinion_copies``) lists the names the
+block shows, as it shows them: the digits of one an answer repeats verbatim are reported as
+coming from the name, not from the data. The unit, the description and an expert's position
+are not copies.
 """
 
 import logging
@@ -32,6 +40,7 @@ from langchain_core.tools import BaseTool
 from api.assistant.agent.context import AssistantContext
 from api.assistant.agent.masking import (
     EXPERT_LABEL,
+    EXPERT_LIMIT,
     ROW_HEAD_END,
     ROW_MARK,
     TurnRoster,
@@ -40,10 +49,12 @@ from api.assistant.agent.masking import (
 )
 from api.assistant.agent.prompt import (
     LABEL_LIMIT,
+    PROJECT_DATA_TAG,
     clean_text,
-    format_excerpt,
     format_number,
     render_context_block,
+    render_excerpts,
+    result_values,
 )
 from api.assistant.errors import AssistantNotFoundError, AssistantUpstreamError
 from api.assistant.upstream import UNAVAILABLE_ERRORS, role_of
@@ -115,7 +126,7 @@ def _block(lines: Sequence[str]) -> str:
     :param lines: The block's lines, already cleaned.
     :return: The finished block.
     """
-    return "\n".join(["<project_data>", *lines, "</project_data>"])
+    return "\n".join([f"<{PROJECT_DATA_TAG}>", *lines, f"</{PROJECT_DATA_TAG}>"])
 
 
 def render_project(project: ProjectView) -> str:
@@ -139,6 +150,26 @@ def render_project(project: ProjectView) -> str:
     )
 
 
+def project_values(project: ProjectView) -> list[str]:
+    """List the numbers of a project's structured data, as :func:`render_project` writes them.
+
+    :param project: The project's allowlisted details.
+    :return: The scale's lower and upper bound; never the name, description or unit. The
+        name goes through :func:`project_copies`.
+    """
+    return [format_number(project.scale_min), format_number(project.scale_max)]
+
+
+def project_copies(project: ProjectView) -> list[str]:
+    """List the free text of a project the model may repeat, as :func:`render_project` writes it.
+
+    :param project: The project's allowlisted details.
+    :return: The name, cleaned and cut as the block shows it; never the description, the unit
+        or the role.
+    """
+    return [clean_text(project.name, _NAME_LIMIT)]
+
+
 def render_project_list(projects: Sequence[ProjectBrief]) -> str:
     """Render the caller's projects as a data block.
 
@@ -157,6 +188,30 @@ def render_project_list(projects: Sequence[ProjectBrief]) -> str:
     if len(projects) > _MAX_PROJECTS:
         lines.append(f"... and {len(projects) - _MAX_PROJECTS} more projects")
     return _block(lines)
+
+
+def project_list_values(projects: Sequence[ProjectBrief]) -> list[str]:
+    """List the numbers of a project list, as :func:`render_project_list` writes them.
+
+    :param projects: The caller's projects.
+    :return: The count, the id of each project the block shows and, when the block says
+        so, how many more there are; never a name. The names go through
+        :func:`project_list_copies`.
+    """
+    values = [str(len(projects))]
+    values += [clean_text(project.id, _ID_LIMIT) for project in projects[:_MAX_PROJECTS]]
+    if len(projects) > _MAX_PROJECTS:
+        values.append(str(len(projects) - _MAX_PROJECTS))
+    return values
+
+
+def project_list_copies(projects: Sequence[ProjectBrief]) -> list[str]:
+    """List the names of a project list, as :func:`render_project_list` writes them.
+
+    :param projects: The caller's projects.
+    :return: The name of each project the block shows, cleaned and cut as the block shows it.
+    """
+    return [clean_text(project.name, _NAME_LIMIT) for project in projects[:_MAX_PROJECTS]]
 
 
 # The count line that opens an opinions block, and the shape of one opinion row, written
@@ -199,6 +254,35 @@ def render_opinions(opinions: Sequence[OpinionView]) -> str:
     if len(opinions) > _MAX_OPINIONS:
         lines.append(f"... and {len(opinions) - _MAX_OPINIONS} more opinions")
     return _block(lines)
+
+
+def opinion_values(opinions: Sequence[OpinionView]) -> list[str]:
+    """List the numbers of an opinions list, as :func:`render_opinions` writes them.
+
+    :param opinions: The project's opinions.
+    :return: The count, the four numbers of each opinion the block shows and, when the
+        block says so, how many more there are; never a name or a position. The names go
+        through :func:`opinion_copies`.
+    """
+    values = [str(len(opinions))]
+    for opinion in opinions[:_MAX_OPINIONS]:
+        values += [
+            format_number(number)
+            for number in (opinion.lower_bound, opinion.peak, opinion.upper_bound, opinion.centroid)
+        ]
+    if len(opinions) > _MAX_OPINIONS:
+        values.append(str(len(opinions) - _MAX_OPINIONS))
+    return values
+
+
+def opinion_copies(opinions: Sequence[OpinionView]) -> list[str]:
+    """List the expert names of an opinions list, as :func:`render_opinions` writes them.
+
+    :param opinions: The project's opinions.
+    :return: The name of each opinion the block shows, cleaned and cut as the row's head
+        cuts it (see :func:`~api.assistant.agent.masking.opinion_head`); never a position.
+    """
+    return [clean_text(opinion.expert_name, EXPERT_LIMIT) for opinion in opinions[:_MAX_OPINIONS]]
 
 
 # What ends a line. A text reaches the mask either as it was written, with real newlines, or
@@ -338,14 +422,31 @@ def mask_opinion_names(text: str) -> str:
     return mask_opinion_rows(text)
 
 
-def _reply(ctx: AssistantContext, text: str) -> str:
-    """Keep a reply as grounding for the number check and hand it back.
+def _reply(
+    ctx: AssistantContext,
+    text: str,
+    values: Sequence[str] = (),
+    *,
+    project_names: Sequence[str] = (),
+    expert_names: Sequence[str] = (),
+) -> str:
+    """Keep a reply, and the numbers and names of its data, and hand the reply back.
+
+    The reply is kept for the fallback call that shows the model what the tools produced.
+    Only ``values`` ground the number check; the names are the copies whose digits an answer
+    may repeat as part of a name.
 
     :param ctx: The turn's context.
     :param text: The reply.
+    :param values: The structured numbers the reply carries; none for an error line.
+    :param project_names: The project names the reply shows; none for an error line.
+    :param expert_names: The expert names the reply shows; none for an error line.
     :return: The same text.
     """
     ctx.tool_outputs.append(text)
+    ctx.data_values.extend(values)
+    ctx.project_name_copies.extend(project_names)
+    ctx.expert_name_copies.extend(expert_names)
     return text
 
 
@@ -382,8 +483,9 @@ async def search_docs(query: str, runtime: ToolRuntime[AssistantContext]) -> str
 
     :param query: What to search for, in the user's own words.
     :param runtime: Injected request context (hidden from the model).
-    :return: The passages wrapped in ``<docs>...</docs>``, numbered for citation, or
-        the ``no_result:`` or ``unavailable:`` line.
+    :return: The passages as :func:`~api.assistant.agent.prompt.render_excerpts` writes
+        them, wrapped in ``<docs>...</docs>`` and numbered for citation, or the
+        ``no_result:`` or ``unavailable:`` line.
     """
     ctx = runtime.context
     try:
@@ -392,8 +494,7 @@ async def search_docs(query: str, runtime: ToolRuntime[AssistantContext]) -> str
         return _unavailable("search_docs", exc)
     if not chunks:
         return _NO_PASSAGES
-    entries = [format_excerpt(ctx.sources.add(chunk), chunk) for chunk in chunks]
-    return "<docs>\n" + "\n\n".join(entries) + "\n</docs>"
+    return render_excerpts([(ctx.sources.add(chunk), chunk) for chunk in chunks])
 
 
 @tool(description=_LIST_MY_PROJECTS_DESCRIPTION)
@@ -411,7 +512,12 @@ async def list_my_projects(runtime: ToolRuntime[AssistantContext]) -> str:
         return _reply(ctx, _unavailable("list_my_projects", exc))
     if not projects:
         return _reply(ctx, _NO_PROJECTS)
-    return _reply(ctx, render_project_list(projects))
+    return _reply(
+        ctx,
+        render_project_list(projects),
+        project_list_values(projects),
+        project_names=project_list_copies(projects),
+    )
 
 
 @tool(description=_GET_PROJECT_DESCRIPTION)
@@ -430,7 +536,9 @@ async def get_project(project_id: str, runtime: ToolRuntime[AssistantContext]) -
         return _reply(ctx, _NOT_FOUND)
     except _BACKEND_FAILURES as exc:
         return _reply(ctx, _unavailable("get_project", exc))
-    return _reply(ctx, render_project(project))
+    return _reply(
+        ctx, render_project(project), project_values(project), project_names=project_copies(project)
+    )
 
 
 @tool(description=_GET_PROJECT_RESULT_DESCRIPTION)
@@ -451,7 +559,7 @@ async def get_project_result(project_id: str, runtime: ToolRuntime[AssistantCont
         return _reply(ctx, _unavailable("get_project_result", exc))
     if result is None:
         return _reply(ctx, _NO_RESULT_YET)
-    return _reply(ctx, render_context_block([], result))
+    return _reply(ctx, render_context_block([], result), result_values(result))
 
 
 @tool(description=_GET_PROJECT_OPINIONS_DESCRIPTION)
@@ -473,7 +581,12 @@ async def get_project_opinions(project_id: str, runtime: ToolRuntime[AssistantCo
     ctx.roster.add(opinions)
     if not opinions:
         return _reply(ctx, _NO_OPINIONS)
-    return _reply(ctx, render_opinions(opinions))
+    return _reply(
+        ctx,
+        render_opinions(opinions),
+        opinion_values(opinions),
+        expert_names=opinion_copies(opinions),
+    )
 
 
 ASSISTANT_TOOLS: list[BaseTool] = [

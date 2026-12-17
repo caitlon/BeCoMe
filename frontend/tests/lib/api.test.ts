@@ -26,7 +26,7 @@ Object.defineProperty(window, 'localStorage', { value: localStorageMock });
 // `headers` out, while a real Response always has one and the client reads the CSRF
 // token off it, so fill an empty Headers in where a case did not supply its own.
 const mockFetch = vi.fn();
-globalThis.fetch = ((...args: Parameters<typeof fetch>) =>
+const fetchWithHeaders = ((...args: Parameters<typeof fetch>) =>
   Promise.resolve(mockFetch(...args)).then((response) =>
     response && typeof response === 'object' && !('headers' in response)
       ? Object.assign(response, { headers: new Headers() })
@@ -51,6 +51,8 @@ describe('ApiClient', () => {
     vi.resetModules();
     localStorageMock.clear();
     mockFetch.mockReset();
+    // Installed per test: tests/setup.ts puts the network guard back after each one.
+    vi.stubGlobal('fetch', fetchWithHeaders);
     // The DOM environment keeps document.cookie for the whole file, so a case that
     // plants one would otherwise decide what the next case reads.
     document.cookie = '__Host-csrf_token=; Path=/; Secure; expires=Thu, 01 Jan 1970 00:00:00 GMT';
@@ -517,6 +519,31 @@ describe('ApiClient', () => {
       const error = await api.getProjects().catch((e) => e);
 
       expect(error).toBeInstanceOf(ServerError);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(onSessionExpired).not.toHaveBeenCalled();
+    });
+
+    it('(f2) surfaces a RateLimitError instead of a false logout when refresh is throttled with 429', async () => {
+      const onSessionExpired = vi.fn();
+      api.setOnSessionExpired(onSessionExpired);
+
+      mockFetch
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 401,
+          json: () => Promise.resolve({ detail: 'Unauthorized' }),
+        })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 429,
+          headers: new Headers({ 'Retry-After': '30' }),
+          json: () => Promise.resolve({ detail: 'Too many requests' }),
+        });
+
+      const { RateLimitError } = await import('@/lib/errors');
+      const error = await api.getProjects().catch((e) => e);
+
+      expect(error).toBeInstanceOf(RateLimitError);
       expect(mockFetch).toHaveBeenCalledTimes(2);
       expect(onSessionExpired).not.toHaveBeenCalled();
     });
@@ -1935,6 +1962,27 @@ describe('ApiClient', () => {
 
       expect(mockFetch).toHaveBeenCalledTimes(2);
       expect(onSessionExpired).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws a RateLimitError, not a false logout, when the refresh after a 401 is throttled with 429', async () => {
+      const onSessionExpired = vi.fn();
+      api.setOnSessionExpired(onSessionExpired);
+      mockFetch
+        .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({ detail: 'Unauthorized' }) })
+        .mockResolvedValueOnce({
+          ok: false,
+          status: 429,
+          headers: new Headers({ 'Retry-After': '30' }),
+          json: () => Promise.resolve({ detail: 'Too many requests' }),
+        });
+
+      const { RateLimitError } = await import('@/lib/errors');
+      await expect(api.requestStream('/some/stream', { method: 'POST' })).rejects.toBeInstanceOf(
+        RateLimitError
+      );
+
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+      expect(onSessionExpired).not.toHaveBeenCalled();
     });
 
     it('throws a RateLimitError carrying Retry-After for a 429 before the stream starts', async () => {

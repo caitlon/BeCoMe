@@ -6,9 +6,10 @@ import { registerUser, uniqueId } from './helpers';
  * Screenshots for the documentation site, written to `docs/user/img/`.
  *
  * Deliberately separate from `visual-regression.spec.ts`, which looks similar and is
- * not the same thing. Those snapshots are byte-compared baselines: they exist to fail
- * when a pixel moves, they are rendered on Linux in CI, and they cannot be regenerated
- * on an arm64 Mac. These are illustrations. Nothing compares them, a Mac render is
+ * not the same thing. Those snapshots are baselines compared exactly: they exist to fail
+ * when a word or an icon changes (the comparator ignores only pixels it reads as
+ * anti-aliasing), they are rendered on Linux in CI, and they cannot be regenerated on an
+ * arm64 Mac. These are illustrations. Nothing compares them, a Mac render is
  * fine, and the only test they have to pass is a person looking at the page.
  *
  * Tying the two together would make the documentation dictate what the regression

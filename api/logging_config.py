@@ -3,11 +3,16 @@
 import json
 import logging
 from logging.handlers import RotatingFileHandler
+from typing import TYPE_CHECKING, override
 
 from logtail import LogtailHandler
 
 from api.config import Environment, Settings
+from api.db.error_text import format_exception_safely
 from api.logging_context import ContextFilter
+
+if TYPE_CHECKING:
+    from logging import _SysExcInfoType
 
 # Rotating file handler sizing, used only when LOG_FILE is configured.
 _LOG_FILE_MAX_BYTES = 10 * 1024 * 1024
@@ -41,12 +46,19 @@ _DEBUG_FORMAT = "%(asctime)s %(levelname)-8s [%(name)s] %(message)s (%(filename)
 #                      covers the case echo does not: SQLAlchemy's own INFO/DEBUG records.
 #   httpx / botocore   the Resend and S3 calls, already covered by ``email_sent`` and
 #                      ``s3_upload`` with timings. Only transport failures add anything.
+#   httpx2 / urllib3   the transports under the model client, the trace client and botocore.
+#                      httpx2 logs every request at INFO with its full URL, and urllib3 logs
+#                      a redirect at INFO with the request target and the new location, so
+#                      either would carry a query, a fragment or credentials into the drain
+#                      and, as a breadcrumb, into the error tracker. Like httpx, WARNING.
 _EXTERNAL_LOG_LEVELS: dict[str, int] = {
     "uvicorn.error": logging.INFO,
     "uvicorn.access": logging.WARNING,
     "sqlalchemy.engine": logging.WARNING,
     "httpx": logging.WARNING,
     "botocore": logging.WARNING,
+    "httpx2": logging.WARNING,
+    "urllib3": logging.WARNING,
 }
 
 # Built-in LogRecord attributes; anything else on a record came from ``extra``.
@@ -79,7 +91,51 @@ _RESERVED_ATTRS = frozenset(
 )
 
 
-class JsonLogFormatter(logging.Formatter):
+class SafeTextFormatter(logging.Formatter):
+    """Format a record like :class:`logging.Formatter`, with the text of every exception reduced.
+
+    The traceback keeps its frames and the chain of causes and contexts, but no exception prints
+    its message, arguments or notes. A database error is cut to its first line, masked, plus its
+    SQLSTATE and schema identifiers (see :mod:`api.db.error_text`), because PostgreSQL's own
+    message can quote row values. An exception of a class that marks itself with
+    :func:`~api.db.error_text.keeps_its_message` keeps the first line of its message. Every other
+    exception prints its type only, because the message of any exception can hold what a user
+    wrote.
+
+    The base class reuses ``record.exc_text`` when it is set, and a handler that ran earlier with
+    a plain formatter sets it to the standard library's text. So :meth:`format` always sets it
+    from :meth:`formatException` first, whatever it held: this formatter never reuses a cached
+    traceback, and a handler that runs later and reuses it gets the reduced text. A record that
+    has ``exc_text`` but no ``exc_info``, as a socket handler's receiver builds it, carries text
+    this formatter cannot reduce, so ``exc_text`` is cleared and the text is not written.
+    """
+
+    @override
+    def format(self, record: logging.LogRecord) -> str:
+        """Format a record, with its traceback reduced.
+
+        :param record: Log record to format.
+        :return: The formatted record.
+        """
+        if record.exc_info:
+            record.exc_text = self.formatException(record.exc_info)
+        else:
+            # Text with no exception behind it cannot be reduced, and the base class appends it.
+            record.exc_text = None
+        return super().format(record)
+
+    @override
+    def formatException(self, ei: "_SysExcInfoType") -> str:
+        """Format the traceback of a record.
+
+        :param ei: The ``exc_info`` tuple of the record.
+        :return: The traceback text, with the text of every exception reduced.
+        """
+        safe = format_exception_safely(ei)
+        return super().formatException(ei) if safe is None else safe
+
+
+class JsonLogFormatter(SafeTextFormatter):
     """Render log records as single-line JSON objects.
 
     The standard :class:`logging.Formatter` only emits the fields named in its
@@ -105,7 +161,8 @@ class JsonLogFormatter(logging.Formatter):
             if key not in _RESERVED_ATTRS:
                 payload[key] = value
         if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
+            record.exc_text = self.formatException(record.exc_info)
+            payload["exception"] = record.exc_text
         return json.dumps(payload, default=str)
 
 
@@ -125,7 +182,7 @@ def _build_formatter(settings: Settings) -> logging.Formatter:
         settings.environment is Environment.DEV and settings.railway_environment_name is None
     )
     if is_local_dev:
-        return logging.Formatter(_DEBUG_FORMAT if settings.debug else _TEXT_FORMAT)
+        return SafeTextFormatter(_DEBUG_FORMAT if settings.debug else _TEXT_FORMAT)
     return JsonLogFormatter()
 
 
@@ -180,6 +237,8 @@ def _build_handlers(settings: Settings) -> list[logging.Handler]:
             source_token=settings.betterstack_source_token,
             host=f"https://{_betterstack_host(settings.betterstack_ingesting_host)}",
         )
+        # The handler ships ``format(record)`` as the message, traceback included.
+        logtail_handler.setFormatter(SafeTextFormatter())
         handlers.append(logtail_handler)
 
     for handler in handlers:
@@ -224,6 +283,10 @@ def setup_logging(settings: Settings) -> None:
     :param settings: Application settings.
     """
     handlers = _build_handlers(settings)
+    # Loggers outside the configured set (asyncio, starlette, sqlalchemy.pool) print WARNING and
+    # above through the last-resort handler to stderr, which the platform keeps.
+    if logging.lastResort is not None:
+        logging.lastResort.setFormatter(SafeTextFormatter())
     _attach(logging.getLogger("api"), handlers, settings.log_level.upper())
     for name, level in _EXTERNAL_LOG_LEVELS.items():
         _attach(logging.getLogger(name), handlers, level)

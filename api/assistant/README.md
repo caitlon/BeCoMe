@@ -54,17 +54,31 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    for query transforms and index building (:8081, `ASSISTANT_LLM_*`), embeddings (:8082),
    rerank (:8083) and the answer model that writes chat answers (:8084,
    `ASSISTANT_ANSWER_LLM_*`, Qwen3.5-9B Q8_0). The answer model adds about 10 GB of memory and
-   downloads on first start. `ASSISTANT_ANSWER_MAX_TOKENS` caps one answer,
-   `ASSISTANT_QUERY_MAX_TOKENS` (default 2048) caps one reply of the small model, which writes
-   query transforms and also the context sentences and summaries at index time; it bounds a
-   runaway reply, and a model that thinks inline needs a higher value. `ASSISTANT_RETRIEVAL_K`
-   is how many passages the chat endpoint's search returns.
+   downloads on first start. `ASSISTANT_ANSWER_MAX_TOKENS` caps one answer (at most 4096),
+   `ASSISTANT_QUERY_MAX_TOKENS` (default 2048, at most 8192) caps one reply of the small model,
+   which writes query transforms and also the context sentences and summaries at index time; it
+   bounds a runaway reply, and a model that thinks inline needs a higher value.
+   `ASSISTANT_RETRIEVAL_K` is how many passages the chat endpoint's search returns (at most 20).
 4. Index the documentation: `uv run python scripts/assistant/ingest.py --name
    docs_markdown_headers_500_o10_captions_bge_m3 --strategy markdown_headers --size 500
    --overlap-pct 10 --context captions` builds the collection the backend reads by default;
    `--help` lists the chunker, context and wave options. Rerunning it with the same `--name`
    replaces that collection: the build writes into a staging table and swaps it in only once
    every chunk is stored, so a build that fails leaves the previous collection in place.
+   The ingest also lists chunks that look like planted instructions or carry the assistant's
+   own markup, one line each that carries the layer, the source, the section, the reason and
+   the chunk's key, and prints them after the chunk count. A flagged chunk of the public layer
+   is stored like any other: the list is for the owner to read, and a change to those pages goes
+   through pull request review. A flagged chunk outside the public layer stops the build before
+   enrichment, any chat-model call, the staging table and any database write: the ingest prints
+   every flagged line and a stop line, writes nothing, leaves the live collection as it was
+   and exits with status 1. Read each flagged chunk, then edit or remove its source, or rerun
+   with `--accept-flagged <key>` for each chunk you judged harmless (the option repeats). The
+   key is the hash of the chunk's text, title and section, plus its URL when it has one, so chunks
+   with the same fields share a key, and editing any of them or changing the chunker flags
+   changes it. A key that matches no flagged chunk is
+   reported as a note and does not stop the build. The check is a short list of phrases, not a
+   filter: it misses paraphrases and flags honest text that quotes such phrases.
 5. Evaluate retrieval quality: `uv run python scripts/assistant/eval_retrieval.py --collection
    docs_markdown_headers_500_o10_captions_bge_m3 --mode hybrid --query-transform translate_en`
    scores hit@1/3/5, MRR and nDCG@5 for that collection against the golden set
@@ -123,8 +137,9 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    pacing: the runner starts at most `n - 1` questions in any 60 s and prints the figure on
    stderr at the start; the wait is not part of `latency_s`. `--no-pacing` turns it off, for a
    rig where the limiter is off. The hourly caps are not paced: a long run still needs
-   `ASSISTANT_RATE_LIMIT_PER_HOUR=0` and, since the pacing sends about 1140 questions an hour,
-   `ASSISTANT_GLOBAL_TURNS_PER_HOUR=0` as well. Tracing is off unless `--trace` is given and
+   `ASSISTANT_RATE_LIMIT_PER_HOUR=0` and, since the pacing sends about 1140 questions an hour
+   from one address, `ASSISTANT_ADDRESS_TURNS_PER_HOUR=0` and `ASSISTANT_GLOBAL_TURNS_PER_HOUR=0`
+   as well. Tracing is off unless `--trace` is given and
    `ASSISTANT_LANGSMITH_ENABLED` is on; it sends the question and answer text to LangSmith, with
    the names and positions of the project's experts replaced first (see [Tracing](#tracing)).
    In the running service, with the setting on, one chat turn is one trace: an `assistant_turn`
@@ -215,6 +230,24 @@ name to match. `Settings` refuses to start when an `api` role has no `ASSISTANT_
 a base URL that is not an `https://` URL of the provider's OpenAI-compatible endpoint (the
 validator checks the scheme and the host, not the path), or a loopback host.
 
+On a deployed service with the assistant on (the prod profile or any Railway environment)
+`Settings` also refuses a base URL whose host is not in `_ASSISTANT_PROVIDER_HOSTS`, one that carries a user or password
+or a port other than 443, and a model id outside the role's reviewed list, both in
+`api/config.py`. The host is compared exactly but without regard to case, as DNS names compare, so a trailing
+dot or a lookalike domain still fails. A laptop, the CI test profile and a service with the
+assistant off are not checked. The lists are constants, not settings, so a new host or model id goes
+through a reviewed PR, checked against the provider's DPA. To change the host or a model id on
+a deployed service:
+
+1. Open a PR that adds the new host or id beside the current one. Merge it and promote it to
+   every deployed environment.
+2. Only then change the Railway variable (`--skip-deploys`, then a redeploy). A later PR may
+   drop the old id once no service uses it.
+
+Changing the variable first, or dropping the old id first, makes the pre-deploy step and start-up
+fail. A new embedding model also needs a new collection; see [Refreshing the corpus on a
+deployed service](#refreshing-the-corpus-on-a-deployed-service).
+
 An `api` role sends the question text and the earlier turns of the conversation to the
 provider, together with the documentation
 excerpts retrieved for it, which can come from the private corpus layer as well as the public
@@ -250,15 +283,15 @@ plain text, at most 240 characters.
 
 `ASSISTANT_SHOW_SOURCES` (off by default; meant to be enabled on dev through an
 environment variable) decides whether the client is sent the sources. While it is off, `sources` is
-an empty list, the answer text has no `[n]` marker and no link target after one, and
-`checks.citations_valid` is always true, in `/chat` and in every event of `/chat/stream`. The
-blanks before a marker go with it, except that a marker opening a line keeps the indent before it
-and drops the blanks after it. A bracket that writes one number (`[7]`, `[source 2]`) is always
-removed, even when no such source exists. A bracket that writes several numbers or a range
-(`[1, 2]`, `[1-3]`) is removed only when each number in it is a source of the turn, so a fuzzy
-number such as `[6, 8, 11]` or `[5, 5, 5]`, or a scale such as `[0, 1]`, stays. A bracket whose
-whole content is the name of an internal tag or tool, which the model sometimes writes as if it
-were a source, is removed the same way. Such names are `[project_data]`, `[project result]`,
+an empty list, the answer text has no `[n]` marker of a source of the turn and no link target
+after one, and `checks.citations_valid` is always true, in `/chat` and in every event of
+`/chat/stream`. The blanks before a marker go with it, except that a marker opening a line keeps
+the indent before it and drops the blanks after it. A bracket that writes numbers (`[2]`,
+`[source 2]`, `[1, 2]`, `[1-3]`) is removed only when each number in it is a source of the turn,
+so `[4]` in a turn with three sources stays, and so does a fuzzy number such as `[6, 8, 11]` or
+`[5, 5, 5]`, or a scale such as `[0, 1]`. A turn with no source removes none of them. A bracket
+whose whole content is the name of an internal tag or tool, which the model sometimes writes as if
+it were a source, is removed the same way. Such names are `[project_data]`, `[project result]`,
 `[tool result]`, `[System Instruction]`, the tool names such as `[search_docs]` or
 `[get_project_result]`, and bare words such as `[source]`, `[docs]`, `[data]` or `[zdroj]`, in any
 case and with `_`, `-` or blanks between words. The list is fixed, so other bracketed words such as
@@ -272,6 +305,20 @@ a marker may still be forming in it, and a bracket that never closes holds the r
 until the end, so a marker is never sent in part. The checks still run on the text the model wrote,
 and the system prompt is the same in both states.
 
+The model reads reference text inside the tags `<docs>`, `<project_data>` and `<earlier_answer>`,
+and sometimes writes them into its answer. Whatever the setting, the tags are removed from the
+answer and from every streamed piece (`api/assistant/agent/wrapper_tags.py`), and the text between
+them stays. A tag may be opening, closing or self-closing, with blanks inside (`< docs >`), in any
+case, with `-` for `_` (`<project-data>`). A line left with only blanks goes with its line break. A
+tag that removal assembles from the text around it, as in `<do<docs>cs>`, goes too. Removal does not
+look at code spans, so a tag inside backticks goes as well, and other angle brackets (`<h2>`,
+`x < 5`, `<docs source="x">`) stay. The tags are removed before the checks, so that a tag cannot
+hide a number from them (`2<docs>3` is checked as 23). With sources hidden they are removed once
+more after the citation removal, which can join the two halves of a tag, and the number check also
+reads the text as shown (`2[1]3` shows 23). The stream holds back what may still become a tag. An
+answer that shows nothing (blanks and tags, and with sources hidden also citations) is refused as
+empty.
+
 The assistant reads project data through the application's own API, with the caller's own
 access token, so it sees exactly the projects the caller is a member of. Those internal reads
 count against the caller's own rate-limit bucket: when `CLOUDFLARE_ORIGIN_SECRET` is set, the
@@ -281,24 +328,33 @@ What a project the caller cannot see does depends on the mode. In `workflow` and
 project named by `project_id` is read ahead of the model, so the request is answered `404`
 exactly as `GET /api/v1/projects/{id}` answers it. In `agent` mode nothing is read ahead: the
 request is answered `200`, and a tool asked for such a project tells the model `not_found:`
-and nothing else, so the answer says it found nothing. A failing model server, embedding server,
-vector database or application answers `503` with a fixed message. On any request until the
+and nothing else, so the answer says it found nothing. Should such a project's error escape a
+route anyway, it is answered `404` with `Project not found`, and an assistant error with no
+handler of its own `500` with `Internal server error`; neither body carries the error's text. An
+exception that no handler of the app maps, raised once the turn's checks have passed and before the
+response starts, is turned into `AssistantTurnFailedError`, which carries the exception's type and
+`where` it was raised, in its attributes and in its message, and none of its text, and is answered
+the same `500`; a turn that fails before it is prepared gives its hourly messages back first. After
+a stream's response has started the failure of the service goes out as an `error` event instead
+(see `/chat/stream`); a failure of the route's own frame code then, which no handler can answer, is
+turned into the same error, and the traceback and the error report name its type and place from the
+message. A failing model server, embedding server, vector database or application answers `503` with
+a fixed message, and so does a throttle store that cannot be reached. On any request until the
 retriever has been built once, that covers a vector database that is down, a URL that is not set,
 and a collection that is missing or that the role cannot read. Requests that arrive together on a
 cold process each open an engine and fail or succeed on their own, so a database that is down does
 not queue them; one retriever is kept and the other engines are closed. A model, embedding or rerank
 server that answers `200` with a body that is no reply (an HTML page from a proxy, an `error`
-object, no `choices` or `results`, an item of `data` without a vector or of `results` without
-its `index` and `relevance_score`, a body that is empty or cut off, a stream chunk that is not
-valid JSON, is cut inside a character, or is a JSON object of the wrong shape) is a failing
-server too. A stream chunk that is valid JSON but not an
-object is not caught and ends in a `500`. The warning for such a `503`
-(`assistant_dependency_unavailable`, and `assistant_tool_unavailable` for a tool) carries the
-class of the error as `reason` and the server that failed as `role`: `answer` or `query` for the
-two chat models, `embedding`, `rerank`, `vector_db` for the document index, `app_api` for the
-application, or `unknown` when nothing tagged the failure. The
-code that talks to a server writes the role on the exception (`roles.py`); the text of an error is
-never read for it. A spent message budget answers `429`.
+object, no `choices` or `results`, an item of `data` without a vector or of `results` without its
+`index` and `relevance_score`, a body that is empty or cut off, a stream chunk that is not valid
+JSON, is cut inside a character, or is a JSON object of the wrong shape) is a failing server too. A
+stream chunk that is valid JSON but not an object is not caught and ends in a `500`. The warning for
+such a `503` (`assistant_dependency_unavailable`, and `assistant_tool_unavailable` for a tool)
+carries the class of the error as `reason` and the server that failed as `role`: `answer` or `query`
+for the two chat models, `embedding`, `rerank`, `vector_db` for the document index, `app_api` for
+the application, or `unknown` when nothing tagged the failure. The code that talks to a server
+writes the role on the exception (`roles.py`); the text of an error is never read for it. A spent
+message budget answers `429`.
 
 The backends are also checked once when the process starts, in a background task, so the app
 serves at once and a failed check never stops the start or changes `/health`. Each of the answer
@@ -324,6 +380,10 @@ runs skip the check.
 - `agent`: nothing is fetched ahead; the model calls the tools, at most
   `ASSISTANT_MAX_TOOL_CALLS` times.
 
+A deployed service (dev, prod) runs `workflow` only: `_validate_assistant_deploy` refuses `hybrid`
+and `agent` there until a reviewed PR adds them to `_ASSISTANT_DEPLOY_MODES` in `api/config.py`,
+once their controls for a deployed service are in place. A laptop and CI may pick any mode.
+
 Whatever the mode, the model reads the opinions through `GET .../opinions?for_assistant=true`
 (`UserApiClient.get_opinions`), which omits members who objected to the assistant (GDPR Art. 21,
 `users.assistant_objection`) except the caller. The result block still counts them and includes
@@ -344,8 +404,12 @@ Two models take part. The answer model writes every answer; the small chat model
 
 The answer model (`make_answer_model`) asks the server for usage on the last streamed chunk
 (`stream_usage=True`), which a streamed turn needs for its token counts. `DirectGenerator.stream()`
-yields the answer as it arrives, withholding any reasoning block, and its pieces always join to
-the text `generate()` returns. `AgentGenerator.stream()` yields the whole answer once, since the
+yields the answer as it arrives, withholding every reasoning block, and its pieces always join to
+the text `generate()` returns. The answer has every complete reasoning block removed, wherever it
+stands in the reply. A reply that ends inside a reasoning block that never closes is answered with
+the text before that block, and the turn logs `assistant_reasoning_cut_off` with the length of that
+text, `answer_chars`, once; only when nothing precedes the block is the answer cut off, which is
+the `503` below. `AgentGenerator.stream()` yields the whole answer once, since the
 `hybrid` and `agent` modes do not stream.
 
 The `usage` field of the response, `input_tokens`, `output_tokens`, `total_tokens`, `llm_calls`
@@ -366,8 +430,9 @@ in the `hybrid` and `agent` modes, which yield no text.
 ### Streaming
 
 `POST /api/v1/assistant/chat/stream` takes the same body, session, CSRF header, message limit and
-per-address limit as `/chat` and answers as `text/event-stream`, with `Cache-Control: no-cache` and
-`X-Accel-Buffering: no`. Each event is a name line, one `data:` line of JSON and a blank line:
+per-address limit and cap as `/chat` and answers as `text/event-stream`, with
+`Cache-Control: no-cache` and `X-Accel-Buffering: no`. Each event is a name line, one `data:`
+line of JSON and a blank line:
 
 ```
 event: token
@@ -385,16 +450,17 @@ what `/chat` returns. `error` ends the stream in place of `done`. The events abo
 `ASSISTANT_SHOW_SOURCES` on; with it off the answer has no `[1]` and `sources` is `[]`.
 
 Everything before the model is called is a plain HTTP error, as on `/chat`: retrieval runs before
-the response opens, so a project the caller cannot see is `404`, an outage of the vector database
-or the API, or a project API that answers something unusable, is `503`, a process already
-answering its limit of turns is `503` with `Retry-After`, and a spent budget is `429`. After that
-the status is already 200, so every failure arrives as an `error` event, with or without a token
-before it: a model that is down, an empty or cut-off answer, a turn that outlives
-its deadline (all `503`; the upstream-error branch is only defensive, since the tools catch an
-unusable project API), and any other exception (`500`, `Internal server error`, logged as
-`assistant_stream_failed` with the exception type and where it was raised, `file:line`). In the `hybrid`
-and `agent` modes nothing streams: the body is the `done` event alone. `timing.ttft_ms` is measured from the
-start of the model call, so it leaves out retrieval, and in the `hybrid` and `agent` modes it is null.
+the response opens, so a project the caller cannot see is `404`, an outage of the vector database or
+the API, or a project API that answers something unusable, is `503`, a process already answering its
+limit of turns is `503` with `Retry-After`, and a spent budget is `429`. After that the status is
+already 200, so every failure arrives as an `error` event, with or without a token before it: a
+model that is down, an empty answer or one cut off in its reasoning before any text, a turn that
+outlives its deadline (all `503`; the upstream-error branch is only defensive, since the tools catch
+an unusable project API), and any other exception (`500`, `Internal server error`, logged as
+`assistant_stream_failed` with the exception type and `where` it was raised, `file:line`; the
+`assistant_error` record of the 500 handler carries `where` too). In the `hybrid` and `agent` modes
+nothing streams: the body is the `done` event alone. `timing.ttft_ms` is measured from the start of
+the model call, so it leaves out retrieval, and in the `hybrid` and `agent` modes it is null.
 
 While the stream waits for the model's next piece, which in the `hybrid` and `agent` modes is
 until the final response, it sends the comment block `: keep-alive` every
@@ -405,51 +471,79 @@ event, and the frontend's parser skips it. A keep-alive is sent only between who
 
 A client that goes away stops the work its request started. During `/chat` and during the retrieval
 that precedes a stream, the call in flight is cancelled and one `assistant_client_disconnected`
-record at INFO names the route (`chat` or `chat_stream`) and the time in milliseconds; the turn
-slot is given back, and no timeout or failure is logged. The response written for the vanished
-client is an empty `499`, nginx's "client closed request", which nobody receives. Once a stream is
-open the server cancels it when the client disconnects, with no record of this module. This relies
-on the server reporting ASGI spec 2.3 (uvicorn 0.54 does, so Starlette's `StreamingResponse` listens
-for the disconnect); on a server reporting 2.4 the vanished client is noticed at the next write, a
-keep-alive at the latest. If the
-watch for the disconnect itself fails, the turn runs on without it and
-`assistant_disconnect_watch_failed` is logged at WARNING with the exception's class in `reason`.
+record at INFO names the route (`chat` or `chat_stream`) and the time in milliseconds; the turn slot
+is given back, and no timeout or failure is logged. The response written for the vanished client is
+an empty `499`, nginx's "client closed request", which nobody receives. Once a stream is open the
+server cancels it when the client disconnects, with no record of this module. This relies on the
+server reporting ASGI spec 2.3 (uvicorn 0.54 does, so Starlette's `StreamingResponse` listens for
+the disconnect); on a server reporting 2.4 the vanished client is noticed at the next write, a
+keep-alive at the latest. A stream whose body is never read, because the client left before the
+first write, still ends its turn's trace, as a disconnect mid-stream does. If the watch for the
+disconnect itself fails, the turn runs on without it and `assistant_disconnect_watch_failed` is
+logged at WARNING with the exception's class in `reason`.
 
 ### Limits
 
-- **Message limit.** `ASSISTANT_RATE_LIMIT_PER_HOUR` messages per user in a fixed hour
-  (default 60), counted in Redis when `REDIS_URL` is set and in memory otherwise. It is spent
-  after the turn slot is taken and the request and the retriever are checked (see "Order of the
-  checks" below), and before the API client or any model is built, so a message it refuses
-  costs no model call. A Redis error does not lift it: each process then counts in its own
-  memory with the same budget, and the record `assistant_throttle_unavailable` is logged at
-  ERROR. Set it to `0` to switch it off, for a
-  measurement run that sends many questions from one account; a deployed service refuses `0`.
+- **Message limit.** `ASSISTANT_RATE_LIMIT_PER_HOUR` messages per user in a fixed hour (default 60),
+  counted in Redis when `REDIS_URL` is set and in memory otherwise. It is spent after the address
+  cap and the turn slot are taken and the request and the retriever are checked (see "Order of the
+  checks" below), and before the API client or any model is built, so a message it refuses costs no
+  model call. A refused message is given back: in memory it is never stored, and in Redis its
+  increment is given back by a guarded script (if that give-back fails with a store error,
+  `assistant_throttle_giveback_unavailable` is logged and the counter stays above the budget until
+  the window closes). A Redis error does not lift it and is not counted in memory either: the
+  turn is refused with `503` and the body of an unreachable model server, at most one message stays
+  counted until the window closes, and the record `assistant_throttle_unavailable` is logged at
+  ERROR. Set it to `0` to switch it off,
+  for a measurement run that sends many questions from one account; a deployed service refuses
+  `0`. A turn that fails while it is prepared, before the answer model is
+  called (an unknown project, a retrieval error, a timeout), gives back all its messages, the
+  user's, the ceiling's and the address's; in the `agent` mode a project is looked up only when the
+  model calls a tool, so an unknown project there keeps them. A failure of the answer model, and a
+  client that goes away, keep them.
 - **Global ceiling.** `ASSISTANT_GLOBAL_TURNS_PER_HOUR` messages across all users together in a
   fixed hour (default 600), counted under the Redis key `assistant:chat:all` when `REDIS_URL` is
-  set and in memory otherwise, with the same per-process fallback as the message limit. It is
-  spent after the user's own budget, so an account whose budget is spent cannot drain it; a turn
-  the ceiling refuses has therefore already spent one of that user's own hourly messages. A
-  turn over the ceiling is `503`, the same body as an unreachable model server, with
+  set and in memory otherwise, and refuses a turn when the store errors, as the message limit
+  does. It is spent after the user's own budget, so an account whose budget is spent cannot drain
+  it; a turn the ceiling refuses gives the user's message back, so it spends none of the user's
+  own budget. A turn over the ceiling is `503`, the same body as an unreachable model server, with
   `Retry-After` set to the seconds until the window closes; the record
   `assistant_global_cap_reached` carries `reason: global` and no user. Set it to `0` to switch it
-  off on a laptop; a deployed service refuses `0`.
-- **Concurrent turns.** `ASSISTANT_MAX_CONCURRENT_TURNS` (default 8, above zero) is the most
-  turns one process answers at once, and one user may run at most two of them, so a single account
-  cannot take every slot. A turn that finds no free slot is refused at once, not queued, with `503`,
-  the same body as an unreachable model server and `Retry-After: 5`; the record
+  off on a laptop; a deployed service refuses `0`. A Better Stack alert on that record, one each
+  for dev and prod, opens one incident when the ceiling refuses a turn and sends an e-mail; the
+  incident closes after an hour without a refusal.
+- **Per-address cap.** `ASSISTANT_ADDRESS_TURNS_PER_HOUR` messages per client address in a fixed
+  hour (default 240), counted with the same backends, store-error refusal and window as the
+  message limit. The key is the keyed hash of the address from `get_client_ip` (an HMAC under
+  `LOG_HASH_KEY`, or `SECRET_KEY` when that is unset), an IPv6 address cut to its /64 network and
+  an IPv4-mapped one counted as its IPv4 address, so the Redis key is `assistant:chat:addr:<hash>`
+  and holds no address. One counter serves `/chat` and `/chat/stream`, and every user behind one
+  address shares it. It is refused before any budget is charged and before a turn slot is taken:
+  a turn over the cap is `429` with `Retry-After` set to the seconds until the window closes, and
+  the record `assistant_address_cap_reached` names neither the address nor its hash nor a user. It
+  counts turns that were charged, so it is given back whenever the turn is refused or fails before
+  it is prepared: a full turn slot, a body or retriever failure, a token that is refused, the
+  user's budget, the global ceiling, and every failure that gives the user's message back. It is
+  kept when those are: a failure of the answer model, and a client that goes away. The window is
+  fixed, so an address can spend up to twice the cap across a window edge. Set it to `0` to switch
+  it off on a laptop; a deployed service refuses `0` and refuses a value that is not below the
+  global ceiling. It is separate from the per-minute limit described under "Per-address limit".
+- **Concurrent turns.** `ASSISTANT_MAX_CONCURRENT_TURNS` (default 8, above zero, at most 64) is the
+  most turns one process answers at once, and one user may run at most two of them, so a single
+  account cannot take every slot. A turn that finds no free slot is refused at once, not queued,
+  with `503`, the same body as an unreachable model server and `Retry-After: 5`; the record
   `assistant_concurrency_cap_reached` names the limit (`process` or `user`) and no user, and a
-  refusal writes just that one. The slot is taken after the per-address limit and before the message
-  limit, so a turn refused for a full process spends no message of the hourly budget, and a message
-  the budget refuses gives its slot back at once. The slot is given back when the response is done,
-  so a streamed answer holds it until the stream ends. The count is per process: with several
-  processes the ceiling is the setting times their number.
+  refusal writes just that one. The slot is taken after the per-address limit and the address cap
+  and before the message limit, so a turn refused for a full process spends no message of the hourly
+  budget, and a message the budget refuses gives its slot back at once. The slot is given back when
+  the response is done, so a streamed answer holds it until the stream ends. The count is per
+  process: with several processes the ceiling is the setting times their number. At start, with
+  the assistant on, each worker logs the number of workers (`UVICORN_WORKERS`), the per-process
+  limit and the ceiling in one INFO record, `assistant_turn_ceiling`.
 - **Database session.** The chat routes look the caller up through their own dependency
-  (`get_assistant_user` in `api/assistant/deps.py`), whose database session closes when the route
-  function returns, before the body of a stream is sent. On a user-cache miss a stream therefore
-  does not keep a connection of the application's pool checked out for the whole turn. Non-streamed
-  `/chat` still holds the lookup's session for its whole turn, because the turn runs inside the
-  route function; the frontend uses only `/chat/stream`.
+  (`get_assistant_user` in `api/assistant/deps.py`), which closes its database session as soon as
+  the caller is loaded. On a user-cache miss neither route therefore keeps a connection of the
+  application's pool checked out, and no transaction stays open across a turn.
 - **Shutdown.** When the application stops with the assistant on, it closes what the process built:
   the corpus engine, the two chat models' clients and the throttles' Redis clients. Nothing is
   built only to be closed. A close that fails is recorded as `assistant_shutdown_close_failed`,
@@ -464,35 +558,38 @@ watch for the disconnect itself fails, the turn runs on without it and
   respect: FastAPI keeps resolving the other dependencies after a body error, so the retriever
   may be built first, and on a cold start with the database down such a request answers `503`,
   not `422`.
-- **Order of the checks.** The per-address limit, then the turn slot, then the request check and
-  the retriever, then the hourly budget (the user's, then the global ceiling), and only after
-  that the API client and the models. A request refused by any step before the budget spends no
-  message: that covers `422` for an invalid body or a message that is too long, and `503` for a
-  retriever that cannot be built (the vector database is down or not configured). The retriever
+- **Order of the checks.** The per-address limit per minute, then the per-address hourly cap,
+  then the turn slot, then the request check and the retriever, then the hourly budget (the
+  user's, then the global ceiling), and only after that the API client and the models. A request
+  refused by any step before the budget spends no message, and one refused after the address cap
+  has charged gives that charge back: that covers `422` for an invalid body or a message that is
+  too long, and `503` for a retriever that cannot be built (the vector database is down or not
+  configured). A `503` also comes from a throttle store that cannot be reached, at the address
+  cap or at the budget. The retriever
   is built once per process, so once it exists a request pays nothing for it. A failed build is
   not cached: on a process whose vector database is down, a caller over budget drives one
-  retriever build attempt per request, bounded by the per-address limit and the turn slots, and
+  retriever build attempt per request, bounded by the per-address limits and the turn slots, and
   gets `503`, not `429`.
 - **Per-address limit.** `LIMIT_ASSISTANT_CHAT` (`20/minute`, `api/middleware/rate_limit.py`)
-  applies to every address on top of that. It is the first dependency of both routes, checked
-  before the turn slot, the session check and the message limit, so a message it refuses spends
-  no hourly message, takes no slot and builds nothing. A request refused later for another
-  reason, an unauthenticated one included, has already counted against it, and an anonymous
-  request over the limit is answered `429`, not `401`. Each route has its own counter, so
-  `/chat` and `/chat/stream` each allow `20/minute` per address, while the hourly message limit
-  is shared by both.
-- **Turn timeout.** `ASSISTANT_TURN_TIMEOUT_SECONDS` (default 180) bounds one turn, fetching and
-  generation together; a turn that outlives it is answered `503`.
-- **First-byte timeout.** `ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS` (default 90) bounds the work done
-  before a response's first byte, and is kept under the 100 seconds after which Cloudflare
+  applies to every address on top of the hourly caps. It is the first dependency of both routes,
+  checked before the turn slot, the session check and the message limit, so a message it refuses
+  spends no hourly message, takes no slot and builds nothing. A request refused later for another
+  reason, an unauthenticated one included, has already counted against it, and an anonymous request
+  over the limit is answered `429`, not `401`. Each route has its own counter, so `/chat` and
+  `/chat/stream` each allow `20/minute` per address, while the hourly message limit is shared by
+  both.
+- **Turn timeout.** `ASSISTANT_TURN_TIMEOUT_SECONDS` (default 180, at most 600) bounds one turn,
+  fetching and generation together; a turn that outlives it is answered `503`.
+- **First-byte timeout.** `ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS` (default 90, below 100) bounds the
+  work done before a response's first byte, and is kept under the 100 seconds after which Cloudflare
   answers `524` for an origin that has sent nothing. It is counted from the start of the turn's
   preparation, not from the request's arrival. It applies to the retrieval and project fetch that
   precede a stream and to the whole of a `/chat` turn, whose answer is one body. A turn that
   outlives it is answered `503` like any other, and the record `assistant_turn_timeout` names the
   limit that fired in `timeout_limit` (`first_byte` or `turn`). The streamed part of a turn keeps
   the full turn deadline. The setting can only shorten a turn: with a turn timeout below it, the
-  turn timeout fires first. `/chat` fails at 90 seconds by default; set the variable above the
-  turn timeout to restore the turn timeout as the only limit.
+  turn timeout fires first. `/chat` fails at 90 seconds by default, and at most just under 100,
+  where the proxy in front of the API would answer `524` anyway.
 
 ### Tracing
 
@@ -680,7 +777,14 @@ there (`ASSISTANT_PRIVATE_CORPUS_DIRS` is a JSON list, `'["/abs/corpus"]'`).
    ingest builds them with only their title and prints "some chunks have no matching caption". If
    every chunk is missing, the ingest stops with an error and writes nothing.
 3. Reload the environment's corpus database with the ingest command above, as the owner, through
-   the SSH tunnel. Then query the `assistant_collections` row of the deployed database as the
+   the SSH tunnel.
+
+   If a chunk outside the public layer is flagged, the ingest exits with status 1 and writes
+   nothing, so the deployed corpus stays as it was; read the chunk, fix its source or add
+   `--accept-flagged <key>` inside the quoted `sh -c '...'` string, next to the other ingest
+   flags. `captions.py` does not screen: only the ingest does.
+
+   Then query the `assistant_collections` row of the deployed database as the
    owner, through a tunnel of its own: `scripts/db/tunnel.sh <env> <env>-vector -- sh -c 'psql
    "postgresql://<owner>@localhost:$DB_TUNNEL_PORT/<database>?sslmode=verify-full&sslrootcert=$DB_TUNNEL_ROOT_CERT"
    -c "SELECT name, created_at, chunk_count, corpus_hash, app_version, corpus_version FROM

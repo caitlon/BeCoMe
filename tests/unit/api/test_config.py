@@ -5,6 +5,7 @@ from typing import ClassVar
 import pytest
 from pydantic import ValidationError
 
+import api.config as config_module
 from api.config import Environment, Settings
 from api.schemas.assistant import MAX_HISTORY_ENTRIES, MAX_MESSAGE_CHARS
 
@@ -1046,6 +1047,18 @@ class TestStagingInvariants:
 class TestLoggingSettings:
     """Tests for logging-related settings."""
 
+    @pytest.fixture(autouse=True)
+    def _isolate_logging_env(self, monkeypatch, tmp_path):
+        """Isolate from the local .env file and any sink variables of the process.
+
+        The test environment blanks the Sentry and Better Stack variables to keep a
+        developer's .env out of the suite, and a blank value is not the default the
+        tests below look for.
+        """
+        monkeypatch.chdir(tmp_path)
+        for var in ("SENTRY_DSN", "BETTERSTACK_SOURCE_TOKEN", "BETTERSTACK_INGESTING_HOST"):
+            monkeypatch.delenv(var, raising=False)
+
     def test_log_level_defaults_to_info(self):
         """
         GIVEN Settings without an explicit log level
@@ -1220,7 +1233,15 @@ _PROVIDER_ROLES = [
     ("assistant_llm_provider", "assistant_llm_base_url"),
     ("assistant_embedding_provider", "assistant_embedding_base_url"),
 ]
+# The same roles with their model setting and a reviewed model id, for the pin tests.
+_PINNED_ROLES = [
+    ("assistant_answer_llm_base_url", "assistant_answer_llm_model", "Qwen3.5-9B"),
+    ("assistant_llm_base_url", "assistant_llm_model", "Qwen3.5-9B"),
+    ("assistant_embedding_base_url", "assistant_embedding_model", "bge-m3"),
+]
 _REMOTE_URL = "https://models.example.test/v1"
+_PROVIDER_HOST = "oai.endpoints.kepler.ai.cloud.ovh.net"
+_PROVIDER_URL = f"https://{_PROVIDER_HOST}/v1"
 _LANGSMITH_LIBRARY_SWITCHES = [
     "LANGSMITH_TRACING_V2",
     "LANGCHAIN_TRACING_V2",
@@ -1341,15 +1362,19 @@ class TestAssistantSettings:
         monkeypatch.setenv("TURNSTILE_SECRET_KEY", "a-turnstile-secret")
         monkeypatch.setenv("TURNSTILE_HOSTNAMES", '["app.example.com"]')
         monkeypatch.setenv("ASSISTANT_ENABLED", "true")
+        monkeypatch.delenv("ASSISTANT_MODE", raising=False)
         monkeypatch.setenv("ASSISTANT_API_KEY_OVH", _FAKE_KEY)
         monkeypatch.setenv("ASSISTANT_VECTOR_DB_URL", _VECTOR_URL)
         monkeypatch.setenv("ASSISTANT_RATE_LIMIT_PER_HOUR", "60")
+        monkeypatch.setenv("ASSISTANT_ADDRESS_TURNS_PER_HOUR", "240")
         monkeypatch.setenv("ASSISTANT_GLOBAL_TURNS_PER_HOUR", "600")
         for name in [*_LANGSMITH_LIBRARY_SWITCHES, *_LANGSMITH_RUNS_ENDPOINTS]:
             monkeypatch.delenv(name, raising=False)
         for provider, url in _PROVIDER_ROLES:
             monkeypatch.setenv(provider.upper(), "api")
-            monkeypatch.setenv(url.upper(), _REMOTE_URL)
+            monkeypatch.setenv(url.upper(), _PROVIDER_URL)
+        for _, model, model_id in _PINNED_ROLES:
+            monkeypatch.setenv(model.upper(), model_id)
 
     @pytest.mark.parametrize(
         ("profile", "railway_name"),
@@ -1437,8 +1462,20 @@ class TestAssistantSettings:
             ({"ASSISTANT_VECTOR_DB_URL": ""}, "assistant_vector_db_url must be set"),
             ({"ASSISTANT_RATE_LIMIT_PER_HOUR": "0"}, "assistant_rate_limit_per_hour must be above"),
             (
+                {"ASSISTANT_ADDRESS_TURNS_PER_HOUR": "0"},
+                "assistant_address_turns_per_hour must be above",
+            ),
+            (
                 {"ASSISTANT_GLOBAL_TURNS_PER_HOUR": "0"},
                 "assistant_global_turns_per_hour must be above",
+            ),
+            (
+                {"ASSISTANT_ADDRESS_TURNS_PER_HOUR": "600"},
+                "assistant_address_turns_per_hour must be below",
+            ),
+            (
+                {"ASSISTANT_ADDRESS_TURNS_PER_HOUR": "700"},
+                "assistant_address_turns_per_hour must be below",
             ),
             (
                 {
@@ -1568,6 +1605,438 @@ class TestAssistantSettings:
         # WHEN/THEN
         with pytest.raises(ValidationError, match="assistant_answer_provider must be api"):
             Settings()
+
+    @pytest.mark.parametrize(
+        ("profile", "railway_name"), [("dev", "dev"), ("prod", "prod"), ("prod", None)]
+    )
+    @pytest.mark.parametrize("url", [role[0] for role in _PINNED_ROLES])
+    @pytest.mark.parametrize(
+        "bad_url",
+        [
+            "https://api.openai.com/v1",
+            "https://oai.endpoints.kepler.ai.cloud.ovh.net.evil.test/v1",
+            "https://oai.endpoints.kepler.ai.cloud.ovh.net./v1",
+            "https://evil-oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+            "https://user:pw@oai.endpoints.kepler.ai.cloud.ovh.net/v1",  # pragma: allowlist secret
+            "https://alice@oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+            "https://oai.endpoints.kepler.ai.cloud.ovh.net:8443/v1",
+            "https://oai.endpoints.kepler.ai.cloud.ovh.net:abc/v1",
+        ],
+    )
+    def test_rejects_an_unreviewed_provider_url_on_a_deployed_service(
+        self, monkeypatch, tmp_path, profile, railway_name, url, bad_url
+    ):
+        """
+        GIVEN a deployed service (dev, prod, or the prod profile without a Railway marker)
+            with one role's base URL naming a host outside the
+            reviewed list: another provider, a lookalike suffix, a trailing dot, a prefix
+            lookalike, userinfo, a port other than 443 or a non-numeric port
+        WHEN Settings is constructed with assistant_enabled=true
+        THEN validation fails naming that URL setting, and the message carries neither
+            the URL nor its host nor its credentials
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile=profile, railway_name=railway_name
+        )
+        monkeypatch.setenv(url.upper(), bad_url)
+
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match=f"{url} must name a reviewed provider host") as e:
+            Settings()
+        message = str(e.value)
+        for leaked in ("openai.com", "evil", "user:pw", "alice", "8443", "abc"):
+            assert leaked not in message
+        assert _PROVIDER_HOST not in message
+
+    @pytest.mark.parametrize(
+        ("profile", "railway_name"), [("dev", "dev"), ("prod", "prod"), ("prod", None)]
+    )
+    @pytest.mark.parametrize("model", [role[1] for role in _PINNED_ROLES])
+    @pytest.mark.parametrize(
+        "bad_model",
+        ["gpt-5", "qwen3.5-9b", " Qwen3.5-9B", "bge-m3 ", "BGE-M3", ""],
+    )
+    def test_rejects_an_unreviewed_model_id_on_a_deployed_service(
+        self, monkeypatch, tmp_path, profile, railway_name, model, bad_model
+    ):
+        """
+        GIVEN a deployed service (dev, prod, or the prod profile without a Railway marker)
+            with one role's model id outside its reviewed set: an
+            unlisted model, a case variant, one with a surrounding space or an empty one
+        WHEN Settings is constructed with assistant_enabled=true
+        THEN validation fails naming that model setting, and the message carries no id
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile=profile, railway_name=railway_name
+        )
+        monkeypatch.setenv(model.upper(), bad_model)
+
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match=f"{model} must be a reviewed model id") as e:
+            Settings()
+        if bad_model.strip():
+            assert bad_model.strip() not in str(e.value)
+
+    @pytest.mark.parametrize("model", [role[1] for role in _PINNED_ROLES])
+    def test_rejects_a_local_default_model_id_on_a_deployed_service(
+        self, monkeypatch, tmp_path, model
+    ):
+        """
+        GIVEN a deployed prod service with one role's model env var removed, so the code
+            default (a local id) applies
+        WHEN Settings is constructed with assistant_enabled=true
+        THEN validation fails naming that model setting
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile="prod", railway_name="prod"
+        )
+        monkeypatch.delenv(model.upper(), raising=False)
+
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match=f"{model} must be a reviewed model id"):
+            Settings()
+
+    @pytest.mark.parametrize(
+        ("model", "swapped_id"),
+        [
+            ("assistant_embedding_model", "Qwen3.5-9B"),
+            ("assistant_answer_llm_model", "bge-m3"),
+            ("assistant_llm_model", "bge-m3"),
+        ],
+    )
+    def test_keeps_chat_and_embedding_model_ids_apart_on_a_deployed_service(
+        self, monkeypatch, tmp_path, model, swapped_id
+    ):
+        """
+        GIVEN a deployed dev service with the chat model id on the embedding role, or the
+            embedding model id on a chat role
+        WHEN Settings is constructed with assistant_enabled=true
+        THEN validation fails naming that model setting
+        """
+        # GIVEN
+        self._configure_deployed_assistant(monkeypatch, tmp_path, profile="dev", railway_name="dev")
+        monkeypatch.setenv(model.upper(), swapped_id)
+
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match=f"{model} must be a reviewed model id") as e:
+            Settings()
+        assert swapped_id not in str(e.value)
+
+    @pytest.mark.parametrize(("url", "model", "model_id"), _PINNED_ROLES)
+    @pytest.mark.parametrize(
+        "good_url",
+        [
+            "https://OAI.Endpoints.Kepler.AI.Cloud.OVH.net/v1",
+            "https://oai.endpoints.kepler.ai.cloud.ovh.net:443/v1",
+        ],
+    )
+    def test_accepts_an_upper_case_host_and_an_explicit_443_port(
+        self, monkeypatch, tmp_path, url, model, model_id, good_url
+    ):
+        """
+        GIVEN a deployed dev service whose base URL spells the reviewed host in upper case
+            or names port 443 explicitly
+        WHEN Settings is constructed with assistant_enabled=true
+        THEN validation passes, since the host is compared lower-cased and 443 is the default
+        """
+        # GIVEN
+        self._configure_deployed_assistant(monkeypatch, tmp_path, profile="dev", railway_name="dev")
+        monkeypatch.setenv(url.upper(), good_url)
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert getattr(settings, url) == good_url
+        assert getattr(settings, model) == model_id
+
+    @pytest.mark.parametrize("mode", ["agent", "hybrid"])
+    @pytest.mark.parametrize(
+        ("profile", "railway_name", "testing"),
+        [
+            ("dev", "dev", False),
+            ("prod", "prod", False),
+            ("prod", None, False),
+            ("dev", "prod", True),
+        ],
+    )
+    def test_rejects_a_tool_mode_on_a_deployed_service(
+        self, monkeypatch, tmp_path, profile, railway_name, testing, mode
+    ):
+        """
+        GIVEN a fully configured deployed service, the Railway dev, the Railway prod, the
+            prod profile without Railway and Railway prod with TESTING set included, and
+            ASSISTANT_MODE set to a mode that gives the model tools
+        WHEN Settings is constructed with assistant_enabled=true
+        THEN validation fails on the mode, since only workflow has its controls
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile=profile, railway_name=railway_name, testing=testing
+        )
+        monkeypatch.setenv("ASSISTANT_MODE", mode)
+
+        # WHEN/THEN
+        with pytest.raises(
+            ValidationError, match="assistant_mode must be workflow on a deployed service"
+        ):
+            Settings()
+
+    @pytest.mark.parametrize("mode", ["workflow", None])
+    @pytest.mark.parametrize(
+        ("profile", "railway_name", "testing"),
+        [
+            ("dev", "dev", False),
+            ("prod", "prod", False),
+            ("prod", None, False),
+            ("dev", "prod", True),
+        ],
+    )
+    def test_allows_workflow_mode_on_a_deployed_service(
+        self, monkeypatch, tmp_path, profile, railway_name, testing, mode
+    ):
+        """
+        GIVEN a fully configured deployed service with ASSISTANT_MODE set to workflow or
+            left unset
+        WHEN Settings is constructed with assistant_enabled=true
+        THEN validation passes and the mode is workflow
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile=profile, railway_name=railway_name, testing=testing
+        )
+        if mode is not None:
+            monkeypatch.setenv("ASSISTANT_MODE", mode)
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert settings.assistant_mode == "workflow"
+
+    def test_a_mode_added_to_the_reviewed_set_is_allowed_and_the_message_follows_it(
+        self, monkeypatch, tmp_path
+    ):
+        """
+        GIVEN _ASSISTANT_DEPLOY_MODES widened to workflow and hybrid, as a reviewed PR would
+            do, and a deployed prod service
+        WHEN Settings is constructed with hybrid and then with agent
+        THEN hybrid passes and agent is refused with a message that names both allowed modes
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile="prod", railway_name="prod"
+        )
+        monkeypatch.setattr(
+            config_module, "_ASSISTANT_DEPLOY_MODES", frozenset({"workflow", "hybrid"})
+        )
+
+        # WHEN
+        monkeypatch.setenv("ASSISTANT_MODE", "hybrid")
+        settings = Settings()
+        monkeypatch.setenv("ASSISTANT_MODE", "agent")
+
+        # THEN
+        assert settings.assistant_mode == "hybrid"
+        with pytest.raises(ValidationError, match="assistant_mode must be hybrid or workflow"):
+            Settings()
+
+    @pytest.mark.parametrize("mode", ["agent", "hybrid"])
+    def test_a_laptop_may_use_any_assistant_mode(self, monkeypatch, tmp_path, mode):
+        """
+        GIVEN the dev profile with no Railway marker (a laptop), the assistant on, every
+            role local and a mode that gives the model tools
+        WHEN Settings is constructed
+        THEN validation passes, since the mode rule binds deployed services only
+        """
+        # GIVEN
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("RAILWAY_ENVIRONMENT_NAME", raising=False)
+        monkeypatch.delenv("TESTING", raising=False)
+        monkeypatch.setenv("APP_ENV", "dev")
+        monkeypatch.setenv("SECRET_KEY", "irrelevant-for-dev")
+        monkeypatch.setenv("ASSISTANT_ENABLED", "true")
+        monkeypatch.setenv("ASSISTANT_MODE", mode)
+        for provider, _ in _PROVIDER_ROLES:
+            monkeypatch.delenv(provider.upper(), raising=False)
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert settings.assistant_mode == mode
+
+    @pytest.mark.parametrize("mode", ["agent", "hybrid"])
+    def test_the_ci_test_profile_may_use_any_assistant_mode(self, monkeypatch, tmp_path, mode):
+        """
+        GIVEN APP_ENV=test with TESTING=1 and no Railway marker (the CI test runner), the
+            assistant on, every role local and a mode that gives the model tools
+        WHEN Settings is constructed
+        THEN validation passes, since the runner is not a deployed service
+        """
+        # GIVEN
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("RAILWAY_ENVIRONMENT_NAME", raising=False)
+        monkeypatch.setenv("APP_ENV", "test")
+        monkeypatch.setenv("TESTING", "1")
+        monkeypatch.setenv("SECRET_KEY", "irrelevant-for-test")
+        monkeypatch.setenv("ASSISTANT_ENABLED", "true")
+        monkeypatch.setenv("ASSISTANT_MODE", mode)
+        for provider, _ in _PROVIDER_ROLES:
+            monkeypatch.delenv(provider.upper(), raising=False)
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert settings.assistant_mode == mode
+
+    @pytest.mark.parametrize("mode", ["agent", "hybrid"])
+    def test_a_tool_mode_is_allowed_while_the_assistant_is_off_on_a_deployed_service(
+        self, monkeypatch, tmp_path, mode
+    ):
+        """
+        GIVEN a fully configured prod service with ASSISTANT_ENABLED=false and a mode that
+            gives the model tools
+        WHEN Settings is constructed
+        THEN validation passes, since the deploy rules apply only to a service that runs the
+            assistant
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile="prod", railway_name="prod"
+        )
+        monkeypatch.setenv("ASSISTANT_ENABLED", "false")
+        monkeypatch.setenv("ASSISTANT_MODE", mode)
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert settings.assistant_enabled is False
+        assert settings.assistant_mode == mode
+
+    def test_a_laptop_may_use_any_provider_host_and_model_id(self, monkeypatch, tmp_path):
+        """
+        GIVEN the dev profile with no Railway marker (a laptop), the assistant on, every
+            role api with a key, a host outside the reviewed list and model id gpt-5
+        WHEN Settings is constructed
+        THEN validation passes, since the pins bind deployed services only
+        """
+        # GIVEN
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("RAILWAY_ENVIRONMENT_NAME", raising=False)
+        monkeypatch.delenv("TESTING", raising=False)
+        monkeypatch.setenv("APP_ENV", "dev")
+        monkeypatch.setenv("SECRET_KEY", "irrelevant-for-dev")
+        monkeypatch.setenv("ASSISTANT_ENABLED", "true")
+        monkeypatch.setenv("ASSISTANT_API_KEY_OVH", _FAKE_KEY)
+        for provider, url in _PROVIDER_ROLES:
+            monkeypatch.setenv(provider.upper(), "api")
+            monkeypatch.setenv(url.upper(), "https://api.openai.com/v1")
+        for _, model, _ in _PINNED_ROLES:
+            monkeypatch.setenv(model.upper(), "gpt-5")
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert settings.assistant_enabled is True
+        assert settings.assistant_answer_llm_base_url == "https://api.openai.com/v1"
+        assert settings.assistant_answer_llm_model == "gpt-5"
+
+    def test_holds_railway_prod_to_the_provider_pins_even_with_testing_set(
+        self, monkeypatch, tmp_path
+    ):
+        """
+        GIVEN TESTING=1 alongside Railway environment prod, so is_deploy is false, with one
+            role's base URL on an unreviewed host
+        WHEN Settings is constructed with assistant_enabled=true
+        THEN the provider pin still refuses it, since a process on Railway prod is a
+            deployed service whatever else is set alongside it
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile="dev", railway_name="prod", testing=True
+        )
+        monkeypatch.setenv("ASSISTANT_ANSWER_LLM_BASE_URL", "https://api.openai.com/v1")
+
+        # WHEN/THEN
+        with pytest.raises(
+            ValidationError, match="assistant_answer_llm_base_url must name a reviewed provider"
+        ):
+            Settings()
+
+    def test_holds_railway_prod_to_the_model_pins_even_with_testing_set(
+        self, monkeypatch, tmp_path
+    ):
+        """
+        GIVEN TESTING=1 alongside Railway environment prod, with the embedding model id
+            set to one that is not reviewed
+        WHEN Settings is constructed with assistant_enabled=true
+        THEN the model pin still refuses it, naming that model setting
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile="dev", railway_name="prod", testing=True
+        )
+        monkeypatch.setenv("ASSISTANT_EMBEDDING_MODEL", "gpt-5")
+
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match="assistant_embedding_model must be a reviewed"):
+            Settings()
+
+    def test_does_not_pin_providers_while_the_assistant_is_off(self, monkeypatch, tmp_path):
+        """
+        GIVEN a deployed prod service with the assistant off, a base URL on an unreviewed
+            host and an unreviewed model id
+        WHEN Settings is constructed
+        THEN validation passes, since nothing calls the providers
+        """
+        # GIVEN
+        self._configure_deployed_assistant(
+            monkeypatch, tmp_path, profile="prod", railway_name="prod"
+        )
+        monkeypatch.setenv("ASSISTANT_ENABLED", "false")
+        monkeypatch.setenv("ASSISTANT_ANSWER_LLM_BASE_URL", "https://api.openai.com/v1")
+        monkeypatch.setenv("ASSISTANT_ANSWER_LLM_MODEL", "gpt-5")
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert settings.assistant_enabled is False
+
+    def test_does_not_pin_providers_in_the_ci_test_profile(self, monkeypatch, tmp_path):
+        """
+        GIVEN APP_ENV=test with TESTING=1 and no Railway marker, the assistant on, every
+            role api with a key, a host outside the reviewed list and model id gpt-5
+        WHEN Settings is constructed
+        THEN validation passes, since the runner is not a deployed service
+        """
+        # GIVEN
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("RAILWAY_ENVIRONMENT_NAME", raising=False)
+        monkeypatch.setenv("APP_ENV", "test")
+        monkeypatch.setenv("TESTING", "1")
+        monkeypatch.setenv("SECRET_KEY", "irrelevant-for-test")
+        monkeypatch.setenv("ASSISTANT_ENABLED", "true")
+        monkeypatch.setenv("ASSISTANT_API_KEY_OVH", _FAKE_KEY)
+        for provider, url in _PROVIDER_ROLES:
+            monkeypatch.setenv(provider.upper(), "api")
+            monkeypatch.setenv(url.upper(), "https://api.openai.com/v1")
+        for _, model, _ in _PINNED_ROLES:
+            monkeypatch.setenv(model.upper(), "gpt-5")
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert settings.assistant_enabled is True
+        assert settings.assistant_answer_llm_model == "gpt-5"
 
     def test_allows_local_roles_in_the_ci_test_profile(self, monkeypatch, tmp_path):
         """
@@ -2248,15 +2717,20 @@ class TestAssistantSettings:
         [("dev", "dev", False), ("test", "prod", False), ("dev", "dev", True)],
     )
     @pytest.mark.parametrize(
-        "setting", ["assistant_rate_limit_per_hour", "assistant_global_turns_per_hour"]
+        "setting",
+        [
+            "assistant_rate_limit_per_hour",
+            "assistant_address_turns_per_hour",
+            "assistant_global_turns_per_hour",
+        ],
     )
     def test_rejects_a_zero_message_limit_on_a_deployed_service(
         self, monkeypatch, tmp_path, profile, railway_name, testing, setting
     ):
         """
         GIVEN a deployed service (dev profile on Railway dev, test profile on Railway prod),
-            TESTING=1 included, with the assistant on and the per-user or the global
-            message limit set to zero, which would mean no limit
+            TESTING=1 included, with the assistant on and the per-user, the per-address or the
+            global message limit set to zero, which would mean no limit
         WHEN Settings is constructed
         THEN validation fails naming that setting
         """
@@ -2283,12 +2757,14 @@ class TestAssistantSettings:
         self._configure_deployed_assistant(monkeypatch, tmp_path, profile="dev", railway_name="dev")
         monkeypatch.setenv("ASSISTANT_ENABLED", "false")
         monkeypatch.setenv("ASSISTANT_RATE_LIMIT_PER_HOUR", "0")
+        monkeypatch.setenv("ASSISTANT_ADDRESS_TURNS_PER_HOUR", "0")
         monkeypatch.setenv("ASSISTANT_GLOBAL_TURNS_PER_HOUR", "0")
 
         # WHEN/THEN
         settings = Settings()
         assert settings.assistant_enabled is False
         assert settings.assistant_rate_limit_per_hour == 0
+        assert settings.assistant_address_turns_per_hour == 0
         assert settings.assistant_global_turns_per_hour == 0
 
         # GIVEN a laptop with the assistant on
@@ -2301,7 +2777,26 @@ class TestAssistantSettings:
         settings = Settings()
         assert settings.assistant_enabled is True
         assert settings.assistant_rate_limit_per_hour == 0
+        assert settings.assistant_address_turns_per_hour == 0
         assert settings.assistant_global_turns_per_hour == 0
+
+    def test_allows_an_address_limit_above_the_global_one_on_a_laptop(self, monkeypatch, tmp_path):
+        """
+        GIVEN a laptop with the assistant on and a per-address limit above the global one
+        WHEN Settings is constructed
+        THEN validation passes, since the ordering is held only on a deployed service
+        """
+        # GIVEN
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("RAILWAY_ENVIRONMENT_NAME", raising=False)
+        monkeypatch.setenv("APP_ENV", "dev")
+        monkeypatch.setenv("SECRET_KEY", "irrelevant-for-dev")
+        monkeypatch.setenv("ASSISTANT_ENABLED", "true")
+        monkeypatch.setenv("ASSISTANT_ADDRESS_TURNS_PER_HOUR", "700")
+        monkeypatch.setenv("ASSISTANT_GLOBAL_TURNS_PER_HOUR", "600")
+
+        # WHEN/THEN
+        assert Settings().assistant_address_turns_per_hour == 700
 
     def test_prod_with_the_assistant_off_is_unaffected(self, monkeypatch, tmp_path):
         """
@@ -2634,6 +3129,84 @@ class TestAssistantSettings:
         # WHEN/THEN
         with pytest.raises(ValidationError, match="assistant_first_byte_timeout_seconds"):
             Settings(secret_key="test-secret-key", assistant_first_byte_timeout_seconds=value)
+
+    @pytest.mark.parametrize(
+        ("field", "ceiling", "above"),
+        [
+            ("assistant_query_max_tokens", 8192, 8193),
+            ("assistant_answer_max_tokens", 4096, 4097),
+            ("assistant_retrieval_k", 20, 21),
+            ("assistant_max_tool_calls", 16, 17),
+            ("assistant_max_concurrent_turns", 64, 65),
+            ("assistant_llm_timeout_seconds", 600, 600.5),
+            ("assistant_turn_timeout_seconds", 600, 600.5),
+            ("assistant_first_byte_timeout_seconds", 99.9, 100.0),
+        ],
+    )
+    def test_numeric_limits_stop_at_their_ceilings(
+        self, field, ceiling, above, monkeypatch, tmp_path
+    ):
+        """
+        GIVEN a numeric assistant limit set to its ceiling, and one set just above it
+        WHEN Settings is constructed
+        THEN the ceiling is accepted and the value above it is refused, naming the field
+        """
+        # GIVEN
+        monkeypatch.chdir(tmp_path)
+
+        # WHEN
+        at_ceiling = Settings(secret_key="test-secret-key", **{field: ceiling})
+
+        # THEN
+        assert getattr(at_ceiling, field) == ceiling
+        with pytest.raises(ValidationError, match=field):
+            Settings(secret_key="test-secret-key", **{field: above})
+
+    @pytest.mark.parametrize("value", [0, 0.0, -1.5])
+    def test_rejects_a_non_positive_llm_timeout(self, value, monkeypatch, tmp_path):
+        """
+        GIVEN a model request timeout of zero or below
+        WHEN Settings is constructed
+        THEN it is refused, naming the field, because every model call would time out at once
+        """
+        # GIVEN
+        monkeypatch.chdir(tmp_path)
+
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match="assistant_llm_timeout_seconds"):
+            Settings(secret_key="test-secret-key", assistant_llm_timeout_seconds=value)
+
+    def test_llm_timeout_accepts_a_small_positive_value(self, monkeypatch, tmp_path):
+        """
+        GIVEN a model request timeout just above zero
+        WHEN Settings is constructed
+        THEN it is accepted, so the lower bound is exclusive and sits at zero
+        """
+        # GIVEN
+        monkeypatch.chdir(tmp_path)
+
+        # WHEN
+        settings = Settings(secret_key="test-secret-key", assistant_llm_timeout_seconds=0.001)
+
+        # THEN
+        assert settings.assistant_llm_timeout_seconds == 0.001
+
+    def test_llm_timeout_defaults_to_two_minutes(self, monkeypatch, tmp_path):
+        """
+        GIVEN Settings without an override for the model request timeout and no .env file
+              in reach
+        WHEN constructed
+        THEN one model request may take 120 seconds
+        """
+        # GIVEN
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("ASSISTANT_LLM_TIMEOUT_SECONDS", raising=False)
+
+        # WHEN
+        settings = Settings(secret_key="test-secret-key")
+
+        # THEN
+        assert settings.assistant_llm_timeout_seconds == 120.0
 
     def test_stream_heartbeat_defaults_to_fifteen_seconds(self, monkeypatch, tmp_path):
         """
@@ -2976,3 +3549,69 @@ class TestAssistantProviderSettings:
         # WHEN/THEN
         with pytest.raises(ValidationError, match="assistant_api_reasoning_effort"):
             Settings(secret_key="test-secret-key")
+
+
+class TestUvicornWorkersSetting:
+    """Tests for the worker count the application reads from the container's variable."""
+
+    @pytest.fixture(autouse=True)
+    def _isolate_env(self, monkeypatch, tmp_path):
+        """Keep a local .env and a worker count of the process out of the tests."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("UVICORN_WORKERS", raising=False)
+
+    def test_defaults_to_one_worker(self):
+        """
+        GIVEN no UVICORN_WORKERS in the environment
+        WHEN Settings is constructed
+        THEN the container is taken to run one worker
+        """
+        # GIVEN/WHEN
+        settings = Settings(secret_key="test-secret-key")
+
+        # THEN
+        assert settings.uvicorn_workers == 1
+
+    def test_reads_the_variable_the_container_command_reads(self, monkeypatch):
+        """
+        GIVEN UVICORN_WORKERS set to 3
+        WHEN Settings is constructed
+        THEN uvicorn_workers is 3
+        """
+        # GIVEN
+        monkeypatch.setenv("UVICORN_WORKERS", "3")
+
+        # WHEN
+        settings = Settings(secret_key="test-secret-key")
+
+        # THEN
+        assert settings.uvicorn_workers == 3
+
+    def test_refuses_a_negative_count(self, monkeypatch):
+        """
+        GIVEN UVICORN_WORKERS set to -1
+        WHEN Settings is constructed
+        THEN it is refused, naming the field
+        """
+        # GIVEN
+        monkeypatch.setenv("UVICORN_WORKERS", "-1")
+
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match="uvicorn_workers"):
+            Settings(secret_key="test-secret-key")
+
+    @pytest.mark.parametrize("raw", ["0", "64"])
+    def test_accepts_every_count_uvicorn_runs_with(self, monkeypatch, raw):
+        """
+        GIVEN UVICORN_WORKERS set to zero (which uvicorn runs as one worker) or to 64
+        WHEN Settings is constructed
+        THEN the value is accepted as it stands
+        """
+        # GIVEN
+        monkeypatch.setenv("UVICORN_WORKERS", raw)
+
+        # WHEN
+        settings = Settings(secret_key="test-secret-key")
+
+        # THEN
+        assert settings.uvicorn_workers == int(raw)

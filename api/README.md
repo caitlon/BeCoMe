@@ -84,7 +84,8 @@ api/
 │   ├── export/             # Result export renderers
 │   └── storage/            # File storage (Railway bucket, S3)
 ├── utils/              # Utilities
-│   ├── sanitization.py     # HTML sanitization
+│   ├── sanitization.py     # HTML and invisible-character sanitization of user text
+│   ├── invisible.py        # Removal of characters that render as nothing
 │   ├── client_ip.py        # Real client IP behind trusted proxies
 │   ├── upload.py           # Size-capped streaming reads
 │   └── photo_links.py      # Photo proxy URL builder
@@ -94,7 +95,9 @@ api/
 ├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
 ├── exceptions.py       # API exception hierarchy
-├── sentry_filter.py    # Allowlist of request data sent to the error tracker
+├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
+├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
+├── error_hooks.py      # Loop, thread and unraisable-exception handlers that log the type, never the message
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```
 
@@ -308,8 +311,9 @@ An invitation is not emailed. The invitee finds it in their list of pending invi
 
 **Pagination.** List endpoints (projects, opinions, members, invitations) accept optional
 `limit` and `offset` query parameters. `limit` tops out at 100 and defaults to the first page,
-so responses stay bounded. The GDPR export is the one exception: it always returns the full
-dataset.
+so responses stay bounded. `offset` must be at most 2147483647 (`MAX_OFFSET`); a larger value
+answers 422, while an oversized `limit` is clamped to the page maximum. The GDPR export is the
+one exception: it always returns the full dataset.
 
 ## Configuration
 
@@ -361,7 +365,12 @@ disabled and every other feature keeps working.
 
 **Migrations.** Alembic owns the PostgreSQL schema (`migrations/`), and `alembic upgrade head`
 runs before each Railway deploy. To apply it by hand against one database, run
-`ALEMBIC_DATABASE_URL=<url> uv run alembic upgrade head`. Local development runs on the same
+`ALEMBIC_DATABASE_URL=<url> uv run alembic upgrade head`. That run loads the application
+settings too, so it needs a loadable `.env`. The migration passes its own `sslmode` to the driver
+(the database TLS rule in [docs/security.md](https://github.com/caitlon/BeCoMe/blob/prod/docs/security.md)), which wins over libpq's
+`PGSSLMODE`, so a run through `scripts/db/tunnel.sh` puts
+`sslmode=verify-full&sslrootcert=$DB_TUNNEL_ROOT_CERT` in the URL, as the corpus ingest does in
+the [assistant README](https://github.com/caitlon/BeCoMe/blob/prod/api/assistant/README.md). Local development runs on the same
 engine, the PostgreSQL in `docker/docker-compose.yml` (`docker compose --env-file .env -f docker/docker-compose.yml up -d db`), so a migration is exercised
 before it reaches a deployment rather than after. SQLite still works as a fallback and for the
 test suite, but it reaches the schema through `create_all` and skips migrations entirely.
@@ -384,10 +393,12 @@ Records carry structured `extra` fields under an `event` name rather than free t
 JSON on every deployed service, the Railway `dev` service included, since it is a deploy and not
 a laptop. A drain can then index `event`, `request_id`, `status_code`, and `duration_ms`.
 
-Five third-party loggers share those handlers at pinned levels (`_EXTERNAL_LOG_LEVELS` in
+Seven third-party loggers share those handlers at pinned levels (`_EXTERNAL_LOG_LEVELS` in
 `api/logging_config.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
 in the drain. `httpx` and `botocore` sit at WARNING, since `email_sent` and `s3_upload` already
-cover their successful calls. `uvicorn.access` stays silent on purpose, because `api.request`
+cover their successful calls. `httpx2` and `urllib3`, the transports under the model, trace and
+storage clients, sit at WARNING too, because their INFO records carry a request's full URL with its
+query. `uvicorn.access` stays silent on purpose, because `api.request`
 logs the same requests with more fields. **`sqlalchemy.engine` is pinned at WARNING and must
 stay there:** its DEBUG level prints bound query parameters, which on this schema means password
 hashes, addresses, and reset-token hashes going to the drain in the clear. The read services log
@@ -396,6 +407,16 @@ query shape and timing instead. If drain volume from dev's DEBUG stream becomes 
 console keeps DEBUG, the drain does not.
 
 Unhandled exceptions return an opaque 500 and reach Sentry when `SENTRY_DSN` carries a value.
+The log record of such an exception keeps the frames and the chain of causes and contexts,
+exception groups included. It prints a non-database exception by its class name, a database error
+by its reduced first line with the SQLSTATE and the schema names, and a class marked
+`keeps_its_message` by the first line of its message. The record's `root_cause_type` field names
+the first exception of that chain, next to `exception_type`, which names the exception itself.
+In the error event the `value` of every exception is empty, except for a database error, which
+keeps its reduced text, and a marked class, which keeps its first line when the filter can pair
+the event's entry with the exception. An entry it cannot pair is blanked, except one that names a
+SQLAlchemy or driver module, which keeps the first line of its message cut at the first quote
+mark. The type, module and frames stay.
 With the `BETTERSTACK_*` variables in place, the API also ships its logs to Better Stack through
 `logtail-python`, one source per environment.
 

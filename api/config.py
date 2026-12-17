@@ -104,12 +104,43 @@ def _env_files_for(environment: Environment) -> tuple[str, ...]:
 
 LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", ""})
 
-# Each assistant model role that can run hosted: its provider setting, and the base URL
-# setting a hosted role sends its requests to.
+# The hosts a deployed service may send assistant prompts and the provider key to, and the
+# model ids it may ask for there. Constants and not settings on purpose: a setting would be
+# one more Railway variable next to the URL it guards, changed by the same person with the
+# same lack of review, while a constant changes only through a reviewed PR. Adding a host or
+# a model id is a code change, checked against the provider's data processing agreement.
+_ASSISTANT_PROVIDER_HOSTS = frozenset({"oai.endpoints.kepler.ai.cloud.ovh.net"})
+_ASSISTANT_CHAT_MODELS = frozenset({"Qwen3.5-9B"})
+_ASSISTANT_EMBEDDING_MODELS = frozenset({"bge-m3"})
+_ASSISTANT_PROVIDER_PORT = 443
+
+# The assistant modes a deployed service may run. agent and hybrid give the model tools, and
+# their controls for a deployed service are not reviewed yet; a mode joins this set only
+# through a reviewed PR. A constant and not a setting, like the provider pins above.
+_ASSISTANT_DEPLOY_MODES = frozenset({"workflow"})
+
+# Each assistant model role that can run hosted: its provider setting, the base URL setting a
+# hosted role sends its requests to, its model setting and the model ids a deployed service
+# may name there.
 _ASSISTANT_PROVIDER_ROLES = (
-    ("assistant_answer_provider", "assistant_answer_llm_base_url"),
-    ("assistant_llm_provider", "assistant_llm_base_url"),
-    ("assistant_embedding_provider", "assistant_embedding_base_url"),
+    (
+        "assistant_answer_provider",
+        "assistant_answer_llm_base_url",
+        "assistant_answer_llm_model",
+        _ASSISTANT_CHAT_MODELS,
+    ),
+    (
+        "assistant_llm_provider",
+        "assistant_llm_base_url",
+        "assistant_llm_model",
+        _ASSISTANT_CHAT_MODELS,
+    ),
+    (
+        "assistant_embedding_provider",
+        "assistant_embedding_base_url",
+        "assistant_embedding_model",
+        _ASSISTANT_EMBEDDING_MODELS,
+    ),
 )
 
 # Railway environments the assistant may run in: the two real ones. An allowlist, so it
@@ -126,7 +157,7 @@ _LANGSMITH_LOCAL_PROJECT = "become-assistant-local"
 _TRUE_VALUES = frozenset({"true", "1", "yes", "on"})
 
 # sslmode values under which libpq refuses to fall back to a connection in clear text.
-_TLS_REQUIRING_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
+TLS_REQUIRING_SSLMODES = frozenset({"require", "verify-ca", "verify-full"})
 
 _POSTGRES_DEFAULT_PORT = 5432
 _VECTOR_DB_DRIVERNAME = "postgresql+psycopg"
@@ -194,6 +225,28 @@ def _same_postgres_database(first: URL, second: URL) -> bool:
     return identity(first) == identity(second)
 
 
+def _is_reviewed_provider_url(url: str) -> bool:
+    """Return whether a model provider base URL names a reviewed host and nothing else.
+
+    :param url: The base URL setting of a hosted model role.
+    :return: True when the host is in _ASSISTANT_PROVIDER_HOSTS (``urlparse`` has lowered
+        its case) and the URL has no user, no password and no port other than 443. An
+        unparsable URL or port is False, and no error text leaves this function, since it
+        could carry the value.
+    """
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.hostname in _ASSISTANT_PROVIDER_HOSTS
+        and parsed.username is None
+        and parsed.password is None
+        and port in (None, _ASSISTANT_PROVIDER_PORT)
+    )
+
+
 def _demands_tls(url: URL) -> bool:
     """Return whether a URL's ``sslmode`` stops libpq from falling back to clear text.
 
@@ -201,7 +254,7 @@ def _demands_tls(url: URL) -> bool:
     :return: True for ``require``, ``verify-ca`` and ``verify-full``. A repeated parameter
         reaches libpq as a tuple it rejects, so it never counts as demanding TLS.
     """
-    return url.query.get("sslmode") in _TLS_REQUIRING_SSLMODES
+    return url.query.get("sslmode") in TLS_REQUIRING_SSLMODES
 
 
 class Settings(BaseSettings):
@@ -249,6 +302,10 @@ class Settings(BaseSettings):
     # API
     debug: bool = False
     api_version: str = _version
+    # Mirrors the UVICORN_WORKERS the image's CMD passes to uvicorn as --workers. It feeds only
+    # the startup record of the assistant's turn ceiling; 0 counts as one worker, as uvicorn
+    # reads it.
+    uvicorn_workers: int = Field(default=1, ge=0)
 
     # Logging. The field default is only a floor: when LOG_LEVEL is absent,
     # _apply_profile_log_level replaces it with the active profile's level from
@@ -346,8 +403,9 @@ class Settings(BaseSettings):
     # prefix.
     assistant_enabled: bool = False
     # Whether a chat answer reaches the client with its sources, excerpts and [n] markers.
-    # Off by default: the client then gets an empty sources list and an answer without
-    # markers, in /chat and in every event of /chat/stream. Switched on by an environment
+    # Off by default: the client then gets an empty sources list, and the server removes the
+    # markers that name a source of the turn from the answer (a bracket that names none stays
+    # as written), in /chat and in every event of /chat/stream. Switched on by an environment
     # variable on the dev service only. The assistant_turn log record lists the
     # sources a turn used either way.
     assistant_show_sources: bool = False
@@ -361,15 +419,16 @@ class Settings(BaseSettings):
     # the wrong thing. A model that thinks inline needs a higher value, because an unclosed
     # <think> block is not stripped on the query and index-time paths. A hosted reasoning
     # model with reasoning on would spend the whole budget on thinking and return no text,
-    # which is why the hosted chat models send assistant_api_reasoning_effort below.
-    assistant_query_max_tokens: int = Field(default=2048, gt=0)
+    # which is why the hosted chat models send assistant_api_reasoning_effort below. At most
+    # 8192.
+    assistant_query_max_tokens: int = Field(default=2048, gt=0, le=8192)
     # The model that writes the chat answers, on its own llama-server. The token cap bounds
-    # one reply. The retrieval k is how many passages the chat endpoint's search returns (the
-    # retrieval evaluation keeps its own k, RetrievalConfig.k).
+    # one reply, up to 4096. The retrieval k is how many passages the chat endpoint's search
+    # returns, up to 20 (the retrieval evaluation keeps its own k, RetrievalConfig.k).
     assistant_answer_llm_base_url: str = "http://127.0.0.1:8084/v1"
     assistant_answer_llm_model: str = "Qwen/Qwen3.5-9B"
-    assistant_answer_max_tokens: int = Field(default=800, gt=0)
-    assistant_retrieval_k: int = Field(default=3, gt=0)
+    assistant_answer_max_tokens: int = Field(default=800, gt=0, le=4096)
+    assistant_retrieval_k: int = Field(default=3, gt=0, le=20)
     assistant_embedding_base_url: str = "http://127.0.0.1:8082/v1"
     assistant_embedding_model: str = "BAAI/bge-m3"
     # Where each of the three model roles runs: "local" is the llama-server named by the
@@ -377,7 +436,9 @@ class Settings(BaseSettings):
     # URL, paid for with assistant_api_key_ovh (OVHcloud, an EU provider). The roles switch
     # independently; the reranker has no hosted counterpart and always stays local.
     # _validate_assistant_providers refuses an api role with no key, a non-https URL or a
-    # loopback host.
+    # loopback host. On a deployed service _validate_assistant_provider_pins also refuses a
+    # base URL host outside _ASSISTANT_PROVIDER_HOSTS and a model id outside the role's
+    # reviewed set; a laptop is not checked.
     assistant_answer_provider: Literal["local", "api"] = "local"
     assistant_llm_provider: Literal["local", "api"] = "local"
     assistant_embedding_provider: Literal["local", "api"] = "local"
@@ -392,11 +453,14 @@ class Settings(BaseSettings):
     assistant_vector_db_url: str = ""
     assistant_collection: str = "docs_markdown_headers_500_o10_captions_bge_m3"
     # workflow is the default because it is the only mode whose prompt and answers have
-    # been measured; agent and hybrid, which give the model tools, stay selectable here.
+    # been measured; agent and hybrid, which give the model tools, stay selectable on a laptop
+    # and in CI. A deployed service may run only the modes in _ASSISTANT_DEPLOY_MODES (workflow
+    # today), checked in _validate_assistant_deploy.
     assistant_mode: Literal["agent", "workflow", "hybrid"] = "workflow"
     # The most tool calls one turn may make in agent and hybrid mode. It must be above
     # zero: an agent that can call nothing, or that always falls back, is a misconfiguration.
-    assistant_max_tool_calls: int = Field(default=4, gt=0)
+    # At most 16.
+    assistant_max_tool_calls: int = Field(default=4, gt=0, le=16)
     # Limits the chat service and the chat route apply. The request schema
     # (api/schemas/assistant.py) holds the hard ceilings, 20 history entries (10 exchanges)
     # and 4000 characters per message, and rejects anything above them before the service
@@ -411,23 +475,28 @@ class Settings(BaseSettings):
     # Chat messages per fixed hour across all users together; 0 turns the ceiling off, on a
     # laptop only: a deployed service refuses 0.
     assistant_global_turns_per_hour: int = Field(default=600, ge=0)
+    # Chat messages per client address per fixed hour, both chat routes together; 0 turns the
+    # cap off, on a laptop only: a deployed service refuses 0. Above zero it must stay below
+    # the global ceiling on a deployed service, or one address could spend all of it.
+    assistant_address_turns_per_hour: int = Field(default=240, ge=0)
     # The most chat turns one process answers at once, and above zero: a turn that finds no
     # free slot is refused with a 503 instead of waiting. A streamed answer holds its slot
-    # until the stream ends.
-    assistant_max_concurrent_turns: int = Field(default=8, gt=0)
-    assistant_llm_timeout_seconds: float = 120.0
+    # until the stream ends. At most 64.
+    assistant_max_concurrent_turns: int = Field(default=8, gt=0, le=64)
+    # The timeout of one request to a model server, in seconds, above zero and at most 600.
+    assistant_llm_timeout_seconds: float = Field(default=120.0, gt=0, le=600)
     # The longest one chat turn may take, fetching and generation together. When it runs
     # out, the call in flight is cancelled with the turn and the turn answers
     # "unavailable", so a stalled server does not hold the request past this deadline.
-    # The model's own timeout above only bounds one request inside it.
-    assistant_turn_timeout_seconds: float = Field(default=180.0, gt=0)
+    # The model's own timeout above only bounds one request inside it. At most 600 seconds.
+    assistant_turn_timeout_seconds: float = Field(default=180.0, gt=0, le=600)
     # The longest the work done before a response's first byte may take, counted from the
     # start of the turn: the retrieval and project fetch that precede a stream, and the whole
     # of a /chat turn, whose answer is one JSON body. Keep it under the 100 seconds after
     # which Cloudflare answers 524 for an origin that has sent nothing. The streamed part of
     # a turn is not held to it and keeps the full turn timeout above, which this value can
-    # only shorten: a turn timeout below it decides first.
-    assistant_first_byte_timeout_seconds: float = Field(default=90.0, gt=0)
+    # only shorten: a turn timeout below it decides first. Below 100 seconds.
+    assistant_first_byte_timeout_seconds: float = Field(default=90.0, gt=0, lt=100)
     # How often a waiting /chat/stream sends a keep-alive comment, in seconds, so that
     # a proxy sees bytes while the model is still working (the agent modes send nothing
     # until the final response). Below 100, the idle time after which Cloudflare answers 524.
@@ -577,13 +646,21 @@ class Settings(BaseSettings):
         run on a laptop and on the dev and prod services. The Railway name is checked
         against an allowlist of those two, so an unknown or renamed environment
         (``production``, ``staging``, a preview) is refused. The prod profile is a deploy
-        too and is held to every rule below. A deployed service has no
+        too and is held to every rule below. A deployed service may run only the modes in
+        _ASSISTANT_DEPLOY_MODES, which is workflow today: agent and hybrid give the model
+        tools, so they wait for a reviewed PR that adds them. A deployed service has no
         llama-server to reach, so every model role there must be api; a laptop and a CI
-        runner keep local roles. A zero message limit
-        switches that cap off, so a deployed service may set neither the per-user nor the
-        global limit to zero. LangSmith tracing
-        sends the text of questions, tool replies and answers, which is project data read
-        as the signed-in user, to a third-party endpoint, so a deployed service may trace
+        runner keep local roles and any mode. The api roles are pinned too: each base URL
+        must name a host in _ASSISTANT_PROVIDER_HOSTS, with no user, password or port other
+        than 443, and each model id must be in the role's reviewed set, so a changed
+        variable cannot send project text and the provider key to a host or a model nobody
+        reviewed. A zero message limit switches that cap off, so a deployed service may set
+        none of the per-user, the per-address and the global limit to zero, and the
+        per-address limit must stay below the global one, since an address that could spend
+        the whole ceiling would not be capped by it. Neither check applies to a laptop.
+        LangSmith tracing sends the text of questions, tool replies and answers, which is
+        project data read as the signed-in user, to a third-party endpoint, so a deployed
+        service may trace
         only to the EU endpoint, into a named project other than the local default, and only
         through assistant_langsmith_enabled: the library's own switches (``LANGSMITH_TRACING``
         and its variants) and its ``RUNS_ENDPOINTS`` lists are refused there. The corpus
@@ -606,10 +683,14 @@ class Settings(BaseSettings):
 
         :return: The validated settings instance.
         :raises ValueError: If assistant_enabled is true on a Railway environment outside
-            the allowlist, or on a deployed service while
-            assistant_rate_limit_per_hour or assistant_global_turns_per_hour is 0, a model
-            role is still local, assistant_langsmith_enabled is true with an endpoint other
-            than the EU one or a blank or local-default project, a library tracing switch is on, a
+            the allowlist, or on a deployed service while assistant_mode is outside
+            _ASSISTANT_DEPLOY_MODES, assistant_rate_limit_per_hour,
+            assistant_address_turns_per_hour or assistant_global_turns_per_hour is 0, the
+            per-address limit is not below the global one, a model role is still local, a
+            role's base URL names a host outside the reviewed list or carries a user,
+            password or port other than 443, a role's model id is outside its reviewed set,
+            assistant_langsmith_enabled is true with an endpoint other than the EU one or a
+            blank or local-default project, a library tracing switch is on, a
             ``RUNS_ENDPOINTS`` list is set, assistant_vector_db_url is empty, not a
             ``postgresql+psycopg`` URL, without a database or a single host, carrying a
             host, hostaddr, port, dbname or service override, naming the same database as
@@ -627,15 +708,25 @@ class Settings(BaseSettings):
                 f"environment {self.railway_environment_name!r})"
             )
         if self.is_deploy or on_railway:
-            for limit_name in ("assistant_rate_limit_per_hour", "assistant_global_turns_per_hour"):
+            self._validate_assistant_deploy_mode()
+            for limit_name in (
+                "assistant_rate_limit_per_hour",
+                "assistant_address_turns_per_hour",
+                "assistant_global_turns_per_hour",
+            ):
                 if getattr(self, limit_name) == 0:
                     raise ValueError(
                         f"{limit_name} must be above zero on a deployed service; 0 switches "
                         "the limit off"
                     )
+            if self.assistant_address_turns_per_hour >= self.assistant_global_turns_per_hour:
+                raise ValueError(
+                    "assistant_address_turns_per_hour must be below "
+                    "assistant_global_turns_per_hour on a deployed service"
+                )
             local_roles = [
                 provider_name
-                for provider_name, _ in _ASSISTANT_PROVIDER_ROLES
+                for provider_name, *_ in _ASSISTANT_PROVIDER_ROLES
                 if getattr(self, provider_name) != "api"
             ]
             if local_roles:
@@ -643,9 +734,51 @@ class Settings(BaseSettings):
                     f"{', '.join(local_roles)} must be api on a deployed service; a local "
                     "model server is not reachable there"
                 )
+            self._validate_assistant_provider_pins()
             self._validate_assistant_langsmith_deploy()
             self._validate_assistant_corpus_database()
         return self
+
+    def _validate_assistant_deploy_mode(self) -> None:
+        """Hold a deployed service to the assistant modes in _ASSISTANT_DEPLOY_MODES.
+
+        The message names the field and the allowed modes, built from the set, so it stays true
+        when a reviewed PR adds a mode.
+
+        :raises ValueError: If assistant_mode is outside _ASSISTANT_DEPLOY_MODES.
+        """
+        if self.assistant_mode not in _ASSISTANT_DEPLOY_MODES:
+            raise ValueError(
+                f"assistant_mode must be {' or '.join(sorted(_ASSISTANT_DEPLOY_MODES))} on a "
+                "deployed service; a mode is added to _ASSISTANT_DEPLOY_MODES in api/config.py "
+                "after a review of its controls"
+            )
+
+    def _validate_assistant_provider_pins(self) -> None:
+        """Hold each hosted role to a reviewed provider host and a reviewed model id.
+
+        The base URL decides where every prompt and the provider key go, so its host must be
+        in _ASSISTANT_PROVIDER_HOSTS: an exact match, with no suffix rule, so a trailing dot
+        or a lookalike domain fails. The URL may carry no user or password and no port other
+        than 443. The model id must be in the role's reviewed set, compared exactly, with no
+        case folding or stripping. Messages name the setting and never carry its value.
+
+        :raises ValueError: If a role's base URL is unparsable, names a host outside
+            _ASSISTANT_PROVIDER_HOSTS, carries userinfo or a port other than 443, or the
+            role's model id is outside its reviewed set.
+        """
+        for _, url_name, model_name, allowed_models in _ASSISTANT_PROVIDER_ROLES:
+            if not _is_reviewed_provider_url(getattr(self, url_name)):
+                raise ValueError(
+                    f"{url_name} must name a reviewed provider host, with no user, password "
+                    "or port other than 443, on a deployed service; a new host is added to "
+                    "_ASSISTANT_PROVIDER_HOSTS in api/config.py"
+                )
+            if getattr(self, model_name) not in allowed_models:
+                raise ValueError(
+                    f"{model_name} must be a reviewed model id on a deployed service; a new "
+                    "id is added to the role's reviewed set in api/config.py"
+                )
 
     def _validate_assistant_langsmith_deploy(self) -> None:
         """Hold LangSmith tracing on a deployed service to the EU endpoint and one switch.
@@ -760,7 +893,7 @@ class Settings(BaseSettings):
             is a loopback address.
         """
         key = self.assistant_api_key_ovh.get_secret_value() if self.assistant_api_key_ovh else ""
-        for provider_name, url_name in _ASSISTANT_PROVIDER_ROLES:
+        for provider_name, url_name, *_ in _ASSISTANT_PROVIDER_ROLES:
             if getattr(self, provider_name) != "api":
                 continue
             if not key.strip():

@@ -12,9 +12,13 @@ import logging
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
 
+from api.assistant.agent.generation import raised_at
 from api.assistant.errors import (
     AssistantBusyError,
+    AssistantError,
+    AssistantNotFoundError,
     AssistantRateLimitedError,
+    AssistantTurnFailedError,
     AssistantUnavailableError,
     AssistantUpstreamError,
 )
@@ -22,6 +26,8 @@ from api.assistant.errors import (
 logger = logging.getLogger(__name__)
 
 UNAVAILABLE_DETAIL = "The assistant is temporarily unavailable"
+NOT_FOUND_DETAIL = "Project not found"
+INTERNAL_ERROR_DETAIL = "Internal server error"
 
 
 def _log(
@@ -55,7 +61,11 @@ def _log(
 def assistant_rate_limited_handler(
     request: Request, exc: AssistantRateLimitedError
 ) -> JSONResponse:
-    """Answer 429 when a user has spent their hourly assistant budget.
+    """Answer 429 when a user or a client address has spent its hourly assistant budget.
+
+    The body is the same for both. A user's refusal is written as ``assistant_rate_limited``; an
+    address's has its own event, ``assistant_address_cap_reached``, with no address, no hash of
+    one and no user in the record.
 
     :param request: FastAPI request.
     :param exc: The raised error.
@@ -63,7 +73,13 @@ def assistant_rate_limited_handler(
     """
     status_code = status.HTTP_429_TOO_MANY_REQUESTS
     _log(
-        request, exc, event="assistant_rate_limited", status_code=status_code, level=logging.WARNING
+        request,
+        exc,
+        event=(
+            "assistant_address_cap_reached" if exc.reason == "address" else "assistant_rate_limited"
+        ),
+        status_code=status_code,
+        level=logging.WARNING,
     )
     return JSONResponse(
         status_code=status_code,
@@ -106,7 +122,7 @@ def assistant_busy_handler(request: Request, exc: AssistantBusyError) -> JSONRes
 
 
 def assistant_unavailable_handler(request: Request, exc: AssistantUnavailableError) -> JSONResponse:
-    """Answer 503 when a local model server cannot be reached.
+    """Answer 503 when a local model server or the throttle store cannot be reached.
 
     :param request: FastAPI request.
     :param exc: The raised error.
@@ -132,3 +148,53 @@ def assistant_upstream_handler(request: Request, exc: AssistantUpstreamError) ->
         request, exc, event="assistant_upstream_error", status_code=status_code, level=logging.ERROR
     )
     return JSONResponse(status_code=status_code, content={"detail": UNAVAILABLE_DETAIL})
+
+
+def assistant_not_found_handler(request: Request, exc: AssistantNotFoundError) -> JSONResponse:
+    """Answer 404 when a project the caller cannot see escapes a route.
+
+    The service turns this error into ``ProjectNotFoundError`` and the tools catch it, so it
+    reaches here only from a path that does neither. The body is the one a missing project
+    gets everywhere else, and never the error's text, which names an internal API path.
+
+    :param request: FastAPI request.
+    :param exc: The raised error.
+    :return: A 404 JSON response.
+    """
+    status_code = status.HTTP_404_NOT_FOUND
+    _log(request, exc, event="assistant_not_found", status_code=status_code, level=logging.WARNING)
+    return JSONResponse(status_code=status_code, content={"detail": NOT_FOUND_DETAIL})
+
+
+def assistant_error_handler(request: Request, exc: AssistantError) -> JSONResponse:
+    """Answer 500 for an assistant error that has no handler of its own.
+
+    A subclass with a specific handler never reaches here. One that escapes without a handler
+    is a missed case in our code, not a model server that is down or full, so it answers like
+    any other unhandled fault: 500 with the generic body, not the retryable 503 of
+    :data:`UNAVAILABLE_DETAIL`. The record names where it was raised (see
+    :func:`~api.assistant.agent.generation.raised_at`) and never its text; for an
+    :class:`~api.assistant.errors.AssistantTurnFailedError` it names the type and place of the
+    exception the turn failed on. Without this handler the error would reach the app's
+    ``BeCoMeAPIError`` handler, which answers 400 with the error's text as the detail.
+
+    :param request: FastAPI request.
+    :param exc: The raised error.
+    :return: A 500 JSON response.
+    """
+    status_code = status.HTTP_500_INTERNAL_SERVER_ERROR
+    if isinstance(exc, AssistantTurnFailedError):
+        # The exception that ended the turn was replaced by this one; its type and place
+        # are what the record names.
+        fields = {"exception_type": exc.failed_type, "where": exc.where}
+    else:
+        fields = {"where": raised_at(exc)}
+    _log(
+        request,
+        exc,
+        event="assistant_error",
+        status_code=status_code,
+        level=logging.ERROR,
+        **fields,
+    )
+    return JSONResponse(status_code=status_code, content={"detail": INTERNAL_ERROR_DETAIL})

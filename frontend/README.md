@@ -79,7 +79,8 @@ cd .. && SECRET_KEY=dev-secret uv run uvicorn api.main:app --reload
 - `VITE_TURNSTILE_SITE_KEY`: Cloudflare Turnstile site key. When it is empty, the forms draw
   no widget and submit without a token.
 - `VITE_ASSISTANT_ENABLED`: build flag for the assistant panel. Only the exact string `true`
-  includes it in the bundle; prod leaves it unset. See the Assistant section.
+  includes it in the bundle; the dev and prod frontend services set it to `true`. See the
+  Assistant section.
 
 Declare every one of them as both an `ARG` and an `ENV` in `Dockerfile`, before
 `RUN npm run build`. Railway passes service variables to the build as build args, but Docker
@@ -188,10 +189,12 @@ VITE_ASSISTANT_ENABLED=true npm run build
 The feature lives in `src/components/assistant/`. Its backend half needs `ASSISTANT_ENABLED`
 on the API and runs on a developer machine and on the dev and prod services (`api/assistant/README.md`).
 
-`e2e/assistant-panel.spec.ts` needs no backend: it answers every API request with a route.
-It is skipped unless the flag is in the environment when Playwright starts its dev server:
+`e2e/assistant-panel.spec.ts` and `e2e/assistant-outbound.spec.ts` need no backend: they answer every
+API request with a route, and the outbound spec aborts and records any request to another origin.
+They are skipped unless the flag is in the environment when Playwright starts its dev server; in CI
+the `chromium-assistant` shard of the E2E job sets it:
 ```bash
-VITE_ASSISTANT_ENABLED=true npx playwright test e2e/assistant-panel.spec.ts --project=chromium
+VITE_ASSISTANT_ENABLED=true npx playwright test e2e/assistant- --project=chromium
 ```
 
 ## Server rendering
@@ -276,6 +279,20 @@ Unit tests live in `tests/` and run under Vitest with happy-dom. The subdirector
 `components`, `contexts`, `data`, `hooks`, `i18n`, `lib`, `pages`, `seo` and `ssr`, plus `factories`,
 `mocks` and `support` for shared test data, API mocks and the hydration helpers.
 
+A unit test sends no network request. `tests/setup.ts` installs the guard in
+`tests/support/network-guard.ts` over `fetch`, `XMLHttpRequest`, `WebSocket` and
+`navigator.sendBeacon`, in the happy-dom and the node environment alike. A call that reaches it fails
+with the URL in the message, and the attempt is recorded, so a test also fails when the code under
+test swallowed the refusal. A test mocks a request with `vi.stubGlobal('fetch', vi.fn(...))`, and
+likewise for `XMLHttpRequest` and `WebSocket`. `vi.stubGlobal` does not replace
+`navigator.sendBeacon`, so use `vi.spyOn(navigator, 'sendBeacon').mockReturnValue(true)` there.
+`vi.unstubAllGlobals()` brings the guard back after a `vi.stubGlobal`, `vi.restoreAllMocks()` after
+a spy. The setup puts the guard back after every test, so a mock assigned to
+`globalThis.fetch` does not leave its test, and a mock that must hold for a whole file goes in
+`beforeEach`. A request recorded after the last test of a file fails the file. A test that triggers
+the guard on purpose calls `takeBlockedRequests()` to clear the record, and
+`tests/network-guard.test.ts` shows both sides.
+
 `tests/ssr/entry-server.test.tsx` runs the server render in the node environment, with no DOM. The
 hydration tests (`hydration.test.tsx`, and `hydration.reduced-motion.test.tsx` in a file of its own
 because framer-motion reads that preference once per process) get their HTML from a separate Node
@@ -306,5 +323,9 @@ The projects in `playwright.config.ts`:
 The visual baselines live in `e2e/visual-regression.spec.ts-snapshots/`. The committed ones are
 Linux renders (`*-linux.png`), and git ignores `*-darwin.png` (`frontend/.gitignore`). A render from a
 Mac does not match what CI compares against, so do not regenerate them locally. After an
-intended layout change, take the new images from the Playwright report of the failed CI run
-instead. The header of `.github/workflows/regen-snapshots.yml` lists the steps.
+intended change of a page, render the new images on the CI runner with the
+`regen-snapshots.yml` workflow instead. The comparison is exact (`maxDiffPixels: 0` and
+`threshold: 0` in `playwright.config.ts`): any changed pixel fails the test, except one that
+Playwright's comparator reads as anti-aliasing on an edge. Each test also changes one letter of a
+word on its page and asserts that the shot no longer matches. CI fails the visual step when a test
+passes only on a retry. The header of `.github/workflows/regen-snapshots.yml` lists the steps.

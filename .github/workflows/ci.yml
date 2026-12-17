@@ -130,7 +130,7 @@ jobs:
 
       - name: Check TypeScript types
         working-directory: frontend
-        run: npx tsc -p tsconfig.app.json --noEmit
+        run: npm run typecheck
 
   # `Code Quality Checks` is a required status check on dev and prod, and
   # every other job gates on this one, so the split keeps a job under both the name and
@@ -185,7 +185,7 @@ jobs:
           exit 1
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v6
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v6
         with:
           node-version: '22'
 
@@ -207,14 +207,17 @@ jobs:
     needs: lint
     timeout-minutes: 20
     env:
-      APP_ENV: "test"
       SECRET_KEY: test-secret-key-for-ci
-      TESTING: "1"
 
     steps:
       # A shallow clone is enough here; only the SonarCloud job needs full history for
       # its blame data, and it does its own checkout.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # The same list of variables the tests read (tests/test.env), so a runner's
+      # environment cannot select a live mail provider, a tracing key or a model host.
+      - name: Pin the test environment
+        run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' tests/test.env >> "$GITHUB_ENV"
 
       # `docs` is here for one test file. `tests/unit/docs/test_toc.py` imports the
       # table-of-contents generator, which imports the slug function the site uses, and
@@ -225,9 +228,11 @@ jobs:
 
       # ubuntu-24.04 installs postgresql-16 (see the runner-images toolset manifest)
       # but does not put its version-specific binaries on PATH, so
-      # shutil.which("pg_ctl") returns None and the PostgreSQL-gated tests (the
-      # migration tests, test_postgres_integration.py and the three assistant store,
-      # pipeline and retrieval files, 37 tests total) silently skip instead of running.
+      # shutil.which("pg_ctl") returns None and the PostgreSQL-gated tests silently
+      # skip instead of running: the seven files test_migrations.py,
+      # test_postgres_integration.py, test_sanitized_text_length.py and
+      # test_migration_unescape_stored_text.py in tests/integration/api/db/, and the
+      # three assistant store, pipeline and retrieval files in tests/integration/api/.
       - name: Add PostgreSQL 16 binaries to PATH
         run: echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
 
@@ -253,6 +258,19 @@ jobs:
             echo "::error::vector.control not found; postgresql-16-pgvector did not install"
             exit 1
           }
+
+      # The nginx origin-lock tests (TestOriginLockInNginx in
+      # tests/integration/test_frontend_origin_lock.py) run the real nginx image and skip
+      # when docker is not on PATH or `docker info` fails, which are their only two skip
+      # conditions. The runner ships Docker, so fail loudly if it ever does not, instead
+      # of letting those tests go silently green. A check before the run, and not a rule
+      # on skipped tests after it, because the run always has one unrelated skip. The
+      # timeout bounds a daemon that hangs instead of refusing.
+      - name: Verify the Docker daemon answers
+        run: |
+          command -v docker || { echo "::error::docker not found on PATH; the nginx origin-lock tests would silently skip"; exit 1; }
+          timeout 30 docker info > /dev/null || { echo "::error::docker info failed or did not answer within 30 s; the nginx origin-lock tests would silently skip"; exit 1; }
+          docker version --format 'Docker server {{.Server.Version}}'
 
       # --cov-fail-under lives here and not in pyproject's addopts on purpose: there it
       # would apply to every local run, so `pytest tests/unit/api/services/test_x.py`
@@ -331,9 +349,6 @@ jobs:
     runs-on: ubuntu-24.04
     needs: lint
     timeout-minutes: 15
-    env:
-      APP_ENV: "test"
-      TESTING: "1"
 
     services:
       postgres:
@@ -352,6 +367,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      # The same list of variables the tests read (tests/test.env), so a runner's
+      # environment cannot select a live mail provider, a tracing key or a model host.
+      - name: Pin the test environment
+        run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' tests/test.env >> "$GITHUB_ENV"
 
       - uses: ./.github/actions/setup-python-uv
         with:
@@ -386,10 +406,11 @@ jobs:
           DATABASE_URL: postgresql://become:become@localhost:5432/become_e2e
           SECRET_KEY: test-secret-key-for-ci
 
-  # One shard per browser. The three of them run the same 71 functional specs, and a
-  # single runner cannot go wider than two workers: it advertises four cores over two
-  # physical ones, and at four workers the summed test time grew 70% while the wall
-  # clock fell only 13%. Extra parallelism therefore has to come from extra machines.
+  # Each browser has shards of its own, webkit and firefox two each. The three run the
+  # same functional specs, and a single runner cannot go wider than two workers: it
+  # advertises four cores over two physical ones, and at four workers the summed test
+  # time grew 70% while the wall clock fell only 13%. Extra parallelism therefore has
+  # to come from extra machines.
   # Shares of one run, summed over its tests: webkit 442s, firefox 304s, chromium 225s,
   # the accessibility audit 47s and the screenshots 31s. Those are the numbers the split
   # below is cut from, and they are worth re-reading before changing it.
@@ -411,7 +432,7 @@ jobs:
         include:
           # Split so that no shard is much longer than any other, since the run ends
           # when the slowest one does. Sharding is by test rather than by file, because
-          # `fullyParallel` is on: the two webkit halves hold 36 and 35 tests.
+          # `fullyParallel` is on.
           - name: webkit-1
             projects: --project=webkit --shard=1/2
           - name: webkit-2
@@ -426,20 +447,24 @@ jobs:
           # specs they used to ride along with. Both are Desktop Chrome.
           - name: chrome-audits
             projects: --project=wcag-audit
+          # The assistant panel exists only in a build made with VITE_ASSISTANT_ENABLED=true,
+          # so its specs skip in every other shard; this one starts the dev server with the
+          # flag and runs them in chromium. The filter is a regex on the spec path,
+          # e2e/assistant-*.spec.ts.
+          - name: chromium-assistant
+            projects: --project=chromium e2e/assistant-
+            # The least number of tests this shard must run; it also switches on the json
+            # report and the check step below. 15 is what the two assistant specs hold in
+            # chromium today: raise it when tests are added there.
+            min_tests: 15
     needs: lint
     env:
-      APP_ENV: "test"
-      TESTING: "1"
       # An account is unusable until its emailed link is redeemed, so the suite has to
       # read that link somewhere. The console sender prints it to the API's stdout and
       # this file captures it. Job-level because two steps need to agree on the path,
       # and on the key the link's recipient tag is derived from.
       E2E_API_LOG: /tmp/become-e2e-api.log
       SECRET_KEY: test-secret-key-for-ci
-      # Never let a provider variable from anywhere else select a real sender: a runner
-      # that mailed a synthetic @test.com address on every signup would be an outbound
-      # spam source and would starve the suite of the link it needs.
-      EMAIL_PROVIDER: console
 
     services:
       postgres:
@@ -459,14 +484,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # APP_ENV, TESTING and the console mail sender come from here. A runner that mailed
+      # a synthetic @test.com address on every signup would be an outbound spam source and
+      # would starve the suite of the link it needs.
+      - name: Pin the test environment
+        run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' tests/test.env >> "$GITHUB_ENV"
+
       - uses: ./.github/actions/setup-python-uv
         with:
           extras: dev api
 
       - uses: ./.github/actions/setup-node-ci
 
+      # The script retries a slow pull; this limit covers its worst case, and
+      # tests/unit/scripts/ci/test_playwright_image.py pins the two together.
       - name: Pull Playwright image
-        timeout-minutes: 5
+        timeout-minutes: 14
         run: scripts/ci/playwright-image.sh pull
 
       - name: Start API server
@@ -485,13 +518,37 @@ jobs:
           MX_CHECK_ENABLED: "false"
 
       - name: Run E2E tests
-        run: scripts/ci/playwright-image.sh run test ${{ matrix.projects }}
+        env:
+          # Read by the dev server Playwright starts inside the container (the image script
+          # passes it through). Only the assistant shard renders "true", so every other shard
+          # keeps the build it had, without the panel.
+          VITE_ASSISTANT_ENABLED: ${{ matrix.name == 'chromium-assistant' }}
+          # Where the json reporter writes its report, set only for an entry with `min_tests`. The
+          # checkout is mounted at the same path inside the container, and test-results/ is
+          # gitignored and emptied by Playwright at the start of a run, so no stale file
+          # survives. Were this variable dropped, the report would go to stdout, no file
+          # would exist, and the check below would fail instead of passing unseen.
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ matrix.min_tests && format('{0}/frontend/test-results/e2e-report.json', github.workspace) || '' }}
+        # --add-reporter appends json to the config's list and html reporters instead of
+        # replacing them, so the uploaded html report stays.
+        run: scripts/ci/playwright-image.sh run test ${{ matrix.projects }} ${{ matrix.min_tests && '--add-reporter=json' || '' }}
+
+      # A spec that skips itself reports success (the assistant specs skip whenever
+      # VITE_ASSISTANT_ENABLED does not reach the dev server), so for an entry with `min_tests`
+      # this fails the shard on any skipped test, on fewer than `min_tests` run, or on an error
+      # outside the tests.
+      - name: Check the E2E report
+        if: matrix.min_tests
+        run: uv run python scripts/ci/check_e2e_report.py --min-tests ${{ matrix.min_tests }} frontend/test-results/e2e-report.json
 
       # Alone, at one worker, which is the concurrency its baselines were recorded at.
       # Nine tests and well under a minute, so giving them their own pass costs almost nothing.
+      # The shots must match exactly. The CI retries stay, so a failure keeps its first-retry
+      # trace and the report marks a test as flaky or failed; --fail-on-flaky-tests fails the
+      # step when a test passes only on a retry.
       - name: Run visual regression tests
         if: matrix.name == 'chrome-audits'
-        run: scripts/ci/playwright-image.sh run test --project=visual-regression --workers=1
+        run: scripts/ci/playwright-image.sh run test --project=visual-regression --workers=1 --fail-on-flaky-tests
 
       - name: Upload Playwright report
         if: failure()
@@ -587,9 +644,30 @@ jobs:
 
       - name: SonarQube Cloud Scan
         if: env.SONAR_TOKEN != ''
-        uses: SonarSource/sonarqube-scan-action@59202af334b4ba7b5db01b701b8e79f8b3bef0f4 # v8
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8
         with:
           args: -Dsonar.projectVersion=${{ steps.sonar_version.outputs.version }}
+
+  # Dynamic scans of the API and of the frontend image, started on the runner and never
+  # pointed at a deployed host (.github/workflows/dast.yml has the detail). It is a reusable
+  # workflow because the same scans also run weekly and by hand, and a schedule on this file
+  # would start every other job here with them. It runs for pull requests into `dev` from this
+  # repository only: a fork gets no secrets, and the reports go to a private repository. The
+  # secrets are passed one by one, never with `inherit`.
+  dast:
+    name: DAST
+    needs: lint
+    if: >-
+      github.event_name == 'pull_request' && github.base_ref == 'dev' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+    uses: ./.github/workflows/dast.yml
+    with:
+      control: false
+    secrets:
+      DAST_REPORTS_TOKEN: ${{ secrets.DAST_REPORTS_TOKEN }}
+      DAST_OPEN_FINGERPRINTS: ${{ secrets.DAST_OPEN_FINGERPRINTS }}
 
   # One result to read for the verdict of the whole run. The job rows above stay where they
   # are; this adds a single named line that is red whenever any job listed in `needs` below
@@ -625,6 +703,7 @@ jobs:
       - e2e-shard
       - e2e
       - sonarcloud
+      - dast
     if: always()
     timeout-minutes: 5
     steps:

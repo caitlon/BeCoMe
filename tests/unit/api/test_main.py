@@ -309,39 +309,20 @@ class TestUnhandledErrorResponse:
         assert isinstance(record.exc_info[1], RuntimeError)
         assert record.request_id == "req-500"  # type: ignore[attr-defined]
 
-    def test_reports_the_exception_to_sentry(self, client):
+    def test_reports_the_exception_to_sentry(self, client, sentry_events):
         """
-        GIVEN Sentry initialised with a transport that keeps every envelope
+        GIVEN Sentry started by the app's own initialisation, with a transport that keeps
+            every envelope
         WHEN a route raises an exception no handler maps
         THEN exactly one error event reaches Sentry, carrying that exception as unhandled
         AND no frame local of the failing route
         """
         import sentry_sdk
-        from sentry_sdk.transport import Transport
 
-        class _KeepEnvelopes(Transport):
-            def __init__(self) -> None:
-                super().__init__()
-                self.envelopes: list = []
+        self._get(client)
+        sentry_sdk.flush()
 
-            def capture_envelope(self, envelope) -> None:
-                self.envelopes.append(envelope)
-
-        transport = _KeepEnvelopes()
-        previous = sentry_sdk.get_client()
-        sentry_sdk.init(dsn=_FAKE_DSN, transport=transport, include_local_variables=False)
-        try:
-            self._get(client)
-            sentry_sdk.flush()
-        finally:
-            sentry_sdk.get_global_scope().set_client(previous)
-
-        events = [
-            item.payload.json
-            for envelope in transport.envelopes
-            for item in envelope.items
-            if item.type == "event"
-        ]
+        events = sentry_events().items("event")
         assert len(events) == 1
         reported = events[0]["exception"]["values"][-1]
         assert reported["type"] == "RuntimeError"
@@ -381,16 +362,17 @@ class TestSentryInit:
         # THEN
         mock_init.assert_not_called()
 
-    def test_disables_frame_locals_and_pii(self):
+    def test_passes_the_apps_data_collection_and_no_removed_option(self):
         """
         GIVEN a configured Sentry DSN
         WHEN _init_sentry runs
-        THEN frame locals are off as well as default PII
+        THEN data_collection is the app's own setting, and none of the 2.x switches that
+            sentry-sdk 3 no longer knows is passed
 
-        include_local_variables is a separate switch that send_default_pii does not
-        govern, and it defaults to on. The auth handlers bind the parsed request body
-        to a local, so with locals enabled any fault under register / change-password /
-        reset-password would ship plaintext passwords and reset tokens to the tracker.
+        Frame locals, the user and the query string default to on in the SDK. The auth
+        handlers bind the parsed request body to a local, so with locals enabled any fault
+        under register / change-password / reset-password would ship plaintext passwords and
+        reset tokens to the tracker. The literal below pins the value of every key.
         """
         # GIVEN
         from api.config import Settings
@@ -404,8 +386,26 @@ class TestSentryInit:
 
         # THEN
         kwargs = mock_init.call_args.kwargs
-        assert kwargs["include_local_variables"] is False
-        assert kwargs["send_default_pii"] is False
+        assert kwargs["data_collection"] == {
+            "user_info": False,
+            "cookies": {"mode": "off"},
+            "http_headers": {
+                "request": {
+                    "mode": "allowlist",
+                    "terms": ["accept", "content-length", "content-type", "host"],
+                }
+            },
+            "http_bodies": [],
+            "url_query_params": {"mode": "off"},
+            "graphql": {"document": False, "variables": False},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "queues": False,
+            "stack_frame_variables": False,
+            "frame_context_lines": 5,
+        }
+        assert not {"send_default_pii", "include_local_variables"} & kwargs.keys()
 
     def test_disables_the_redis_integration(self):
         """
@@ -427,19 +427,133 @@ class TestSentryInit:
 
         # THEN
         disabled = mock_init.call_args.kwargs["disabled_integrations"]
+        assert RedisIntegration in [type(integration) for integration in disabled]
+
+    def test_disables_the_model_integrations(self):
+        """
+        GIVEN a configured Sentry DSN and langchain, langgraph and openai installed
+        WHEN _init_sentry runs
+        THEN RedisIntegration, LangchainIntegration, LanggraphIntegration and OpenAIIntegration
+            are disabled: the model ones report a failed model call as an event that holds the
+            exception's message, and switching one off leaves the others on
+        """
+        # GIVEN
+        from sentry_sdk.integrations.langchain import LangchainIntegration
+        from sentry_sdk.integrations.langgraph import LanggraphIntegration
+        from sentry_sdk.integrations.openai import OpenAIIntegration
+        from sentry_sdk.integrations.redis import RedisIntegration
+
+        from api.config import Settings
+        from api.main import _init_sentry
+
+        settings = Settings(sentry_dsn=_FAKE_DSN)
+
+        # WHEN
+        with patch("api.main.sentry_sdk.init") as mock_init:
+            _init_sentry(settings)
+
+        # THEN
+        disabled = mock_init.call_args.kwargs["disabled_integrations"]
+        assert [type(integration) for integration in disabled] == [
+            RedisIntegration,
+            LangchainIntegration,
+            LanggraphIntegration,
+            OpenAIIntegration,
+        ]
+
+    @pytest.mark.parametrize(
+        ("absent", "still_disabled"),
+        [
+            ("langchain_core", ["OpenAIIntegration"]),
+            ("langgraph", ["LangchainIntegration", "OpenAIIntegration"]),
+            ("openai", ["LangchainIntegration", "LanggraphIntegration"]),
+        ],
+    )
+    def test_starts_with_one_model_package_absent(self, monkeypatch, absent, still_disabled):
+        """
+        GIVEN a configured Sentry DSN and a process where one of langchain, langgraph and
+            openai cannot be imported (the LangGraph integration needs langchain too)
+        WHEN _init_sentry runs
+        THEN Sentry is still initialised, with the Redis integration and the integrations of
+            the packages that are there disabled
+        """
+        # GIVEN
+        from api.config import Settings
+        from api.main import _init_sentry
+
+        settings = Settings(sentry_dsn=_FAKE_DSN)
+        self._make_unimportable(monkeypatch, absent)
+
+        # WHEN
+        with patch("api.main.sentry_sdk.init") as mock_init:
+            _init_sentry(settings)
+
+        # THEN
+        disabled = mock_init.call_args.kwargs["disabled_integrations"]
+        assert [type(integration).__name__ for integration in disabled] == [
+            "RedisIntegration",
+            *still_disabled,
+        ]
+
+    def test_starts_without_the_assistant_extra(self, monkeypatch):
+        """
+        GIVEN a configured Sentry DSN and a process where none of langchain, langgraph and
+            openai can be imported
+        WHEN _init_sentry runs
+        THEN Sentry is still initialised, with only the Redis integration disabled
+        """
+        # GIVEN
+        from sentry_sdk.integrations.redis import RedisIntegration
+
+        from api.config import Settings
+        from api.main import _init_sentry
+
+        settings = Settings(sentry_dsn=_FAKE_DSN)
+        self._make_unimportable(monkeypatch, "langchain_core")
+        self._make_unimportable(monkeypatch, "langgraph")
+        self._make_unimportable(monkeypatch, "openai")
+
+        # WHEN
+        with patch("api.main.sentry_sdk.init") as mock_init:
+            _init_sentry(settings)
+
+        # THEN
+        disabled = mock_init.call_args.kwargs["disabled_integrations"]
         assert [type(integration) for integration in disabled] == [RedisIntegration]
+
+    @staticmethod
+    def _make_unimportable(monkeypatch: pytest.MonkeyPatch, package: str) -> None:
+        """Make a package unimportable for the test, and the SDK modules that need it too.
+
+        The SDK's integration modules import the package when they are first imported, so they
+        are taken out of the module table; the LangGraph one imports the LangChain one as well.
+        The package and every submodule already loaded are set to ``None``, because an import
+        finds a loaded submodule without asking its parent.
+        """
+        integrations = {
+            "langchain_core": ("langchain", "langgraph"),
+            "langgraph": ("langgraph",),
+            "openai": ("openai",),
+        }[package]
+        for integration in integrations:
+            monkeypatch.delitem(
+                sys.modules, f"sentry_sdk.integrations.{integration}", raising=False
+            )
+        for name in [*sys.modules, package]:
+            if name == package or name.startswith(f"{package}."):
+                monkeypatch.setitem(sys.modules, name, None)
 
     def test_filters_request_data_and_attaches_no_body(self):
         """
         GIVEN a configured Sentry DSN
         WHEN _init_sentry runs
         THEN no request body is attached
-        AND events and transactions both pass through the request-data filter
+        AND events pass through the request-data filter and spans through the span filter
         """
         # GIVEN
         from api.config import Settings
         from api.main import _init_sentry
-        from api.sentry_filter import scrub_request_data
+        from api.sentry_filter import scrub_request_data, scrub_span
 
         settings = Settings(sentry_dsn=_FAKE_DSN)
 
@@ -451,7 +565,8 @@ class TestSentryInit:
         kwargs = mock_init.call_args.kwargs
         assert kwargs["max_request_body_size"] == "never"
         assert kwargs["before_send"] is scrub_request_data
-        assert kwargs["before_send_transaction"] is scrub_request_data
+        assert kwargs["before_send_span"] is scrub_span
+        assert "before_send_transaction" not in kwargs
 
 
 class TestBotCheckStartupRecord:
@@ -623,9 +738,12 @@ class TestAssistantRouterGating:
         env.pop("RAILWAY_ENVIRONMENT_NAME", None)
         snippet = (
             "import sys\n"
+            "from tests import network_guard\n"
+            "network_guard.install()\n"
             "import api.main\n"
             "print('assistant_loaded=' + str('api.routes.assistant' in sys.modules))\n"
             "print('package_loaded=' + str('api.assistant' in sys.modules))\n"
+            "assert not network_guard.attempts, network_guard.attempts\n"
         )
 
         # WHEN
@@ -635,10 +753,12 @@ class TestAssistantRouterGating:
             env=env,
             capture_output=True,
             text=True,
-            check=True,
+            timeout=120,
+            check=False,
         )
 
         # THEN
+        assert result.returncode == 0, result.stderr[-2000:]
         marker_lines = [
             line for line in result.stdout.splitlines() if line.startswith("assistant_loaded=")
         ]
@@ -692,6 +812,8 @@ class TestAssistantExceptionHandlerGating:
         registered = {exc.__name__ for exc in app.exception_handlers if isinstance(exc, type)}
         assert not registered & {
             "AssistantBusyError",
+            "AssistantError",
+            "AssistantNotFoundError",
             "AssistantRateLimitedError",
             "AssistantUnavailableError",
             "AssistantUpstreamError",
@@ -708,6 +830,8 @@ class TestAssistantExceptionHandlerGating:
             ("AssistantBusyError", 503, "The assistant is temporarily unavailable"),
             ("AssistantUnavailableError", 503, "The assistant is temporarily unavailable"),
             ("AssistantUpstreamError", 503, "The assistant is temporarily unavailable"),
+            ("AssistantNotFoundError", 404, "Project not found"),
+            ("AssistantError", 500, "Internal server error"),
         ],
     )
     def test_handlers_answer_when_enabled(
@@ -746,6 +870,43 @@ class TestAssistantExceptionHandlerGating:
         assert response.json() == {"detail": detail}
         assert response.headers.get("Retry-After") == ("5" if waits else None)
 
+    @pytest.mark.parametrize(
+        ("base_name", "status_code", "detail"),
+        [
+            ("AssistantNotFoundError", 404, "Project not found"),
+            ("AssistantError", 500, "Internal server error"),
+        ],
+    )
+    def test_a_subclass_without_its_own_handler_gets_its_parents_fixed_body(
+        self, monkeypatch, tmp_path, base_name, status_code, detail
+    ):
+        """
+        GIVEN the assistant switched on and an assistant error subclass with no handler of its own
+        WHEN a route raises it
+        THEN the nearest registered parent answers with its fixed body, not the 400 and the
+             error's text of the generic BeCoMeAPIError handler
+        """
+        from fastapi.testclient import TestClient
+
+        from api.assistant import errors
+
+        # GIVEN
+        app = self._build_app(monkeypatch, tmp_path, enabled=True)
+        unhandled = type("UnhandledAssistantError", (getattr(errors, base_name),), {})
+
+        def boom() -> None:
+            raise unhandled("internal detail that must not leak")
+
+        app.add_api_route("/__raise", boom)
+        client = TestClient(app, raise_server_exceptions=False)
+
+        # WHEN
+        response = client.get("/__raise")
+
+        # THEN
+        assert response.status_code == status_code
+        assert response.json() == {"detail": detail}
+
 
 _ASSISTANT_LIBRARIES = (
     "langchain",
@@ -753,6 +914,7 @@ _ASSISTANT_LIBRARIES = (
     "langchain_openai",
     "langgraph",
     "langsmith",
+    "markdown_it",
     "openai",
 )
 
@@ -779,6 +941,8 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         env.pop("RAILWAY_ENVIRONMENT_NAME", None)
         snippet = (
             "import sys\n"
+            "from tests import network_guard\n"
+            "network_guard.install()\n"
             "import api.main\n"
             f"libraries = {_ASSISTANT_LIBRARIES!r}\n"
             "print('loaded=' + ' '.join(sorted(\n"
@@ -786,6 +950,7 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
             "    if name == 'api.assistant' or name.startswith('api.assistant.')\n"
             "    or name.split('.')[0] in libraries\n"
             ")))\n"
+            "assert not network_guard.attempts, network_guard.attempts\n"
         )
         result = subprocess.run(  # noqa: S603 - fixed argv, no shell; sys.executable is trusted
             [sys.executable, "-c", snippet],
@@ -793,8 +958,10 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
             env=env,
             capture_output=True,
             text=True,
-            check=True,
+            timeout=120,
+            check=False,
         )
+        assert result.returncode == 0, result.stderr[-2000:]
         (line,) = [row for row in result.stdout.splitlines() if row.startswith("loaded=")]
         return line.removeprefix("loaded=").split()
 
@@ -804,8 +971,9 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         """
         GIVEN a fresh interpreter with the assistant switched off
         WHEN it imports api.main, which builds the app, its middleware and its routers
-        THEN neither the assistant package nor langchain, langgraph, langsmith or openai
-             was imported, so a deployed image without the assistant extra still starts
+        THEN neither the assistant package nor any library of ``_ASSISTANT_LIBRARIES``
+             (langchain and its core and OpenAI parts, langgraph, langsmith, markdown-it and
+             openai) was imported, so a deployed image without the assistant extra still starts
         """
         # WHEN
         loaded = self._modules_loaded_by_importing_api_main(tmp_path, "false")
@@ -817,8 +985,8 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         """
         GIVEN the same probe with the assistant switched on
         WHEN api.main is imported
-        THEN the assistant package and langchain_core are reported, so the empty list above
-             means "not imported" and not "not looked for"
+        THEN the assistant package, langchain_core and markdown_it are reported, so the empty
+             list above means "not imported" and not "not looked for"
         """
         # WHEN
         loaded = self._modules_loaded_by_importing_api_main(tmp_path, "true")
@@ -826,6 +994,7 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         # THEN
         assert "api.assistant.deps" in loaded
         assert "langchain_core" in loaded
+        assert "markdown_it" in loaded
 
 
 class TestAssistantShutdown:

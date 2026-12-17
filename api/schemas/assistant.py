@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.assistant.rag.corpus import Layer
+from api.utils.invisible import strip_invisible
 
 # Hard ceilings on what one request may carry. Kept equal to
 # Settings.assistant_max_message_chars and to twice Settings.assistant_max_history_turns
@@ -47,6 +48,19 @@ class ChatTurn(BaseModel):
     role: Literal["user", "assistant"]
     content: str = Field(max_length=MAX_HISTORY_CONTENT_CHARS)
 
+    @field_validator("content", mode="after")
+    @classmethod
+    def _strip_invisible_content(cls, value: str) -> str:
+        """Remove the characters that render as nothing from the entry.
+
+        The length limit has already been applied to the raw text. An entry made only of
+        invisible characters is accepted and becomes the empty string.
+
+        :param value: The submitted content.
+        :return: The content without invisible characters.
+        """
+        return strip_invisible(value)
+
 
 class AssistantChatRequest(BaseModel):
     """A chat turn, with the recent history the tab is holding."""
@@ -58,15 +72,19 @@ class AssistantChatRequest(BaseModel):
     project_id: UUID | None = None
     locale: Literal["en", "cs"] = "en"
 
-    @field_validator("message")
+    @field_validator("message", mode="after")
     @classmethod
     def _reject_blank_message(cls, value: str) -> str:
-        """Refuse a message that is nothing but whitespace, returning any other unchanged.
+        """Remove the characters that render as nothing, and refuse a message left blank.
+
+        The length limits have already been applied to the raw text. A message of nothing
+        but whitespace or invisible characters is refused.
 
         :param value: The submitted message.
-        :return: The same message, untouched.
-        :raises ValueError: If the message holds only whitespace.
+        :return: The message without invisible characters.
+        :raises ValueError: If nothing but whitespace is left.
         """
+        value = strip_invisible(value)
         if not value.strip():
             raise ValueError("message must not be blank")
         return value
@@ -104,11 +122,21 @@ class SourceRef(BaseModel):
 
 
 class AnswerChecks(BaseModel):
-    """Post-generation grounding checks run on the answer before it is returned."""
+    """Post-generation grounding checks run on the answer before it is returned.
+
+    ``ungrounded_numbers`` are the numbers no source supports, and ``numbers_grounded`` is
+    true when there are none. The numbers that appear only inside the verbatim name of a
+    project (``project_name_numbers``) or of an expert (``expert_name_numbers``) are not
+    in that list: they come from a name, not from the data, and the client shows them on a
+    line of their own. A number is listed in either name list only when a name of that kind
+    that the answer repeats holds it. The three lists share no number.
+    """
 
     citations_valid: bool
     numbers_grounded: bool
     ungrounded_numbers: list[str]
+    project_name_numbers: list[str] = Field(default_factory=list)
+    expert_name_numbers: list[str] = Field(default_factory=list)
 
 
 class TurnUsage(BaseModel):

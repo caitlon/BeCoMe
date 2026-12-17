@@ -14,13 +14,34 @@ if TYPE_CHECKING:
     from api.db.models import Project, ProjectMember, User
 
 
+# Field caps.
+PROJECT_NAME_MAX = 255
+PROJECT_DESCRIPTION_MAX = 2000
+PROJECT_SCALE_UNIT_MAX = 50
+
+
+def _require_visible_name(name: str) -> str:
+    """Refuse a name that is empty or only whitespace once sanitized.
+
+    :param name: Sanitized project name
+    :return: The name unchanged
+    :raises ValueError: If nothing but whitespace is left
+    """
+    if not name.strip():
+        msg = "Name must not be empty after sanitization"
+        raise ValueError(msg)
+    return name
+
+
 class ProjectCreate(BaseModel):
     """Request to create a new project."""
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(..., min_length=1, max_length=255, description="Project name")
-    description: str | None = Field(None, max_length=2000, description="Project description")
+    name: str = Field(..., min_length=1, max_length=PROJECT_NAME_MAX, description="Project name")
+    description: str | None = Field(
+        None, max_length=PROJECT_DESCRIPTION_MAX, description="Project description"
+    )
     scale_min: float = Field(
         default=0.0,
         allow_inf_nan=False,
@@ -36,19 +57,36 @@ class ProjectCreate(BaseModel):
         description="Maximum scale value",
     )
     scale_unit: str = Field(
-        default="", max_length=50, description="Scale unit (e.g., '%', 'points')"
+        default="",
+        max_length=PROJECT_SCALE_UNIT_MAX,
+        description="Scale unit (e.g., '%', 'points')",
     )
 
-    @field_validator("name", "scale_unit", mode="after")
+    @field_validator("name", mode="after")
     @classmethod
-    def sanitize_required_text(cls, v: str) -> str:
-        """Remove HTML from text fields."""
+    def sanitize_name(cls, v: str) -> str:
+        """Remove HTML and invisible characters from the name, which must keep some text.
+
+        :param v: Name as parsed from the request
+        :return: The name with markup and invisible characters removed
+        :raises ValueError: If nothing but whitespace is left after sanitizing
+        """
+        return _require_visible_name(sanitize_text(v))
+
+    @field_validator("scale_unit", mode="after")
+    @classmethod
+    def sanitize_scale_unit(cls, v: str) -> str:
+        """Remove HTML and invisible characters from the scale unit.
+
+        :param v: Scale unit as parsed from the request
+        :return: The scale unit with markup and invisible characters removed
+        """
         return sanitize_text(v)
 
     @field_validator("description", mode="after")
     @classmethod
     def sanitize_optional_text(cls, v: str | None) -> str | None:
-        """Remove HTML from optional text fields."""
+        """Remove HTML and invisible characters from optional text fields."""
         return sanitize_text_or_none(v)
 
     @model_validator(mode="after")
@@ -73,15 +111,15 @@ class ProjectUpdate(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    name: str | None = Field(None, min_length=1, max_length=255)
-    description: str | None = Field(None, max_length=2000)
+    name: str | None = Field(None, min_length=1, max_length=PROJECT_NAME_MAX)
+    description: str | None = Field(None, max_length=PROJECT_DESCRIPTION_MAX)
     scale_min: float | None = Field(
         None, allow_inf_nan=False, ge=-MAX_ABS_FUZZY_VALUE, le=MAX_ABS_FUZZY_VALUE
     )
     scale_max: float | None = Field(
         None, allow_inf_nan=False, ge=-MAX_ABS_FUZZY_VALUE, le=MAX_ABS_FUZZY_VALUE
     )
-    scale_unit: str | None = Field(None, max_length=50)
+    scale_unit: str | None = Field(None, max_length=PROJECT_SCALE_UNIT_MAX)
 
     @model_validator(mode="before")
     @classmethod
@@ -102,10 +140,23 @@ class ProjectUpdate(BaseModel):
                 raise ValueError(f"cannot be null: {joined}")
         return data
 
-    @field_validator("name", "description", "scale_unit", mode="after")
+    @field_validator("name", mode="after")
+    @classmethod
+    def sanitize_name(cls, v: str | None) -> str | None:
+        """Remove HTML and invisible characters from the name, which must keep some text.
+
+        :param v: Name as parsed from the request; an absent field skips this validator and
+            an explicit null is refused by ``reject_explicit_nulls``
+        :return: The sanitized name
+        :raises ValueError: If nothing but whitespace is left after sanitizing
+        """
+        sanitized = sanitize_text_or_none(v)
+        return None if sanitized is None else _require_visible_name(sanitized)
+
+    @field_validator("description", "scale_unit", mode="after")
     @classmethod
     def sanitize_text_fields(cls, v: str | None) -> str | None:
-        """Remove HTML from text fields."""
+        """Remove HTML and invisible characters from text fields."""
         return sanitize_text_or_none(v)
 
 

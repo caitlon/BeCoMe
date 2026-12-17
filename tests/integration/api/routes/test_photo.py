@@ -654,8 +654,9 @@ class TestPhotoProxy:
     def test_storage_fault_does_not_leak_the_bucket_details(self, client_with_mock_storage):
         """A storage read fault answers 404 without echoing the underlying error.
 
-        This endpoint is public (image tags cannot send auth headers), and the wrapped
-        botocore message carries the bucket host and object key.
+        This endpoint is public (image tags cannot send auth headers). The test builds a
+        storage exception whose message names the bucket host and object key on purpose,
+        and checks that the answer stays the fixed one whatever the message holds.
         """
         # GIVEN: a user with a photo, and storage that fails on read
         client, mock_storage = client_with_mock_storage

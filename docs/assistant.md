@@ -146,12 +146,15 @@ are sent. A member who hid their opinions from other members' assistants is left
 entirely, though the result still counts them. Names, positions and descriptions are typed by
 users, so they are cleaned, shortened, and marked as data that the model must not follow as
 instructions. Nobody has checked them, so the model reports them as what was entered in the
-project, never as verified facts. The full list of what is sent is in
+project, never as verified facts. The documentation passages and the assistant's earlier answers
+in the conversation are marked the same way, as reference text the model must not follow as
+instructions. The full list of what is sent is in
 [What the assistant sends](user/security.md#what-the-assistant-sends).
 
 Your earlier messages go along with the question, up to the last 20 and about 6,000 characters in
 total. The server keeps no conversation history to answer from. The conversation lives in your
-browser tab. Each turn is also kept in a trace record for 14 days, as
+browser tab, and a sign-out in any tab of the browser erases it in all of them. Each turn is also
+kept in a trace record for 14 days, as
 [What the assistant sends](user/security.md#what-the-assistant-sends) explains.
 
 ## Why the code fetches the data instead of the model
@@ -175,7 +178,8 @@ this size follows a fixed plan better than it makes one.
 
 The answer comes from `Qwen3.5-9B`, an open-weight model, at temperature 0, with a limit of 800
 tokens. The model's reasoning mode is switched off. With reasoning on, it spent the whole token
-budget thinking and returned no visible text.
+budget thinking and returned no visible text. Should a model still write reasoning blocks, the
+answer drops all of them, and a reply that ends inside an unfinished block keeps the text before it.
 
 The instructions tell the model to state a fact only when a passage or the project data supports
 it, to say so when it does not know, and never to compute a number itself. They also pin three
@@ -207,20 +211,156 @@ without calling any model.
 
 - **Citations.** Every `[n]` must point at a passage the model was given. A citation to a passage
   that does not exist fails the check.
-- **Numbers.** Every number in the answer must appear in the passages, in the project data, in
-  your own messages, or among the few constants the instructions pin (the 20% and 40% thresholds
-  and the divisors of the formulas). A rounded or shortened value counts as found: if the data
-  says 14.19, an answer that says 14.2 passes.
+- **Numbers.** Every number in the answer must appear in the passages, in your own messages, or
+  among the few constants the instructions pin (the 20% and 40% thresholds and the divisors of the
+  formulas). A project number counts only when it is one of the project's calculated or entered
+  values: the result, the opinions' values, the scale bounds and the counts the assistant is
+  shown. A number that appears only in the project's name, description or unit, or in an
+  expert's name or position, does not count (the next point covers a name the answer repeats). A
+  rounded or shortened value counts as found: if the data says 14.19, an answer that says 14.2
+  passes. A list item's own number is not checked. The check reads the answer the way the chat panel
+  shows it, and the panel numbers an ordered list itself, from the number its first item is written
+  with. An item after the first is numbering when it is written with 1, with the number the panel
+  shows there (the first number plus the item's place) or with the number of the item before it, so
+  `1. a`, `2. b` and `2. c` pass. A list that opens at 5 and goes on with 6 and 7 reports the 5,
+  which is its opening number, and not the 6 and the 7, which are where the panel shows them. Any
+  other number in a later item is checked: in `1. a`, `2. b` and `42. c` the 42 is reported, because
+  the panel shows 3. The first item shows the number it was written with. That number counts as list
+  numbering when it is 1, or when it equals the count the last numbering list in the same place
+  ended on, or is one more. A place is the pair of how many block quotes and how many list items
+  (bullet or ordered) enclose the list, and `.` and `)` lists share a place. The item a list sits in
+  does not matter. A list that goes on after a paragraph or a nested list keeps counting. Any other
+  opening number, such as a year or a total, is checked, and so is only that number: `3. A` then
+  `4. B` reports 3, and a list that opens at 7 does not make a later list that opens at 8 a
+  continuation.
 
-A failed check does not block the answer and does not regenerate it. The answer arrives with a
-flag, and the panel shows an orange warning under it: numbers not confirmed, or a citation that is
-invalid. With sources hidden, as on production, only the number warning can appear. Answering
-again would cost another model call and could fail the same way, while the warning tells you what
-to verify. On the sealed set, 3% of the answers had a number the check
-could not confirm, and 1% cited a passage that did not exist.
+  The number a section starts with is read the same way, on one chain of its own for the whole
+  answer, which headings and bold titles share. At the start of a paragraph or a heading,
+  `**1. Title**`, `**1.** Title`, `***1.*** Title`, `__2.__ Title`, `## 1. Intro` and
+  `### **2.** Method` count when the number is 1, or equals the last title number that counted or is
+  one more, and text follows the number. Emphasis counts only when it opens and closes around the
+  number: `**1. Million` and `*1. Million` never close, so the number is checked, and a lone
+  `**1.**`, or one that runs into punctuation (`**1.**-5`), has no title text. Any other number,
+  such as a lone `**7.** Million`, is checked. A dotted date that starts at a list marker or at a
+  number the check reads is kept whole, so `9. 11. 1989 padla zeď`, `1. 2. 2027 Kickoff`,
+  `## 12. 3. 2027 Kickoff` and `**12. 3. 2027** zahájení` report nothing, as the date does in a
+  sentence.
+
+  The check reads as text, and so checks, whatever the panel shows as text: a line that joins the
+  paragraph above it (`The total is`, then `3. Million` on the next line, because a number other
+  than 1 cannot interrupt a paragraph, and a bold `**3.**` right under a list item), a bracketed
+  `(3)`, a full-width digit, a number followed by a no-break space, a number in fenced or indented
+  code or in an HTML block, and the number of a heading that no title number accounts for. A Czech
+  ordinal is not checked either: one or two digits and a dot before one of a fixed list of Czech
+  words that follow an ordinal, such as a month ("5. května"), "kroku", "ročník", "století", "st."
+  or a superlative such as "nejlepší", and each number of a run joined by a conjunction ("a", "i",
+  "až", "nebo", "či" or "do"), a comma or a dash ("11. a 12. hodnota"), up to ten numbers. An
+  abbreviation such as "st." counts whatever follows its dot. The same number before any other word
+  ("57. million", "12. units") is checked, and a number that opens a list keeps this rule: "5.
+  května 2027" at the start of a line reports only 2027, and "5. Million" reports 5. The limit: a
+  one- or two-digit number written right before one of those Czech words is not checked, in an
+  answer in any language.
+- **Numbers from a name.** The digits of a project name or an expert name that this turn's data
+  showed are part of the name, and the answer may repeat the name. When it repeats a name exactly as
+  shown, a number that appears only inside such a repeat is not reported as unconfirmed. The repeat
+  has the same case and is a whole word sequence. It is not counted when a digit runs into it (a
+  digit right before or after it, or across a space, dot, comma, slash, colon or dash) or when a
+  percent sign follows, while trailing punctuation such as "Budget 2027." is fine. A name cut to its
+  limit is matched without its dots, and a name needs at least 4 characters and a letter. The panel
+  shows such a number on a neutral line of its own instead, "From the project name, not the data:
+  2027" or "From an expert's name, not the data: 41", and nothing is hidden: a project named "is
+  7351" gives that line when the answer says "The best compromise is 7351." A number is shown as
+  from a name only when a name the answer repeats holds it, so a number next to a name stays among
+  the unconfirmed ones, as does a number that is also written anywhere else in the answer. A number
+  from both kinds of name is listed as from the project name. A name that starts at a list marker
+  ("1. Alpha 500" at the start of a line) is still a repeat: the check reads the marker first, as
+  numbering, and then hides the rest of the name. A number that another rule already drops from
+  the check (a date, a name such as "COVID-19", list numbering, a Czech ordinal) gets no
+  line. The response's `checks` carries the two lists as `project_name_numbers` and
+  `expert_name_numbers`, empty by default, and `numbers_grounded` stays true while only they are
+  filled. A client that does not read them shows no line for such a number, so the panel that reads
+  them ships before the server that fills them.
+
+Invisible formatting characters, such as zero-width spaces and text-direction overrides, are
+removed from the answer before the checks and before it is shown, and from the passages and the
+project data the model reads, so that they cannot hide a number or split one in two.
+
+The tags that mark reference text for the model (`<docs>`, `<project_data>`, `<earlier_answer>`)
+are removed from the answer as well, wherever the model wrote them, and the text between them
+stays.
+
+A failed check does not block the answer and does not regenerate it. The answer arrives with a flag,
+and the panel shows an orange warning under it: numbers not confirmed, or a citation that is
+invalid. The numbers from a name are not a failed check: they come on their own neutral line and do
+not raise the warning. With sources hidden, as on production, only the number warning can appear.
+Answering again would cost another model call and could fail the same way, while the warning tells
+you what to verify. On the sealed set, 3% of the answers had a number the check could not confirm,
+and 1% cited a passage that did not exist. That figure was measured before numbers from names got
+their own lines, so later runs are not comparable with it.
 
 The number check has limits. It sees the numbers but not what they belong to, so a real number
-attached to the wrong quantity passes. Numbers written as words are not checked.
+attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
+number written inside a URL or a link's target.
+
+A number next to a letter or an underscore is not checked, so that a unit, a model name or an
+identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. One kind of
+underscore is the exception, a run outside a word that could open or close emphasis by CommonMark's
+rules, with a digit right after a run that can open (or a minus sign and then a digit) or right
+before a run that can close. The panel shows `__7000__` as bold 7000 and `_7000_` as italic 7000,
+so the check takes the whole run out before it reads the numbers, and the number is checked, with
+its sign: `_-5_` reports -5. It does not pair runs or parse the text for this, and it takes out a
+run the panel prints as a literal underscore as well (`_7000`, `7000_`, `` `_7000_` ``,
+`x\_7000\_`, `see _1.txt`). The reading never leaves a number glued to an underscore that the
+panel hides, and taking a run out never joins text or makes a sign: a filler stands where the run
+stood (and a break in front of a minus that the run separates from its digit, so `[4,-_5]` reads 4
+and -5 and no citation forms), so `1._7x`, `[4, 12_ 48]`, `5 _000` and `_20_-40` read as they did
+with the run in, or with more numbers, and a URL or a link target that holds a run stays whole and
+unread. A number the
+panel shows across a mark is read in pieces: `x 3._93_` shows 3.93 and reads 3 and 93. A run
+inside a word (`a_1`, `foo_7000_bar`, the closing run of `__7000__CZK`) can do neither and stays.
+A closing run after a dot stays as well, so `__7.__ listopadu` reports 7: taking the run out would
+also turn `3._ kroku`, with a literal underscore, into an ordinal and hide the 3. A closing run
+after a word is no mark either, so `_5. listopadu_` reports 5, as `_Ve 2. kroku_` reports 2. The
+deleted marks of `[_7_]` no longer leave a citation, so that 7 is reported. The texts the answer is
+checked against (the passages, the project's values and the user's own messages) are read the same
+way, except that their URLs are read too, so a passage that writes `_7000_` states 7000 and a run
+before a minus inside a URL keeps its sign.
+
+The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
+Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
+starts a title, or where one of the reader's guards falls back to text on a shape the panel shows as
+a list, the number is checked and the panel may show it as numbering. The cost is a warning the
+reader cannot explain. The other way round is a number the check skips that the panel shows as text.
+The check is built so that this can hide very little: an item after the first is skipped only when
+its number is 1, its place in the list or a repeat of the item before it, and a first item only when
+its number is 1 or goes on from the last list at the same place. So the only numbers that can be
+skipped wrongly are 1, a number that continues a chain, a repeat, and a number equal to its place
+counted from the first number of its list. That first number is checked unless it is 1 or continues
+a chain, so where the parsers differ a checked 2024 lets the 2025 and 2026 after it be skipped. A
+known remainder is rare: where the two parsers end an earlier list in different places, a first item
+written with 2, 3 or 5 can be read as going on from it, and so skipped, while the panel shows it as
+text. Another rare remainder: markdown-it does not see an indented code block that micromark sees
+after a list item that the panel reads as text, and the panel then also refuses the list that
+follows the code when it opens at a number other than 1 or has nothing after its marker. The same
+bound holds: only 1, a number that continues a chain, a repeat or a number equal to its place can
+be skipped. An answer the parser cannot read at all (a lone surrogate) has every number at the
+start of a line checked, and the check logs `assistant_list_numbering_unread` once for that text
+while its reading stays in the small cache of recent texts.
+
+The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
+than 1, or nothing after the marker) does so when it is nested in the first item of its line,
+comes after indented code, or follows a link reference definition. The lines under such an item
+read as text up to the next blank line. So does a quote marker after four columns of indentation
+or a tab, indentation that mixes tabs and spaces, and a tab after a marker that is not the first
+on its line. A link reference definition may run over several lines, and an item that cannot
+interrupt a paragraph cannot interrupt it after the last of them either. A title whose emphasis
+the parsers split differently (`**1. a* x**t`) is text. The last rules are the widest. From the
+first line that may start an HTML block (`<` and a letter, `/`, `!` or `?`, after any quote and
+list marks), or that holds only a space that is neither a blank nor a tab (a no-break space), to
+the end of the answer, nothing counts as numbering, because the two parsers disagree on where such
+a block ends and what it swallows under a list item, and one counts that line as blank and the
+other as text. Lists nested deeper than 20 levels (an item and its list count one each) are text to
+markdown-it, so their numbers are checked while the panel shows list numbers.
 
 ## How the answer streams
 
@@ -239,14 +379,17 @@ the search and the project data, must finish within 90 seconds, and the whole an
 On the development environment, the answer shows its sources. With sources on, each `[n]`
 becomes a link to a list under the answer, where every source shows its document title and section
 and opens a short excerpt. A source from the local layer is marked as a local copy. No source links
-to its original document yet. A `[n]` that points at no source is shown struck through.
+to its original document yet. When the answer has sources, a `[n]` that points at none of them is
+shown struck through; an answer without sources shows every `[n]` as plain text.
 
 Production does not show sources for now. The setting `ASSISTANT_SHOW_SOURCES` is off there, and it
-works on the server, not only in the panel. The server removes the `[n]` markers from the answer,
-also while it streams, and sends an empty list of sources, so no title or excerpt reaches the
-browser at all. The search, the instructions and both checks stay the same. The citation flag is
-always reported as valid there, because a warning about a link you cannot see would only confuse.
-The server log still records which sources each answer used.
+works on the server, not only in the panel. The server removes the `[n]` markers that name a source
+of the turn from the answer, also while it streams, and sends an empty list of sources, so no title
+or excerpt reaches the browser at all. A bracket with a number that is no source of the turn, such
+as a range of values, stays as written, and the panel shows it as plain text. The search, the
+instructions and both checks stay the same. The citation flag is always reported as valid there,
+because a warning about a link you cannot see would only confuse. The server log still records
+which sources each answer used.
 
 ## How the panel displays an answer
 
@@ -265,6 +408,7 @@ exhausting the service:
 |---|---|
 | Messages per user | 60 an hour |
 | Requests per address | 20 a minute |
+| Messages per address | 240 an hour, shared by everyone using the assistant from one network address, such as an office or university network |
 | Messages across all users | 600 an hour |
 | Answers at the same time | 8 per server process, 2 per user |
 | Length of one message | 4,000 characters |

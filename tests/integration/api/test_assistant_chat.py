@@ -14,6 +14,7 @@ import logging
 import re
 import threading
 from collections.abc import AsyncIterator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, contextmanager
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -29,23 +30,34 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGenerationChunk
 from pydantic import Field
+from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
-from sqlmodel import Session
+from sqlalchemy.pool import QueuePool, StaticPool
+from sqlmodel import Session, SQLModel, create_engine
 
 from api.assistant import deps
 from api.assistant.agent import tracing
 from api.assistant.client import UserApiClient
 from api.assistant.errors import AssistantUnavailableError, AssistantUpstreamError
 from api.assistant.rag.models import make_answer_model
-from api.assistant.rate_limit import get_assistant_global_throttle, get_assistant_throttle
+from api.assistant.rate_limit import (
+    get_assistant_address_throttle,
+    get_assistant_global_throttle,
+    get_assistant_throttle,
+)
 from api.assistant.sse import KEEP_ALIVE
 from api.auth.cookies import CSRF_COOKIE
+from api.auth.jwt import create_access_token
+from api.auth.revocation_store import InMemoryRevocationStore
 from api.config import get_settings
+from api.db.models import User
 from api.db.session import get_session
 from api.logging_context import ContextFilter
 from api.middleware.rate_limit import LIMIT_ASSISTANT_CHAT, limiter
+from api.services.user_cache import InMemoryUserCache, get_user_cache
 from tests.integration.api.conftest import (
     create_project,
+    create_test_app,
     register_and_login,
     register_verified,
     stored_accounts,
@@ -86,6 +98,7 @@ _BASE_ENV = {
     "ASSISTANT_MAX_MESSAGE_CHARS": "4000",
     "ASSISTANT_TURN_TIMEOUT_SECONDS": "30",
     "ASSISTANT_RATE_LIMIT_PER_HOUR": "0",
+    "ASSISTANT_ADDRESS_TURNS_PER_HOUR": "0",
     "ASSISTANT_GLOBAL_TURNS_PER_HOUR": "0",
     "ASSISTANT_RETRIEVAL_K": "3",
     "ASSISTANT_SHOW_SOURCES": "true",
@@ -114,6 +127,7 @@ def _reset_assistant_state() -> None:
     deps.clear_caches()
     get_assistant_throttle.cache_clear()
     get_assistant_global_throttle.cache_clear()
+    get_assistant_address_throttle.cache_clear()
     tracing.shutdown_tracing()
     ls.utils.get_env_var.cache_clear()
 
@@ -546,7 +560,13 @@ class TestModes:
             "answer": "BeCoMe is a fuzzy compromise method.",
             "sources": [],
             "tools_used": [],
-            "checks": {"citations_valid": True, "numbers_grounded": True, "ungrounded_numbers": []},
+            "checks": {
+                "citations_valid": True,
+                "numbers_grounded": True,
+                "ungrounded_numbers": [],
+                "project_name_numbers": [],
+                "expert_name_numbers": [],
+            },
             "usage": {
                 "input_tokens": 10,
                 "output_tokens": 5,
@@ -1404,8 +1424,8 @@ class TestMessageLimit:
         GIVEN a global ceiling of one message per hour, spent by one user
         WHEN a second user, with a budget of one message, sends their first message
         THEN it is 503 with the fixed unavailable body and a Retry-After within the hour,
-            not 429, the turn slot was given back, and that user's own message was spent
-            all the same (their next turn, past a fresh ceiling, is 429)
+            not 429, the turn slot was given back, and that user's own message was given
+            back too (their next turn, past a fresh ceiling, is 200)
         """
         # GIVEN
         configure(ASSISTANT_GLOBAL_TURNS_PER_HOUR="1", ASSISTANT_RATE_LIMIT_PER_HOUR="1")
@@ -1425,7 +1445,7 @@ class TestMessageLimit:
         assert deps.get_turn_slots().holders == {}
         get_assistant_global_throttle.cache_clear()
         again = client.post(endpoint, json={"message": "three"}, headers=auth_header(second_token))
-        assert again.status_code == 429
+        assert again.status_code == 200
 
     def test_a_spent_budget_builds_no_client_and_asks_no_model(
         self, assistant_settings, client, configure, monkeypatch
@@ -1516,7 +1536,7 @@ class TestMessageLimit:
 
 @contextmanager
 def _watched_budgets() -> Iterator[tuple[MagicMock, MagicMock]]:
-    """Yield spies on the hourly counters: the per-user ``hit`` and the global ``hit_key``.
+    """Yield spies on the hourly counters: the per-user ``charge`` and the global ``charge_key``.
 
     Each spy calls through, so the budget behaves as it would; the call count of a spy is how
     many messages the requests in the block spent.
@@ -1524,8 +1544,24 @@ def _watched_budgets() -> Iterator[tuple[MagicMock, MagicMock]]:
     user = get_assistant_throttle()
     everyone = get_assistant_global_throttle()
     with (
-        patch.object(user, "hit", wraps=user.hit) as user_spy,
-        patch.object(everyone, "hit_key", wraps=everyone.hit_key) as global_spy,
+        patch.object(user, "charge", wraps=user.charge) as user_spy,
+        patch.object(everyone, "charge_key", wraps=everyone.charge_key) as global_spy,
+    ):
+        yield user_spy, global_spy
+
+
+@contextmanager
+def _watched_refunds() -> Iterator[tuple[MagicMock, MagicMock]]:
+    """Yield spies on the ``refund`` of the per-user counter and of the global one.
+
+    Each spy calls through, so the budget behaves as it would; the call count of a spy is how
+    many messages the requests in the block gave back.
+    """
+    user = get_assistant_throttle()
+    everyone = get_assistant_global_throttle()
+    with (
+        patch.object(user, "refund", wraps=user.refund) as user_spy,
+        patch.object(everyone, "refund", wraps=everyone.refund) as global_spy,
     ):
         yield user_spy, global_spy
 
@@ -1746,6 +1782,602 @@ class TestRefusedRequestSpendsNoMessage:
             assert factory.built == 0
 
 
+UNKNOWN_PROJECT_ID = "6f1c2d3e-4a5b-4c6d-8e7f-0a1b2c3d4e5f"
+
+
+@contextmanager
+def _watched_address() -> Iterator[tuple[MagicMock, MagicMock]]:
+    """Yield spies on the per-address counter's ``charge_key`` and ``refund``.
+
+    Each spy calls through, so the cap behaves as it would.
+    """
+    address = get_assistant_address_throttle()
+    with (
+        patch.object(address, "charge_key", wraps=address.charge_key) as charge_spy,
+        patch.object(address, "refund", wraps=address.refund) as refund_spy,
+    ):
+        yield charge_spy, refund_spy
+
+
+ADDRESS_CAP_BODY = {"detail": "Too many assistant messages. Please try again later."}
+
+
+class TestAddressCap:
+    """One client address has an hourly cap of its own, shared by both chat routes."""
+
+    def test_one_address_cannot_spend_more_than_its_cap_across_both_routes(
+        self, assistant_settings, client, configure
+    ):
+        """
+        GIVEN a cap of two messages per address and hour
+        WHEN one address posts a message to /chat, one to /chat/stream, and then one to each
+        THEN the first two are answered and both of the others are 429 with the fixed detail and
+            a Retry-After within the hour, so the two routes count in one place
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="2")
+        token = register_and_login(client, "address-both@example.com")
+        _use_model(client, _scripted("one", "two"))
+
+        # WHEN
+        chat = client.post(CHAT, json={"message": "a"}, headers=auth_header(token))
+        stream = client.post(STREAM, json={"message": "b"}, headers=auth_header(token))
+        over_chat = client.post(CHAT, json={"message": "c"}, headers=auth_header(token))
+        over_stream = client.post(STREAM, json={"message": "d"}, headers=auth_header(token))
+
+        # THEN
+        assert (chat.status_code, stream.status_code) == (200, 200)
+        for refused in (over_chat, over_stream):
+            assert refused.status_code == 429
+            assert refused.json() == ADDRESS_CAP_BODY
+            assert 1 <= int(refused.headers["Retry-After"]) <= 3600
+
+    def test_two_users_behind_one_address_share_the_cap(
+        self, assistant_settings, client, configure
+    ):
+        """
+        GIVEN a cap of one message per address and hour, spent by one user
+        WHEN a second user, with a budget of their own, posts from the same address
+        THEN the answer is 429
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="1")
+        first = register_and_login(client, "address-first@example.com")
+        second = register_and_login(client, "address-second@example.com")
+        _use_model(client, _scripted("one", "two"))
+        assert (
+            client.post(CHAT, json={"message": "a"}, headers=auth_header(first)).status_code == 200
+        )
+
+        # WHEN
+        refused = client.post(CHAT, json={"message": "b"}, headers=auth_header(second))
+
+        # THEN
+        assert refused.status_code == 429
+        assert refused.json() == ADDRESS_CAP_BODY
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_refusal_comes_before_the_turn_slot_and_charges_neither_budget(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a cap of one message per address, spent, and the only turn slot held by another
+            user, and a retriever factory that counts its calls
+        WHEN the address posts again
+        THEN the answer is the cap's 429 and not the slot's 503, neither the user's budget nor
+            the ceiling was charged, no slot was taken and the factory did not run
+        """
+        # GIVEN
+        configure(
+            ASSISTANT_ADDRESS_TURNS_PER_HOUR="1",
+            ASSISTANT_MAX_CONCURRENT_TURNS="1",
+            ASSISTANT_RATE_LIMIT_PER_HOUR="5",
+            ASSISTANT_GLOBAL_TURNS_PER_HOUR="5",
+        )
+        token = register_and_login(client, "address-order@example.com")
+        _use_model(client, _scripted("first"))
+        factory = _CountingRetrieverFactory()
+        client.app.dependency_overrides[deps.get_docs_retriever] = factory
+        assert (
+            client.post(endpoint, json={"message": "a"}, headers=auth_header(token)).status_code
+            == 200
+        )
+        holder = uuid4()
+        assert deps.get_turn_slots().acquire(holder) is None
+        built_before = factory.built
+
+        with _watched_budgets() as (user_spy, global_spy):
+            # WHEN
+            refused = client.post(endpoint, json={"message": "b"}, headers=auth_header(token))
+
+            # THEN
+            assert refused.status_code == 429
+            assert (user_spy.call_count, global_spy.call_count) == (0, 0)
+            assert deps.get_turn_slots().holders == {holder: 1}
+            assert factory.built == built_before
+
+    def test_a_refusal_writes_one_warning_that_names_no_address_and_no_user(
+        self, assistant_settings, client, configure
+    ):
+        """
+        GIVEN a cap of one message per address, spent
+        WHEN the address posts again
+        THEN exactly one record with the address event is written, at WARNING, the user's own
+            event is not, and no field of the record holds the address, a key or a user id
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "address-record@example.com")
+        _use_model(client, _scripted("one"))
+        client.post(CHAT, json={"message": "a"}, headers=auth_header(token))
+
+        with captured_log_records("api.assistant.exception_handlers") as records:
+            # WHEN
+            refused = client.post(CHAT, json={"message": "b"}, headers=auth_header(token))
+
+        # THEN
+        assert refused.status_code == 429
+        events = [getattr(r, "event", None) for r in records]
+        assert events == ["assistant_address_cap_reached"]
+        (record,) = records
+        assert record.levelno == logging.WARNING
+        fields = " ".join(str(value) for value in vars(record).values())
+        assert "testclient" not in fields
+        assert "addr:" not in fields
+
+    def test_an_address_refusal_binds_no_user_though_the_request_carries_a_token(
+        self, assistant_settings, client, configure
+    ):
+        """
+        GIVEN a cap of one message per address, spent, and the context filter on the logger that
+            writes the refusals, as the application's handlers carry it
+        WHEN the address posts again with a valid token
+        THEN the refusal record has no user_id, user, ip or address field, since the cap refuses
+            before authentication; and, with the address cap off and a budget of one message per
+            user, the user's own refusal record carries the user_id through the same filter
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "address-unbound@example.com")
+        _use_model(client, _scripted("one", "two"))
+        client.post(CHAT, json={"message": "a"}, headers=auth_header(token))
+        handlers_logger = logging.getLogger("api.assistant.exception_handlers")
+        context_filter = ContextFilter()
+        handlers_logger.addFilter(context_filter)
+
+        try:
+            # WHEN
+            with captured_log_records(handlers_logger.name) as address_records:
+                refused = client.post(CHAT, json={"message": "b"}, headers=auth_header(token))
+            configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="0", ASSISTANT_RATE_LIMIT_PER_HOUR="1")
+            _use_model(client, _scripted("one", "two"))
+            client.post(CHAT, json={"message": "c"}, headers=auth_header(token))
+            with captured_log_records(handlers_logger.name) as user_records:
+                over_budget = client.post(CHAT, json={"message": "d"}, headers=auth_header(token))
+        finally:
+            handlers_logger.removeFilter(context_filter)
+
+        # THEN
+        assert refused.status_code == 429
+        (record,) = [r for r in address_records if r.event == "assistant_address_cap_reached"]
+        for field in ("user_id", "user", "ip", "address"):
+            assert not hasattr(record, field)
+        assert over_budget.status_code == 429
+        (user_record,) = [r for r in user_records if r.event == "assistant_rate_limited"]
+        assert user_record.user_id
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_turn_refused_for_a_full_process_gives_the_address_slot_back(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a cap of one message per address and the only turn slot held by another user
+        WHEN the address posts and is refused for the full process, the slot is released, and the
+            address posts again
+        THEN the first is 503 and the second is answered, not 429
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="1", ASSISTANT_MAX_CONCURRENT_TURNS="1")
+        token = register_and_login(client, "address-slot@example.com")
+        _use_model(client, _scripted("ok"))
+        slots = deps.get_turn_slots()
+        holder = uuid4()
+        assert slots.acquire(holder) is None
+
+        with _watched_address() as (_, refund_spy):
+            # WHEN
+            refused = client.post(endpoint, json={"message": "a"}, headers=auth_header(token))
+            slots.release(holder)
+            admitted = client.post(endpoint, json={"message": "b"}, headers=auth_header(token))
+
+            # THEN
+            assert refused.status_code == 503
+            assert admitted.status_code == 200
+            assert refund_spy.call_count == 1
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_body_the_schema_rejects_gives_the_address_slot_back(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a cap of one message per address
+        WHEN an invalid body is posted, and then a valid message
+        THEN the first is 422 and the second is answered, not 429
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "address-422@example.com")
+        _use_model(client, _scripted("fine"))
+
+        with _watched_address() as (_, refund_spy):
+            # WHEN
+            invalid = client.post(endpoint, json={"message": ""}, headers=auth_header(token))
+            valid = client.post(endpoint, json={"message": "hi"}, headers=auth_header(token))
+
+            # THEN
+            assert invalid.status_code == 422
+            assert valid.status_code == 200
+            assert refund_spy.call_count == 1
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_token_that_is_not_valid_gives_the_address_slot_back(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a cap of one message per address
+        WHEN a request with a token this application never issued is posted, and then a valid one
+        THEN the first is 401 and the second is answered, not 429
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "address-401@example.com")
+        _use_model(client, _scripted("fine"))
+
+        with _watched_address() as (_, refund_spy):
+            # WHEN
+            unauthorised = client.post(endpoint, json={"message": "a"}, headers=auth_header("junk"))
+            valid = client.post(endpoint, json={"message": "b"}, headers=auth_header(token))
+
+            # THEN
+            assert unauthorised.status_code == 401
+            assert valid.status_code == 200
+            assert refund_spy.call_count == 1
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_retriever_that_cannot_be_built_gives_the_address_slot_back(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a cap of one message per address and a retriever factory that fails with the
+            outage error while the vector database is down
+        WHEN a message is posted, and the database comes back and the message is posted again
+        THEN the first is the fixed 503 and the second is answered, not 429
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "address-retriever@example.com")
+        _use_model(client, _scripted("fine"))
+
+        def down() -> StaticDocsRetriever:
+            raise AssistantUnavailableError("the assistant's vector database is down")
+
+        client.app.dependency_overrides[deps.get_docs_retriever] = down
+
+        with _watched_address() as (_, refund_spy):
+            # WHEN
+            refused = client.post(endpoint, json={"message": "a"}, headers=auth_header(token))
+            client.app.dependency_overrides[deps.get_docs_retriever] = _CountingRetrieverFactory()
+            answered = client.post(endpoint, json={"message": "b"}, headers=auth_header(token))
+
+            # THEN
+            assert refused.status_code == 503
+            assert answered.status_code == 200
+            assert refund_spy.call_count == 1
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_turn_refused_by_the_user_budget_gives_the_address_slot_back(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a cap of two messages per address and a budget of one message per user
+        WHEN user A is answered, user A is refused for a spent budget, user B is answered and
+            user C posts
+        THEN B is answered because A's refused turn gave its address slot back, and C is the
+            address cap's 429
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="2", ASSISTANT_RATE_LIMIT_PER_HOUR="1")
+        tokens = {name: register_and_login(client, f"address-{name}@example.com") for name in "abc"}
+        _use_model(client, _scripted("one", "two"))
+
+        # WHEN
+        first = client.post(endpoint, json={"message": "1"}, headers=auth_header(tokens["a"]))
+        spent = client.post(endpoint, json={"message": "2"}, headers=auth_header(tokens["a"]))
+        other = client.post(endpoint, json={"message": "3"}, headers=auth_header(tokens["b"]))
+        over = client.post(endpoint, json={"message": "4"}, headers=auth_header(tokens["c"]))
+
+        # THEN
+        assert (first.status_code, spent.status_code, other.status_code) == (200, 429, 200)
+        assert over.status_code == 429
+        assert over.json() == ADDRESS_CAP_BODY
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_turn_refused_by_the_global_ceiling_gives_the_address_slot_back(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a cap of three messages per address and a global ceiling of one
+        WHEN one message is answered and a second is refused by the ceiling
+        THEN the second is 503 and the address cap's refund ran once for it
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="3", ASSISTANT_GLOBAL_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "address-ceiling@example.com")
+        _use_model(client, _scripted("one"))
+
+        with _watched_address() as (_, refund_spy):
+            # WHEN
+            answered = client.post(endpoint, json={"message": "a"}, headers=auth_header(token))
+            refused = client.post(endpoint, json={"message": "b"}, headers=auth_header(token))
+
+            # THEN
+            assert (answered.status_code, refused.status_code) == (200, 503)
+            assert refund_spy.call_count == 1
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_turn_that_fails_before_preparation_gives_the_address_slot_back_once(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a cap of one message per address and a project id that names no project
+        WHEN a message naming it is posted, and then a message that names none
+        THEN the first is 404 and the address was refunded exactly once, by the turn and not
+            again by the cap, and the second is answered, not 429
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "address-unknown@example.com")
+        _use_model(client, _scripted("fine"))
+
+        with _watched_address() as (_, refund_spy):
+            # WHEN
+            missing = client.post(
+                endpoint,
+                json={"message": "hi", "project_id": UNKNOWN_PROJECT_ID},
+                headers=auth_header(token),
+            )
+            answered = client.post(endpoint, json={"message": "hi"}, headers=auth_header(token))
+
+            # THEN
+            assert missing.status_code == 404
+            assert answered.status_code == 200
+            assert refund_spy.call_count == 1
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_failure_of_the_answer_model_keeps_the_address_charge(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a cap of one message per address and the real answer model pointed at a port
+            nothing listens on
+        WHEN a message is posted, and then another
+        THEN the first fails once the model is called, nothing was refunded, and the second is
+            the address cap's 429
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "address-model-fails@example.com")
+
+        with _watched_address() as (_, refund_spy):
+            # WHEN
+            client.post(endpoint, json={"message": "a"}, headers=auth_header(token))
+            again = client.post(endpoint, json={"message": "b"}, headers=auth_header(token))
+
+            # THEN
+            assert again.status_code == 429
+            assert refund_spy.call_count == 0
+
+    def test_a_cap_of_zero_lets_any_number_of_messages_through(
+        self, assistant_settings, client, configure
+    ):
+        """
+        GIVEN the cap set to 0, which switches it off
+        WHEN one address posts many messages
+        THEN all of them are answered
+        """
+        # GIVEN
+        configure(ASSISTANT_ADDRESS_TURNS_PER_HOUR="0")
+        token = register_and_login(client, "address-unlimited@example.com")
+        _use_model(client, _scripted(*["ok"] * 6))
+
+        # WHEN
+        statuses = [
+            client.post(CHAT, json={"message": f"m{i}"}, headers=auth_header(token)).status_code
+            for i in range(6)
+        ]
+
+        # THEN
+        assert statuses == [200] * 6
+
+
+class TestFailedPreparationGivesTheMessageBack:
+    """A turn that fails before the answer model is called gives back every message it spent."""
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_project_the_caller_cannot_see_spends_nothing(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a budget of one message per hour, a global ceiling of one and a project id that
+            names no project
+        WHEN a message naming it is posted, and then a message that names none
+        THEN the first is a 404 and each counter gave its message back once, the model was
+            never asked, and the second is answered, so neither budget was left spent
+        """
+        # GIVEN
+        configure(ASSISTANT_RATE_LIMIT_PER_HOUR="1", ASSISTANT_GLOBAL_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "unknown-project-refund@example.com")
+        model = _scripted("fine")
+        _use_model(client, model)
+
+        with _watched_refunds() as (user_refund, global_refund):
+            # WHEN
+            missing = client.post(
+                endpoint,
+                json={"message": "hi", "project_id": UNKNOWN_PROJECT_ID},
+                headers=auth_header(token),
+            )
+
+            # THEN
+            assert missing.status_code == 404
+            assert model.seen == []
+            assert (user_refund.call_count, global_refund.call_count) == (1, 1)
+            assert deps.get_turn_slots().holders == {}
+            answered = client.post(endpoint, json={"message": "hi"}, headers=auth_header(token))
+            assert answered.status_code == 200
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_retriever_that_fails_during_the_search_spends_nothing(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a budget of one message per hour, a global ceiling of one and a retriever whose
+            search fails with a refused connection
+        WHEN a message is posted, and the retriever recovers and the message is posted again
+        THEN the first is the fixed 503, each counter gave its message back once and the model
+            was never asked, and the second is answered, not 429 or 503
+        """
+        # GIVEN
+        configure(ASSISTANT_RATE_LIMIT_PER_HOUR="1", ASSISTANT_GLOBAL_TURNS_PER_HOUR="1")
+        token = register_and_login(client, "search-refund@example.com")
+        model = _scripted("fine")
+        _use_model(client, model)
+        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: _DownRetriever()
+
+        with _watched_refunds() as (user_refund, global_refund):
+            # WHEN
+            refused = client.post(endpoint, json={"message": "one"}, headers=auth_header(token))
+
+            # THEN
+            assert refused.status_code == 503
+            assert refused.json() == UNAVAILABLE_BODY
+            assert model.seen == []
+            assert (user_refund.call_count, global_refund.call_count) == (1, 1)
+            client.app.dependency_overrides[deps.get_docs_retriever] = _CountingRetrieverFactory()
+            answered = client.post(endpoint, json={"message": "two"}, headers=auth_header(token))
+            assert answered.status_code == 200
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_a_retrieval_that_times_out_spends_nothing(
+        self, assistant_settings, client, configure, endpoint
+    ):
+        """
+        GIVEN a budget of one message per hour, a global ceiling of one, a first-byte limit of
+            0.2 s and a retriever whose search takes 30 s
+        WHEN a message is posted
+        THEN it is the fixed 503, each counter gave its message back once and the model was
+            never asked
+        """
+        # GIVEN
+        configure(
+            ASSISTANT_RATE_LIMIT_PER_HOUR="1",
+            ASSISTANT_GLOBAL_TURNS_PER_HOUR="1",
+            ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="0.2",
+        )
+        token = register_and_login(client, "timeout-refund@example.com")
+        model = _scripted("fine")
+        _use_model(client, model)
+        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: _SlowRetriever()
+
+        with _watched_refunds() as (user_refund, global_refund):
+            # WHEN
+            slow = client.post(endpoint, json={"message": "one"}, headers=auth_header(token))
+
+            # THEN
+            assert slow.status_code == 503
+            assert slow.json() == UNAVAILABLE_BODY
+            assert model.seen == []
+            assert (user_refund.call_count, global_refund.call_count) == (1, 1)
+
+    def test_in_the_agent_mode_an_unknown_project_found_by_a_tool_keeps_every_message(
+        self, assistant_settings, client, configure
+    ):
+        """
+        GIVEN the agent mode, a budget of one message per hour, a global ceiling of one and a
+            model that asks the project tool for a project that does not exist
+        WHEN a message is posted, and then another
+        THEN the first is answered after the tool said not_found, each counter was charged once
+            and gave nothing back, because the project is only looked up once the model asks,
+            and the second is 429
+        """
+        # GIVEN
+        configure(
+            ASSISTANT_MODE="agent",
+            ASSISTANT_RATE_LIMIT_PER_HOUR="1",
+            ASSISTANT_GLOBAL_TURNS_PER_HOUR="1",
+        )
+        token = register_and_login(client, "agent-unknown-project@example.com")
+        _use_model(
+            client, ToolEchoingModel(first_call=_tool_call("get_project", UNKNOWN_PROJECT_ID))
+        )
+
+        with (
+            _watched_budgets() as (user_charge, global_charge),
+            _watched_refunds() as (user_refund, global_refund),
+        ):
+            # WHEN
+            first = client.post(
+                CHAT,
+                json={"message": "hi", "project_id": UNKNOWN_PROJECT_ID},
+                headers=auth_header(token),
+            )
+
+            # THEN
+            assert first.status_code == 200
+            assert first.json()["answer"].startswith("not_found:")
+            assert (user_charge.call_count, global_charge.call_count) == (1, 1)
+            assert (user_refund.call_count, global_refund.call_count) == (0, 0)
+            again = client.post(CHAT, json={"message": "two"}, headers=auth_header(token))
+            assert again.status_code == 429
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    @pytest.mark.parametrize("mode", ["workflow", "agent"])
+    def test_a_failure_of_the_answer_model_keeps_every_message(
+        self, assistant_settings, client, configure, endpoint, mode
+    ):
+        """
+        GIVEN a budget of one message per hour and the real answer model pointed at a port
+            nothing listens on, in the given mode
+        WHEN a message is posted, and then another
+        THEN the first fails once the model is called (a 503, or an error event on the stream),
+            each counter was charged once and gave nothing back, and the second is 429
+        """
+        # GIVEN
+        configure(
+            ASSISTANT_MODE=mode,
+            ASSISTANT_RATE_LIMIT_PER_HOUR="1",
+            ASSISTANT_GLOBAL_TURNS_PER_HOUR="1",
+        )
+        token = register_and_login(client, f"model-fails-{mode}@example.com")
+
+        with (
+            _watched_budgets() as (user_charge, global_charge),
+            _watched_refunds() as (user_refund, global_refund),
+        ):
+            # WHEN
+            failed = client.post(endpoint, json={"message": "one"}, headers=auth_header(token))
+
+            # THEN
+            if endpoint == CHAT:
+                assert failed.status_code == 503
+            else:
+                assert [name for name, _ in _events(failed.text)] == ["error"]
+            assert (user_charge.call_count, global_charge.call_count) == (1, 1)
+            assert (user_refund.call_count, global_refund.call_count) == (0, 0)
+            again = client.post(endpoint, json={"message": "two"}, headers=auth_header(token))
+            assert again.status_code == 429
+
+
 class _SlotProbingModel(ScriptedToolCallingModel):
     """A scripted model that records whether a turn slot was free while it was streaming.
 
@@ -1832,6 +2464,227 @@ class TestSessionNotHeldWhileStreaming:
         assert len(model.opened) == 1
         assert len(model.probes) > 2
         assert all(probe == [True] for probe in model.probes)
+
+
+def _forget_cached_users() -> None:
+    """Empty the user cache, so that the next request looks its caller up in the database."""
+    cache = get_user_cache()
+    assert isinstance(cache, InMemoryUserCache)
+    cache.clear()
+
+
+class _TransactionProbingRetriever(StaticDocsRetriever):
+    """A retriever that records whether the lookup's database session had a transaction open.
+
+    :ivar probes: One entry per search: ``in_transaction()`` of the first session the request
+        opened, which is the one that looked the caller up.
+    """
+
+    def __init__(self, opened: list[Any]) -> None:
+        super().__init__([])
+        self._opened = opened
+        self.probes: list[bool] = []
+
+    async def search(self, query: str) -> list[Any]:
+        self.probes.append(self._opened[0].in_transaction())
+        return await super().search(query)
+
+
+class _TransactionProbingModel(ScriptedToolCallingModel):
+    """A scripted model that records whether the lookup's session had a transaction open.
+
+    :ivar opened: The sessions the request opened, appended to by the test's override.
+    :ivar probes: One entry per call, plain or streamed: ``in_transaction()`` of the first
+        session the request opened, which is the one that looked the caller up.
+    """
+
+    opened: list[Any] = Field(default_factory=list)
+    probes: list[bool] = Field(default_factory=list)
+
+    def _generate(self, *args: Any, **kwargs: Any):
+        self.probes.append(self.opened[0].in_transaction())
+        return super()._generate(*args, **kwargs)
+
+    async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
+        self.probes.append(self.opened[0].in_transaction())
+        async for chunk in super()._astream(*args, **kwargs):
+            yield chunk
+
+
+class _BarrierRetriever(StaticDocsRetriever):
+    """A retriever whose search waits until ``parties`` searches are running at once.
+
+    A turn that is stuck behind another one never reaches the barrier, so the wait times out
+    and the search fails instead of the test hanging.
+
+    :param parties: How many searches must be waiting for any of them to go on.
+    :param timeout_s: Seconds a search waits for the others.
+    """
+
+    def __init__(self, parties: int = 2, timeout_s: float = 5.0) -> None:
+        super().__init__([])
+        self._barrier = asyncio.Barrier(parties)
+        self._timeout_s = timeout_s
+
+    async def search(self, query: str) -> list[Any]:
+        await asyncio.wait_for(self._barrier.wait(), self._timeout_s)
+        return await super().search(query)
+
+
+class TestNoTransactionAcrossTheTurn:
+    """The caller lookup leaves no transaction open while the turn runs."""
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_the_lookup_session_has_no_transaction_while_the_turn_runs(
+        self, assistant_settings, client, test_engine, endpoint
+    ):
+        """
+        GIVEN a user-cache miss, a retriever and a model that look at the session which
+            looked the caller up
+        WHEN one turn is answered
+        THEN that session had no transaction open when the retriever searched and when the
+            model was called, and both were reached
+        """
+        # GIVEN
+        token = register_and_login(client, "no-transaction@example.com")
+        model = _TransactionProbingModel(responses=[AIMessage(content="an answer")])
+        retriever = _TransactionProbingRetriever(model.opened)
+        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
+        _use_model(client, model)
+
+        def recording_session():
+            with Session(test_engine) as session:
+                model.opened.append(session)
+                yield session
+
+        client.app.dependency_overrides[get_session] = recording_session
+        _forget_cached_users()
+
+        # WHEN
+        response = client.post(endpoint, json={"message": "hi"}, headers=auth_header(token))
+
+        # THEN
+        assert response.status_code == 200
+        assert retriever.probes
+        assert model.probes
+        assert retriever.probes == [False] * len(retriever.probes)
+        assert model.probes == [False] * len(model.probes)
+
+
+class TestGetAssistantUser:
+    """The caller lookup gives its database connection back as soon as the user is loaded."""
+
+    def test_the_session_is_released_and_the_loaded_fields_stay_readable(self):
+        """
+        GIVEN a stored user and an empty user cache, so the lookup reads the database
+        WHEN the dependency resolves the caller
+        THEN its session holds no open transaction, and the returned user's loaded fields
+            read correctly without beginning another one
+        """
+        # GIVEN
+        engine = create_engine(
+            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
+        )
+        SQLModel.metadata.create_all(engine)
+        stored = User(
+            email="lookup@example.com",
+            hashed_password="not-a-real-hash",  # pragma: allowlist secret
+            first_name="Lookup",
+            last_name="Caller",
+        )
+        with Session(engine) as seeding:
+            seeding.add(stored)
+            seeding.commit()
+            user_id = stored.id
+        token = create_access_token(user_id)
+
+        try:
+            with Session(engine) as session:
+                # WHEN
+                user = asyncio.run(
+                    deps.get_assistant_user(
+                        token, session, InMemoryRevocationStore(), InMemoryUserCache()
+                    )
+                )
+                released = not session.in_transaction()
+                fields = (user.id, user.email, user.first_name, user.last_name)
+                still_released = not session.in_transaction()
+        finally:
+            engine.dispose()
+
+        # THEN
+        assert released
+        assert fields == (user_id, "lookup@example.com", "Lookup", "Caller")
+        assert still_released
+
+
+class TestTurnsOnAOneConnectionPool:
+    """Two turns that overlap are both answered when the pool holds a single connection."""
+
+    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
+    def test_two_overlapping_turns_both_get_a_connection(
+        self, assistant_settings, tmp_path, endpoint
+    ):
+        """
+        GIVEN every database read of the application going through a pool of one connection
+            that waits two seconds for it, and a retriever that holds each turn until both
+            turns are searching
+        WHEN two users, who are both user-cache misses, send a turn at the same time
+        THEN both are answered with 200, so neither turn held the connection while it ran
+        """
+        # GIVEN
+        engine = create_engine(
+            f"sqlite:///{tmp_path / 'pool.db'}",
+            connect_args={"check_same_thread": False},
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+            pool_timeout=2,
+        )
+
+        @event.listens_for(engine, "connect")
+        def _enforce_foreign_keys(dbapi_connection, _connection_record):
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+        SQLModel.metadata.create_all(engine)
+        app = create_test_app()
+
+        def pooled_session():
+            with Session(engine) as session:
+                yield session
+
+        app.dependency_overrides[get_session] = pooled_session
+        retriever = _BarrierRetriever()
+        app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
+        model = _scripted("first answer", "second answer")
+        app.dependency_overrides[deps.get_answer_model] = lambda: model
+
+        try:
+            with TestClient(app) as client:
+                tokens = [
+                    register_and_login(client, "pool-one@example.com"),
+                    register_and_login(client, "pool-two@example.com"),
+                ]
+                _forget_cached_users()
+
+                # WHEN
+                def send(token: str) -> httpx.Response:
+                    return client.post(endpoint, json={"message": "hi"}, headers=auth_header(token))
+
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    futures = [pool.submit(send, token) for token in tokens]
+                    responses = [future.result(timeout=30) for future in futures]
+        finally:
+            engine.dispose()
+
+        # THEN
+        assert [response.status_code for response in responses] == [200, 200]
+        if endpoint == STREAM:
+            for response in responses:
+                assert _events(response.text)[-1][0] == "done"
+        assert len(retriever.queries) == 2
 
 
 class TestConcurrentTurnCap:
@@ -3613,19 +4466,21 @@ class TestAnswerSourcesSetting:
         self, assistant_settings, client, configure
     ):
         """
-        GIVEN the setting off and a model whose stream splits a citation across its pieces
+        GIVEN the setting off and a model whose stream splits the marker of the one passage
+            it was shown, with a link target, across its pieces, and then writes a bracket
+            with a number that names no source
         WHEN the question is posted to /chat/stream
-        THEN no token event holds a marker, the token texts join to the answer of the done
-            event, the done sources are empty and its citation check is valid though the
-            marker named a source that was never given, the body holds nothing of the passage,
+        THEN no token event holds the marker or its target, the bracket naming no source stays
+            as written, the token texts join to the answer of the done event, the done sources
+            are empty and its citation check is valid, the body holds nothing of the passage,
             and the turn record lists the passage
         """
         # GIVEN
         configure(ASSISTANT_SHOW_SOURCES="false")
         token = register_and_login(client, "hide-stream@example.com")
         _use_hidden_source_retriever(client)
-        model = _scripted("The midpoint [9](https://example.org/a).")
-        model.stream_chunks = ["The midpoint [", "9", "](https://example.org/a)", "."]
+        model = _scripted("The midpoint [1](https://example.org/a) [9].")
+        model.stream_chunks = ["The midpoint [", "1", "](https://example.org/a)", " [9", "]."]
         _use_model(client, model)
 
         # WHEN
@@ -3637,8 +4492,9 @@ class TestAnswerSourcesSetting:
         events = _events(response.text)
         assert events[-1][0] == "done"
         texts = [payload["text"] for name, payload in events if name == "token"]
-        assert not re.search(r"\[\s*\d", "".join(texts))
-        assert "".join(texts) == events[-1][1]["answer"] == "The midpoint."
+        assert "[1]" not in "".join(texts)
+        assert "example.org" not in "".join(texts)
+        assert "".join(texts) == events[-1][1]["answer"] == "The midpoint [9]."
         assert events[-1][1]["sources"] == []
         assert events[-1][1]["checks"]["citations_valid"] is True
         _assert_nothing_of_the_source_in(response.text)

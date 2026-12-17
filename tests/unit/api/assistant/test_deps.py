@@ -1,18 +1,22 @@
 """Tests for the assistant's dependency factories (fakes only, no network)."""
 
+import asyncio
 import logging
 import threading
 import time
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import Any, ClassVar
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, call, patch
 from uuid import UUID, uuid4
 
+import fakeredis
 import httpx
 import openai
 import pytest
-from fastapi import FastAPI, Request
+import redis
+from fastapi import Depends, FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 from sqlalchemy.exc import OperationalError
 
@@ -21,23 +25,30 @@ from api.assistant.agent.context import AssistantContext
 from api.assistant.errors import (
     AssistantBusyError,
     AssistantRateLimitedError,
+    AssistantTurnFailedError,
     AssistantUnavailableError,
 )
+from api.assistant.exception_handlers import UNAVAILABLE_DETAIL, assistant_unavailable_handler
 from api.assistant.rag.models import make_answer_model, make_chat_model
 from api.assistant.rag.retrieval import RetrievalConfig
 from api.assistant.rag.store import CollectionUnavailableError
 from api.assistant.rate_limit import (
     GLOBAL_KEY,
+    Charge,
+    InMemoryAssistantThrottle,
+    RedisAssistantThrottle,
+    get_assistant_address_throttle,
     get_assistant_global_throttle,
     get_assistant_throttle,
 )
 from api.config import Settings
-from api.exceptions import ValidationError
+from api.exceptions import BeCoMeAPIError, ValidationError
 from api.schemas.assistant import AssistantChatRequest
 from tests.shared.assistant_fakes import tagged
 from tests.shared.helpers import captured_log_records
 
 PROJECT_ID = "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"
+ADDRESS_CHARGE = Charge("addr:0f", allowed=True)
 
 
 @pytest.fixture(autouse=True)
@@ -331,13 +342,14 @@ class TestCloseAssistantResources:
     @staticmethod
     def _build_everything(
         engine: MagicMock, answer: MagicMock, query: MagicMock
-    ) -> tuple[MagicMock, MagicMock]:
-        """Build the models, the retriever and both Redis-backed throttles.
+    ) -> tuple[MagicMock, MagicMock, MagicMock]:
+        """Build the models, the retriever and the three Redis-backed throttles.
 
-        :return: The Redis clients of the per-user throttle and of the global one.
+        :return: The Redis clients of the per-user, the global and the per-address throttle.
         """
         user_client = MagicMock(name="user_redis_client")
         global_client = MagicMock(name="global_redis_client")
+        address_client = MagicMock(name="address_redis_client")
         settings = _settings(redis_url="redis://cache:6379/0")
         with (
             patch.object(deps, "get_settings", return_value=settings),
@@ -348,34 +360,41 @@ class TestCloseAssistantResources:
             patch.object(deps, "make_embeddings"),
             patch.object(deps, "DocsRetriever", side_effect=lambda **_: MagicMock()),
             patch.object(rate_limit, "get_settings", return_value=settings),
-            patch.object(rate_limit.redis, "from_url", side_effect=[user_client, global_client]),
+            patch.object(
+                rate_limit.redis,
+                "from_url",
+                side_effect=[user_client, global_client, address_client],
+            ),
         ):
             deps.get_answer_model()
             deps.get_query_model()
             deps.get_docs_retriever()
             get_assistant_throttle()
             get_assistant_global_throttle()
-        return user_client, global_client
+            get_assistant_address_throttle()
+        return user_client, global_client, address_client
 
     @pytest.fixture(autouse=True)
     def _fresh_throttles(self):
         get_assistant_throttle.cache_clear()
         get_assistant_global_throttle.cache_clear()
+        get_assistant_address_throttle.cache_clear()
         yield
         get_assistant_throttle.cache_clear()
         get_assistant_global_throttle.cache_clear()
+        get_assistant_address_throttle.cache_clear()
 
     @pytest.mark.asyncio
     async def test_it_closes_every_resource_that_was_built(self):
         """
-        GIVEN both models, the retriever and both throttles built
+        GIVEN both models, the retriever and all three throttles built
         WHEN the resources are closed
         THEN the engine, each model's two clients and each throttle's Redis client are closed,
              and the caches are empty afterwards
         """
         # GIVEN
         engine, answer, query = _engine(), _chat_model(), _chat_model()
-        user_client, global_client = self._build_everything(engine, answer, query)
+        user_client, global_client, address_client = self._build_everything(engine, answer, query)
 
         # WHEN
         await deps.close_assistant_resources()
@@ -387,9 +406,11 @@ class TestCloseAssistantResources:
             model.root_client.close.assert_called_once_with()
         user_client.close.assert_called_once_with()
         global_client.close.assert_called_once_with()
+        address_client.close.assert_called_once_with()
         assert deps.get_answer_model.cache_info().currsize == 0
         assert get_assistant_throttle.cache_info().currsize == 0
         assert get_assistant_global_throttle.cache_info().currsize == 0
+        assert get_assistant_address_throttle.cache_info().currsize == 0
         assert deps._docs_resources is None
 
     @pytest.mark.parametrize("factory", [make_chat_model, make_answer_model])
@@ -440,7 +461,7 @@ class TestCloseAssistantResources:
         engine, answer, query = _engine(), _chat_model(), _chat_model()
         engine.close.side_effect = ConnectionError("down at secret-host")
         answer.root_async_client.close.side_effect = RuntimeError("secret-host")
-        user_client, global_client = self._build_everything(engine, answer, query)
+        user_client, global_client, address_client = self._build_everything(engine, answer, query)
 
         # WHEN
         with captured_log_records("api.assistant.deps") as records:
@@ -459,6 +480,7 @@ class TestCloseAssistantResources:
         query.root_client.close.assert_called_once_with()
         user_client.close.assert_called_once_with()
         global_client.close.assert_called_once_with()
+        address_client.close.assert_called_once_with()
 
 
 class TestGetAssistantService:
@@ -483,10 +505,42 @@ class TestGetAssistantService:
         assert service is service_cls.return_value
 
 
+class TestGetAssistantUser:
+    """The caller lookup gives its database connection back as soon as the user is loaded."""
+
+    def test_the_session_is_closed_once_after_the_user_is_loaded(self):
+        """
+        GIVEN a caller lookup that returns a user and a session that records its calls
+        WHEN the dependency resolves the caller
+        THEN the lookup is awaited with the token, session, store and cache, the session is
+            closed exactly once and only after it, and the loaded user is returned
+        """
+        # GIVEN
+        sentinel_user = object()
+        session, store, cache = MagicMock(), MagicMock(), MagicMock()
+        order = MagicMock()
+        lookup = AsyncMock(return_value=sentinel_user)
+        order.attach_mock(lookup, "get_current_user")
+        order.attach_mock(session.close, "close")
+
+        # WHEN
+        with patch("api.assistant.deps.get_current_user", lookup):
+            user = asyncio.run(deps.get_assistant_user("token", session, store, cache))
+
+        # THEN
+        lookup.assert_awaited_once_with("token", session, store, cache)
+        session.close.assert_called_once_with()
+        assert order.mock_calls == [
+            call.get_current_user("token", session, store, cache),
+            call.close(),
+        ]
+        assert user is sentinel_user
+
+
 def _open_ceiling() -> MagicMock:
     """Return a global throttle that allows every message."""
     ceiling = MagicMock()
-    ceiling.hit_key.return_value = True
+    ceiling.charge_key.return_value = Charge(GLOBAL_KEY, allowed=True)
     return ceiling
 
 
@@ -498,23 +552,26 @@ class TestEnforceMessageLimit:
         """
         GIVEN a throttle that allows the message
         WHEN the limit dependency runs
-        THEN it returns the checked request it was given and the throttle was asked about
-             that user
+        THEN it returns the checked request it was given with the two charges that paid
+             for it, and the throttle was asked about that user
         """
         # GIVEN
         throttle = MagicMock()
-        throttle.hit.return_value = True
+        throttle.charge.return_value = Charge("user", allowed=True)
+        ceiling = _open_ceiling()
         user = MagicMock(id=uuid4())
         data = MagicMock()
 
         # WHEN
         returned = await deps.enforce_message_limit(
-            user, throttle, _open_ceiling(), data=data, retriever=MagicMock()
+            user, throttle, ceiling, data=data, retriever=MagicMock()
         )
 
         # THEN
-        assert returned is data
-        throttle.hit.assert_called_once_with(user.id)
+        assert returned.request is data
+        assert returned.user_charge is throttle.charge.return_value
+        assert returned.ceiling_charge is ceiling.charge_key.return_value
+        throttle.charge.assert_called_once_with(user.id)
 
     @pytest.mark.asyncio
     async def test_a_spent_budget_raises_the_rate_limited_error(self):
@@ -525,7 +582,7 @@ class TestEnforceMessageLimit:
         """
         # GIVEN
         throttle = MagicMock()
-        throttle.hit.return_value = False
+        throttle.charge.return_value = Charge("user", allowed=False)
         throttle.retry_after.return_value = 1234
         user = MagicMock(id=uuid4())
 
@@ -549,9 +606,9 @@ class TestEnforceMessageLimit:
         threads: list[int] = []
 
         class _Throttle:
-            def hit(self, user_id: UUID) -> bool:
+            def charge(self, user_id: UUID) -> Charge:
                 threads.append(threading.get_ident())
-                return True
+                return Charge("user", allowed=True)
 
         # WHEN
         await deps.enforce_message_limit(
@@ -577,8 +634,8 @@ class TestEnforceMessageLimit:
         threads: list[int] = []
 
         class _Throttle:
-            def hit(self, user_id: UUID) -> bool:
-                return False
+            def charge(self, user_id: UUID) -> Charge:
+                return Charge("user", allowed=False)
 
             def retry_after(self, user_id: UUID) -> int:
                 threads.append(threading.get_ident())
@@ -607,7 +664,7 @@ class TestEnforceMessageLimit:
         """
         # GIVEN
         throttle = MagicMock()
-        throttle.hit.return_value = True
+        throttle.charge.return_value = Charge("user", allowed=True)
         ceiling = _open_ceiling()
         user = MagicMock(id=uuid4())
 
@@ -617,8 +674,8 @@ class TestEnforceMessageLimit:
         )
 
         # THEN
-        throttle.hit.assert_called_once_with(user.id)
-        ceiling.hit_key.assert_called_once_with(GLOBAL_KEY)
+        throttle.charge.assert_called_once_with(user.id)
+        ceiling.charge_key.assert_called_once_with(GLOBAL_KEY)
 
     @pytest.mark.asyncio
     async def test_a_spent_user_budget_leaves_the_global_ceiling_untouched(self):
@@ -630,7 +687,7 @@ class TestEnforceMessageLimit:
         """
         # GIVEN
         throttle = MagicMock()
-        throttle.hit.return_value = False
+        throttle.charge.return_value = Charge("user", allowed=False)
         throttle.retry_after.return_value = 60
         ceiling = _open_ceiling()
 
@@ -651,9 +708,9 @@ class TestEnforceMessageLimit:
         """
         # GIVEN
         throttle = MagicMock()
-        throttle.hit.return_value = True
+        throttle.charge.return_value = Charge("user", allowed=True)
         ceiling = MagicMock()
-        ceiling.hit_key.return_value = False
+        ceiling.charge_key.return_value = Charge(GLOBAL_KEY, allowed=False)
         ceiling.retry_after_key.return_value = 1800
 
         # WHEN/THEN
@@ -666,19 +723,170 @@ class TestEnforceMessageLimit:
         ceiling.retry_after_key.assert_called_once_with(GLOBAL_KEY)
 
     @pytest.mark.asyncio
+    async def test_a_reached_ceiling_gives_the_users_message_back_before_it_refuses(self):
+        """
+        GIVEN a user with a budget of three and one message already spent, and a global
+              ceiling of one that is already spent
+        WHEN the limit dependency runs
+        THEN AssistantBusyError is raised and the user's count is what it was before the call
+        """
+        # GIVEN
+        throttle = InMemoryAssistantThrottle(max_per_hour=3)
+        ceiling = InMemoryAssistantThrottle(max_per_hour=1)
+        user = MagicMock(id=uuid4())
+        assert throttle.hit(user.id) is True
+        assert ceiling.hit_key(GLOBAL_KEY) is True
+        key = rate_limit._digest(user.id)
+        before = throttle._counts[key][0]
+
+        # WHEN
+        with pytest.raises(AssistantBusyError):
+            await deps.enforce_message_limit(
+                user, throttle, ceiling, data=MagicMock(), retriever=MagicMock()
+            )
+
+        # THEN
+        assert before == 1
+        assert throttle._counts[key][0] == before
+
+    @pytest.mark.asyncio
+    async def test_a_second_turn_refused_during_a_refused_ceiling_does_not_block_the_user(self):
+        """
+        GIVEN a user with a budget of one and a global ceiling that refuses the first turn after
+              that turn spent the user's message, while a second turn of the same user arrives
+        WHEN the second turn is refused for the budget and the first turn's message is given back
+        THEN the user's count is zero and the next message is allowed
+        """
+        # GIVEN
+        throttle = InMemoryAssistantThrottle(max_per_hour=1)
+        user = MagicMock(id=uuid4())
+        second_outcome: list[BaseException] = []
+
+        class _Ceiling(InMemoryAssistantThrottle):
+            def charge_key(self, key: str) -> Charge:
+                # The second turn runs here, after the first turn's user charge and before
+                # the first turn's refund.
+                try:
+                    asyncio.run(
+                        deps.enforce_message_limit(
+                            user, throttle, _open_ceiling(), data=MagicMock(), retriever=MagicMock()
+                        )
+                    )
+                except AssistantRateLimitedError as exc:
+                    second_outcome.append(exc)
+                return Charge(key, allowed=False)
+
+        ceiling = _Ceiling(max_per_hour=1)
+
+        # WHEN
+        with pytest.raises(AssistantBusyError):
+            await deps.enforce_message_limit(
+                user, throttle, ceiling, data=MagicMock(), retriever=MagicMock()
+            )
+
+        # THEN
+        assert len(second_outcome) == 1
+        assert throttle._counts[rate_limit._digest(user.id)][0] == 0
+        assert throttle.hit(user.id) is True
+
+    @pytest.mark.asyncio
+    async def test_a_refund_follows_the_refused_ceiling_and_runs_in_a_worker_thread(self):
+        """
+        GIVEN a user within budget and a global ceiling that is reached, with a user throttle
+              that records the thread its refund is called on
+        WHEN the limit dependency runs on the event loop
+        THEN the refund got the user's own charge, on another thread
+        """
+        # GIVEN
+        refunds: list[tuple[Charge, int]] = []
+        charge = Charge("user", allowed=True)
+
+        class _Throttle:
+            def charge(self, user_id: UUID) -> Charge:
+                return charge
+
+            def refund(self, spent: Charge) -> None:
+                refunds.append((spent, threading.get_ident()))
+
+        ceiling = MagicMock()
+        ceiling.charge_key.return_value = Charge(GLOBAL_KEY, allowed=False)
+        ceiling.retry_after_key.return_value = 5
+
+        # WHEN
+        with pytest.raises(AssistantBusyError):
+            await deps.enforce_message_limit(
+                MagicMock(id=uuid4()),
+                _Throttle(),
+                ceiling,
+                data=MagicMock(),
+                retriever=MagicMock(),
+            )
+
+        # THEN
+        assert len(refunds) == 1
+        assert refunds[0][0] is charge
+        assert refunds[0][1] != threading.get_ident()
+
+    @pytest.mark.asyncio
+    async def test_a_spent_user_budget_gives_nothing_back(self):
+        """
+        GIVEN a user whose own budget is spent
+        WHEN the limit dependency runs
+        THEN the 429 is raised and no refund is made
+        """
+        # GIVEN
+        throttle = MagicMock()
+        throttle.charge.return_value = Charge("user", allowed=False)
+        throttle.retry_after.return_value = 60
+
+        # WHEN/THEN
+        with pytest.raises(AssistantRateLimitedError):
+            await deps.enforce_message_limit(
+                MagicMock(id=uuid4()),
+                throttle,
+                _open_ceiling(),
+                data=MagicMock(),
+                retriever=MagicMock(),
+            )
+        throttle.refund.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_message_that_passes_both_budgets_stays_spent(self):
+        """
+        GIVEN a user within budget and an open global ceiling
+        WHEN the limit dependency runs
+        THEN nothing is refunded
+        """
+        # GIVEN
+        throttle = MagicMock()
+        throttle.charge.return_value = Charge("user", allowed=True)
+
+        # WHEN
+        await deps.enforce_message_limit(
+            MagicMock(id=uuid4()),
+            throttle,
+            _open_ceiling(),
+            data=MagicMock(),
+            retriever=MagicMock(),
+        )
+
+        # THEN
+        throttle.refund.assert_not_called()
+
+    @pytest.mark.asyncio
     async def test_the_ceiling_runs_in_a_worker_thread(self):
         """
         GIVEN a refusing global throttle that records the threads it is called on
         WHEN the limit dependency runs on the event loop
-        THEN hit_key and retry_after_key both ran on another thread
+        THEN charge_key and retry_after_key both ran on another thread
         """
         # GIVEN
         threads: list[int] = []
 
         class _Ceiling:
-            def hit_key(self, key: str) -> bool:
+            def charge_key(self, key: str) -> Charge:
                 threads.append(threading.get_ident())
-                return False
+                return Charge(key, allowed=False)
 
             def retry_after_key(self, key: str) -> int:
                 threads.append(threading.get_ident())
@@ -688,7 +896,7 @@ class TestEnforceMessageLimit:
         with pytest.raises(AssistantBusyError):
             await deps.enforce_message_limit(
                 MagicMock(id=uuid4()),
-                MagicMock(hit=MagicMock(return_value=True)),
+                MagicMock(charge=MagicMock(return_value=Charge("user", allowed=True))),
                 _Ceiling(),
                 data=MagicMock(),
                 retriever=MagicMock(),
@@ -697,6 +905,85 @@ class TestEnforceMessageLimit:
         # THEN
         assert len(threads) == 2
         assert threading.get_ident() not in threads
+
+    @pytest.mark.asyncio
+    async def test_an_unreachable_user_store_raises_unavailable_and_spends_nothing(self):
+        """
+        GIVEN a user throttle whose store cannot be reached
+        WHEN the limit dependency runs
+        THEN AssistantUnavailableError is raised, the ceiling is never charged and no retry
+             time is asked, since the refusal is not a spent budget
+        """
+        # GIVEN
+        throttle = MagicMock()
+        throttle.charge.side_effect = AssistantUnavailableError("store down")
+        ceiling = _open_ceiling()
+
+        # WHEN
+        with pytest.raises(AssistantUnavailableError):
+            await deps.enforce_message_limit(
+                MagicMock(id=uuid4()), throttle, ceiling, data=MagicMock(), retriever=MagicMock()
+            )
+
+        # THEN
+        ceiling.charge_key.assert_not_called()
+        throttle.retry_after.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_an_unreachable_ceiling_store_gives_the_users_message_back_and_raises(self):
+        """
+        GIVEN a user with a budget of three and one message already spent, and a global
+              throttle whose store cannot be reached
+        WHEN the limit dependency runs
+        THEN AssistantUnavailableError is raised and the user's count is what it was before
+        """
+        # GIVEN
+        throttle = InMemoryAssistantThrottle(max_per_hour=3)
+        ceiling = MagicMock()
+        ceiling.charge_key.side_effect = AssistantUnavailableError("store down")
+        user = MagicMock(id=uuid4())
+        assert throttle.hit(user.id) is True
+        key = rate_limit._digest(user.id)
+
+        # WHEN
+        with pytest.raises(AssistantUnavailableError):
+            await deps.enforce_message_limit(
+                user, throttle, ceiling, data=MagicMock(), retriever=MagicMock()
+            )
+
+        # THEN
+        assert throttle._counts[key][0] == 1
+        ceiling.retry_after_key.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_failing_give_back_does_not_replace_the_unavailable_error(self):
+        """
+        GIVEN an unreachable global throttle and a user throttle whose refund raises
+        WHEN the limit dependency runs
+        THEN AssistantUnavailableError still propagates and the failure is logged
+        """
+        # GIVEN
+        throttle = MagicMock()
+        throttle.charge.return_value = Charge("user", allowed=True)
+        throttle.refund.side_effect = RuntimeError("refund broke")
+        ceiling = MagicMock()
+        ceiling.charge_key.side_effect = AssistantUnavailableError("store down")
+
+        # WHEN
+        with (
+            captured_log_records("api.security") as records,
+            pytest.raises(AssistantUnavailableError, match="store down"),
+        ):
+            await deps.enforce_message_limit(
+                MagicMock(id=uuid4()),
+                throttle,
+                ceiling,
+                data=MagicMock(),
+                retriever=MagicMock(),
+            )
+
+        # THEN
+        assert [r.event for r in records if hasattr(r, "event")] == ["assistant_refund_failed"]
 
 
 class TestTurnSlots:
@@ -962,12 +1249,222 @@ def fake_client():
         yield _FakeClient
 
 
+class TestChargeAddressTurn:
+    """The address cap takes one message per request and gives it back unless the turn owns it."""
+
+    @staticmethod
+    def _charge(throttle: Any, request: Request | None = None):
+        return asynccontextmanager(deps.charge_address_turn)(request or _request(), throttle)
+
+    @staticmethod
+    def _key(client_host: str = "203.0.113.5") -> str:
+        return rate_limit.address_key(client_host)
+
+    @pytest.mark.asyncio
+    async def test_it_charges_the_address_key_once_and_keeps_the_charge_on_a_normal_exit(self):
+        """
+        GIVEN a cap of two messages per address
+        WHEN the dependency runs and the response completes, twice from one address
+        THEN each run charged the keyed address, nothing was given back, and a third is refused
+        """
+        # GIVEN
+        throttle = InMemoryAssistantThrottle(max_per_hour=2)
+
+        # WHEN
+        for _ in range(2):
+            async with self._charge(throttle) as held:
+                # THEN
+                assert held.charge.key == self._key()
+                assert held.charge.allowed is True
+                assert held.throttle is throttle
+                assert held.taken_over is False
+        with pytest.raises(AssistantRateLimitedError):
+            async with self._charge(throttle):
+                pass
+
+    @pytest.mark.asyncio
+    async def test_a_spent_cap_refuses_with_the_address_reason_and_a_retry_time(self):
+        """
+        GIVEN a cap of one message, spent by this address
+        WHEN the address asks again
+        THEN the error carries the reason address and the seconds until the window closes, the
+            body never runs, and another address is still let through
+        """
+        # GIVEN
+        throttle = InMemoryAssistantThrottle(max_per_hour=1)
+        async with self._charge(throttle):
+            pass
+        ran: list[str] = []
+
+        # WHEN
+        with pytest.raises(AssistantRateLimitedError) as caught:
+            async with self._charge(throttle):
+                ran.append("body")
+
+        # THEN
+        assert ran == []
+        assert caught.value.reason == "address"
+        assert 1 <= caught.value.retry_after <= rate_limit.WINDOW_SECONDS
+        async with self._charge(throttle, _request("198.51.100.9")):
+            pass
+
+    @pytest.mark.asyncio
+    async def test_an_error_thrown_in_before_the_turn_took_over_gives_the_charge_back(self):
+        """
+        GIVEN a cap of one message and a request that fails after the cap took its charge, as a
+            full turn slot or a spent user budget would
+        WHEN the error is thrown into the dependency
+        THEN it propagates and the charge was given back, so the same address is let through
+        """
+        # GIVEN
+        throttle = InMemoryAssistantThrottle(max_per_hour=1)
+
+        # WHEN
+        with pytest.raises(RuntimeError, match="boom"):
+            async with self._charge(throttle):
+                raise RuntimeError("boom")
+
+        # THEN
+        async with self._charge(throttle):
+            pass
+
+    @pytest.mark.asyncio
+    async def test_an_error_after_the_turn_took_over_leaves_the_refund_to_the_turn(self):
+        """
+        GIVEN a cap of one message and a turn that took over the charge
+        WHEN an error is thrown into the dependency
+        THEN it propagates and the dependency gave nothing back, so the turn's own refund is the
+            only one
+        """
+        # GIVEN
+        throttle = MagicMock()
+        throttle.charge_key.return_value = ADDRESS_CHARGE
+
+        # WHEN
+        with pytest.raises(RuntimeError, match="boom"):
+            async with self._charge(throttle) as held:
+                held.taken_over = True
+                raise RuntimeError("boom")
+
+        # THEN
+        throttle.refund.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_cancellation_keeps_the_charge(self):
+        """
+        GIVEN a charged request that is cancelled before the turn took over
+        WHEN the cancellation is thrown into the dependency
+        THEN nothing is given back, as for the user's and the ceiling's charges
+        """
+        # GIVEN
+        throttle = MagicMock()
+        throttle.charge_key.return_value = ADDRESS_CHARGE
+
+        # WHEN
+        with pytest.raises(asyncio.CancelledError):
+            async with self._charge(throttle):
+                raise asyncio.CancelledError
+
+        # THEN
+        throttle.refund.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_failing_refund_is_logged_and_does_not_replace_the_error(self):
+        """
+        GIVEN a request that fails after the cap took its charge, and a throttle whose refund
+            raises
+        WHEN the error is thrown into the dependency
+        THEN the original error propagates and the failed refund is logged as an event without
+            the key or the address
+        """
+        # GIVEN
+        throttle = MagicMock()
+        throttle.charge_key.return_value = ADDRESS_CHARGE
+        throttle.refund.side_effect = ConnectionError("store down")
+
+        # WHEN
+        with (
+            captured_log_records("api.security") as records,
+            pytest.raises(RuntimeError, match="boom"),
+        ):
+            async with self._charge(throttle):
+                raise RuntimeError("boom")
+
+        # THEN
+        (record,) = [r for r in records if getattr(r, "event", None) == "assistant_refund_failed"]
+        assert record.levelno == logging.WARNING
+        assert "203.0.113.5" not in record.getMessage()
+        assert ADDRESS_CHARGE.key not in record.getMessage()
+        assert not any(ADDRESS_CHARGE.key in str(value) for value in vars(record).values())
+
+    @pytest.mark.asyncio
+    async def test_two_addresses_in_one_ipv6_network_share_the_cap(self):
+        """
+        GIVEN a cap of one message
+        WHEN two IPv6 addresses of one /64 ask, and then one of another /64
+        THEN the second is refused and the third is let through
+        """
+        # GIVEN
+        throttle = InMemoryAssistantThrottle(max_per_hour=1)
+
+        # WHEN
+        async with self._charge(throttle, _request("2001:db8:1:2::1")):
+            pass
+        with pytest.raises(AssistantRateLimitedError):
+            async with self._charge(throttle, _request("2001:db8:1:2:ffff::9")):
+                pass
+
+        # THEN
+        async with self._charge(throttle, _request("2001:db8:1:3::1")):
+            pass
+
+    @pytest.mark.asyncio
+    async def test_an_unreachable_store_raises_unavailable_and_never_runs_the_body(self):
+        """
+        GIVEN an address throttle whose store cannot be reached
+        WHEN the dependency runs
+        THEN AssistantUnavailableError is raised, the body never runs and no retry time is asked
+        """
+        # GIVEN
+        throttle = MagicMock()
+        throttle.charge_key.side_effect = AssistantUnavailableError("store down")
+        ran: list[str] = []
+
+        # WHEN
+        with pytest.raises(AssistantUnavailableError):
+            async with self._charge(throttle):
+                ran.append("body")
+
+        # THEN
+        assert ran == []
+        throttle.retry_after_key.assert_not_called()
+        throttle.refund.assert_not_called()
+
+
 class TestOpenChatTurn:
     """The client and the context are built for one request and the client is always closed."""
 
     @staticmethod
-    def _open(data: AssistantChatRequest, request: Request, retriever: Any):
-        return asynccontextmanager(deps.open_chat_turn)(request, data, "token-abc", retriever)
+    def _open(
+        data: AssistantChatRequest,
+        request: Request,
+        retriever: Any,
+        throttle: Any = None,
+        ceiling: Any = None,
+        address: Any = None,
+    ):
+        counted = deps.CountedRequest(
+            data, Charge("user", allowed=True), Charge(GLOBAL_KEY, allowed=True)
+        )
+        return asynccontextmanager(deps.open_chat_turn)(
+            request,
+            counted,
+            "token-abc",
+            retriever,
+            throttle or MagicMock(),
+            ceiling or MagicMock(),
+            address or deps.AddressCharge(MagicMock(), ADDRESS_CHARGE),
+        )
 
     @pytest.mark.asyncio
     async def test_builds_a_client_for_this_caller_and_a_context_around_it(self, fake_client):
@@ -1027,20 +1524,261 @@ class TestOpenChatTurn:
         assert client.closed == 1
 
     @pytest.mark.asyncio
+    async def test_a_failure_while_building_the_client_leaves_the_address_charge_unowned(self):
+        """
+        GIVEN a client class that raises when it is built
+        WHEN the turn is opened
+        THEN the error propagates and the address holder was not taken over, so the charge is
+             still given back by the dependency that took it
+        """
+        # GIVEN
+        address = deps.AddressCharge(MagicMock(), ADDRESS_CHARGE)
+
+        # WHEN
+        with (
+            patch.object(deps, "UserApiClient", side_effect=RuntimeError("no client")),
+            pytest.raises(RuntimeError, match="no client"),
+        ):
+            async with self._open(
+                AssistantChatRequest(message="hi"), _request(), MagicMock(), address=address
+            ):
+                pass
+
+        # THEN
+        assert address.taken_over is False
+
+    @pytest.mark.asyncio
     async def test_closes_the_client_when_the_turn_fails(self, fake_client):
         """
         GIVEN an opened turn
         WHEN the block raises
-        THEN the client was still closed exactly once and the error propagates
+        THEN the client was still closed exactly once and the failure leaves the turn
         """
         # WHEN
-        with pytest.raises(RuntimeError, match="boom"):
+        with pytest.raises(AssistantTurnFailedError):
             async with self._open(AssistantChatRequest(message="hi"), _request(), MagicMock()):
                 raise RuntimeError("boom")
 
         # THEN
         (client,) = fake_client.instances
         assert client.closed == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failure_before_preparation_finished_gives_all_three_messages_back(
+        self, fake_client
+    ):
+        """
+        GIVEN an opened turn whose context was not marked prepared
+        WHEN the block raises an ordinary error
+        THEN each charge is refunded on the throttle that took it, the address's included, the
+             failure leaves the turn and the client was still closed
+        """
+        # GIVEN
+        throttle, ceiling = MagicMock(), MagicMock()
+        address = deps.AddressCharge(MagicMock(), ADDRESS_CHARGE)
+        data = AssistantChatRequest(message="hi")
+
+        # WHEN
+        with pytest.raises(AssistantTurnFailedError):
+            async with self._open(data, _request(), MagicMock(), throttle, ceiling, address):
+                raise RuntimeError("boom")
+
+        # THEN
+        throttle.refund.assert_called_once_with(Charge("user", allowed=True))
+        ceiling.refund.assert_called_once_with(Charge(GLOBAL_KEY, allowed=True))
+        address.throttle.refund.assert_called_once_with(ADDRESS_CHARGE)
+        assert address.taken_over is True
+        (client,) = fake_client.instances
+        assert client.closed == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failing_refund_neither_replaces_the_error_nor_skips_the_other(
+        self, fake_client
+    ):
+        """
+        GIVEN an opened turn that is not marked prepared and a user throttle whose refund raises
+        WHEN the block raises an ordinary error
+        THEN the failure leaves the turn, the ceiling is still refunded and the failed refund is
+             logged as an event without the charge
+        """
+        # GIVEN
+        throttle, ceiling = MagicMock(), MagicMock()
+        throttle.refund.side_effect = ConnectionError("store down")
+
+        # WHEN
+        with (
+            captured_log_records("api.security") as records,
+            pytest.raises(AssistantTurnFailedError),
+        ):
+            async with self._open(
+                AssistantChatRequest(message="hi"), _request(), MagicMock(), throttle, ceiling
+            ):
+                raise RuntimeError("boom")
+
+        # THEN
+        ceiling.refund.assert_called_once_with(Charge(GLOBAL_KEY, allowed=True))
+        (record,) = [r for r in records if getattr(r, "event", None) == "assistant_refund_failed"]
+        assert record.levelno == logging.WARNING
+        assert record.exc_info is not None
+        assert "user" not in record.getMessage()
+        (client,) = fake_client.instances
+        assert client.closed == 1
+
+    @pytest.mark.asyncio
+    async def test_a_failure_after_preparation_finished_keeps_every_message(self, fake_client):
+        """
+        GIVEN an opened turn whose context was marked prepared
+        WHEN the block raises an ordinary error, as a failing answer model would
+        THEN nothing is refunded and the failure leaves the turn
+        """
+        # GIVEN
+        throttle, ceiling = MagicMock(), MagicMock()
+        address = deps.AddressCharge(MagicMock(), ADDRESS_CHARGE)
+
+        # WHEN
+        with pytest.raises(AssistantTurnFailedError):
+            async with self._open(
+                AssistantChatRequest(message="hi"),
+                _request(),
+                MagicMock(),
+                throttle,
+                ceiling,
+                address,
+            ) as turn:
+                turn.context.prepared = True
+                raise RuntimeError("boom")
+
+        # THEN
+        throttle.refund.assert_not_called()
+        ceiling.refund.assert_not_called()
+        address.throttle.refund.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_an_unmapped_failure_leaves_as_its_type_and_place_without_its_text(
+        self, fake_client
+    ):
+        """
+        GIVEN an opened turn on an app with no handler for RuntimeError
+        WHEN the block raises a RuntimeError whose message holds text
+        THEN the turn raises AssistantTurnFailedError naming RuntimeError and where it was
+             raised, in its attributes and in its own message (the part a traceback or an
+             error report shows), and neither it nor the chain it hangs on holds that text
+        """
+        # WHEN
+        with pytest.raises(AssistantTurnFailedError) as raised:
+            async with self._open(AssistantChatRequest(message="hi"), _request(), MagicMock()):
+                raise RuntimeError("the user asked about SENTINEL-TEXT")
+
+        # THEN
+        failure = raised.value
+        assert failure.failed_type == "RuntimeError"
+        assert failure.where.startswith("tests/unit/api/assistant/test_deps.py:")
+        assert "RuntimeError" in str(failure)
+        assert failure.where in str(failure)
+        assert "SENTINEL-TEXT" not in str(failure)
+        assert failure.__cause__ is None
+        assert failure.__suppress_context__ is True
+
+    @pytest.mark.asyncio
+    async def test_a_failure_the_app_has_a_handler_for_leaves_as_it_is(self, fake_client):
+        """
+        GIVEN an opened turn on an app with a handler for AssistantUnavailableError, and one
+            that is registered for Exception only
+        WHEN the block raises AssistantUnavailableError, and then a RuntimeError
+        THEN the first propagates unchanged, so its handler answers it, and the second is
+             replaced, since the handler for Exception is the catch-all and does not count
+        """
+        # GIVEN
+        request = _request()
+        request.app.add_exception_handler(AssistantUnavailableError, assistant_unavailable_handler)
+        request.app.add_exception_handler(Exception, lambda *_: None)
+        outage = AssistantUnavailableError("down")
+
+        # WHEN / THEN
+        with pytest.raises(AssistantUnavailableError) as mapped:
+            async with self._open(AssistantChatRequest(message="hi"), request, MagicMock()):
+                raise outage
+        assert mapped.value is outage
+        with pytest.raises(AssistantTurnFailedError):
+            async with self._open(AssistantChatRequest(message="hi"), request, MagicMock()):
+                raise RuntimeError("boom")
+
+    @pytest.mark.asyncio
+    async def test_a_subclass_of_a_failure_the_app_has_a_handler_for_leaves_as_it_is(
+        self, fake_client
+    ):
+        """
+        GIVEN an opened turn on an app with a handler for BeCoMeAPIError only
+        WHEN the block raises a subclass of BeCoMeAPIError that has no handler of its own
+        THEN it propagates unchanged, since the handler of its parent class answers it
+        """
+
+        # GIVEN
+        class _RefusedError(BeCoMeAPIError):
+            """A domain error of a class no handler names."""
+
+        request = _request()
+        request.app.add_exception_handler(BeCoMeAPIError, lambda *_: None)
+        refused = _RefusedError("no")
+
+        # WHEN
+        with pytest.raises(_RefusedError) as raised:
+            async with self._open(AssistantChatRequest(message="hi"), request, MagicMock()):
+                raise refused
+
+        # THEN
+        assert raised.value is refused
+
+    @pytest.mark.asyncio
+    async def test_a_turn_that_ends_without_an_error_keeps_every_message(self, fake_client):
+        """
+        GIVEN an opened turn that is never marked prepared, as when the client goes away and
+            the route returns without raising
+        WHEN the block ends normally
+        THEN nothing is refunded
+        """
+        # GIVEN
+        throttle, ceiling = MagicMock(), MagicMock()
+        address = deps.AddressCharge(MagicMock(), ADDRESS_CHARGE)
+
+        # WHEN
+        async with self._open(
+            AssistantChatRequest(message="hi"), _request(), MagicMock(), throttle, ceiling, address
+        ):
+            pass
+
+        # THEN
+        throttle.refund.assert_not_called()
+        ceiling.refund.assert_not_called()
+        address.throttle.refund.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_a_cancelled_turn_keeps_every_message(self, fake_client):
+        """
+        GIVEN an opened turn that is not marked prepared
+        WHEN the block is cancelled
+        THEN nothing is refunded, since a cancellation is not a failure of preparation
+        """
+        # GIVEN
+        throttle, ceiling = MagicMock(), MagicMock()
+        address = deps.AddressCharge(MagicMock(), ADDRESS_CHARGE)
+
+        # WHEN
+        with pytest.raises(asyncio.CancelledError):
+            async with self._open(
+                AssistantChatRequest(message="hi"),
+                _request(),
+                MagicMock(),
+                throttle,
+                ceiling,
+                address,
+            ):
+                raise asyncio.CancelledError
+
+        # THEN
+        throttle.refund.assert_not_called()
+        ceiling.refund.assert_not_called()
+        address.throttle.refund.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_each_turn_gets_its_own_client_and_source_registry(self, fake_client):
@@ -1436,6 +2174,10 @@ class TestBuildFailures:
         assert deps._docs_resources is None
 
 
+class _MissingError(Exception):
+    """A domain error that the mini app's handler turns into a 404, like ProjectNotFoundError."""
+
+
 def _mini_app() -> tuple[FastAPI, list[Any]]:
     """Build an app whose one route takes the turn dependency and reports what it saw."""
     app = FastAPI()
@@ -1446,15 +2188,35 @@ def _mini_app() -> tuple[FastAPI, list[Any]]:
 
     app.dependency_overrides[deps.get_docs_retriever] = _counting_retriever
 
-    def _budget_that_passes(data: deps.ChatRequestDep) -> AssistantChatRequest:
-        return data
+    def _budget_that_passes(data: deps.ChatRequestDep) -> deps.CountedRequest:
+        return deps.CountedRequest(
+            data, Charge("user", allowed=True), Charge(GLOBAL_KEY, allowed=True)
+        )
 
     app.dependency_overrides[deps.enforce_message_limit] = _budget_that_passes
+    app.state.throttle, app.state.ceiling, app.state.address = MagicMock(), MagicMock(), MagicMock()
+    app.state.address.charge_key.return_value = ADDRESS_CHARGE
+    app.dependency_overrides[get_assistant_throttle] = lambda: app.state.throttle
+    app.dependency_overrides[get_assistant_global_throttle] = lambda: app.state.ceiling
+    app.dependency_overrides[get_assistant_address_throttle] = lambda: app.state.address
+
+    @app.exception_handler(_MissingError)
+    async def _missing(request: Request, exc: _MissingError) -> JSONResponse:
+        return JSONResponse(status_code=404, content={"detail": "missing"})
 
     @app.post("/turn")
     async def turn_route(turn: deps.PreparedTurnDep) -> dict[str, Any]:
         opened.append(turn)
         return {"message": turn.request.message, "project": turn.context.current_project_id}
+
+    @app.post("/missing")
+    async def missing_route(turn: deps.PreparedTurnDep) -> None:
+        raise _MissingError
+
+    @app.post("/after-preparation")
+    async def after_preparation_route(turn: deps.PreparedTurnDep) -> None:
+        turn.context.prepared = True
+        raise _MissingError
 
     return app, opened
 
@@ -1510,6 +2272,53 @@ class TestPreparedTurnThroughFastAPI:
         assert opened == []
         assert fake_client.instances == []
 
+    def test_an_error_the_app_turns_into_a_404_reaches_the_dependency_and_is_refunded(
+        self, fake_client
+    ):
+        """
+        GIVEN a route that raises an error the application's handler answers with 404
+        WHEN a valid body is posted
+        THEN the answer is that 404, the three charges were refunded once each and the client
+            closed
+        """
+        # GIVEN
+        app, _ = _mini_app()
+
+        # WHEN
+        response = TestClient(app).post(
+            "/missing", json={"message": "hi"}, headers={"Authorization": "Bearer token-xyz"}
+        )
+
+        # THEN
+        assert response.status_code == 404
+        app.state.throttle.refund.assert_called_once_with(Charge("user", allowed=True))
+        app.state.ceiling.refund.assert_called_once_with(Charge(GLOBAL_KEY, allowed=True))
+        app.state.address.refund.assert_called_once_with(ADDRESS_CHARGE)
+        (client,) = fake_client.instances
+        assert client.closed == 1
+
+    def test_the_same_error_after_preparation_refunds_nothing(self, fake_client):
+        """
+        GIVEN a route that marks its turn prepared and then raises the same 404 error
+        WHEN a valid body is posted
+        THEN the answer is the 404 and no charge was refunded
+        """
+        # GIVEN
+        app, _ = _mini_app()
+
+        # WHEN
+        response = TestClient(app).post(
+            "/after-preparation",
+            json={"message": "hi"},
+            headers={"Authorization": "Bearer token-xyz"},
+        )
+
+        # THEN
+        assert response.status_code == 404
+        app.state.throttle.refund.assert_not_called()
+        app.state.ceiling.refund.assert_not_called()
+        app.state.address.refund.assert_not_called()
+
     def test_a_request_without_a_token_builds_no_client(self, fake_client):
         """
         GIVEN a route that takes the turn dependency
@@ -1525,3 +2334,94 @@ class TestPreparedTurnThroughFastAPI:
         # THEN
         assert response.status_code == 401
         assert fake_client.instances == []
+
+
+def _store_down_throttle() -> RedisAssistantThrottle:
+    """Return a Redis throttle whose count fails with a store error, with a budget of five."""
+    client = MagicMock()
+    client.pipeline.return_value.execute.side_effect = redis.RedisError("down")
+    return RedisAssistantThrottle(client, max_per_hour=5)
+
+
+def _spent(throttle: InMemoryAssistantThrottle) -> int:
+    """Return how many messages an in-memory throttle holds across all its keys."""
+    return sum(count for count, _ in throttle._counts.values())
+
+
+def _throttled_app(user: Any, ceiling: Any, address: Any) -> tuple[FastAPI, list[str]]:
+    """Build an app whose route takes the address charge and the message limit, as the chat does."""
+    app = FastAPI()
+    ran: list[str] = []
+    app.dependency_overrides[deps.get_docs_retriever] = lambda: MagicMock()
+    app.dependency_overrides[deps.get_assistant_user] = lambda: MagicMock(id=uuid4())
+    app.dependency_overrides[get_assistant_throttle] = lambda: user
+    app.dependency_overrides[get_assistant_global_throttle] = lambda: ceiling
+    app.dependency_overrides[get_assistant_address_throttle] = lambda: address
+    app.add_exception_handler(AssistantUnavailableError, assistant_unavailable_handler)  # type: ignore[arg-type]
+
+    @app.post("/turn", dependencies=[Depends(deps.charge_address_turn)])
+    async def turn_route(counted: deps.CountedChatRequestDep) -> dict[str, str]:
+        ran.append("body")
+        return {"message": counted.request.message}
+
+    return app, ran
+
+
+class TestThrottleStoreFailureThroughFastAPI:
+    """A store error on any of the three throttles refuses the turn as unavailable."""
+
+    @pytest.mark.parametrize("down", ["user", "ceiling", "address"])
+    def test_the_refusal_is_the_fixed_503_and_earlier_charges_are_given_back(self, down):
+        """
+        GIVEN one of the three throttles with a Redis store that fails on the count and two
+              in-memory throttles that count the other charges of the request
+        WHEN a valid chat request is posted
+        THEN the answer is the 503 with the fixed unavailable body and no Retry-After, the
+             route never ran, and every charge taken before the failing one is back to zero
+        """
+        # GIVEN
+        user = _store_down_throttle() if down == "user" else InMemoryAssistantThrottle(5)
+        ceiling = _store_down_throttle() if down == "ceiling" else InMemoryAssistantThrottle(5)
+        address = _store_down_throttle() if down == "address" else InMemoryAssistantThrottle(5)
+        app, ran = _throttled_app(user, ceiling, address)
+
+        # WHEN
+        response = TestClient(app).post("/turn", json={"message": "hi"})
+
+        # THEN
+        assert response.status_code == 503
+        assert response.json() == {"detail": UNAVAILABLE_DETAIL}
+        assert "Retry-After" not in response.headers
+        assert ran == []
+        for throttle in (user, ceiling, address):
+            if isinstance(throttle, InMemoryAssistantThrottle):
+                assert _spent(throttle) == 0
+
+    def test_a_give_back_that_hits_a_store_error_is_only_logged(self):
+        """
+        GIVEN a global throttle whose store fails on the count, and a user throttle in Redis
+              whose give-back script also fails
+        WHEN a valid chat request is posted
+        THEN the answer is still the fixed 503, the failed give-back is logged at WARNING, and
+             the user's message stays spent in the store until its window closes
+        """
+        # GIVEN
+        fake = fakeredis.FakeStrictRedis()
+        user = RedisAssistantThrottle(fake, max_per_hour=5)
+        app, ran = _throttled_app(user, _store_down_throttle(), InMemoryAssistantThrottle(5))
+
+        # WHEN
+        with (
+            patch.object(fake, "eval", side_effect=redis.RedisError("down")),
+            captured_log_records("api.security") as records,
+        ):
+            response = TestClient(app).post("/turn", json={"message": "hi"})
+
+        # THEN
+        assert response.status_code == 503
+        assert response.json() == {"detail": UNAVAILABLE_DETAIL}
+        assert ran == []
+        events = [getattr(r, "event", None) for r in records]
+        assert "assistant_throttle_refund_unavailable" in events
+        (key,) = fake.keys("*")
+        assert int(fake.get(key)) == 1

@@ -23,18 +23,20 @@ from functools import lru_cache
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import Depends, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from langchain_core.language_models import BaseChatModel
 from langchain_postgres import PGEngine
 from sqlmodel import Session
 
 from api.assistant.agent.context import AssistantContext, SourceRegistry
+from api.assistant.agent.generation import raised_at
 from api.assistant.agent.service import AssistantService
 from api.assistant.client import UserApiClient
 from api.assistant.errors import (
     AssistantBusyError,
     AssistantRateLimitedError,
+    AssistantTurnFailedError,
     AssistantUnavailableError,
 )
 from api.assistant.rag.models import (
@@ -48,7 +50,10 @@ from api.assistant.rag.store import make_engine, open_store
 from api.assistant.rate_limit import (
     GLOBAL_KEY,
     AssistantThrottle,
+    Charge,
     RedisAssistantThrottle,
+    address_key,
+    get_assistant_address_throttle,
     get_assistant_global_throttle,
     get_assistant_throttle,
 )
@@ -65,6 +70,7 @@ from api.services.user_cache import UserCacheStore, get_user_cache
 from api.utils.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
+security_logger = logging.getLogger("api.security")
 
 # The cap on one statement of the retriever's searches, in milliseconds (see make_engine).
 _STATEMENT_TIMEOUT_MS = 30000
@@ -171,7 +177,9 @@ def get_docs_retriever() -> DocsRetriever:
 def _close_engine(engine: PGEngine) -> None:
     """Close an engine that no one will use, recording a failed close without raising it.
 
-    Runs in a worker thread, with no event loop of its own to reuse.
+    Runs in a worker thread, with no event loop of its own to reuse. The temporary loop needs no
+    exception handler: ``close()`` runs the pool's disposal on the library's shared loop, which
+    ``make_engine`` gives the app's handler, and only awaits its result here.
 
     :param engine: The engine to dispose of.
     """
@@ -329,6 +337,7 @@ def _throttle_closers() -> list[tuple[str, Callable[[], object]]]:
     built = [
         ("assistant_throttle", get_assistant_throttle),
         ("assistant_global_throttle", get_assistant_global_throttle),
+        ("assistant_address_throttle", get_assistant_address_throttle),
     ]
     throttles = [(name, getter()) for name, getter in built if getter.cache_info().currsize]
     return [
@@ -384,6 +393,7 @@ async def close_assistant_resources() -> None:
     clear_caches()
     get_assistant_throttle.cache_clear()
     get_assistant_global_throttle.cache_clear()
+    get_assistant_address_throttle.cache_clear()
 
 
 def get_assistant_service(
@@ -407,29 +417,33 @@ async def get_assistant_user(
 ) -> User:
     """Return the authenticated caller of a chat route, without holding a database session.
 
-    The same lookup as :func:`~api.auth.dependencies.get_current_user`, called as a function. Its
-    session has the ``function`` scope, so it is closed when the route function returns, before
-    the body of a streamed response is sent. ``get_current_user``'s own session lasts until the
-    stream ends, and on a user-cache miss would keep a pool connection checked out for the whole
-    turn. This dependency is separate, and not a change to that one, because the other routes
-    share the request's session through the dependency cache. The chat dependencies that need the
-    caller all take this one, so they all get the same user. A user loaded on a cache miss is
-    detached once the session closes, and its loaded fields stay readable.
+    The same lookup as :func:`~api.auth.dependencies.get_current_user`, called as a function,
+    and the session is closed as soon as the user is loaded, so no connection stays checked out
+    and no transaction stays open while the turn runs. That holds for the streamed route and for
+    the one that answers in a single response. ``get_current_user``'s own session lasts until the
+    route's response is done, and on a user-cache miss would keep a pool connection checked out
+    for the whole turn. This dependency is separate, and not a change to that one, because the
+    other routes share the request's session through the dependency cache. The chat dependencies
+    that need the caller all take this one, so they all get the same user. The user is detached
+    once the session closes, and its loaded fields stay readable.
 
     :param token: JWT access token.
-    :param session: Database session, used only on a user-cache miss.
+    :param session: Database session, used only on a user-cache miss and closed before return.
     :param store: Revocation store consulted during token validation.
     :param cache: User profile cache.
     :return: The authenticated user.
     :raises HTTPException: 401 if the token is invalid or the user is not found.
     """
-    return await get_current_user(token, session, store, cache)
+    user = await get_current_user(token, session, store, cache)
+    await run_in_threadpool(session.close)
+    return user
 
 
 AssistantUser = Annotated[User, Depends(get_assistant_user)]
 AssistantServiceDep = Annotated[AssistantService, Depends(get_assistant_service)]
 AssistantThrottleDep = Annotated[AssistantThrottle, Depends(get_assistant_throttle)]
 AssistantGlobalThrottleDep = Annotated[AssistantThrottle, Depends(get_assistant_global_throttle)]
+AssistantAddressThrottleDep = Annotated[AssistantThrottle, Depends(get_assistant_address_throttle)]
 TurnSlotsDep = Annotated[TurnSlots, Depends(get_turn_slots)]
 DocsRetrieverDep = Annotated[DocsRetriever, Depends(get_docs_retriever)]
 
@@ -461,39 +475,61 @@ def get_chat_request(
 ChatRequestDep = Annotated[AssistantChatRequest, Depends(get_chat_request)]
 
 
+@dataclass(frozen=True)
+class CountedRequest:
+    """A chat request that has taken its message, with the two charges that paid for it.
+
+    :ivar request: The checked chat request.
+    :ivar user_charge: The message counted against the caller's hourly budget.
+    :ivar ceiling_charge: The message counted against the global ceiling.
+    """
+
+    request: AssistantChatRequest
+    user_charge: Charge
+    ceiling_charge: Charge
+
+
 async def enforce_message_limit(
     current_user: AssistantUser,
     throttle: AssistantThrottleDep,
     global_throttle: AssistantGlobalThrottleDep,
     data: ChatRequestDep,
     retriever: DocsRetrieverDep,
-) -> AssistantChatRequest:
+) -> CountedRequest:
     """Spend one message of the caller's hourly budget and of the global ceiling.
 
     The order of the checks on a chat turn, which both routes share and which this docstring
-    states in full: the per-address limit (:func:`limit_per_address`), the turn slot
-    (:func:`hold_turn_slot`), the request check and the retriever, then this budget, and only
-    after it the API client and every model. A request refused by an earlier step spends no
-    message. The first two are route dependencies; the rest are resolved through
-    :func:`open_chat_turn`, which the endpoint takes after them.
+    states in full: the per-address limit per minute (:func:`limit_per_address`), the per-address
+    hourly cap (:func:`charge_address_turn`), the turn slot (:func:`hold_turn_slot`), the request
+    check and the retriever, then this budget, and only after it the API client and every model.
+    A request refused by an earlier step spends no message. The first three are route
+    dependencies; the rest are resolved through :func:`open_chat_turn`, which the endpoint takes
+    after them. The address cap takes its charge first, so every refusal after it gives that
+    charge back, this function's own included (see :func:`charge_address_turn`). A turn that
+    fails while the service prepares it, before the answer model is first called, gives all
+    three charges back (see :func:`open_chat_turn`); a turn that fails in the answer model call
+    or after it, or whose client goes away, keeps them.
 
     The checked request and the retriever are parameters here, which FastAPI resolves before
     this body runs: a message that is too long or a body the schema rejects (``422``), and a
     retriever that cannot be built because the vector database is down or not configured
     (``503``), are refused before any message is spent. The retriever is not used here, and
     :func:`open_chat_turn` reuses the same one, as FastAPI resolves each dependency once per
-    request. The request is returned, and it reaches :func:`open_chat_turn` only through this
-    function: the body is declared once in the dependency tree, because FastAPI reports a body
-    error once for every dependency that declares it, and a second path to the body would answer
-    ``422`` with every error twice.
+    request. The request is returned with the two charges, and it reaches
+    :func:`open_chat_turn` only through this function: the body is declared once in the
+    dependency tree, because FastAPI reports a body error once for every dependency that
+    declares it, and a second path to the body would answer ``422`` with every error twice.
 
     The trade-off is deliberate. The retriever is process-cached, so once it is built a request
     pays nothing for it. A failed build is not cached, so on a process whose vector database is
     down, a caller over budget drives one build attempt per request, bounded by the per-address
-    limit and the turn slots, and gets ``503`` where ``429`` came before. The user's own budget
+    limits and the turn slots, and gets ``503`` where ``429`` came before. The user's own budget
     comes before the ceiling, so an account with a spent budget cannot drain the shared one.
-    ``hit`` is synchronous and may talk to Redis, so it runs in a worker thread, as do
-    ``retry_after`` and the ceiling's calls, which are asked only after a refusal.
+    A message the ceiling refuses is given back: the user's charge is refunded before the refusal
+    is raised, so a ceiling the user did not reach does not spend the user's own budget. The same
+    holds when the ceiling's store cannot be reached: the turn is refused as unavailable.
+    ``charge`` is synchronous and may talk to Redis, so it runs in a worker thread, as do
+    ``retry_after``, the refund and the ceiling's calls, which are asked only after a refusal.
 
     :param current_user: The authenticated caller.
     :param throttle: The per-user hourly message cap.
@@ -503,28 +539,39 @@ async def enforce_message_limit(
         retriever is built.
     :param retriever: The documentation retriever; unused, it only has to be available before a
         message is spent.
-    :return: The same checked request, once both budgets have taken the message.
+    :return: The checked request and the two charges, once both budgets have taken the message.
     :raises AssistantRateLimitedError: When this hour's budget is already spent; it carries
         the seconds until the window closes.
     :raises AssistantBusyError: When the global ceiling is already reached; it carries the
-        seconds until its window closes and the reason ``"global"``.
+        seconds until its window closes and the reason ``"global"``. The user's message is
+        given back first.
+    :raises AssistantUnavailableError: When the throttle store of the user's budget or of the
+        ceiling cannot be reached. The user's message is given back first when the ceiling's
+        store failed.
     """
-    if not await run_in_threadpool(throttle.hit, current_user.id):
+    user_charge = await run_in_threadpool(throttle.charge, current_user.id)
+    if not user_charge.allowed:
         retry_after = await run_in_threadpool(throttle.retry_after, current_user.id)
         raise AssistantRateLimitedError(
             "the hourly assistant message budget is spent", retry_after=retry_after
         )
-    if not await run_in_threadpool(global_throttle.hit_key, GLOBAL_KEY):
+    try:
+        ceiling_charge = await run_in_threadpool(global_throttle.charge_key, GLOBAL_KEY)
+    except AssistantUnavailableError:
+        await _give_back(throttle, user_charge)
+        raise
+    if not ceiling_charge.allowed:
+        await run_in_threadpool(throttle.refund, user_charge)
         retry_after = await run_in_threadpool(global_throttle.retry_after_key, GLOBAL_KEY)
         raise AssistantBusyError(
             "the global hourly assistant message ceiling is reached",
             retry_after=retry_after,
             reason="global",
         )
-    return data
+    return CountedRequest(data, user_charge, ceiling_charge)
 
 
-CountedChatRequestDep = Annotated[AssistantChatRequest, Depends(enforce_message_limit)]
+CountedChatRequestDep = Annotated[CountedRequest, Depends(enforce_message_limit)]
 
 
 @limiter.limit(LIMIT_ASSISTANT_CHAT)
@@ -545,19 +592,83 @@ def limit_per_address(request: Request) -> None:
     """
 
 
+@dataclass
+class AddressCharge:
+    """The message one client address spent on a turn, and who is to give it back.
+
+    :ivar throttle: The per-address throttle that took the charge.
+    :ivar charge: The message counted against the address's hourly cap.
+    :ivar taken_over: True once :func:`open_chat_turn` has begun and owns the refund, so
+        :func:`charge_address_turn` does not give the charge back a second time.
+    """
+
+    throttle: AssistantThrottle
+    charge: Charge
+    taken_over: bool = False
+
+
+async def charge_address_turn(
+    request: Request, throttle: AssistantAddressThrottleDep
+) -> AsyncIterator[AddressCharge]:
+    """Spend one message of the client address's hourly cap, or refuse at once.
+
+    A route dependency listed after :func:`limit_per_address` and before :func:`hold_turn_slot`
+    on both chat routes, so a turn the cap refuses takes no turn slot and spends no message of
+    the user's budget or the ceiling; the order of all the checks is in
+    :func:`enforce_message_limit`. The cap is one counter per address, shared by ``/chat`` and
+    ``/chat/stream``, under :func:`~api.assistant.rate_limit.address_key` (a keyed hash, an IPv6
+    address cut to its /64). It is taken before the caller is authenticated, so a request that
+    fails after it gives its charge back, and only a turn that is charged and prepared stays
+    counted. That covers a bad token, a full turn slot, a body or retriever failure and a
+    refusal by the user's budget or the ceiling, which reach this dependency as an exception
+    thrown in at its ``yield``. Once :func:`open_chat_turn` has begun it owns the refund, and the
+    charge follows the user's and the ceiling's: given back when the turn fails before it is
+    prepared, kept after that. A refund that itself fails is logged (``assistant_refund_failed``)
+    and never replaces the error. The refusal writes no record: the handler of
+    :class:`AssistantRateLimitedError` writes the one.
+
+    :param request: The incoming request, whose address the cap is keyed by.
+    :param throttle: The per-address hourly cap.
+    :return: The charge, for :func:`open_chat_turn` to take over.
+    :raises AssistantRateLimitedError: When this address's hour is already spent; it carries
+        the seconds until the window closes and the reason ``"address"``.
+    :raises AssistantUnavailableError: When the throttle store cannot be reached; at most one
+        message stays counted until the window closes, so nothing is given back.
+    """
+    key = address_key(get_client_ip(request))
+    charge = await run_in_threadpool(throttle.charge_key, key)
+    if not charge.allowed:
+        retry_after = await run_in_threadpool(throttle.retry_after_key, key)
+        raise AssistantRateLimitedError(
+            "the hourly assistant message cap for this address is reached",
+            retry_after=retry_after,
+            reason="address",
+        )
+    held = AddressCharge(throttle, charge)
+    try:
+        yield held
+    except Exception:
+        if not held.taken_over:
+            await _give_back(throttle, charge)
+        raise
+
+
+AddressChargeDep = Annotated[AddressCharge, Depends(charge_address_turn)]
+
+
 async def hold_turn_slot(current_user: AssistantUser, slots: TurnSlotsDep) -> AsyncIterator[None]:
     """Hold one of the process's turn slots until the response is done, or refuse at once.
 
-    A route dependency listed right after the per-address limit on both chat routes; the order
-    of all the checks is in :func:`enforce_message_limit`. A turn refused for want of a slot
-    spends no message of the hourly budget, and a turn refused by a later step gives its slot
-    back when the dependency exits. A slot is taken without waiting, since a queue of requests
-    behind a slow model server would only hold workers: a turn is refused when the process is
-    answering its limit of turns, or when this user already has :data:`MAX_TURNS_PER_USER`
-    running. The code after ``yield`` runs once the response has been sent, so a streamed answer
-    holds its slot for the whole stream. The slot is given back whether the turn answered or
-    failed, and only when this call took it. It writes no record: the handler of
-    :class:`AssistantBusyError` writes the one.
+    A route dependency listed right after the per-address limit and the address cap on both
+    chat routes; the order of all the checks is in :func:`enforce_message_limit`. A turn refused
+    for want of a slot spends no message of the hourly budget, and a turn refused by a later
+    step gives its slot back when the dependency exits. A slot is taken without waiting, since
+    a queue of requests behind a slow model server would only hold workers: a turn is refused
+    when the process is answering its limit of turns, or when this user already has
+    :data:`MAX_TURNS_PER_USER` running. The code after ``yield`` runs once the response has been
+    sent, so a streamed answer holds its slot for the whole stream. The slot is given back
+    whether the turn answered or failed, and only when this call took it. It writes no record:
+    the handler of :class:`AssistantBusyError` writes the one.
 
     :param current_user: The authenticated caller.
     :param slots: The process-wide table from :func:`get_turn_slots`.
@@ -577,6 +688,24 @@ async def hold_turn_slot(current_user: AssistantUser, slots: TurnSlotsDep) -> As
         slots.release(current_user.id)
 
 
+async def _give_back(throttle: AssistantThrottle, charge: Charge) -> None:
+    """Refund one charge in a worker thread; record a failure and never raise it.
+
+    :param throttle: The throttle that took the charge.
+    :param charge: The charge to undo.
+    """
+    try:
+        await run_in_threadpool(throttle.refund, charge)
+    except Exception:
+        security_logger.warning(
+            "Assistant message not given back after a failed turn",
+            extra={"event": "assistant_refund_failed"},
+            # exc_info: the Redis throttle catches its own store errors, so this holds a failure
+            # outside them; the throttle is handed only a hashed key, never user text.
+            exc_info=True,
+        )
+
+
 @dataclass(frozen=True)
 class PreparedTurn:
     """The parsed request and the context built for it.
@@ -590,11 +719,28 @@ class PreparedTurn:
     context: AssistantContext
 
 
+def _has_own_handler(app: FastAPI, exc: Exception) -> bool:
+    """Say whether the app maps this exception to a response of its own.
+
+    This is Starlette's lookup: a handler registered for a class in the exception's MRO other
+    than ``Exception``, which is the catch-all that answers every other failure.
+
+    :param app: The application, which holds the registered handlers.
+    :param exc: The exception that ended the turn.
+    :return: ``True`` when a handler other than the catch-all one exists for it.
+    """
+    handlers = app.exception_handlers
+    return any(cls in handlers for cls in type(exc).__mro__ if cls is not Exception)
+
+
 async def open_chat_turn(
     request: Request,
-    data: CountedChatRequestDep,
+    counted: CountedChatRequestDep,
     access_token: AccessToken,
     retriever: DocsRetrieverDep,
+    throttle: AssistantThrottleDep,
+    global_throttle: AssistantGlobalThrottleDep,
+    address: AddressChargeDep,
 ) -> AsyncIterator[PreparedTurn]:
     """Build the API client and the context for one chat turn, and close the client after.
 
@@ -606,13 +752,40 @@ async def open_chat_turn(
     ``app.dependency_overrides`` can replace it; it is the one already resolved for the budget
     check.
 
+    A turn that raises before :meth:`~api.assistant.agent.service.AssistantService.prepare` has
+    finished gives back the three messages it spent, the caller's, the ceiling's and the
+    address's, and re-raises:
+    a project the caller cannot see, a retrieval error (the query-transform call of the
+    retriever is retrieval, not the answer model), a timeout or any other error while the turn
+    is prepared. Once preparation has finished the messages stay spent, whatever happens next:
+    an error of the answer model, which in the ``agent`` mode is also where an unknown project
+    shows up, and a client that goes away, which ends the turn without an exception. Only an
+    ``Exception`` triggers the refund, so a cancellation does not. A refund that itself fails
+    is logged (``assistant_refund_failed``) and never replaces the turn's own error, and the
+    other refunds still run. Once the client and the context are built, this function owns the
+    address's charge (``address.taken_over``), so :func:`charge_address_turn` leaves it alone;
+    an error while building them leaves the charge to that dependency, which gives it back.
+
+    An exception the app has no handler for, raised after this function yields (the turn's checks
+    have passed) and before the response starts, leaves here as
+    :class:`~api.assistant.errors.AssistantTurnFailedError`. It carries the exception's type and
+    where it was raised and none of its text, so that no log record or error report holds what
+    the user or the model wrote. It does not reach an exception raised in a dependency resolved
+    before this one. One raised after a stream's response has started, which Starlette can no
+    longer answer, reaches it too, and the message of the error then carries the type and place
+    into the traceback and the error report.
+
     :param request: The incoming request, for its application and the caller's address.
-    :param data: The checked chat request, after the hourly budget has taken the message.
+    :param counted: The checked chat request and the two charges that paid for it.
     :param access_token: The caller's own access token, the one the authentication
         dependency checked.
     :param retriever: The documentation retriever for this turn.
+    :param throttle: The per-user hourly message cap, which took the caller's charge.
+    :param global_throttle: The hourly ceiling on all users together, which took the other.
+    :param address: The charge of the per-address hourly cap, which this function now owns.
     :return: The request and its context.
     """
+    data = counted.request
     client = UserApiClient(
         app=request.app, access_token=access_token, client_ip=get_client_ip(request)
     )
@@ -624,8 +797,20 @@ async def open_chat_turn(
         current_project_id=None if data.project_id is None else str(data.project_id),
         locale=data.locale,
     )
+    address.taken_over = True
     try:
         yield PreparedTurn(request=data, context=context)
+    except Exception as exc:
+        if not context.prepared:
+            for taker, charge in (
+                (throttle, counted.user_charge),
+                (global_throttle, counted.ceiling_charge),
+                (address.throttle, address.charge),
+            ):
+                await _give_back(taker, charge)
+        if _has_own_handler(request.app, exc):
+            raise
+        raise AssistantTurnFailedError(type(exc).__name__, raised_at(exc)) from None
     finally:
         await client.aclose()
 
