@@ -1,10 +1,10 @@
 """Tests that no failure outside a ``try`` carries the text of its exception to a log or stderr.
 
-The event loop's default handler, ``threading.excepthook``, ``sys.unraisablehook`` and
-``sys.excepthook`` print the message of an exception themselves, past the log formatters and
-Sentry's ``before_send``. ``api.error_hooks`` replaces them while the app runs. Each test builds
-its marker text at run time, installs the hooks it needs, restores every one it touched, and
-reads the output of the real formatters, of Sentry's envelopes and of stderr.
+The event loop's default handler, ``threading.excepthook`` and ``sys.unraisablehook`` print the
+message of an exception themselves, past the log formatters and Sentry's ``before_send``.
+``api.error_hooks`` replaces them while the app runs. Each test builds its marker text at run
+time, installs the hooks it needs, restores every one it touched, and reads the output of the
+real formatters, of Sentry's envelopes and of stderr.
 """
 
 import asyncio
@@ -98,7 +98,7 @@ def loop() -> Iterator[asyncio.AbstractEventLoop]:
 
 @pytest.fixture
 def hooks(loop: asyncio.AbstractEventLoop) -> Iterator[asyncio.AbstractEventLoop]:
-    """Install the four hooks on a fresh loop and restore every one afterwards."""
+    """Install the three hooks on a fresh loop and restore every one afterwards."""
     restore = install_error_hooks(loop)
     try:
         yield loop
@@ -318,29 +318,6 @@ class TestUnraisableHook:
         capture.assert_text_absent(shown)
 
 
-class TestUncaughtHook:
-    """The handler logs an exception that reached the top of the main thread."""
-
-    def test_an_uncaught_exception_stays_out_of_logs_and_stderr(self, hooks, capture, capsys):
-        """
-        GIVEN the hooks installed
-        WHEN ``sys.excepthook`` is called with an exception whose message holds a marker
-        THEN an ERROR record names the exception type
-        AND the marker is in no record, no formatted line and not on stderr
-        """
-        text = _sentinel()
-        try:
-            raise ValueError(text)
-        except ValueError as error:
-            sys.excepthook(type(error), error, error.__traceback__)
-
-        (record,) = capture.events("uncaught_exception")
-        assert record.levelno == logging.ERROR
-        assert record.exception_type == "ValueError"
-        capture.assert_text_absent(text)
-        assert text not in capsys.readouterr().err
-
-
 def _only_exception_value(kept: KeepEnvelopes) -> dict[str, Any]:
     """Return the one exception value of the one event the transport received."""
     (event,) = kept.items("event")
@@ -400,39 +377,13 @@ class TestSentryEnvelopes:
             capture.assert_text_absent(marker)
             assert marker not in err
 
-    def test_an_uncaught_exception_reaches_sentry_through_logging_without_its_text(
-        self, sentry_events, hooks, capture, capsys
-    ):
-        """
-        GIVEN Sentry started by the app's own initialisation and the hooks installed
-        WHEN ``sys.excepthook`` is called with an exception whose message holds a marker
-        THEN Sentry received one event with the type and an empty value, from the logging
-             integration and marked handled
-        AND the marker is in no envelope, no record and not on stderr
-        """
-        text = _sentinel()
-
-        try:
-            raise ValueError(text)
-        except ValueError as error:
-            sys.excepthook(type(error), error, error.__traceback__)
-
-        sent = _envelope_bytes(sentry_events())
-        value = _only_exception_value(sentry_events())
-        assert (value["type"], value["value"]) == ("ValueError", "")
-        assert value["mechanism"]["type"] == "logging"
-        assert value["mechanism"]["handled"] is True
-        assert text.encode() not in sent
-        capture.assert_text_absent(text)
-        assert text not in capsys.readouterr().err
-
 
 class TestInstall:
-    """The installer swaps four handlers and puts the previous four back."""
+    """The installer swaps three handlers and puts the previous three back."""
 
     def test_the_previous_handlers_come_back_exactly(self, loop, monkeypatch):
         """
-        GIVEN custom handlers on the loop, ``threading`` and ``sys``
+        GIVEN custom handlers on the loop, ``threading`` and ``sys.unraisablehook``
         WHEN the hooks are installed and then restored
         THEN ours stood in their places in between, and the custom ones are back
         """
@@ -441,27 +392,22 @@ class TestInstall:
 
         def thread_hook(_args: Any) -> None: ...
 
-        def except_hook(*_args: Any) -> None: ...
-
         def unraisable(_args: Any) -> None: ...
 
         loop.set_exception_handler(loop_handler)
         monkeypatch.setattr(threading, "excepthook", thread_hook)
-        monkeypatch.setattr(sys, "excepthook", except_hook)
         monkeypatch.setattr(sys, "unraisablehook", unraisable)
 
         restore = install_error_hooks(loop)
         try:
             assert loop.get_exception_handler() is error_hooks.loop_exception_handler
             assert threading.excepthook is error_hooks.thread_excepthook
-            assert sys.excepthook is error_hooks.uncaught_excepthook
             assert sys.unraisablehook is error_hooks.unraisable_hook
         finally:
             restore()
 
         assert loop.get_exception_handler() is loop_handler
         assert threading.excepthook is thread_hook
-        assert sys.excepthook is except_hook
         assert sys.unraisablehook is unraisable
 
     def test_a_loop_without_a_handler_gets_none_back(self, loop):
@@ -504,8 +450,8 @@ def _backends_stubbed() -> Iterator[None]:
         yield
 
 
-def _hooks_now() -> tuple[Any, Any, Any]:
-    return (threading.excepthook, sys.excepthook, sys.unraisablehook)
+def _hooks_now() -> tuple[Any, Any]:
+    return (threading.excepthook, sys.unraisablehook)
 
 
 @pytest.mark.usefixtures("app_env")
@@ -516,7 +462,7 @@ class TestLifespan:
         """
         GIVEN the app built with ``create_app``
         WHEN it runs under its lifespan in a test client and stops
-        THEN the three process-wide hooks are ours inside the block
+        THEN the two process-wide hooks are ours inside the block
         AND are the values saved before afterwards
         """
         from api.main import create_app
@@ -525,7 +471,6 @@ class TestLifespan:
         with _backends_stubbed(), TestClient(create_app()):
             assert _hooks_now() == (
                 error_hooks.thread_excepthook,
-                error_hooks.uncaught_excepthook,
                 error_hooks.unraisable_hook,
             )
         assert _hooks_now() == before

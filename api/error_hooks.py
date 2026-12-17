@@ -1,7 +1,7 @@
 """Process-wide handlers for failures that no ``try`` caught, so their text stays out of every sink.
 
 The log formatters reduce an exception to its type name and Sentry's ``before_send`` blanks its
-value, but both act on a logged exception only. Four interpreter and event-loop hooks print the
+value, but both act on a logged exception only. Three interpreter and event-loop hooks print the
 message of an exception on their own, past the formatters, to stderr, which the platform keeps:
 
 * the event loop's default handler (a task or future whose exception nobody retrieved, a callback
@@ -9,15 +9,16 @@ message of an exception on their own, past the formatters, to stderr, which the 
   there holds ``exception=<Type('the message')>``;
 * ``threading.excepthook`` prints the traceback of a thread that raised;
 * ``sys.unraisablehook`` prints an exception raised where it cannot propagate (``__del__``, a
-  callback) and the ``repr()`` of the object involved;
-* ``sys.excepthook`` prints the traceback of an exception that reached the top of the main
-  thread.
+  callback) and the ``repr()`` of the object involved.
 
-:func:`install_error_hooks` replaces all four with the functions below, which log a literal
+:func:`install_error_hooks` replaces all three with the functions below, which log a literal
 message with the exception type and the traceback as ``exc_info``, and nothing else from the
 event. A logged ``exc_info`` is reduced by the formatters and by ``before_send``. The context of
-the loop, the thread and the unraisable object are never logged, because their text is built
-from ``repr()`` of values that can hold user text.
+the loop and the unraisable object are never logged, because their text is built from ``repr()``
+of values that can hold user text.
+
+``sys.excepthook`` is not replaced: under uvicorn an exception that escapes ``asyncio.run``
+arrives after the lifespan has restored the previous hooks, so a replacement would never run.
 
 None of the hooks calls the one it replaced. The previous hooks end in the interpreter's
 defaults, which print the message to stderr. Sentry still gets the failure: each hook logs at
@@ -89,8 +90,10 @@ def _log_failure(
 def thread_excepthook(args: threading.ExceptHookArgs) -> None:
     """Log an exception that ended a thread, without reading the thread.
 
-    The hook never reads ``args.thread``, because thread names are chosen by code and may hold
-    text. ``SystemExit`` is ignored, as the default hook does.
+    The hook never reads ``args.thread``, but the record is created in the failing thread, so the
+    drain's standard thread-name field carries that thread's name, as it does for every other
+    record from that thread. Thread names are set by code. ``SystemExit`` is ignored, as the
+    default hook does.
 
     :param args: The exception, its traceback and the thread.
     """
@@ -114,38 +117,23 @@ def unraisable_hook(unraisable: "sys.UnraisableHookArgs") -> None:
     )
 
 
-def uncaught_excepthook(
-    exc_type: type[BaseException], exc_value: BaseException, exc_traceback: Any
-) -> None:
-    """Log an exception that reached the top of the main thread.
-
-    :param exc_type: Class of the exception.
-    :param exc_value: The exception.
-    :param exc_traceback: Its traceback; the exception carries it too.
-    """
-    _log_failure("Uncaught exception", "uncaught_exception", exc_type, exc_value)
-
-
 def install_error_hooks(loop: asyncio.AbstractEventLoop) -> Callable[[], None]:
-    """Replace the loop's exception handler and the three interpreter hooks with this module's.
+    """Replace the loop's exception handler and the two interpreter hooks with this module's.
 
     :param loop: The running event loop of the application.
-    :return: A function that puts the four previous handlers back.
+    :return: A function that puts the three previous handlers back.
     """
     previous_loop_handler = loop.get_exception_handler()
     previous_thread_hook = threading.excepthook
-    previous_excepthook = sys.excepthook
     previous_unraisable_hook = sys.unraisablehook
 
     loop.set_exception_handler(loop_exception_handler)
     threading.excepthook = thread_excepthook
-    sys.excepthook = uncaught_excepthook
     sys.unraisablehook = unraisable_hook
 
     def restore() -> None:
         loop.set_exception_handler(previous_loop_handler)
         threading.excepthook = previous_thread_hook
-        sys.excepthook = previous_excepthook
         sys.unraisablehook = previous_unraisable_hook
 
     return restore

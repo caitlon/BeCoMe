@@ -96,15 +96,9 @@ def make_engine(url: str, *, statement_timeout_ms: int | None = None) -> PGEngin
         pool_timeout=10,
         connect_args=connect_args,
     )
-    # _loop is the library's own background loop, shared by every PGEngine of the process,
-    # and it has no public accessor. Every query runs there, so it gets the handler that
-    # logs a failure by type instead of asyncio's default, which prints the exception's repr.
-    loop = getattr(engine, "_loop", None)
-    if loop is not None:
-        if loop.is_running():
-            loop.call_soon_threadsafe(loop.set_exception_handler, loop_exception_handler)
-        else:
-            loop.set_exception_handler(loop_exception_handler)
+    # _loop is the library's shared background loop, with no public accessor; every query runs
+    # there, so it logs a failure by type instead of asyncio's default, which prints the repr.
+    engine._loop.set_exception_handler(loop_exception_handler)  # type: ignore[union-attr]
     return engine
 
 
