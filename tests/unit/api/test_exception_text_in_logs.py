@@ -7,10 +7,11 @@ variable may appear inside a call that writes text somewhere only as
 
 * the whole value of ``exc_info=``, a keyword on a logger call, whatever the expression is:
   ``exc_info=e``, ``exc_info=(type(e), e, e.__traceback__)``, ``exc_info=None if e is None
-  else (type(e), e, e.__traceback__)`` or ``exc_info=True``. The value goes to the formatters,
-  which print a logged exception by its type and frames and never by its message, and to the
-  ``before_send`` scrubbing. ``exc_info=`` on ``print``, ``warnings.warn`` or a Sentry call
-  is not this form and is checked like any other argument;
+  else (type(e), e, e.__traceback__)``, ``exc_info=True``, ``exc_info=sys.exc_info()`` or
+  ``exc_info=sys.exception()``. The value goes to the formatters, which print a logged
+  exception by its type and frames and never by its message, and to the ``before_send``
+  scrubbing. ``exc_info=`` on ``print``, ``warnings.warn`` or a Sentry call is not this form
+  and is checked like any other argument;
 * ``type(<expression>).__name__``, whatever the expression is, because only the name of a
   class comes out of it: ``type(first_exception(exc)).__name__`` is allowed;
 * ``<expression>.__class__.__name__``, for the same reason;
@@ -25,17 +26,23 @@ or %-argument, a keyword value, ``extra={...}``, ``stack_info``, inside an f-str
 ``repr(e)``, ``e.args``, ``{**e.__dict__}`` or a dict value. The calls it covers are the logger
 calls of ``api/``, ``print``, ``warnings.warn`` (also as ``import warnings as w`` or ``from
 warnings import warn``) and these Sentry calls: ``capture_message``, ``capture_event``,
-``set_context``, ``set_extra``, ``set_tag``, ``set_tags``, ``set_user`` and ``add_breadcrumb``.
-``capture_exception(e)`` is not covered, because the event it builds goes through
+``set_context``, ``set_extra``, ``set_tag``, ``set_tags``, ``set_user`` and ``add_breadcrumb``,
+on the ``sentry_sdk`` module under any alias, as a name imported from it, or on a receiver
+whose name ends in ``scope`` or ``span``. ``self.set_user(e)`` on another receiver is not a
+Sentry call. ``capture_exception(e)`` is not covered, because the event it builds goes through
 ``before_send``.
 
 Some calls turn the exception being handled into text with no variable to see, so they are
-flagged wherever they stand in ``api/``, under any alias of the module: the ``traceback``
-functions ``format_exc``, ``print_exc``, ``format_exception``, ``format_exception_only``,
+flagged wherever they stand in ``api/``, called or only referenced (``fmt =
+traceback.format_exc``), in a decorator or a default value too, under any alias of the module
+and as a name imported from it (``from sys import last_value``; a relative import such as
+``from .traceback import format_exc`` is not the module): the ``traceback`` functions
+``format_exc``, ``print_exc``, ``format_exception``, ``format_exception_only``,
 ``print_exception`` and ``print_last``, a ``TracebackException`` built by its constructor or
 by ``from_exception``, ``sys.exc_info()``, ``sys.exception()`` and the attributes
-``sys.last_value`` and ``sys.last_exc``. ``traceback.format_tb`` is not among them: it prints
-frames, not the message.
+``sys.last_value`` and ``sys.last_exc``. The one exception is ``sys.exc_info()`` or
+``sys.exception()`` as the whole value of ``exc_info=`` on a logger call.
+``traceback.format_tb`` is not among them: it prints frames, not the message.
 
 What counts as an exception variable, and how far the rule follows it:
 
@@ -49,17 +56,21 @@ What counts as an exception variable, and how far the rule follows it:
   function: ``BaseException``, ``ExceptionGroup``, ``BaseExceptionGroup``, ``Exception`` or any
   name or attribute that ends in ``Error`` or ``Exception``, alone, in ``X | None``, in
   ``Optional[X]``, ``Union[X, Y]`` or ``Annotated[X, ...]``, or as a quoted forward reference.
-  A parameter with no annotation, or one that holds a collection or a callable of exceptions,
-  is not followed; its aliases in the function body are;
+  An exception-annotated ``*args`` or ``**kwargs`` is followed too, by the name that holds the
+  tuple or the dict. A parameter with no annotation, or one that holds a collection or a
+  callable of exceptions, is not followed; its aliases in the function body are;
 * a name bound to a call of ``.exception()`` on something that is not a logger, such as
   ``failure = task.exception()`` or ``(failure := watcher.exception())``, because that is how
   ``asyncio`` hands over the exception of a task that has finished.
 
-What the rule does not see: a value derived from an exception (``msg = str(e)`` and then
+What the rule does not follow: a value derived from an exception (``msg = str(e)`` and then
 ``logger.info(msg)``), an exception held in a container (a list, a dict, a tuple unpacked
 from a result), in an attribute (``self.last = e``) or returned by a function, an
-unannotated parameter of a helper, ``isinstance`` in a conditional expression, a comprehension
-or after an early exit, and a logger whose name does not end in ``logger`` or ``log``.
+unannotated parameter of a helper, a logger whose name does not end in ``logger`` or ``log``,
+``isinstance`` in a conditional expression, a comprehension or after an early exit, and a
+name rebound inside a narrowed body. It does not cover the sinks ``span.set_data``,
+``span.set_attribute``, ``scope.set_transaction_name``, the ``scope.fingerprint`` attribute
+and ``sys.stderr.write``.
 
 Text put into the message of a new exception, ``raise Error(f"... {value}")``, is outside this
 rule, and ``tests/unit/api/assistant/test_logger_calls.py`` does not cover it either: its
@@ -97,9 +108,12 @@ SENTRY_SINKS = frozenset(
 )
 EXCEPTION_SUFFIXES = ("Error", "Exception")
 EXCEPTION_NAMES = frozenset({"BaseException", "BaseExceptionGroup", "ExceptionGroup"})
-# Calls that turn the exception being handled, or the last one the interpreter kept, into text.
-# They are flagged wherever they stand, because no argument names the exception they read.
-TEXT_FROM_THE_CURRENT_EXCEPTION = {
+# The modules the rule tracks by their local name, each with the functions and attributes that
+# turn the exception being handled, or the last one the interpreter kept, into text. Those are
+# flagged wherever they stand, called or only referenced, because no argument names the
+# exception they read. ``warnings`` and ``sentry_sdk`` hold none; they are tracked so that
+# ``warnings.warn`` and the Sentry calls resolve through an alias.
+WATCHED_MODULES: dict[str, frozenset[str]] = {
     "traceback": frozenset(
         {
             "format_exc",
@@ -110,11 +124,10 @@ TEXT_FROM_THE_CURRENT_EXCEPTION = {
             "print_last",
         }
     ),
-    "sys": frozenset({"exc_info", "exception"}),
+    "sys": frozenset({"exc_info", "exception", "last_value", "last_exc"}),
+    "warnings": frozenset(),
+    "sentry_sdk": frozenset(),
 }
-# Attributes of ``sys`` that hold the last exception an interactive session did not handle.
-LAST_EXCEPTION_ATTRIBUTES = frozenset({"last_value", "last_exc"})
-WATCHED_MODULES = frozenset({"traceback", "sys", "warnings"})
 
 # Functions that take an exception and return something safe to log. A call with the exception
 # variable as an argument is allowed. Each name must be defined in ``api/``: a test fails when
@@ -131,10 +144,10 @@ class ExceptionUse(NamedTuple):
     """One occurrence of an exception variable inside a call that writes text.
 
     :param line: Line of the occurrence.
-    :param variable: The name of the exception variable, or for a call that reads the current
-        exception (``traceback.format_exc``) the call as written.
-    :param sink: The call that writes the text, as written in the source; empty for a call that
-        reads the current exception.
+    :param variable: The name of the exception variable, or for a read of the current exception
+        (``traceback.format_exc``) the expression as written.
+    :param sink: The call that writes the text, as written in the source; empty for a read of
+        the current exception.
     :param allowed: True for one of the allowed forms.
     """
 
@@ -154,10 +167,13 @@ def _is_exception_annotation(node: ast.expr) -> bool:
 
     :param node: The annotation of a parameter.
     :return: True for an exception class, ``ExceptionGroup[X]``, ``X | None``, ``Optional[X]``,
-        ``Union[X, Y]``, ``Annotated[X, ...]`` and a quoted form of those. A subscript of
-        anything else (``type[Exception]``, ``Callable[[Exception], None]``,
-        ``list[Exception]``) is not an exception instance.
+        ``Union[X, Y]``, ``Annotated[X, ...]``, a quoted form of those and a tuple with one of
+        them (the classes of an ``isinstance`` test). A subscript of anything else
+        (``type[Exception]``, ``Callable[[Exception], None]``, ``list[Exception]``) is not an
+        exception instance.
     """
+    if isinstance(node, ast.Tuple):
+        return any(_is_exception_annotation(member) for member in node.elts)
     if isinstance(node, ast.Name):
         return _is_exception_name(node.id)
     if isinstance(node, ast.Attribute):
@@ -181,17 +197,6 @@ def _is_exception_annotation(node: ast.expr) -> bool:
         except SyntaxError:
             return False
     return False
-
-
-def _is_exception_class(node: ast.expr) -> bool:
-    """Say whether the second argument of ``isinstance`` names an exception class.
-
-    :param node: The class, or the tuple of classes.
-    :return: True when the class, or any class of the tuple, is an exception by its spelling.
-    """
-    if isinstance(node, ast.Tuple):
-        return any(_is_exception_class(member) for member in node.elts)
-    return _is_exception_annotation(node)
 
 
 def _plain_bindings(nodes: list[ast.AST]) -> list[tuple[str, ast.expr]]:
@@ -268,7 +273,7 @@ def _narrowed_by(test: ast.expr) -> frozenset[str]:
         and test.func.id == "isinstance"
         and len(test.args) == 2
         and isinstance(test.args[0], ast.Name)
-        and _is_exception_class(test.args[1])
+        and _is_exception_annotation(test.args[1])
     ):
         return frozenset({test.args[0].id})
     return frozenset()
@@ -347,32 +352,36 @@ class _ExceptionUseScanner(ast.NodeVisitor):
     def __init__(self, tree: ast.Module) -> None:
         self._names: frozenset[str] = frozenset()
         self.uses: list[ExceptionUse] = []
-        # Names imported straight from a module whose function writes text, mapped to the
-        # kind of call they are: ``from sentry_sdk import capture_message``.
-        self._imported: dict[str, str] = {}
-        # The local names of ``traceback``, ``sys`` and ``warnings``: ``import traceback as tb``.
+        # Names imported straight from the Sentry SDK: ``from sentry_sdk import capture_message``.
+        self._sentry_names: set[str] = set()
+        # The local names of the modules of ``WATCHED_MODULES``: ``import traceback as tb``.
         self._modules: dict[str, str] = {}
         # Names imported from those modules: ``from traceback import format_exc``.
         self._from_imports: dict[str, tuple[str, str]] = {}
+        # Calls of ``sys.exc_info()`` that stand as the whole ``exc_info=`` of a logger call.
+        self._allowed_reads: set[int] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     if alias.name in WATCHED_MODULES:
                         self._modules[alias.asname or alias.name] = alias.name
-            elif isinstance(node, ast.ImportFrom) and node.module is not None:
+            elif isinstance(node, ast.ImportFrom):
                 self._read_import_from(node)
 
     def _read_import_from(self, node: ast.ImportFrom) -> None:
-        """Remember the names a ``from <module> import ...`` brings in that the rule watches."""
+        """Remember the names a ``from <module> import ...`` brings in that the rule watches.
+
+        A relative import (``from .traceback import format_exc``) is another module and is left
+        out.
+        """
+        if node.module is None or node.level > 0:
+            return
         for alias in node.names:
             local = alias.asname or alias.name
-            if node.module is not None and node.module.split(".")[0] == "sentry_sdk":
-                if alias.name in SENTRY_SINKS:
-                    self._imported[local] = "sentry"
-            elif node.module == "warnings" and alias.name == "warn":
-                self._imported[local] = "warnings"
+            if node.module.split(".")[0] == "sentry_sdk" and alias.name in SENTRY_SINKS:
+                self._sentry_names.add(local)
             if node.module in WATCHED_MODULES:
-                self._from_imports[local] = (str(node.module), alias.name)
+                self._from_imports[local] = (node.module, alias.name)
 
     def _resolve(self, expression: ast.expr) -> tuple[str, str] | None:
         """Say which function or attribute of a watched module an expression is.
@@ -388,19 +397,12 @@ class _ExceptionUseScanner(ast.NodeVisitor):
             return self._from_imports.get(expression.id)
         return None
 
-    def _reads_the_current_exception(self, node: ast.Call) -> bool:
-        """Say whether a call turns the exception being handled into text.
+    def _builds_a_traceback_exception(self, node: ast.Call) -> bool:
+        """Say whether a call builds a ``TracebackException``, whose ``format`` prints the message.
 
         :param node: A call.
-        :return: True for ``traceback.format_exc()`` and the other functions of
-            ``TEXT_FROM_THE_CURRENT_EXCEPTION``, and for a ``TracebackException`` built by its
-            constructor or by ``from_exception``, whose ``format`` prints the message.
+        :return: True for the constructor and for ``TracebackException.from_exception``.
         """
-        resolved = self._resolve(node.func)
-        if resolved is not None and resolved[1] in TEXT_FROM_THE_CURRENT_EXCEPTION.get(
-            resolved[0], frozenset()
-        ):
-            return True
         func = node.func
         target = (
             func.value
@@ -409,21 +411,35 @@ class _ExceptionUseScanner(ast.NodeVisitor):
         )
         return self._resolve(target) == ("traceback", "TracebackException")
 
+    def _on_sentry(self, func: ast.Attribute) -> bool:
+        """Say whether a method named like a Sentry call is called on the Sentry SDK.
+
+        :param func: The ``func`` of a call whose method name is in ``SENTRY_SINKS``.
+        :return: True for the ``sentry_sdk`` module under any alias, and for a receiver whose
+            name ends in ``scope`` or ``span`` (``scope``, ``self.scope``,
+            ``sentry_sdk.get_current_scope()``).
+        """
+        resolved = self._resolve(func)
+        if resolved is not None:
+            return resolved[0] == "sentry_sdk"
+        receiver = func.value.func if isinstance(func.value, ast.Call) else func.value
+        name = receiver.id if isinstance(receiver, ast.Name) else getattr(receiver, "attr", "")
+        return name.lower().endswith(("scope", "span"))
+
     def _sink(self, node: ast.Call) -> str | None:
         """Say which kind of text-writing call this is, or None when it is another call."""
         func = node.func
-        if isinstance(func, ast.Attribute):
-            if func.attr in LOG_METHODS and _receiver_is_a_logger(func.value):
-                return "log"
-            if func.attr in SENTRY_SINKS:
-                return "sentry"
-            if self._resolve(func) == ("warnings", "warn"):
-                return "warnings"
-        elif isinstance(func, ast.Name):
+        if isinstance(func, ast.Name):
             if func.id == "print":
                 return "print"
-            return self._imported.get(func.id)
-        return None
+            if func.id in self._sentry_names:
+                return "sentry"
+        elif isinstance(func, ast.Attribute):
+            if func.attr in LOG_METHODS and _receiver_is_a_logger(func.value):
+                return "log"
+            if func.attr in SENTRY_SINKS and self._on_sentry(func):
+                return "sentry"
+        return "warnings" if self._resolve(func) == ("warnings", "warn") else None
 
     def _inspect(self, node: ast.Call, kind: str) -> None:
         finder = _UseFinder(self._names, ast.unparse(node.func))
@@ -436,22 +452,48 @@ class _ExceptionUseScanner(ast.NodeVisitor):
                 finder.visit(keyword.value)
         self.uses.extend(finder.uses)
 
+    def _allow_exc_info_read(self, node: ast.Call) -> None:
+        """Let ``exc_info=sys.exc_info()`` or ``sys.exception()`` stand on a logger call."""
+        for keyword in node.keywords:
+            value = keyword.value
+            if (
+                keyword.arg == "exc_info"
+                and isinstance(value, ast.Call)
+                and not value.args
+                and not value.keywords
+                and self._resolve(value.func) in {("sys", "exc_info"), ("sys", "exception")}
+            ):
+                self._allowed_reads.add(id(value))
+
+    def _flag_a_read(self, node: ast.Attribute | ast.Name) -> None:
+        """Flag a function or attribute of a watched module that reads the current exception."""
+        resolved = self._resolve(node)
+        if resolved is not None and resolved[1] in WATCHED_MODULES[resolved[0]]:
+            self.uses.append(ExceptionUse(node.lineno, ast.unparse(node), "", allowed=False))
+
     def visit_Call(self, node: ast.Call) -> None:
-        """Flag a call that reads the current exception, inspect one that writes text, then
-        read the calls nested in it."""
-        if self._reads_the_current_exception(node):
+        """Flag a ``TracebackException`` built here, inspect a call that writes text, then read
+        the calls and names nested in it."""
+        if id(node) in self._allowed_reads:
+            return
+        if self._builds_a_traceback_exception(node):
             self.uses.append(ExceptionUse(node.lineno, ast.unparse(node.func), "", allowed=False))
         kind = self._sink(node)
+        if kind == "log":
+            self._allow_exc_info_read(node)
         if kind is not None and self._names:
             self._inspect(node, kind)
         self.generic_visit(node)
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
-        """Flag ``sys.last_value`` and ``sys.last_exc``, which hold an exception nobody handled."""
-        resolved = self._resolve(node)
-        if resolved is not None and resolved[0] == "sys" and node.attr in LAST_EXCEPTION_ATTRIBUTES:
-            self.uses.append(ExceptionUse(node.lineno, ast.unparse(node), "", allowed=False))
+        """Flag ``traceback.format_exc`` and the other reads of the current exception."""
+        self._flag_a_read(node)
         self.generic_visit(node)
+
+    def visit_Name(self, node: ast.Name) -> None:
+        """Flag a name imported from a watched module, such as ``format_exc``, when it is used."""
+        if isinstance(node.ctx, ast.Load):
+            self._flag_a_read(node)
 
     def visit_If(self, node: ast.If) -> None:
         """Start a scope for the body of ``if isinstance(<name>, <exception class>)``."""
@@ -466,8 +508,20 @@ class _ExceptionUseScanner(ast.NodeVisitor):
         for statement in node.orelse:
             self.visit(statement)
 
+    def _visit_defaults(self, arguments: ast.arguments) -> None:
+        """Read the default values of a function or a lambda in the block around it."""
+        for default in (*arguments.defaults, *arguments.kw_defaults):
+            if default is not None:
+                self.visit(default)
+
     def visit_FunctionDef(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> None:
-        """Start a scope: the parameters annotated as exceptions are exception variables."""
+        """Start a scope: the parameters annotated as exceptions are exception variables.
+
+        The decorators and the default values are read first, in the block around the function.
+        """
+        for decorator in node.decorator_list:
+            self.visit(decorator)
+        self._visit_defaults(node.args)
         arguments = node.args
         every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
         every.extend(arg for arg in (arguments.vararg, arguments.kwarg) if arg is not None)
@@ -488,7 +542,11 @@ class _ExceptionUseScanner(ast.NodeVisitor):
         self.visit_FunctionDef(node)
 
     def visit_Lambda(self, node: ast.Lambda) -> None:
-        """Start a scope: the parameters of a lambda hide the names of the block around it."""
+        """Start a scope: the parameters of a lambda hide the names of the block around it.
+
+        The default values are read first, in the block around the lambda.
+        """
+        self._visit_defaults(node.args)
         arguments = node.args
         every = [*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs]
         every.extend(arg for arg in (arguments.vararg, arguments.kwarg) if arg is not None)
@@ -535,13 +593,6 @@ def _api_modules() -> list[Path]:
     return sorted(API_ROOT.rglob("*.py"))
 
 
-def _describe(use: ExceptionUse) -> str:
-    """Say in a few words what a violation is, for the failure message."""
-    if use.sink:
-        return f"{use.variable} in {use.sink}(...)"
-    return f"{use.variable} reads the current exception"
-
-
 def _module_id(path: Path) -> str:
     return path.relative_to(API_ROOT).as_posix()
 
@@ -558,10 +609,10 @@ def test_no_exception_text_reaches_a_log_call_outside_the_allowed_forms(module):
     """
     # GIVEN/WHEN
     source = module.read_text(encoding="utf-8").splitlines()
-    offenders = [
-        f"line {use.line}: {_describe(use)}: {source[use.line - 1].strip()}"
-        for use in exception_text_violations(module)
-    ]
+    offenders = []
+    for use in exception_text_violations(module):
+        where = f"in {use.sink}(...)" if use.sink else "reads the current exception"
+        offenders.append(f"line {use.line}: {use.variable} {where}: {source[use.line - 1].strip()}")
 
     # THEN
     assert not offenders, (
@@ -579,6 +630,7 @@ _HEADER = (
     "import warnings\n"
     "import warnings as w\n"
     "import sentry_sdk\n"
+    "import sentry_sdk as sdk\n"
     "from sentry_sdk import capture_message as report\n"
     "from sys import exc_info\n"
     "from traceback import TracebackException, format_exc\n"
@@ -720,12 +772,14 @@ def test_a_parameter_annotated_as_an_exception_is_followed(tmp_path, annotation)
     assert [(use.line, use.variable) for use in found] == [(2, "exc")]
 
 
-def test_a_keyword_only_and_a_star_parameter_annotated_as_an_exception_are_followed(tmp_path):
+def test_a_keyword_only_and_a_double_star_parameter_annotated_as_an_exception_are_followed(
+    tmp_path,
+):
     """
-    GIVEN a helper with a keyword-only exception parameter and a *args of exceptions
+    GIVEN a helper with a keyword-only exception parameter and a **extra annotated with an
+        exception type
     WHEN the rule reads it
-    THEN the keyword-only parameter is reported, and the *args one is too when it is
-        annotated with an exception type
+    THEN both are reported, by the name that holds the exception or the dict of them
     """
     # GIVEN
     module = _write(
@@ -791,12 +845,26 @@ def test_a_task_exception_taken_with_exception_call_is_followed(tmp_path):
         'logger.error("x %s", sys.last_value)',
         'logger.error("x %s", sys.last_exc)',
         "print(traceback.format_exc())",
+        "fmt = traceback.format_exc",
+        "fmt = tb.print_exc",
+        "fmt = format_exc",
+        "reader = sys.exc_info",
+        "reader = exc_info",
+        "reader = sys.exception",
+        "value = sys.last_value",
+        'logger.error("x", exc_info=sys.exc_info()[1])',
+        'logger.error("x", extra={"t": sys.exc_info()}, exc_info=sys.exc_info())',
+        'print("x", exc_info=sys.exc_info())',
+        'warnings.warn("x", exc_info=sys.exception())',
+        'sentry_sdk.set_extra("k", exc_info=sys.exc_info())',
     ],
 )
-def test_a_call_that_reads_the_current_exception_is_found(tmp_path, body):
+def test_a_read_of_the_current_exception_is_found(tmp_path, body):
     """
     GIVEN a handler that turns the exception being handled into text with a traceback function
-        or sys.exc_info(), under the module's name, an alias of it or a name imported from it
+        or sys.exc_info(), under the module's name, an alias of it or a name imported from it,
+        called or only referenced, or with sys.exc_info() as the exc_info= of a call that is not
+        a logger call or as a part of that value
     WHEN the rule reads the module
     THEN it reports the line, though no exception variable appears in the call
     """
@@ -842,6 +910,137 @@ def test_a_call_that_reads_the_current_exception_is_found_outside_a_handler(tmp_
         (7, "traceback.format_exc"),
         (10, "sys.last_value"),
     ]
+
+
+def test_the_current_exception_is_allowed_as_the_whole_exc_info_of_a_logger_call(tmp_path):
+    """
+    GIVEN logger calls whose whole exc_info= is sys.exc_info(), sys.exception() or the imported
+        exc_info(), inside and outside a handler, and one whose extra= holds sys.exc_info()
+    WHEN the rule reads the module
+    THEN only the extra= value is reported
+    """
+    # GIVEN
+    module = _write(
+        tmp_path,
+        _in_handler(
+            'logger.error("a", exc_info=sys.exc_info())\n'
+            'logger.error("b", exc_info=sys.exception())\n'
+            'logger.error("c", exc_info=exc_info())\n'
+            'logger.error("d", extra={"t": sys.exc_info()}, exc_info=sys.exc_info())'
+        )
+        + '\n\ndef later():\n    logger.error("e", exc_info=sys.exc_info())\n',
+    )
+
+    # WHEN
+    found = exception_text_violations(module)
+
+    # THEN
+    assert [(use.line, use.variable) for use in found] == [(_HEADER_LINES + 4, "sys.exc_info")]
+
+
+def test_a_decorator_and_a_default_value_are_read_with_the_names_of_the_block_around(tmp_path):
+    """
+    GIVEN module-level functions and a lambda whose decorator or default value calls
+        traceback.format_exc(), and in a handler a function, a decorator and a lambda that log
+        the exception variable in a default value or a decorator
+    WHEN the rule reads the module
+    THEN each of those is reported at its own line
+    """
+    # GIVEN
+    module = _write(
+        tmp_path,
+        "import traceback\n"
+        "@register(traceback.format_exc())\n"
+        "def first(): ...\n"
+        "def second(a=traceback.format_exc()): ...\n"
+        "async def third(*, b=traceback.format_exc()): ...\n"
+        "fourth = lambda c=traceback.format_exc(): c\n"
+        "try:\n"
+        "    run()\n"
+        "except ValueError as e:\n"
+        '    def fifth(d=logger.info("x %s", e)): ...\n'
+        '    @register(logger.info("x %s", e))\n'
+        "    def sixth(): ...\n"
+        '    seventh = lambda f=logger.info("x %s", e): f\n',
+    )
+
+    # WHEN
+    found = exception_text_violations(module)
+
+    # THEN
+    assert [use.line for use in found] == [2, 4, 5, 6, 10, 11, 13]
+
+
+def test_a_name_imported_from_traceback_or_sys_is_flagged_when_used_and_a_relative_one_is_not(
+    tmp_path,
+):
+    """
+    GIVEN names imported with from sys import and from traceback import, one under an alias,
+        each called or referenced, and names imported from a relative module of the same name
+    WHEN the rule reads the module
+    THEN each use of the absolute imports is reported, and the relative ones are not
+    """
+    # GIVEN
+    module = _write(
+        tmp_path,
+        "from sys import last_value, last_exc, exc_info as current, exception\n"
+        "from traceback import print_last, format_exception_only\n"
+        "from .traceback import format_exc\n"
+        "from .sys import exc_info\n"
+        "def work():\n"
+        "    format_exc()\n"
+        "    exc_info()\n"
+        "    value = last_value\n"
+        "    other = last_exc\n"
+        "    current()\n"
+        "    exception()\n"
+        "    print_last()\n"
+        "    return format_exception_only\n",
+    )
+
+    # WHEN
+    found = exception_text_violations(module)
+
+    # THEN
+    assert [(use.line, use.variable) for use in found] == [
+        (8, "last_value"),
+        (9, "last_exc"),
+        (10, "current"),
+        (11, "exception"),
+        (12, "print_last"),
+        (13, "format_exception_only"),
+    ]
+
+
+def test_a_sentry_call_is_matched_by_its_receiver(tmp_path):
+    """
+    GIVEN a handler that passes the exception text to Sentry methods called on the module under
+        an alias, on scopes and spans by name and on a scope returned by a call, and to methods
+        of the same names on other receivers
+    WHEN the rule reads the module
+    THEN the first group is reported and the second is not
+    """
+    # GIVEN
+    module = _write(
+        tmp_path,
+        _in_handler(
+            'sdk.set_tag("k", str(e))\n'
+            'span.set_tag("k", str(e))\n'
+            'self.scope.set_extra("k", str(e))\n'
+            'sentry_sdk.get_current_scope().set_context("c", {"e": str(e)})\n'
+            "self.set_user(e)\n"
+            'client.set_tag("k", str(e))\n'
+            "handler.capture_message(str(e))\n"
+            "self.add_breadcrumb(message=str(e))"
+        ),
+    )
+
+    # WHEN
+    found = exception_text_violations(module)
+
+    # THEN
+    first = _HEADER_LINES + 1
+    assert [use.line for use in found] == [first, first + 1, first + 2, first + 3]
 
 
 def test_a_name_is_an_exception_inside_the_body_of_an_isinstance_test(tmp_path):
