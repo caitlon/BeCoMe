@@ -753,10 +753,11 @@ class TestAssistantRouterGating:
             env=env,
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
         )
 
         # THEN
+        assert result.returncode == 0, result.stderr[-2000:]
         marker_lines = [
             line for line in result.stdout.splitlines() if line.startswith("assistant_loaded=")
         ]
@@ -956,8 +957,9 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
             env=env,
             capture_output=True,
             text=True,
-            check=True,
+            check=False,
         )
+        assert result.returncode == 0, result.stderr[-2000:]
         (line,) = [row for row in result.stdout.splitlines() if row.startswith("loaded=")]
         return line.removeprefix("loaded=").split()
 
