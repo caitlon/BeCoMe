@@ -23,8 +23,9 @@ The keys come from more than the literal ``extra={...}``. The resolver follows
 What it cannot follow it reports as unresolved: a parameter other than the ``**kwargs`` of a
 private function, an attribute, a call into another module, a comprehension, a computed key, a
 name rebound by a loop, a tuple or ``with``, a dict that is bound to another name, passed to a
-call or changed by ``update`` or ``|=``, a private function that nothing calls or that is used
-as a value, and a ``**`` spread into a log call. An unresolved expression fails
+call or changed by ``update`` or ``|=``, a private function that nothing calls, that is used
+as a value or that is reached through a receiver it cannot match, and a ``**`` spread into a log
+call. Only the top-level keys of ``extra`` are read. An unresolved expression fails
 ``test_every_extra_field_name_can_be_read`` unless it is in ``ALLOWED_UNRESOLVED`` with the
 reason it is safe.
 """
@@ -964,8 +965,9 @@ def test_an_extra_that_cannot_be_read_is_reported(tmp_path, source, expression):
     GIVEN a log call whose fields come from a parameter, an attribute, a comprehension, a call
         into another module, a computed key, a dict changed by update, |= or a computed store,
         a name bound by a call, a loop, a tuple or ``with``, a parameter that is also rebound,
-        a dict that is aliased or passed to a call, a ``**`` spread into the log call, a private
-        function's **kwargs with no caller or used as a value, or an unreadable spread passed
+        a dict that is aliased, passed to a call or changed by setdefault, a ``**`` spread into the
+        log call, a private function's **kwargs with no caller, used as a value or reached through
+        a receiver the guard cannot match (a subclass), or an unreadable spread passed
         to a private function's **kwargs
     WHEN the guard resolves the extra fields
     THEN it reports the expression as unresolved instead of passing it
