@@ -32,6 +32,7 @@ import logging
 import sys
 import threading
 from collections.abc import Callable
+from types import TracebackType
 from typing import Any
 
 logger = logging.getLogger("api.runtime")
@@ -59,8 +60,10 @@ def loop_exception_handler(loop: asyncio.AbstractEventLoop, context: dict[str, A
         return
     logger.error(
         "Unhandled exception in the event loop",
-        # exc_info: the formatters print the type and the frames, never the message
-        exc_info=exc,
+        # exc_info: the formatters print the type and the frames, never the message. A tuple, not
+        # the bare exception: Logger._log tests ``if exc_info``, which a class with a falsy
+        # __bool__ or __len__ would fail, and the traceback would be lost.
+        exc_info=(type(exc), exc, exc.__traceback__),
         extra={
             "event": "event_loop_exception",
             "exception_type": type(exc).__name__,
@@ -70,7 +73,11 @@ def loop_exception_handler(loop: asyncio.AbstractEventLoop, context: dict[str, A
 
 
 def _log_failure(
-    message: str, event: str, exc_type: type[BaseException], exc_value: BaseException | None
+    message: str,
+    event: str,
+    exc_type: type[BaseException],
+    exc_value: BaseException | None,
+    exc_traceback: TracebackType | None,
 ) -> None:
     """Log one failure with its type and traceback, and nothing else from the hook's arguments.
 
@@ -78,11 +85,13 @@ def _log_failure(
     :param event: The ``event`` field of the record.
     :param exc_type: Class of the exception.
     :param exc_value: The exception, or ``None`` when the interpreter gave none.
+    :param exc_traceback: The traceback of the exception, or ``None``.
     """
     logger.error(
         message,
-        # exc_info: the formatters print the type and the frames, never the message
-        exc_info=exc_value,
+        # exc_info: the formatters print the type and the frames, never the message; a tuple for
+        # the reason given in loop_exception_handler
+        exc_info=None if exc_value is None else (exc_type, exc_value, exc_traceback),
         extra={"event": event, "exception_type": exc_type.__name__},
     )
 
@@ -100,7 +109,11 @@ def thread_excepthook(args: threading.ExceptHookArgs) -> None:
     if args.exc_type is SystemExit:
         return
     _log_failure(
-        "Unhandled exception in a thread", "thread_exception", args.exc_type, args.exc_value
+        "Unhandled exception in a thread",
+        "thread_exception",
+        args.exc_type,
+        args.exc_value,
+        args.exc_traceback,
     )
 
 
@@ -114,6 +127,7 @@ def unraisable_hook(unraisable: "sys.UnraisableHookArgs") -> None:
         "unraisable_exception",
         unraisable.exc_type,
         unraisable.exc_value,
+        unraisable.exc_traceback,
     )
 
 

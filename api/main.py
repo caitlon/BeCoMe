@@ -41,7 +41,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     The backends are checked in a background task once the app has started, so
     the app serves at once, and the task is cancelled if it is still running at
     shutdown, including when the app exits on an exception. Test runs skip the
-    checks, which would reach the network.
+    checks, which would reach the network. It also installs the loop handler and the thread and
+    unraisable hooks of ``api/error_hooks.py`` and puts the previous ones back at shutdown.
     """
     settings = get_settings()
     lifecycle = {"api_version": settings.api_version, "environment": settings.environment.value}

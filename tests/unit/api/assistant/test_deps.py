@@ -42,7 +42,6 @@ from api.assistant.rate_limit import (
     get_assistant_throttle,
 )
 from api.config import Settings
-from api.error_hooks import loop_exception_handler
 from api.exceptions import BeCoMeAPIError, ValidationError
 from api.schemas.assistant import AssistantChatRequest
 from tests.shared.assistant_fakes import tagged
@@ -2173,32 +2172,6 @@ class TestBuildFailures:
         assert not any(worker.is_alive() for worker in workers)
         assert outcomes == ["unavailable", "unavailable"]
         assert deps._docs_resources is None
-
-
-class TestCloseEngine:
-    """The loop an unused engine is closed on has the application's exception handler."""
-
-    def test_the_close_runs_on_a_loop_with_the_application_handler(self):
-        """
-        GIVEN an engine whose close coroutine records the handler of the loop it runs on
-        WHEN the engine is closed from a worker thread, as a lost build race does
-        THEN that loop's exception handler is ``loop_exception_handler``
-        """
-        # GIVEN
-        seen: list[Any] = []
-
-        async def close() -> None:
-            seen.append(asyncio.get_running_loop().get_exception_handler())
-
-        engine = MagicMock(name="engine", close=close)
-
-        # WHEN
-        worker = threading.Thread(target=deps._close_engine, args=(engine,))
-        worker.start()
-        worker.join(timeout=10)
-
-        # THEN
-        assert seen == [loop_exception_handler]
 
 
 class _MissingError(Exception):

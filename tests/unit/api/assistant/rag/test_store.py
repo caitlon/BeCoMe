@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from langchain_postgres import PGEngine
 
 from api.assistant.rag.store import (
     CollectionUnavailableError,
@@ -105,6 +106,9 @@ class TestMakeEngineHandlesTheLibraryLoop:
         """
         # GIVEN
         refused_before = len(network_guard.attempts)
+        # the library's loop is shared by every engine of the process, so put its handler back
+        shared_loop = PGEngine._default_loop
+        previous = shared_loop.get_exception_handler() if shared_loop is not None else None
         engine = None
         try:
             # WHEN
@@ -117,8 +121,7 @@ class TestMakeEngineHandlesTheLibraryLoop:
             assert len(network_guard.attempts) == refused_before
         finally:
             if engine is not None:
-                # the loop is shared by every engine of the process: no handler before this test
-                engine._loop.set_exception_handler(None)
+                engine._loop.set_exception_handler(previous)
 
 
 class TestOpenStoreMissingCollection:

@@ -27,6 +27,7 @@ from api import error_hooks
 from api.error_hooks import (
     install_error_hooks,
     loop_exception_handler,
+    thread_excepthook,
     unraisable_hook,
 )
 from api.logging_config import JsonLogFormatter, SafeTextFormatter
@@ -323,6 +324,53 @@ def _only_exception_value(kept: KeepEnvelopes) -> dict[str, Any]:
     (event,) = kept.items("event")
     (value,) = event["exception"]["values"]
     return dict(value)
+
+
+class _FalsyError(RuntimeError):
+    """An exception whose truth value is false, as a container-like error class can be."""
+
+    def __len__(self) -> int:
+        return 0
+
+
+class TestFalsyException:
+    """A falsy exception keeps its traceback, because exc_info is passed as a tuple."""
+
+    def test_every_hook_keeps_exc_info_for_a_falsy_exception(self, capture, loop):
+        """
+        GIVEN a raised exception whose class has ``__len__`` returning 0, so it is falsy
+        WHEN the loop handler, the thread hook and the unraisable hook each log it
+        THEN each record keeps ``exc_info`` with the exception and its traceback
+        AND a formatted line shows the exception type
+        """
+        text = _sentinel()
+        try:
+            raise _FalsyError(text)
+        except _FalsyError as caught:
+            exc = caught
+        assert not exc
+
+        loop_exception_handler(loop, {"exception": exc})
+        thread_excepthook(
+            SimpleNamespace(
+                exc_type=_FalsyError, exc_value=exc, exc_traceback=exc.__traceback__, thread=None
+            )
+        )
+        unraisable_hook(
+            SimpleNamespace(
+                exc_type=_FalsyError,
+                exc_value=exc,
+                exc_traceback=exc.__traceback__,
+                err_msg=None,
+                object=None,
+            )
+        )
+
+        assert len(capture.records) == 3
+        for record in capture.records:
+            assert record.exc_info == (_FalsyError, exc, exc.__traceback__)
+        assert sum("_FalsyError" in line for line in capture.lines) == 6
+        capture.assert_text_absent(text)
 
 
 class TestSentryEnvelopes:

@@ -990,7 +990,9 @@ hook looks into frame variables, so frame locals are the one kind of request dat
 setting keeps out. As a second line of defence, the credential fields in `api/schemas/auth.py` carry
 `repr=False`, so those values stay out of any `repr()` regardless of who calls it. The second layer
 is two hooks in `api/sentry_filter.py`. `before_send` runs `scrub_request_data` on every event,
-which includes the events of the logging integration and of the SDK's unraisable-exception hook. It
+which includes the events of the logging integration and, outside the app's lifespan, of the SDK's
+unraisable-exception hook (inside it the app's own hook logs the exception and the logging
+integration reports it). It
 keeps the headers `host`, `accept`, `content-type` and `content-length` only, and removes the
 cookies, the request body, the environment block, the query string, and the client address on the
 user. It also removes the `ip` field from the data of log breadcrumbs and from the extras of an
@@ -1067,18 +1069,25 @@ class name only, as above. Three hooks of the interpreter and the event loop pri
 their own, past the formatters, to stderr, which Railway keeps: the loop's default handler, which
 puts the `repr()` of its context into a log message (for a task nobody awaited, that `repr()` holds
 `exception=<Type('message')>`), `threading.excepthook` and `sys.unraisablehook`. The lifespan
-installs `api/error_hooks.py` in their place at startup and puts the previous three back at
-shutdown, even if another step of the shutdown raises. While the app runs, the handlers cover the
-server's event loop, the assistant's engine-closing loop (`_close_engine` in
-`api/assistant/deps.py`), the background loop that the vector store's connection pool runs its
+installs `api/error_hooks.py` in their place at startup and puts the previous server-loop handler
+and the two hooks back at shutdown, even if another step of the shutdown raises. While the app runs, the handlers cover the
+server's event loop, the background loop that the vector store's connection pool runs its
 queries on (`make_engine` in `api/assistant/rag/store.py` sets it), every thread, and every
-unraisable exception. Each handler logs a literal message on the `api.runtime` logger with the
-exception type and the exception as `exc_info`. None logs the asyncio context's message, task or
-future, or the unraisable object, and none calls the handler it replaced, since those end in the
-defaults that print the message. The thread hook never reads the thread, but the record is created
+unraisable exception. The loop handler logs the exception type and `exc_info` when the context
+holds an exception, and otherwise a warning with only the context's key names
+(`context_keys`). The thread and unraisable hooks log a literal message with the exception type
+and `exc_info`. All log on the `api.runtime` logger. None logs the asyncio context's message,
+task or future, or the unraisable object, and none calls the handler it replaced, since those end
+in the defaults that print the message. The thread hook never reads the thread, but the record is created
 in the failing thread, so the drain's standard thread-name field (Better Stack's
 `runtime.thread_name`) carries that thread's name, as it does for every other record from that
 thread. Thread names are set by code.
+
+The vector store's shared loop keeps its handler for the life of the process: the lifespan
+restores only the server loop and the two hooks. A process that never calls `setup_logging`, such
+as the ingest script (`scripts/assistant/ingest.py`), has no handler on the `api` loggers, so the
+standard library's last-resort handler prints these records with the standard formatter, which
+writes the exception's message in the traceback.
 
 `sys.excepthook` is not replaced. An exception that ends the process, and a traceback printed while
 the lifespan starts or stops, still go through the interpreter's and uvicorn's own output, which
