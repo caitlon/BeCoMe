@@ -1071,10 +1071,11 @@ it was raised (`raised_at`), apart from two listed functions that read a role ta
 S3 error code and status (`_gateway_error_fields`) off it.
 `tests/unit/api/test_exception_text_in_logs.py` walks `api/` and fails on an exception variable in a
 log call outside these forms. It fails on the same in `print`, `warnings.warn` and these Sentry
-calls: `capture_message`, `capture_event`, `set_context`, `set_extra`, `set_tag`, `set_tags`,
-`set_user` and `add_breadcrumb`. It also fails on the `traceback` functions `format_exc`,
-`print_exc`, `format_exception`, `format_exception_only`, `print_exception` and `print_last`, on a
-`TracebackException` built by its constructor or by `from_exception`, and on `sys.exc_info()`,
+calls, matched by method name on any receiver: `capture_message`, `capture_event`,
+`set_context`, `set_extra`, `set_tag`, `set_tags`, `set_user` and `add_breadcrumb`. It also fails
+on the `traceback` functions `format_exc`, `print_exc`, `format_exception`,
+`format_exception_only`, `print_exception` and `print_last`, on a `TracebackException` built by
+its constructor or by `from_exception`, and on `sys.exc_info()`,
 `sys.exception()`, `sys.last_value` and `sys.last_exc`, wherever they are called or referenced,
 except `exc_info=sys.exc_info()` and `exc_info=sys.exception()` on a logger call. `exc_info` is
 allowed on logger calls only. The rule does not follow a value derived from an exception, such as
