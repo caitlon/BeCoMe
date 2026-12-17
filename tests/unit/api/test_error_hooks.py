@@ -1,0 +1,482 @@
+"""Tests that no failure outside a ``try`` carries the text of its exception to a log or stderr.
+
+The event loop's default handler, ``threading.excepthook``, ``sys.unraisablehook`` and
+``sys.excepthook`` print the message of an exception themselves, past the log formatters and
+Sentry's ``before_send``. ``api.error_hooks`` replaces them while the app runs. Each test builds
+its marker text at run time, installs the hooks it needs, restores every one it touched, and
+reads the output of the real formatters, of Sentry's envelopes and of stderr.
+"""
+
+import asyncio
+import gc
+import logging
+import sys
+import threading
+import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import patch
+
+import pytest
+import sentry_sdk
+from fastapi.testclient import TestClient
+
+from api import error_hooks
+from api.error_hooks import (
+    install_error_hooks,
+    loop_exception_handler,
+    unraisable_hook,
+)
+from api.logging_config import JsonLogFormatter, SafeTextFormatter
+from tests.shared.sentry_capture import KeepEnvelopes
+
+_TEXT_FORMAT = "%(asctime)s %(levelname)-8s [%(name)s] %(message)s"
+
+
+class _Capture(logging.Handler):
+    """A handler that keeps each record and the lines both production formatters make of it."""
+
+    def __init__(self) -> None:
+        super().__init__(logging.NOTSET)
+        self.records: list[logging.LogRecord] = []
+        self.lines: list[str] = []
+        self._formatters = (JsonLogFormatter(), SafeTextFormatter(_TEXT_FORMAT))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.records.append(record)
+        self.lines.extend(formatter.format(record) for formatter in self._formatters)
+
+    def events(self, event: str) -> list[logging.LogRecord]:
+        """Return the records logged with ``extra={"event": event}``."""
+        return [record for record in self.records if getattr(record, "event", None) == event]
+
+    def assert_text_absent(self, text: str) -> None:
+        """Fail when ``text`` is in a message, an extra field or a formatted line."""
+        assert self.records, "no record was logged, so the check below proves nothing"
+        for record in self.records:
+            # The exception object itself holds its message. ``threadName`` is the name of the
+            # thread that logs, a standard attribute that neither formatter writes.
+            fields = {
+                key: value
+                for key, value in vars(record).items()
+                if key not in {"exc_info", "threadName"}
+            }
+            assert text not in record.getMessage()
+            assert text not in repr(fields)
+        for line in self.lines:
+            assert text not in line
+
+
+@pytest.fixture
+def capture() -> Iterator[_Capture]:
+    """Attach the capturing handler to ``api.runtime`` alone, whatever logging state is global."""
+    logger = logging.getLogger("api.runtime")
+    handler = _Capture()
+    saved = (logger.handlers[:], logger.level, logger.propagate, logger.disabled)
+    logger.handlers = [handler]
+    logger.setLevel(logging.DEBUG)
+    logger.propagate = False
+    logger.disabled = False
+    try:
+        yield handler
+    finally:
+        logger.handlers, logger.level, logger.propagate, logger.disabled = saved
+
+
+@pytest.fixture
+def loop() -> Iterator[asyncio.AbstractEventLoop]:
+    """A fresh event loop that is not running, closed afterwards."""
+    new_loop = asyncio.new_event_loop()
+    try:
+        yield new_loop
+    finally:
+        new_loop.close()
+
+
+@pytest.fixture
+def hooks(loop: asyncio.AbstractEventLoop) -> Iterator[asyncio.AbstractEventLoop]:
+    """Install the four hooks on a fresh loop and restore every one afterwards."""
+    restore = install_error_hooks(loop)
+    try:
+        yield loop
+    finally:
+        restore()
+
+
+def _sentinel() -> str:
+    return f"sentinel-{uuid.uuid4().hex}"
+
+
+def _envelope_bytes(kept: KeepEnvelopes) -> bytes:
+    """Return every envelope as the bytes the transport would send."""
+    sentry_sdk.flush()
+    return b"".join(envelope.serialize() for envelope in kept.envelopes)
+
+
+def _lose_a_task(loop: asyncio.AbstractEventLoop, text: str) -> None:
+    """Run a task that raises, and drop it without anyone retrieving its exception."""
+
+    async def fails() -> None:
+        raise RuntimeError(text)
+
+    task = loop.create_task(fails())
+    loop.run_until_complete(asyncio.wait([task]))
+    del task
+    gc.collect()
+
+
+class _FailsWhenCollected:
+    """An object whose finaliser raises, which the interpreter reports as unraisable."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+
+    def __del__(self) -> None:
+        raise RuntimeError(self._text)
+
+
+class TestEventLoopHandler:
+    """The handler logs the type of an unretrieved exception and nothing from the context."""
+
+    def test_an_unretrieved_task_exception_is_logged_without_its_message(self, capture, loop):
+        """
+        GIVEN a loop with the handler set
+        WHEN a task raises an exception that nobody retrieves and the task is collected
+        THEN an ERROR record names the exception type and the context keys
+        AND the exception's message is in no message, no field and no formatted line
+        """
+        text = _sentinel()
+        loop.set_exception_handler(loop_exception_handler)
+
+        _lose_a_task(loop, text)
+
+        (record,) = capture.events("event_loop_exception")
+        assert record.levelno == logging.ERROR
+        assert record.exception_type == "RuntimeError"  # type: ignore[attr-defined]
+        assert "exception" in record.context_keys  # type: ignore[attr-defined]
+        assert any("RuntimeError" in line for line in capture.lines)
+        capture.assert_text_absent(text)
+
+    def test_the_default_handler_would_log_the_message(self, loop):
+        """
+        GIVEN a loop with no handler set
+        WHEN the same task is lost
+        THEN the ``asyncio`` logger's message holds the exception's message, which is why
+             the handler above is installed
+        """
+        from tests.shared.helpers import captured_log_records
+
+        text = _sentinel()
+
+        with captured_log_records("asyncio") as records:
+            _lose_a_task(loop, text)
+
+        assert any(text in record.getMessage() for record in records)
+
+    def test_a_context_without_an_exception_logs_its_key_names_only(self, capture, loop):
+        """
+        GIVEN a context that has a message and a task but no exception
+        WHEN the handler is called
+        THEN a WARNING record lists the sorted keys, and the message text is nowhere
+        """
+        text = _sentinel()
+
+        loop_exception_handler(loop, {"message": text, "task": object()})
+
+        (record,) = capture.events("event_loop_error")
+        assert record.levelno == logging.WARNING
+        assert record.context_keys == ["message", "task"]  # type: ignore[attr-defined]
+        capture.assert_text_absent(text)
+
+
+class TestThreadHook:
+    """The handler logs a thread's exception without the thread or the message."""
+
+    def test_an_exception_in_a_thread_stays_out_of_logs_stderr_and_sentry(
+        self, sentry_events, hooks, capture, capsys
+    ):
+        """
+        GIVEN Sentry started by the app's own initialisation and the hooks installed
+        WHEN a thread raises an exception whose message holds a marker
+        THEN our record carries the exception type
+        AND Sentry received one event for it, with the exception type and an empty value
+        AND the marker is in no record, no formatted line, no envelope and not on stderr
+        """
+        text = _sentinel()
+
+        def fails() -> None:
+            raise ValueError(text)
+
+        thread = threading.Thread(target=fails, name=f"worker-{text}")
+        thread.start()
+        thread.join()
+
+        (record,) = capture.events("thread_exception")
+        assert record.exception_type == "ValueError"  # type: ignore[attr-defined]
+        capture.assert_text_absent(f"worker-{text}")
+        capture.assert_text_absent(text)
+        sent = _envelope_bytes(sentry_events())
+        (event,) = sentry_events().items("event")
+        (value,) = event["exception"]["values"]
+        assert (value["type"], value["value"]) == ("ValueError", "")
+        assert text.encode() not in sent
+        assert f"worker-{text}".encode() not in sent
+        assert text not in capsys.readouterr().err
+
+    def test_system_exit_is_ignored_like_the_default_hook(self, hooks, capture):
+        """
+        GIVEN the hooks installed
+        WHEN a thread ends with ``SystemExit``
+        THEN nothing is logged
+        """
+        thread = threading.Thread(target=sys.exit)
+        thread.start()
+        thread.join()
+
+        assert capture.records == []
+
+
+class TestUnraisableHook:
+    """The handler logs an unraisable exception without the object or the message."""
+
+    def test_a_failing_finaliser_stays_out_of_logs_and_stderr(self, hooks, capture, capsys):
+        """
+        GIVEN the hooks installed
+        WHEN the finaliser of an object raises an exception whose message holds a marker
+        THEN an ERROR record names the exception type
+        AND the marker is in no record, no formatted line and not on stderr
+        """
+        text = _sentinel()
+
+        victim = _FailsWhenCollected(text)
+        del victim
+        gc.collect()
+
+        (record,) = capture.events("unraisable_exception")
+        assert record.levelno == logging.ERROR
+        assert record.exception_type == "RuntimeError"  # type: ignore[attr-defined]
+        capture.assert_text_absent(text)
+        assert text not in capsys.readouterr().err
+
+    def test_an_unraisable_without_an_exception_value_is_logged_without_a_trace(self, capture):
+        """
+        GIVEN an unraisable whose exception value is missing
+        WHEN the hook is called
+        THEN an ERROR record is written with the type and no traceback
+        """
+        unraisable = SimpleNamespace(
+            exc_type=RuntimeError,
+            exc_value=None,
+            exc_traceback=None,
+            err_msg=_sentinel(),
+            object=object(),
+        )
+
+        unraisable_hook(unraisable)  # type: ignore[arg-type]
+
+        (record,) = capture.events("unraisable_exception")
+        assert record.exc_info is None
+        assert record.exception_type == "RuntimeError"  # type: ignore[attr-defined]
+        capture.assert_text_absent(unraisable.err_msg)
+
+
+class TestUncaughtHook:
+    """The handler logs an exception that reached the top of the main thread."""
+
+    def test_an_uncaught_exception_stays_out_of_logs_and_stderr(self, hooks, capture, capsys):
+        """
+        GIVEN the hooks installed
+        WHEN ``sys.excepthook`` is called with an exception whose message holds a marker
+        THEN an ERROR record names the exception type
+        AND the marker is in no record, no formatted line and not on stderr
+        """
+        text = _sentinel()
+        try:
+            raise ValueError(text)
+        except ValueError as error:
+            sys.excepthook(type(error), error, error.__traceback__)
+
+        (record,) = capture.events("uncaught_exception")
+        assert record.levelno == logging.ERROR
+        assert record.exception_type == "ValueError"  # type: ignore[attr-defined]
+        capture.assert_text_absent(text)
+        assert text not in capsys.readouterr().err
+
+
+class TestSentryEnvelopes:
+    """Whatever path logs the failure, the marker does not reach an envelope."""
+
+    def test_an_unretrieved_task_exception_stays_out_of_envelopes(
+        self, sentry_events, capture, loop
+    ):
+        """
+        GIVEN Sentry started by the app's own initialisation and a loop with the handler set
+        WHEN a task raises an exception that nobody retrieves and the task is collected
+        THEN Sentry received an event whose exception has the type and an empty value
+        AND the marker is in no envelope
+        """
+        text = _sentinel()
+        loop.set_exception_handler(loop_exception_handler)
+
+        _lose_a_task(loop, text)
+
+        sent = _envelope_bytes(sentry_events())
+        (event,) = sentry_events().items("event")
+        (value,) = event["exception"]["values"]
+        assert (value["type"], value["value"]) == ("RuntimeError", "")
+        assert text.encode() not in sent
+        capture.assert_text_absent(text)
+
+
+class TestInstall:
+    """The installer swaps four handlers and puts the previous four back."""
+
+    def test_the_previous_handlers_come_back_exactly(self, loop, monkeypatch):
+        """
+        GIVEN custom handlers on the loop, ``threading`` and ``sys``
+        WHEN the hooks are installed and then restored
+        THEN ours stood in their places in between, and the custom ones are back
+        """
+
+        def loop_handler(_loop: Any, _context: Any) -> None: ...
+
+        def thread_hook(_args: Any) -> None: ...
+
+        def except_hook(*_args: Any) -> None: ...
+
+        def unraisable(_args: Any) -> None: ...
+
+        loop.set_exception_handler(loop_handler)
+        monkeypatch.setattr(threading, "excepthook", thread_hook)
+        monkeypatch.setattr(sys, "excepthook", except_hook)
+        monkeypatch.setattr(sys, "unraisablehook", unraisable)
+
+        restore = install_error_hooks(loop)
+        try:
+            assert loop.get_exception_handler() is error_hooks.loop_exception_handler
+            assert threading.excepthook is error_hooks.thread_excepthook
+            assert sys.excepthook is error_hooks.uncaught_excepthook
+            assert sys.unraisablehook is error_hooks.unraisable_hook
+        finally:
+            restore()
+
+        assert loop.get_exception_handler() is loop_handler
+        assert threading.excepthook is thread_hook
+        assert sys.excepthook is except_hook
+        assert sys.unraisablehook is unraisable
+
+    def test_a_loop_without_a_handler_gets_none_back(self, loop):
+        """
+        GIVEN a loop that has no exception handler
+        WHEN the hooks are installed and then restored
+        THEN the loop has no handler again, so its default handler runs
+        """
+        assert loop.get_exception_handler() is None
+
+        install_error_hooks(loop)()
+
+        assert loop.get_exception_handler() is None
+
+
+@pytest.fixture
+def app_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> Iterator[None]:
+    """Settings for a dev app outside the repository's .env, with the settings cache cleared."""
+    from api.config import get_settings
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("APP_ENV", "dev")
+    monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
+    monkeypatch.setenv("ASSISTANT_ENABLED", "false")
+    monkeypatch.setenv("TESTING", "1")
+    monkeypatch.delenv("RAILWAY_ENVIRONMENT_NAME", raising=False)
+    get_settings.cache_clear()
+    try:
+        yield
+    finally:
+        get_settings.cache_clear()
+
+
+@contextmanager
+def _backends_stubbed() -> Iterator[None]:
+    with (
+        patch("api.main.create_db_and_tables"),
+        patch("api.main.warm_up_connection_pool"),
+    ):
+        yield
+
+
+def _hooks_now() -> tuple[Any, Any, Any]:
+    return (threading.excepthook, sys.excepthook, sys.unraisablehook)
+
+
+@pytest.mark.usefixtures("app_env")
+class TestLifespan:
+    """The app's lifespan installs the hooks at startup and restores them at shutdown."""
+
+    def test_the_hooks_are_ours_while_the_app_runs_and_restored_after(self):
+        """
+        GIVEN the app built with ``create_app``
+        WHEN it runs under its lifespan in a test client and stops
+        THEN the three process-wide hooks are ours inside the block
+        AND are the values saved before afterwards
+        """
+        from api.main import create_app
+
+        before = _hooks_now()
+        with _backends_stubbed(), TestClient(create_app()):
+            assert _hooks_now() == (
+                error_hooks.thread_excepthook,
+                error_hooks.uncaught_excepthook,
+                error_hooks.unraisable_hook,
+            )
+        assert _hooks_now() == before
+
+    def test_the_running_loop_gets_the_handler_and_loses_it_at_shutdown(self):
+        """
+        GIVEN the lifespan entered in a running event loop
+        WHEN the loop's exception handler is read inside and after the lifespan
+        THEN it is ours inside and the loop's previous one, none, after
+        """
+        from api.main import create_app, lifespan
+
+        async def run() -> tuple[Any, Any]:
+            running = asyncio.get_running_loop()
+            async with lifespan(create_app()):
+                inside = running.get_exception_handler()
+            return inside, running.get_exception_handler()
+
+        before = _hooks_now()
+        with _backends_stubbed():
+            inside, after = asyncio.run(run())
+
+        assert inside is error_hooks.loop_exception_handler
+        assert after is None
+        assert _hooks_now() == before
+
+    def test_the_hooks_are_restored_when_the_shutdown_cleanup_raises(self):
+        """
+        GIVEN a lifespan whose last shutdown step raises
+        WHEN the app stops
+        THEN the error reaches the caller and the hooks are still restored
+        """
+        from api.main import create_app, lifespan
+
+        def fail_on_shutdown(message: str, *args: Any, **kwargs: Any) -> None:
+            if kwargs.get("extra", {}).get("event") == "app_shutdown":
+                raise OSError("log sink closed")
+
+        async def run() -> None:
+            async with lifespan(create_app()):
+                pass
+
+        before = _hooks_now()
+        with (
+            _backends_stubbed(),
+            patch("api.main.logger.info", side_effect=fail_on_shutdown),
+            pytest.raises(OSError, match="log sink closed"),
+        ):
+            asyncio.run(run())
+
+        assert _hooks_now() == before

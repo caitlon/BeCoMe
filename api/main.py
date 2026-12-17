@@ -15,6 +15,7 @@ from slowapi.errors import RateLimitExceeded
 
 from api.config import Environment, Settings, get_settings
 from api.db.engine import create_db_and_tables, warm_up_connection_pool
+from api.error_hooks import install_error_hooks
 from api.logging_config import setup_logging
 from api.middleware.body_size import BodySizeLimitMiddleware
 from api.middleware.csrf import CSRFMiddleware
@@ -50,25 +51,32 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # instead of paying the TCP + TLS + auth cost (a no-op for SQLite/test runs).
     warm_up_connection_pool()
     logger.info("Application started", extra={"event": "app_startup", **lifecycle})
-    checks = None if settings.testing else asyncio.create_task(run_startup_checks(settings))
+    # Before the checks task exists, so its failures and those of every task and thread the
+    # app starts reach handlers that keep the message of an exception out of stderr.
+    restore_error_hooks = install_error_hooks(asyncio.get_running_loop())
     try:
-        yield
-    finally:
-        if checks is not None:
-            checks.cancel()
-            with suppress(asyncio.CancelledError):
-                await checks
-        if settings.assistant_enabled:
-            # Imported only when the flag is on, like the router in create_app(), so a
-            # deployed process never loads the assistant package.
-            from api.assistant.agent.tracing import shutdown_tracing
-            from api.assistant.deps import close_assistant_resources
+        checks = None if settings.testing else asyncio.create_task(run_startup_checks(settings))
+        try:
+            yield
+        finally:
+            if checks is not None:
+                checks.cancel()
+                with suppress(asyncio.CancelledError):
+                    await checks
+            if settings.assistant_enabled:
+                # Imported only when the flag is on, like the router in create_app(), so a
+                # deployed process never loads the assistant package.
+                from api.assistant.agent.tracing import shutdown_tracing
+                from api.assistant.deps import close_assistant_resources
 
-            try:
-                shutdown_tracing()
-            finally:
-                await close_assistant_resources()
-        logger.info("Application stopped", extra={"event": "app_shutdown", **lifecycle})
+                try:
+                    shutdown_tracing()
+                finally:
+                    await close_assistant_resources()
+            logger.info("Application stopped", extra={"event": "app_shutdown", **lifecycle})
+    finally:
+        # Outermost, so the interpreter's own hooks come back even when the cleanup above raises.
+        restore_error_hooks()
 
 
 def _init_sentry(settings: Settings) -> None:
