@@ -287,10 +287,11 @@ EXCEPTION_MAP: dict[type[BeCoMeAPIError], tuple[int, str | None]] = {
     ValuesOutOfRangeError: (status.HTTP_422_UNPROCESSABLE_CONTENT, None),  # Use exception message
     ScaleRangeError: (status.HTTP_422_UNPROCESSABLE_CONTENT, None),  # Use exception message
     # 503 Service Unavailable, for storage faults.
-    # These carry the raw botocore text (bucket host, object key, S3 error code), and the
-    # lookup below matches types exactly, so every subclass needs its own entry: without
-    # one it falls through to BeCoMeAPIError and returns str(exc) to the caller. The photo
-    # endpoint is public, so that text would be world-readable.
+    # No storage exception's text may reach the caller, whichever service raised it: the
+    # error behind one can name the bucket host and object key. The lookup below matches
+    # types exactly, so every subclass needs its own entry: without one it falls through
+    # to BeCoMeAPIError and returns str(exc). The photo endpoint is public, so that text
+    # would be world-readable.
     StorageError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Storage temporarily unavailable"),
     StorageConfigurationError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Storage is not available"),
     StorageUploadError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Failed to upload photo"),

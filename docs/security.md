@@ -827,7 +827,10 @@ themselves. Allowed are `user_id`, `project_id`, `invitation_id`, `jti`, `sid`, 
 `status_code`, `duration_ms`, `row_count`, and the `reason` for refusing a request. The
 assistant's `assistant_turn` record also lists the sources a turn used, by number, title,
 section heading and layer; it never holds a source's excerpt, address or file path, or the
-question. Never
+question. The object storage failure records (`s3_upload_failed`, `s3_open_failed`,
+`s3_delete_failed` and the `s3_open_miss` record) carry the gateway's error code as
+`s3_error_code` and the HTTP status as `s3_http_status` when the gateway answered, never the
+gateway's message. Never
 logged, at any level: passwords and password hashes, raw JWTs, the CSRF cookie or header
 value, the email API key or bucket credentials, the `Authorization` header, any request or
 response body, raw email addresses, activation or reset tokens and the URLs carrying them,

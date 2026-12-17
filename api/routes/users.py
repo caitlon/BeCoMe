@@ -533,8 +533,8 @@ def get_user_photo(
         _photo_not_found("no_user_or_key", user_id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_PHOTO_NOT_FOUND)
 
-    # A storage fault must not surface here: this endpoint is public, and the raw
-    # exception text carries the bucket host and object key.
+    # A storage fault must not surface here: this endpoint is public, and the error
+    # behind a storage exception can name the bucket host and object key.
     try:
         stored = storage_service.open(user.photo_url)
     except StorageError as err:
