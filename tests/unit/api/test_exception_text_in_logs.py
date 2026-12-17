@@ -1116,6 +1116,33 @@ def test_a_parameter_named_like_a_sink_does_not_hide_the_sink_and_an_augmented_s
     ]
 
 
+def test_a_parameter_named_like_a_module_does_not_hide_the_module(tmp_path):
+    """
+    GIVEN functions whose parameters are named sys and traceback and read through them
+    WHEN the rule reads the module
+    THEN both reads are flagged, because a parameter hides only a name imported from them
+    """
+    # GIVEN
+    module = _write(
+        tmp_path,
+        "import sys\n"
+        "import traceback\n"
+        "def first(sys):\n"
+        "    return sys.exc_info()\n"
+        "def second(traceback):\n"
+        "    return traceback.format_exc()\n",
+    )
+
+    # WHEN
+    found = exception_text_violations(module)
+
+    # THEN
+    assert [(use.line, use.variable) for use in found] == [
+        (4, "sys.exc_info"),
+        (6, "traceback.format_exc"),
+    ]
+
+
 def test_a_lambda_parameter_hides_the_name_of_the_handler(tmp_path):
     """
     GIVEN a handler whose body defines a lambda with a parameter named like the exception and
