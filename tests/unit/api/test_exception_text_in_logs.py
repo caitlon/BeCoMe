@@ -42,8 +42,11 @@ and as a name imported from it (``from sys import last_value``; a relative impor
 ``print_exception`` and ``print_last``, a ``TracebackException`` built by its constructor or
 by ``from_exception``, ``sys.exc_info()``, ``sys.exception()`` and the attributes
 ``sys.last_value`` and ``sys.last_exc``, when read; ``sys.last_exc = None`` and ``del
-sys.last_value`` are not. A name imported from ``sys`` or ``traceback`` that a parameter of the
-enclosing function or lambda hides is not the import. The one exception is ``sys.exc_info()`` or
+sys.last_value`` are not, but ``sys.last_exc += x`` reads the value and is flagged. A name
+imported from ``sys`` or ``traceback`` that a parameter of the enclosing function or lambda hides
+is not the import. That shadowing covers those two modules only: the Sentry names and
+``warnings.warn`` are matched even when a parameter has the same name, so ``def f(warn=warn)``
+does not hide the sink. The one exception is ``sys.exc_info()`` or
 ``sys.exception()`` as the whole value of ``exc_info=`` on a logger call.
 ``traceback.format_tb`` is not among them: it prints frames, not the message.
 
@@ -370,7 +373,8 @@ class _ExceptionUseScanner(ast.NodeVisitor):
         self._modules: dict[str, str] = {}
         # Names imported from those modules: ``from traceback import format_exc``.
         self._from_imports: dict[str, tuple[str, str]] = {}
-        # Parameters of the functions and lambdas around the node: they hide an imported name.
+        # Parameters of the functions and lambdas around the node: they hide a name imported from
+        # ``sys`` or ``traceback``, never a sink.
         self._shadowed: frozenset[str] = frozenset()
         # Calls of ``sys.exc_info()`` that stand as the whole ``exc_info=`` of a logger call.
         self._allowed_reads: set[int] = set()
@@ -407,8 +411,15 @@ class _ExceptionUseScanner(ast.NodeVisitor):
         if isinstance(expression, ast.Attribute) and isinstance(expression.value, ast.Name):
             module = self._modules.get(expression.value.id)
             return None if module is None else (module, expression.attr)
-        if isinstance(expression, ast.Name) and expression.id not in self._shadowed:
-            return self._from_imports.get(expression.id)
+        if isinstance(expression, ast.Name):
+            resolved = self._from_imports.get(expression.id)
+            if (
+                resolved is not None
+                and resolved[0] != "warnings"
+                and expression.id in self._shadowed
+            ):
+                return None
+            return resolved
         return None
 
     def _builds_a_traceback_exception(self, node: ast.Call) -> bool:
@@ -431,7 +442,7 @@ class _ExceptionUseScanner(ast.NodeVisitor):
         if isinstance(func, ast.Name):
             if func.id == "print":
                 return "print"
-            if func.id in self._sentry_names and func.id not in self._shadowed:
+            if func.id in self._sentry_names:
                 return "sentry"
         elif isinstance(func, ast.Attribute):
             if func.attr in LOG_METHODS and _receiver_is_a_logger(func.value):
@@ -464,12 +475,13 @@ class _ExceptionUseScanner(ast.NodeVisitor):
             ):
                 self._allowed_reads.add(id(value))
 
-    def _flag_a_read(self, node: ast.Attribute | ast.Name) -> None:
+    def _flag_a_read(self, node: ast.Attribute | ast.Name, *, augmented: bool = False) -> None:
         """Flag a function or attribute of a watched module that reads the current exception.
 
-        Only a read counts: ``sys.last_exc = None`` and ``del sys.last_value`` write or delete.
+        Only a read counts: ``sys.last_exc = None`` and ``del sys.last_value`` write or delete,
+        while the target of ``sys.last_exc += x`` is read first (``augmented``).
         """
-        resolved = self._resolve(node) if isinstance(node.ctx, ast.Load) else None
+        resolved = self._resolve(node) if augmented or isinstance(node.ctx, ast.Load) else None
         if resolved is not None and resolved[1] in WATCHED_MODULES[resolved[0]]:
             self.uses.append(ExceptionUse(node.lineno, ast.unparse(node), "", allowed=False))
 
@@ -495,6 +507,12 @@ class _ExceptionUseScanner(ast.NodeVisitor):
     def visit_Name(self, node: ast.Name) -> None:
         """Flag a name imported from a watched module, such as ``format_exc``, when it is used."""
         self._flag_a_read(node)
+
+    def visit_AugAssign(self, node: ast.AugAssign) -> None:
+        """Flag ``sys.last_exc += x``, which reads the value before it writes."""
+        if isinstance(node.target, ast.Attribute | ast.Name):
+            self._flag_a_read(node.target, augmented=True)
+        self.generic_visit(node)
 
     def visit_If(self, node: ast.If) -> None:
         """Start a scope for the body of ``if isinstance(<name>, <exception class>)``."""
@@ -1056,6 +1074,45 @@ def test_a_store_of_a_sys_attribute_and_an_import_hidden_by_a_parameter_are_not_
 
     # THEN
     assert [(use.line, use.variable) for use in found] == [(11, "exc_info"), (13, "format_exc")]
+
+
+def test_a_parameter_named_like_a_sink_does_not_hide_the_sink_and_an_augmented_store_reads(
+    tmp_path,
+):
+    """
+    GIVEN a Sentry name and warn imported and rebound as parameters of the same name, and
+        an augmented assignment to sys.last_exc
+    WHEN the rule reads the module
+    THEN both sinks are still flagged, and so is the augmented assignment
+    """
+    # GIVEN
+    module = _write(
+        tmp_path,
+        "import sys\n"
+        "from sentry_sdk import capture_message\n"
+        "from warnings import warn\n"
+        "def first(capture_message=capture_message):\n"
+        "    try:\n"
+        "        run()\n"
+        "    except ValueError as e:\n"
+        "        capture_message(str(e))\n"
+        "def second(warn=warn):\n"
+        "    try:\n"
+        "        run()\n"
+        "    except ValueError as e:\n"
+        "        warn(str(e))\n"
+        "sys.last_exc += 'x'\n",
+    )
+
+    # WHEN
+    found = exception_text_violations(module)
+
+    # THEN
+    assert [(use.line, use.variable) for use in found] == [
+        (8, "e"),
+        (13, "e"),
+        (14, "sys.last_exc"),
+    ]
 
 
 def test_a_lambda_parameter_hides_the_name_of_the_handler(tmp_path):
