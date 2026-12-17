@@ -50,7 +50,8 @@ LOG_METHODS = frozenset(
 
 # Field names that must never appear as an ``extra`` key. Substring matching, so
 # ``reset_token`` and ``api_key`` are caught by ``token`` and ``api_key`` alike. The list
-# follows the never-logged list of ``docs/security.md``: credentials, email addresses, raw ids.
+# covers the credentials and addresses of the never-logged list of ``docs/security.md`` and
+# further identifier name parts.
 FORBIDDEN_KEY_PARTS = (
     "password",
     "passwd",
@@ -381,8 +382,9 @@ class _ExtraResolver:
 
         A public function can be called from another module, which this walk does not read, so
         its ``**kwargs`` stay unresolved. So do those of a private function that nothing in the
-        module calls or that is used as a value. A keyword that names a parameter of the
-        function does not reach ``**kwargs``.
+        module calls, that is used as a value, or that an attribute of its name reaches through
+        a receiver the walk cannot match (a subclass, ``other.f``). A keyword that names a
+        parameter of the function does not reach ``**kwargs``.
         """
         if not function.name.startswith("_"):
             self._unread(expression, function)
@@ -395,10 +397,12 @@ class _ExtraResolver:
         called = False
         for ref in ast.walk(self.tree):
             if not (
-                isinstance(ref, (ast.Name, ast.Attribute))
-                and _called_name(ref) == function.name
-                and self._target(ref) is function
+                isinstance(ref, (ast.Name, ast.Attribute)) and _called_name(ref) == function.name
             ):
+                continue
+            if self._target(ref) is not function:
+                if isinstance(ref, ast.Attribute):
+                    self._unread(expression, function)
                 continue
             call = self.parents[ref]
             if not (isinstance(call, ast.Call) and call.func is ref):
@@ -583,6 +587,25 @@ def test_the_guard_actually_catches_a_bad_key(tmp_path):
     # THEN
     assert "event" in keys
     assert any(part in key for key in keys for part in FORBIDDEN_KEY_PARTS)
+
+
+@pytest.mark.parametrize("part", FORBIDDEN_KEY_PARTS)
+def test_every_forbidden_key_part_is_flagged_in_any_case(tmp_path, part):
+    """
+    GIVEN a log call with a key made of one forbidden name part, in lower and in mixed case
+    WHEN the guard collects the forbidden keys
+    THEN both are flagged
+    """
+    # GIVEN
+    keys = [part, part.title()]
+    fields = ", ".join(f'"{key}": 1' for key in keys)
+    module = _write(tmp_path, f'logger.info("m", extra={{"event": "x", {fields}}})\n')
+
+    # WHEN
+    found = [key for key, _ in _forbidden_keys(module)]
+
+    # THEN
+    assert found == keys
 
 
 def test_the_guard_reads_real_log_calls():
@@ -903,6 +926,20 @@ def test_a_call_or_keyword_is_matched_to_the_right_definition(tmp_path, source, 
             '    logger.info("m", **{"extra": fields})\n',
             "{'extra': fields}",
             id="extra-inside-a-spread-into-a-log-call",
+        ),
+        pytest.param(
+            'def work(t):\n    fields = {"event": "x"}\n    fields.setdefault("password", t)\n'
+            '    logger.info("m", extra=fields)\n',
+            "fields",
+            id="setdefault",
+        ),
+        pytest.param(
+            "class Base:\n    def _log(self, **fields):\n"
+            '        logger.info("m", extra={"event": "x", **fields})\n\n'
+            '    def go(self):\n        self._log(reason="r")\n\n\n'
+            "class Child(Base):\n    def go(self, t):\n        self._log(password=t)\n",
+            "fields",
+            id="private-kwargs-reached-through-a-subclass",
         ),
         pytest.param(
             'def _log(**fields):\n    logger.info("m", extra=fields)\n',
