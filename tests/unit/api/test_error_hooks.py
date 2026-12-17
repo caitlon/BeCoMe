@@ -288,9 +288,10 @@ class TestUnraisableHook:
             if found.exception_type == "RuntimeError"
         ]
         assert record.levelno == logging.ERROR
+        err = capsys.readouterr().err
         for marker in (text, shown):
             capture.assert_text_absent(marker)
-            assert marker not in capsys.readouterr().err
+            assert marker not in err
 
     def test_an_unraisable_without_an_exception_value_is_logged_without_a_trace(self, capture):
         """
@@ -393,10 +394,11 @@ class TestSentryEnvelopes:
         assert (value["type"], value["value"]) == ("RuntimeError", "")
         assert value["mechanism"]["type"] == "logging"
         assert value["mechanism"]["handled"] is True
+        err = capsys.readouterr().err
         for marker in (text, shown):
             assert marker.encode() not in sent
             capture.assert_text_absent(marker)
-            assert marker not in capsys.readouterr().err
+            assert marker not in err
 
     def test_an_uncaught_exception_reaches_sentry_through_logging_without_its_text(
         self, sentry_events, hooks, capture, capsys

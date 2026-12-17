@@ -13,6 +13,8 @@ from langchain_postgres import PGEngine, PGVectorStore
 from langchain_postgres.v2.hybrid_search_config import HybridSearchConfig
 from psycopg import sql
 
+from api.error_hooks import loop_exception_handler
+
 # PostgreSQL's own identifier limit is 63 bytes. langchain-postgres 0.0.18 escapes
 # table_name in create_collection's own CREATE TABLE call (PGEngine.ainit_vectorstore_table
 # doubles an embedded double quote), but open_store's later PGVectorStore/AsyncPGVectorStore
@@ -87,13 +89,23 @@ def make_engine(url: str, *, statement_timeout_ms: int | None = None) -> PGEngin
             f"-c statement_timeout={statement_timeout_ms} "
             f"-c idle_in_transaction_session_timeout={_IDLE_IN_TRANSACTION_TIMEOUT_MS}"
         )
-    return PGEngine.from_connection_string(
+    engine = PGEngine.from_connection_string(
         url=url,
         pool_pre_ping=True,
         pool_recycle=300,
         pool_timeout=10,
         connect_args=connect_args,
     )
+    # _loop is the library's own background loop, shared by every PGEngine of the process,
+    # and it has no public accessor. Every query runs there, so it gets the handler that
+    # logs a failure by type instead of asyncio's default, which prints the exception's repr.
+    loop = getattr(engine, "_loop", None)
+    if loop is not None:
+        if loop.is_running():
+            loop.call_soon_threadsafe(loop.set_exception_handler, loop_exception_handler)
+        else:
+            loop.set_exception_handler(loop_exception_handler)
+    return engine
 
 
 _STAGING_SUFFIX = "_staging"

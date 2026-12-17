@@ -1070,7 +1070,9 @@ puts the `repr()` of its context into a log message (for a task nobody awaited, 
 The lifespan installs `api/error_hooks.py` in their place at startup and puts the previous four
 back at shutdown, even if another step of the shutdown raises. While the app runs, the handlers
 cover the server's event loop, the assistant's engine-closing loop (`_close_engine` in
-`api/assistant/deps.py`), every thread, and every unraisable and uncaught exception. Each handler
+`api/assistant/deps.py`), the background loop that the vector store's connection pool runs its
+queries on (`make_engine` in `api/assistant/rag/store.py` sets it), every thread, and every
+unraisable and uncaught exception. Each handler
 logs a literal message on the `api.runtime` logger with the exception type and the exception as
 `exc_info`. None logs the asyncio context's message, task or future, the thread, or the unraisable
 object, and none calls the handler it replaced, since those end in the defaults that print the

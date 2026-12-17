@@ -1,5 +1,7 @@
 """Unit tests for store.py that need no database."""
 
+import asyncio
+import threading
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -11,6 +13,7 @@ from api.assistant.rag.store import (
     open_store,
     staging_table,
 )
+from api.error_hooks import loop_exception_handler
 
 
 def test_make_engine_refuses_an_empty_url():
@@ -87,6 +90,83 @@ class TestMakeEngineSurvivesDroppedConnections:
             "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000"
         )
         assert connect_args["keepalives"] == 1
+
+
+class TestMakeEngineHandlesTheLibraryLoop:
+    """make_engine puts the log-by-type handler on the loop the pool runs its queries on."""
+
+    @staticmethod
+    def _engine_on(loop):
+        engine = MagicMock()
+        engine._loop = loop
+        return engine
+
+    def test_a_running_loop_gets_the_handler_through_the_loop_itself(self):
+        """
+        GIVEN the library's background loop, running on a daemon thread
+        WHEN the engine is made
+        THEN the loop's exception handler becomes loop_exception_handler, set from the
+             loop's own thread
+        """
+        # GIVEN
+        loop = asyncio.new_event_loop()
+        thread = threading.Thread(target=loop.run_forever, daemon=True)
+        thread.start()
+        try:
+            with patch(
+                "api.assistant.rag.store.PGEngine.from_connection_string",
+                return_value=self._engine_on(loop),
+            ):
+                # WHEN
+                make_engine(_URL)
+
+            # THEN: a round trip through the loop runs after the scheduled call
+            async def read_handler():
+                return loop.get_exception_handler()
+
+            handler = asyncio.run_coroutine_threadsafe(read_handler(), loop).result(timeout=5)
+            assert handler is loop_exception_handler
+        finally:
+            loop.call_soon_threadsafe(loop.stop)
+            thread.join(timeout=5)
+            loop.close()
+
+    def test_a_stopped_loop_gets_the_handler_directly(self):
+        """
+        GIVEN a loop that is not running
+        WHEN the engine is made
+        THEN the loop's exception handler is loop_exception_handler at once
+        """
+        # GIVEN
+        loop = asyncio.new_event_loop()
+        try:
+            with patch(
+                "api.assistant.rag.store.PGEngine.from_connection_string",
+                return_value=self._engine_on(loop),
+            ):
+                # WHEN
+                make_engine(_URL)
+
+            # THEN
+            assert loop.get_exception_handler() is loop_exception_handler
+        finally:
+            loop.close()
+
+    def test_an_engine_without_a_loop_is_returned_untouched(self):
+        """
+        GIVEN a library version whose engine has no _loop attribute
+        WHEN the engine is made
+        THEN make_engine still returns the engine
+        """
+        # GIVEN
+        engine = MagicMock(spec=[])
+
+        with patch("api.assistant.rag.store.PGEngine.from_connection_string", return_value=engine):
+            # WHEN
+            result = make_engine(_URL)
+
+        # THEN
+        assert result is engine
 
 
 class TestOpenStoreMissingCollection:
