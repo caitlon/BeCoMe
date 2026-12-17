@@ -1,14 +1,18 @@
 """Unit tests for RailwayBucketStorageService."""
 
-from collections.abc import Callable
+import json
+import logging
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
-from io import BytesIO
+from io import BytesIO, StringIO
+from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError, ParamValidationError
 
+from api.logging_config import JsonLogFormatter, SafeTextFormatter
 from api.services.storage.exceptions import (
     StorageConfigurationError,
     StorageDeleteError,
@@ -35,13 +39,14 @@ def _settings(**overrides: object) -> MagicMock:
 def _client_error(
     code: str | None,
     *,
-    status: int | None = None,
+    status: object | None = None,
     message: str | None = None,
 ) -> ClientError:
     """Build a botocore ClientError the way the S3 response parser would.
 
     :param code: Error code; None mimics an empty ``<Code/>`` element.
-    :param status: HTTP status for ``ResponseMetadata``; the block is left out when None.
+    :param status: HTTP status for ``ResponseMetadata``, of any type so a malformed one can be
+        built; the block is left out when None.
     :param message: Gateway message; defaults to the code.
     """
     response: dict[str, object] = {
@@ -49,7 +54,8 @@ def _client_error(
     }
     if status is not None:
         response["ResponseMetadata"] = {"HTTPStatusCode": status, "HTTPHeaders": {}}
-    return ClientError(response, "GetObject")
+    # The botocore stub types Code as str and the status as int; the tests build both malformed.
+    return ClientError(response, "GetObject")  # type: ignore[arg-type]
 
 
 class TestInit:
@@ -513,12 +519,13 @@ _FAILING_OPERATIONS = [
 
 
 @pytest.fixture(params=_FAILING_OPERATIONS)
-def operation(request) -> _FailingOperation:
+def operation(request: pytest.FixtureRequest) -> _FailingOperation:
     """Each storage operation that logs an ERROR record on failure."""
-    return request.param
+    param: _FailingOperation = request.param
+    return param
 
 
-def _fail(operation: _FailingOperation, error: Exception):
+def _fail(operation: _FailingOperation, error: Exception) -> tuple[Any, Exception]:
     """Run an operation whose client raises ``error``.
 
     :return: The ERROR log call and the storage exception that was raised.
@@ -555,6 +562,20 @@ class TestGatewayErrorFields:
         """Without ResponseMetadata the record has the code and no status key."""
         # GIVEN
         error = _client_error("AccessDenied")
+
+        # WHEN
+        call, _ = _fail(operation, error)
+
+        # THEN
+        extra = call[1]["extra"]
+        assert extra["s3_error_code"] == "AccessDenied"
+        assert "s3_http_status" not in extra
+
+    @pytest.mark.parametrize("status", ["403", True], ids=["string", "bool"])
+    def test_leaves_out_a_status_that_is_not_an_integer(self, operation, status):
+        """A string or a bool is no HTTP status, so the key is absent and the code stays."""
+        # GIVEN
+        error = _client_error("AccessDenied", status=status)
 
         # WHEN
         call, _ = _fail(operation, error)
@@ -612,3 +633,63 @@ class TestGatewayErrorFields:
         assert sentinel not in str(raised)
         assert str(raised) == operation.message
         assert raised.__cause__ is error
+
+
+@pytest.fixture
+def formatted_storage_logs() -> Iterator[dict[str, StringIO]]:
+    """Attach the production JSON and text formatters to the storage logger.
+
+    The logger's handlers, level and propagation are put back afterwards.
+
+    :return: The streams the two handlers write to, keyed ``json`` and ``text``.
+    """
+    logger = logging.getLogger("api.service.storage")
+    saved = (logger.handlers[:], logger.level, logger.propagate)
+    streams = {"json": StringIO(), "text": StringIO()}
+    formatters: dict[str, logging.Formatter] = {
+        "json": JsonLogFormatter(),
+        "text": SafeTextFormatter(),
+    }
+    for name, stream in streams.items():
+        handler = logging.StreamHandler(stream)
+        handler.setFormatter(formatters[name])
+        logger.addHandler(handler)
+    logger.setLevel(logging.ERROR)
+    logger.propagate = False
+    try:
+        yield streams
+    finally:
+        logger.handlers[:] = saved[0]
+        logger.setLevel(saved[1])
+        logger.propagate = saved[2]
+
+
+class TestFormattedFailureRecords:
+    """A failure record, run through the real formatters, keeps the fields and drops the message."""
+
+    def test_the_gateway_message_survives_neither_formatter(
+        self, operation, formatted_storage_logs
+    ):
+        """The JSON line has the code and status; no output holds the message, traceback included."""
+        # GIVEN
+        sentinel = f"sentinel-{uuid4().hex}"
+        error = _client_error("AccessDenied", status=403, message=sentinel)
+        client = MagicMock()
+        getattr(client, operation.client_method).side_effect = error
+        service = RailwayBucketStorageService(_settings(), client=client)
+
+        # WHEN
+        with pytest.raises(operation.error_type):
+            operation.call(service)
+
+        # THEN
+        json_output = formatted_storage_logs["json"].getvalue()
+        text_output = formatted_storage_logs["text"].getvalue()
+        record = json.loads(json_output)
+        assert record["event"] == operation.event
+        assert record["s3_error_code"] == "AccessDenied"
+        assert record["s3_http_status"] == 403
+        assert "ClientError" in record["exception"]
+        assert "ClientError" in text_output
+        assert sentinel not in json_output
+        assert sentinel not in text_output
