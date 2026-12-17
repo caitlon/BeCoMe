@@ -738,9 +738,12 @@ class TestAssistantRouterGating:
         env.pop("RAILWAY_ENVIRONMENT_NAME", None)
         snippet = (
             "import sys\n"
+            "from tests import network_guard\n"
+            "network_guard.install()\n"
             "import api.main\n"
             "print('assistant_loaded=' + str('api.routes.assistant' in sys.modules))\n"
             "print('package_loaded=' + str('api.assistant' in sys.modules))\n"
+            "assert not network_guard.attempts, network_guard.attempts\n"
         )
 
         # WHEN
@@ -750,10 +753,12 @@ class TestAssistantRouterGating:
             env=env,
             capture_output=True,
             text=True,
-            check=True,
+            timeout=120,
+            check=False,
         )
 
         # THEN
+        assert result.returncode == 0, result.stderr[-2000:]
         marker_lines = [
             line for line in result.stdout.splitlines() if line.startswith("assistant_loaded=")
         ]
@@ -936,6 +941,8 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         env.pop("RAILWAY_ENVIRONMENT_NAME", None)
         snippet = (
             "import sys\n"
+            "from tests import network_guard\n"
+            "network_guard.install()\n"
             "import api.main\n"
             f"libraries = {_ASSISTANT_LIBRARIES!r}\n"
             "print('loaded=' + ' '.join(sorted(\n"
@@ -943,6 +950,7 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
             "    if name == 'api.assistant' or name.startswith('api.assistant.')\n"
             "    or name.split('.')[0] in libraries\n"
             ")))\n"
+            "assert not network_guard.attempts, network_guard.attempts\n"
         )
         result = subprocess.run(  # noqa: S603 - fixed argv, no shell; sys.executable is trusted
             [sys.executable, "-c", snippet],
@@ -950,8 +958,10 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
             env=env,
             capture_output=True,
             text=True,
-            check=True,
+            timeout=120,
+            check=False,
         )
+        assert result.returncode == 0, result.stderr[-2000:]
         (line,) = [row for row in result.stdout.splitlines() if row.startswith("loaded=")]
         return line.removeprefix("loaded=").split()
 
