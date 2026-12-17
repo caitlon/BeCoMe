@@ -16,7 +16,7 @@ import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import patch
 
 import pytest
@@ -352,8 +352,14 @@ class TestFalsyException:
 
         loop_exception_handler(loop, {"exception": exc})
         thread_excepthook(
-            SimpleNamespace(
-                exc_type=_FalsyError, exc_value=exc, exc_traceback=exc.__traceback__, thread=None
+            cast(
+                "threading.ExceptHookArgs",
+                SimpleNamespace(
+                    exc_type=_FalsyError,
+                    exc_value=exc,
+                    exc_traceback=exc.__traceback__,
+                    thread=None,
+                ),
             )
         )
         unraisable_hook(
