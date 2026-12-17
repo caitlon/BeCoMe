@@ -1,10 +1,13 @@
 """Unit tests for RailwayBucketStorageService."""
 
+from collections.abc import Callable
+from dataclasses import dataclass
 from io import BytesIO
 from unittest.mock import MagicMock, patch
+from uuid import uuid4
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError, ParamValidationError
 
 from api.services.storage.exceptions import (
     StorageConfigurationError,
@@ -29,9 +32,24 @@ def _settings(**overrides: object) -> MagicMock:
     return settings
 
 
-def _client_error(code: str) -> ClientError:
-    """Build a botocore ClientError carrying the given error code."""
-    return ClientError({"Error": {"Code": code, "Message": code}}, "GetObject")
+def _client_error(
+    code: str | None,
+    *,
+    status: int | None = None,
+    message: str | None = None,
+) -> ClientError:
+    """Build a botocore ClientError the way the S3 response parser would.
+
+    :param code: Error code; None mimics an empty ``<Code/>`` element.
+    :param status: HTTP status for ``ResponseMetadata``; the block is left out when None.
+    :param message: Gateway message; defaults to the code.
+    """
+    response: dict[str, object] = {
+        "Error": {"Code": code, "Message": (code or "") if message is None else message}
+    }
+    if status is not None:
+        response["ResponseMetadata"] = {"HTTPStatusCode": status, "HTTPHeaders": {}}
+    return ClientError(response, "GetObject")
 
 
 class TestInit:
@@ -120,8 +138,9 @@ class TestUpload:
         service = RailwayBucketStorageService(_settings(), client=client)
 
         # WHEN/THEN
-        with pytest.raises(StorageUploadError, match="Failed to upload"):
+        with pytest.raises(StorageUploadError, match="Failed to upload") as raised:
             service.upload(b"image data", "image/jpeg", "user-123")
+        assert str(raised.value) == "Failed to upload file"
 
     def test_logs_success_with_size_and_duration(self):
         """A successful upload logs an s3_upload event with size and timing."""
@@ -237,8 +256,9 @@ class TestOpen:
         service = RailwayBucketStorageService(_settings(), client=client)
 
         # WHEN/THEN
-        with pytest.raises(StorageError, match="Failed to read"):
+        with pytest.raises(StorageError, match="Failed to read") as raised:
             service.open("profiles/user/denied.jpg")
+        assert str(raised.value) == "Failed to read file"
 
     def test_raises_storage_error_on_non_client_error(self):
         """A non-ClientError failure is treated as a real error, not absence."""
@@ -265,6 +285,57 @@ class TestOpen:
         # THEN
         assert mock_logger.info.call_args[1]["extra"]["event"] == "s3_open_miss"
         mock_logger.error.assert_not_called()
+
+    @pytest.mark.parametrize("code", ["NoSuchKey", "NoSuchBucket"])
+    def test_miss_event_names_the_gateway_code_and_status(self, code):
+        """The miss record tells a missing key from a missing bucket."""
+        # GIVEN
+        client = MagicMock()
+        client.get_object.side_effect = _client_error(code, status=404)
+        service = RailwayBucketStorageService(_settings(), client=client)
+
+        # WHEN
+        with patch("api.services.storage.railway_bucket_storage_service.logger") as mock_logger:
+            service.open("profiles/user/missing.jpg")
+
+        # THEN
+        extra = mock_logger.info.call_args[1]["extra"]
+        assert extra["event"] == "s3_open_miss"
+        assert extra["s3_error_code"] == code
+        assert extra["s3_http_status"] == 404
+
+    def test_miss_event_leaves_out_the_status_the_gateway_did_not_give(self):
+        """A miss without response metadata carries the code and no status key."""
+        # GIVEN
+        client = MagicMock()
+        client.get_object.side_effect = _client_error("NoSuchKey")
+        service = RailwayBucketStorageService(_settings(), client=client)
+
+        # WHEN
+        with patch("api.services.storage.railway_bucket_storage_service.logger") as mock_logger:
+            service.open("profiles/user/missing.jpg")
+
+        # THEN
+        extra = mock_logger.info.call_args[1]["extra"]
+        assert extra["s3_error_code"] == "NoSuchKey"
+        assert "s3_http_status" not in extra
+
+    def test_miss_event_does_not_carry_the_gateway_message(self):
+        """The gateway message of a miss reaches neither the message nor any field."""
+        # GIVEN
+        sentinel = f"sentinel-{uuid4().hex}"
+        client = MagicMock()
+        client.get_object.side_effect = _client_error("NoSuchKey", status=404, message=sentinel)
+        service = RailwayBucketStorageService(_settings(), client=client)
+
+        # WHEN
+        with patch("api.services.storage.railway_bucket_storage_service.logger") as mock_logger:
+            service.open("profiles/user/missing.jpg")
+
+        # THEN
+        call = mock_logger.info.call_args
+        assert sentinel not in repr(call.args)
+        assert all(sentinel not in repr(value) for value in call[1]["extra"].values())
 
     def test_logs_the_reported_size_and_the_time_to_headers(self):
         """The open event reports ContentLength and how long the headers took.
@@ -339,8 +410,9 @@ class TestDelete:
         service = RailwayBucketStorageService(_settings(), client=client)
 
         # WHEN/THEN
-        with pytest.raises(StorageDeleteError, match="Failed to delete"):
+        with pytest.raises(StorageDeleteError, match="Failed to delete") as raised:
             service.delete("profiles/user/abc.jpg")
+        assert str(raised.value) == "Failed to delete file"
 
     def test_logs_success_event(self):
         """A successful delete logs an s3_delete event."""
@@ -372,3 +444,171 @@ class TestDelete:
         # THEN
         assert mock_logger.error.call_args[1]["extra"]["event"] == "s3_delete_failed"
         assert mock_logger.error.call_args[1]["exc_info"] is not None
+
+
+class TestIsNotFound:
+    """Tests for reading an S3 error as an absent object."""
+
+    @pytest.mark.parametrize("code", ["NoSuchKey", "NoSuchBucket", "404", "NotFound"])
+    def test_true_for_a_missing_object_code(self, code):
+        """A missing-object or missing-bucket code counts as absence."""
+        # WHEN/THEN
+        assert RailwayBucketStorageService._is_not_found(_client_error(code)) is True
+
+    @pytest.mark.parametrize("code", [None, "", "AccessDenied"])
+    def test_false_for_an_absent_or_other_code(self, code):
+        """An empty, missing or unrelated code is not absence; None is not read as "None"."""
+        # WHEN/THEN
+        assert RailwayBucketStorageService._is_not_found(_client_error(code)) is False
+
+    def test_false_for_a_non_client_error(self):
+        """An error that is not a ClientError is never absence."""
+        # WHEN/THEN
+        assert RailwayBucketStorageService._is_not_found(RuntimeError("NoSuchKey")) is False
+
+
+@dataclass(frozen=True)
+class _FailingOperation:
+    """One storage operation, how to call it and what its failure looks like."""
+
+    client_method: str
+    call: Callable[[RailwayBucketStorageService], object]
+    error_type: type[Exception]
+    message: str
+    event: str
+
+
+_FAILING_OPERATIONS = [
+    pytest.param(
+        _FailingOperation(
+            "put_object",
+            lambda service: service.upload(b"image data", "image/jpeg", "user-123"),
+            StorageUploadError,
+            "Failed to upload file",
+            "s3_upload_failed",
+        ),
+        id="upload",
+    ),
+    pytest.param(
+        _FailingOperation(
+            "get_object",
+            lambda service: service.open("profiles/user/abc.jpg"),
+            StorageError,
+            "Failed to read file",
+            "s3_open_failed",
+        ),
+        id="open",
+    ),
+    pytest.param(
+        _FailingOperation(
+            "delete_object",
+            lambda service: service.delete("profiles/user/abc.jpg"),
+            StorageDeleteError,
+            "Failed to delete file",
+            "s3_delete_failed",
+        ),
+        id="delete",
+    ),
+]
+
+
+@pytest.fixture(params=_FAILING_OPERATIONS)
+def operation(request) -> _FailingOperation:
+    """Each storage operation that logs an ERROR record on failure."""
+    return request.param
+
+
+def _fail(operation: _FailingOperation, error: Exception):
+    """Run an operation whose client raises ``error``.
+
+    :return: The ERROR log call and the storage exception that was raised.
+    """
+    client = MagicMock()
+    getattr(client, operation.client_method).side_effect = error
+    service = RailwayBucketStorageService(_settings(), client=client)
+    with (
+        patch("api.services.storage.railway_bucket_storage_service.logger") as mock_logger,
+        pytest.raises(operation.error_type) as raised,
+    ):
+        operation.call(service)
+    return mock_logger.error.call_args, raised.value
+
+
+class TestGatewayErrorFields:
+    """The failure records carry the gateway's code and status, never its message."""
+
+    def test_carries_the_code_and_the_http_status(self, operation):
+        """A ClientError with a code and a status puts both on the record."""
+        # GIVEN
+        error = _client_error("AccessDenied", status=403)
+
+        # WHEN
+        call, _ = _fail(operation, error)
+
+        # THEN
+        extra = call[1]["extra"]
+        assert extra["event"] == operation.event
+        assert extra["s3_error_code"] == "AccessDenied"
+        assert extra["s3_http_status"] == 403
+
+    def test_leaves_out_the_status_when_response_metadata_is_missing(self, operation):
+        """Without ResponseMetadata the record has the code and no status key."""
+        # GIVEN
+        error = _client_error("AccessDenied")
+
+        # WHEN
+        call, _ = _fail(operation, error)
+
+        # THEN
+        extra = call[1]["extra"]
+        assert extra["s3_error_code"] == "AccessDenied"
+        assert "s3_http_status" not in extra
+
+    @pytest.mark.parametrize("code", ["", None], ids=["empty", "none"])
+    def test_leaves_out_an_empty_code(self, operation, code):
+        """An empty <Code/> element parses to no code, so the key is absent."""
+        # GIVEN
+        error = _client_error(code, status=500)
+
+        # WHEN
+        call, _ = _fail(operation, error)
+
+        # THEN
+        extra = call[1]["extra"]
+        assert "s3_error_code" not in extra
+        assert extra["s3_http_status"] == 500
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            ParamValidationError(report="x"),
+            EndpointConnectionError(endpoint_url="https://bucket.invalid"),
+            RuntimeError("boom"),
+        ],
+        ids=["param-validation", "endpoint-connection", "plain-exception"],
+    )
+    def test_adds_nothing_for_an_error_without_a_gateway_response(self, operation, error):
+        """An error that never reached the gateway has neither field."""
+        # WHEN
+        call, _ = _fail(operation, error)
+
+        # THEN
+        extra = call[1]["extra"]
+        assert "s3_error_code" not in extra
+        assert "s3_http_status" not in extra
+
+    def test_the_gateway_message_reaches_neither_the_record_nor_the_exception(self, operation):
+        """A runtime sentinel in the gateway message appears nowhere we emit or raise."""
+        # GIVEN
+        sentinel = f"sentinel-{uuid4().hex}"
+        error = _client_error("AccessDenied", status=403, message=sentinel)
+
+        # WHEN
+        call, raised = _fail(operation, error)
+
+        # THEN
+        assert sentinel not in repr(call.args)
+        assert all(sentinel not in repr(value) for value in call[1]["extra"].values())
+        assert sentinel not in str(raised)
+        assert str(raised) == operation.message
+        assert raised.__cause__ is error

@@ -34,6 +34,45 @@ def _elapsed_ms(start: float) -> float:
     return round((perf_counter() - start) * 1000.0, 1)
 
 
+def _gateway_code(exc: Exception) -> str | None:
+    """Return the error code the S3 gateway answered with, when it gave one.
+
+    :param exc: Exception raised by the S3 client.
+    :return: The code of a ``ClientError`` as a non-empty string, else None. An
+        empty ``<Code/>`` element parses to None and is reported as None too.
+    """
+    from botocore.exceptions import ClientError
+
+    if not isinstance(exc, ClientError):
+        return None
+    code = exc.response.get("Error", {}).get("Code")
+    return code if isinstance(code, str) and code else None
+
+
+def _gateway_error_fields(exc: Exception) -> dict[str, str | int]:
+    """Build the log fields that describe a failure of the S3 gateway.
+
+    Only the gateway's error code and the HTTP status are read. Its message is
+    never read: it can quote the bucket host or the object key. A field the
+    gateway did not give is left out, so the record never carries a null.
+
+    :param exc: Exception raised by the S3 client.
+    :return: ``s3_error_code`` and ``s3_http_status`` where present, and an
+        empty dict for any exception that is not a ``ClientError``.
+    """
+    from botocore.exceptions import ClientError
+
+    fields: dict[str, str | int] = {}
+    code = _gateway_code(exc)
+    if code is not None:
+        fields["s3_error_code"] = code
+    if isinstance(exc, ClientError):
+        status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        if isinstance(status, int) and not isinstance(status, bool):
+            fields["s3_http_status"] = status
+    return fields
+
+
 class RailwayBucketStorageService(StorageService):
     """Store profile photos in a Railway Storage Bucket over the S3 API.
 
@@ -110,9 +149,10 @@ class RailwayBucketStorageService(StorageService):
                     "user_id": user_id,
                     "key": key,
                     "duration_ms": _elapsed_ms(start),
+                    **_gateway_error_fields(exc),
                 },
             )
-            raise StorageUploadError(f"Failed to upload file: {exc}") from exc
+            raise StorageUploadError("Failed to upload file") from exc
         logger.info(
             "S3 upload",
             extra={
@@ -146,6 +186,7 @@ class RailwayBucketStorageService(StorageService):
                         "event": "s3_open_miss",
                         "key": key,
                         "duration_ms": _elapsed_ms(start),
+                        **_gateway_error_fields(exc),
                     },
                 )
                 return None
@@ -156,9 +197,10 @@ class RailwayBucketStorageService(StorageService):
                     "event": "s3_open_failed",
                     "key": key,
                     "duration_ms": _elapsed_ms(start),
+                    **_gateway_error_fields(exc),
                 },
             )
-            raise StorageError(f"Failed to read file: {exc}") from exc
+            raise StorageError("Failed to read file") from exc
         content_type: str = response.get("ContentType") or "application/octet-stream"
         content_length: int | None = response.get("ContentLength")
         # duration_ms is the time to the bucket's response headers, not to the last
@@ -193,9 +235,10 @@ class RailwayBucketStorageService(StorageService):
                     "event": "s3_delete_failed",
                     "key": key,
                     "duration_ms": _elapsed_ms(start),
+                    **_gateway_error_fields(exc),
                 },
             )
-            raise StorageDeleteError(f"Failed to delete file: {exc}") from exc
+            raise StorageDeleteError("Failed to delete file") from exc
         logger.info(
             "S3 delete",
             extra={"event": "s3_delete", "key": key, "duration_ms": _elapsed_ms(start)},
@@ -209,9 +252,4 @@ class RailwayBucketStorageService(StorageService):
         :param exc: Exception raised by the S3 client.
         :return: True for a missing-object / missing-bucket error.
         """
-        from botocore.exceptions import ClientError
-
-        if isinstance(exc, ClientError):
-            code = str(exc.response.get("Error", {}).get("Code", ""))
-            return code in _NOT_FOUND_CODES
-        return False
+        return _gateway_code(exc) in _NOT_FOUND_CODES
