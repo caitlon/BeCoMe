@@ -753,6 +753,7 @@ class TestAssistantRouterGating:
             env=env,
             capture_output=True,
             text=True,
+            timeout=120,
             check=False,
         )
 
@@ -957,6 +958,7 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
             env=env,
             capture_output=True,
             text=True,
+            timeout=120,
             check=False,
         )
         assert result.returncode == 0, result.stderr[-2000:]
