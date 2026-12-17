@@ -1077,9 +1077,10 @@ on the `traceback` functions `format_exc`, `print_exc`, `format_exception`,
 `format_exception_only`, `print_exception` and `print_last`, on a `TracebackException` built by
 its constructor or by `from_exception`, and on `sys.exc_info()`,
 `sys.exception()`, `sys.last_value` and `sys.last_exc`, wherever they are called or referenced,
-except `exc_info=sys.exc_info()` and `exc_info=sys.exception()` on a logger call. A store to or a
-delete of `sys.last_value` and `sys.last_exc`, and a parameter that shadows an imported `sys` or
-`traceback` name, are not reads. `exc_info` is allowed on logger calls only. The rule does not follow a value derived from an exception, such as
+except `exc_info=sys.exc_info()` and `exc_info=sys.exception()` on a logger call. A plain
+assignment to or a delete of `sys.last_value` and `sys.last_exc` is not a read, while `+=` is, and a
+parameter hides a name imported from `sys` or `traceback` but never a module or a sink. `exc_info`
+is allowed on logger calls only. The rule does not follow a value derived from an exception, such as
 `message = str(error)`, an exception kept in a container or an attribute, or text put into the
 message of a new exception. The docstring of the test module lists everything else it does not
 follow.

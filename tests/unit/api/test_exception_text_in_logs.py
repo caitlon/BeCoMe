@@ -75,7 +75,8 @@ from a result), in an attribute (``self.last = e``) or returned by a function, a
 unannotated parameter of a helper, a logger whose name does not end in ``logger`` or ``log``,
 ``isinstance`` in a conditional expression, a comprehension or after an early exit, and a
 name rebound inside a narrowed body. A logger method bound to another name (``log_error =
-logger.error``) and ``getattr(logger, ...)`` are not logger calls to it, and it does not cover
+logger.error``), a sink bound to another name by assignment (``send = capture_message``) and
+``getattr(logger, ...)`` are not calls to it, and it does not cover
 ``warnings.warn_explicit`` or the sinks ``span.set_data``,
 ``span.set_attribute``, ``scope.set_transaction_name``, the ``scope.fingerprint`` attribute
 and ``sys.stderr.write``.
