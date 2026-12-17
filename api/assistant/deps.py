@@ -177,7 +177,9 @@ def get_docs_retriever() -> DocsRetriever:
 def _close_engine(engine: PGEngine) -> None:
     """Close an engine that no one will use, recording a failed close without raising it.
 
-    Runs in a worker thread, with no event loop of its own to reuse.
+    Runs in a worker thread, with no event loop of its own to reuse. The temporary loop needs no
+    exception handler: ``close()`` runs the pool's disposal on the library's shared loop, which
+    ``make_engine`` gives the app's handler, and only awaits its result here.
 
     :param engine: The engine to dispose of.
     """

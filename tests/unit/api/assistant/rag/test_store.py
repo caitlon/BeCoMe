@@ -3,6 +3,7 @@
 from unittest.mock import MagicMock, patch
 
 import pytest
+from langchain_postgres import PGEngine
 
 from api.assistant.rag.store import (
     CollectionUnavailableError,
@@ -11,6 +12,8 @@ from api.assistant.rag.store import (
     open_store,
     staging_table,
 )
+from api.error_hooks import loop_exception_handler
+from tests import network_guard
 
 
 def test_make_engine_refuses_an_empty_url():
@@ -25,6 +28,7 @@ def test_make_engine_refuses_an_empty_url():
 
 
 _URL = "postgresql+psycopg://user:pw@host:5432/corpus"  # pragma: allowlist secret
+_LOOPBACK_URL = "postgresql+psycopg://user:pw@127.0.0.1:1/corpus"  # pragma: allowlist secret
 
 
 class TestMakeEngineSurvivesDroppedConnections:
@@ -87,6 +91,37 @@ class TestMakeEngineSurvivesDroppedConnections:
             "-c statement_timeout=30000 -c idle_in_transaction_session_timeout=60000"
         )
         assert connect_args["keepalives"] == 1
+
+
+class TestMakeEngineHandlesTheLibraryLoop:
+    """make_engine puts the log-by-type handler on the loop the pool runs its queries on."""
+
+    def test_a_real_engine_gets_the_handler_on_the_librarys_loop(self):
+        """
+        GIVEN the real PGEngine, which builds a lazy async pool and starts the library's
+              background loop without connecting
+        WHEN the engine is made
+        THEN the loop's exception handler is loop_exception_handler
+        AND no connection was opened or refused
+        """
+        # GIVEN
+        refused_before = len(network_guard.attempts)
+        # the library's loop is shared by every engine of the process, so put its handler back
+        shared_loop = PGEngine._default_loop
+        previous = shared_loop.get_exception_handler() if shared_loop is not None else None
+        engine = None
+        try:
+            # WHEN
+            engine = make_engine(_LOOPBACK_URL)
+
+            # THEN
+            assert engine._loop.get_exception_handler() is loop_exception_handler
+            assert engine._pool.sync_engine.pool.checkedin() == 0
+            assert engine._pool.sync_engine.pool.checkedout() == 0
+            assert len(network_guard.attempts) == refused_before
+        finally:
+            if engine is not None:
+                engine._loop.set_exception_handler(previous)
 
 
 class TestOpenStoreMissingCollection:

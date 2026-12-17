@@ -258,21 +258,22 @@ def _reduce_exception_values(event: "Event", hint: "Hint") -> None:
 def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     """Reduce the request data of an event to what the error tracker may receive.
 
-    Used as ``before_send``, the hook every event of the SDK passes, the unraisable-exception
-    hook's and the logging integration's included. Keeps the request headers
-    named in ``ALLOWED_REQUEST_HEADERS``, drops cookies, body, environment and query string,
-    removes the client address from the user, and removes the ``ip`` field from the data of log
-    breadcrumbs and from the event extras. In the breadcrumb of an outgoing request it cuts the
-    credentials, the query and the fragment off ``url`` and ``url.full``, drops such an address
-    when it cannot be parsed, and drops ``http.query``, ``http.fragment``, ``url.query`` and
-    ``url.fragment``. It also sets the ``value`` of every exception in the
-    event to the empty string, except two kinds. A database error keeps the first line of the
-    message cut at the first quote mark, plus the SQLSTATE and the constraint, table and column
-    names; the ``DETAIL`` line and the SQL statement are dropped. An exception of a class marked
-    with :func:`api.db.error_text.keeps_its_message` keeps the first line of its message. A
-    failed connection also sets the tag ``db.connection_failure`` to a fixed reason label. An
-    event without a request, or with fields of an unexpected type, is passed through otherwise
-    unchanged, so the filter never raises and never drops an event.
+    Used as ``before_send``, the hook every event of the SDK passes, the logging integration's and
+    the SDK's unraisable-exception hook's included (that hook handles unraisable exceptions outside
+    the app's lifespan; inside it the app's own hook logs them and the logging integration reports
+    them). Keeps the request headers named in ``ALLOWED_REQUEST_HEADERS``, drops cookies, body,
+    environment and query string, removes the client address from the user, and removes the ``ip``
+    field from the data of log breadcrumbs and from the event extras. In the breadcrumb of an
+    outgoing request it cuts the credentials, the query and the fragment off ``url`` and
+    ``url.full``, drops such an address when it cannot be parsed, and drops ``http.query``,
+    ``http.fragment``, ``url.query`` and ``url.fragment``. It also sets the ``value`` of every
+    exception in the event to the empty string, except two kinds. A database error keeps the first
+    line of the message cut at the first quote mark, plus the SQLSTATE and the constraint, table and
+    column names; the ``DETAIL`` line and the SQL statement are dropped. An exception of a class
+    marked with :func:`api.db.error_text.keeps_its_message` keeps the first line of its message. A
+    failed connection also sets the tag ``db.connection_failure`` to a fixed reason label. An event
+    without a request, or with fields of an unexpected type, is passed through otherwise unchanged,
+    so the filter never raises and never drops an event.
 
     :param event: The event the SDK is about to send, modified in place.
     :param hint: SDK hint for the event; its ``exc_info`` is used to find the database errors and

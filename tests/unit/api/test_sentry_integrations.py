@@ -1,9 +1,10 @@
 """Tests of what the app's Sentry set-up does around the SDK, through the envelopes it sends.
 
 The set-up passes a logging integration, switches four integrations off, attaches no stack to a
-message and relies on the SDK's own integrations for the unraisable-exception hook and for
-dropping a duplicate event. Each test starts Sentry with the app's own initialisation, hooks
-included, on a transport that keeps every envelope.
+message and relies on the SDK's own integrations for dropping a duplicate event and, outside the
+app's lifespan, for the unraisable-exception hook (inside it ``api/error_hooks.py`` logs an
+unraisable exception and the logging integration reports it). Each test starts Sentry with the
+app's own initialisation, hooks included, on a transport that keeps every envelope.
 """
 
 import importlib.util
