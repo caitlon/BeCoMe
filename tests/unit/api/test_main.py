@@ -738,9 +738,12 @@ class TestAssistantRouterGating:
         env.pop("RAILWAY_ENVIRONMENT_NAME", None)
         snippet = (
             "import sys\n"
+            "from tests import network_guard\n"
+            "network_guard.install()\n"
             "import api.main\n"
             "print('assistant_loaded=' + str('api.routes.assistant' in sys.modules))\n"
             "print('package_loaded=' + str('api.assistant' in sys.modules))\n"
+            "assert not network_guard.attempts, network_guard.attempts\n"
         )
 
         # WHEN
@@ -936,6 +939,8 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
         env.pop("RAILWAY_ENVIRONMENT_NAME", None)
         snippet = (
             "import sys\n"
+            "from tests import network_guard\n"
+            "network_guard.install()\n"
             "import api.main\n"
             f"libraries = {_ASSISTANT_LIBRARIES!r}\n"
             "print('loaded=' + ' '.join(sorted(\n"
@@ -943,6 +948,7 @@ class TestAssistantLibrariesStayOutOfDeployedProcesses:
             "    if name == 'api.assistant' or name.startswith('api.assistant.')\n"
             "    or name.split('.')[0] in libraries\n"
             ")))\n"
+            "assert not network_guard.attempts, network_guard.attempts\n"
         )
         result = subprocess.run(  # noqa: S603 - fixed argv, no shell; sys.executable is trusted
             [sys.executable, "-c", snippet],

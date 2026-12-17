@@ -813,12 +813,17 @@ class TestConnectionFailureLabel:
 _WITHOUT_PSYCOPG3 = """
 import sys
 sys.path.insert(0, sys.argv[1])
+from tests import network_guard
+
+network_guard.install()
+
 sys.modules["psycopg"] = None  # an import of psycopg 3 now raises ImportError
 import psycopg2
 from api.db.error_text import connection_failure_label
 
 error = psycopg2.OperationalError('connection to server at "h", port 1 failed: Connection refused')
 print(connection_failure_label(error))
+assert not network_guard.attempts, network_guard.attempts
 """
 
 
