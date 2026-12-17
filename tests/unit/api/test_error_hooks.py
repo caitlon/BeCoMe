@@ -72,6 +72,7 @@ class _Capture(logging.Handler):
 @pytest.fixture
 def capture() -> Iterator[_Capture]:
     """Attach the capturing handler to ``api.runtime`` alone, whatever logging state is global."""
+    gc.collect()  # garbage of earlier tests must not reach this capture
     logger = logging.getLogger("api.runtime")
     handler = _Capture()
     saved = (logger.handlers[:], logger.level, logger.propagate, logger.disabled)
@@ -127,25 +128,51 @@ def _lose_a_task(loop: asyncio.AbstractEventLoop, text: str) -> None:
     gc.collect()
 
 
-class _FailsWhenCollected:
-    """An object whose finaliser raises, which the interpreter reports as unraisable."""
+def _failing_finaliser(text: str, shown: str) -> object:
+    """Build an object whose finaliser raises, which the interpreter reports as unraisable.
+
+    ``shown`` stands in for everything the default hook prints besides the exception: it is the
+    object's ``repr()`` and ``str()`` and the finaliser's qualified name, which the interpreter
+    puts into the message of the report.
+    """
+
+    class Failing:
+        def __del__(self) -> None:
+            raise RuntimeError(text)
+
+        def __repr__(self) -> str:
+            return shown
+
+        __str__ = __repr__
+
+    Failing.__del__.__qualname__ = shown
+    return Failing()
+
+
+class _Shown:
+    """An object whose ``repr()`` and ``str()`` are a marker the hooks must never log."""
 
     def __init__(self, text: str) -> None:
         self._text = text
 
-    def __del__(self) -> None:
-        raise RuntimeError(self._text)
+    def __repr__(self) -> str:
+        return self._text
+
+    __str__ = __repr__
 
 
 class TestEventLoopHandler:
     """The handler logs the type of an unretrieved exception and nothing from the context."""
 
-    def test_an_unretrieved_task_exception_is_logged_without_its_message(self, capture, loop):
+    def test_an_unretrieved_task_exception_is_logged_without_its_message(
+        self, capture, loop, capsys
+    ):
         """
         GIVEN a loop with the handler set
         WHEN a task raises an exception that nobody retrieves and the task is collected
         THEN an ERROR record names the exception type and the context keys
-        AND the exception's message is in no message, no field and no formatted line
+        AND the exception's message is in no message, no field, no formatted line and not on
+            stderr
         """
         text = _sentinel()
         loop.set_exception_handler(loop_exception_handler)
@@ -154,10 +181,11 @@ class TestEventLoopHandler:
 
         (record,) = capture.events("event_loop_exception")
         assert record.levelno == logging.ERROR
-        assert record.exception_type == "RuntimeError"  # type: ignore[attr-defined]
-        assert "exception" in record.context_keys  # type: ignore[attr-defined]
+        assert record.exception_type == "RuntimeError"
+        assert "exception" in record.context_keys
         assert any("RuntimeError" in line for line in capture.lines)
         capture.assert_text_absent(text)
+        assert text not in capsys.readouterr().err
 
     def test_the_default_handler_would_log_the_message(self, loop):
         """
@@ -187,7 +215,7 @@ class TestEventLoopHandler:
 
         (record,) = capture.events("event_loop_error")
         assert record.levelno == logging.WARNING
-        assert record.context_keys == ["message", "task"]  # type: ignore[attr-defined]
+        assert record.context_keys == ["message", "task"]
         capture.assert_text_absent(text)
 
 
@@ -214,8 +242,7 @@ class TestThreadHook:
         thread.join()
 
         (record,) = capture.events("thread_exception")
-        assert record.exception_type == "ValueError"  # type: ignore[attr-defined]
-        capture.assert_text_absent(f"worker-{text}")
+        assert record.exception_type == "ValueError"
         capture.assert_text_absent(text)
         sent = _envelope_bytes(sentry_events())
         (event,) = sentry_events().items("event")
@@ -244,42 +271,50 @@ class TestUnraisableHook:
     def test_a_failing_finaliser_stays_out_of_logs_and_stderr(self, hooks, capture, capsys):
         """
         GIVEN the hooks installed
-        WHEN the finaliser of an object raises an exception whose message holds a marker
+        WHEN the finaliser of an object raises an exception whose message holds a marker, on
+             an object whose repr and finaliser name hold another marker
         THEN an ERROR record names the exception type
-        AND the marker is in no record, no formatted line and not on stderr
+        AND neither marker is in any record, any formatted line or on stderr
         """
-        text = _sentinel()
+        text, shown = _sentinel(), _sentinel()
 
-        victim = _FailsWhenCollected(text)
+        victim = _failing_finaliser(text, shown)
         del victim
         gc.collect()
 
-        (record,) = capture.events("unraisable_exception")
+        (record,) = [
+            found
+            for found in capture.events("unraisable_exception")
+            if found.exception_type == "RuntimeError"
+        ]
         assert record.levelno == logging.ERROR
-        assert record.exception_type == "RuntimeError"  # type: ignore[attr-defined]
-        capture.assert_text_absent(text)
-        assert text not in capsys.readouterr().err
+        for marker in (text, shown):
+            capture.assert_text_absent(marker)
+            assert marker not in capsys.readouterr().err
 
     def test_an_unraisable_without_an_exception_value_is_logged_without_a_trace(self, capture):
         """
         GIVEN an unraisable whose exception value is missing
         WHEN the hook is called
         THEN an ERROR record is written with the type and no traceback
+        AND neither the note nor the repr and str of the object is in any record or line
         """
+        shown = _sentinel()
         unraisable = SimpleNamespace(
             exc_type=RuntimeError,
             exc_value=None,
             exc_traceback=None,
             err_msg=_sentinel(),
-            object=object(),
+            object=_Shown(shown),
         )
 
-        unraisable_hook(unraisable)  # type: ignore[arg-type]
+        unraisable_hook(unraisable)
 
         (record,) = capture.events("unraisable_exception")
         assert record.exc_info is None
-        assert record.exception_type == "RuntimeError"  # type: ignore[attr-defined]
+        assert record.exception_type == "RuntimeError"
         capture.assert_text_absent(unraisable.err_msg)
+        capture.assert_text_absent(shown)
 
 
 class TestUncaughtHook:
@@ -300,9 +335,16 @@ class TestUncaughtHook:
 
         (record,) = capture.events("uncaught_exception")
         assert record.levelno == logging.ERROR
-        assert record.exception_type == "ValueError"  # type: ignore[attr-defined]
+        assert record.exception_type == "ValueError"
         capture.assert_text_absent(text)
         assert text not in capsys.readouterr().err
+
+
+def _only_exception_value(kept: KeepEnvelopes) -> dict[str, Any]:
+    """Return the one exception value of the one event the transport received."""
+    (event,) = kept.items("event")
+    (value,) = event["exception"]["values"]
+    return dict(value)
 
 
 class TestSentryEnvelopes:
@@ -328,6 +370,59 @@ class TestSentryEnvelopes:
         assert (value["type"], value["value"]) == ("RuntimeError", "")
         assert text.encode() not in sent
         capture.assert_text_absent(text)
+
+    def test_an_unraisable_exception_reaches_sentry_through_logging_without_its_text(
+        self, sentry_events, hooks, capture, capsys
+    ):
+        """
+        GIVEN Sentry started by the app's own initialisation and the hooks installed
+        WHEN a finaliser raises an exception whose message holds a marker, on an object whose
+             repr holds another
+        THEN Sentry received one event with the type and an empty value, from the logging
+             integration and marked handled
+        AND neither marker is in any envelope, any record or on stderr
+        """
+        text, shown = _sentinel(), _sentinel()
+
+        victim = _failing_finaliser(text, shown)
+        del victim
+        gc.collect()
+
+        sent = _envelope_bytes(sentry_events())
+        value = _only_exception_value(sentry_events())
+        assert (value["type"], value["value"]) == ("RuntimeError", "")
+        assert value["mechanism"]["type"] == "logging"
+        assert value["mechanism"]["handled"] is True
+        for marker in (text, shown):
+            assert marker.encode() not in sent
+            capture.assert_text_absent(marker)
+            assert marker not in capsys.readouterr().err
+
+    def test_an_uncaught_exception_reaches_sentry_through_logging_without_its_text(
+        self, sentry_events, hooks, capture, capsys
+    ):
+        """
+        GIVEN Sentry started by the app's own initialisation and the hooks installed
+        WHEN ``sys.excepthook`` is called with an exception whose message holds a marker
+        THEN Sentry received one event with the type and an empty value, from the logging
+             integration and marked handled
+        AND the marker is in no envelope, no record and not on stderr
+        """
+        text = _sentinel()
+
+        try:
+            raise ValueError(text)
+        except ValueError as error:
+            sys.excepthook(type(error), error, error.__traceback__)
+
+        sent = _envelope_bytes(sentry_events())
+        value = _only_exception_value(sentry_events())
+        assert (value["type"], value["value"]) == ("ValueError", "")
+        assert value["mechanism"]["type"] == "logging"
+        assert value["mechanism"]["handled"] is True
+        assert text.encode() not in sent
+        capture.assert_text_absent(text)
+        assert text not in capsys.readouterr().err
 
 
 class TestInstall:

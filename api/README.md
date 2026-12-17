@@ -97,6 +97,7 @@ api/
 ├── exceptions.py       # API exception hierarchy
 ├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
 ├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
+├── error_hooks.py      # Loop, thread, unraisable and uncaught-exception handlers that log the type, never the message
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```
 

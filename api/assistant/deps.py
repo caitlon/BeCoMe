@@ -63,6 +63,7 @@ from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import Settings, get_settings
 from api.db.models import User
 from api.db.session import get_session
+from api.error_hooks import loop_exception_handler
 from api.exceptions import ValidationError
 from api.middleware.rate_limit import LIMIT_ASSISTANT_CHAT, limiter
 from api.schemas.assistant import AssistantChatRequest
@@ -177,12 +178,15 @@ def get_docs_retriever() -> DocsRetriever:
 def _close_engine(engine: PGEngine) -> None:
     """Close an engine that no one will use, recording a failed close without raising it.
 
-    Runs in a worker thread, with no event loop of its own to reuse.
+    Runs in a worker thread, with no event loop of its own to reuse, so it makes one and gives
+    it the application's loop exception handler.
 
     :param engine: The engine to dispose of.
     """
     try:
-        asyncio.run(engine.close())
+        with asyncio.Runner() as runner:
+            runner.get_loop().set_exception_handler(loop_exception_handler)
+            runner.run(engine.close())
     except Exception as exc:
         logger.warning(
             "Assistant engine close failed",

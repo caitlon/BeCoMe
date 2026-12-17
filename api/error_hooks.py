@@ -68,20 +68,36 @@ def loop_exception_handler(loop: asyncio.AbstractEventLoop, context: dict[str, A
     )
 
 
-def thread_excepthook(args: threading.ExceptHookArgs) -> None:
-    """Log an exception that ended a thread, without the thread's name.
+def _log_failure(
+    message: str, event: str, exc_type: type[BaseException], exc_value: BaseException | None
+) -> None:
+    """Log one failure with its type and traceback, and nothing else from the hook's arguments.
 
-    ``SystemExit`` is ignored, as the default hook does.
+    :param message: The literal log message.
+    :param event: The ``event`` field of the record.
+    :param exc_type: Class of the exception.
+    :param exc_value: The exception, or ``None`` when the interpreter gave none.
+    """
+    logger.error(
+        message,
+        # exc_info: the formatters print the type and the frames, never the message
+        exc_info=exc_value,
+        extra={"event": event, "exception_type": exc_type.__name__},
+    )
+
+
+def thread_excepthook(args: threading.ExceptHookArgs) -> None:
+    """Log an exception that ended a thread, without reading the thread.
+
+    The hook never reads ``args.thread``, because thread names are chosen by code and may hold
+    text. ``SystemExit`` is ignored, as the default hook does.
 
     :param args: The exception, its traceback and the thread.
     """
     if args.exc_type is SystemExit:
         return
-    logger.error(
-        "Unhandled exception in a thread",
-        # exc_info: the formatters print the type and the frames, never the message
-        exc_info=args.exc_value,
-        extra={"event": "thread_exception", "exception_type": args.exc_type.__name__},
+    _log_failure(
+        "Unhandled exception in a thread", "thread_exception", args.exc_type, args.exc_value
     )
 
 
@@ -90,11 +106,11 @@ def unraisable_hook(unraisable: "sys.UnraisableHookArgs") -> None:
 
     :param unraisable: The exception and the object and message the interpreter attached.
     """
-    logger.error(
+    _log_failure(
         "Unraisable exception",
-        # exc_info: the formatters print the type and the frames, never the message
-        exc_info=unraisable.exc_value,
-        extra={"event": "unraisable_exception", "exception_type": unraisable.exc_type.__name__},
+        "unraisable_exception",
+        unraisable.exc_type,
+        unraisable.exc_value,
     )
 
 
@@ -107,12 +123,7 @@ def uncaught_excepthook(
     :param exc_value: The exception.
     :param exc_traceback: Its traceback; the exception carries it too.
     """
-    logger.error(
-        "Uncaught exception",
-        # exc_info: the formatters print the type and the frames, never the message
-        exc_info=exc_value,
-        extra={"event": "uncaught_exception", "exception_type": exc_type.__name__},
-    )
+    _log_failure("Uncaught exception", "uncaught_exception", exc_type, exc_value)
 
 
 def install_error_hooks(loop: asyncio.AbstractEventLoop) -> Callable[[], None]:

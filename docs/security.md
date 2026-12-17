@@ -1062,26 +1062,33 @@ carries one fixed reason label, `(connection failure: <label>)`, and the Sentry 
 `too_many_connections`, `unavailable`, `ssl`, `refused`, `timeout`, `dns`, `unreachable`, `closed`
 and `other`. The host, address, port, user and database name never appear.
 
-Each channel that can carry the text of an exception is closed on its own, because the formatters
-and the Sentry filter act on a logged traceback only. A traceback prints the class name only, as
-above. Four hooks of the
-interpreter and the event loop print the message on their own, past the formatters, to stderr,
-which Railway keeps: the loop's default handler, which puts the `repr()` of its context into a log
-message (for a task nobody awaited, that `repr()` holds `exception=<Type('message')>`),
-`threading.excepthook`, `sys.unraisablehook` and `sys.excepthook`. The lifespan installs
-`api/error_hooks.py` in their place at startup and puts the previous four back at shutdown, even if
-another step of the shutdown raises. Each handler logs a literal message on the `api.runtime`
-logger with the exception type and the exception as `exc_info`. None logs the asyncio context's
-message, task or future, the thread, or the unraisable object, and none calls the handler it
-replaced, since those end in the defaults that print the message. What stays on stderr is uvicorn's
-own startup output and anything printed before the lifespan starts. Sentry still receives the
-failure. Of the SDK's default integrations, `ExcepthookIntegration`, `ThreadingIntegration` and
-`UnraisablehookIntegration` are on under sentry-sdk 3.0.2, and `AsyncioIntegration` is not. The
-handlers log at ERROR, which the logging integration turns into an event whose exception value the
-filter empties. For a thread, the threading integration has captured the exception already, and the
-dedupe integration drops the event of the log record. `tests/unit/api/test_error_hooks.py` runs each
-path with a marker text and looks for it in the output of both formatters, in the serialized
-envelopes and on stderr.
+The formatters and the Sentry filter act on a logged traceback only, and a traceback prints the
+class name only, as above. Four hooks of the interpreter and the event loop print the message on
+their own, past the formatters, to stderr, which Railway keeps: the loop's default handler, which
+puts the `repr()` of its context into a log message (for a task nobody awaited, that `repr()` holds
+`exception=<Type('message')>`), `threading.excepthook`, `sys.unraisablehook` and `sys.excepthook`.
+The lifespan installs `api/error_hooks.py` in their place at startup and puts the previous four
+back at shutdown, even if another step of the shutdown raises. While the app runs, the handlers
+cover the server's event loop, the assistant's engine-closing loop (`_close_engine` in
+`api/assistant/deps.py`), every thread, and every unraisable and uncaught exception. Each handler
+logs a literal message on the `api.runtime` logger with the exception type and the exception as
+`exc_info`. None logs the asyncio context's message, task or future, the thread, or the unraisable
+object, and none calls the handler it replaced, since those end in the defaults that print the
+message.
+
+Before the lifespan starts and after it restores the previous hooks, the interpreter's defaults
+apply again. The `warnings` module and the `handleError` method of `logging` still write to
+stderr, and so does uvicorn's own startup output.
+
+Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration`,
+`ThreadingIntegration` and `UnraisablehookIntegration` are on, and `AsyncioIntegration` is not.
+For an unraisable or an uncaught exception, the hooks above replace the integrations' own hooks,
+so the event now comes through the logging integration (mechanism `logging`, marked handled)
+with an exception value that the filter empties. A thread still comes through the threading
+integration, which captures the exception before the hook runs, and the dedupe integration drops
+the event of the log record. `tests/unit/api/test_error_hooks.py` runs the loop, thread,
+unraisable and uncaught paths with a marker text and looks for it in the output of both
+formatters, in the serialized envelopes and on stderr.
 
 The browser SDK needs its own guard, since the reset link carries its token in the query
 string: `frontend/src/main.tsx` installs `beforeSend` and `beforeBreadcrumb` hooks
