@@ -23,8 +23,8 @@ The keys come from more than the literal ``extra={...}``. The resolver follows
 What it cannot follow it reports as unresolved: a parameter other than the ``**kwargs`` of a
 private function, an attribute, a call into another module, a comprehension, a computed key, a
 name rebound by a loop, a tuple or ``with``, a dict that is bound to another name, passed to a
-call or changed by ``update`` or ``|=``, a private function that nothing calls, that is used
-as a value or that is reached through a receiver it cannot match, and a ``**`` spread into a log
+call or changed by ``update``, ``setdefault`` or ``|=``, a private function that nothing calls,
+that is used as a value or that is reached through an attribute it cannot match, and a ``**`` spread into a log
 call. Only the top-level keys of ``extra`` are read. An unresolved expression fails
 ``test_every_extra_field_name_can_be_read`` unless it is in ``ALLOWED_UNRESOLVED`` with the
 reason it is safe.
