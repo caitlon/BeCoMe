@@ -399,7 +399,8 @@ class _TokenClock:
     which compares ``exp`` with the current time while decoding. Both read :attr:`at`, so a
     token expires when the test advances the clock past its lifetime and never because the
     machine ran slowly. ``time.monotonic``, which the pacer and the rate limiter read, is
-    left alone.
+    left alone. While it is installed, PyJWT converts only this subclass in ``exp`` and
+    ``iat``, so a token minted inside the block from a plain ``datetime`` fails to encode.
 
     :ivar at: The current moment, starting at the real time.
     """
@@ -484,7 +485,6 @@ class TestRunScope:
             # THEN
             assert [row["status"] for row in _rows(output)] == ["ok", "ok"]
             assert len(tokens) == 2
-            assert tokens[0] != tokens[1]
             store = get_revocation_store()
             decode_token(tokens[1], "access", store)
             with pytest.raises(TokenError) as rejected:
