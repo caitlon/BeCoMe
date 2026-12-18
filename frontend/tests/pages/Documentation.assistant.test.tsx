@@ -48,6 +48,7 @@ describe('Documentation assistant section', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   async function renderDocumentation() {
@@ -56,18 +57,25 @@ describe('Documentation assistant section', () => {
     return render(<Documentation />);
   }
 
-  // Waits for the guide's mock factory to finish, however long a loaded machine takes, then
-  // for the rest of the import and the loader's callbacks, and lets React render the result.
-  // Speed changes how long this takes, never what the assertions after it see.
+  // Vitest tracks a dynamic import while it fetches the module and waits a tick after the
+  // fetch ends; from there to the mock factory takes only microtasks, which that tick drains.
+  // So once vi.dynamicImportSettled() returns, an import the page started has entered the
+  // factory and counted itself in guide.loads, however slow the machine.
+
+  // Waits for the guide's import to reach its factory, then for the factory to finish however
+  // long a loaded machine takes, then for the rest of the import and the loader's callbacks,
+  // and lets React render the result. Speed changes how long this takes, never what the
+  // assertions after it see.
   async function settleGuide() {
     await act(async () => {
+      await vi.dynamicImportSettled();
+      if (guide.loads === 0) throw new Error('The page never started importing the guide');
       await guide.settled;
       await vi.dynamicImportSettled();
     });
   }
 
-  // For a build that must not import the guide at all: there is no factory to wait for, so
-  // this waits for every import the page started, which would include the guide's.
+  // For a build that must not import the guide at all, where there is no factory to wait for.
   async function settleImports() {
     await act(async () => {
       await vi.dynamicImportSettled();
@@ -135,7 +143,6 @@ describe('Documentation assistant section', () => {
       expect(container.querySelectorAll('section[id]')).toHaveLength(5);
       expect(guide.loads).toBe(1);
       expect(consoleError).toHaveBeenCalledWith('[ERROR] Assistant guide failed to load', expect.anything());
-      consoleError.mockRestore();
     });
 
     it('drops the TOC entry together with a section that throws while rendering', async () => {
@@ -151,7 +158,6 @@ describe('Documentation assistant section', () => {
       for (const button of buttons) expect(button).toHaveAccessibleName();
       expect(container.querySelector('#assistant')).not.toBeInTheDocument();
       expect(consoleError).toHaveBeenCalledWith('[ERROR] React rendering error', expect.anything());
-      consoleError.mockRestore();
     });
 
     it('puts the section between visualization and the glossary', async () => {
