@@ -6,9 +6,14 @@ vi.mock('@/contexts/AuthContext', () => unauthenticatedAuthMock);
 
 vi.mock('framer-motion', () => framerMotionMock);
 
-// Counts how often the guide module is evaluated, and can make that import fail
-// the way a stale hashed chunk does after a deploy.
-const guide = vi.hoisted(() => ({ loads: 0, fails: false, sectionThrows: false }));
+// Counts how often the guide module is evaluated, can make that import fail the way a
+// stale hashed chunk does after a deploy, and settles once its mock factory has finished.
+const guide = vi.hoisted(() => ({
+  loads: 0,
+  fails: false,
+  sectionThrows: false,
+  settled: Promise.resolve(),
+}));
 
 describe('Documentation assistant section', () => {
   beforeEach(() => {
@@ -18,18 +23,26 @@ describe('Documentation assistant section', () => {
     guide.loads = 0;
     guide.fails = false;
     guide.sectionThrows = false;
+    let markSettled = () => {};
+    guide.settled = new Promise<void>((resolve) => {
+      markSettled = resolve;
+    });
     // Registered per test, not hoisted: a hoisted factory runs once per file.
     vi.doMock('@/components/assistant/AssistantGuide', async (importOriginal) => {
       guide.loads += 1;
-      if (guide.fails) throw new Error('chunk failed');
-      const original = await importOriginal<typeof import('@/components/assistant/AssistantGuide')>();
-      if (!guide.sectionThrows) return original;
-      return {
-        ...original,
-        AssistantDocsSection: () => {
-          throw new Error('section failed');
-        },
-      };
+      try {
+        if (guide.fails) throw new Error('chunk failed');
+        const original = await importOriginal<typeof import('@/components/assistant/AssistantGuide')>();
+        if (!guide.sectionThrows) return original;
+        return {
+          ...original,
+          AssistantDocsSection: () => {
+            throw new Error('section failed');
+          },
+        };
+      } finally {
+        markSettled();
+      }
     });
   });
 
@@ -43,6 +56,24 @@ describe('Documentation assistant section', () => {
     return render(<Documentation />);
   }
 
+  // Waits for the guide's mock factory to finish, however long a loaded machine takes, then
+  // for the rest of the import and the loader's callbacks, and lets React render the result.
+  // Speed changes how long this takes, never what the assertions after it see.
+  async function settleGuide() {
+    await act(async () => {
+      await guide.settled;
+      await vi.dynamicImportSettled();
+    });
+  }
+
+  // For a build that must not import the guide at all: there is no factory to wait for, so
+  // this waits for every import the page started, which would include the guide's.
+  async function settleImports() {
+    await act(async () => {
+      await vi.dynamicImportSettled();
+    });
+  }
+
   function tocButtons() {
     const nav = screen.getByRole('navigation', { name: /table of contents|obsah/i });
     return within(nav).getAllByRole('button');
@@ -53,9 +84,7 @@ describe('Documentation assistant section', () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', '');
 
       const { container } = await renderDocumentation();
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await settleImports();
 
       expect(tocButtons()).toHaveLength(5);
       expect(container.querySelector('#assistant')).not.toBeInTheDocument();
@@ -69,8 +98,9 @@ describe('Documentation assistant section', () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       const { container } = await renderDocumentation();
+      await settleGuide();
 
-      expect(await screen.findByRole('heading', { level: 2, name: 'Assistant' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Assistant' })).toBeInTheDocument();
       expect(container.querySelector('#assistant')).toBeInTheDocument();
       expect(tocButtons()).toHaveLength(6);
       expect(within(screen.getByRole('navigation', { name: /table of contents/i })).getByRole('button', { name: 'Assistant' })).toBeInTheDocument();
@@ -86,7 +116,8 @@ describe('Documentation assistant section', () => {
       // First paint, before the import has resolved.
       expect(tocButtons()).toHaveLength(5);
       expect(container.querySelector('#assistant')).not.toBeInTheDocument();
-      await screen.findByRole('heading', { level: 2, name: 'Assistant' });
+      await settleGuide();
+      expect(screen.getByRole('heading', { level: 2, name: 'Assistant' })).toBeInTheDocument();
     });
 
     it('keeps the page intact, with no empty TOC button, when the module fails to load', async () => {
@@ -95,9 +126,7 @@ describe('Documentation assistant section', () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { container } = await renderDocumentation();
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await settleGuide();
 
       const buttons = tocButtons();
       expect(buttons).toHaveLength(5);
@@ -105,6 +134,7 @@ describe('Documentation assistant section', () => {
       expect(container.querySelector('#assistant')).not.toBeInTheDocument();
       expect(container.querySelectorAll('section[id]')).toHaveLength(5);
       expect(guide.loads).toBe(1);
+      expect(consoleError).toHaveBeenCalledWith('[ERROR] Assistant guide failed to load', expect.anything());
       consoleError.mockRestore();
     });
 
@@ -114,14 +144,13 @@ describe('Documentation assistant section', () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { container } = await renderDocumentation();
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await settleGuide();
 
       const buttons = tocButtons();
       expect(buttons).toHaveLength(5);
       for (const button of buttons) expect(button).toHaveAccessibleName();
       expect(container.querySelector('#assistant')).not.toBeInTheDocument();
+      expect(consoleError).toHaveBeenCalledWith('[ERROR] React rendering error', expect.anything());
       consoleError.mockRestore();
     });
 
@@ -129,7 +158,8 @@ describe('Documentation assistant section', () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       const { container } = await renderDocumentation();
-      await screen.findByRole('heading', { level: 2, name: 'Assistant' });
+      await settleGuide();
+      expect(screen.getByRole('heading', { level: 2, name: 'Assistant' })).toBeInTheDocument();
 
       const ids = Array.from(container.querySelectorAll('section[id]')).map((s) => s.id);
       expect(ids).toEqual(['getting-started', 'expert-opinions', 'results', 'visualization', 'assistant', 'glossary']);
@@ -139,7 +169,8 @@ describe('Documentation assistant section', () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       await renderDocumentation();
-      await screen.findByRole('heading', { level: 2, name: 'Assistant' });
+      await settleGuide();
+      expect(screen.getByRole('heading', { level: 2, name: 'Assistant' })).toBeInTheDocument();
 
       expect(screen.getByText('Explain this result').tagName).toBe('STRONG');
       expect(screen.getByText("Hide my opinions from other members' assistant").tagName).toBe('STRONG');
@@ -150,7 +181,8 @@ describe('Documentation assistant section', () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       await renderDocumentation();
-      await screen.findByRole('heading', { level: 2, name: 'Assistant' });
+      await settleGuide();
+      expect(screen.getByRole('heading', { level: 2, name: 'Assistant' })).toBeInTheDocument();
 
       const where = screen.getByText(/Sign in and click the assistant button/);
       expect(where.textContent).toBe("Sign in and click the assistant button  in the top bar. On a project's result page, Explain this result opens the assistant with that project already selected.");
@@ -164,8 +196,9 @@ describe('Documentation assistant section', () => {
       await i18n.changeLanguage('cs');
 
       await renderDocumentation();
+      await settleGuide();
 
-      expect(await screen.findByRole('heading', { level: 2, name: 'Asistent' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: 'Asistent' })).toBeInTheDocument();
       expect(screen.getByText('Za hodinu můžete poslat nejvýše 60 zpráv. Po dosažení limitu vám asistent řekne, kolik minut počkat.')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: 'Zásady ochrany osobních údajů' })).toHaveAttribute('href', '/privacy');
       const where = screen.getByText(/klikněte na tlačítko asistenta/);
