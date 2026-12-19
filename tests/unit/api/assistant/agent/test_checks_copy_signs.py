@@ -30,8 +30,8 @@ _SIGNED = [
     _case("unicode-minus-before-bold", f"{_ALPHA}__5__", (_ALPHA,), [f"{_MINUS}5"]),
     _case("unicode-minus-before-bold-italic", f"{_ALPHA}___5___", (_ALPHA,), [f"{_MINUS}5"]),
     _case("unicode-minus-in-a-sentence", f"So {_ALPHA}_5_ in all.", (_ALPHA,), [f"{_MINUS}5"]),
-    _case("unicode-minus-at-both-ends", f"({_MINUS}Alpha {_MINUS}_5_)", (f"{_MINUS}Alpha {_MINUS}",),
-          [f"{_MINUS}5"]),
+    _case("unicode-minus-at-both-ends", f"({_MINUS}Alpha {_MINUS}_5_)",
+          (f"{_MINUS}Alpha {_MINUS}",), [f"{_MINUS}5"]),
     _case("two-names-ending-in-a-minus", f"{_ALPHA}_5_ and Beta {_MINUS}_6_",
           (_ALPHA, f"Beta {_MINUS}"), [f"{_MINUS}5", f"{_MINUS}6"]),
     # Controls: no mark makes no copy (a digit follows the name), and ASCII ``-`` was kept already.

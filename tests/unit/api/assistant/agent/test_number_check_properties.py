@@ -593,7 +593,6 @@ class TestACopyEndingInAMinusSign:
         ungrounded, named = _run(turn)
 
         assert ungrounded == [], (ungrounded, named)
-        assert all(sign + number not in numbers for numbers in named.values()), named
         # A number that a project name and an expert name both hold is listed with the project's.
         listed = "project" if turn.names["project"] else "expert"
         assert named == {
