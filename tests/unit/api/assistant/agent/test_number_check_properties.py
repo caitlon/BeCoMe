@@ -22,7 +22,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from api.assistant.agent import service as service_module
-from api.assistant.agent.checks import find_ungrounded_numbers
+from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in
 from tests.unit.api.assistant.agent.test_service import _ctx
 
 # Each list of names the number check knows: the context field that holds the names the model
@@ -58,13 +58,17 @@ _NAME_POOL = [
     # underscore glued to the number or to a letter.
     "Plan _7_ beta", "__Plan 7__", "Budget _2027_", "_Plan_ 5", "Plan 5_", "x_Plan 7_y", "_Plan 7",
     "Plan __12__ x", "a _Source 1_, 3",
+    # Names that end in a minus sign (U+2212, ASCII ``-`` too), with a number of their own or not,
+    # and one that starts with it: before an underscore run around a number, the sign is the sign
+    # of that number.
+    "Alpha \u2212", "Plan 7 \u2212", "\u2212Alpha \u2212", "Budget 2027 \u2212", "Alpha -",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
     "Plan", "Pilot", "Source", "doc", "Budget", "x.y", "http", "https:", "//", "/", ":", "[", "]",
     "(", ")", " ", " ", " ", "1", "2", "3", "5", "7", "2027", ".", ",", "-", "\t", "\n",
     "\u3010", "\u3011", ">", "#", "*", "_", "kroku", "hodnota", "a", "12.", "kv\u011btna", "\u2013",
-    "st.", "COVID-19",
+    "st.", "COVID-19", "\u2212",
 ]
 _NUMBERS = ["1", "2", "3", "5", "7", "9", "12", "17", "42", "99", "2027", "1999", "7351", "100", "3.14"]
 _URLS = [
@@ -506,6 +510,94 @@ class TestCopiesCutFromTheAnswer:
         ungrounded, _named = _run(turn)
 
         assert set(ungrounded) <= set(find_ungrounded_numbers(turn.answer, turn.grounds))
+
+
+# The parts of a name that ends in a minus sign, and what an answer puts around such a name and the
+# number after it. The words hold no digit, so that the only numbers are the name's own and the
+# stated one.
+_MINUS_WORDS = ["Alpha", "Plan", "Budget", "Pilot", "Jana Novak"]
+_MINUS_OWN_NUMBERS = ["", "", "5", "7", "12", "2027"]
+_MINUS_SIGNS = ["\u2212", "\u2212", "\u2212", "-"]
+_MINUS_BEFORE = ["", "So ", "Total ", "\n"]
+_MINUS_AFTER = ["", " in all.", ", ok", " CZK"]
+
+
+@st.composite
+def _minus_turns(draw: st.DrawFn, *, signed: bool) -> tuple[_Turn, str, str, str]:
+    """Draw a turn whose answer repeats a name that ends in a minus sign before a marked number.
+
+    The name is a word, a number of its own or none, and a minus sign (U+2212 in most draws,
+    ASCII ``-`` in some), after a space. The answer is optional words, the name, an underscore
+    run, the stated number and the same run, and optional words.
+
+    :param signed: True also draws a stated number that carries a sign of its own inside the run,
+        and a name whose sign is glued to its last word.
+    :return: The turn, the name, the sign that ends it and the stated number as written.
+    """
+    word = draw(st.sampled_from(_MINUS_WORDS))
+    own = draw(st.sampled_from(_MINUS_OWN_NUMBERS))
+    sign = draw(st.sampled_from(_MINUS_SIGNS))
+    # A sign glued to a word is a hyphen, not a sign, so only the equivalence draws that shape.
+    gap = draw(st.sampled_from([" ", ""])) if signed else " "
+    name = " ".join(part for part in (word, own) if part) + gap + sign
+    # The stated number differs from the name's own, which the name explains wherever it stands.
+    number = draw(st.sampled_from([each for each in _NUMBERS if each != own]))
+    if signed:
+        number = draw(st.sampled_from(["", "\u2212", "-"])) + number
+    mark = draw(st.sampled_from(_MARKS))
+    answer = (
+        draw(st.sampled_from(_MINUS_BEFORE))
+        + name
+        + f"{mark}{number}{mark}"
+        + draw(st.sampled_from(_MINUS_AFTER))
+    )
+    shown = draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1))
+    names = {kind: ([name] if kind in shown else []) for kind in _LISTS}
+    return _Turn(answer, names, draw(_grounds())), name, sign, number
+
+
+class TestACopyEndingInAMinusSign:
+    """A minus sign that ends a copy is the sign of the number after it, in both scans."""
+
+    @_SETTINGS
+    @given(_minus_turns(signed=True))
+    def test_the_masked_scan_reads_outside_the_copy_what_the_plain_scan_reads(self, drawn):
+        """
+        GIVEN an answer that repeats a name ending in a minus sign (U+2212 or ASCII ``-``), with a
+              number of its own or none, right before an underscore run around a number that
+              may carry a sign of its own, with a grounding or none
+        WHEN it is checked with the name as a copy and without it
+        THEN the masked scan reports what the plain scan reports, less the numbers the name holds
+        """
+        turn, name, _sign, _number = drawn
+
+        masked = find_ungrounded_numbers(turn.answer, turn.grounds, copies=[name])
+
+        held = numbers_in([name])
+        plain = find_ungrounded_numbers(turn.answer, turn.grounds)
+        assert masked == [number for number in plain if number not in held], (plain, masked)
+
+    @_SETTINGS
+    @given(_minus_turns(signed=False))
+    def test_a_grounded_signed_number_after_the_name_stays_grounded_in_the_service(self, drawn):
+        """
+        GIVEN such an answer, with the name shown to the model as a project's name, an expert's or
+              both, and the stated number with the name's sign as the only grounding
+        WHEN the turn's numbers are checked
+        THEN nothing is ungrounded, and no list of names holds the signed number, the number the
+             name holds itself being in one list of the name's kinds
+        """
+        turn, name, sign, number = drawn
+        turn = _Turn(turn.answer, turn.names, [sign + number])
+
+        ungrounded, named = _run(turn)
+
+        assert ungrounded == [], (ungrounded, named)
+        # A number that a project name and an expert name both hold is listed with the project's.
+        listed = "project" if turn.names["project"] else "expert"
+        assert named == {
+            kind: (sorted(numbers_in([name])) if kind == listed else []) for kind in _LISTS
+        }, named
 
 
 @dataclass(frozen=True)
