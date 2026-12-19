@@ -579,20 +579,20 @@ class TestACopyEndingInAMinusSign:
 
     @_SETTINGS
     @given(_minus_turns(signed=False))
-    def test_the_signed_number_after_the_name_stays_ungrounded_in_the_service(self, drawn):
+    def test_a_grounded_signed_number_after_the_name_stays_grounded_in_the_service(self, drawn):
         """
         GIVEN such an answer, with the name shown to the model as a project's name, an expert's or
-              both, and the bare stated number as the only grounding
+              both, and the stated number with the name's sign as the only grounding
         WHEN the turn's numbers are checked
-        THEN the number with the name's sign is the one ungrounded number, and no list of names
-             holds it, the number the name holds itself being in one list of the name's kinds
+        THEN nothing is ungrounded, and no list of names holds the signed number, the number the
+             name holds itself being in one list of the name's kinds
         """
         turn, name, sign, number = drawn
-        turn = _Turn(turn.answer, turn.names, [number])
+        turn = _Turn(turn.answer, turn.names, [sign + number])
 
         ungrounded, named = _run(turn)
 
-        assert ungrounded == [sign + number], (ungrounded, named)
+        assert ungrounded == [], (ungrounded, named)
         assert all(sign + number not in numbers for numbers in named.values()), named
         # A number that a project name and an expert name both hold is listed with the project's.
         listed = "project" if turn.names["project"] else "expert"
