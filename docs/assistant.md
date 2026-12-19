@@ -321,10 +321,12 @@ inside a word (`a_1`, `foo_7000_bar`, the closing run of `__7000__CZK`) can do n
 A closing run after a dot stays as well, so `__7.__ listopadu` reports 7: taking the run out would
 also turn `3._ kroku`, with a literal underscore, into an ordinal and hide the 3. A closing run
 after a word is no mark either, so `_5. listopadu_` reports 5, as `_Ve 2. kroku_` reports 2. The
-deleted marks of `[_7_]` no longer leave a citation, so that 7 is reported. The texts the answer is
-checked against (the passages, the project's values and the user's own messages) are read the same
-way, except that their URLs are read too, so a passage that writes `_7000_` states 7000 and a run
-before a minus inside a URL keeps its sign.
+deleted marks of `[_7_]` no longer leave a citation, so that 7 is reported. A repeated name (see
+"Numbers from a name" above) keeps the minus sign it ends in, a hyphen or the minus sign U+2212, so
+with a name `Alpha −` the answer `Alpha −_5_` reports −5, as it does when no name is repeated.
+The texts the answer is checked against (the passages, the project's values and the user's own
+messages) are read the same way, except that their URLs are read too, so a passage that writes
+`_7000_` states 7000 and a run before a minus inside a URL keeps its sign.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or

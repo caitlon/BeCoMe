@@ -225,11 +225,12 @@ _COPY_AFTER = rf"(?![^\W_])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 _COPY_MIN_LENGTH = 4
 _CUT_MARK = "..."
 # A run of a copy that neither a bare URL nor a link's target runs on through. The brackets,
-# the full-width ones that ``_BRACKET`` pairs included, and the characters ``> # * _ -`` of a
-# line's markdown decoration (a hyphen before a number is its minus sign) stay as they are, as the
-# plain scan reads them. The ordinals stay whole where the plain scan drops them (see
+# the full-width ones that ``_BRACKET`` pairs included, the characters ``> # * _ -`` of a line's
+# markdown decoration and the minus sign U+2212 stay as they are, as the plain scan reads them: a
+# hyphen or a minus sign that ends a copy is the sign of a number after it (see
+# ``_has_minus_sign``). The ordinals stay whole where the plain scan drops them (see
 # ``_drop_marks``).
-_COPY_RUN = re.compile(r"[^\s()\[\]\u3010\u3011>#*_\-]+")
+_COPY_RUN = re.compile(r"[^\s()\[\]\u3010\u3011>#*_\-\u2212]+")
 # The start of a bare URL; split with it, a copy gives its schemes and the parts between them.
 # A scheme cut by the copy counts too: its first part at the copy's end (``http:``), its
 # slashes at the copy's start (``//x.y``), so that a URL the copy cuts still reads as one.
@@ -1075,10 +1076,11 @@ def _mask_copies(text: str, copies: Iterable[str], kept: Iterable[str]) -> tuple
     matches stay as written: they decide which copy covers an occurrence, and a shorter
     copy inside a kept one masks nothing. A field in both lists is kept.
 
-    The filler keeps the whitespace, the brackets (full-width ones too) and the decoration
-    characters ``> # * _ -`` of the copy, which the plain scan reads as they are (a bracket
-    pairs with another, a hyphen before a number is its minus sign), and replaces every run of the
-    other characters by a dropped token. A link's target stops at whitespace and at a bracket,
+    The filler keeps the whitespace, the brackets (full-width ones too), the decoration
+    characters ``> # * _ -`` and the minus sign U+2212 of the copy, which the plain scan reads as
+    they are (a bracket pairs with another, a hyphen or a minus sign before a number is its sign,
+    as in ``Alpha \u2212_5_`` after a name ``Alpha \u2212``), and replaces every run of the other
+    characters by a dropped token. A link's target stops at whitespace and at a bracket,
     a bare URL at whitespace, so a URL or a link target that runs into a copy ends where the
     plain scan ends it, and no digit of the copy is left. A scheme (``https://``) is kept
     wherever it is in the copy, so that a URL that starts inside the copy still runs on past
