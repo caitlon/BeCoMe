@@ -44,7 +44,7 @@ run_test() {
     . "$PROJECT_ROOT/scripts/ci/test-env.sh"
     SECRET_KEY=test-secret-key \
       uv run pytest tests/unit/ tests/integration/ \
-        --cov=src --cov=api --cov-report=term-missing
+        --cov --cov-report=term-missing
   )
   cd "$PROJECT_ROOT/frontend"
   npm run test:run

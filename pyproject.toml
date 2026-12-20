@@ -220,7 +220,10 @@ testpaths = ["tests/unit", "tests/integration"]
 # SMT, where the two counts agree, so the switch changes nothing locally and
 # doubles the workers in CI. To pick a different number on one machine, set
 # PYTEST_XDIST_AUTO_NUM_WORKERS: xdist reads it before it ever reaches psutil.
-addopts = ["-v", "-n", "logical", "--cov=src", "--cov=api"]
+# `--cov` stands before `-n logical` on purpose: its value is optional, so a bare
+# `--cov` that came last in addopts would take the first test path of the command
+# line as its value (`pytest tests/unit/ tests/integration/` would run only the second).
+addopts = ["-v", "--cov", "-n", "logical"]
 asyncio_mode = "strict"
 markers = [
     "e2e: end-to-end tests requiring running server and PostgreSQL",
@@ -236,6 +239,12 @@ filterwarnings = [
 # machine-written data file competes there with the files that actually explain the
 # project. coverage.py creates the parent directory itself, verified 02.09.
 data_file = ".cache/coverage/.coverage"
+# The two packages are named here and not with `--cov=<dir>` or `source`: a `--cov` or
+# `source` root makes the XML report name each file by its path under that root, so
+# `api/exceptions.py` and `src/exceptions.py` both become `exceptions.py` and one row
+# overwrites the other. `source_dirs` names them from the repository root, so the report
+# keeps the `api/` and `src/` prefix and still lists files that no test imports.
+source_dirs = ["api", "src"]
 
 [tool.mutmut]
 source_paths = ["src/"]

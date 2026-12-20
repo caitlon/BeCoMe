@@ -101,8 +101,8 @@ needs the same guard.
 ## Code coverage
 
 ```bash
-uv run pytest --cov=src --cov-report=term-missing
-uv run pytest --cov=src --cov-report=html          # generates htmlcov/
+uv run pytest --cov-report=term-missing
+uv run pytest --cov-report=html                     # generates htmlcov/
 ```
 
 Current coverage: 100% on `src/`, and 99% across `src/` and `api/` together. The [quality

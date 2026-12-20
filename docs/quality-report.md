@@ -50,10 +50,10 @@ The local machine is macOS, where the loader test that CI skips runs and passes.
 uv run mypy src/ api/
 uv run ruff check .
 uv run ruff format --check .
-(. scripts/ci/test-env.sh; SECRET_KEY=test-secret-key-for-ci uv run pytest tests/unit/ tests/integration/ --cov=src --cov=api --cov-fail-under=98 --cov-report=term-missing)
+(. scripts/ci/test-env.sh; SECRET_KEY=test-secret-key-for-ci uv run pytest tests/unit/ tests/integration/ --cov --cov-fail-under=98 --cov-report=term-missing)
 ```
 
-These are the commands of the lint job and the Python Tests job in `.github/workflows/ci.yml`, and they give the figures above on the machine each row names. `scripts/ci/test-env.sh` exports the variables of `tests/test.env`, the list CI pins, so they keep their pinned values whatever a local `.env` says. `addopts` in `pyproject.toml` adds `--cov=src --cov=api` to every run, so a plain `uv run pytest` measures both packages too. `examples/` is not in the lint job. `uv run mypy examples/` passes on its own (16 files, local).
+These are the commands of the lint job and the Python Tests job in `.github/workflows/ci.yml`, and they give the figures above on the machine each row names. `scripts/ci/test-env.sh` exports the variables of `tests/test.env`, the list CI pins, so they keep their pinned values whatever a local `.env` says. `addopts` in `pyproject.toml` adds `--cov` to every run, and `source_dirs` under `[tool.coverage.run]` names the two packages, so a plain `uv run pytest` measures both too. `examples/` is not in the lint job. `uv run mypy examples/` passes on its own (16 files, local).
 
 ## Coverage by module
 

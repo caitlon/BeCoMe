@@ -79,7 +79,7 @@ if [ "$COVERAGE" = true ]; then
     . "$PROJECT_ROOT/scripts/ci/test-env.sh"
     SECRET_KEY=test-secret-key \
       uv run pytest tests/unit/ tests/integration/ \
-        --cov=src --cov=api --cov-report=xml
+        --cov --cov-report=xml
   )
   echo ""
 
