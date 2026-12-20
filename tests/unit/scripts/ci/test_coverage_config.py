@@ -70,6 +70,15 @@ def pytest_commands(text: str) -> list[str]:
     return [line for line in stripped if "pytest" in line and not line.startswith("#")]
 
 
+def undecided_commands(text: str) -> list[str]:
+    """Return the pytest commands of a file that neither turn coverage on nor off.
+
+    :param text: The file content
+    :return: The pytest command lines without a bare ``--cov`` or ``--no-cov``
+    """
+    return [line for line in pytest_commands(text) if not COV_SWITCH.search(line)]
+
+
 def test_addopts_has_a_bare_cov_followed_by_an_option() -> None:
     """GIVEN pyproject.toml WHEN its addopts are read THEN --cov is bare and not last."""
     config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -115,11 +124,15 @@ def test_every_pytest_command_decides_about_coverage(relative: str) -> None:
     """GIVEN a workflow or script WHEN its pytest lines are read THEN each has --cov or --no-cov."""
     text = (ROOT / relative).read_text(encoding="utf-8")
 
-    commands = pytest_commands(text)
-    undecided = [line for line in commands if not COV_SWITCH.search(line)]
+    assert pytest_commands(text)
+    assert undecided_commands(text) == []
 
-    assert commands
-    assert undecided == []
+
+def test_undecided_commands_returns_each_command_without_a_switch() -> None:
+    """GIVEN one command with --cov and one with neither WHEN checked THEN only the second is returned."""
+    text = "uv run pytest tests/unit/ --cov\nuv run pytest tests/integration/ -n 0\n"
+
+    assert undecided_commands(text) == ["uv run pytest tests/integration/ -n 0"]
 
 
 @pytest.mark.parametrize(

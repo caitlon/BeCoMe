@@ -39,7 +39,7 @@ REAL_TRACKED_FILES = check.tracked_files
 def _tracked_files(monkeypatch: pytest.MonkeyPatch) -> None:
     """Replace the git call, so no test needs a repository.
 
-    The one test that lists the real tracked files uses the saved original.
+    The tests that list the real tracked files use the saved original.
     """
     monkeypatch.setattr(check, "tracked_files", lambda: set(TRACKED))
 
@@ -194,6 +194,27 @@ def test_report_with_a_dtd_and_an_entity_is_refused(
     path.write_text(
         '<?xml version="1.0" ?><!DOCTYPE coverage [<!ENTITY x "api/exceptions.py">]>'
         '<coverage><class name="x" filename="&x;"/></coverage>',
+        encoding="utf-8",
+    )
+
+    status, out, err = _run(path, capsys)
+
+    assert status == 1
+    assert out == ""
+    assert "no usable coverage report" in err
+    assert "declares a DTD or an entity" in err
+    assert "tracked file(s) missing" not in err
+
+
+def test_report_with_a_dtd_and_no_entity_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN a report with a DOCTYPE and no entity WHEN checked THEN it is refused unread."""
+    path = tmp_path / "coverage.xml"
+    path.write_text(
+        '<?xml version="1.0" ?>'
+        '<!DOCTYPE coverage SYSTEM "http://cobertura.sourceforge.net/xml/coverage-04.dtd">'
+        '<coverage><class name="x" filename="api/exceptions.py"/></coverage>',
         encoding="utf-8",
     )
 
