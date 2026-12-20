@@ -37,7 +37,10 @@ REAL_TRACKED_FILES = check.tracked_files
 
 @pytest.fixture(autouse=True)
 def _tracked_files(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Replace the git call, so no test needs a repository."""
+    """Replace the git call, so no test needs a repository.
+
+    The one test that lists the real tracked files uses the saved original.
+    """
     monkeypatch.setattr(check, "tracked_files", lambda: set(TRACKED))
 
 
@@ -168,6 +171,53 @@ def test_class_without_filename_fails(tmp_path: Path, capsys: pytest.CaptureFixt
 
     assert status == 1
     assert "a <class> element has no filename" in err
+
+
+def test_class_with_empty_filename_fails(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN a <class> element whose filename is empty WHEN checked THEN it fails."""
+    path = tmp_path / "coverage.xml"
+    path.write_text('<coverage><class name="x" filename=""/></coverage>', encoding="utf-8")
+
+    status, _, err = _run(path, capsys)
+
+    assert status == 1
+    assert "a <class> element has no filename" in err
+
+
+def test_report_with_a_dtd_and_an_entity_is_refused(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN a report with a DOCTYPE and an internal entity WHEN checked THEN it is refused unread."""
+    path = tmp_path / "coverage.xml"
+    path.write_text(
+        '<?xml version="1.0" ?><!DOCTYPE coverage [<!ENTITY x "api/exceptions.py">]>'
+        '<coverage><class name="x" filename="&x;"/></coverage>',
+        encoding="utf-8",
+    )
+
+    status, out, err = _run(path, capsys)
+
+    assert status == 1
+    assert out == ""
+    assert "no usable coverage report" in err
+    assert "declares a DTD or an entity" in err
+    assert "tracked file(s) missing" not in err
+
+
+def test_tracked_files_splits_the_nul_separated_listing(monkeypatch: pytest.MonkeyPatch) -> None:
+    """GIVEN git printing NUL-separated paths WHEN listed THEN each path is kept verbatim."""
+    calls: list[list[str]] = []
+
+    def _fake_run(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, 0, stdout="api/a.py\0src/b.py\0", stderr="")
+
+    monkeypatch.setattr(check.subprocess, "run", _fake_run)
+
+    assert REAL_TRACKED_FILES() == {"api/a.py", "src/b.py"}
+    assert "-z" in calls[0]
 
 
 def test_git_failure_fails(

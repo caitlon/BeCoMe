@@ -14,7 +14,9 @@ Usage::
     python scripts/ci/check_coverage_paths.py COVERAGE_XML
 
 Run it from the repository root, since the tracked files are listed with ``git ls-files``
-in the current directory. ``COVERAGE_XML`` is written by ``pytest --cov-report=xml:...``.
+in the current directory. Run it on a clean checkout, as CI does: a local tree with untracked
+``.py`` files under ``api/`` or ``src/`` makes coverage measure them and the check name them as
+extra. ``COVERAGE_XML`` is written by ``pytest --cov-report=xml:...``.
 Exit status: 0 when the report names each tracked file once, 1 on any problem, 2 on bad
 arguments.
 """
@@ -22,9 +24,9 @@ arguments.
 import argparse
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
+from xml.parsers import expat
 
 MAX_LISTED = 10
 GIT_PATHSPECS = ("api/*.py", "src/*.py")
@@ -33,37 +35,57 @@ GIT_PATHSPECS = ("api/*.py", "src/*.py")
 def tracked_files() -> set[str]:
     """List the Python files git tracks under ``api/`` and ``src/``.
 
-    :return: The paths relative to the repository root, with forward slashes
+    :return: The paths relative to the repository root, with forward slashes, exactly as git
+        stores them
     :raises OSError: When git cannot be started
     :raises subprocess.CalledProcessError: When git fails, for example outside a repository
     """
     result = subprocess.run(  # noqa: S603 - fixed argv, no shell
-        ["git", "ls-files", "--", *GIT_PATHSPECS],  # noqa: S607 - git is resolved from PATH
+        ["git", "ls-files", "-z", "--", *GIT_PATHSPECS],  # noqa: S607 - git is resolved from PATH
         capture_output=True,
         text=True,
         check=True,
     )
-    return {line for line in result.stdout.splitlines() if line}
+    return {path for path in result.stdout.split("\0") if path}
 
 
 def report_filenames(path: Path) -> list[str]:
     """Read the ``filename`` of every ``<class>`` element of a coverage XML report.
 
+    The report is read with expat directly and refused when it declares a DTD or an entity, so
+    no entity is ever expanded and no external resource is fetched.
+
     :param path: The report file
     :return: The filenames in report order, repeats included
     :raises OSError: When the file cannot be read
-    :raises ET.ParseError: When the file is not XML
-    :raises ValueError: When the report has no ``<class>`` element or one has no ``filename``
+    :raises expat.ExpatError: When the file is not XML
+    :raises ValueError: When the report declares a DTD or an entity, has no ``<class>``
+        element or has one without a ``filename``
     """
-    # The report is written by coverage.py earlier in the same job, not by outside input.
-    root = ET.parse(path).getroot()  # noqa: S314
-    classes = list(root.iter("class"))
-    if not classes:
+    names: list[str] = []
+
+    def start_element(tag: str, attributes: dict[str, str]) -> None:
+        if tag != "class":
+            return
+        filename = attributes.get("filename")
+        if not filename:
+            raise ValueError("a <class> element has no filename")
+        names.append(filename)
+
+    def refuse_dtd(*_args: object) -> None:
+        raise ValueError(
+            "the report declares a DTD or an entity, which a coverage.py report never does"
+        )
+
+    parser = expat.ParserCreate()
+    parser.StartElementHandler = start_element
+    parser.StartDoctypeDeclHandler = refuse_dtd
+    parser.EntityDeclHandler = refuse_dtd
+    with path.open("rb") as handle:
+        parser.ParseFile(handle)
+    if not names:
         raise ValueError("the report has no <class> element")
-    names = [element.get("filename") for element in classes]
-    if not all(names):
-        raise ValueError("a <class> element has no filename")
-    return [name for name in names if name]
+    return names
 
 
 def _listed(label: str, names: list[str]) -> list[str]:
@@ -110,7 +132,7 @@ def check_report(path: Path) -> tuple[list[str], str]:
     """
     try:
         filenames = report_filenames(path)
-    except (OSError, ET.ParseError, ValueError) as error:
+    except (OSError, expat.ExpatError, ValueError) as error:
         return [f"{path}: no usable coverage report ({error})"], ""
     try:
         expected = tracked_files()

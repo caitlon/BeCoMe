@@ -282,8 +282,8 @@ jobs:
         run: uv run pytest tests/unit/ tests/integration/ --cov --cov-fail-under=98 --cov-report=term-missing --cov-report=xml:coverage.xml
 
       # SonarCloud maps each coverage row to a file by its filename, so two rows with one
-      # name (api/exceptions.py and src/exceptions.py) or a file with no row would show a
-      # wrong coverage or none. This step fails the job on either, before the upload.
+      # name (api/exceptions.py and src/exceptions.py) or a file with no row show a wrong
+      # coverage or none. This step fails the job on either; the upload below still runs.
       - name: Check the coverage report names every file once
         run: uv run python scripts/ci/check_coverage_paths.py coverage.xml
 

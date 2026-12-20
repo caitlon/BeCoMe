@@ -24,38 +24,50 @@ PYTEST_FILES = (
 # by whitespace and a word that does not start with `-`: pytest-cov reads that word as the
 # value of `--cov`. A `--cov` before another option or at the end of the line is safe.
 BARE_COV_BEFORE_PATH = re.compile(r"--cov(?![-=\w])\s+(?!-)\S")
+# `--cov=<anything>` names a coverage root, which turns a file's report name into a path
+# under that root.
+COV_WITH_VALUE = re.compile(r"--cov=\S")
+# A bare `--cov` turns coverage on, `--no-cov` switches it off on purpose.
+COV_SWITCH = re.compile(r"--cov(?![-=\w])|--no-cov(?![-\w])")
 
 
 def addopts_problems(addopts: list[str]) -> list[str]:
     """Check the ``addopts`` list of the pytest configuration.
 
     :param addopts: The tokens of ``addopts``
-    :return: The problems found, empty when ``--cov`` is bare and followed by an option
+    :return: The problems found, empty when every ``--cov`` is bare and followed by an option
     """
     problems = [
         f"{token}: name the packages with source_dirs"
         for token in addopts
         if token.startswith("--cov=")
     ]
-    if "--cov" not in addopts:
+    positions = [index for index, token in enumerate(addopts) if token == "--cov"]
+    if not positions:
         problems.append("addopts has no bare --cov")
-        return problems
-    after = addopts[addopts.index("--cov") + 1 :]
-    if not after:
-        problems.append("--cov is the last token and would take a test path as its value")
-    elif not after[0].startswith("-"):
-        problems.append(f"--cov is followed by {after[0]!r}, which it would take as its value")
+    for position in positions:
+        following = addopts[position + 1 : position + 2]
+        if not following:
+            problems.append("--cov is the last token and would take a test path as its value")
+        elif not following[0].startswith("-"):
+            problems.append(
+                f"--cov is followed by {following[0]!r}, which it would take as its value"
+            )
     return problems
 
 
 def pytest_commands(text: str) -> list[str]:
-    """Return the logical lines of a file that mention pytest, backslash continuations joined.
+    """Return the logical command lines of a file that mention pytest, comments left out.
+
+    Backslash continuations are joined first, so a command split over several lines is one
+    line.
 
     :param text: The file content
-    :return: The lines that contain ``pytest``
+    :return: The lines that contain ``pytest`` and do not start with ``#``
     """
     logical = re.sub(r"\\\r?\n", " ", text).splitlines()
-    return [line for line in logical if "pytest" in line]
+    stripped = (line.lstrip() for line in logical)
+    return [line for line in stripped if "pytest" in line and not line.startswith("#")]
 
 
 def test_addopts_has_a_bare_cov_followed_by_an_option() -> None:
@@ -79,12 +91,13 @@ def test_coverage_names_the_packages_with_source_dirs_only() -> None:
 
 
 @pytest.mark.parametrize("relative", PYTEST_FILES)
-def test_no_file_names_a_cov_root(relative: str) -> None:
-    """GIVEN a workflow or script WHEN it is read THEN no --cov=src or --cov=api is left."""
+def test_no_pytest_command_names_a_cov_root(relative: str) -> None:
+    """GIVEN a workflow or script WHEN its pytest lines are read THEN none has --cov=<value>."""
     text = (ROOT / relative).read_text(encoding="utf-8")
 
-    assert "--cov=src" not in text
-    assert "--cov=api" not in text
+    offenders = [line for line in pytest_commands(text) if COV_WITH_VALUE.search(line)]
+
+    assert offenders == []
 
 
 @pytest.mark.parametrize("relative", PYTEST_FILES)
@@ -98,11 +111,15 @@ def test_no_pytest_command_passes_cov_directly_before_a_path(relative: str) -> N
 
 
 @pytest.mark.parametrize("relative", PYTEST_FILES)
-def test_every_file_runs_pytest_with_a_bare_cov(relative: str) -> None:
-    """GIVEN a workflow or script WHEN its pytest lines are read THEN one of them turns --cov on."""
+def test_every_pytest_command_decides_about_coverage(relative: str) -> None:
+    """GIVEN a workflow or script WHEN its pytest lines are read THEN each has --cov or --no-cov."""
     text = (ROOT / relative).read_text(encoding="utf-8")
 
-    assert any(re.search(r"--cov(?![-=\w])", line) for line in pytest_commands(text))
+    commands = pytest_commands(text)
+    undecided = [line for line in commands if not COV_SWITCH.search(line)]
+
+    assert commands
+    assert undecided == []
 
 
 @pytest.mark.parametrize(
@@ -113,6 +130,9 @@ def test_every_file_runs_pytest_with_a_bare_cov(relative: str) -> None:
         (["-v", "--cov", "tests/unit"], 1),
         (["-v", "-n", "logical", "--cov=src", "--cov=api"], 3),
         (["-v", "-n", "logical"], 1),
+        (["--cov", "-n", "logical", "--cov"], 1),
+        (["--cov", "--cov", "tests/unit"], 1),
+        (["--cov", "--cov=./src"], 1),
     ],
 )
 def test_addopts_check_catches_the_known_mistakes(addopts: list[str], expected: int) -> None:
@@ -145,3 +165,38 @@ def test_continued_lines_are_joined_before_matching() -> None:
     offenders = [line for line in pytest_commands(text) if BARE_COV_BEFORE_PATH.search(line)]
 
     assert len(offenders) == 1
+
+
+@pytest.mark.parametrize(
+    ("line", "flagged"),
+    [
+        ("uv run pytest --cov=./src tests/", True),
+        ("uv run pytest --cov=src --cov-report=xml", True),
+        ("uv run pytest --cov --cov-report=xml", False),
+        ("uv run pytest --cov-report=xml:coverage.xml", False),
+    ],
+)
+def test_cov_with_value_pattern_flags_any_cov_root(line: str, flagged: bool) -> None:
+    """GIVEN a pytest line WHEN matched THEN any --cov=<value> is flagged."""
+    assert bool(COV_WITH_VALUE.search(line)) is flagged
+
+
+@pytest.mark.parametrize(
+    ("line", "decided"),
+    [
+        ("uv run pytest tests/unit/ --cov --cov-report=xml", True),
+        ("uv run pytest tests/e2e/ -v -m e2e --no-cov -n 0", True),
+        ("uv run pytest tests/unit/ --cov-report=xml", False),
+        ("uv run pytest tests/unit/ -n 0", False),
+    ],
+)
+def test_cov_switch_pattern_needs_cov_or_no_cov(line: str, decided: bool) -> None:
+    """GIVEN a pytest line WHEN matched THEN only a bare --cov or --no-cov counts."""
+    assert bool(COV_SWITCH.search(line)) is decided
+
+
+def test_comment_lines_are_not_pytest_commands() -> None:
+    """GIVEN a comment that mentions pytest --cov=src WHEN read THEN it is ignored."""
+    text = "# pytest --cov=src\n    # uv run pytest --cov=src\nuv run pytest --cov tests/\n"
+
+    assert pytest_commands(text) == ["uv run pytest --cov tests/"]
