@@ -141,6 +141,10 @@ select = [
     "RUF",    # ruff-specific rules
     "TID251", # banned APIs (see banned-api below)
     "TID252", # relative imports
+    "ERA001", # commented-out code
+    "PGH003", # type: ignore without an error code
+    "PGH004", # noqa without a rule code
+    "FIX",    # TODO, FIXME, XXX and HACK comments
 ]
 ignore = [
     "E501",     # line too long (handled by formatter)

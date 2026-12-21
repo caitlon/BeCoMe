@@ -8,6 +8,12 @@ import tseslint from "typescript-eslint";
 export default tseslint.config(
   { ignores: ["dist", "coverage"] },
   {
+    linterOptions: { reportUnusedDisableDirectives: "error" },
+    rules: {
+      "no-warning-comments": ["error", { terms: ["todo", "fixme", "hack", "xxx"] }],
+    },
+  },
+  {
     extends: [js.configs.recommended, ...tseslint.configs.recommended],
     files: ["**/*.{ts,tsx}"],
     languageOptions: {
