@@ -86,7 +86,7 @@ class TestRightOfAccess:
         # WHEN: the export is requested without a token
         response = http_client.get("/users/me/export")
 
-        # THEN: access is denied
+        # THEN
         assert response.status_code == 401
 
 
@@ -238,7 +238,7 @@ class TestDataErasure:
             data={"username": email, "password": DEFAULT_PASSWORD},
         )
 
-        # THEN: login is rejected
+        # THEN
         assert login_resp.status_code == 401
 
     def test_owner_cannot_delete_account_while_admin(self, http_client):
@@ -252,7 +252,7 @@ class TestDataErasure:
         # WHEN: the owner tries to delete their account
         response = delete_account(http_client, token)
 
-        # THEN: deletion is blocked
+        # THEN
         assert response.status_code == 409
 
         # Cleanup

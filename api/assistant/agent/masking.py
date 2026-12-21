@@ -156,11 +156,11 @@ _MIN_CUT_WORD = 4
 # A word of a name this long is found in any case of its first letter. A shorter one, which
 # may be an ordinary word (Will, Eva), keeps the case it was written in.
 _MIN_LOOSE_CASE = 5
-# An acronym is a position with fewer word characters than this and no lower-case letter (IT,
-# HR, CTO, C#). It is matched only as written, with no ending: in any case it would rewrite the
-# words it, hra and pro. A short position with lower-case letters (Sef, Boss) is a word, and
-# is matched in any case with endings. A position of fewer than _MIN_POSITION characters
-# (n, 5) is not searched for, as it would tear escapes and numbers out of a text.
+# An acronym is a position with fewer word characters than this and no lower-case letter, such
+# as IT, HR, CTO or C#. It is matched only as written, with no ending: in any case it would
+# rewrite the words it, hra and pro. A short position with lower-case letters (Sef, Boss) is a
+# word, and is matched in any case with endings. A position of fewer than _MIN_POSITION
+# characters (n, 5) is not searched for, as it would tear escapes and numbers out of a text.
 _MIN_LOOSE_POSITION = 4
 _MIN_POSITION = 2
 # The most participants a roster registers, whether fetched or met as an unknown row. The

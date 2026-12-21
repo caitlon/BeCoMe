@@ -28,7 +28,7 @@ class TestForgotPassword:
             "/auth/forgot-password", json={"email": unique_email("reset-ghost")}
         )
 
-        # THEN: indistinguishable (anti-enumeration)
+        # THEN the two answers match, so addresses cannot be enumerated
         assert known.status_code == unknown.status_code == 202
         assert known.json() == unknown.json()
 
