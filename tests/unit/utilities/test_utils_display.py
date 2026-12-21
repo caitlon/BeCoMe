@@ -184,7 +184,7 @@ class TestDisplayErrorHandling:
         from src.exceptions import EmptyOpinionsError
 
         with pytest.raises(EmptyOpinionsError):
-            display_step_1_arithmetic_mean(None, calculator)  # type: ignore
+            display_step_1_arithmetic_mean(None, calculator)  # type: ignore[arg-type]
 
     def test_display_step_1_with_none_calculator_raises_error(
         self, sample_three_opinions: list[ExpertOpinion]
@@ -192,7 +192,7 @@ class TestDisplayErrorHandling:
         """Test that None calculator raises AttributeError."""
         # WHEN/THEN
         with pytest.raises(AttributeError):
-            display_step_1_arithmetic_mean(sample_three_opinions, None)  # type: ignore
+            display_step_1_arithmetic_mean(sample_three_opinions, None)  # type: ignore[arg-type]
 
     def test_display_step_2_with_none_opinions_raises_error(
         self, calculator: BeCoMeCalculator
@@ -202,7 +202,7 @@ class TestDisplayErrorHandling:
         from src.exceptions import EmptyOpinionsError
 
         with pytest.raises(EmptyOpinionsError):
-            display_step_2_median(None, calculator)  # type: ignore
+            display_step_2_median(None, calculator)  # type: ignore[arg-type]
 
     def test_display_step_3_with_none_mean_raises_error(self) -> None:
         """Test that None mean raises AttributeError in step 3."""
@@ -211,7 +211,7 @@ class TestDisplayErrorHandling:
 
         # WHEN/THEN
         with pytest.raises(AttributeError):
-            display_step_3_best_compromise(None, median)  # type: ignore
+            display_step_3_best_compromise(None, median)  # type: ignore[arg-type]
 
     def test_display_step_3_with_none_median_raises_error(self) -> None:
         """Test that None median raises AttributeError in step 3."""
@@ -220,7 +220,7 @@ class TestDisplayErrorHandling:
 
         # WHEN/THEN
         with pytest.raises(AttributeError):
-            display_step_3_best_compromise(mean, None)  # type: ignore
+            display_step_3_best_compromise(mean, None)  # type: ignore[arg-type]
 
 
 class TestDisplayWithCzechLabels:

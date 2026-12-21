@@ -169,13 +169,13 @@ class TestFormattingErrorHandling:
         """Test that None title raises TypeError."""
         # WHEN/THEN
         with pytest.raises(TypeError):
-            print_header(None)  # type: ignore
+            print_header(None)  # type: ignore[arg-type]
 
     def test_print_section_with_none_title_raises_error(self) -> None:
         """Test that None title raises TypeError in print_section."""
         # WHEN/THEN
         with pytest.raises(TypeError):
-            print_section(None)  # type: ignore
+            print_section(None)  # type: ignore[arg-type]
 
     def test_display_case_header_with_none_opinions_raises_error(self) -> None:
         """Test that None opinions raise TypeError in display_case_header."""
@@ -184,7 +184,7 @@ class TestFormattingErrorHandling:
 
         # WHEN/THEN
         with pytest.raises(TypeError):
-            display_case_header("TEST CASE", None, metadata)  # type: ignore
+            display_case_header("TEST CASE", None, metadata)  # type: ignore[arg-type]
 
     def test_display_case_header_with_none_metadata_raises_error(self) -> None:
         """Test that None metadata raises AttributeError in display_case_header."""
@@ -195,7 +195,7 @@ class TestFormattingErrorHandling:
 
         # WHEN/THEN
         with pytest.raises(AttributeError):
-            display_case_header("TEST CASE", opinions, None)  # type: ignore
+            display_case_header("TEST CASE", opinions, None)  # type: ignore[arg-type]
 
     def test_display_case_header_with_empty_opinions_list(self) -> None:
         """Test that empty opinions list displays correctly."""
@@ -210,7 +210,7 @@ class TestFormattingErrorHandling:
         """Test that None fuzzy number raises AttributeError."""
         # WHEN/THEN
         with pytest.raises(AttributeError):
-            display_centroid(None, name="Test")  # type: ignore
+            display_centroid(None, name="Test")  # type: ignore[arg-type]
 
 
 class TestFormattingWithCzechLabels:

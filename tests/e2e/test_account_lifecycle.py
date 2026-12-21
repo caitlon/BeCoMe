@@ -62,5 +62,5 @@ class TestAccountLifecycle:
             headers=auth_headers(token),
         )
 
-        # THEN: token is invalid
+        # THEN
         assert response.status_code == 401

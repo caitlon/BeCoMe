@@ -81,7 +81,7 @@ class TestOpinionScaleValidation:
             headers=auth_headers(token),
         )
 
-        # THEN: rejected
+        # THEN
         assert response.status_code == 422
 
     def test_opinion_above_scale_max_rejected(self, http_client):
@@ -103,7 +103,7 @@ class TestOpinionScaleValidation:
             headers=auth_headers(token),
         )
 
-        # THEN: rejected
+        # THEN
         assert response.status_code == 422
 
 

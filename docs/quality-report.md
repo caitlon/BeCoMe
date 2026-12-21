@@ -210,4 +210,4 @@ Measured from Prague (CZ) via Cloudflare edge (PRG) → Railway (europe-west4, N
 
 ## Configuration
 
-mypy runs in strict mode (`pyproject.toml`). ruff enforces pycodestyle, pyflakes, isort, bugbear, naming conventions, pyupgrade, bandit, flake8-simplify, and its own ruff-specific rules. Line length is 100 characters.
+mypy runs in strict mode (`pyproject.toml`). ruff enforces pycodestyle, pyflakes, isort, bugbear, naming conventions, pyupgrade, bandit, flake8-simplify, and its own ruff-specific rules. It also refuses commented-out code, a `type: ignore` or `noqa` that names no rule, and TODO, FIXME, XXX and HACK comments. Line length is 100 characters.
