@@ -6,11 +6,14 @@ import jsxA11y from "eslint-plugin-jsx-a11y-x";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
-  { ignores: ["dist", "coverage"] },
+  { ignores: ["dist", "dist-ssr", "coverage", "playwright-report", "test-results"] },
   {
     linterOptions: { reportUnusedDisableDirectives: "error" },
     rules: {
-      "no-warning-comments": ["error", { terms: ["todo", "fixme", "hack", "xxx"] }],
+      "no-warning-comments": [
+        "error",
+        { terms: ["todo", "fixme", "hack", "xxx"], location: "anywhere" },
+      ],
     },
   },
   {

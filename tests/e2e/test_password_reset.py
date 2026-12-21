@@ -28,7 +28,7 @@ class TestForgotPassword:
             "/auth/forgot-password", json={"email": unique_email("reset-ghost")}
         )
 
-        # THEN the two answers match, so addresses cannot be enumerated
+        # THEN the answer does not show whether the address is registered
         assert known.status_code == unknown.status_code == 202
         assert known.json() == unknown.json()
 

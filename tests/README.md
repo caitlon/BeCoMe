@@ -214,7 +214,7 @@ branches, 97% functions and 98% lines. CI runs it through `test:coverage`, but
 
 ## Writing tests
 
-Tests follow GIVEN-WHEN-THEN:
+Tests follow GIVEN-WHEN-THEN. A few words after the marker go without a colon (`# THEN the token is revoked`), because ruff reads a short `# THEN: revoked` as commented-out code:
 
 ```python
 def test_example():
