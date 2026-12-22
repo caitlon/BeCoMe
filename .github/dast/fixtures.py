@@ -51,7 +51,7 @@ def require_local_database() -> None:
     """
     url = make_url(get_settings().database_url)
     if url.host not in LOCAL_DATABASE_HOSTS or url.query:
-        sys.exit("fixtures: refusing to run, DATABASE_URL does not point at localhost")
+        sys.exit("fixtures: refusing to run, DATABASE_URL must name localhost and have no query")
     if LIBPQ_REDIRECT_VARIABLES & os.environ.keys():
         sys.exit("fixtures: refusing to run, unset PGHOSTADDR, PGPORT and PGSERVICE first")
 
