@@ -193,14 +193,30 @@ def _is_exception_name(identifier: str) -> bool:
 
 @functools.cache
 def _exception_classes() -> frozenset[str]:
-    """Return the exception classes of ``api/`` whose name does not say so (``UploadTooLarge``)."""
-    return frozenset(
-        node.name
+    """Return the exception classes defined in ``api/``, whatever their name.
+
+    A class is one when a base is an exception by its name or is itself in the result, so a
+    subclass of ``UploadTooLarge`` counts too.
+    """
+    bases = {
+        node.name: {ast.unparse(base).rpartition(".")[2] for base in node.bases}
         for module in _api_modules()
         for node in ast.walk(ast.parse(module.read_text(encoding="utf-8")))
         if isinstance(node, ast.ClassDef)
-        and any(_is_exception_name(ast.unparse(base).rpartition(".")[2]) for base in node.bases)
-    )
+    }
+    return _exception_subclasses(bases)
+
+
+def _exception_subclasses(bases: dict[str, set[str]]) -> frozenset[str]:
+    """Return the classes that derive from an exception, given the base names of each class."""
+    found: set[str] = set()
+    while grown := {
+        name
+        for name, parents in bases.items()
+        if name not in found and any(_is_exception_name(p) or p in found for p in parents)
+    }:
+        found |= grown
+    return frozenset(found)
 
 
 def _is_exception_annotation(node: ast.expr) -> bool:
@@ -1452,6 +1468,20 @@ def test_a_new_exception_may_name_the_class_and_the_cause_of_the_old_one(tmp_pat
 
     # WHEN/THEN
     assert exception_text_violations(module) == []
+
+
+def test_an_exception_class_is_known_by_its_bases_at_any_distance():
+    """
+    GIVEN classes that derive from an exception directly, through another one and not at all
+    WHEN the exception classes are collected
+    THEN the first two are found
+    """
+    # GIVEN
+    bases = {"Child": {"TooLarge"}, "TooLarge": {"ValueError"}, "Plain": {"object"}, "Bare": set()}
+
+    # WHEN/THEN
+    assert _exception_subclasses(bases) == {"Child", "TooLarge"}
+    assert {"UploadTooLarge", "EmailSendError"} <= _exception_classes()
 
 
 def test_every_message_for_the_caller_is_still_built():
