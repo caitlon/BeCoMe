@@ -240,10 +240,11 @@ _COPY_BEFORE = rf"(?<!\d{_NUMBER_JOINERS})"
 # copy of one may follow a digit and a space. Only a unit that opens with a group of three digits
 # may not, where the number before it can take that group as its thousands: ``7 500 CZK`` is no copy
 # of ``500 CZK``, while ``7.25 500 CZK`` holds one.
+_NUMBER_STARTS = r"(?<!\d)(?<!\d[.,])"
 _UNIT_BEFORE = (
     r"(?<!\d[.,/:\-\u2013\u2212])"
-    rf"(?:(?!\d{{3}}(?!\d))|(?<!(?<![\d.,])\d{_SPACE})(?<!(?<![\d.,])\d\d{_SPACE})"
-    rf"(?<!(?<![\d.,])\d\d\d{_SPACE}))"
+    rf"(?:(?!\d{{3}}(?!\d))|(?<!{_NUMBER_STARTS}\d{_SPACE})(?<!{_NUMBER_STARTS}\d\d{_SPACE})"
+    rf"(?<!{_NUMBER_STARTS}\d\d\d{_SPACE}))"
 )
 _COPY_AFTER = rf"(?![^\W_])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 # A field is a name, and its digits part of the name, only when it has this many characters

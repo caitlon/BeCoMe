@@ -98,6 +98,7 @@ _AFTER_A_NUMBER = [
     pytest.param("xper 1000 people", _PEOPLE, ["1000"], id="after-a-letter"),
     pytest.param("It costs 7 500 CZK.", _UNIT_500, ["7 500"], id="a-thousands-group"),
     pytest.param("It costs 1 000 500 CZK.", _UNIT_500, ["1 000 500"], id="two-groups-before"),
+    pytest.param("It is Q.5 500 CZK.", _UNIT_500, ["5 500"], id="a-dot-after-no-digit"),
     pytest.param("7.25 500 CZK", _UNIT_500, ["7.25"], id="a-decimal-takes-no-group"),
     pytest.param("1400 500 CZK", _UNIT_500, ["1400"], id="four-digits-take-no-group"),
 ]
