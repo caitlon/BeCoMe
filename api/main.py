@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
+from typing import Literal
 
 import sentry_sdk
 from fastapi import Depends, FastAPI
@@ -13,9 +14,19 @@ from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
 from slowapi.errors import RateLimitExceeded
 
+from api.error_hooks import (
+    LifespanFailedError,
+    install_error_hooks,
+    install_process_hook,
+    log_lifespan_failure,
+)
+
+# Before the imports below: api.middleware.rate_limit reads the settings and opens the limiter's
+# storage when it is imported, and an exception there ends the process.
+install_process_hook()
+
 from api.config import Environment, Settings, get_settings
 from api.db.engine import create_db_and_tables, warm_up_connection_pool
-from api.error_hooks import install_error_hooks
 from api.logging_config import setup_logging
 from api.middleware.body_size import BodySizeLimitMiddleware
 from api.middleware.csrf import CSRFMiddleware
@@ -26,14 +37,56 @@ from api.middleware.request_logging import RequestLoggingMiddleware
 from api.middleware.security_headers import SecurityHeadersMiddleware
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from api.routes import auth, calculate, health, invitations, opinions, projects, users
-from api.sentry_filter import data_collection, scrub_request_data, scrub_span
+from api.sentry_filter import data_collection, filter_event, scrub_span
 from api.startup_checks import run_startup_checks
 
 logger = logging.getLogger("api.main")
 
 
+# What ends the lifespan from outside, at any point of it.
+_INTERRUPTS = (KeyboardInterrupt, SystemExit, GeneratorExit)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    """Run the application, and let no exception text out when its start or stop fails.
+
+    Starlette turns the traceback of whatever leaves the lifespan into a string and uvicorn logs
+    it. So the failure is logged here, where the formatters reduce it, and
+    :class:`~api.error_hooks.LifespanFailedError` is raised in its place.
+
+    An interrupt, and a cancellation while the application serves, are no failure of the start or
+    the stop. They pass through as the same exception, but without the exception behind it, which
+    would be printed too: when the server ends on an exception, its lifespan is cancelled while
+    that exception is handled. An interrupt also loses its text.
+
+    :param app: The application.
+    :raises LifespanFailedError: If the start or the stop fails.
+    """
+    phase: Literal["startup", "shutdown"] = "startup"
+    serving = False
+    try:
+        async with _running(app):
+            phase = "shutdown"
+            serving = True
+            yield
+            serving = False
+    except _INTERRUPTS as exc:
+        exc.args = ()
+        # Setting the cause also suppresses the context.
+        exc.__cause__ = None
+        raise
+    except BaseException as exc:
+        if serving and isinstance(exc, asyncio.CancelledError):
+            # Its text stays: a cancel scope recognises its own cancellation by it.
+            exc.__cause__ = None
+            raise
+        log_lifespan_failure(phase, exc)
+        raise LifespanFailedError from None
+
+
+@asynccontextmanager
+async def _running(app: FastAPI) -> AsyncGenerator[None]:
     """Initialize database tables and log the application lifecycle.
 
     The startup and shutdown records carry the running version and active
@@ -90,9 +143,10 @@ def _init_sentry(settings: Settings) -> None:
     tests offline.
 
     What the SDK collects is set by :func:`api.sentry_filter.data_collection`, and two hooks
-    apply the allowlist again on the result: :func:`api.sentry_filter.scrub_request_data` for
-    every event, which also empties the value of every exception (a database error keeps its
-    reduced text, and an exception of a marked class keeps the first line of its message), and
+    apply the allowlist again on the result: :func:`api.sentry_filter.filter_event` for
+    every event, which drops the repeats of a failed start or stop and empties the value of
+    every exception (a database error keeps its reduced text, and an exception of a marked
+    class keeps the first line of its message), and
     :func:`api.sentry_filter.scrub_span` for every span. There are no transactions: a sampled
     request is a segment span. The logging integration turns an ERROR record into an event and
     an INFO record into a breadcrumb, and sends no record as a Sentry log. The SDK attaches no
@@ -149,7 +203,7 @@ def _init_sentry(settings: Settings) -> None:
             attach_stacktrace=False,
             # A second layer behind data_collection, whose http_bodies is empty.
             max_request_body_size="never",
-            before_send=scrub_request_data,
+            before_send=filter_event,
             before_send_span=scrub_span,
         )
 

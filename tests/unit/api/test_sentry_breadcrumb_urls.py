@@ -334,7 +334,7 @@ class TestQueryTheSdkAllows:
         """
         with (
             patch("api.main.data_collection", self._collecting_queries),
-            patch("api.main.scrub_request_data", _pass_through),
+            patch("api.main.filter_event", _pass_through),
             patch("api.main.scrub_span", _pass_through),
             app_sentry() as keep,
         ):

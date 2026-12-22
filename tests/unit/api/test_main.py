@@ -553,7 +553,7 @@ class TestSentryInit:
         # GIVEN
         from api.config import Settings
         from api.main import _init_sentry
-        from api.sentry_filter import scrub_request_data, scrub_span
+        from api.sentry_filter import filter_event, scrub_span
 
         settings = Settings(sentry_dsn=_FAKE_DSN)
 
@@ -564,7 +564,7 @@ class TestSentryInit:
         # THEN
         kwargs = mock_init.call_args.kwargs
         assert kwargs["max_request_body_size"] == "never"
-        assert kwargs["before_send"] is scrub_request_data
+        assert kwargs["before_send"] is filter_event
         assert kwargs["before_send_span"] is scrub_span
         assert "before_send_transaction" not in kwargs
 
@@ -1078,12 +1078,14 @@ class TestAssistantShutdown:
         """
         GIVEN the assistant switched on and a tracing shutdown that raises
         WHEN the app starts and then stops
-        THEN the error still reaches the caller, and the assistant's resources were closed
+        THEN the caller learns that the stop failed, and the assistant's resources were closed
         """
+        from api.error_hooks import LifespanFailedError
+
         # WHEN
         with (
             patch("api.assistant.deps.close_assistant_resources", new=AsyncMock()) as close,
-            pytest.raises(RuntimeError, match="flush failed"),
+            pytest.raises(LifespanFailedError),
         ):
             self._run_app(
                 monkeypatch, tmp_path, enabled=True, shutdown_error=RuntimeError("flush failed")
@@ -1245,10 +1247,11 @@ class TestStartupChecksWiring:
         """
         GIVEN a startup check that never finishes
         WHEN an exception is raised inside the running lifespan
-        THEN the exception reaches the caller, the check was cancelled and the shutdown
+        THEN the caller learns that the app failed, the check was cancelled and the shutdown
              record was written, so cleanup is not tied to a normal exit
         """
         from api.config import get_settings
+        from api.error_hooks import LifespanFailedError
         from api.main import create_app, lifespan
 
         # GIVEN
@@ -1287,7 +1290,7 @@ class TestStartupChecksWiring:
             patch("api.main.warm_up_connection_pool"),
             patch("api.main.run_startup_checks", new=checks),
             patch("api.main.logger.info", side_effect=record),
-            pytest.raises(RuntimeError, match="exit on error"),
+            pytest.raises(LifespanFailedError),
         ):
             asyncio.run(run_and_fail())
 

@@ -6,7 +6,7 @@ from enum import StrEnum
 from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version
 from typing import Annotated, Any, Literal
-from urllib.parse import urlparse
+from urllib.parse import ParseResult, urlparse
 
 from pydantic import (
     BeforeValidator,
@@ -15,7 +15,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, SettingsConfigDict, SettingsError
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
 
@@ -78,16 +78,18 @@ def _resolve_environment() -> Environment:
     variable instead is rejected with a clear error rather than silently ignored.
 
     :return: Resolved environment profile.
-    :raises ValueError: If ``APP_ENV`` holds a value outside the enum, or if
+    :raises SettingsError: If ``APP_ENV`` holds a value outside the enum, or if
         ``ENVIRONMENT`` is set while ``APP_ENV`` is not.
     """
     raw = os.environ.get(_APP_ENV_VAR)
     if raw is None:
-        stray = os.environ.get("ENVIRONMENT")
-        if stray:
-            raise ValueError(f"Select the profile with APP_ENV, not ENVIRONMENT (got {stray!r})")
+        if os.environ.get("ENVIRONMENT"):
+            raise SettingsError("Select the profile with APP_ENV, not ENVIRONMENT")
         return Environment.DEV
-    return Environment(raw.strip().lower())
+    try:
+        return Environment(raw.strip().lower())
+    except ValueError:
+        raise SettingsError(f"APP_ENV must be one of {', '.join(Environment)}") from None
 
 
 def _env_files_for(environment: Environment) -> tuple[str, ...]:
@@ -180,13 +182,31 @@ def _is_loopback_host(host: str) -> bool:
         return False
 
 
+def _parse_setting_url(name: str, url: str) -> ParseResult:
+    """Parse the URL of a setting.
+
+    :param name: The setting, for the error message.
+    :param url: Its value, which the error message leaves out and ``urlparse`` would quote.
+    :return: The parsed URL.
+    :raises ValueError: If the value is no URL.
+    """
+    try:
+        return urlparse(url)
+    except ValueError:
+        raise ValueError(f"{name} must be a valid URL") from None
+
+
 def _has_remote_cors_origin(origins: list[str]) -> bool:
     """Return whether any CORS origin targets a non-loopback (deployed) host.
 
     :param origins: Configured CORS origins.
     :return: True if at least one origin points at a remote host.
+    :raises ValueError: If an origin is no URL.
     """
-    return any((urlparse(origin).hostname or "") not in LOOPBACK_HOSTS for origin in origins)
+    return any(
+        (_parse_setting_url("cors_origins", origin).hostname or "") not in LOOPBACK_HOSTS
+        for origin in origins
+    )
 
 
 def _parse_postgres_url(url: str) -> URL | None:
@@ -263,6 +283,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file_encoding="utf-8",
         extra="ignore",
+        # A validation error at start-up is printed to stderr, which the platform keeps, and
+        # pydantic quotes the rejected input in it: for a model validator, all the settings.
+        hide_input_in_errors=True,
     )
 
     # Deployment profile and test-runner flag (two independent axes)
@@ -898,7 +921,7 @@ class Settings(BaseSettings):
                 continue
             if not key.strip():
                 raise ValueError(f"assistant_api_key_ovh must be set when {provider_name} is api")
-            parsed = urlparse(getattr(self, url_name))
+            parsed = _parse_setting_url(url_name, getattr(self, url_name))
             if not parsed.scheme or not parsed.hostname:
                 raise ValueError(
                     f"{url_name} must be an https:// URL with a host, the provider's "
@@ -1010,7 +1033,8 @@ class Settings(BaseSettings):
                 f"cors_origins must include the deployed frontend origin in the {profile} "
                 "profile; the localhost defaults cannot serve real browser traffic"
             )
-        if (urlparse(self.frontend_base_url).hostname or "") in LOOPBACK_HOSTS:
+        frontend = _parse_setting_url("frontend_base_url", self.frontend_base_url)
+        if (frontend.hostname or "") in LOOPBACK_HOSTS:
             raise ValueError(
                 f"frontend_base_url must point at the deployed frontend in the {profile} "
                 "profile; every activation and password-reset link is built from it, so a "

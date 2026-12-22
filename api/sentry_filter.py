@@ -3,7 +3,7 @@
 Two layers keep request data out of the error tracker. :func:`data_collection` is the SDK's own
 setting for what it collects at all, and every key in it is set on purpose, because the SDK's
 defaults collect widely. Two hooks apply the exact allowlist again on what the SDK produced:
-:func:`scrub_request_data` for error events and :func:`scrub_span` for spans, so a setting that
+:func:`filter_event` for error events and :func:`scrub_span` for spans, so a setting that
 is dropped or a SDK default that moves does not let request data through unnoticed.
 
 Only the request data listed here reaches the error tracker. Log records the SDK turns into
@@ -19,6 +19,7 @@ connection also gets the tag ``db.connection_failure``, a fixed reason label, an
 names.
 """
 
+import multiprocessing
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
@@ -31,6 +32,7 @@ from api.db.error_text import (
     safe_error_text,
     safe_message_text,
 )
+from api.error_hooks import LifespanFailedError
 
 if TYPE_CHECKING:
     from sentry_sdk._types import DataCollectionUserOptions, Event, Hint, SpanJSON
@@ -77,6 +79,19 @@ _DROPPED_SPAN_ATTRIBUTES = frozenset(
 _SPAN_USER_PREFIX = "user."
 # The address of the request or of an outgoing call; the query and fragment are cut off.
 _SPAN_URL_ATTRIBUTE = "url.full"
+
+
+# The logger uvicorn writes the traceback text of a failed or cancelled lifespan to, the last
+# lines of that text, and what uvicorn says after it.
+_SERVER_LOGGER = "uvicorn.error"
+_STAND_IN_LINE = (
+    f"{LifespanFailedError.__module__}.{LifespanFailedError.__qualname__}: "
+    f"{LifespanFailedError.MESSAGE}"
+)
+_CANCELLED_LINE = "asyncio.exceptions.CancelledError"
+_SERVER_EXIT_LINES = frozenset(
+    {"Application startup failed. Exiting.", "Application shutdown failed. Exiting."}
+)
 
 
 def data_collection() -> "DataCollectionUserOptions":
@@ -258,8 +273,8 @@ def _reduce_exception_values(event: "Event", hint: "Hint") -> None:
 def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     """Reduce the request data of an event to what the error tracker may receive.
 
-    Used as ``before_send``, the hook every event of the SDK passes, the logging integration's and
-    the SDK's unraisable-exception hook's included (that hook handles unraisable exceptions outside
+    Called by :func:`filter_event` for every event it keeps, the logging integration's and the
+    SDK's unraisable-exception hook's included (that hook handles unraisable exceptions outside
     the app's lifespan; inside it the app's own hook logs them and the logging integration reports
     them). Keeps the request headers named in ``ALLOWED_REQUEST_HEADERS``, drops cookies, body,
     environment and query string, removes the client address from the user, and removes the ``ip``
@@ -301,6 +316,54 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     _drop_log_address(event.get("extra"))
     _reduce_exception_values(event, hint)
     return event
+
+
+def _repeats_a_reported_failure(hint: "Hint") -> bool:
+    """Tell whether an event repeats a failed start or stop that has an event of its own.
+
+    The lifespan logs such a failure with its original exception, and that record is the event
+    to keep. Three more would follow it: the SDK's middleware captures the exception raised in
+    its place, uvicorn logs that exception's traceback as text, and then a line that it is
+    exiting. That line names no failure and always follows a record that does.
+
+    When an exception ends the server, uvicorn logs the traceback of the cancelled lifespan the
+    same way. Only a lifespan cancelled while it serves lets the cancellation out: during the
+    start and the stop it is logged as the failure. The exception that ended the server is
+    captured on its way out of the process, so the cancellation is a repeat too, but not in a
+    worker process of a server with several workers: ``multiprocessing`` prints the exception
+    there and nothing captures it.
+
+    :param hint: SDK hint for the event.
+    :return: ``True`` for one of those events; ``False`` for any other, whatever it holds.
+    """
+    exc_info = hint.get("exc_info")
+    if exc_info and isinstance(exc_info[1], LifespanFailedError):
+        return True
+    record = hint.get("log_record")
+    if record is None or record.name != _SERVER_LOGGER or record.exc_info:
+        return False
+    text = record.getMessage().rstrip()
+    if text in _SERVER_EXIT_LINES:
+        return True
+    last_line = text.rpartition("\n")[2]
+    if last_line == _STAND_IN_LINE:
+        return True
+    return last_line == _CANCELLED_LINE and multiprocessing.parent_process() is None
+
+
+def filter_event(event: "Event", hint: "Hint") -> "Event | None":
+    """Reduce an event to what the error tracker may receive, or drop a repeat.
+
+    Used as ``before_send``, the hook every event of the SDK passes.
+
+    :param event: The event the SDK is about to send, modified in place.
+    :param hint: SDK hint for the event.
+    :return: The event reduced by :func:`scrub_request_data`, or ``None`` when it repeats a
+        failed start or stop that is already reported.
+    """
+    if _repeats_a_reported_failure(hint):
+        return None
+    return scrub_request_data(event, hint)
 
 
 def _without_credentials_or_query(url: object) -> str | None:

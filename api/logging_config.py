@@ -268,6 +268,17 @@ def _attach(logger: logging.Logger, handlers: list[logging.Handler], level: int 
         logger.addHandler(handler)
 
 
+def use_safe_last_resort() -> None:
+    """Give the last-resort handler the formatter that reduces the text of an exception.
+
+    Loggers outside the configured set (asyncio, starlette, sqlalchemy.pool) print WARNING and
+    above through that handler to stderr, which the platform keeps. So does every logger until
+    :func:`setup_logging` has run.
+    """
+    if logging.lastResort is not None:
+        logging.lastResort.setFormatter(SafeTextFormatter())
+
+
 def setup_logging(settings: Settings) -> None:
     """Configure the ``api`` logger tree and the third-party loggers worth keeping.
 
@@ -283,10 +294,7 @@ def setup_logging(settings: Settings) -> None:
     :param settings: Application settings.
     """
     handlers = _build_handlers(settings)
-    # Loggers outside the configured set (asyncio, starlette, sqlalchemy.pool) print WARNING and
-    # above through the last-resort handler to stderr, which the platform keeps.
-    if logging.lastResort is not None:
-        logging.lastResort.setFormatter(SafeTextFormatter())
+    use_safe_last_resort()
     _attach(logging.getLogger("api"), handlers, settings.log_level.upper())
     for name, level in _EXTERNAL_LOG_LEVELS.items():
         _attach(logging.getLogger(name), handlers, level)

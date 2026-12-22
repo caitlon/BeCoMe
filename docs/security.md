@@ -998,10 +998,11 @@ this, because it matches local *names* against a denylist and the leaking local 
 hook looks into frame variables, so frame locals are the one kind of request data that only the SDK
 setting keeps out. As a second line of defence, the credential fields in `api/schemas/auth.py` carry
 `repr=False`, so those values stay out of any `repr()` regardless of who calls it. The second layer
-is two hooks in `api/sentry_filter.py`. `before_send` runs `scrub_request_data` on every event,
-which includes the events of the logging integration and, outside the app's lifespan, of the SDK's
+is two hooks in `api/sentry_filter.py`. `before_send` is `filter_event`. It drops the repeats of a
+failed start or stop, described below, and runs `scrub_request_data` on every other event, which
+includes the events of the logging integration and, outside the app's lifespan, of the SDK's
 unraisable-exception hook (inside it the app's own hook logs the exception and the logging
-integration reports it). It
+integration reports it). That function
 keeps the headers `host`, `accept`, `content-type` and `content-length` only, and removes the
 cookies, the request body, the environment block, the query string, and the client address on the
 user. It also removes the `ip` field from the data of log breadcrumbs and from the extras of an
@@ -1117,23 +1118,50 @@ as the ingest script (`scripts/assistant/ingest.py`), has no handler on the `api
 standard library's last-resort handler prints these records with the standard formatter, which
 writes the exception's message in the traceback.
 
-`sys.excepthook` is not replaced. An exception that ends the process, and a traceback printed while
-the lifespan starts or stops, still go through the interpreter's and uvicorn's own output, which
-prints the message. Under uvicorn the lifespan has already restored the previous hooks when an
-exception escapes `asyncio.run`, so a replacement would never run.
+A start or a stop that fails takes another path. Starlette formats the traceback of whatever leaves
+the lifespan into a string, and uvicorn logs that string as a message, which no formatter can
+reduce. So the lifespan in `api/main.py` logs the failure itself, as `app_startup_failed` or
+`app_shutdown_failed` with the exception type and `exc_info`, and raises `LifespanFailedError` with a
+fixed message in its place. That traceback and message are what uvicorn's record carries, and
+uvicorn exits as it does for any failed start or stop. An interrupt, and a cancellation that arrives
+while the app serves, pass through as the same exception, without the one it was raised over. When
+an exception ends the server, the lifespan is cancelled while that exception is being handled, and
+the traceback would print both. An interrupt also loses its text. A cancellation that ends the start
+or the stop is logged as the failure.
+
+`sys.excepthook` prints the exception that ends the process. `api/main.py` replaces it through
+`install_process_hook` for the life of the process, before it imports the modules that read the
+settings and open the rate limiter's storage. The hook logs `process_exception` with the exception
+type and `exc_info`. Until `setup_logging` has run, the last-resort handler prints that record, with
+the reducing formatter. Two kinds of exception are printed and not logged. An error in the settings
+keeps its message, because an operator needs the name of the setting and the rule it broke;
+`Settings` sets `hide_input_in_errors`, so pydantic leaves the rejected value out, and the checks in
+`api/config.py` quote no value but the profile and the name of the Railway environment. The settings
+are read before Sentry is set up, so such an error reaches stderr only. An interrupt
+prints its traceback with the text of every exception reduced.
+
+The hook covers a server with one worker, which is what every deployed service runs. With
+`UVICORN_WORKERS` above one, each worker is a child process of `multiprocessing`, which prints the
+exception that ends it by itself.
 
 Before the lifespan starts and after it restores the previous hooks, the interpreter's defaults
-apply again. The `warnings` module and the `handleError` method of `logging` still write to
-stderr, and so does uvicorn's own startup output.
+apply again to the server's event loop, to threads and to unraisable exceptions. The `warnings` module and the `handleError`
+method of `logging` still write to stderr, and so does uvicorn's own startup output.
 
 Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration`,
 `ThreadingIntegration` and `UnraisablehookIntegration` are on, and `AsyncioIntegration` is not.
 For an unraisable exception, the hook above replaces the integration's own, so the event now comes
 through the logging integration (mechanism `logging`, marked handled) with an exception value that
 the filter empties. A thread still comes through the threading integration, which captures the
-exception before the hook runs, and the dedupe integration drops the event of the log record.
+exception before the hook runs, and the dedupe integration drops the event of the log record. An
+exception that ends the process comes through the excepthook integration in the same way. For a
+failed start or stop the event is that of the lifespan's own record. `filter_event` drops the three
+that repeat it (the stand-in exception, uvicorn's record of its traceback and uvicorn's line that it
+is exiting) and the traceback of a lifespan cancelled because an exception ended the server.
 `tests/unit/api/test_error_hooks.py` runs the loop, thread and unraisable paths with a marker text
 and looks for it in the output of both formatters, in the serialized envelopes and on stderr.
+`tests/unit/api/test_process_end.py` does the same for the start, the stop and the end of the
+process, with the application under uvicorn in a process of its own.
 
 The browser SDK needs its own guard, since the reset link carries its token in the query
 string: `frontend/src/main.tsx` installs `beforeSend` and `beforeBreadcrumb` hooks
