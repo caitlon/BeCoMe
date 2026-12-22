@@ -351,8 +351,8 @@ tag or an autolink and after a backslash. A decoded character is text for the ch
 `&#42;` is no emphasis mark, `&#49;.` opens no list, and the 42 of `&#91;42&#93;` is a number to
 check, not a citation. An answer that shows a reference as written is also read with every reference
 decoded, and a number that either reading finds unsupported is reported. markdown-it and the panel
-read a few odd shapes differently, and this way a number that only the panel shows is not missed. The
-cost is a warning about a number that code writes as a reference. The check leaves a reference to a
+read a few odd shapes differently, and this way a reference that only the panel decodes is still
+checked. The cost is a warning about a number that code writes as a reference. The check leaves a reference to a
 character that changes the direction of text as it is written.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.

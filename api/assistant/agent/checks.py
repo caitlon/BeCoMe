@@ -1866,8 +1866,8 @@ def find_ungrounded_numbers(
     it, ``&#55;000`` as 7000 (see :func:`_decode`). An answer that shows a reference as it is
     written, in code for example, is also read with every reference decoded, and what either
     reading reports is reported: the parser here and the one of the panel read some odd shapes
-    differently, and a number that only the panel shows would pass unchecked. The cost is a warning
-    about a number that code writes as a reference. The answer then loses the target of markdown
+    differently, and a reference that only the panel decodes would hide its number. The cost is a
+    warning about a number that code writes as a reference. The answer then loses the target of markdown
     links, bare URLs, citation-like brackets (see :func:`strip_citations`), dates, the dot-
     or comma-joined digit tail of an identifier (``v1.2.3``, ``Qwen3,5``), names that start
     with a capital of any script before a hyphen and digits (``COVID-19``), list numbering
