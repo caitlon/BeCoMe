@@ -269,9 +269,9 @@ of the nginx allowlist (`/projects/123` for the project page, `/profile/` for th
 expecting status 200 with no redirect, the security headers, `no-cache` and the right page (the shell
 for the app routes). It then fetches `/no-such-page` and `/case-study/unknown`, expecting status 404
 with the not-found page and the security headers, and `/assets/missing.js` and `/projects/x.js`,
-expecting 404 with the security headers and no app shell. The list of app routes it fetches is written
-out in the script, so a route added to the allowlist has to be added there too. CI runs both after
-the frontend build.
+expecting 404 with the security headers and no app shell. The script reads the app routes from the
+allowlist line in `nginx.conf`, so a route added there is fetched too, and stops with an error when it
+cannot read that line. CI runs both after the frontend build.
 
 ## Testing
 
