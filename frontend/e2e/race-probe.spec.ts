@@ -27,7 +27,7 @@ async function record(page: Page) {
     }) as typeof document.addEventListener;
     const name = (e: Event) => `${e.type} ${at()} ${(e.target as Element | null)?.textContent?.trim().slice(0, 14)}`;
     for (const type of ['pointerdown', 'pointerup', 'click']) add(type, (e) => w.log.push(name(e)), true);
-    add('keydown', (e) => w.log.push(`${(e as KeyboardEvent).key} ${at()}`), true);
+    add('keydown', (e) => w.log.push(`${(e as KeyboardEvent).key} ${at()} toasts=${document.querySelectorAll('ol li').length}`), true);
     let dialog: Element | null = null;
     let nav: Element | null = null;
     new MutationObserver(() => {
@@ -99,12 +99,12 @@ for (let part = 0; part < 15; part++) {
         const dialog = page.getByRole('dialog');
         if (form === 'new') await expectDialogOpened(dialog);
         else await expect(dialog).toBeVisible();
-        const toasts = await page.locator('ol li').count();
         await page.keyboard.press('Escape');
         const closed = await expect(dialog).toBeHidden({ timeout: 5_000 }).then(() => true, () => false);
         if (!closed) bad[form] += 1;
-        withToast[form] += Number(toasts > 0);
-        if (!closed || round === 0) report('dialog round', browserName, { form, closed, toasts, log: await read(page) });
+        const log = await read(page);
+        withToast[form] += Number(/ toasts=[1-9]/.test(log));
+        if (!closed || round === 0) report('dialog round', browserName, { form, closed, log });
       }
     }
     report('dialog', browserName, { part, rounds: ROUNDS, withToast, bad });

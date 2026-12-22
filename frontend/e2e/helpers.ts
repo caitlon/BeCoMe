@@ -181,4 +181,5 @@ export async function expectDialogOpened(dialog: Locator) {
   await dialog.evaluate(async (element) => {
     await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
   });
+  await expect(dialog).toHaveAttribute('data-state', 'open');
 }
