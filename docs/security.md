@@ -911,9 +911,10 @@ request already fails and the caller already knows. A request that ends in the 5
 handler's `revocation_store_request_failed` record at ERROR.
 
 Every 401 for a request's access token writes a `token_rejected` record that names the reason. A
-request with no token (`missing_token`) and an expired one are routine and stay at DEBUG. A token
-that validates for a user who no longer exists (`user_not_found`) is a WARNING with the user id,
-because deleting an account invalidates its tokens.
+request with no token (`missing_token`) stays at DEBUG, and so does a token that cannot be decoded,
+whether it is expired, malformed or wrongly signed. A token that validates for a user who no longer
+exists (`user_not_found`) is a WARNING with the user id, because deleting an account invalidates its
+tokens.
 
 Unhandled errors hit a catch-all `500` handler and, when `SENTRY_DSN` carries a value,
 Sentry. The handler's `unhandled_exception` record carries `exception_type`, the class of the

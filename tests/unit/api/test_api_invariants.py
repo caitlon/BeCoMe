@@ -334,15 +334,17 @@ def _hides(node: ast.AST, name: str) -> bool:
 
     :param node: Any node.
     :param name: The class name, which the rules match by.
-    :return: True for ``class X(name)``, ``import name as X`` and ``X = name``.
+    :return: True for ``class X(name)``, ``import name as X`` and ``X = name``, a tuple or an
+        annotated assignment included.
     """
     match node:
         case ast.ClassDef(bases=bases):
             return any(_class_name(base) == name for base in bases)
         case ast.alias(name=imported, asname=str(asname)):
             return imported == name != asname
-        case ast.Assign(value=ast.Name() | ast.Attribute() as value):
-            return _class_name(value) == name
+        case ast.Assign(value=value) | ast.AnnAssign(value=ast.expr() as value):
+            values = value.elts if isinstance(value, ast.Tuple) else [value]
+            return any(_class_name(v) == name for v in values if not isinstance(v, ast.Call))
     return False
 
 
@@ -525,7 +527,11 @@ class TestRoutesThatRaiseHttpExceptionLog:
             ("class Forbidden(fastapi.HTTPException): pass", True),
             ("from fastapi import HTTPException as Refusal", True),
             ("Refusal = HTTPException", True),
+            ("Refusal = fastapi.HTTPException", True),
+            ("Refusal: type[HTTPException] = HTTPException", True),
+            ("Refusal, Other = HTTPException, ValueError", True),
             ("from fastapi import HTTPException", False),
+            ("from fastapi import HTTPException as HTTPException", False),
             ("error = HTTPException(401)", False),
         ],
     )
