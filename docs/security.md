@@ -1233,6 +1233,11 @@ The ruleset `dev code scanning` covers `dev` and has no bypass actors. It refuse
 CodeQL reports a security alert of High or above, or an alert at error level. `prod`
 carries no such rule, and code reaches it only through `dev`.
 
+The summary comment on a pull request counts Semgrep's findings and the open CodeQL alerts apart,
+each by severity. The two scans run in separate workflows, so the comment waits up to four minutes
+for the three CodeQL analyses of the head commit. If they are still missing or GitHub cannot be
+read, it says so instead of showing 0.
+
 Some things are not covered. `dependabot.yml` has a `docker` entry only for the frontend
 image: the Node build stage, pinned to an exact tag, and the nginx stage, pinned to the digest
 of its `alpine` tag. The API image's `python:3.13-alpine` stages use moving tags that Dependabot

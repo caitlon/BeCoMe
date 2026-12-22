@@ -160,13 +160,15 @@ jobs:
     name: semgrep/summary
     needs: semgrep
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # The script waits up to four minutes for CodeQL.
+    timeout-minutes: 10
     if: >-
       !cancelled() && github.event_name == 'pull_request' &&
       github.actor != 'dependabot[bot]' &&
       github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
+      security-events: read
     outputs:
       body: ${{ steps.build.outputs.body }}
 
@@ -190,9 +192,14 @@ jobs:
           SCAN_EXIT: ${{ needs.semgrep.outputs.exit_code }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           REPORT: ${{ runner.temp }}/results/semgrep-summary.json
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           python3 -I scripts/ci/scan_summary.py --semgrep-report "$REPORT" \
-            --semgrep-exit "$SCAN_EXIT" --run-url "$RUN_URL" --output comment.md
+            --semgrep-exit "$SCAN_EXIT" --repo "$REPO" --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" \
+            --run-url "$RUN_URL" --wait-seconds 240 --output comment.md
           delimiter="body-$(openssl rand -hex 16)"
           {
             echo "body<<$delimiter"
