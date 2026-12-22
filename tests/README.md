@@ -194,7 +194,9 @@ The frontend has its own suites, run with npm from `frontend/`. They are not par
   specs, `wcag-audit` runs the accessibility checks, `visual-regression` the screenshot
   comparisons, and `docs-screenshots` photographs the app for the documentation site.
 
-The quality report gives the count of each suite and project.
+The quality report gives the count of each suite and project. A test that passes only on a retry
+does not fail CI, except in `visual-regression`: the run warns about it and keeps its report
+(`frontend/README.md`, "Testing").
 
 ```bash
 npm run test                            # vitest in watch mode

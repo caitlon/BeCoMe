@@ -1,4 +1,4 @@
-"""Unit tests for the E2E report check: skips, failures, errors and a short run fail it."""
+"""Unit tests for the E2E report check: what fails it, and how it names the flaky tests."""
 
 import importlib.util
 import json
@@ -293,3 +293,186 @@ def test_min_tests_must_be_a_positive_integer(
 
     assert raised.value.code == 2
     assert "--min-tests" in capsys.readouterr().err
+
+
+def _flaky_report(*tests: dict[str, Any]) -> dict[str, Any]:
+    """Build a report whose tests failed first and passed on a retry.
+
+    Each argument may set ``title``, ``file``, ``line``, ``browser`` and ``message``.
+    """
+    specs = [
+        {
+            "title": test.get("title", "closes on Escape"),
+            "file": test.get("file", "accessibility.spec.ts"),
+            "line": test.get("line", 118),
+            "tests": [
+                {
+                    "status": "flaky",
+                    "projectName": test.get("browser", "webkit"),
+                    "results": [
+                        {
+                            "status": "failed",
+                            "retry": 0,
+                            "error": {
+                                "message": test.get("message", "Error: still open\n  at x:1")
+                            },
+                        },
+                        {"status": "passed", "retry": 1},
+                    ],
+                }
+            ],
+        }
+        for test in tests
+    ]
+    report = _report(passed=1, flaky=len(tests))
+    report["suites"] = [
+        {"title": "accessibility.spec.ts", "suites": [{"title": "Dialog", "specs": specs}]}
+    ]
+    return report
+
+
+def test_a_flaky_test_is_a_warning_with_browser_and_error(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN a test that passed on its retry WHEN checked THEN it exits 0 and warns about it."""
+    status = check.main([str(_write(tmp_path, _flaky_report({})))])
+
+    out = capsys.readouterr().out
+    assert status == 0
+    assert (
+        "::warning file=frontend/e2e/accessibility.spec.ts,line=118,title=Passed only on a retry"
+        "::[webkit] Dialog > closes on Escape: Error: still open\n"
+    ) in out
+    assert "at x:1" not in out
+
+
+def test_the_summary_and_the_output_get_the_flaky_tests(tmp_path: Path) -> None:
+    """
+    GIVEN 12 flaky tests, more than GitHub shows as warnings, and files with earlier content
+    WHEN checked
+    THEN the summary lists all 12 after that content and the output holds their number
+    """
+    summary, output = tmp_path / "summary.md", tmp_path / "output.txt"
+    summary.write_text("before\n", encoding="utf-8")
+    report = _flaky_report(*({"title": f"test {index}"} for index in range(12)))
+
+    status = check.main(
+        [str(_write(tmp_path, report)), "--summary", str(summary), "--output", str(output)]
+    )
+
+    text = summary.read_text(encoding="utf-8")
+    assert status == 0
+    assert text.startswith("before\n### Passed only on a retry: 12\n")
+    assert text.count("- `Dialog > test ") == 12
+    assert "- `Dialog > test 11` in `webkit`: `Error: still open`\n" in text
+    assert output.read_text(encoding="utf-8") == "flaky=12\n"
+
+
+def test_the_warnings_stop_at_the_number_github_shows(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN 12 flaky tests WHEN checked THEN ten of them are printed as warnings."""
+    check.main([str(_write(tmp_path, _flaky_report(*({} for _ in range(12)))))])
+
+    assert capsys.readouterr().out.count("::warning ") == check.MAX_LISTED
+
+
+def test_a_run_without_flaky_tests_writes_no_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN only passed tests WHEN checked THEN no warning, no summary, and the number is 0."""
+    summary, output = tmp_path / "summary.md", tmp_path / "output.txt"
+
+    check.main(
+        [
+            str(_write(tmp_path, _report(passed=2))),
+            *("--summary", str(summary)),
+            *("--output", str(output)),
+        ]
+    )
+
+    assert "::warning" not in capsys.readouterr().out
+    assert not summary.exists()
+    assert output.read_text(encoding="utf-8") == "flaky=0\n"
+
+
+def test_a_failed_run_still_names_its_flaky_tests(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN one flaky and one failed test WHEN checked THEN it warns about the first and fails."""
+    report = _flaky_report({})
+    report["stats"]["unexpected"] = 1
+
+    status = check.main([str(_write(tmp_path, report))])
+
+    captured = capsys.readouterr()
+    assert status == 1
+    assert "::warning " in captured.out
+    assert "1 test(s) failed unexpectedly" in captured.err
+
+
+def test_text_of_a_flaky_test_cannot_break_out_of_the_warning_or_the_summary(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """
+    GIVEN a flaky test whose title, browser and error hold line breaks, backticks, a percent sign
+        and colour codes, and whose file name holds a comma
+    WHEN checked
+    THEN the warning is one escaped line and the summary has one line for the test
+    """
+    summary = tmp_path / "summary.md"
+    test = {
+        "title": "opens `x`\r\n::error::no",
+        "browser": "web`kit\n# head",
+        "file": "x,y.spec.ts",
+        "message": "\x1b[31mError: 100% of `it`\x1b[39m\n::error::no",
+    }
+
+    check.main([str(_write(tmp_path, _flaky_report(test))), "--summary", str(summary)])
+
+    warning, *rest = capsys.readouterr().out.splitlines()
+    assert warning == (
+        "::warning file=frontend/e2e/x%2Cy.spec.ts,line=118,title=Passed only on a retry"
+        "::[web`kit%0A# head] Dialog > opens `x`%0D%0A::error::no: Error: 100%25 of `it`"
+    )
+    assert rest == ["E2E report: 2 ran (1 passed, 1 flaky), 0 skipped"]
+    assert summary.read_text(encoding="utf-8").splitlines() == [
+        "### Passed only on a retry: 1",
+        "",
+        "- `Dialog > opens 'x' ::error::no` in `web'kit # head`: `Error: 100% of 'it'`",
+        "",
+    ]
+
+
+def test_an_error_of_colour_codes_alone_is_a_placeholder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN a flaky test whose error is only colour codes WHEN checked THEN it is listed as `?`."""
+    report = _flaky_report({"message": "\x1b[31m\x1b[39m"})
+
+    assert check.main([str(_write(tmp_path, report))]) == 0
+
+    assert "Dialog > closes on Escape: ?\n" in capsys.readouterr().out
+
+
+def test_a_flaky_test_with_broken_details_is_still_named(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN a flaky test with no line, results or project WHEN checked THEN it is still named."""
+    report = _report(passed=1, flaky=1)
+
+    assert check.main([str(_write(tmp_path, report))]) == 0
+
+    assert "line=1,title=Passed only on a retry::[chromium] panel > test 1: ?" in (
+        capsys.readouterr().out
+    )
+
+
+def test_skipped_tests_pass_without_a_floor(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN skipped tests and no ``--min-tests`` WHEN checked THEN it exits 0."""
+    status = check.main([str(_write(tmp_path, _report(passed=1, skipped=16)))])
+
+    assert status == 0
+    assert "1 ran (1 passed, 0 flaky), 16 skipped" in capsys.readouterr().out

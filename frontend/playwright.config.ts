@@ -13,7 +13,7 @@ export default defineConfig({
   // More parallelism here needs more machines, not more workers on this one.
   workers: process.env.CI ? 2 : undefined,
   // `list` alongside `html`: the HTML report is written to a directory that CI only
-  // uploads when the job fails, so a green run left no record of where its nine
+  // uploads when a test failed at least once, so a green run left no record of where its nine
   // minutes went. `list` prints a line and a duration per test into the job log,
   // which is what makes the slow projects visible without re-running anything.
   reporter: [['list'], ['html']],
@@ -39,6 +39,9 @@ export default defineConfig({
     // (scripts/e2e-cert.mjs), so the error it raises is expected and ignored here.
     baseURL: 'https://localhost:8080',
     ignoreHTTPSErrors: true,
+    // Chromium keeps the trace of the first retry. Tracing every attempt took its tests on the
+    // CI runner from about 120 s to 171 and 212 s. In Firefox and WebKit, which trace every
+    // attempt below, it adds about a fifth, and their shards still end before the Python tests.
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
@@ -55,15 +58,18 @@ export default defineConfig({
     // it was the worker count holding it, not the app. Going to four workers pushed
     // webkit to 32.7s and firefox to 30.7s, and six tests failed on the timeout alone.
     // The number belongs to the browser rather than to how the run was scheduled.
+    //
+    // Both also trace every attempt and keep the failed ones. The tests that pass only on a
+    // retry have all been in these two, and the trace of the retry shows nothing wrong.
     {
       name: 'firefox',
-      use: { ...devices['Desktop Firefox'] },
+      use: { ...devices['Desktop Firefox'], trace: 'retain-on-failure' },
       testIgnore: /visual-regression|wcag-audit|docs-screenshots/,
       timeout: 60_000,
     },
     {
       name: 'webkit',
-      use: { ...devices['Desktop Safari'] },
+      use: { ...devices['Desktop Safari'], trace: 'retain-on-failure' },
       testIgnore: /visual-regression|wcag-audit|docs-screenshots/,
       timeout: 60_000,
     },
