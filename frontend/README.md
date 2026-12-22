@@ -320,6 +320,12 @@ The projects in `playwright.config.ts`:
   the tracked images in `docs/user/img/`, so name the project with `--project=` and do not
   rely on a bare `npm run test:e2e`.
 
+CI repeats a failed test up to two times. A functional or `wcag-audit` test that passes only on a
+retry leaves its shard green: the run shows a warning with the test, the browser and the first line
+of the error, the job's summary lists all of them, and the shard uploads its HTML report as
+`playwright-flaky-<shard>`, with the trace of the attempt that failed. Treat the warning as a bug
+in the test or in the app. `scripts/ci/check_e2e_report.py` prints it.
+
 The visual baselines live in `e2e/visual-regression.spec.ts-snapshots/`. The committed ones are
 Linux renders (`*-linux.png`), and git ignores `*-darwin.png` (`frontend/.gitignore`). A render from a
 Mac does not match what CI compares against, so do not regenerate them locally. After an

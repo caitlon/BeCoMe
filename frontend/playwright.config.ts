@@ -39,7 +39,8 @@ export default defineConfig({
     // (scripts/e2e-cert.mjs), so the error it raises is expected and ignored here.
     baseURL: 'https://localhost:8080',
     ignoreHTTPSErrors: true,
-    trace: 'on-first-retry',
+    // The first attempt, not a retry: a test that passes on its retry leaves its trace there.
+    trace: 'retain-on-first-failure',
     screenshot: 'only-on-failure',
   },
   projects: [
