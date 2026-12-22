@@ -42,6 +42,8 @@
   {"id": "power-stars-closed", "markdown": "2**-5**", "shown": "2**-5**", "reported": ["2", "-5"]},
   {"id": "escaped-star", "markdown": "3\\*-5", "shown": "3*-5", "reported": ["3", "-5"]},
   {"id": "spaced-product", "markdown": "5 * -3", "shown": "5 * -3", "reported": ["5", "-3"]},
+  {"id": "product-then-power", "markdown": "2*x + 3**-5", "shown": "2*x + 3**-5", "reported": ["2", "3", "-5"]},
+  {"id": "power-then-product", "markdown": "2**x + 3*-5", "shown": "2**x + 3*-5", "reported": ["2", "3", "-5"]},
   {"id": "stars-in-code", "markdown": "`2*x + 3**-5`", "shown": "2*x + 3**-5", "reported": ["2", "3", "-5"]},
   {"id": "star-left-over", "markdown": "*3**-5", "shown": "3*-5", "reported": ["3", "-5"]},
   {"id": "power-after-bold", "markdown": "**3** 2**-5", "shown": "3 2**-5", "reported": ["3", "2", "-5"]},

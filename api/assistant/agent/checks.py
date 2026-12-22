@@ -766,7 +766,8 @@ def _mark_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, st
       is replaced by that break, and otherwise the break is an insertion of its own, which keeps
       the minus in place.
     - The runs and backticks between a sign and its digit are replaced by nothing, so ``x -_5_``
-      and ``-**5**`` are -5, and ``[4,-_5]`` is 4 and -5, because no citation forms across the break.
+      and ``-**5**`` are -5, and ``[4,-_5]`` is 4 and -5, because no citation forms across the
+      break.
     - Every other underscore mark is replaced by ``_DROPPED``, which is no whitespace, so it never
       makes a sign (``_20_-40`` is a range, not 20 and -40), and no word character, so it glues
       nothing. No citation, date, ordinal or thousands pattern crosses it, and a bare URL or a link
