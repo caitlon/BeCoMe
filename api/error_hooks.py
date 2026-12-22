@@ -17,14 +17,23 @@ event. A logged ``exc_info`` is reduced by the formatters and by ``before_send``
 the loop and the unraisable object are never logged, because their text is built from ``repr()``
 of values that can hold user text.
 
-``sys.excepthook`` is not replaced: under uvicorn an exception that escapes ``asyncio.run``
-arrives after the lifespan has restored the previous hooks, so a replacement would never run.
+Two more paths end in stderr, and neither can use a hook that lives as long as the lifespan:
+
+* ``sys.excepthook`` prints the traceback of the exception that ends the process. Under uvicorn it
+  runs after the lifespan has restored the hooks above, so :func:`install_process_hook` replaces it
+  once for the life of the process, before ``api.main`` imports the rest of the application;
+* a failed start or stop. Starlette formats the traceback of whatever leaves the lifespan into a
+  string, and uvicorn logs that string as a message, which no formatter can reduce. The lifespan
+  therefore logs the failure through :func:`log_lifespan_failure` and raises
+  :class:`LifespanFailedError` in its place, whose message is fixed.
 
 None of the hooks calls the one it replaced. The previous hooks end in the interpreter's
-defaults, which print the message to stderr. Sentry still gets the failure: each hook logs at
+defaults, which print the message to stderr. Two kinds of exception that end the process still
+print: an error in the settings, which names the field and holds no value, and an interrupt, with
+its traceback reduced. Sentry still gets the failure: each hook logs at
 ERROR and the logging integration turns that record into an event whose values ``before_send``
-blanks. For a thread the threading integration has captured the exception before this hook runs,
-and the dedupe integration drops the repeat.
+blanks. For a thread, and for an exception that ends the process, the SDK's own integration has
+captured the exception before this hook runs, and the dedupe integration drops the repeat.
 """
 
 import asyncio
@@ -33,7 +42,14 @@ import sys
 import threading
 from collections.abc import Callable
 from types import TracebackType
-from typing import Any
+from typing import Any, Literal
+
+from pydantic import ValidationError
+from pydantic_settings import SettingsError
+
+from api.config import Settings
+from api.db.error_text import format_exception_safely
+from api.logging_config import use_safe_last_resort
 
 logger = logging.getLogger("api.runtime")
 
@@ -151,3 +167,82 @@ def install_error_hooks(loop: asyncio.AbstractEventLoop) -> Callable[[], None]:
         sys.unraisablehook = previous_unraisable_hook
 
     return restore
+
+
+def _is_settings_error(exc: BaseException) -> bool:
+    """Tell whether ``exc`` says that a setting is missing or invalid.
+
+    Its message names the field and the rule, which is what an operator needs when the process
+    does not start, and ``Settings`` keeps the rejected value out of it.
+    """
+    return isinstance(exc, SettingsError) or (
+        isinstance(exc, ValidationError) and exc.title == Settings.__name__
+    )
+
+
+def process_excepthook(
+    exc_type: type[BaseException],
+    exc_value: BaseException,
+    exc_traceback: TracebackType | None,
+) -> None:
+    """Log the exception that ends the process, without its message.
+
+    An error in the settings goes to the interpreter's own hook, which prints it. An interrupt is
+    no failure, so it is printed and not logged, with the text of the exceptions behind it reduced.
+
+    :param exc_type: Class of the exception.
+    :param exc_value: The exception.
+    :param exc_traceback: The traceback of the exception, or ``None``.
+    """
+    if _is_settings_error(exc_value):
+        sys.__excepthook__(exc_type, exc_value, exc_traceback)
+        return
+    if issubclass(exc_type, KeyboardInterrupt):
+        sys.stderr.write(f"{format_exception_safely((exc_type, exc_value, exc_traceback))}\n")
+        return
+    _log_failure(
+        "Unhandled exception ended the process",
+        "process_exception",
+        exc_type,
+        exc_value,
+        exc_traceback,
+    )
+
+
+def install_process_hook() -> None:
+    """Replace ``sys.excepthook`` for the life of the process.
+
+    The last-resort handler gets the reducing formatter first, because the hook can run before
+    ``setup_logging`` has given the ``api`` loggers their handlers. Call it before
+    ``sentry_sdk.init``: the SDK wraps the hook it finds, captures the exception and then calls it.
+    """
+    use_safe_last_resort()
+    sys.excepthook = process_excepthook
+
+
+class LifespanFailedError(Exception):
+    """Stands in for the exception that failed the start or the stop of the application.
+
+    :cvar MESSAGE: The whole message, fixed so that a traceback printed as text holds nothing of
+        the failure itself.
+    """
+
+    MESSAGE = "the application failed to start or stop, see the record logged before this one"
+
+    def __init__(self) -> None:
+        super().__init__(self.MESSAGE)
+
+
+def log_lifespan_failure(phase: Literal["startup", "shutdown"], exc: BaseException) -> None:
+    """Log the exception that failed the start or the stop, without its message.
+
+    :param phase: The part of the lifespan that failed.
+    :param exc: The exception.
+    """
+    _log_failure(
+        f"Application {phase} failed",
+        f"app_{phase}_failed",
+        type(exc),
+        exc,
+        exc.__traceback__,
+    )

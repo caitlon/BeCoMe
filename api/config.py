@@ -263,6 +263,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file_encoding="utf-8",
         extra="ignore",
+        # A validation error at start-up is printed to stderr, which the platform keeps, and
+        # pydantic quotes the rejected input in it: for a model validator, all the settings.
+        hide_input_in_errors=True,
     )
 
     # Deployment profile and test-runner flag (two independent axes)

@@ -93,7 +93,7 @@ def _start_app(
     monkeypatch.setenv("SENTRY_DSN", FAKE_DSN)
     get_settings.cache_clear()
     if not filter_hooks:
-        monkeypatch.setattr("api.main.scrub_request_data", _pass_through)
+        monkeypatch.setattr("api.main.filter_event", _pass_through)
         monkeypatch.setattr("api.main.scrub_span", _pass_through)
     if collect is not None:
         monkeypatch.setattr("api.main.data_collection", lambda: dict(collect))

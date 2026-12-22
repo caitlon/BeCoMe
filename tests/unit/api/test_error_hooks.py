@@ -12,6 +12,7 @@ import gc
 import logging
 import sys
 import threading
+import traceback
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -22,11 +23,15 @@ from unittest.mock import patch
 import pytest
 import sentry_sdk
 from fastapi.testclient import TestClient
+from pydantic import ValidationError, create_model
 
 from api import error_hooks
 from api.error_hooks import (
+    LifespanFailedError,
     install_error_hooks,
+    install_process_hook,
     loop_exception_handler,
+    process_excepthook,
     thread_excepthook,
     unraisable_hook,
 )
@@ -319,6 +324,87 @@ class TestUnraisableHook:
         capture.assert_text_absent(shown)
 
 
+class TestProcessHook:
+    """The hook logs what ends the process, and prints only what holds no foreign text."""
+
+    @staticmethod
+    def _call(exc: BaseException) -> None:
+        process_excepthook(type(exc), exc, exc.__traceback__)
+
+    def test_the_exception_is_logged_without_its_message(self, capture, capsys):
+        """
+        GIVEN a raised exception whose message holds a marker
+        WHEN the process hook gets it
+        THEN an ERROR record names the type and keeps the traceback
+        AND the marker is in no record, no formatted line and not on stderr
+        """
+        text = _sentinel()
+        try:
+            raise ValueError(text)
+        except ValueError as caught:
+            self._call(caught)
+
+        (record,) = capture.events("process_exception")
+        assert record.levelno == logging.ERROR
+        assert record.exception_type == "ValueError"
+        assert any("Traceback" in line for line in capture.lines)
+        capture.assert_text_absent(text)
+        assert text not in capsys.readouterr().err
+
+    def test_an_interrupt_is_printed_without_the_text_behind_it(self, capture, capsys):
+        """
+        GIVEN an interrupt that arrived while an exception with a marker was handled
+        WHEN the process hook gets it
+        THEN its traceback is on stderr, without the marker, and nothing is logged
+        """
+        text = _sentinel()
+        try:
+            try:
+                raise ValueError(text)
+            except ValueError:
+                raise KeyboardInterrupt  # noqa: B904 - the context is what the test needs
+        except KeyboardInterrupt as caught:
+            self._call(caught)
+
+        err = capsys.readouterr().err
+        assert err.endswith("\nKeyboardInterrupt\n")
+        assert "ValueError" in err
+        assert text not in err
+        assert capture.records == []
+
+    def test_a_validation_error_of_another_model_is_logged_not_printed(self, capture, capsys):
+        """
+        GIVEN a validation error of a model that is not the settings
+        WHEN the process hook gets it
+        THEN it is logged like any exception, and the rejected value is nowhere
+        """
+        text = _sentinel()
+        with pytest.raises(ValidationError) as caught:
+            create_model("Payload", count=(int, ...))(count=text)
+
+        self._call(caught.value)
+
+        (record,) = capture.events("process_exception")
+        assert record.exception_type == "ValidationError"
+        capture.assert_text_absent(text)
+        assert text not in capsys.readouterr().err
+
+    def test_installing_it_makes_the_last_resort_handler_safe(self, monkeypatch):
+        """
+        GIVEN the interpreter's own hook and a last-resort handler with no formatter
+        WHEN the process hook is installed
+        THEN ours is in place and that handler reduces exceptions
+        """
+        last_resort = logging.StreamHandler()
+        monkeypatch.setattr(logging, "lastResort", last_resort)
+        monkeypatch.setattr(sys, "excepthook", sys.__excepthook__)
+
+        install_process_hook()
+
+        assert sys.excepthook is process_excepthook
+        assert isinstance(last_resort.formatter, SafeTextFormatter)
+
+
 def _only_exception_value(kept: KeepEnvelopes) -> dict[str, Any]:
     """Return the one exception value of the one event the transport received."""
     (event,) = kept.items("event")
@@ -555,7 +641,7 @@ class TestLifespan:
         """
         GIVEN a lifespan whose last shutdown step raises
         WHEN the app stops
-        THEN the error reaches the caller and the hooks are still restored
+        THEN the caller learns that the stop failed and the hooks are still restored
         """
         from api.main import create_app, lifespan
 
@@ -571,8 +657,35 @@ class TestLifespan:
         with (
             _backends_stubbed(),
             patch("api.main.logger.info", side_effect=fail_on_shutdown),
-            pytest.raises(OSError, match="log sink closed"),
+            pytest.raises(LifespanFailedError),
         ):
             asyncio.run(run())
 
         assert _hooks_now() == before
+
+    @pytest.mark.parametrize("error", [asyncio.CancelledError, KeyboardInterrupt, SystemExit])
+    def test_a_cancellation_or_an_interrupt_passes_without_what_is_behind_it(self, error, capture):
+        """
+        GIVEN a running lifespan
+        WHEN it is ended by a cancellation or an interrupt raised while an exception was handled
+        THEN the same object leaves the lifespan and its printed form holds no marker
+        AND no failure is logged
+        """
+        from api.main import create_app, lifespan
+
+        text = _sentinel()
+        ending = error()
+
+        async def run() -> None:
+            async with lifespan(create_app()):
+                try:
+                    raise ValueError(text)
+                except ValueError:
+                    raise ending  # noqa: B904 - the context is what the test needs
+
+        with _backends_stubbed(), pytest.raises(error) as caught, asyncio.Runner() as runner:
+            runner.run(run())
+
+        assert caught.value is ending
+        assert text not in "".join(traceback.format_exception(ending))
+        assert capture.records == []
