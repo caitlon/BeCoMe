@@ -62,6 +62,11 @@ def _route_paths(app: FastAPI) -> set[str]:
     return {getattr(route, "path", "") for route in app.routes}
 
 
+def _parameters(operation: dict[str, Any]) -> set[str]:
+    """List the names of an operation's parameters."""
+    return {parameter["name"] for parameter in operation.get("parameters", [])}
+
+
 def _assert_pruned_and_bound(
     document: dict[str, Any], excluded: frozenset[tuple[str, str]]
 ) -> None:
@@ -77,6 +82,11 @@ def _assert_pruned_and_bound(
     assert ("post", "/api/v1/auth/login") in operations
     assert ("get", f"/api/v1/projects/{PROJECT_ID}") in operations
     assert ("get", f"/api/v1/users/{USER_ID}/photo") in operations
+    for item in document["paths"].values():
+        for operation in item.values():
+            assert not {"project_id", "user_id"} & _parameters(operation)
+    members = document["paths"][f"/api/v1/projects/{PROJECT_ID}/members"]["get"]
+    assert {"limit", "offset"} <= _parameters(members)
 
 
 def _must_not_run(*args: object, **kwargs: object) -> NoReturn:
@@ -202,8 +212,15 @@ def test_the_zap_spec_script_writes_the_pruned_document_of_user_a(
     """The written file has the exclusions, the ids of user A and the default target."""
     document = api_main.create_app().openapi()
     response = SimpleNamespace(raise_for_status=lambda: None, json=lambda: document)
-    monkeypatch.setattr(zap_spec, "httpx", SimpleNamespace(get=lambda *args, **kwargs: response))
-    monkeypatch.setattr(sys, "argv", ["make_zap_spec.py", str(tmp_path)])
+    fetched: list[str] = []
+
+    def get(url: str, timeout: float) -> SimpleNamespace:
+        fetched.append(url)
+        return response
+
+    monkeypatch.setattr(zap_spec, "httpx", SimpleNamespace(get=get))
+    argv = ["make_zap_spec.py", str(tmp_path), "--api", "http://127.0.0.1:9"]
+    monkeypatch.setattr(sys, "argv", argv)
     users = {"A": {"project_id": PROJECT_ID, "user_id": USER_ID}}
     (tmp_path / "fixtures.json").write_text(json.dumps({"users": users}))
 
@@ -211,6 +228,7 @@ def test_the_zap_spec_script_writes_the_pruned_document_of_user_a(
 
     spec = json.loads((tmp_path / "zap" / "openapi.pruned.json").read_text())
     _assert_pruned_and_bound(spec, zap_spec.excluded_operations())
+    assert fetched == ["http://127.0.0.1:9/openapi.json"]
     assert spec["servers"] == [{"url": "http://127.0.0.1:8000"}]
 
 
