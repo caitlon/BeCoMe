@@ -45,6 +45,8 @@ _BLOCKS.validateLink = lambda url: True  # type: ignore[method-assign]
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
+# A no-break space and the like, which CommonMark takes for no blank.
+_OTHER_BLANK = re.compile(r"[^\S \t\r\n]")
 _NEWLINE_KEPT = re.compile(r"(\r\n|\r|\n)")
 # The panel hides a ``[n]:`` line from its parser (``neutraliseDefinitions`` in
 # ``frontend/src/components/assistant/AssistantMarkdown.tsx``), and these are its patterns, with
@@ -95,6 +97,15 @@ _MISREAD_PREFIX = re.compile(
     r"|[ \t>]*>[ ]{1,3}\t[ \t]*>"
 )
 _HEADING_PREFIX = re.compile(r"#{1,6}[ \t]*")
+
+
+def with_plain_blanks(text: str) -> str:
+    """Write a letter for each blank that is one for markdown-it and Python, and none for the panel.
+
+    :param text: A text.
+    :return: One of the same length, whose only blanks are spaces, tabs and line breaks.
+    """
+    return _OTHER_BLANK.sub("\ue000", text)
 
 
 def _escape_definition(line: str, bracket: str) -> str:
@@ -1155,8 +1166,9 @@ def definition_labels(text: str) -> frozenset[str]:
     """Find the labels that the link reference definitions of a text define.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: Each label with its blanks collapsed and its case folded, as markdown-it keeps it. The
-        panel escapes a numeric definition, so ``[1]: url`` defines nothing.
+    :return: Each label with its blanks collapsed and its case folded. The panel escapes a numeric
+        definition, so ``[1]: url`` defines nothing. markdown-it and the panel's parser disagree on
+        a few definitions with an odd address, so a label may be one that the panel does not know.
     """
     return _parsed_blocks(text)[2]
 
@@ -1187,5 +1199,5 @@ def _parsed_blocks(text: str) -> tuple[list[int], list[Token], frozenset[str]]:
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
     env: EnvType = {}
-    tokens = _BLOCKS.parse(neutral, env)
+    tokens = _BLOCKS.parse(with_plain_blanks(neutral), env)
     return starts, tokens, frozenset(env.get("references", {}))

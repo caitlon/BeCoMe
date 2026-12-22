@@ -19,6 +19,7 @@ from typing import Literal, NamedTuple
 from api.assistant.agent.list_numbering import (
     definition_labels,
     inline_ranges,
+    with_plain_blanks,
     without_numeric_definitions,
 )
 
@@ -51,7 +52,7 @@ _RAW_HTML = (
 )
 # The target of a link: an address, in angle brackets or with parentheses nested in it, then a
 # title. The blanks are possessive, so that a long run of them is read once.
-_PART = r"\\[^\x00-\x20\x7f]?+|[^\x00-\x20\x7f()\\]"
+_PART = r"\\[^ \t\n]?+|[^ \t\n()\\]"
 _NESTED = rf"\((?:{_PART})*\)"
 for _ in range(5):
     _NESTED = rf"\((?:{_PART}|{_NESTED})*\)"
@@ -62,7 +63,7 @@ _TARGET = re.compile(
     )?[ \t\n]*+\)""",
     re.VERBOSE,
 )
-# The most characters a label may hold, and the label that follows the text of a reference link.
+# The most characters a label may hold, so that nested brackets are not all looked up, and the label that follows the text of a reference link.
 _LABEL_LENGTH = 999
 _LABEL = re.compile(rf"\[((?:\\[\[\]\\]|[^\[\]]){{1,{_LABEL_LENGTH}}}+)\]")
 
@@ -97,15 +98,16 @@ class Paragraphs(NamedTuple):
 
 
 @lru_cache(maxsize=32)
-def read_paragraphs(text: str) -> Paragraphs:
+def read_paragraphs(text: str, defined: bool = True) -> Paragraphs:
     """Read the inline markup of every paragraph and heading of a text.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: The markup, with the links that the definitions of the text make.
+    :param defined: Whether the definitions of the text make links.
+    :return: The markup.
     :raises ValueError: When markdown-it cannot read the text (a lone surrogate).
     """
     blocks = inline_ranges(text)
-    labels = definition_labels(text)
+    labels = definition_labels(text) if defined else ()
     unmarked = without_prefixes(without_numeric_definitions(text), blocks)
     return Paragraphs(
         unmarked, tuple(tuple(inline_markup(unmarked, *block, labels)) for block in blocks)
@@ -160,8 +162,8 @@ def inline_markup(
 
 
 def _as_label(text: str) -> str:
-    """Write the text between two brackets as markdown-it keeps a definition's label."""
-    return " ".join(text.split()).lower().upper()
+    """Write the text between two brackets as :func:`definition_labels` gives a label."""
+    return " ".join(with_plain_blanks(text).split()).lower().upper()
 
 
 class _Walk:

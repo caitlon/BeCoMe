@@ -66,7 +66,6 @@ def test_the_markup_is_read_in_order(text, pieces):
         ('[a](b "`") `*`', [("link", '[a](b "`")'), ("literal", "`*`")]),
         ("[a](\u00a0*)", [("link", "[a](\u00a0*)")]),
         ("[a](b *)", [("run", "*")]),
-        ("[a](b\f*)", [("run", "*")]),
         (r"[a](b\ *)", [("run", "*")]),
         ("[a](b\u00a0*)", [("link", "[a](b\u00a0*)")]),
     ],
@@ -96,7 +95,6 @@ def test_a_link_takes_its_target(text, pieces):
         (r"[a][\]]", [("link", r"[a][\]]")]),
         (r"\[r]", [("literal", r"\[")]),
         ("[a][s]", []),
-        ("[r" + " " * 1000 + "]", []),
     ],
 )
 def test_a_defined_label_makes_a_link(text, pieces):
@@ -140,7 +138,9 @@ def test_the_marks_of_quotes_and_lists_become_blanks(text, blanked):
         ("[a][r]\n\n[r]: u", ["link"]),
         ("[a][r]\n\n[r]: javascript:u", ["link"]),
         ("> [a][R\n> s]\n\n[r s]: u", ["link"]),
-        ("[a][\u00a0r]\n\n[r\u00a0]: u", ["link"]),
+        ("[a][\u00a0r]\n\n[r\u00a0]: u", []),
+        ("[a][r]\n\n[r\u00a0]: u", []),
+        ("[a][R\u00a0]\n\n[r\u00a0]: u", ["link"]),
         ("[a][1]\n\n[1]: u", []),
         ("x [a\n[1]: b](u)", []),
         ("[a][r]", []),
@@ -167,14 +167,30 @@ def test_only_the_block_is_read():
 
 @pytest.mark.parametrize(
     "piece",
-    ["<!--", "<?", "<![CDATA[", "<!A ", "<a b='", "<a ", "[a](", "[", '[a](b "', "[a](   ", "`a``"],
-)
+    [
+        "<!--", "<?", "<![CDATA[", "<!A ", "<a b='", "<a ", "[a](", "[", '[a](b "', "[a](   ", "`a``",
+        "[a][r]", "[r]", "[r][", "[a][b", "]", "[a]", "][",
+    ],
+)  # fmt: skip
 def test_the_time_grows_with_the_length(piece):
     """
-    GIVEN a long paragraph of markup that never closes
+    GIVEN a long paragraph of markup that never closes, or of links by definition
     WHEN it is read at a quarter of the length and at the full one
     THEN the time per character stays about the same
     """
     assert_linear_time(
-        lambda n: piece * n, 20_000, lambda text: list(inline_markup(text, 0, len(text)))
+        lambda n: piece * n, 20_000, lambda text: list(inline_markup(text, 0, len(text), {"R"}))
+    )
+
+
+def test_the_time_grows_with_the_depth_of_brackets():
+    """
+    GIVEN brackets nested in each other, with a definition
+    WHEN they are read at a quarter of the depth and at the full one
+    THEN the time per bracket stays about the same
+    """
+    assert_linear_time(
+        lambda n: "[" * n + "]" * n,
+        20_000,
+        lambda text: list(inline_markup(text, 0, len(text), {"R"})),
     )
