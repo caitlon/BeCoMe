@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 import { render } from '@tests/utils';
 
 const mockOpenAssistant = vi.fn();
@@ -24,9 +25,13 @@ vi.mock('@/contexts/AssistantUIContext', async (importOriginal) => ({
 }));
 
 describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
+  let triggersChunk: LazyChunk;
+
   beforeEach(() => {
     vi.resetModules();
     mockOpenAssistant.mockReset();
+    triggersChunk = new LazyChunk();
+    vi.doMock('@/components/assistant/triggers', triggersChunk.track((importOriginal) => importOriginal()));
   });
 
   afterEach(() => {
@@ -35,16 +40,12 @@ describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
 
   it('renders no trigger in a build without the flag', async () => {
     vi.stubEnv('VITE_ASSISTANT_ENABLED', '');
-    // Already loaded, so a gate that wrongly let the slot through would render
-    // the button within one flush instead of staying pending forever.
-    await import('@/components/assistant/triggers');
     const { Navbar: FreshNavbar } = await import('@/components/layout/Navbar');
 
     render(<FreshNavbar />);
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await settleImports();
 
+    expect(triggersChunk.loads).toBe(0);
     expect(screen.queryByRole('button', { name: 'Assistant' })).not.toBeInTheDocument();
   });
 
@@ -54,7 +55,8 @@ describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
     const user = userEvent.setup();
 
     render(<FreshNavbar />);
-    const buttons = await screen.findAllByRole('button', { name: 'Assistant' });
+    await triggersChunk.settle();
+    const buttons = screen.getAllByRole('button', { name: 'Assistant' });
     await user.click(buttons[0]);
 
     expect(buttons).toHaveLength(2);
@@ -66,7 +68,8 @@ describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
     const { Navbar: FreshNavbar } = await import('@/components/layout/Navbar');
 
     render(<FreshNavbar />);
-    const buttons = await screen.findAllByRole('button', { name: 'Assistant' });
+    await triggersChunk.settle();
+    const buttons = screen.getAllByRole('button', { name: 'Assistant' });
 
     for (const button of buttons) {
       expect(button.nextElementSibling).toHaveTextContent(/^EN$/);

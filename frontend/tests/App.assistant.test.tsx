@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { settleImports } from '@tests/support/lazy-chunk';
 
 vi.mock('@/pages/Landing', () => ({ default: () => <div data-testid="landing" /> }));
 vi.mock('@/contexts/AuthContext', () => ({
@@ -33,8 +34,9 @@ describe('App assistant mount', () => {
     const { default: App } = await import('@/App');
 
     render(<App />);
+    await settleImports();
 
-    expect(await screen.findByTestId('assistant-root')).toHaveTextContent('/');
+    expect(screen.getByTestId('assistant-root')).toHaveTextContent('/');
     expect(screen.getByTestId('landing')).toBeInTheDocument();
   });
 
@@ -45,10 +47,12 @@ describe('App assistant mount', () => {
     const { default: App } = await import('@/App');
 
     render(<App />);
+    await settleImports();
 
-    expect(await screen.findByTestId('landing')).toBeInTheDocument();
+    expect(screen.getByTestId('landing')).toBeInTheDocument();
     expect(screen.queryByTestId('assistant-root')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(consoleError).toHaveBeenCalledWith('[ERROR] React rendering error', expect.objectContaining({ error: 'panel failed' }));
     consoleError.mockRestore();
   });
 
@@ -57,8 +61,9 @@ describe('App assistant mount', () => {
     const { default: App } = await import('@/App');
 
     render(<App />);
+    await settleImports();
 
-    expect(await screen.findByTestId('landing')).toBeInTheDocument();
+    expect(screen.getByTestId('landing')).toBeInTheDocument();
     expect(screen.queryByTestId('assistant-root')).not.toBeInTheDocument();
   });
 });
