@@ -491,8 +491,9 @@ client times out after 2 seconds on connect and on read, and
 never holds the event loop. slowapi reports its own failures to a logger that writes nowhere, so a
 filter on that logger (`LimiterLog`) writes them on `api.ratelimit`:
 `rate_limit_store_down`, a warning, when the counting moves into the process;
-`rate_limit_store_recovered`, at INFO, once a request is counted in Redis again; and `rate_limiter_record`, at
-slowapi's level, for anything else it reports at WARNING or above. `FallbackLimiter` adds
+`rate_limit_store_recovered`, at INFO, once a request is counted in Redis again; and
+`rate_limiter_record`, at slowapi's level, for anything else it reports at WARNING or above.
+`FallbackLimiter` adds
 `rate_limit_unavailable`, an error, when a limit could not be counted at all. None holds the key of
 a limit. A process writes each kind once a minute at most, and the field `unwritten` says how many
 it held back since the record before. When Redis drops or returns within that minute, the change is
