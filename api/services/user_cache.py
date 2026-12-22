@@ -107,7 +107,7 @@ class CachedUserData:
                 assistant_objection=data["assistant_objection"],
             )
         except (KeyError, TypeError, AttributeError) as e:
-            raise ValueError(f"invalid cached user data: {e}") from e
+            raise ValueError("invalid cached user data") from e
 
     def to_user(self) -> User:
         """Rebuild a transient ``User`` (not bound to any session).

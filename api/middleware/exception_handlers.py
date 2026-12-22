@@ -59,6 +59,7 @@ from api.exceptions import (
     VerificationPasswordMismatchError,
     VerificationTokenExpiredError,
 )
+from api.services.email.exceptions import EmailError, EmailSendError
 from api.services.storage.exceptions import (
     StorageConfigurationError,
     StorageDeleteError,
@@ -296,6 +297,9 @@ EXCEPTION_MAP: dict[type[BeCoMeAPIError], tuple[int, str | None]] = {
     StorageConfigurationError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Storage is not available"),
     StorageUploadError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Failed to upload photo"),
     StorageDeleteError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Failed to delete photo"),
+    # The same holds for the mail provider: its error names the API URL.
+    EmailError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Email temporarily unavailable"),
+    EmailSendError: (status.HTTP_503_SERVICE_UNAVAILABLE, "Email temporarily unavailable"),
 }
 
 # Stable codes for the answers a client has to branch on, sent as a "code" field beside

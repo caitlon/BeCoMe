@@ -865,8 +865,8 @@ account. That covers the traceback too: redis-py writes the text of a failed pip
 included, into the error's message. A log traceback prints only the class of the error, and the
 error tracker's event holds no message of a Redis error, so for both the cut is a second layer.
 `api/redis_error_text.py` still cuts the error back to the server's reason before the three
-throttles and the revocation store log it, and the cut still decides the message the revocation
-store copies into the `RevocationStoreError` it raises. A connection error keeps the address of
+throttles and the revocation store log it. The `RevocationStoreError` the store raises has a fixed
+message and keeps the Redis error as its cause. A connection error keeps the address of
 the store. The two in `api/auth/` name the flow (`key_prefix`, `op`), and the assistant's names
 only its event. The address-scoped event belongs at the call site in `api/routes/auth.py`, which
 has the keyed tag. Second, `api/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that

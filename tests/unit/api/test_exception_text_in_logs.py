@@ -1,4 +1,4 @@
-"""Static rule: a caught exception reaches a log call only in a few allowed forms.
+"""Static rule: a caught exception reaches a log call or a new message only in allowed forms.
 
 The message of an exception can quote anything its raiser saw: a bucket host, an object key, a
 database row, a user's text. A record, a Sentry context or a printed line that carries that
@@ -30,7 +30,10 @@ warnings import warn``) and these Sentry calls: ``capture_message``, ``capture_e
 ``set_context``, ``set_extra``, ``set_tag``, ``set_tags``, ``set_user`` and ``add_breadcrumb``,
 matched by method name on any receiver and as a name imported from ``sentry_sdk``. An
 unrelated method of one of those names, ``self.set_user(e)``, is flagged too: the rule errs
-on the strict side. ``capture_exception(e)`` is not covered, because the event it builds goes
+on the strict side. A call that builds another exception is covered as well, because its message
+can reach a caller through an exception handler: ``raise SendError(f"failed: {e}") from e``. It
+is known by its name, which ends in ``Error`` or ``Exception``, and ``MESSAGE_FOR_THE_CALLER``
+lists the calls whose text is meant to be read. ``capture_exception(e)`` is not covered, because the event it builds goes
 through ``before_send``.
 
 Some calls turn the exception being handled into text with no variable to see, so they are
@@ -81,9 +84,9 @@ logger.error``), a sink bound to another name by assignment (``send = capture_me
 ``span.set_attribute``, ``scope.set_transaction_name``, the ``scope.fingerprint`` attribute
 and ``sys.stderr.write``.
 
-Text put into the message of a new exception, ``raise Error(f"... {value}")``, is outside this
-rule, and ``tests/unit/api/assistant/test_logger_calls.py`` does not cover it either: its
-literal-message rule reads logger calls only. The formatters print a logged exception by its
+A value of another kind put into the message of a new exception, ``raise Error(f"... {value}")``,
+is outside this rule, and ``tests/unit/api/assistant/test_logger_calls.py`` does not cover it
+either: its literal-message rule reads logger calls only. The formatters print a logged exception by its
 type and frames, and by its message only for a database error (the first line, masked) and a
 class marked ``keeps_its_message`` (the first line).
 
@@ -146,6 +149,15 @@ SANITIZERS: dict[str, str] = {
     "role_of": "reads the role tag on the exception or its class, never its text",
     # api/services/storage/railway_bucket_storage_service.py
     "_gateway_error_fields": "reads only the S3 error code and the HTTP status of the answer",
+}
+
+
+# Calls that build an exception from the text of the one they caught, on purpose. The key is
+# ``(module under api/, class)``. A test fails when an entry matches nothing any more.
+MESSAGE_FOR_THE_CALLER: dict[tuple[str, str], str] = {
+    ("routes/calculate.py", "HTTPException"): (
+        "a BeCoMeError of the core: a fixed sentence about the submitted opinions, for the client"
+    ),
 }
 
 
@@ -445,11 +457,15 @@ class _ExceptionUseScanner(ast.NodeVisitor):
                 return "print"
             if func.id in self._sentry_names:
                 return "sentry"
+            if _is_exception_name(func.id) and not self._builds_a_traceback_exception(node):
+                return "exception"
         elif isinstance(func, ast.Attribute):
             if func.attr in LOG_METHODS and _receiver_is_a_logger(func.value):
                 return "log"
             if func.attr in SENTRY_SINKS:
                 return "sentry"
+            if _is_exception_name(func.attr) and not self._builds_a_traceback_exception(node):
+                return "exception"
         return "warnings" if self._resolve(func) == ("warnings", "warn") else None
 
     def _inspect(self, node: ast.Call, kind: str) -> None:
@@ -618,23 +634,26 @@ def _module_id(path: Path) -> str:
 def test_no_exception_text_reaches_a_log_call_outside_the_allowed_forms(module):
     """
     GIVEN a module under api/
-    WHEN every use of an exception variable inside a logger call, a print, a warnings.warn or
-        a Sentry call that writes text is read
+    WHEN every use of an exception variable inside a logger call, a print, a warnings.warn, a
+        Sentry call that writes text or a call that builds another exception is read
     THEN each is inside exc_info=, type(<var>).__name__, <var>.__class__.__name__,
         raised_at(<var>) or a listed sanitizer, so the message of an exception never reaches
-        a record
+        a record or the message of another exception, or the call is in MESSAGE_FOR_THE_CALLER
     """
     # GIVEN/WHEN
     source = module.read_text(encoding="utf-8").splitlines()
     offenders = []
     for use in exception_text_violations(module):
+        if (_module_id(module), use.sink) in MESSAGE_FOR_THE_CALLER:
+            continue
         where = f"in {use.sink}(...)" if use.sink else "reads the current exception"
         offenders.append(f"line {use.line}: {use.variable} {where}: {source[use.line - 1].strip()}")
 
     # THEN
     assert not offenders, (
         f"{_module_id(module)} writes the text of an exception: {offenders}. Pass "
-        "exc_info=<var> or log type(<var>).__name__ or raised_at(<var>); the message of an "
+        "exc_info=<var> or log type(<var>).__name__ or raised_at(<var>), and give a new "
+        "exception a fixed message with the old one as its cause; the message of an "
         "exception can quote a host, a key or a user's text. See the rule in the docstring of "
         "tests/unit/api/test_exception_text_in_logs.py."
     )
@@ -679,6 +698,9 @@ def _write(tmp_path: Path, source: str) -> Path:
 @pytest.mark.parametrize(
     "body",
     [
+        pytest.param('raise RuntimeError(f"failed: {e}") from e', id="message-of-a-new-exception"),
+        pytest.param("raise errors.SendError(str(e)) from e", id="message-of-an-attribute-class"),
+        pytest.param("return StoreError(e.args[0])", id="exception-built-and-returned"),
         'logger.warning("failed: %s", e)',
         'logger.warning("failed: %s", str(e))',
         'logger.warning("failed: %s", repr(e))',
@@ -739,7 +761,7 @@ def _write(tmp_path: Path, source: str) -> Path:
 def test_a_handler_that_writes_the_exception_text_is_found(tmp_path, body):
     """
     GIVEN an except handler that puts its exception into a log call, a print, a warning or a
-        Sentry call in a form that is not allowed: bare, through str, repr, args or type, in
+        Sentry call, or into the message of a new exception, in a form that is not allowed: bare, through str, repr, args or type, in
         an f-string, an extra value, a spread, stack_info or an alias
     WHEN the rule reads the module
     THEN it reports the last line of the handler body, the line that writes the text
@@ -1387,6 +1409,38 @@ def test_the_class_name_of_any_expression_is_allowed(tmp_path):
         (first + 1, True),
         (first + 2, False),
     ]
+
+
+def test_a_new_exception_may_name_the_class_and_the_cause_of_the_old_one(tmp_path):
+    """
+    GIVEN a handler that raises a new exception with a fixed text, the class name of the caught
+        one and the caught one as its cause
+    WHEN the rule reads the module
+    THEN nothing is reported
+    """
+    # GIVEN
+    module = _write(tmp_path, _in_handler('raise SendError("failed", type(e).__name__) from e'))
+
+    # WHEN/THEN
+    assert exception_text_violations(module) == []
+
+
+def test_every_message_for_the_caller_is_still_built():
+    """
+    GIVEN the MESSAGE_FOR_THE_CALLER entries
+    WHEN the modules they name are read
+    THEN each still builds that exception from the text of a caught one, and carries a reason
+    """
+    # GIVEN/WHEN
+    built = {
+        (_module_id(module), use.sink)
+        for module in _api_modules()
+        for use in exception_text_violations(module)
+    }
+
+    # THEN
+    assert set(MESSAGE_FOR_THE_CALLER) <= built
+    assert all(reason.strip() for reason in MESSAGE_FOR_THE_CALLER.values())
 
 
 def test_every_sanitizer_is_still_defined_in_api():

@@ -146,7 +146,7 @@ def _store_error(op: str, exc: redis.RedisError) -> RevocationStoreError:
         extra={"event": "revocation_store_unavailable", "op": op},
         exc_info=exc,
     )
-    return RevocationStoreError(str(exc))
+    return RevocationStoreError("Revocation store unavailable")
 
 
 def _log_call(op: str, start: float, **fields: object) -> None:
