@@ -1,22 +1,25 @@
 """Read the inline markup of a paragraph of an assistant answer, as the chat panel's parser does.
 
-The number check needs to know which characters of an answer are markup: whether a star before a
-minus closes emphasis, and whether a character reference stands in code. Both follow from one walk
-over a paragraph or a heading in the order it is written, by CommonMark's rules: a backslash, a
-code span, a tag and an autolink take the characters inside them, and a link takes its target.
-The walk pairs no emphasis; it gives the runs that may.
+The number check needs to know which characters of an answer are markup, for example whether a star
+before a minus closes emphasis. That follows from one walk over a paragraph or a heading in the
+order it is written, by CommonMark's rules: a backslash, a code span, a tag and an autolink take the
+characters inside them, and a link takes its target. The walk pairs no emphasis; it gives the runs
+that may.
 
-The entry is :func:`inline_markup`.
+The entry is :func:`inline_markup`; :func:`without_prefixes` prepares the text for it.
 """
 
 import re
 from bisect import bisect_left
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from typing import Literal, NamedTuple
 
-# What the walk stops at: a backslash and what it escapes, the backticks of a code span, the
-# brackets of a link or an image, an angle bracket, or an emphasis run.
-_TOKEN = re.compile(r"\\.|`+|!?\[|[<\]]|\*+|_+")
+# The quote and list marks that start a block, and a quote mark that starts another line of it.
+_BLOCK_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))+")
+_QUOTE_MARK = re.compile(r"[ \t]*>")
+# What the walk stops at: a backslash and the punctuation it escapes, the backticks of a code span,
+# the brackets of a link or an image, an angle bracket, or an emphasis run.
+_TOKEN = re.compile(r"\\[!-/:-@\[-`{-~]|`+|!?\[|[<\]]|\*+|_+")
 _TICKS = re.compile(r"`+")
 # An autolink, whose brackets the panel does not show, or a tag, which it shows as written. The
 # blanks are those of CommonMark, where a no-break space is none.
@@ -26,7 +29,7 @@ _TAG = re.compile(
       |[A-Za-z0-9_.!\#$%&'*+/=?^`{{|}}~\-]+@{_DOMAIN}(?:\.{_DOMAIN})*)
     |[A-Za-z][A-Za-z0-9\-]*
       (?:[ \t\n]+[A-Za-z_:][A-Za-z0-9_.:\-]*
-        (?:[ \t\n]*=[ \t\n]*(?:[^ \t\n"'=<>`]+|'[^']*'|"[^"]*"))?)*[ \t\n]*/?
+        (?:[ \t\n]*=[ \t\n]*(?:[^ \t\n"'=<>`/]+|'[^']*'|"[^"]*"))?)*[ \t\n]*/?
     |/[A-Za-z][A-Za-z0-9\-]*[ \t\n]*)>""",
     re.VERBOSE,
 )
@@ -40,12 +43,13 @@ _RAW_HTML = (
 )
 # The target of a link: an address, in angle brackets or with parentheses nested in it, then a
 # title. The blanks are possessive, so that a long run of them is read once.
-_NESTED = r"\((?:\\.|[^ \t\n()\\])*\)"
-for _ in range(2):
-    _NESTED = rf"\((?:\\.|[^ \t\n()\\]|{_NESTED})*\)"
+_PART = r"\\[^ \t\n]?+|[^ \t\n()\\]"
+_NESTED = rf"\((?:{_PART})*\)"
+for _ in range(5):
+    _NESTED = rf"\((?:{_PART}|{_NESTED})*\)"
 _TARGET = re.compile(
     rf"""\([ \t\n]*+
-    (?:(?:<(?:\\.|[^<>\n\\])*>|(?!<)(?:\\.|[^ \t\n()\\]|{_NESTED})+)
+    (?:(?:<(?:\\.|[^<>\n\\])*>|(?!<)(?:{_PART}|{_NESTED})+)
       (?:[ \t\n]++(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?
     )?[ \t\n]*+\)""",
     re.VERBOSE,
@@ -69,10 +73,37 @@ class Markup(NamedTuple):
     text_end: int = 0
 
 
+def without_prefixes(text: str, blocks: Iterable[tuple[int, int]]) -> str:
+    """Put blanks in place of the quote and list marks before the lines of paragraphs.
+
+    The panel's parser takes those marks away before it reads a paragraph, so a ``>`` that starts
+    a line of a quote ends no tag, and a star after it stands at the start of its line. Only the
+    first line of a block can hold list marks, and a later one holds no more quote marks than it.
+
+    :param text: The text.
+    :param blocks: The range of the lines of each paragraph and heading.
+    :return: A text of the same length.
+    """
+    chars = list(text)
+    for start, stop in blocks:
+        prefix = _BLOCK_PREFIX.match(text, start, stop)
+        if prefix is None:
+            continue
+        chars[start : prefix.end()] = " " * (prefix.end() - start)
+        quotes = prefix[0].count(">")
+        while quotes and (start := text.find("\n", start, stop) + 1):
+            at = start
+            for _ in range(quotes):
+                mark = _QUOTE_MARK.match(text, at, stop)
+                at = mark.end() if mark else at
+            chars[start:at] = " " * (at - start)
+    return "".join(chars)
+
+
 def inline_markup(text: str, start: int, stop: int) -> Iterator[Markup]:
     """Read the inline markup of one paragraph or heading.
 
-    :param text: The text.
+    :param text: The text, with blanks for its quote and list marks.
     :param start: Where the block starts.
     :param stop: Where it ends.
     :return: Its markup, in order of where each piece ends.
@@ -92,6 +123,7 @@ class _Walk:
         for found in _TICKS.finditer(text, start, stop):
             self._ticks.setdefault(len(found[0]), []).append(found.start())
         self._brackets: list[int] = []  # Where a link or an image may have started.
+        self._link_end = 0  # No bracket before the last link opens another one.
         self._missing: set[str] = set()  # The ends of raw HTML that the rest does not hold.
 
     def pieces(self) -> Iterator[Markup]:
@@ -141,10 +173,12 @@ class _Walk:
         if not self._brackets:
             return None
         start = self._brackets.pop()
+        is_image = self._text[start] == "!"
+        if start < self._link_end and not is_image:
+            return None  # A link holds no other link.
         target = _TARGET.match(self._text, self._position, self._stop)
         if target is None:
             return None
-        if self._text[start] == "!":
-            return Markup("image", start, target.end(), at)
-        self._brackets.clear()  # A link holds no other link.
-        return Markup("link", start, target.end(), at)
+        if not is_image:
+            self._link_end = target.end()
+        return Markup("image" if is_image else "link", start, target.end(), at)

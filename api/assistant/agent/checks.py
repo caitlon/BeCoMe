@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
 from functools import lru_cache
 
-from api.assistant.agent.inline_markup import inline_markup
+from api.assistant.agent.inline_markup import inline_markup, without_prefixes
 from api.assistant.agent.list_numbering import break_ranges, inline_ranges
 from api.utils.invisible import strip_invisible
 
@@ -508,9 +508,6 @@ def _scan_numbers(text: str) -> list[_Token]:
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
-# The quote and list marks that start a block, and a quote mark that starts another line of it.
-_BLOCK_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))+")
-_QUOTE_MARK = re.compile(r"[ \t]*>")
 # An amount that a currency sign after it belongs to: a digit, the ``,-`` of a whole price, what
 # closes around it, a word for thousands, millions or billions, and blanks.
 _CLOSING = "[*_`\"'\u201c\u201d\u00bb)\\]]{0,6}"
@@ -562,7 +559,7 @@ def _flank_class(char: str) -> int:
     return _PUNCTUATION if category[0] in "PS" or category == "Cn" else _OTHER
 
 
-def _flanks(text: str, start: int, end: int, opens_line: bool = False) -> tuple[bool, bool]:
+def _flanks(text: str, start: int, end: int) -> tuple[bool, bool]:
     """Tell whether an emphasis run can open emphasis and whether it can close it.
 
     A star run can open when it is left-flanking (the next character is no whitespace, and is no
@@ -574,10 +571,9 @@ def _flanks(text: str, start: int, end: int, opens_line: bool = False) -> tuple[
     :param text: The text, with the invisible characters already removed.
     :param start: Index of the run's first character, a star or an underscore.
     :param end: Index after the run's last character.
-    :param opens_line: Whether only quote and list marks stand before the run on its line.
     :return: ``(can_open, can_close)``.
     """
-    before = _flank_class(text[start - 1]) if start and not opens_line else _WHITESPACE
+    before = _flank_class(text[start - 1]) if start else _WHITESPACE
     after = _flank_class(text[end]) if end < len(text) else _WHITESPACE
     opens = not after or (after == _PUNCTUATION and before)
     closes = not before or (before == _PUNCTUATION and after)
@@ -673,6 +669,7 @@ def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
         blocks = inline_ranges(text)
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
+    text = without_prefixes(text, blocks)
     return {end: run for block in blocks for end, run in _block_runs(text, *block)}
 
 
@@ -683,13 +680,12 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
     The target of a link, an image and the brackets of an autolink are not shown, so what is before
     a minus that follows one is the last character that is.
 
-    :param text: The text.
+    :param text: The text, with blanks for its quote and list marks (see :func:`without_prefixes`).
     :param start: Where the block starts.
     :param stop: Where it ends.
     :return: The end of each run, with its start and whether it makes a minus after it a sign. An
         end that is not shown counts as a run that leaves the sign to what is before it.
     """
-    lines = _line_starts(text, start, stop)
     runs: list[tuple[int, int]] = []
     image = (0, 0)  # The last image, which leaves the text of a link around it empty.
     for piece in inline_markup(text, start, stop):
@@ -699,7 +695,7 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
             yield piece.end, (piece.end - 1, False)
         elif piece.kind in ("link", "image"):
             first = bisect_left(runs, (piece.start, 0))
-            yield from _paired_runs(text, runs[first:], lines)
+            yield from _paired_runs(text, runs[first:])
             del runs[first:]
             inside = (piece.start + 1, piece.text_end)
             is_image = piece.kind == "image"
@@ -707,44 +703,21 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
             yield piece.end, (piece.start if shows_nothing else piece.text_end, False)
             if is_image:
                 image = (piece.start, piece.end)
-    yield from _paired_runs(text, runs, lines)
+    yield from _paired_runs(text, runs)
 
 
-def _line_starts(text: str, start: int, stop: int) -> set[int]:
-    """Find where the text of each line of a block starts, behind its quote and list marks.
-
-    :param text: The text.
-    :param start: Where the block starts.
-    :param stop: Where it ends.
-    :return: The start of each line's text; only the first line can hold list marks.
-    """
-    prefix = _BLOCK_PREFIX.match(text, start, stop)
-    quotes = prefix[0].count(">") if prefix else 0
-    starts = {prefix.end() if prefix else start}
-    while quotes and (start := text.find("\n", start, stop) + 1):
-        at = start
-        for _ in range(quotes):
-            mark = _QUOTE_MARK.match(text, at, stop)
-            at = mark.end() if mark else at
-        starts.add(at)
-    return starts
-
-
-def _paired_runs(
-    text: str, runs: list[tuple[int, int]], lines: set[int]
-) -> Iterator[tuple[int, tuple[int, bool]]]:
+def _paired_runs(text: str, runs: list[tuple[int, int]]) -> Iterator[tuple[int, tuple[int, bool]]]:
     """Pair emphasis runs, and tell of each whether a minus right after it is a sign.
 
     :param text: The text.
     :param runs: The start and the end of each run, in order.
-    :param lines: Where the text of each line starts (see :func:`_line_starts`).
     :return: The end of each run, with its start and whether it makes a minus after it a sign.
     """
     opened: list[_OpenRun] = []
     searched: dict[tuple[str, bool, int], int] = {}
     for start, end in runs:
         mark = text[start]
-        can_open, can_close = _flanks(text, start, end, start in lines)
+        can_open, can_close = _flanks(text, start, end)
         left = end - start
         if can_close:
             left = _close_run(opened, searched, mark, left, can_open)

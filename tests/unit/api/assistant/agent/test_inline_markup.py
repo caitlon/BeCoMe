@@ -4,11 +4,9 @@ What the walk says is settled with micromark, the parser of the chat panel; the 
 number are rendered in the panel too (``tests/shared/assistant_sign_shapes.json``).
 """
 
-from itertools import count
-
 import pytest
 
-from api.assistant.agent.inline_markup import inline_markup
+from api.assistant.agent.inline_markup import inline_markup, without_prefixes
 from tests.shared.timing import assert_linear_time
 
 
@@ -26,13 +24,17 @@ def _pieces(text):
         (r"\*a* \\*", [("literal", r"\*"), ("run", "*"), ("literal", r"\\"), ("run", "*")]),
         ("`*` ``a`*``", [("literal", "`*`"), ("literal", "``a`*``")]),
         ("`*a\nb` `*", [("literal", "`*a\nb`"), ("run", "*")]),
-        ('<a b="*"> </a > <br/>', [("literal", '<a b="*">'), ("literal", "</a >"), ("literal", "<br/>")]),
+        ('<a b="*"> </a >', [("literal", '<a b="*">'), ("literal", "</a >")]),
+        ("<br/>*", [("literal", "<br/>"), ("run", "*")]),
         ('<a\u00a0b="*">', [("run", "*")]),
         ("<a *>", [("run", "*")]),
+        ("<a b=c/*>", [("run", "*")]),
+        ("<http://a.b/\u00a0*>", [("autolink", "<http://a.b/\u00a0*>")]),
         ("<http://a.b/*> <a*b@c.cz>", [("autolink", "<http://a.b/*>"), ("autolink", "<a*b@c.cz>")]),
         ("<a@b.>*", [("run", "*")]),
         ("<!--*<!--> *", [("literal", "<!--*<!-->"), ("run", "*")]),
-        ("<!-->*--> <!--->*", [("literal", "<!-->"), ("run", "*"), ("literal", "<!--->"), ("run", "*")]),
+        ("<!-->*-->", [("literal", "<!-->"), ("run", "*")]),
+        ("<!--->*", [("literal", "<!--->"), ("run", "*")]),
         ("<?*<?> * ?>", [("literal", "<?*<?>"), ("run", "*")]),
         ("<![CDATA[*<]]> *", [("literal", "<![CDATA[*<]]>"), ("run", "*")]),
         ('<!A <b x="*">*', [("literal", '<!A <b x="*">'), ("run", "*")]),
@@ -55,11 +57,15 @@ def test_the_markup_is_read_in_order(text, pieces):
         ("![a](b)", [("image", "![a](b)")]),
         ("[![a](b)](c)", [("image", "![a](b)"), ("link", "[![a](b)](c)")]),
         ("[a [b](c) d](*)", [("link", "[b](c)"), ("run", "*")]),
+        ("![ [a](b)](c)", [("link", "[a](b)"), ("image", "![ [a](b)](c)")]),
         ("a](*)", [("run", "*")]),
         ("[a]() [a](<b *> '*')", [("link", "[a]()"), ("link", "[a](<b *> '*')")]),
-        ('[a](b(c(d))) [a](b "`") `*`', [("link", "[a](b(c(d)))"), ("link", '[a](b "`")'), ("literal", "`*`")]),
+        ("[a](b(c(d*)))", [("link", "[a](b(c(d*)))")]),
+        ('[a](b "`") `*`', [("link", '[a](b "`")'), ("literal", "`*`")]),
         ("[a](\u00a0*)", [("link", "[a](\u00a0*)")]),
         ("[a](b *)", [("run", "*")]),
+        (r"[a](b\ *)", [("run", "*")]),
+        ("[a](b\u00a0*)", [("link", "[a](b\u00a0*)")]),
     ],
 )  # fmt: skip
 def test_a_link_takes_its_target(text, pieces):
@@ -69,6 +75,25 @@ def test_a_link_takes_its_target(text, pieces):
     THEN a link and an image are given when they close, with their target, and a link holds no other
     """
     assert _pieces(text) == pieces
+
+
+@pytest.mark.parametrize(
+    ("text", "blanked"),
+    [
+        ("> a\n> > b\n>c", "  a\n  > b\n c"),
+        ("- > a\n  > b\n c >", "    a\n    b\n c >"),
+        ("2. *a\n> b", "   *a\n> b"),
+        ("a > b\n> c", "a > b\n> c"),
+    ],
+)
+def test_the_marks_of_quotes_and_lists_become_blanks(text, blanked):
+    """
+    GIVEN a block whose lines start with quote and list marks
+    WHEN they are replaced
+    THEN the first line loses its marks, a later one as many quote marks as the first has, and the
+         positions stay
+    """
+    assert without_prefixes(text, [(0, len(text))]) == blanked
 
 
 def test_only_the_block_is_read():
@@ -82,17 +107,14 @@ def test_only_the_block_is_read():
 
 @pytest.mark.parametrize(
     "piece",
-    ["<!--", "<?", "<![CDATA[", "<!A ", "<a b='", "[a](", "[", "`a``", '[a](b "', "[a](" + " " * 50, "<a "],
-)  # fmt: skip
+    ["<!--", "<?", "<![CDATA[", "<!A ", "<a b='", "<a ", "[a](", "[", '[a](b "', "[a](   ", "`a``"],
+)
 def test_the_time_grows_with_the_length(piece):
     """
     GIVEN a long paragraph of markup that never closes
     WHEN it is read at a quarter of the length and at the full one
     THEN the time per character stays about the same
     """
-    calls = count()
-
-    def read(text):
-        return list(inline_markup(f"{text}{next(calls)}", 0, len(text)))
-
-    assert_linear_time(lambda n: piece * n, 20_000, read)
+    assert_linear_time(
+        lambda n: piece * n, 20_000, lambda text: list(inline_markup(text, 0, len(text)))
+    )

@@ -109,6 +109,9 @@
   {"id": "star-in-a-nested-comment", "markdown": "x <!--*<!--> 3*-5", "shown": "x <!--*<!--> 3*-5", "reported": ["3", "-5"]},
   {"id": "star-after-an-instruction", "markdown": "x <?<?>*a ?> 3*-5", "shown": "x <?<?>a ?> 3-5", "reported": ["3", "5"]},
   {"id": "no-break-space-in-a-tag", "markdown": "<a\u00a0b=\"*c\"> 3*-5", "shown": "<a\u00a0b=\"c\"> 3-5", "reported": ["3", "5"]},
-  {"id": "no-break-space-in-an-address", "markdown": "[*a](\u00a0b) 3*-5", "shown": "*a 3*-5", "reported": ["3", "-5"]}
+  {"id": "no-break-space-in-an-address", "markdown": "[*a](b\u00a0c) 3*-5", "shown": "*a 3*-5", "reported": ["3", "-5"]},
+  {"id": "declaration-in-a-quote", "markdown": "> **a <!A <b**\n> c**-5", "shown": "a <!A <b\nc**-5", "reported": ["-5"]},
+  {"id": "tag-over-two-quoted-lines", "markdown": "> *a <b c=\"\n> *\"> 3*-5", "shown": "a <b c=\"\n*\"> 3-5", "reported": ["3", "5"]},
+  {"id": "link-in-an-image", "markdown": "x *a ![b [c](d) *](e) 3*-5", "shown": "x a  3-5", "reported": ["3", "5"]}
  ]
 }
