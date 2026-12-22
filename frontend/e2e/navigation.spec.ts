@@ -23,19 +23,23 @@ test.describe('Navigation', () => {
 
   // Pages load on demand, so a slow one can arrive while the button is down for the next click.
   test('a click held on the navbar while a page arrives still counts', async ({ page }) => {
+    await page.goto('/');
+    const nav = page.getByRole('navigation', { name: 'Main navigation' });
+    await expect(nav).toBeVisible();
+    const aboutModule = '**/src/pages/About.tsx*';
     let deliverAbout = () => {};
     const aboutDelivered = new Promise<void>((resolve) => {
       deliverAbout = resolve;
     });
-    await page.route('**/src/pages/About.tsx*', async (route) => {
+    await page.route(aboutModule, async (route) => {
       await aboutDelivered;
       await route.continue();
     });
-    await page.goto('/');
-    const nav = page.getByRole('navigation', { name: 'Main navigation' });
 
+    // The request shows that the page is held back and has not arrived before the press.
+    const aboutRequested = page.waitForRequest(aboutModule);
     await nav.getByRole('link', { name: /^About$/i }).click();
-    await expect(page).toHaveURL('/about');
+    await aboutRequested;
     await nav.getByRole('link', { name: /^FAQ$/i }).hover();
     await page.mouse.down();
     deliverAbout();

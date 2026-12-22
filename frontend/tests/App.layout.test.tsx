@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
+import { lazy, type ComponentType, type ReactNode } from 'react';
 import { createUser } from '@tests/factories/user';
 import { settleImports } from '@tests/support/lazy-chunk';
 import { framerMotionMock } from '@tests/utils';
@@ -14,7 +14,17 @@ const page = vi.hoisted(() => (name: string) => ({
 vi.mock('@/pages/Landing', () => page('landing'));
 vi.mock('@/pages/About', () => page('about'));
 vi.mock('@/pages/Login', () => page('login'));
-vi.mock('@/pages/Projects', () => page('projects'));
+// A test can put a page of its own here, such as one that is still loading.
+const projects = vi.hoisted(() => ({ Page: null as ComponentType | null }));
+vi.mock('@/pages/Projects', () => {
+  const { default: LoadedPage } = page('projects');
+  return {
+    default: function ProjectsStandIn() {
+      const Page = projects.Page ?? LoadedPage;
+      return <Page />;
+    },
+  };
+});
 
 const auth = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
 vi.mock('@/contexts/AuthContext', () => ({
@@ -39,7 +49,7 @@ async function openAt(path: string) {
   return { user: userEvent.setup(), ...view };
 }
 
-/** Changes the address the way the browser does on Back and Forward. */
+/** Tells the router what the browser tells it on Back and Forward: a new address and a popstate. */
 async function browserGoesTo(path: string) {
   act(() => {
     window.history.replaceState(null, '', path);
@@ -57,6 +67,8 @@ describe('the navbar across navigations', () => {
   });
 
   afterEach(() => {
+    projects.Page = null;
+    vi.unstubAllGlobals();
     window.history.replaceState(null, '', '/');
   });
 
@@ -144,7 +156,29 @@ describe('the navbar across navigations', () => {
 
     onPage('landing');
     expect(navbar()).not.toHaveClass('shadow-sm');
-    vi.unstubAllGlobals();
+  });
+
+  // The sign-in form is gone and the projects are still loading: the navbar comes with them.
+  it('is absent while a sign-in moves on to the projects', async () => {
+    auth.current = session('unauthenticated');
+    const { rerender } = await openAt('/login');
+    expect(navbar()).toBeInTheDocument();
+    let deliverProjects = () => {};
+    const delivered = new Promise<void>((resolve) => {
+      deliverProjects = resolve;
+    });
+    projects.Page = lazy(() => delivered.then(() => page('projects')));
+
+    auth.current = session('authenticated');
+    rerender(<App />);
+    await settleImports();
+    expect(window.location.pathname).toBe('/projects');
+    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+    deliverProjects();
+    await settleImports();
+
+    onPage('projects');
+    expect(navbar()).toBeInTheDocument();
   });
 
   it.each(['loading', 'serviceUnavailable'] as const)(

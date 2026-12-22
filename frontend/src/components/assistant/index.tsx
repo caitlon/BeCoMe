@@ -53,7 +53,10 @@ const LazyHeaderTrigger: LazyExoticComponent<ComponentType> | null = enabled
   : null;
 
 export interface AssistantHeaderSlotProps {
-  /** The page the slot is on. A slot that failed on one page is tried again on the next. */
+  /**
+   * The page the slot is on. A button that threw while rendering on one page is rendered again on
+   * the next. A chunk that failed to load is not: React.lazy keeps the failure until a reload.
+   */
   readonly resetKey?: string;
 }
 

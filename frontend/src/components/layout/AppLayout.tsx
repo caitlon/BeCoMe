@@ -16,7 +16,8 @@ interface AppLayoutProps {
  */
 export function AppLayout({ guard }: AppLayoutProps) {
   const { isAuthenticated } = useAuth();
-  // While a guard holds its page back it fills the screen itself, and the navbar comes with the page.
+  // While a guard holds its page back, to check the session or to redirect, there is no page
+  // and so no navbar either.
   const pageShown = guard === undefined || isAuthenticated === (guard === "session");
 
   return (

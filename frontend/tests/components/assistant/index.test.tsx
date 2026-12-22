@@ -349,7 +349,7 @@ describe('components/assistant build gate', () => {
     });
   });
 
-  describe('a header slot that failed on one page', () => {
+  describe('a header slot whose button threw on one page', () => {
     it('is tried again on the next page', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       triggers.throws = true;
