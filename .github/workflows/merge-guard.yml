@@ -53,16 +53,18 @@ jobs:
           set -euo pipefail
           # jq prints `ok` or one ::error line per problem, so an empty answer is never a pass.
           verdict=$(gh api "repos/$REPO/pulls/$PR_NUMBER" | jq -r '
+            def types: ["feat", "fix", "refactor", "test", "docs", "chore", "ci", "style"];
+            def limit: 72;
             def error_line: "::error title=Merge guard::" + .;
             def shown: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
             def title_problems:
-              ( select(test("\\A(feat|fix|refactor|test|docs|chore|ci|style): \\S") | not)
+              ( select(test("\\A(" + (types | join("|")) + "): \\S[^\r\n]*\\z") | not)
                 | "The title does not have the form \"<type>: <short description>\": " + shown
-                + "%0AThe type is one of feat, fix, refactor, test, docs, chore, ci, style, in small letters and without a scope, followed by a colon and one space."
+                + "%0AThe type is one of \(types | join(", ")), in small letters and without a scope, followed by a colon and one space."
                 + "%0AExample: fix: keep the chat history after Stop"
                 + "%0AEdit the title on the pull request page, and this check runs again by itself." ),
-              ( select(length > 72)
-                | "The title has \(length) characters, and the limit is 72: " + shown
+              ( select(length > limit)
+                | "The title has \(length) characters, and the limit is \(limit): " + shown
                 + "%0AShorten it on the pull request page, and this check runs again by itself." );
             if ([.title, .base.ref, .user.login] | all(type == "string")) and (.labels | type == "array")
             then

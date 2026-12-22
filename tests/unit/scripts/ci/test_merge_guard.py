@@ -19,8 +19,6 @@ WORKFLOW = ROOT / ".github" / "workflows" / "merge-guard.yml"
 GOOD_TITLE = "fix: keep the chat history after Stop"
 UNREADABLE = "::error title=Merge guard::Could not read the pull request."
 
-pytestmark = pytest.mark.skipif(shutil.which("jq") is None, reason="the step needs `jq`")
-
 GH_STUB = """#!/bin/sh
 echo "$*" >> "$STUB_GH_LOG"
 cat "$STUB_GH_ANSWER"
@@ -63,6 +61,8 @@ def _pull_request(
 
 def _run(tmp_path: Path, answer: str, gh_exit: int = 0) -> subprocess.CompletedProcess[str]:
     """Run the step's script with `gh` answering `answer`, and check that it asked once."""
+    if shutil.which("jq") is None:
+        pytest.skip("the step needs `jq`")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     stub = bin_dir / "gh"
@@ -151,6 +151,8 @@ def test_good_title_passes(tmp_path: Path, title: str) -> None:
         "tests: keep the chat history",
         "a fix: keep the chat history",
         "note\nfix: keep the chat history",
+        "fix: keep the chat\nhistory",
+        "fix: keep the chat history\n",
         'Revert "fix: keep the chat history"',
         "chore(deps): bump semver from 6.3.1 to 6.3.2",
         "",
@@ -161,6 +163,7 @@ def test_wrong_form_blocks(tmp_path: Path, title: str) -> None:
     (error,) = _errors(_run(tmp_path, _pull_request(title)))
 
     assert 'does not have the form "<type>: <short description>"' in error
+    assert "one of feat, fix, refactor, test, docs, chore, ci, style, in small letters" in error
     assert "Example: fix: " in error
     assert "Edit the title on the pull request page" in error
 
@@ -190,6 +193,17 @@ def test_title_is_printed_as_text(tmp_path: Path, title: str, shown: str) -> Non
     (error,) = _errors(_run(tmp_path, _pull_request(title)))
 
     assert f": {shown}%0A" in error
+
+
+def test_long_title_is_printed_as_text_in_both_errors(tmp_path: Path) -> None:
+    """GIVEN a long title with a line break, WHEN it is refused, THEN no error line is split."""
+    tail = "x" * 70
+
+    form, length = _errors(_run(tmp_path, _pull_request(f"fix: a%\n::warning::b {tail}")))
+
+    shown = f": fix: a%25%0A::warning::b {tail}%0A"
+    assert shown in form
+    assert shown in length
 
 
 def test_one_run_reports_every_problem(tmp_path: Path) -> None:
@@ -269,12 +283,12 @@ def test_every_change_of_title_or_label_starts_the_check() -> None:
 def test_contributing_states_the_rule_of_the_check() -> None:
     """GIVEN CONTRIBUTING.md, WHEN comparing with the step, THEN types and limit are the same."""
     script = _step()["run"]
-    types = re.search(r"\\\\A\(([a-z|]+)\): ", script)
-    limit = re.search(r"length > (\d+)", script)
+    types = re.search(r"def types: (\[[^\]]+\]);", script)
+    limit = re.search(r"def limit: (\d+);", script)
     assert types and limit
     text = " ".join((ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8").split())
     section = re.search(r"with a type from this list: ([^.]+)\.", text)
     assert section, "CONTRIBUTING.md no longer lists the types"
 
-    assert re.findall(r"`([a-z]+)`", section.group(1)) == types.group(1).split("|")
+    assert re.findall(r"`([a-z]+)`", section.group(1)) == json.loads(types.group(1))
     assert f"at most {limit.group(1)} characters" in text
