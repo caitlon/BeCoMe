@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[4]
 PYTEST_FILES = (
     ".github/workflows/ci.yml",
     "scripts/ci/ci-local.sh",
+    "scripts/ci/e2e-local.sh",
     "scripts/ci/sonar-local.sh",
 )
 
