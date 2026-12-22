@@ -2273,21 +2273,22 @@ class TestFailedPreparationGivesTheMessageBack:
     ):
         """
         GIVEN a budget of one message per hour, a global ceiling of one, a first-byte limit of
-            0.2 s and a retriever whose search takes 30 s
+            2 s and a retriever whose search takes 30 s
         WHEN a message is posted
-        THEN it is the fixed 503, each counter gave its message back once and the model was
-            never asked
+        THEN the search had begun, the answer is the fixed 503, each counter gave its message
+            back once and the model was never asked
         """
         # GIVEN
         configure(
             ASSISTANT_RATE_LIMIT_PER_HOUR="1",
             ASSISTANT_GLOBAL_TURNS_PER_HOUR="1",
-            ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="0.2",
+            ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="2.0",
         )
         token = register_and_login(client, "timeout-refund@example.com")
         model = _scripted("fine")
         _use_model(client, model)
-        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: _SlowRetriever()
+        retriever = _SlowRetriever()
+        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
 
         with _watched_refunds() as (user_refund, global_refund):
             # WHEN
@@ -2296,6 +2297,7 @@ class TestFailedPreparationGivesTheMessageBack:
             # THEN
             assert slow.status_code == 503
             assert slow.json() == UNAVAILABLE_BODY
+            assert retriever.started.is_set()
             assert model.seen == []
             assert (user_refund.call_count, global_refund.call_count) == (1, 1)
 
@@ -3981,19 +3983,23 @@ def _timeout_records(records: list[logging.LogRecord]) -> list[logging.LogRecord
 
 
 class TestFirstByteLimit:
-    """The work before a response's first byte is held to a limit under Cloudflare's 100 s."""
+    """The work before a response's first byte is held to a limit under Cloudflare's 100 s.
+
+    The limit counts from the start of the turn, so it leaves a busy machine 2 s to begin the
+    work that it must cut short. The bound on the duration is half of what that work takes.
+    """
 
     def test_a_retrieval_slower_than_the_limit_is_a_plain_503_naming_the_limit(
         self, assistant_settings, client, configure
     ):
         """
-        GIVEN a first-byte limit of 0.2 s, a turn timeout of 30 s and a retriever that takes 30 s
+        GIVEN a first-byte limit of 2 s, a turn timeout of 30 s and a retriever that takes 30 s
         WHEN the question is posted to the stream route
         THEN the answer is the plain 503 after about the limit, not the turn timeout, the
             retriever was cancelled, and the timeout record names the first-byte limit
         """
         # GIVEN
-        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="0.2")
+        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="2.0")
         token = register_and_login(client, "first-byte-stream@example.com")
         retriever = _SlowRetriever()
         client.app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
@@ -4006,22 +4012,23 @@ class TestFirstByteLimit:
         # THEN
         assert response.status_code == 503
         assert response.json() == UNAVAILABLE_BODY
+        assert retriever.started.is_set(), "the search had not begun when the limit passed"
         assert retriever.cancelled
         (record,) = _timeout_records(records)
         assert record.timeout_limit == "first_byte"
-        assert record.duration_ms < 5000
+        assert record.duration_ms < 15_000
 
     def test_a_chat_turn_slower_than_the_limit_is_a_503_naming_the_limit(
         self, assistant_settings, client, configure
     ):
         """
-        GIVEN a first-byte limit of 0.2 s, a turn timeout of 30 s and a model that takes 30 s
+        GIVEN a first-byte limit of 2 s, a turn timeout of 30 s and a model that takes 30 s
         WHEN the question is posted to the chat route, whose answer is one body
         THEN the answer is the 503 after about the limit, the model call was cancelled, and the
             timeout record names the first-byte limit
         """
         # GIVEN
-        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="0.2")
+        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="2.0")
         token = register_and_login(client, "first-byte-chat@example.com")
         model = _SlowModel(responses=[AIMessage(content="late")])
         _use_model(client, model)
@@ -4033,25 +4040,26 @@ class TestFirstByteLimit:
         # THEN
         assert response.status_code == 503
         assert response.json() == UNAVAILABLE_BODY
+        assert model.started.is_set(), "the call had not begun when the limit passed"
         assert model.cancelled
         (record,) = _timeout_records(records)
         assert record.timeout_limit == "first_byte"
-        assert record.duration_ms < 5000
+        assert record.duration_ms < 15_000
 
     def test_a_stream_that_runs_past_the_limit_still_completes(
         self, assistant_settings, client, configure
     ):
         """
-        GIVEN a first-byte limit of 1 s and a model that writes two pieces 0.6 s apart, so the
+        GIVEN a first-byte limit of 2 s and a model that writes four pieces 0.6 s apart, so the
             stream takes longer than the limit, inside a turn timeout of 30 s
         WHEN the question is posted to the stream route
         THEN the stream ends with its done event and nothing is logged as a timeout
         """
         # GIVEN
-        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="1.0")
+        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="2.0")
         token = register_and_login(client, "first-byte-long-stream@example.com")
         model = ScriptedToolCallingModel(
-            responses=[AIMessage(content="One two")], stream_delay_s=0.6
+            responses=[AIMessage(content="One two three four")], stream_delay_s=0.6
         )
         _use_model(client, model)
 
@@ -4063,7 +4071,7 @@ class TestFirstByteLimit:
         assert response.status_code == 200
         events = _events(response.text)
         assert events[-1][0] == "done"
-        assert events[-1][1]["answer"] == "One two"
+        assert events[-1][1]["answer"] == "One two three four"
         assert _timeout_records(records) == []
 
 
