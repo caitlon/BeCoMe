@@ -16,9 +16,9 @@ name: DAST
 # weekly schedule below does not drag every CI job along), the weekly run, and a manual run.
 # A manual run with `control` set starts control_app:app instead of the real application. That
 # app has one planted fault. The run passes only when both API scanners, Schemathesis and the
-# ZAP API scan, finish and report it, by its route, as blocking and the reports were stored:
-# it proves the scans can still find something. A normal run fails on any blocking item or on
-# a failed store.
+# ZAP API scan, finish and report it, by its route, as blocking: it proves the scans can
+# still find something. A normal run fails on any blocking item. The scans alone decide the
+# result, and reports that could not be stored give a warning.
 on:
   workflow_call:
     inputs:
@@ -240,9 +240,15 @@ jobs:
       # The token is in this step's environment and nowhere else. Git takes the credential from
       # GIT_CONFIG_* variables, never from a URL or a command line, and both the token and
       # its base64 form are masked before anything runs.
+      # Several runs can push at the same time, so a rejected push is rebased onto the store and
+      # tried again, ten times in all, after a short random wait. The run counts as stored only
+      # when the store lists its meta.json, since a push can exit 0 with nothing sent. The scans
+      # decide the result of the check, so a failure here does not fail the job.
       - name: Store the reports in the private repository
         id: reports
         if: always()
+        continue-on-error: true
+        timeout-minutes: 5
         env:
           DAST_REPORTS_TOKEN: ${{ secrets.DAST_REPORTS_TOKEN }}
           EVENT_NAME: ${{ github.event_name }}
@@ -250,7 +256,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           echo "push=failed" >> "$GITHUB_OUTPUT"
-          if [ -z "$DAST_REPORTS_TOKEN" ]; then echo "reports: no token, nothing stored"; exit 0; fi
+          if [ -z "$DAST_REPORTS_TOKEN" ]; then echo "reports: no token, not stored"; exit 0; fi
           # A step that failed early can leave no directory or no gate.json behind.
           mkdir -p dast-out
           [ -f dast-out/gate.json ] || echo '{"blocking": null, "tools": {}}' > dast-out/gate.json
@@ -267,6 +273,9 @@ jobs:
           if ! git clone https://github.com/caitlon/become-dast-reports.git "$clone" > "$log" 2>&1; then
             echo "reports: clone failed"; exit 0
           fi
+          # Set in the clone itself: the rebase below needs an identity as much as the commit.
+          git -C "$clone" config user.name "github-actions[bot]"
+          git -C "$clone" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           name="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${EVENT_NAME}"
           if [ -n "$PR_NUMBER" ]; then name="$name-pr$PR_NUMBER"; fi
           target="runs/$(date -u +%F)/$name"
@@ -290,19 +299,24 @@ jobs:
             > "$clone/$target/meta.json" 2>> "$log" || { echo "reports: meta.json failed"; exit 0; }
           cd "$clone" || exit 0
           git add runs >> "$log" 2>&1
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit --quiet -m "DAST run $GITHUB_RUN_ID" >> "$log" 2>&1 || { echo "reports: commit failed"; exit 0; }
-          for _ in 1 2 3; do
-            if git push origin HEAD:main >> "$log" 2>&1; then
+          git commit --quiet -m "DAST run $GITHUB_RUN_ID" >> "$log" 2>&1 \
+            || { echo "reports: commit failed"; exit 0; }
+          for _ in $(seq 1 10); do
+            if git push origin HEAD:main >> "$log" 2>&1 \
+              && git ls-tree --name-only origin/main "$target/meta.json" 2>> "$log" | grep -q .; then
               echo "push=ok" >> "$GITHUB_OUTPUT"
               echo "reports: stored"
               exit 0
             fi
-            git pull --rebase origin main >> "$log" 2>&1 || true
+            # A random wait, so that two runs do not stay in step.
+            sleep $(( RANDOM % 4 + 1 ))
+            git fetch origin main >> "$log" 2>&1 || true
+            # An aborted rebase leaves HEAD on this run's commit for the next attempt.
+            git rebase origin/main >> "$log" 2>&1 || git rebase --abort >> "$log" 2>&1 || true
           done
-          echo "reports: push failed"
+          echo "reports: not stored after 10 attempts"
 
-      - name: Fail on blocking findings or a lost report
+      - name: Fail on blocking findings
         if: always()
         env:
           BLOCKING: ${{ steps.gate.outputs.blocking }}
@@ -327,7 +341,6 @@ jobs:
             failed=1
           fi
           if [ "$PUSHED" != "ok" ]; then
-            echo "::error::DAST reports were not stored"
-            failed=1
+            echo "::warning::DAST reports were not stored, only the totals of this run are left"
           fi
           exit "$failed"

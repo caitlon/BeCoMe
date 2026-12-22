@@ -1330,18 +1330,20 @@ the comments beside those entries. Dependabot and fork pull requests get no repo
 and a read-only token, so Semgrep skips them, SonarCloud has no token for them, and the image
 scan runs on them without uploading to code scanning.
 
-Dynamic scanning runs as `dast.yml`: on pull requests into `dev` from this repository, weekly,
-and by hand. The job starts the API and the frontend image on the runner and never touches a
-deployed host. Schemathesis and the ZAP API scan test the API; the ZAP baseline scan tests the
-frontend image. A run fails on a server error (the Content-Type variant included), on
-authentication that is not enforced, on one user's object returned to another user, on a ZAP
-alert of Medium risk or higher, on a scan that did not finish, and when the reports could not be
-stored. The API runs in the test profile, with the rate limiter off and the schema made by
-`create_all`, so rate limits are out of its reach. The API scan ignores ZAP's card-number rule
-(10062): random UUIDs trip it and the API holds no payment data. The public log, the step summary
-and the summary comment carry totals per tool only, and the full reports go to a private repository
-with `DAST_REPORTS_TOKEN`. That token exists as an Actions secret and as a Dependabot secret, and
-losing the Dependabot copy turns Dependabot pull requests red.
+Dynamic scanning runs as `dast.yml`: on pull requests into `dev` from this repository, weekly, and
+by hand. The job starts the API and the frontend image on the runner and never touches a deployed
+host. Schemathesis and the ZAP API scan test the API; the ZAP baseline scan tests the frontend
+image. A run fails on a server error (the Content-Type variant included), on authentication that is
+not enforced, on one user's object returned to another user, on a ZAP alert of Medium risk or
+higher, and on a scan that did not finish. The API runs in the test profile, with the rate limiter
+off and the schema made by `create_all`, so rate limits are out of its reach. The API scan ignores
+ZAP's card-number rule (10062): random UUIDs trip it and the API holds no payment data. The public
+log, the step summary and the summary comment carry totals per tool only, and the full reports go to
+a private repository with `DAST_REPORTS_TOKEN`. That token exists as an Actions secret and as a
+Dependabot secret. Without the Dependabot copy, a Dependabot pull request gets a warning that its
+reports were not stored. Several runs can end at the same time, so a run tries up to ten times to
+store its reports. A run that could not store them says so in a warning and keeps the verdict of its
+scans.
 
 A manual run with `control` set starts an app with one planted fault,
 `GET /api/v1/dast-control/fault`. It passes only when Schemathesis and the ZAP API scan both
