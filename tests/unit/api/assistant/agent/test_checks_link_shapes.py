@@ -4,7 +4,7 @@ The shapes are in ``tests/shared/assistant_link_shapes.json``, which the fronten
 ``AssistantMarkdown.linkShapes.test.tsx`` reads too. It renders each shape with the chat panel
 (react-markdown, so micromark) and asserts the text the panel shows. This file asserts what the
 number check reports for each shape with no grounding, and what the file cannot say: which grounding
-supports a number and what is read both ways.
+supports a number, what a name copy beside a link masks and how the time grows.
 """
 
 import json
@@ -17,6 +17,8 @@ from api.assistant.agent.checks import (
     find_ungrounded_numbers,
     unlink_citations,
 )
+from tests.shared.timing import assert_linear_time
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 _FIXTURE = Path(__file__).resolve().parents[4] / "shared" / "assistant_link_shapes.json"
 _SHAPES = json.loads(_FIXTURE.read_text(encoding="utf-8"))["shapes"]
@@ -87,7 +89,7 @@ class TestGroundingWithLinks:
 
 
 class TestLinksBesideOtherReadings:
-    """Links beside citations, and in blocks and definitions the parsers read differently."""
+    """Links beside citations, addresses, references, copies of names and odd blocks."""
 
     def test_a_numbered_link_names_a_source_and_states_a_number(self):
         """
@@ -114,6 +116,64 @@ class TestLinksBesideOtherReadings:
         THEN theirs lose the target, and make no link with what comes next
         """
         assert unlink_citations(answer, {1, 2}) == unlinked
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("https://a.b/[5](u)7", []),
+            ("https://a.b/_5_[x](u y)", []),
+            ("[x](https://a.b/x)=-5", ["-5"]),
+            ("[x](_5_ '_7_')", []),
+            ("](https://a.b/7000)", []),
+        ],
+    )
+    def test_a_bare_address_is_read_after_the_links(self, answer, reported):
+        """
+        GIVEN a link beside or inside a bare URL
+        WHEN the numbers are checked
+        THEN the URL runs on over the link, and none starts inside a target
+        """
+        assert find_ungrounded_numbers(answer, []) == reported
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("[&#53;](u)", ["5"]),
+            ("&#91;x](7000)", ["7000"]),
+            ("-[&shy;5](u)", ["-5"]),
+            ("&minus;[5](u)", ["\u22125"]),
+            ("[x](&#55;000)", []),
+        ],
+    )
+    def test_a_link_is_read_from_the_written_text(self, answer, reported):
+        """
+        GIVEN a link with a character reference in it, or for its bracket
+        WHEN the numbers are checked
+        THEN a decoded bracket opens no link, and the numbers are read as they are shown
+        """
+        assert find_ungrounded_numbers(answer, []) == reported
+
+    @pytest.mark.parametrize(
+        ("name", "answer"),
+        [
+            ("Alpha -!", "Alpha -![x](u)5"),
+            ("Alpha -", "Alpha -[5](u)"),
+            ("Alpha [x", "Alpha [x](u)-5"),
+            ("Budget 7", "[Budget 7](u)-5"),
+            ("x](7", "[x](7)5"),
+            ("Alpha", "[Alpha](7000)5"),
+        ],
+    )
+    def test_a_copy_of_a_name_over_a_part_of_a_link_changes_nothing(self, name, answer):
+        """
+        GIVEN an answer whose link shares characters with a copy of a name
+        WHEN it is checked with the name as a copy and without it
+        THEN the number after the name is reported the same way
+        """
+        assert (
+            find_ungrounded_numbers(answer, [], copies=[name])
+            == find_ungrounded_numbers(answer, [])[-1:]
+        )
 
     @pytest.mark.parametrize(
         ("answer", "reported"),
@@ -179,3 +239,56 @@ class TestLinksBesideOtherReadings:
         """
         assert find_ungrounded_numbers("[x](7000) \ud800", []) == ["7000"]
         assert find_ungrounded_numbers("[x][r] 7000 [r]: u \ud800", []) == ["7000"]
+
+    @pytest.mark.parametrize("prefix", ["", "# ", "a\n\n", "   ", "a\n---\n"])
+    def test_a_link_in_a_plain_block_is_read_once(self, prefix):
+        """
+        GIVEN a link and an image in a paragraph or a heading
+        WHEN the numbers are checked
+        THEN what the panel hides is not reported
+        """
+        assert find_ungrounded_numbers(f"{prefix}[x](7000) ![5](u)", []) == []
+
+    @pytest.mark.parametrize(
+        ("build", "size"),
+        [
+            (lambda n: "[a](" * n, 10_000),
+            (lambda n: "[" * n + "](" * n, 20_000),
+            (lambda n: "[" * n + "]" * n + "(u)", 20_000),
+            (lambda n: "[" * n + "]" * n + _DEFINITION, 10_000),
+            (lambda n: "[" * n + "](u)" * n, 20_000),
+            (lambda n: "![" * n + "](u)" * n, 20_000),
+            (lambda n: "-[5](u)" * n, 5_000),
+            (lambda n: "-![5](u)5" * n, 5_000),
+            (lambda n: "-" + "[](u)" * n + "5", 10_000),
+            (lambda n: "x" + "[](u)" * n + "-5", 10_000),
+            (lambda n: "[5][r]" * n + _DEFINITION, 4_000),
+            (lambda n: "[r][" * n + _DEFINITION, 10_000),
+        ],
+        ids=[
+            "open-targets",
+            "brackets-then-targets",
+            "nested-brackets",
+            "nested-brackets-with-a-definition",
+            "nested-links",
+            "nested-images",
+            "signed-links",
+            "signed-images",
+            "links-before-the-digit",
+            "links-before-the-minus",
+            "reference-links",
+            "open-labels",
+        ],
+    )
+    def test_the_time_grows_with_the_length(self, build, size):
+        """
+        GIVEN a long answer of links, or of brackets that almost make one
+        WHEN its numbers are checked at a quarter of the length and at the full one
+        THEN the time per character stays about the same
+        """
+
+        def read(text):
+            clear_text_caches()
+            find_ungrounded_numbers(text, [text])
+
+        assert_linear_time(build, size, read)

@@ -81,6 +81,9 @@ _URLS = [
 _LINKS = [
     "[x](https://x.y/z?9)", "[x](Budget 7)", "[Source 1](https://x.y/z)", "[Plan 7](p)",
     "[x](Plan(2027);2027)", "[x](https://x.y/2027-05-17)", "[x](Plan/2027-05-17)",
+    "[Plan 7](p)[1]", "[5](u)", "-[7](u)", "[-3](u)", "![Plan 7](u)", "![x](7)5", "-![x](u)9",
+    # Brackets and targets that make no link.
+    "](7)", "](-9)", "\\[x](42)", "[x]](7)", "[x](a](99)", "`](7)`", "](https://x.y/7)", "[", "](",
 ]
 _CITATIONS = [
     "[1]", "[2, 3]", "[Source 1, 3]", "[doc 2, 5]", "[1-3]", "\u30102\u3011", "[ref 3]",
@@ -118,14 +121,17 @@ _SIGNED_FORMS = [
     "**{s}{n}**", "*{s}{n}*", "***{s}{n}***", "{s}**{n}**", "{s}***{n}***", "_**{s}{n}**_",
     "**_{s}{n}_**", "*_{s}{n}_*", "_*{s}{n}*_", "{s}**_{n}_**", "{s}`{n}`", '"{s}{n}"',
     '"_{s}{n}_"', "|{s}{n}|", ">{s}{n}", "\u201c{s}{n}\u201d", "~{s}{n}", "\u20ac{s}{n}",
+    "{s}[{n}](u)", "[{s}{n}](u)", "{s}[**{n}**](u)", "**[{s}{n}](u)**", "{s}![7](u){n}",
+    "[=](u){s}{n}", "]({s}{n})",
 ]
 _RANGE_FORMS = [
     "{n}-{m}", "**{n}**-**{m}**", "**{n}**-{m}", "{n}-**{m}**", "*{n}*-*{m}*", '"{n}"-"{m}"',
     '"{n}"-{m}', "({n})-{m}", "~~{n}~~-{m}", "{n}\\-{m}", "*({n})*-{m}", "{n}%-{m}%",
-    "{n}\u20ac-{m}\u20ac", "{n} \u20ac-{m} \u20ac", "{n}--{m}", "{n}.-{m}. x",
+    "{n}\u20ac-{m}\u20ac", "{n} \u20ac-{m} \u20ac", "{n}--{m}", "{n}.-{m}. x", "[{n}](u)-{m}",
+    "{n}-[{m}](u)", "{n}[-{m}](u)", "[{n}](u)-[{m}](u)", "{n}![x](u)-{m}", "[{n}-{m}](u)",
 ]
 # Forms in which only the second number is one: the first is a letter or no number at all.
-_ONE_NUMBER_FORMS = ["a-{m}", "|x|-{m}", "+-{m}", "+/-{m}"]
+_ONE_NUMBER_FORMS = ["a-{m}", "|x|-{m}", "+-{m}", "+/-{m}", "[x]({n})-{m}", "x![{n}](u)-{m}"]
 _SEPARATORS = [" ", ";", ".", ",", "-", ""]
 _MINUS_SIGNS = ["\u2212", "\u2212", "\u2212", "-"]
 _GAPS = [" ", "\t", "\n", "   ", " \n "]
@@ -1029,3 +1035,37 @@ class TestNumbersWrittenAsReferences:
         plain, written = drawn
 
         assert find_ungrounded_numbers(written, grounds) == find_ungrounded_numbers(plain, grounds)
+
+
+# What a number of an answer may be written as when it is a link, and what the panel shows nothing of.
+_LINKED = ["{}", "[{}](u)", "[{}](7351 '42')", "[{}](<9 9>)"]
+_UNSEEN = ["", "![7351](42)", "![a [42](u)](v)"]
+
+
+@st.composite
+def _linked_answers(draw: st.DrawFn) -> tuple[str, str]:
+    """Draw an answer, and the same one with some of its numbers in links and with images."""
+    plain = linked = "Total "
+    for index in range(draw(st.integers(1, 4))):
+        between = draw(st.sampled_from(_BETWEEN)) if index else ""
+        number = draw(st.sampled_from(_REFERABLE))
+        plain += between + number
+        linked += between + draw(st.sampled_from(_LINKED)).format(number)
+        linked += draw(st.sampled_from(_UNSEEN))
+    return plain, linked
+
+
+class TestNumbersInLinks:
+    """The check reads the text of a link and nothing else of it, and nothing of an image."""
+
+    @_SETTINGS
+    @given(_linked_answers(), _grounds())
+    def test_links_and_images_change_no_reported_number(self, drawn, grounds):
+        """
+        GIVEN an answer whose numbers are the text of links, with images between them
+        WHEN its numbers are checked
+        THEN they are the numbers of the same answer without the links and the images
+        """
+        plain, linked = drawn
+
+        assert find_ungrounded_numbers(linked, grounds) == find_ungrounded_numbers(plain, grounds)
