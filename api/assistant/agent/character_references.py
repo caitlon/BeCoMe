@@ -46,14 +46,14 @@ def find_references(text: str, *, every: bool = False) -> list[Reference]:
     """Find the references of a text that the panel decodes, in order.
 
     :param text: The answer, with the invisible characters already removed.
-    :param every: Whether to give those too that are shown as they are written.
-    :return: Each reference with what it is shown as. An unknown name is no reference, and one to a
-        direction control is left out, so that it stays in the text as it is written.
+    :param every: Whether to give those too that are shown as they are written, and those to a
+        character that changes the direction of text.
+    :return: Each reference with what it is shown as. An unknown name is no reference.
     """
     found = [
         Reference(match.start(), match.end(), shown)
         for match in _REFERENCE.finditer(text)
-        if (shown := _decoded(match)) and not _turns_text(shown[0])
+        if (shown := _decoded(match)) and (every or not _turns_text(shown[0]))
     ]
     if every or not found:
         return found
@@ -66,8 +66,9 @@ def find_references(text: str, *, every: bool = False) -> list[Reference]:
 def _turns_text(char: str) -> bool:
     """Tell whether a format character changes the direction of the text around it.
 
-    Decoded, it would make the browser draw a number in another order than the check reads it. The
-    format characters that do not (a soft hyphen, a zero-width space) are boundary neutral.
+    Between two digits it may turn them around or leave them one number, so it is read both ways: as
+    it is written, and decoded when every reference is asked for. The format characters that do not
+    turn the text (a soft hyphen, a zero-width space) are boundary neutral.
     """
     return unicodedata.category(char) == "Cf" and unicodedata.bidirectional(char) != "BN"
 

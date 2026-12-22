@@ -90,23 +90,24 @@ def test_a_reference_shown_as_written_is_not_decoded(text):
 
 
 @pytest.mark.parametrize("code", [0x061C, 0x0600, 0x070F, 0x200E, 0x200F, 0x202E, 0x2066, 0x2069])
-def test_a_character_that_turns_the_text_is_not_decoded(code):
+def test_a_character_that_turns_the_text_is_decoded_only_when_asked_for(code):
     """
     GIVEN a reference to a format character that changes the direction of the text around it
     WHEN the references are found
-    THEN it is left as it is written, while a soft hyphen and a zero-width space are decoded
+    THEN it is given only with every reference, while a soft hyphen and a zero-width space always are
     """
-    assert find_references(f"&#x{code:x};", every=True) == []
+    assert _shown(f"&#x{code:x};") == []
+    assert len(find_references(f"&#x{code:x};", every=True)) == 1
     assert _shown("&shy;&#x200B;") == ["\u00ad", "\u200b"]
 
 
 def test_every_reference_is_given_when_asked_for():
     """
-    GIVEN one reference in code, one in text and one to a direction control
+    GIVEN one reference in code and one in text
     WHEN every reference is asked for
-    THEN the one in code is given too, and the direction control still is not
+    THEN the one in code is given too
     """
-    text = "`&#55;` &#56; &rlm;"
+    text = "`&#55;` &#56;"
 
     assert [each.shown for each in find_references(text, every=True)] == ["7", "8"]
     assert _shown(text) == ["8"]

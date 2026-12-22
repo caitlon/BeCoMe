@@ -352,8 +352,9 @@ tag or an autolink and after a backslash. A decoded character is text for the ch
 check, not a citation. An answer that shows a reference as written is also read with every reference
 decoded, and a number that either reading finds unsupported is reported. markdown-it and the panel
 read a few odd shapes differently, and this way a reference that only the panel decodes is still
-checked. The cost is a warning about a number that code writes as a reference. The check leaves a
-reference to a character that changes the direction of text as it is written.
+checked. The cost is a warning about a number that is shown as a reference, in code for example. A
+reference to a character that changes the direction of text is read both ways too, because the
+browser may draw the digits around it as one number or in another order.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or

@@ -1664,7 +1664,11 @@ def _copy_prefixes(fields: Iterable[str]) -> set[str]:
     :param fields: Free-text fields as the model was shown them.
     :return: The reduced fields that are names: at least 4 characters and a letter.
     """
-    shown = {form for field in fields for form in (field, _decode(field).text)}
+    shown = {
+        form
+        for field in fields
+        for form in (field, _decode(field).text, _decode(field, every=True).text)
+    }
     cut = {" ".join(form.removesuffix(_CUT_MARK).split()) for form in shown}
     return {
         field
