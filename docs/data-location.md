@@ -51,10 +51,14 @@ privacy notice says the same.
 
 ## Assistant traces and the name mask
 
-Each assistant turn is recorded as a trace in LangSmith. Before a trace leaves the backend, a mask
-replaces the names and positions of the project's experts with labels such as `Expert 1`. The
-mask knows the names and positions as they are stored in the project. Its roster includes every
-expert of the project the turn is about, also members who objected to the assistant.
+Each assistant turn is recorded as a trace in LangSmith, with one exception. A turn that involves a
+project's experts is not sent when its text or an expert's name holds writing in a script other
+than Latin. The mask looks for a name as it is stored and does not find it in another alphabet.
+
+Before a trace leaves the backend, a mask replaces the names and positions of the project's experts
+with labels such as `Expert 1`. The mask knows the names and positions as they are stored in the
+project. Its roster includes every expert of the project the turn is about, also members who
+objected to the assistant.
 
 A name is replaced as the whole name and as each of its words, in the Czech case forms and without
 diacritics. A position is replaced only as the whole phrase.
@@ -62,6 +66,7 @@ diacritics. A position is replaced only as the whole phrase.
 These pass unmasked:
 
 - typos, diminutives and nicknames
+- a name respelled in Latin letters, such as Benesh
 - forms that change the stem of the word, such as Kupka and Kupce
 - a position that the model translates into the question's language or paraphrases
 - a few words of a long position, quoted alone

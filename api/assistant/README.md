@@ -630,9 +630,23 @@ If the turn is about a project and its experts could not be read into the roster
 failed or timed out, in `workflow` mode the project read failed, or in `hybrid` mode any fetch
 ahead failed, the document search included), the trace could miss a name, so it is dropped
 whole, with one INFO record (`event=assistant_trace_dropped`, `reason=roster_incomplete`), and late
-calls of the turn are dropped too, logged at DEBUG. A turn that names no project is sent.
+calls of the turn are dropped too, logged at DEBUG. A turn that names no project is not dropped
+for this reason.
 
-What the mask misses: typos, diminutives, and forms that change the stem (Kupka, Kupce); a
+A turn that has participants is also dropped whole when anything its trace would carry holds a
+letter of a script other than Latin. That covers the question, the history, the documents, the
+answer and the participants' names. The mask looks for a name as it is stored and does not find
+it in another alphabet. The INFO record is the same one with `reason=other_script`, and late calls
+of the turn are dropped, logged at DEBUG. A late call that brings such a letter to a turn already
+sent is not sent either, and neither are the calls after it. A single Greek letter, or a run of up
+to four without an accent, is a symbol such as `Δmax` or `ΓΩMean` and does not count; in a
+participant's name every letter counts. A call the
+check cannot read counts as one that holds another script. A turn without participants is sent in
+any language, so a question in Russian about the method is traced and one about a project with
+opinions is not.
+
+What the mask misses: typos, diminutives, and forms that change the stem (Kupka, Kupce); a name
+respelled in Latin letters (`Benesh`); a short unaccented Greek run; a
 position the model translates or paraphrases; a few words of a long position quoted alone (a
 position is found only as a whole phrase); of a stranger's name that a block shows cut, a last
 word of fewer than four letters and whatever the cut hid (the rest of a word, or the words after

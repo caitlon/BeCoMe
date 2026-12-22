@@ -1,13 +1,14 @@
 """Tests for the turn's roster and the mask that hides its participants in a trace."""
 
 import re
+import unicodedata
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from api.assistant.agent import masking
-from api.assistant.agent.masking import TurnRoster, mask_participants
+from api.assistant.agent.masking import TurnRoster, holds_other_script, mask_participants
 from api.assistant.agent.prompt import clean_text
 from api.assistant.agent.tools import mask_opinion_names, mask_opinion_rows, render_opinions
 from api.assistant.views import OpinionView
@@ -719,3 +720,89 @@ def test_a_text_ending_in_dots_looks_cut_only_past_half_of_the_limit(length, exp
     assert len(text) == length
 
     assert masking._looks_cut(text, masking.EXPERT_LIMIT) is expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Кто дальше всех?", id="russian"),
+        pytest.param("Νικόλαος συμφωνεί", id="greek"),
+        pytest.param("αβγδε", id="greek of five letters"),
+        pytest.param("Άννα", id="short greek with an accent"),
+        pytest.param("水库安全", id="chinese"),
+        pytest.param("The expert 王 agrees", id="one chinese character"),
+        pytest.param("Хорáкова", id="russian with a latin a-acute"),
+        pytest.param("Nov\u0430k", id="one cyrillic letter in a latin word"),
+        pytest.param("مرحبا", id="arabic"),
+        pytest.param("שלום", id="hebrew"),
+    ],
+)
+def test_writing_of_another_script_is_found(text):
+    """
+    GIVEN a text with a letter outside the Latin script, or a Greek word
+    WHEN it is asked whether it holds another script
+    THEN it does
+    """
+    assert holds_other_script(text) is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Příliš žluťoučký kůň úpěl ďábelské ódy, ŘEŽ a Ňoumo.", id="czech"),
+        pytest.param("Kŕdeľ šťastných ďatľov učí pri ústí Váhu môjho koňa žrať.", id="slovak"),
+        pytest.param("Zażółć gęślą jaźń, ŁÓDŹ i Śnieżka.", id="polish"),
+        pytest.param("Über die Straße fährt der Öltanker, ẞ.", id="german"),
+        pytest.param("Δmax is 4", id="delta max"),
+        pytest.param("5 \u00b5s", id="micro sign"),
+        pytest.param("ΓΩMean", id="gamma omega mean"),
+        pytest.param("ρωσ", id="three greek letters"),
+        pytest.param("αγβ", id="other three greek letters"),
+        pytest.param("μμμμ", id="four greek letters"),
+        pytest.param("\uff2e\uff4f\uff56\uff41\uff4b", id="full-width latin"),
+        pytest.param("\U0001d465 + 1", id="mathematical italic"),
+        pytest.param(unicodedata.normalize("NFD", "Dvořák 42"), id="combining marks"),
+        pytest.param("a \u02c7 b", id="caron on its own"),
+        pytest.param("Who is farthest?", id="ascii"),
+        pytest.param("", id="empty"),
+    ],
+)
+def test_latin_writing_and_greek_symbols_are_not_another_script(text):
+    """
+    GIVEN Latin writing in any of its forms, digits, marks, or Greek letters used as symbols
+    WHEN it is asked whether it holds another script
+    THEN it does not
+    """
+    assert holds_other_script(text) is False
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        pytest.param("Karel Beneš", False, id="latin with diacritics"),
+        pytest.param("Łukasz Müller", False, id="latin of other languages"),
+        pytest.param("Карел Бенеш", True, id="cyrillic"),
+        pytest.param("Ξη", True, id="two unaccented greek letters"),
+    ],
+)
+def test_a_roster_knows_whether_a_name_is_written_in_another_script(name, expected):
+    """
+    GIVEN a roster with one participant
+    WHEN it is asked whether a name of its holds another script
+    THEN any letter that is not Latin counts, however short the name
+    """
+    assert _roster(name).has_other_script_name() is expected
+
+
+def test_a_roster_has_participants_once_it_met_one_in_either_way():
+    """
+    GIVEN an empty roster, one that took an opinion and one that met a stranger's row
+    WHEN each is asked whether it has participants
+    THEN the empty one does not and the other two do
+    """
+    met = TurnRoster()
+    met.label_for("Stranger Unknown")
+
+    assert TurnRoster().has_participants is False
+    assert _roster("Karel Beneš").has_participants is True
+    assert met.has_participants is True

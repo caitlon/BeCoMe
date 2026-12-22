@@ -624,9 +624,11 @@ aggregates and the visible rows; the prompt forbids the model to compute them. T
 shows other members who objected. Tracing sends the text of questions, history, tool replies and
 answers to LangSmith, but the names and positions of the turn's participants are replaced before
 anything leaves the process, and a trace is dropped rather than sent unmasked when the roster of the
-turn's project cannot be read. The mask misses typos, diminutives, forms that change a word's stem,
-a position the model translates or paraphrases and names inside e-mail addresses, and the drop does
-not cover a project of more than 100 experts, nor a turn with no current project whose text names
+turn's project cannot be read. A turn that has participants and holds writing in a script other than
+Latin is not sent either. The mask does not find a stored name in another alphabet. The mask misses
+typos, diminutives, forms that change a word's stem, a position the model translates or paraphrases
+and names inside e-mail addresses, and the drop for an unread roster does not cover a project of more
+than 100 experts, nor a turn with no current project whose text names
 another project's experts. The full list is in
 [`api/assistant/README.md`](../api/assistant/README.md#tracing). With `assistant_langsmith_enabled`
 on, a deployed service must use the EU endpoint and a named project other than the local default,
