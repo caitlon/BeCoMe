@@ -1124,10 +1124,10 @@ reduce. So the lifespan in `api/main.py` logs the failure itself, as `app_startu
 `app_shutdown_failed` with the exception type and `exc_info`, and raises `LifespanFailedError` with a
 fixed message in its place. That traceback and message are what uvicorn's record carries, and
 uvicorn exits as it does for any failed start or stop. An interrupt, and a cancellation that arrives
-while the app serves, pass through as the same exception, without its text and without the one it was
-raised over. When an exception ends the server, the lifespan is cancelled while that exception is
-being handled, and the traceback would print both. A cancellation during the start or the stop is
-logged as the failure.
+while the app serves, pass through as the same exception, without the one it was raised over. When
+an exception ends the server, the lifespan is cancelled while that exception is being handled, and
+the traceback would print both. An interrupt also loses its text. A cancellation that ends the start
+or the stop is logged as the failure.
 
 `sys.excepthook` prints the exception that ends the process. `api/main.py` replaces it through
 `install_process_hook` for the life of the process, before it imports the modules that read the
@@ -1136,8 +1136,8 @@ type and `exc_info`. Until `setup_logging` has run, the last-resort handler prin
 the reducing formatter. Two kinds of exception are printed and not logged. An error in the settings
 keeps its message, because an operator needs the name of the setting and the rule it broke;
 `Settings` sets `hide_input_in_errors`, so pydantic leaves the rejected value out, and the checks in
-`api/config.py` name the setting only. Sentry is not set up yet at that point, so an exception
-raised while the app is imported reaches stderr only. An interrupt
+`api/config.py` quote no value but the profile and the name of the Railway environment. The settings
+are read before Sentry is set up, so such an error reaches stderr only. An interrupt
 prints its traceback with the text of every exception reduced.
 
 The hook covers a server with one worker, which is what every deployed service runs. With

@@ -15,11 +15,12 @@ import threading
 import traceback
 import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import patch
 
+import anyio
 import pytest
 import sentry_sdk
 from fastapi.testclient import TestClient
@@ -710,30 +711,70 @@ class TestLifespan:
 
         assert capture.records == []
 
-    @pytest.mark.parametrize("error", [asyncio.CancelledError, KeyboardInterrupt, SystemExit])
-    def test_a_cancellation_or_an_interrupt_passes_without_what_is_behind_it(self, error, capture):
+    @pytest.mark.parametrize(
+        ("error", "step"),
+        [
+            (asyncio.CancelledError, "serving"),
+            *((e, s) for e in (KeyboardInterrupt, SystemExit) for s in ("startup", "serving")),
+            (KeyboardInterrupt, "shutdown"),
+            (SystemExit, "shutdown"),
+        ],
+    )
+    def test_a_cancellation_or_an_interrupt_passes_without_what_is_behind_it(
+        self, error, step, capture
+    ):
         """
-        GIVEN a running lifespan
-        WHEN it is ended by a cancellation or an interrupt that has a text of its own and was
-            raised while an exception was handled
+        GIVEN a lifespan that starts, serves or stops
+        WHEN an interrupt, or a cancellation while it serves, is raised over another exception
         THEN the same object leaves the lifespan and its printed form holds no marker
         AND no failure is logged
         """
         from api.main import create_app, lifespan
 
         text = _sentinel()
-        ending = error(text)
+        # The text of a cancellation is asyncio's and stays, the text of an interrupt goes.
+        ending = error() if error is asyncio.CancelledError else error(text)
+
+        def end(*args: Any, **kwargs: Any) -> None:
+            if step == "shutdown" and kwargs["extra"]["event"] != "app_shutdown":
+                return
+            try:
+                raise ValueError(text)
+            except ValueError:
+                raise ending  # noqa: B904 - the context is what the test needs
 
         async def run() -> None:
             async with lifespan(create_app()):
-                try:
-                    raise ValueError(text)
-                except ValueError:
-                    raise ending  # noqa: B904 - the context is what the test needs
+                if step == "serving":
+                    end()
 
-        with _backends_stubbed(), pytest.raises(error) as caught, asyncio.Runner() as runner:
+        target = {"startup": "create_db_and_tables", "shutdown": "logger.info"}.get(step)
+        planted = patch(f"api.main.{target}", side_effect=end) if target else nullcontext()
+        with (
+            _backends_stubbed(),
+            planted,
+            pytest.raises(error) as caught,
+            asyncio.Runner() as runner,
+        ):
             runner.run(run())
 
         assert caught.value is ending
         assert text not in "".join(traceback.format_exception(ending))
         assert capture.records == []
+
+    def test_a_cancellation_keeps_the_text_its_cancel_scope_looks_for(self):
+        """
+        GIVEN a lifespan inside a cancel scope that times out while the app serves
+        WHEN the scope cancels it
+        THEN the scope recognises its own cancellation and absorbs it
+        """
+        from api.main import create_app, lifespan
+
+        async def run() -> bool:
+            with anyio.move_on_after(0.01) as scope:
+                async with lifespan(create_app()):
+                    await asyncio.sleep(5)
+            return scope.cancelled_caught
+
+        with _backends_stubbed():
+            assert asyncio.run(run())

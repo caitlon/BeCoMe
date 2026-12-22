@@ -56,9 +56,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     :class:`~api.error_hooks.LifespanFailedError` is raised in its place.
 
     An interrupt, and a cancellation while the application serves, are no failure of the start or
-    the stop. They pass through as the same exception, but without its text and without the
-    exception behind it, which would be printed too: when the server ends on an exception, its
-    lifespan is cancelled while that exception is handled.
+    the stop. They pass through as the same exception, but without the exception behind it, which
+    would be printed too: when the server ends on an exception, its lifespan is cancelled while
+    that exception is handled. An interrupt also loses its text.
 
     :param app: The application.
     :raises LifespanFailedError: If the start or the stop fails.
@@ -71,10 +71,14 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             serving = True
             yield
             serving = False
+    except _INTERRUPTS as exc:
+        exc.args = ()
+        # Setting the cause also suppresses the context.
+        exc.__cause__ = None
+        raise
     except BaseException as exc:
-        if isinstance(exc, _INTERRUPTS) or (serving and isinstance(exc, asyncio.CancelledError)):
-            exc.args = ()
-            # Setting the cause also suppresses the context.
+        if serving and isinstance(exc, asyncio.CancelledError):
+            # Its text stays: a cancel scope recognises its own cancellation by it.
             exc.__cause__ = None
             raise
         log_lifespan_failure(phase, exc)
