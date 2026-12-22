@@ -4,7 +4,7 @@ import { isReloadHeld } from '@/lib/reload-hold';
 import { deferred } from '@tests/support/deferred';
 
 describe('API requests and a reload of the app', () => {
-  let answers: Mock<(...args: unknown[]) => Promise<unknown>>;
+  let answers: Mock<(...args: unknown[]) => Promise<object>>;
 
   beforeEach(() => {
     answers = vi.fn();
@@ -27,7 +27,7 @@ describe('API requests and a reload of the app', () => {
     ['a data export', 'json', () => api.exportData()],
     ['a result export', 'blob', () => api.exportProjectResult('p1', 'pdf', 'en', 'light')],
   ] as const)('is held while %s is sent and while its answer is read', async (_name, reader, call) => {
-    const answer = deferred<unknown>();
+    const answer = deferred<object>();
     const body = deferred<unknown>();
     const read = vi.fn(() => body.promise);
     answers.mockReturnValueOnce(answer.promise);
@@ -46,7 +46,7 @@ describe('API requests and a reload of the app', () => {
   });
 
   it('is free while a page reads its data, which the next load reads again', async () => {
-    const answer = deferred<unknown>();
+    const answer = deferred<object>();
     answers.mockReturnValueOnce(answer.promise);
 
     const result = api.getProjects();
@@ -57,7 +57,7 @@ describe('API requests and a reload of the app', () => {
   });
 
   it('is held while the session is refreshed, which replaces the cookie of the session', async () => {
-    const refresh = deferred<unknown>();
+    const refresh = deferred<object>();
     answers
       .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) })
       .mockReturnValueOnce(refresh.promise)
