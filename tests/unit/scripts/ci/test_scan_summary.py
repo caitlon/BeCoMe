@@ -202,16 +202,26 @@ def test_semgrep_list_goes_by_severity_confidence_then_report_order(tmp_path: Pa
 
 
 @pytest.mark.parametrize(
-    ("common", "rare"),
-    [("ERROR", "HIGH"), ("HIGH", "ERROR"), ("WARNING", "MEDIUM"), ("INFO", "LOW")],
+    ("common", "unsure", "rare", "sure"),
+    [
+        ("ERROR", "LOW", "HIGH", "HIGH"),
+        ("HIGH", "LOW", "ERROR", "HIGH"),
+        ("WARNING", "LOW", "MEDIUM", "HIGH"),
+        ("MEDIUM", "LOW", "WARNING", "HIGH"),
+        ("INFO", "LOW", "LOW", "HIGH"),
+        ("LOW", "LOW", "INFO", "HIGH"),
+        ("ERROR", "MEDIUM", "ERROR", "HIGH"),
+        ("ERROR", "LOW", "ERROR", "MEDIUM"),
+        ("ERROR", None, "ERROR", "LOW"),
+    ],
 )
 def test_semgrep_sure_finding_of_the_same_weight_is_listed_first(
-    tmp_path: Path, common: str, rare: str
+    tmp_path: Path, common: str, unsure: str | None, rare: str, sure: str
 ) -> None:
-    """Ten unsure findings of one label do not push out a sure one of its equal."""
+    """Ten less sure findings of one label do not push out a surer one of its equal."""
     # GIVEN
-    findings = [_finding(common, confidence="LOW") for _ in range(10)]
-    findings.append(_finding(rare, "late.py"))
+    findings = [_finding(common, confidence=unsure) for _ in range(10)]
+    findings.append(_finding(rare, "late.py", confidence=sure))
 
     # WHEN
     section = _section(_comment(tmp_path, _semgrep(findings)), "Semgrep")
@@ -328,23 +338,30 @@ def test_missing_argument_exits_with_status_2(
 
 
 def test_workflow_posts_what_the_script_builds_with_the_least_rights() -> None:
-    """The posting job looks for the script's marker, and only it may write."""
+    """The posting job looks for the script's marker, only it may write, and the report the
+    script reads is the downloaded one."""
     # GIVEN
     yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     workflow = (ROOT / ".github" / "workflows" / "semgrep.yml").read_text(encoding="utf-8")
-    jobs = yaml.safe_load(workflow)["jobs"].values()
+    settings = yaml.safe_load(workflow)
+    jobs = settings["jobs"].values()
     runs = [(job, step) for job in jobs for step in job["steps"] if "run" in step]
 
     # WHEN
     [(build, script)] = [(j, s) for j, s in runs if "scripts/ci/scan_summary.py" in s["run"]]
     [(post, poster)] = [(j, s) for j, s in runs if "/comments" in s["run"]]
+    [fetch] = [s for s in build["steps"] if "download-artifact" in s.get("uses", "")]
 
     # THEN
     assert re.findall(r"marker='([^']*)'", poster["run"]) == [scan.MARKER]
     assert build["permissions"] == {"contents": "read"}
     assert post["permissions"] == {"pull-requests": "write"}
     assert not any("actions/checkout" in step.get("uses", "") for step in post["steps"])
-    assert script["env"]["REPORT"].startswith("${{ runner.temp }}/")
+    assert settings["permissions"] == {"contents": "read"}
+    assert [job for job in jobs if "permissions" in job] == [build, post]
+    assert fetch["with"]["path"].startswith("${{ runner.temp }}/")
+    assert script["env"]["REPORT"] == f"{fetch['with']['path']}/semgrep-summary.json"
+    assert '--semgrep-report "$REPORT"' in script["run"]
 
 
 def test_unwritable_output_exits_with_status_1(
