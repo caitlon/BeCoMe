@@ -512,16 +512,19 @@ _UNDERSCORE_RUN = re.compile(r"_+")
 _EMPHASIS_TOKEN = re.compile(r"\\.|`+|!?\[|[<\]]|\*+|_+")
 _TICKS = re.compile(r"`+")
 # The quote and list marks that start a line, looked for this far back.
-_LINE_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))+")
+_LINE_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|1[.)])[ \t]))+")
 _LINE_PREFIX_LENGTH = 64
 # An autolink, whose brackets the panel does not show, or a tag, a comment and the like, which it
 # shows as written, by CommonMark's rules.
+_DOMAIN = r"[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?"
 _RAW_INLINE = re.compile(
-    r"""<(?:([A-Za-z][A-Za-z0-9+.\-]{1,31}:[^\s<>]*|[A-Za-z0-9_.!\#$%&'*+/=?^`{|}~\-]+@[A-Za-z0-9.\-]+)
+    rf"""<(?:([A-Za-z][A-Za-z0-9+.\-]{{1,31}}:[^\s<>]*
+      |[A-Za-z0-9_.!\#$%&'*+/=?^`{{|}}~\-]+@{_DOMAIN}(?:\.{_DOMAIN})*)
     |[A-Za-z][A-Za-z0-9\-]*
       (?:\s+[A-Za-z_:][A-Za-z0-9_.:\-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*/?
-    |/[A-Za-z][A-Za-z0-9\-]*\s*|!--(?:(?!-->)[^<])*--|\?(?:(?!\?>)[^<])*\?|![A-Za-z][^<>]*)>""",
-    re.VERBOSE,
+    |/[A-Za-z][A-Za-z0-9\-]*\s*
+    |!--(?!-?>)(?:(?!-->|<!--).)*--|\?(?:(?!\?>|<\?).)*\?|![A-Za-z][^<>]*)>""",
+    re.VERBOSE | re.DOTALL,
 )
 # The target of a link: an address, in angle brackets or with parentheses nested in it, then a
 # title. The blanks are possessive, so that a long run of them is read once.
@@ -536,15 +539,20 @@ _TARGET = re.compile(
     re.VERBOSE,
 )
 # An amount that a currency sign after it belongs to: a digit, the ``,-`` of a whole price, what
-# closes around it, a word such as ``mil.`` or ``million``, and blanks.
+# closes around it, a word for thousands, millions or billions, and blanks.
 _CLOSING = "[*_`\"'\u201c\u201d\u00bb)\\]]{0,6}"
-_AMOUNT_END = rf"(?:,[-\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}[^\W\d_]{{1,10}}\.?{_CLOSING})?"
-_AMOUNT_BEFORE = re.compile(rf"\d{_AMOUNT_END}[^\S\n]{{1,8}}\Z")
+_LARGE = (
+    r"(?:tis|tis[i\u00ed]c\w{0,3}|ml[nd]|mrd|mio|mil|m?bn|[km]|thousands?"
+    r"|(?:mil|bil)l?i[o\u00f3]n\w{0,3}|miliard\w{0,3})\.?"
+)
+_AMOUNT_END = rf"(?:,[-\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
+_AMOUNT_BEFORE = re.compile(rf"\d{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
 # The second amount of such a range, from the first currency sign to its own, the same one
-# (``\u20ac-7 mil. \u20ac``), which is not the first sign of the next amount (``\u20ac-7 \u20ac-9``).
+# (``\u20ac-7 mil. \u20ac``), which does not start the next amount (``\u20ac-7 \u20ac-9``).
 _AMOUNT_AFTER = re.compile(
     rf"(\S){_CLOSING}[{_MINUS_SIGNS}][*_`]{{0,6}}\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}"
-    rf"[^\S\n]{{0,8}}\1(?![{_MINUS_SIGNS}]?[*_`]{{0,6}}\d)"
+    rf"[^\S\n]{{0,8}}\1(?![{_MINUS_SIGNS}]?[*_`]{{0,6}}\d)",
+    re.IGNORECASE,
 )
 _AMOUNT_LENGTH = 48
 # A minus sign, then any emphasis runs and backticks, then a digit.
@@ -685,8 +693,8 @@ def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
     ``**3**-5`` is shown as 3-5 and ``2**-5`` as it is written, though the run before the minus has
     the same neighbours in both, so the runs are paired by CommonMark's rules, inside each
     paragraph or heading that markdown-it finds. The pairing decides the sign of a number and
-    nothing else, so it is made only for a text with a run or a link before such a minus. A text the
-    parser cannot read has no runs, and a star before a minus then makes a sign.
+    nothing else, so it is made only for a text with a run, a link or a ``>`` before such a minus.
+    A text the parser cannot read has no runs, and a star before a minus then makes a sign.
 
     :param text: The text, with the invisible characters already removed.
     :return: The start of each run and whether it makes a minus a sign, by the end of the run.
@@ -718,6 +726,7 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
     around: list[tuple[int, int]] = []
     # Each bracket a link may start at, and how many runs came before it.
     brackets: list[tuple[int, int]] = []
+    empty = (0, 0)  # The last image, which leaves the text of a link around it empty.
     position = start
     while token := _EMPHASIS_TOKEN.search(text, position, stop):
         at, position = token.span()
@@ -740,9 +749,11 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
                 yield from _paired_runs(text, around[before:])
                 del around[before:]
                 position = target.end()
-                image = text[opening] == "!"
-                yield position, (opening if image or opening + 1 == at else at, False)
-                if not image:
+                hidden = text[opening] == "!" or empty == (opening + 1, at)
+                yield position, (opening if hidden or opening + 1 == at else at, False)
+                if text[opening] == "!":
+                    empty = (opening, position)
+                else:
                     brackets.clear()  # A link holds no other link.
         elif mark in "*_":
             around.append((at, position))
@@ -925,7 +936,7 @@ def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, i
 def _take_out_marks(
     text: str, index: list[int], cuts: tuple[tuple[int, int, str], ...]
 ) -> tuple[str, list[int]]:
-    """Take the emphasis marks out of a text, put its breaks in, and keep the map of each character to its origin.
+    """Take the emphasis marks out of a text and put its breaks in, and keep each origin.
 
     This is the one place that takes marks out, for the answer, for the drops that a copy must
     follow and for the grounding texts, so that all three read the same text (the grounding
@@ -1605,7 +1616,7 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     holds a marker is still a copy. The underscore runs that the panel shows as emphasis (see
     :func:`_underscore_marks`) are found in the same text and taken out with a filler that joins
     nothing and makes no sign (see :func:`_underscore_cuts`), so that ``__7000__`` is read as
-    7000, and a minus that the panel shows as a sign gets a line break in front. Links and URLs go next so that a digit in an address is never read; citations go
+    7000. Links and URLs go next so that a digit in an address is never read; citations go
     before the words because ``[doc1]`` is a citation; dates and words go before the ordinals
     because those match on a number and a dot. A URL, a citation, a date, a name and a digit
     tail are each replaced by a filler that is not whitespace, so a hyphen right after one

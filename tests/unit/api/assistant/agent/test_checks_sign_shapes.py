@@ -28,7 +28,8 @@ _WORD_ENDS = [
 # What may stand between an amount and its currency sign.
 _AMOUNT_ENDS = [
     "", ",-", ",\u2013", ",\u2014", "*", "_", "`", '"', "'", "\u201c", "\u201d", "\u00bb", ")",
-    "]", " tis.", " mil.", "M", " mln", " millions", " mil.**",
+    "]", " tis.", " tis\u00edc", " mil.", " milion\u016f", " mili\u00f3ny", "M", " mln", " mld.", " mrd",
+    " mio", " miliard", " bn", " k", " thousand", " millions", " Billion", " mil.**",
 ]
 # fmt: on
 
@@ -177,7 +178,7 @@ class TestWhatTheSignRuleLeaves:
         assert find_ungrounded_numbers(f"{amount} \u20ac", [])[-1:] == ["5"]
         assert find_ungrounded_numbers(amount, [])[-1:] == ["-5"]
 
-    @pytest.mark.parametrize("between", ["\n", "\n\n", " and more ", " $", ". "])
+    @pytest.mark.parametrize("between", ["\n", "\n\n", " and ", " gave ", " $", ". "])
     def test_amounts_apart_make_no_range(self, between):
         """
         GIVEN a number and a signed amount with a line break, a word or another currency between

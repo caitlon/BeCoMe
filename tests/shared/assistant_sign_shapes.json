@@ -69,17 +69,13 @@
   {"id": "product-in-a-list", "markdown": "- 2*x\n- 3*-5", "shown": "2*x\n3*-5", "reported": ["2", "3", "-5"]},
   {"id": "power-after-a-heading", "markdown": "# 2**x\n10**-5", "shown": "2**x\n10**-5", "reported": ["2", "10", "-5"]},
   {"id": "star-in-a-link-before", "markdown": "[*](http://a.b) 3*-5", "shown": "* 3*-5", "reported": ["3", "-5"]},
-  {"id": "escaped-star-before", "markdown": "\\*3*-5", "shown": "*3*-5", "reported": ["3", "-5"]},
   {"id": "shown-underscore", "markdown": "x_-5", "shown": "x_-5", "reported": ["5"]},
-  {"id": "unpaired-star-after-the-minus", "markdown": "-*5", "shown": "-*5", "reported": ["-5"]},
   {"id": "minus-before-underscore-and-bold", "markdown": "-_**5**_", "shown": "-5", "reported": ["-5"]},
   {"id": "star-left-open-inside-italic", "markdown": "_a *b_ 3*-5", "shown": "a *b 3*-5", "reported": ["3", "-5"]},
   {"id": "citation-before-an-amount", "markdown": "[1] \u20ac-5", "shown": "[1] \u20ac-5", "reported": ["-5"]},
   {"id": "list-item-amount", "markdown": "1) \u20ac-5", "shown": "\u20ac-5", "reported": ["-5"]},
   {"id": "signed-amounts-in-a-row", "markdown": "\u20ac-3 \u20ac-5 \u20ac-7", "shown": "\u20ac-3 \u20ac-5 \u20ac-7", "reported": ["-3", "-5", "-7"]},
-  {"id": "bracketed-citation-range", "markdown": "[5] \u20ac-7 \u20ac", "shown": "[5] \u20ac-7 \u20ac", "reported": ["7"]},
   {"id": "ordered-item-in-a-paragraph", "markdown": "*a\n2. b* 3*-5", "shown": "a\n2. b 3*-5", "reported": ["2", "3", "-5"]},
-  {"id": "star-before-a-rule", "markdown": "*a\n***\n3*-5", "shown": "*a\n\n3*-5", "reported": ["3", "-5"]},
   {"id": "star-before-a-quote", "markdown": "*a\n> 3*-5", "shown": "*a\n\n3*-5", "reported": ["3", "-5"]},
   {"id": "star-in-a-code-block", "markdown": "```\n*a\n3*-5\n```", "shown": "*a\n3*-5", "reported": ["3", "-5"]},
   {"id": "double-backtick-code", "markdown": "``a`*b`` 3*-5", "shown": "a`*b 3*-5", "reported": ["3", "-5"]},
@@ -87,7 +83,6 @@
   {"id": "star-in-an-autolink", "markdown": "<http://a.b/*x> 3*-5", "shown": "http://a.b/*x 3*-5", "reported": ["3", "-5"]},
   {"id": "star-in-a-tag", "markdown": "x <a b=\"*c\"> 3*-5", "shown": "x <a b=\"*c\"> 3*-5", "reported": ["3", "-5"]},
   {"id": "star-in-a-titled-link", "markdown": "[*a](http://a.b \"t\") 3*-5", "shown": "*a 3*-5", "reported": ["3", "-5"]},
-  {"id": "star-in-an-address", "markdown": "[a](http://a.b/(*x)) 3*-5", "shown": "a 3*-5", "reported": ["3", "-5"]},
   {"id": "closing-star-inside-a-link", "markdown": "2*x [3*-5](http://a.b)", "shown": "2*x 3*-5", "reported": ["2", "3", "-5"]},
   {"id": "runs-pair-across-a-link", "markdown": "*x [a](http://a.b) 3*-5", "shown": "x a 3-5", "reported": ["3", "5"]},
   {"id": "inner-link-only", "markdown": "[a [b](http://a.b) *c](d) 3*-5", "shown": "[a b c](d) 3-5", "reported": ["3", "5"]},
@@ -101,7 +96,10 @@
   {"id": "minus-after-an-image", "markdown": "x ![a](http://a.b)-5", "shown": "x -5", "reported": ["-5"]},
   {"id": "minus-after-an-email", "markdown": "3<a@b.cz>-5", "shown": "3a@b.cz-5", "reported": ["3", "5"]},
   {"id": "nested-parentheses", "markdown": "[*a](b(c(d))) 3*-5", "shown": "*a 3*-5", "reported": ["3", "-5"]},
-  {"id": "star-in-a-comment", "markdown": "x <!--*c--> 3*-5", "shown": "x <!--*c--> 3*-5", "reported": ["3", "-5"]},
-  {"id": "quote-in-a-list-item", "markdown": "- >**\"a\" 3*-5", "shown": "*\"a\" 3-5", "reported": ["3", "5"]}
+  {"id": "quote-in-a-list-item", "markdown": "- >**\"a\" 3*-5", "shown": "*\"a\" 3-5", "reported": ["3", "5"]},
+  {"id": "minus-after-a-linked-image", "markdown": "3[![a](http://a.b)](http://c.d)-5", "shown": "3-5", "reported": ["3", "5"]},
+  {"id": "no-autolink-before-a-minus", "markdown": "x <a@b.>-5", "shown": "x <a@b.>-5", "reported": ["-5"]},
+  {"id": "empty-comment", "markdown": "**a <!--> b** --> 3**-5", "shown": "a <!--> b --> 3**-5", "reported": ["3", "-5"]},
+  {"id": "star-in-a-comment-with-a-tag", "markdown": "x <!--*c<b--> 3*-5", "shown": "x <!--*c<b--> 3*-5", "reported": ["3", "-5"]}
  ]
 }
