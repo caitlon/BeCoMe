@@ -237,16 +237,9 @@ _NUMBER_JOINERS = "[ \u00a0\u202f.,/:\\-\u2013\u2212]"
 _WORD_BEFORE = r"(?<![^\W_])"
 _COPY_BEFORE = rf"(?<!\d{_NUMBER_JOINERS})"
 # A scale unit is written right after a value (``14.19 per 1000 people``, ``14.19 1000 CZK``), so a
-# copy of one may follow a digit and a space. Only a unit that opens with a group of three digits
-# may not, where the number before it can take that group as its thousands: ``7 500 CZK`` is no copy
-# of ``500 CZK``, while ``7.25 500 CZK`` holds one. A number starts where no digit runs into it: the
-# ``25`` of ``7.25`` does not, and the last ``1`` of ``3.5.1`` does, after the number ``3.5``.
-_NUMBER_STARTS = r"(?<!\d)(?<!\d,)(?<!(?<!\.)(?<!\.\d)(?<!\.\d\d)\d\.)"
-_UNIT_BEFORE = (
-    r"(?<!\d[.,/:\-\u2013\u2212])"
-    rf"(?:(?!\d{{3}}(?!\d))|(?<!{_NUMBER_STARTS}\d{_SPACE})(?<!{_NUMBER_STARTS}\d\d{_SPACE})"
-    rf"(?<!{_NUMBER_STARTS}\d\d\d{_SPACE}))"
-)
+# copy of one may follow a digit and a space, unless one number runs over the space (see
+# ``_find_copies``).
+_UNIT_BEFORE = r"(?<!\d[.,/:\-\u2013\u2212])"
 _COPY_AFTER = rf"(?![^\W_])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 # A field is a name, and its digits part of the name, only when it has this many characters
 # and a letter: ``Budget 2027``, ``7351 CZK``. A bare number (``2027``, ``12.5``) is never a copy.
@@ -1647,7 +1640,7 @@ def _mask_copies(
         return text, index, []
     marks, words = _drop_marks(read)
     ranges: list[tuple[int, int]] = []
-    for match in _copy_pattern(found, _copy_prefixes(units)).finditer(text):
+    for match in _find_copies(text, found, _copy_prefixes(units)):
         if " ".join(match[0].split()) in held:
             continue
         offset = match.start()
@@ -1829,13 +1822,36 @@ def _copy_pattern(prefixes: list[str], units: Collection[str]) -> re.Pattern[str
     :param units: Those of them that are scale units, which may follow a number.
     :return: A pattern whose match is one copy, with its boundaries checked.
     """
-    # Neighbours of one kind share their boundary: the search is then as fast as for names alone.
+    # Neighbours of one kind share their boundary, so that a long list of names is searched fast.
     alternatives = "|".join(
         (_UNIT_BEFORE if of_scale else _COPY_BEFORE)
         + f"(?:{'|'.join(r'\s+'.join(map(re.escape, copy.split())) for copy in group)})"
         for of_scale, group in groupby(prefixes, key=lambda copy: copy in units)
     )
     return re.compile(f"{_WORD_BEFORE}(?:{alternatives}){_COPY_AFTER}")
+
+
+def _find_copies(text: str, prefixes: list[str], units: Collection[str]) -> Iterator[re.Match[str]]:
+    """Find the copies in a text, in order and apart.
+
+    A match that starts inside a number is no copy: ``7 500 CZK`` holds the number 7 500 and not
+    the unit ``500 CZK``, while ``7.25 500 CZK`` holds the number 7.25 and the unit.
+
+    :param text: The shown text.
+    :param prefixes: Reduced fields, longest first (see :func:`_copy_prefixes`).
+    :param units: Those of them that are scale units.
+    :return: The matches.
+    """
+    pattern = _copy_pattern(prefixes, units)
+    numbers = [number.span() for number in _NUMBER.finditer(text)] if units else []
+    position = 0
+    while match := pattern.search(text, position):
+        before = bisect_left(numbers, (match.start(),)) - 1
+        if before >= 0 and match.start() < numbers[before][1]:
+            position = match.start() + 1
+        else:
+            yield match
+            position = match.end()
 
 
 def repeated_names(answer: str, names: Iterable[str], units: Iterable[str] = ()) -> list[str]:
@@ -1852,8 +1868,8 @@ def repeated_names(answer: str, names: Iterable[str], units: Iterable[str] = ())
     if not found:
         return []
     shown = _decode(strip_invisible(answer)).text
-    pattern = _copy_pattern(found, _copy_prefixes(units))
-    matched = {" ".join(m[0].split()) for m in pattern.finditer(shown)}
+    copies = _find_copies(shown, found, _copy_prefixes(units))
+    matched = {" ".join(copy[0].split()) for copy in copies}
     return [name for name in names if _copy_prefixes([name]) & matched]
 
 

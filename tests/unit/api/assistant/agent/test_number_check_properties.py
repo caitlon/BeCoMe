@@ -1083,7 +1083,10 @@ class TestOrdinalShapedAnswers:
 
 
 # Numbers that stand before a unit, and units that open with a letter or with one to four digits.
-_VALUES = ["7", "14", "250", "1400", "14.19", "14,19", "3.5", "1,234"]
+_VALUES = [
+    "7", "14", "250", "1400", "14.19", "14,19", "3.5", "1,234", "1.000.000", "1 000", "3.5.1",
+    "No.3.2", "1,5,7",
+]  # fmt: skip
 _VALUE_GAPS = [" ", "\u00a0", "\u202f"]
 _UNITS_WITH_NUMBERS = [
     "per 1000 people", "m3 per 10 km", "CZK per 5 m", "5 year plan", "12 months", "250 litres",
