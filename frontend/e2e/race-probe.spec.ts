@@ -79,8 +79,9 @@ for (let part = 0; part < 15; part++) {
     await page.route('**/api/v1/auth/verify-email', (route) => route.fulfill({ json: { message: 'ok' } }));
 
     const bad: Record<Form, number> = { old: 0, new: 0 };
+    const withToast: Record<Form, number> = { old: 0, new: 0 };
     for (let round = 0; round < ROUNDS; round++) {
-      for (const form of FORMS) {
+      for (const form of round % 4 < 2 ? FORMS : [...FORMS].reverse()) {
         await page.context().clearCookies();
         await page.goto('/verify-email?token=probe');
         await page.getByPlaceholder('Enter your password').fill(TEST_PASSWORD);
@@ -98,14 +99,15 @@ for (let part = 0; part < 15; part++) {
         const dialog = page.getByRole('dialog');
         if (form === 'new') await expectDialogOpened(dialog);
         else await expect(dialog).toBeVisible();
+        const toasts = await page.locator('ol li').count();
         await page.keyboard.press('Escape');
         const closed = await expect(dialog).toBeHidden({ timeout: 5_000 }).then(() => true, () => false);
         if (!closed) bad[form] += 1;
-        const toasts = await page.locator('ol li').count();
+        withToast[form] += Number(toasts > 0);
         if (!closed || round === 0) report('dialog round', browserName, { form, closed, toasts, log: await read(page) });
       }
     }
-    report('dialog', browserName, { part, rounds: ROUNDS, bad });
+    report('dialog', browserName, { part, rounds: ROUNDS, withToast, bad });
     expect(bad.new).toBe(0);
   });
 }
@@ -120,15 +122,18 @@ const PAGES = [
 for (let part = 0; part < 8; part++) {
   test(`probe navbar ${part}`, async ({ browser, browserName }) => {
     test.skip(browserName === 'chromium', 'the navbar probe is for firefox and webkit');
-    const bad: Record<Form, number> = { old: 0, new: 0 };
+    const count = () => ({ old: 0, new: 0, oldDelayed: 0, newDelayed: 0 });
+    const ran = count();
+    const bad = count();
     let blank = 0;
     for (let round = 0; round < ROUNDS; round++) {
-      for (const form of FORMS) {
+      for (const form of round % 4 < 2 ? FORMS : [...FORMS].reverse()) {
         const context = await browser.newContext();
         const page = await context.newPage();
         await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
         await record(page);
         const delays: number[] = [];
+        const kind = round % 2 ? (`${form}Delayed` as const) : form;
         // Even rounds run as the test does today; odd ones hold a page file for a moment, so
         // that the new page lands around the next click instead of long before it.
         if (round % 2) {
@@ -149,22 +154,26 @@ for (let part = 0; part < 8; part++) {
           await context.close();
           continue;
         }
+        ran[kind] += 1;
         for (const { link, url, heading } of PAGES) {
           await clear(page);
           await nav.getByRole('link', { name: link }).click();
-          const moved = await expect(page).toHaveURL(url).then(() => true, () => false);
+          const next = page.getByRole('heading', { name: heading, level: 1 });
+          const moved = await expect(page)
+            .toHaveURL(url)
+            .then(() => (form === 'new' ? expect(next).toBeVisible() : undefined))
+            .then(() => true, () => false);
           if (!moved) {
-            bad[form] += 1;
+            bad[kind] += 1;
             report('navbar round', browserName, { form, round, url, delays, log: await read(page) });
             break;
           }
-          if (form === 'new') await expect(page.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
         }
         await context.close();
       }
     }
-    report('navbar', browserName, { part, rounds: ROUNDS, bad, blank });
-    expect(bad.new).toBe(0);
+    report('navbar', browserName, { part, ran, bad, blank });
+    expect(bad.new + bad.newDelayed).toBe(0);
   });
 }
 

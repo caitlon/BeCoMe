@@ -173,12 +173,12 @@ export async function registerUser(
  *
  * A visible dialog may not take Escape yet. A toast is a layer of its own, and while one
  * is on screen a new dialog starts to listen a few milliseconds after it appears; a press
- * in between closes the toast and leaves the dialog open. The opening animation (200 ms)
- * outlasts that gap, and its end is what a person sees too.
+ * in between closes the toast and leaves the dialog open. The opening animation outlasts
+ * that gap many times over, and its end is what a person sees too.
  */
 export async function expectDialogOpened(dialog: Locator) {
   await expect(dialog).toBeVisible();
   await dialog.evaluate(async (element) => {
-    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
   });
 }
