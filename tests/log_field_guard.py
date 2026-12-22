@@ -113,7 +113,7 @@ def _named_fields(value: object) -> dict[str, object]:
     kind = type(value)
     if isinstance(value, tuple):
         labels = getattr(kind, "_fields", None)
-        return dict(zip(labels, value, strict=True)) if isinstance(labels, tuple) else {}
+        return dict(zip(labels, value, strict=False)) if isinstance(labels, tuple) else {}
     names: Iterable[str] = (
         getattr(kind, "__dataclass_fields__", None) or getattr(kind, "model_fields", None) or ()
     )

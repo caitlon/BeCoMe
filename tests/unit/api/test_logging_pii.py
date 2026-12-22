@@ -170,12 +170,12 @@ def _is_dict(value: ast.expr | None) -> bool:
 def _leaves_dict_alone(use: ast.expr, parent: ast.AST) -> bool:
     """Tell whether a use of a dict name, or of an item of the dict, leaves the dict as it is.
 
-    A spread, an ``extra=`` value, a test, a comparison, a loop, a copy, ``len`` or a return does.
-    Anything else could hand it to code that changes it: a call argument, another name, a
-    container.
+    A spread, an ``extra=`` value, a test, a comparison, a loop, ``len``, a list of its keys or a
+    return does. Anything else could hand it to code that changes it: a call argument, another
+    name, a container, or ``dict(...)``, whose copy shares the nested values.
     """
     if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name):
-        return parent.func.id in {*_COPIES, "len"}
+        return parent.func.id in {*_COPIES, "len"} - {"dict"}
     if isinstance(parent, ast.keyword):
         return parent.arg in {None, "extra"}
     if isinstance(parent, ast.Dict):
@@ -373,15 +373,12 @@ class _ExtraResolver:
                     self._nested(argument, anchor)
                 if name == "dict":
                     self._keywords(value, anchor)
-            case ast.Call(func=ast.Attribute(value=ast.Name() as source, attr="copy")):
-                self._nested_name(source, anchor)
+            case ast.Call(func=ast.Attribute(value=source, attr="copy" | "items")):
+                self._nested(source, anchor)
+            case ast.Call(func=ast.Attribute(attr="dumps"), args=[source, *_]):
+                self._nested(source, anchor)
             case ast.Call() if (function := self._target(value.func)) is not None:
                 self._returned(function, nested=True)
-            case ast.Call():
-                # The value holds what the call made of a dict written here, as json.dumps does.
-                for node in ast.walk(value):
-                    if isinstance(node, ast.Dict):
-                        self._fields(node, anchor)
 
     def _nested_name(self, use: ast.Name, anchor: ast.expr | ast.stmt) -> None:
         """Collect the field names of the dict, or of the dicts in the list, a value's name holds.
@@ -406,7 +403,9 @@ class _ExtraResolver:
                     self._nested(value, value)
             for node in uses:
                 loop = self.parents[node]
-                if isinstance(loop, (ast.For, ast.comprehension)) and loop.target is node:
+                if isinstance(loop, (ast.For, ast.comprehension)) and isinstance(
+                    loop.iter, (ast.List, ast.Tuple)
+                ):
                     self._nested(loop.iter, loop.iter)
                 self._added(node)
         self._active.discard(guard)
@@ -420,7 +419,9 @@ class _ExtraResolver:
         elif isinstance(parent, ast.Subscript) and isinstance(parent.ctx, ast.Store):
             self._named(parent.slice)
             self._stored(parent)
-        elif isinstance(parent, ast.Attribute) and isinstance(call, ast.Call):
+        elif (
+            isinstance(parent, ast.Attribute) and isinstance(call, ast.Call) and call.func is parent
+        ):
             for argument in call.args:
                 self._nested(argument, call)
             if parent.attr == "update":
@@ -528,7 +529,8 @@ class _ExtraResolver:
     ) -> None:
         """Read one use of a dict name: a store adds a key, an unseen change is unresolved.
 
-        ``name["a"]["b"]`` is followed to its end, so what happens to the item there counts too.
+        ``name["a"]["b"]`` is followed to its end, and so is the result of a read such as
+        ``name.get("a")``, so what happens to an item of the dict counts too.
         """
         node: ast.expr = use
         while isinstance(parent, ast.Subscript) and parent.value is node:
@@ -541,13 +543,19 @@ class _ExtraResolver:
         if isinstance(parent, ast.Attribute):
             if parent.attr not in _READ_METHODS:
                 self._unread(expression, anchor)
-        elif not (_leaves_dict_alone(node, parent) or self._is_logged(node)):
+                return
+            node, parent = parent, self.parents[parent]
+            if isinstance(parent, ast.Call) and parent.func is node:
+                node, parent = parent, self.parents[parent]
+        if not (_leaves_dict_alone(node, parent) or self._is_logged(node)):
             self._unread(expression, anchor)
 
     def _is_logged(self, use: ast.expr) -> bool:
         """Tell whether a use only puts the dict inside the value of an ``extra=``."""
         node = self.parents[use]
-        while isinstance(node, (ast.Dict, ast.List, ast.Tuple, ast.IfExp, ast.BoolOp)):
+        while isinstance(node, (ast.Dict, ast.List, ast.Tuple, ast.IfExp, ast.BoolOp)) or (
+            isinstance(node, ast.Call) and ast.unparse(node.func) == "dict"
+        ):
             node = self.parents[node]
         return isinstance(node, ast.keyword) and node.arg == "extra"
 
@@ -578,7 +586,7 @@ class _ExtraResolver:
             if (target := self._target(ref)) is not function:
                 # In the body of its own class the bare name is the method too.
                 around = self._around(ref, (*_SCOPES, ast.ClassDef))
-                if isinstance(ref, ast.Attribute) or target is None or function in _body(around):
+                if target is None or function in _body(around):
                     self._unread(expression, function)
                 continue
             call = self.parents[ref]
@@ -1003,7 +1011,11 @@ _NESTED_KEYS = {
     "call-result-with-a-setdefault": _logging(
         "made", 'made = build()\nmade.setdefault("password", p)'
     ),
-    "argument-of-another-call": _logging('json.dumps({"a": {"password": p}})'),
+    "call-result-with-a-setitem-call": _logging(
+        "made", 'made = build()\nmade.__setitem__("password", p)'
+    ),
+    "json-text-of-a-dict": _logging('json.dumps({"a": {"password": p}})'),
+    "items-of-a-dict": _logging('list({"password": p}.items())'),
     "copy-of-a-dict": _logging('{"password": p}.copy()'),
     "store-into-a-parameter": _logging("p", 'p["password"] = 1'),
     "helper": 'def helper(p):\n    return [{"password": p}]\n\n\n' + _logging("helper(p)"),
@@ -1041,7 +1053,8 @@ def test_a_forbidden_key_nested_in_a_value_is_found(tmp_path, source):
 def test_a_nested_value_of_unknown_shape_is_left_to_the_run_time_check(tmp_path):
     """
     GIVEN values that are a parameter, an attribute, a call into another module, a count of a
-        list of dicts, and a condition on one
+        list of dicts, a condition on one, a call that only takes a dict, a key of a dict in a
+        loop and an attribute of a name that another call takes beside a dict
     WHEN the guard resolves the extra fields
     THEN only the names in sight are collected and nothing is reported, since
         ``tests/log_field_guard.py`` reads such values on the emitted record
@@ -1051,12 +1064,16 @@ def test_a_nested_value_of_unknown_shape_is_left_to_the_run_time_check(tmp_path)
         tmp_path,
         "def work(p, item):\n"
         '    rows = [{"token": p}]\n'
+        '    audit(item.id, {"token": p})\n'
+        '    for key in {"token": 1}:\n'
+        '        logger.info("m", extra={"key": key, "item": item, "ok": verify({"token": p})})\n'
         '    logger.info("m", extra={"a": p, "b": item.data, "c": other.build(p),\n'
         '                            "d": len(rows), "e": 1 if rows else 0})\n',
     )
 
     # WHEN/THEN
-    assert [key for key, _ in _extra_keys(module)] == ["a", "b", "c", "d", "e"]
+    keys = {key for key, _ in _extra_keys(module)}
+    assert keys == {"a", "b", "c", "d", "e", "key", "item", "ok"}
     assert _unresolved_extras(module) == []
 
 
@@ -1104,8 +1121,9 @@ def test_a_nested_value_of_unknown_shape_is_left_to_the_run_time_check(tmp_path)
         ),
         pytest.param(
             'def work():\n    fields = {"event": "x", "count": 0}\n'
-            '    fields["count"] += len(fields)\n    fields["count"]\n    assert fields\n    assert not fields\n'
+            '    fields["count"] += len(fields)\n    fields["count"]\n    fields.get("count")\n    assert fields\n    assert not fields\n'
             "    while fields:\n        break\n    for key in fields:\n        pass\n"
+            "    len(fields.keys()), len(fields.values()), list(fields.items())\n"
             "    [*fields], list(fields), sorted(fields), reversed(fields), tuple(fields)\n"
             '    if fields:\n        logger.info("m", extra=fields)\n'
             '    if fields["count"] > 1:\n        return fields\n'
@@ -1320,6 +1338,8 @@ _UNREADABLE = {
     "update-of-a-nested-dict": ("fields", 'fields["context"].update(p)'),
     "a-method-taken-as-a-value": ("fields", "put = fields.update"),
     "an-item-bound-to-a-name": ("fields", 'inner = fields["context"]'),
+    "a-shallow-copy": ("fields", "other = dict(fields)"),
+    "an-item-read-with-get": ("fields", 'inner = fields.get("context")'),
     "an-item-passed-to-a-call": ("fields", 'fill(fields["context"], p)'),
     # A key or a spread at depth that the source does not name.
     "nested-computed-key": ("p", _logging("{p: 1}")),
@@ -1391,6 +1411,14 @@ _UNREADABLE = {
     ),
     # A private method used by its bare name in the body of its class.
     "method-aliased-in-its-class": ("fields", f"{_SENDER}    alias = _log\n"),
+    "method-aliased-beside-a-function-of-its-name": (
+        "fields",
+        f"def _log():\n    pass\n\n\n{_SENDER}    alias = _log\n",
+    ),
+    "method-as-a-decorator-beside-a-function-of-its-name": (
+        "fields",
+        f"def _log():\n    pass\n\n\n{_SENDER}    @_log\n    def later(self):\n        pass\n",
+    ),
     "method-in-a-list-of-its-class": ("fields", f"{_SENDER}    HANDLERS = [_log]\n"),
     "method-as-a-default-in-its-class": (
         "fields",
