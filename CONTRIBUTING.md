@@ -6,8 +6,8 @@ changes reach the codebase, and where to report problems. The code is under the
 
 ## Set up and run locally
 
-You need Python 3.13 or higher, [uv](https://docs.astral.sh/uv/) and Node 22. The full
-walkthrough, with the dependency groups and the project layout, is in the
+You need Python 3.13 or higher, [uv](https://docs.astral.sh/uv/) and Node 22.22 or later. The
+full walkthrough, with the dependency groups and the project layout, is in the
 [development setup](https://docs.becomify.app/development/).
 
 ```bash

@@ -283,7 +283,7 @@ class TestLinksBesideOtherReadings:
     def test_the_time_grows_with_the_length(self, build, size):
         """
         GIVEN a long answer of links, or of brackets that almost make one
-        WHEN its numbers are checked at a quarter of the length and at the full one
+        WHEN its numbers are checked at a sixteenth of the length and at the full one
         THEN the time per character stays about the same
         """
 
