@@ -71,6 +71,7 @@ _NAME_POOL = [
     "Alpha *", "Plan 7*", "**Budget 2027**", "Beta **",
     # Units with numbers in them, which may follow a number.
     "per 1000 people", "1000 CZK", "500 CZK", "m3 per 10 km", "100 000 CZK", "per 100...",
+    "1000 \u20ac", "$1000",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
@@ -1090,7 +1091,7 @@ _VALUES = [
 _VALUE_GAPS = [" ", "\u00a0", "\u202f"]
 _UNITS_WITH_NUMBERS = [
     "per 1000 people", "m3 per 10 km", "CZK per 5 m", "5 year plan", "12 months", "250 litres",
-    "500 CZK", "1000 CZK", "100 000 CZK",
+    "500 CZK", "1000 CZK", "100 000 CZK", "1000 \u20ac", "$500", "500 \u20ac",
 ]  # fmt: skip
 _VALUE_BEFORE = ["", "The value is ", "It is "]
 _VALUE_AFTER = ["", ".", " in all.", ", then more"]

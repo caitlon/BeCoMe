@@ -59,6 +59,7 @@ from api.assistant.agent.prompt import (
 from api.assistant.errors import AssistantNotFoundError, AssistantUpstreamError
 from api.assistant.upstream import UNAVAILABLE_ERRORS, role_of
 from api.assistant.views import OpinionView, ProjectBrief, ProjectView
+from api.schemas.project import PROJECT_SCALE_UNIT_MAX
 
 logger = logging.getLogger(__name__)
 
@@ -108,7 +109,6 @@ _GET_PROJECT_OPINIONS_DESCRIPTION = (
 # small in a 16k-token window, so an expert's name (see ``EXPERT_LIMIT``) is the tightest.
 _NAME_LIMIT = 120
 _DESCRIPTION_LIMIT = 1000
-_UNIT_LIMIT = 20
 _ID_LIMIT = 40
 
 # What the API client can fail with, as far as a tool is concerned: its own refusal of an
@@ -136,7 +136,7 @@ def render_project(project: ProjectView) -> str:
     :return: The block: name, description, scale and the caller's role.
     """
     scale = f"{format_number(project.scale_min)} to {format_number(project.scale_max)}"
-    unit = clean_text(project.scale_unit, _UNIT_LIMIT)
+    unit = clean_text(project.scale_unit, PROJECT_SCALE_UNIT_MAX)
     if unit:
         scale += f" {unit}"
     description = clean_text(project.description or "", _DESCRIPTION_LIMIT) or "(none)"
@@ -176,7 +176,7 @@ def scale_unit_copies(project: ProjectView) -> list[str]:
     :param project: The project's allowlisted details.
     :return: The unit, cleaned and cut as the block shows it; nothing when it shows none.
     """
-    unit = clean_text(project.scale_unit, _UNIT_LIMIT)
+    unit = clean_text(project.scale_unit, PROJECT_SCALE_UNIT_MAX)
     return [unit] if unit else []
 
 

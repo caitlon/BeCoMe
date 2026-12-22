@@ -624,7 +624,7 @@ class TestRenderProject:
         [
             ("name", 120, "Name: "),
             ("description", 1000, "Description: "),
-            ("scale_unit", 20, "Scale: 0.00 to 100.00 "),
+            ("scale_unit", 50, "Scale: 0.00 to 100.00 "),
         ],
     )
     def test_cuts_each_field_to_its_limit(self, field, limit, prefix):
@@ -642,7 +642,7 @@ class TestRenderProject:
 
     @pytest.mark.parametrize(
         ("field", "limit"),
-        [("name", 120), ("description", 1000), ("scale_unit", 20)],
+        [("name", 120), ("description", 1000), ("scale_unit", 50)],
     )
     def test_keeps_a_field_at_its_limit_whole(self, field, limit):
         """
@@ -1238,7 +1238,9 @@ class TestScaleUnitCopies:
         ("unit", "expected"),
         [
             pytest.param("per 1000 people", ["per 1000 people"], id="as-stored"),
-            pytest.param("deaths per 1000 people a year", ["deaths per 1000 p..."], id="cut"),
+            pytest.param("per 100 000 inhabitants", ["per 100 000 inhabitants"], id="long"),
+            pytest.param("u" * 50, ["u" * 50], id="as-long-as-a-project-may-hold"),
+            pytest.param("u" * 51, ["u" * 47 + "..."], id="cut"),
             pytest.param("<b> per 1000\u200b\n\n people", ["b per 1000 people"], id="cleaned"),
             pytest.param("", [], id="empty"),
             pytest.param(" \n\t ", [], id="whitespace-only"),
@@ -1247,7 +1249,7 @@ class TestScaleUnitCopies:
     )
     def test_lists_the_unit_as_the_scale_line_shows_it(self, unit, expected):
         """
-        GIVEN a project with a unit (short, too long, with a tag, invisible characters and line
+        GIVEN a project with a unit (short, long, too long, with a tag, invisible characters and line
               breaks, empty, blank or with nothing visible)
         WHEN its unit copies are listed
         THEN they are the cleaned and cut unit, or nothing, and the Scale line of the block

@@ -34,8 +34,7 @@ _NAMES = [f"Alpha project {index}" for index in range(1, 51)] + ["Overflow 2027"
 _SHOWN_UNIT = [_project().scale_unit]
 _PEOPLE = "per 1000 people"
 _LONG_UNIT = "deaths per 1000 people a year"
-_CUT_UNIT = clean_text(_LONG_UNIT, 20)
-assert _CUT_UNIT == "deaths per 1000 p..."
+assert 20 < len(_LONG_UNIT) < 50
 
 
 def _briefs(names: list[str]) -> list[ProjectBrief]:
@@ -170,17 +169,25 @@ _CASES = [
     _row("workflow-expert-name-equal-to-the-unit", "workflow", f"It is 14.19 {_PEOPLE}.",
          expert=["1000"], kept=(["Flood plan"], [_PEOPLE]), units=[_PEOPLE],
          project_fields=_PER_PEOPLE, opinions=[_expert(_PEOPLE)]),
-    _row("workflow-cut-unit-with-dots", "workflow", f"It is 14.19 {_CUT_UNIT}", unit=["1000"],
-         kept=(["Flood plan"], []), units=[_CUT_UNIT], project_fields=_DEATHS),
-    _row("workflow-cut-unit-without-dots", "workflow", f"It is 14.19 {_CUT_UNIT[:-3]}.",
-         unit=["1000"], kept=(["Flood plan"], []), units=[_CUT_UNIT], project_fields=_DEATHS),
-    _row("workflow-cut-unit-said-in-full-is-checked", "workflow", f"It is 14.19 {_LONG_UNIT}.",
-         bad=["1000"], kept=(["Flood plan"], []), units=[_CUT_UNIT], project_fields=_DEATHS),
+    _row("workflow-long-unit", "workflow", f"It is 14.19 {_LONG_UNIT}.", unit=["1000"],
+         kept=(["Flood plan"], []), units=[_LONG_UNIT], project_fields=_DEATHS),
+    _row("workflow-long-unit-said-in-part-is-checked", "workflow", "It is 14.19 deaths per 1000.",
+         bad=["1000"], kept=(["Flood plan"], []), units=[_LONG_UNIT], project_fields=_DEATHS),
     _row("workflow-no-unit", "workflow", "The best compromise is 14.19.",
          kept=(["Flood plan"], []), units=[], project_fields={**_FLOOD, "scale_unit": ""}),
-    _row("workflow-unit-with-no-letter-is-checked", "workflow", "It is 14.19 $1000.",
-         bad=["1000"], kept=(["Flood plan"], []), units=["$1000"],
-         project_fields={**_FLOOD, "scale_unit": "$1000"}),
+    # A currency sign makes a unit of a number, as a letter does; a bare number is no unit.
+    *[_row(f"workflow-unit-{name}", "workflow", f"It is 14.19 {said}.", kept=(["Flood plan"], []),
+           units=[said], project_fields={**_FLOOD, "scale_unit": said}, **{kind: [number]})
+      for name, said, number, kind in (
+          ("sign-first", "$1000", "1000", "unit"),
+          ("sign-last", "1000 \u20ac", "1000", "unit"),
+          ("sign-and-no-space", "1000\u20ac", "1000", "unit"),
+          ("sign-too-short", "41\u20ac", "41", "bad"),
+          ("number-alone", "1000", "1000", "bad"),
+          ("number-and-degrees", "1000 \u00b0", "1000", "bad"),
+      )],
+    _row("workflow-sign-in-a-name-is-no-letter", "workflow", "The $1000 plan is open.",
+         bad=["1000"], kept=(["$1000"], []), project_fields={"name": "$1000"}),
     _row("workflow-expert-name", "workflow", f"{EXPERT} gave 42.00.", expert=["41"],
          kept=([OWN], [EXPERT]), opinions=[_expert(EXPERT)]),
     _row("workflow-project-and-expert", "workflow", f"{NAME} and {EXPERT} gave 42.00.",
@@ -301,7 +308,7 @@ class TestNamesInTheNumberCheck:
         """
         GIVEN a turn in workflow, hybrid or agent mode (the table above: a project name, a
               name that reads as a claim, a unit (after a value, also in a name or an expert's
-              name, cut, empty, with no letter), a description, expert names, positions, a
+              name, long, empty, with a currency sign and no letter), a description, expert names, positions, a
               cut name, a tool called twice, a list or opinions past the fiftieth, a refused
               tool) whose answer repeats it
         WHEN the turn is answered
