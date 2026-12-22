@@ -168,6 +168,7 @@ ban-relative-imports = "all"
 "os.getenvb".msg = "Read the environment through Settings in api/config.py."
 "os.putenv".msg = "Do not change the process environment; Settings in api/config.py reads it."
 "os.unsetenv".msg = "Do not change the process environment; Settings in api/config.py reads it."
+"PIL.ImageMath".msg = "The dependency audit in ci.yml skips an advisory about ImageMath because nothing uses it."
 
 [tool.ruff.lint.per-file-ignores]
 "api/config.py" = ["TID251"]

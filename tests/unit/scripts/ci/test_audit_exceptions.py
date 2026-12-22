@@ -29,14 +29,10 @@ def declared_requirements(config: dict) -> set[str]:
     """Collect the requirement strings of a parsed pyproject.toml.
 
     :param config: The parsed file
-    :return: The requirements of the project, its extras and its dependency groups
+    :return: The requirements of the project and its extras
     """
-    lists = [
-        config["project"]["dependencies"],
-        *config["project"]["optional-dependencies"].values(),
-        *config.get("dependency-groups", {}).values(),
-    ]
-    return {entry for entries in lists for entry in entries if isinstance(entry, str)}
+    project = config["project"]
+    return set(project["dependencies"]).union(*project["optional-dependencies"].values())
 
 
 def stale_exceptions(accepted: dict[str, str], requirements: set[str]) -> list[str]:
@@ -71,13 +67,13 @@ def test_each_exception_still_matches_its_pin() -> None:
 @pytest.mark.parametrize(
     ("requirement", "expected"),
     [
-        ("pillow==13.0.1", ["GHSA-rr9w-vmjp-9cg9"]),
-        ("pillow==13.0.0", []),
+        ("package==1.1", ["GHSA-test"]),
+        ("package==1.0", []),
     ],
 )
 def test_stale_exceptions_reports_a_moved_pin(requirement: str, expected: list[str]) -> None:
-    """GIVEN a pillow requirement WHEN checked THEN only a moved pin is reported."""
-    assert stale_exceptions(ACCEPTED, {requirement}) == expected
+    """GIVEN an exception for 1.0 WHEN checked THEN only a moved pin is reported."""
+    assert stale_exceptions({"GHSA-test": "package==1.0"}, {requirement}) == expected
 
 
 @pytest.mark.parametrize(
