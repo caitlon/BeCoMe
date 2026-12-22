@@ -638,10 +638,10 @@ letter of a script other than Latin. That covers the question, the history, the 
 answer and the participants' names. The mask looks for a name as it is stored and does not find
 it in another alphabet. The INFO record is the same one with `reason=other_script`, and late calls
 of the turn are dropped, logged at DEBUG. A late call that brings such a letter to a turn already
-sent is not sent either, and neither are the calls after it; this record says
-`reason=other_script_late`. A single Greek letter, or a run of up to four without an acute accent,
-is a symbol such as `Δmax` or `ΓΩMean` and does not count; in a participant's name every letter
-counts. A call the check cannot read counts as one that holds another script. A turn without
+sent is not sent either, and its INFO record says `reason=other_script_late`; the calls after it
+are dropped at DEBUG. A run of up to four Greek letters without an acute accent, a single letter
+included, is a symbol such as `Δmax` or `ΓΩMean` and does not count; in a participant's name every
+letter counts. A call the check cannot read counts as one that holds another script. A turn without
 participants is sent in any language, so a question in Russian about the method is traced and one
 about a project with opinions is not.
 

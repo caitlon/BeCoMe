@@ -53,8 +53,9 @@ privacy notice says the same.
 
 Assistant turns are recorded as traces in LangSmith. A turn that involves a project's experts is
 not sent when its text or an expert's name holds writing in a script other than Latin, because the
-mask looks for a name as it is stored and does not find it in another alphabet. It is not sent
-either when the list of the project's experts could not be read.
+mask looks for a name as it is stored and does not find it in another alphabet. A Greek
+symbol such as `Δmax` does not count. The turn is not sent either when the list of the project's
+experts could not be read.
 
 Before a trace leaves the backend, a mask replaces the names and positions of the project's experts
 with labels such as `Expert 1`. The mask knows the names and positions as they are stored in the

@@ -54,10 +54,10 @@ not store questions or answers and does not use them to train models. The conver
 your browser tab and is erased when you close the tab or sign out, in this tab or in any other tab
 of the same browser.
 
-For 14 days turns, the answers included, are also recorded in a trace store in the EU, with member
-names and positions replaced by labels. The store is run by a US company (LangChain), and the EU
-standard contractual clauses cover that transfer. Names are also found in their Czech case
-forms and without diacritics, but a typo, a diminutive or nickname, a position the model
+Turns, the answers included, are also recorded in a trace store in the EU and kept there for 14
+days, with member names and positions replaced by labels. The store is run by a US company
+(LangChain), and the EU standard contractual clauses cover that transfer. Names are also found in
+their Czech case forms and without diacritics, but a typo, a diminutive or nickname, a position the model
 translates, and the name of a person who is not in the project pass through unchanged. The
 [Privacy notice](https://www.becomify.app/privacy) has the details, and
 [Where the data is processed](../data-location.md) lists where each service runs.
