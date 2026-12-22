@@ -323,8 +323,7 @@ def read_json_file(what: str, path: Path) -> Any:
     :param path: Where the setting puts it.
     :return: The parsed document.
     :raises MissingFileError: If there is no file at that path.
-    :raises SetupError: If the path is a folder, or the file is not valid JSON. The message has
-        the position only.
+    :raises SetupError: If the path is a folder, or the file is not valid JSON.
     """
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -332,10 +331,8 @@ def read_json_file(what: str, path: Path) -> Any:
         raise MissingFileError(f"{what} not found: {path}") from None
     except IsADirectoryError:
         raise SetupError(f"{what} is a folder, not a file: {path}") from None
-    except json.JSONDecodeError as exc:
-        raise SetupError(
-            f"{what} is not valid JSON at line {exc.lineno} column {exc.colno}: {path}"
-        ) from None
+    except json.JSONDecodeError:
+        raise SetupError(f"{what} is not valid JSON: {path}") from None
 
 
 def build_manifest(

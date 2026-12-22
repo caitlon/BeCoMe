@@ -242,7 +242,7 @@ def test_a_run_that_cannot_start_says_what_to_put_right(tmp_path, script, argume
     ("content", "said"),
     [
         (None, "SetupError: captions file is a folder, not a file: "),
-        ('{"key": sentinel}', "SetupError: captions file is not valid JSON at line 1 column 9: "),
+        ('{"key": sentinel}', "SetupError: captions file is not valid JSON: "),
     ],
 )
 def test_a_captions_file_that_cannot_be_read_is_not_a_first_run(tmp_path, content, said):
