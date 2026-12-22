@@ -1,30 +1,39 @@
 name: Merge Guard
 
-# Fails while a pull request carries the `do-not-merge` label, so "not yet" is visible on the
-# pull request itself instead of living in a comment. Removing the label turns the check green.
+# Fails while a pull request must not be merged yet, for one of two reasons:
+#   - it carries the `do-not-merge` label, so "not yet" is visible on the pull request itself
+#     instead of living in a comment. Removing the label turns the check green;
+#   - it goes into `dev` and its title breaks the rule in CONTRIBUTING.md. A squash merge makes
+#     the title the commit on `dev`, where it cannot be corrected any more. Editing the title
+#     turns the check green, without a push. Dependabot writes its own titles, so its pull
+#     requests are exempt, and so is a promotion into `prod`, which keeps the commits it carries.
 #
-# Why a workflow of its own. A label change fires `labeled` or `unlabeled`, and adding those event
-# types to ci.yml would rerun the whole pipeline (lint, tests, end-to-end, SonarCloud) every time
-# someone sets a label. This job takes seconds and starts nothing else.
+# Why a workflow of its own. A label change fires `labeled` or `unlabeled` and a new title fires
+# `edited`, and adding those event types to ci.yml would rerun the whole pipeline (lint, tests,
+# end-to-end, SonarCloud) every time someone sets a label or corrects a title. This job takes
+# seconds and starts nothing else.
 #
-# Listed among the required status checks on `dev`, it makes the label block the merge itself, not
-# only the reader's attention.
+# Listed among the required status checks on `dev`, it makes both rules block the merge itself,
+# not only the reader's attention.
 #
-# Safety. The job reads the label list through the API with a read-only token and nothing else:
+# Safety. The job reads the pull request through the API with a read-only token and nothing else:
 # no checkout, no third-party action. The pull request number and repository reach the script
-# through env, never spliced into the script text.
+# through env, never spliced into the script text. The title is text that anyone who opens a pull
+# request can write. It arrives in the API's answer, jq matches it as data, and it is printed only
+# inside the message of an `::error` command with `%` and line breaks escaped, so it cannot start a
+# command of its own.
 #
-# The job reads the labels as they are when it runs, not from the event. Opening a pull request
+# The job reads the pull request as it is when it runs, not from the event. Opening a pull request
 # with several labels fires several events within a second, and their runs can start in any
-# order. Reading the current list means every run gives the same answer, and re-running one reports
-# the state now.
+# order. Reading the current state means every run gives the same answer, and re-running one
+# reports the state now.
 #
 # No concurrency group, on purpose. A cancelled run stays on the head commit: the commit shows a
 # red cross with every check green, and a cancelled run of this required check blocks the merge.
 on:
   pull_request:
     branches: [dev, prod]
-    types: [opened, reopened, synchronize, labeled, unlabeled]
+    types: [opened, reopened, synchronize, labeled, unlabeled, edited]
 
 permissions:
   pull-requests: read
@@ -35,24 +44,46 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
-      - name: Fail while do-not-merge is set
+      - name: Check the label and the title
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          blocked=$(gh api "repos/$REPO/pulls/$PR_NUMBER" --jq 'any(.labels[]; .name == "do-not-merge")') || blocked=unreadable
-          case "$blocked" in
-            true)
-              echo "::error title=Merge guard::This pull request carries the do-not-merge label. Remove the label when it may be merged."
+          # jq prints `ok` or one ::error line per problem, so an empty answer is never a pass.
+          verdict=$(gh api "repos/$REPO/pulls/$PR_NUMBER" | jq -r '
+            def error_line: "::error title=Merge guard::" + .;
+            def shown: gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A");
+            def title_problems:
+              ( select(test("\\A(feat|fix|refactor|test|docs|chore|ci|style): \\S") | not)
+                | "The title does not have the form \"<type>: <short description>\": " + shown
+                + "%0AThe type is one of feat, fix, refactor, test, docs, chore, ci, style, in small letters and without a scope, followed by a colon and one space."
+                + "%0AExample: fix: keep the chat history after Stop"
+                + "%0AEdit the title on the pull request page, and this check runs again by itself." ),
+              ( select(length > 72)
+                | "The title has \(length) characters, and the limit is 72: " + shown
+                + "%0AShorten it on the pull request page, and this check runs again by itself." );
+            if ([.title, .base.ref, .user.login] | all(type == "string")) and (.labels | type == "array")
+            then
+              [ ( select(any(.labels[]; .name == "do-not-merge"))
+                  | "This pull request carries the do-not-merge label. Remove the label when it may be merged." ),
+                ( select(.base.ref == "dev" and .user.login != "dependabot[bot]")
+                  | .title | title_problems )
+              ]
+              | if length == 0 then "ok" else .[] | error_line end
+            else error("unexpected answer") end
+          ') || verdict=unreadable
+          case "$verdict" in
+            ok)
+              echo "No do-not-merge label, and nothing wrong with the title."
+              ;;
+            ::error*)
+              printf '%s\n' "$verdict"
               exit 1
               ;;
-            false)
-              echo "No do-not-merge label."
-              ;;
             *)
-              echo "::error title=Merge guard::Could not read the label list."
+              echo "::error title=Merge guard::Could not read the pull request."
               exit 1
               ;;
           esac

@@ -35,8 +35,16 @@ promotion pull request from `dev` to `prod` is opened by the maintainer.
 - Keep a pull request small and about one thing. The target is 300 to 600 changed lines.
   A size label (`size:S` to `size:XL`) is applied automatically, and anything over 1000
   lines should be split.
-- Write commit messages and titles as `<type>: <short description>`, with the types `feat`,
-  `fix`, `refactor`, `test`, `docs`, `chore`, `ci` and `style`.
+- Title a pull request `<type>: <short description>`, with a type from this list: `feat`, `fix`,
+  `refactor`, `test`, `docs`, `chore`, `ci`, `style`. The type is in small letters and has no
+  scope, and a colon and one space follow it, as in `fix: keep the chat history after Stop`. The
+  title has at most 72 characters, because the squash merge makes it the commit on `dev`. The
+  number that GitHub adds to that commit does not count. The `Merge guard` check blocks the merge
+  into `dev` on any other title, and runs again as soon as you edit the title. Dependabot's pull
+  requests are exempt.
+- GitHub titles the pull request of a revert `Revert "..."`. Rename it to the same form, with the
+  type that fits and what is taken back, as in `fix: revert the new chat history order`.
+- Write commit messages in the form of the title.
 - CI runs linting, a check that code and comments are ASCII, a check that every dependency
   is pinned to an exact version, a check that the backend layers import only in the allowed
   direction, type checking, secret scanning, the docs build, a dependency
