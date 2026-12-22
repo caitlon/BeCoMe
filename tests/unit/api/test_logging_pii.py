@@ -586,7 +586,7 @@ class _ExtraResolver:
             if (target := self._target(ref)) is not function:
                 # In the body of its own class the bare name is the method too.
                 around = self._around(ref, (*_SCOPES, ast.ClassDef))
-                if target is None or function in _body(around):
+                if isinstance(ref, ast.Attribute) or target is None or function in _body(around):
                     self._unread(expression, function)
                 continue
             call = self.parents[ref]
@@ -1410,6 +1410,11 @@ _UNREADABLE = {
         "def later(rows, p):\n    names = [_log for _log in rows]\n    _log(password=p)\n",
     ),
     # A private method used by its bare name in the body of its class.
+    "method-beside-one-of-its-name-in-another-class": (
+        "fields",
+        f"{_SENDER}\nclass Other:\n    def _log(self, **more):\n        pass\n\n"
+        "    def go(self, p):\n        self._log(password=p)\n",
+    ),
     "method-aliased-in-its-class": ("fields", f"{_SENDER}    alias = _log\n"),
     "method-aliased-beside-a-function-of-its-name": (
         "fields",
