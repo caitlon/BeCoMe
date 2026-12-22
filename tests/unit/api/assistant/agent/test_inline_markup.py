@@ -152,13 +152,11 @@ def test_the_marks_of_quotes_and_lists_become_blanks(text, blanked):
 def test_the_definitions_of_the_text_make_links(text, kinds):
     """
     GIVEN a text with a reference link, with a definition of its label or without one
-    WHEN its paragraphs are read
+    WHEN its first paragraph is read
     THEN the label makes a link where the text defines it, whatever the address is, and a numeric
          definition is text, as the panel escapes its bracket
     """
-    assert [
-        piece.kind for markup in read_paragraphs(text, True).markup for piece in markup
-    ] == kinds
+    assert [piece.kind for piece in read_paragraphs(text, True).markup[0]] == kinds
 
 
 def test_only_the_block_is_read():

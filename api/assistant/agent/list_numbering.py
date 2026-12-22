@@ -16,8 +16,8 @@ index) or repeats the item before it; the first item is numbering only when its 
 goes on from the last list at the same place. So the only numbers the reader can skip wrongly are
 1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
-The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of an
-answer, :func:`literal_ranges` its blocks of code and HTML, and :func:`definition_labels` what
+The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
+same reading, :func:`literal_ranges` its blocks of code and HTML, and :func:`definition_labels` what
 its link reference definitions define.
 """
 
@@ -39,9 +39,10 @@ _MARKDOWN = MarkdownIt("commonmark")
 # The same parser without the inline rule, which costs most of the parse and is needed for the few
 # blocks that may carry a title number only (see :func:`_titles`).
 _BLOCKS = MarkdownIt("commonmark").disable("inline")
-# The panel's parser takes a definition for one whatever its address is, and the panel hides the
-# address afterwards; markdown-it leaves ``[r]: javascript:x`` as text unless its check is off.
-_BLOCKS.validateLink = lambda url: True  # type: ignore[method-assign]
+# And once more for the link reference definitions alone. The panel's parser takes any address in
+# one, while markdown-it leaves ``[r]: javascript:x`` as text unless its check is off.
+_DEFINITIONS = MarkdownIt("commonmark").disable("inline")
+_DEFINITIONS.validateLink = lambda url: True  # type: ignore[method-assign]
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
@@ -1145,7 +1146,7 @@ def inline_ranges(text: str) -> list[tuple[int, int]]:
     :return: The ``(start, end)`` range of the lines of each, in order. A line of code or of an
         HTML block is in none.
     """
-    starts, tokens, _labels = _parsed_blocks(text)
+    starts, tokens = _parsed_blocks(text)
     return [
         (starts[token.map[0]], starts[token.map[1]])
         for token in tokens
@@ -1162,6 +1163,7 @@ def without_numeric_definitions(text: str) -> str:
     return _neutralise_definitions(text, ",")
 
 
+@lru_cache(maxsize=8)
 def definition_labels(text: str) -> frozenset[str]:
     """Find the labels that the link reference definitions of a text define.
 
@@ -1170,7 +1172,10 @@ def definition_labels(text: str) -> frozenset[str]:
         definition, so ``[1]: url`` defines nothing. markdown-it and the panel's parser disagree on
         a few definitions with an odd address, so a label may be one that the panel does not know.
     """
-    return _parsed_blocks(text)[2]
+    env: EnvType = {}
+    if "]:" in text:
+        _DEFINITIONS.parse(with_plain_blanks(_neutralise_definitions(text)), env)
+    return frozenset(env.get("references", {}))
 
 
 def literal_ranges(text: str) -> list[tuple[int, int]]:
@@ -1179,7 +1184,7 @@ def literal_ranges(text: str) -> list[tuple[int, int]]:
     :param text: The answer, with the invisible characters already removed.
     :return: The ``(start, end)`` range of the lines of each, in order.
     """
-    starts, tokens, _labels = _parsed_blocks(text)
+    starts, tokens = _parsed_blocks(text)
     return [
         (starts[token.map[0]], starts[token.map[1]])
         for token in tokens
@@ -1188,16 +1193,14 @@ def literal_ranges(text: str) -> list[tuple[int, int]]:
 
 
 @lru_cache(maxsize=8)
-def _parsed_blocks(text: str) -> tuple[list[int], list[Token], frozenset[str]]:
+def _parsed_blocks(text: str) -> tuple[list[int], list[Token]]:
     """Parse the blocks of a text.
 
     :param text: The answer.
-    :return: Where each line starts, with the end of the text after the last, the tokens of the
-        blocks, and the labels of the definitions.
+    :return: Where each line starts, with the end of the text after the last, and the tokens of the
+        blocks.
     """
     neutral = _neutralise_definitions(text)
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    env: EnvType = {}
-    tokens = _BLOCKS.parse(with_plain_blanks(neutral), env)
-    return starts, tokens, frozenset(env.get("references", {}))
+    return starts, _BLOCKS.parse(neutral)
