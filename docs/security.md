@@ -1120,8 +1120,9 @@ restores only the server loop and the two hooks. The two operator scripts that u
 ship an operator's run to the drain. They call `install_process_hook` alone. A record then goes
 through the last-resort handler with its reducing formatter and filter, and an exception that ends
 the script is printed as a record too. The operator sees the type, the frames with their source
-lines and the masked first line of a database error. What the scripts print on success goes to stdout
-and does not change.
+lines and the masked first line of a database error. An exception that ends a thread or a finaliser
+of a script is still printed by the interpreter. What the scripts print on success goes to stdout and
+does not change.
 
 A library's own log call follows none of the rules for `api.*`. It can format the exception it caught,
 a request target or the `repr()` of a task into the message, and then no formatter finds an

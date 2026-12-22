@@ -13,6 +13,8 @@ from typing import NamedTuple
 
 import pytest
 
+from tests import network_guard
+
 _ROOT = Path(__file__).resolve().parents[4]
 _SCRIPTS = _ROOT / "scripts" / "assistant"
 
@@ -20,6 +22,10 @@ _SCRIPTS = _ROOT / "scripts" / "assistant"
 # the run as ``MODE`` says: with the exception itself or with a finished build.
 _RUN = """
 import logging, os, runpy, sys
+
+from tests import network_guard
+
+network_guard.install()
 
 script, patched, *arguments = sys.argv[1:]
 module, name = patched.rsplit(".", 1)
@@ -70,8 +76,9 @@ class _Ended(NamedTuple):
 
 
 def _run(tmp_path: Path, call: tuple[str, str, list[str]], marker: str, mode: str) -> _Ended:
-    """Run a script with a bare environment, away from any ``.env``."""
+    """Run a script with a bare environment, away from any ``.env`` and from the network."""
     script, patched, arguments = call
+    refused = tmp_path / "refused.jsonl"
     result = subprocess.run(  # noqa: S603 - fixed argv, no shell; sys.executable is trusted
         [sys.executable, "-c", _RUN, str(_SCRIPTS / script), patched, *arguments],
         cwd=tmp_path,
@@ -81,12 +88,14 @@ def _run(tmp_path: Path, call: tuple[str, str, list[str]], marker: str, mode: st
             "SECRET_KEY": uuid.uuid4().hex,
             "MARKER": marker,
             "MODE": mode,
+            network_guard.LOG_ENV: str(refused),
         },
         capture_output=True,
         text=True,
         timeout=120,
         check=False,
     )
+    assert not refused.exists(), refused.read_text()
     return _Ended(result.returncode, result.stdout, result.stderr)
 
 
