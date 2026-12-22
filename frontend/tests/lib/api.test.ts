@@ -321,6 +321,7 @@ describe('ApiClient', () => {
 
     it.each([
       ['a mutation', 'json', () => api.updateProject('p1', { name: 'New' })],
+      ['a sign-in', 'json', () => api.login('user@example.com', 'pass')],
       ['a photo upload', 'json', () => api.uploadPhoto(photo())],
       ['a data export', 'json', () => api.exportData()],
       ['a result export', 'blob', () => api.exportProjectResult('p1', 'pdf', 'en', 'light')],

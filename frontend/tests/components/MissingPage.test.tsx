@@ -162,13 +162,16 @@ describe('MissingPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows the error screen when that request fails, so that its message stays', async () => {
-    const save = deferred<string>();
+  it.each(['before', 'after'])('keeps the message of a request that fails %s the server answers', async (when) => {
+    const [save, upload] = [deferred<string>(), deferred<string>()];
     finishBeforeReload(save.promise).catch(() => {});
+    void finishBeforeReload(upload.promise);
     render(missingPage());
-    await serverAnswers(200);
 
-    save.reject(new Error('refused'));
+    if (when === 'after') await serverAnswers(200);
+    await act(async () => save.reject(new Error('refused')));
+    if (when === 'before') await serverAnswers(200);
+    upload.resolve('done');
 
     expect(await screen.findByRole('alert')).toBeInTheDocument();
     expect(reload).not.toHaveBeenCalled();

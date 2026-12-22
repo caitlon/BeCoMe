@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { PageLoader } from "@/components/PageLoader";
 import { logger } from "@/lib/logger";
-import { isReloadHeld, runningWorkSucceeded } from "@/lib/reload-hold";
+import { failedWorkCount, isReloadHeld, runningWorkSettled } from "@/lib/reload-hold";
 
 const TIMEOUT_MS = 10_000;
 
@@ -25,20 +25,23 @@ async function serverAnswers(): Promise<boolean> {
   }
 }
 
-/** Whether the requests still running have succeeded, given as long as the server had to answer. */
-async function requestsSucceeded(): Promise<boolean> {
+/** Waits for the running requests, but not longer than for the server. */
+async function requestsSettled(): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), TIMEOUT_MS);
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, TIMEOUT_MS);
   });
-  const succeeded = await Promise.race([runningWorkSucceeded(), timeout]);
+  await Promise.race([runningWorkSettled(), timeout]);
   clearTimeout(timer);
-  return succeeded;
 }
 
-/** One question after the other: a request can start while the server is being asked. */
 async function reloadIsSafe(): Promise<boolean> {
-  return (await serverAnswers()) && (await requestsSucceeded()) && !isReloadHeld();
+  const failedBefore = failedWorkCount();
+  if (!(await serverAnswers())) return false;
+  // After the server's answer, because a request can start while it is out.
+  await requestsSettled();
+  // The person has yet to read about a request that failed, and a reload would wipe the message.
+  return !isReloadHeld() && failedWorkCount() === failedBefore;
 }
 
 interface MissingPageProps {

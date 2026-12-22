@@ -444,6 +444,14 @@ class ApiClient {
     password: string,
     turnstileToken?: string | null
   ): Promise<AuthResponse> {
+    return finishBeforeReload(this.sendLogin(email, password, turnstileToken));
+  }
+
+  private async sendLogin(
+    email: string,
+    password: string,
+    turnstileToken?: string | null
+  ): Promise<AuthResponse> {
     const formData = new URLSearchParams();
     formData.append('username', email);
     formData.append('password', password);

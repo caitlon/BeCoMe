@@ -2,6 +2,7 @@ import { useEffect } from "react";
 
 let holds = 0;
 const running = new Set<Promise<unknown>>();
+let failures = 0;
 
 /**
  * Keeps the app from reloading itself while `active` is true, because a reload would lose
@@ -25,28 +26,28 @@ export function useReloadHold(active: boolean): void {
  */
 export function finishBeforeReload<T>(work: Promise<T>): Promise<T> {
   running.add(work);
-  const settled = () => {
-    running.delete(work);
-  };
-  work.then(settled, settled);
+  work.then(
+    () => running.delete(work),
+    () => {
+      failures += 1;
+      running.delete(work);
+    },
+  );
   return work;
 }
 
-/**
- * Waits until no work given to `finishBeforeReload` is running.
- *
- * @returns Whether all of it succeeded. The person has yet to read about a failure, and a reload
- *   would wipe the message.
- */
-export async function runningWorkSucceeded(): Promise<boolean> {
-  let succeeded = true;
+/** Resolves once no work given to `finishBeforeReload` is running. */
+export async function runningWorkSettled(): Promise<void> {
   while (running.size > 0) {
-    const results = await Promise.allSettled(running);
-    succeeded &&= results.every((result) => result.status === "fulfilled");
+    await Promise.allSettled(running);
     // A new task, so that whoever waited for the result has used it, saved the file for one.
     await new Promise((resolve) => setTimeout(resolve));
   }
-  return succeeded;
+}
+
+/** How much of the work given to `finishBeforeReload` has failed since the document loaded. */
+export function failedWorkCount(): number {
+  return failures;
 }
 
 export function isReloadHeld(): boolean {
