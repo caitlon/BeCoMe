@@ -195,8 +195,8 @@ def _comparable(text: str) -> str:
 # The Unicode categories of a letter. Lm is left out: a modifier letter stands beside letters,
 # and PDF text can hold one on its own, such as the caron U+02C7.
 _LETTER_CATEGORIES = frozenset(("Lu", "Ll", "Lt", "Lo"))
-# Greek letters in a row that make a word. A shorter run without an accent is read as a symbol
-# of the method or of a formula.
+# Greek letters in a row that make a word. A shorter run without an acute accent is read as a
+# symbol of the method or of a formula.
 _MIN_GREEK_WORD = 5
 
 
@@ -224,8 +224,8 @@ def _is_greek_word(run: str) -> bool:
 def holds_other_script(text: str) -> bool:
     """Whether a text holds writing in which the mask would not find a stored name.
 
-    Not covered: a name respelled in Latin letters (Benesh), a short unaccented Greek run and
-    a letter newer than Python's Unicode data.
+    Not covered: a name respelled in Latin letters (Benesh), a short Greek run without an acute
+    accent and a letter newer than Python's Unicode data.
 
     :param text: Any text.
     :return: True for a letter that is neither Latin nor Greek, and for a Greek word.

@@ -1121,7 +1121,58 @@ class TestOtherScript:
             client.wait_idle(10)
 
         assert len(client.bodies) == sent
-        assert self._reasons(records, logging.INFO) == [("assistant_trace_dropped", "other_script")]
+        assert self._reasons(records, logging.INFO) == [
+            ("assistant_trace_dropped", "other_script_late")
+        ]
+
+    @pytest.mark.parametrize("field", tracing._MASKED_FIELDS)
+    def test_the_script_check_reads_every_masked_field(self, field):
+        """
+        GIVEN a roster with a participant in Latin letters, and a call that holds text in one
+            field only
+        WHEN the check reads a call with Cyrillic text and one with Latin text
+        THEN it finds another script in the first and none in the second
+        """
+
+        def call(text: str) -> tracing._Op:
+            wrapped = {
+                "name": text,
+                "error": text,
+                "tags": [text],
+                "events": [{"message": text}],
+            }.get(field, {"note": text})
+            return tracing._Op("update", {field: wrapped})
+
+        roster = self._roster()
+
+        assert tracing._holds_other_script([call("Карел")], roster) is True
+        assert tracing._holds_other_script([call("Karel")], roster) is False
+
+    def test_a_tool_that_raises_in_another_script_drops_the_trace(self, clients):
+        """
+        GIVEN a turn with a participant and a tool that raises a ValueError with a Russian
+            message, which LangChain stores in the run as repr(exc)
+        WHEN the tool is invoked inside the turn's tracing scope, the error is raised, and the
+            turn ends
+        THEN nothing at all is sent
+        """
+
+        @tool
+        def failing_tool() -> str:
+            """Fail with a message in Russian."""
+            raise ValueError("Нет такого проекта")
+
+        settings = _enabled_settings()
+        run = tracing.start_turn(settings, "q", self._roster())
+        with (
+            pytest.raises(ValueError, match="Нет такого"),
+            tracing.tracing_scope(settings, parent=run),
+        ):
+            failing_tool.invoke({})
+
+        tracing.end_turn(run, outputs={"answer": "a"})
+
+        assert clients[0].bodies == []
 
     @pytest.mark.parametrize("unreadable", ["tuple key", "circular"])
     @pytest.mark.parametrize("participants", [True, False], ids=["with", "without"])

@@ -638,16 +638,16 @@ letter of a script other than Latin. That covers the question, the history, the 
 answer and the participants' names. The mask looks for a name as it is stored and does not find
 it in another alphabet. The INFO record is the same one with `reason=other_script`, and late calls
 of the turn are dropped, logged at DEBUG. A late call that brings such a letter to a turn already
-sent is not sent either, and neither are the calls after it. A single Greek letter, or a run of up
-to four without an accent, is a symbol such as `Δmax` or `ΓΩMean` and does not count; in a
-participant's name every letter counts. A call the
-check cannot read counts as one that holds another script. A turn without participants is sent in
-any language, so a question in Russian about the method is traced and one about a project with
-opinions is not.
+sent is not sent either, and neither are the calls after it; this record says
+`reason=other_script_late`. A single Greek letter, or a run of up to four without an acute accent,
+is a symbol such as `Δmax` or `ΓΩMean` and does not count; in a participant's name every letter
+counts. A call the check cannot read counts as one that holds another script. A turn without
+participants is sent in any language, so a question in Russian about the method is traced and one
+about a project with opinions is not.
 
 What the mask misses: typos, diminutives, and forms that change the stem (Kupka, Kupce); a name
-respelled in Latin letters (`Benesh`); a short unaccented Greek run; a
-position the model translates or paraphrases; a few words of a long position quoted alone (a
+respelled in Latin letters (`Benesh`); a Greek run of up to four letters without an acute accent;
+a position the model translates or paraphrases; a few words of a long position quoted alone (a
 position is found only as a whole phrase); of a stranger's name that a block shows cut, a last
 word of fewer than four letters and whatever the cut hid (the rest of a word, or the words after
 it); a name inside an e-mail
