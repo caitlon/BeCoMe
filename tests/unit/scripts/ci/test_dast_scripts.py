@@ -1,8 +1,11 @@
-"""Unit tests for the DAST helpers: the database check, the ZAP exclusions and the control app."""
+"""Unit tests for the DAST helpers: the database check, the ZAP spec and the control app."""
 
 import importlib.util
+import json
+import sys
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from typing import Any, NoReturn
 
 import pytest
 from fastapi import FastAPI
@@ -11,6 +14,8 @@ from api import main as api_main
 
 ROOT = Path(__file__).resolve().parents[4]
 FAULT_PATH = "/api/v1/dast-control/fault"
+PROJECT_ID = "PID"
+USER_ID = "UID"
 PASSWORD = "do-not-print-this-password"  # pragma: allowlist secret
 CREDENTIALS = f"dastuser:{PASSWORD}"
 SERVER = f"postgresql://{CREDENTIALS}@localhost/become"
@@ -47,14 +52,36 @@ dast_fixtures = _load("fixtures")
 zap_spec = _load("make_zap_spec")
 
 
-def _operations(app: FastAPI) -> set[tuple[str, str]]:
-    """List the method and path pairs of an application's OpenAPI document."""
-    return {(method, path) for path, item in app.openapi()["paths"].items() for method in item}
+def _operations(document: dict[str, Any]) -> set[tuple[str, str]]:
+    """List the method and path pairs of an OpenAPI document."""
+    return {(method, path) for path, item in document["paths"].items() for method in item}
 
 
 def _route_paths(app: FastAPI) -> set[str]:
     """List the paths registered on an application, past any cached OpenAPI document."""
     return {getattr(route, "path", "") for route in app.routes}
+
+
+def _assert_pruned_and_bound(
+    document: dict[str, Any], excluded: frozenset[tuple[str, str]]
+) -> None:
+    """Check that no excluded operation is left and that the fixture ids are in place."""
+    operations = _operations(document)
+    bound = {
+        (method, path.replace("{project_id}", PROJECT_ID).replace("{user_id}", USER_ID))
+        for method, path in excluded
+    }
+
+    assert bound
+    assert bound & operations == set()
+    assert ("post", "/api/v1/auth/login") in operations
+    assert ("get", f"/api/v1/projects/{PROJECT_ID}") in operations
+    assert ("get", f"/api/v1/users/{USER_ID}/photo") in operations
+
+
+def _must_not_run(*args: object, **kwargs: object) -> NoReturn:
+    """Stand in for a call the script may not reach."""
+    raise AssertionError("reached past the database check")
 
 
 def _configure_database(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
@@ -96,18 +123,33 @@ def test_a_local_database_is_accepted(monkeypatch: pytest.MonkeyPatch, host: str
     ],
 )
 def test_any_other_database_is_refused_without_printing_it(
-    monkeypatch: pytest.MonkeyPatch, url: str
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], url: str
 ) -> None:
-    """The script stops, and its message carries no part of the URL."""
+    """The script stops, and neither its message nor its output carries part of the URL."""
     _configure_database(monkeypatch, url)
 
     with pytest.raises(SystemExit) as stop:
         dast_fixtures.require_local_database()
 
     message = str(stop.value.code)
+    printed = capsys.readouterr()
     assert "refusing to run" in message
     for part in (url, PASSWORD, "dastuser", "example.test", "192.0.2.10", "elsewhere", "become"):
-        assert part not in message
+        assert part not in message + printed.out + printed.err
+
+
+def test_a_refused_database_stops_the_script_before_it_does_anything(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """No account is registered or verified and no file is written."""
+    _configure_database(monkeypatch, f"postgresql://{CREDENTIALS}@db.example.test/become")
+    monkeypatch.setattr(dast_fixtures, "httpx", SimpleNamespace(Client=_must_not_run))
+    monkeypatch.setattr(dast_fixtures, "verify_email", _must_not_run)
+
+    with pytest.raises(SystemExit):
+        dast_fixtures.main(tmp_path)
+
+    assert list(tmp_path.iterdir()) == []
 
 
 def test_every_switched_off_operation_exists_in_the_api(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -117,7 +159,7 @@ def test_every_switched_off_operation_exists_in_the_api(monkeypatch: pytest.Monk
     switched_off = zap_spec.excluded_operations()
 
     assert switched_off
-    assert switched_off - _operations(api_main.create_app()) == set()
+    assert switched_off - _operations(api_main.create_app().openapi()) == set()
 
 
 def test_kept_operations_are_switched_off_in_the_config_yet_scanned(
@@ -145,6 +187,33 @@ def test_only_disabled_entries_that_are_not_kept_are_excluded(
     assert zap_spec.excluded_operations(config) == {("delete", "/disabled")}
 
 
+def test_the_zap_spec_drops_the_excluded_operations_and_binds_the_ids() -> None:
+    """The pruned document of the real API reaches the fixture objects and nothing excluded."""
+    excluded = zap_spec.excluded_operations()
+
+    spec = zap_spec.prune_and_bind(api_main.create_app().openapi(), PROJECT_ID, USER_ID, excluded)
+
+    _assert_pruned_and_bound(spec, excluded)
+
+
+def test_the_zap_spec_script_writes_the_pruned_document_of_user_a(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """The written file has the exclusions, the ids of user A and the default target."""
+    document = api_main.create_app().openapi()
+    response = SimpleNamespace(raise_for_status=lambda: None, json=lambda: document)
+    monkeypatch.setattr(zap_spec, "httpx", SimpleNamespace(get=lambda *args, **kwargs: response))
+    monkeypatch.setattr(sys, "argv", ["make_zap_spec.py", str(tmp_path)])
+    users = {"A": {"project_id": PROJECT_ID, "user_id": USER_ID}}
+    (tmp_path / "fixtures.json").write_text(json.dumps({"users": users}))
+
+    zap_spec.main()
+
+    spec = json.loads((tmp_path / "zap" / "openapi.pruned.json").read_text())
+    _assert_pruned_and_bound(spec, zap_spec.excluded_operations())
+    assert spec["servers"] == [{"url": "http://127.0.0.1:8000"}]
+
+
 def test_the_control_app_alone_has_the_planted_route(monkeypatch: pytest.MonkeyPatch) -> None:
     """The fault exists in the control app and in no application built the normal way."""
     shared = api_main.app
@@ -154,7 +223,7 @@ def test_the_control_app_alone_has_the_planted_route(monkeypatch: pytest.MonkeyP
 
     control = _load("control_app")
 
-    assert ("get", FAULT_PATH) in _operations(control.app)
-    assert ("get", FAULT_PATH) not in _operations(api_main.create_app())
+    assert ("get", FAULT_PATH) in _operations(control.app.openapi())
+    assert ("get", FAULT_PATH) not in _operations(api_main.create_app().openapi())
     assert FAULT_PATH in _route_paths(control.app)
     assert FAULT_PATH not in _route_paths(shared)
