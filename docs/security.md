@@ -1125,14 +1125,16 @@ a request target or the `repr()` of a task into the message, and then no formatt
 exception to reduce. So `reduce_foreign_record` (`api/foreign_records.py`) rewrites the record of
 every logger outside `api`. The level, the logger, the traceback of `exc_info` and the first line of
 the message template stay, followed by the module and line that logged it, as in
-`error connecting in %r: %s [pool:680]`. The arguments and the extra fields go, except `request_id`
-and `user_id`. A message without arguments may be built text and cannot be told from a constant, so
+`error connecting in %r: %s [pool:680] (OperationalError)`. The type of an exception among the
+arguments stays, as there. The arguments and the extra fields go, except `request_id` and `user_id`. A message without arguments may be built text and cannot be told from a constant, so
 it becomes `Library message withheld [module:line]`. The function is a filter on every handler
 `setup_logging` attaches (the console, the log file and the Better Stack handler) and on the
-last-resort handler, which writes for every logger without one. For Sentry, `before_send` applies it
+last-resort handler, which writes for every logger without one. That handler also sits on the root
+logger, so that `logging.basicConfig` in a library cannot put an unfiltered one there. For Sentry, `before_send` applies it
 to the event of a library's record and `before_breadcrumb` (`filter_breadcrumb`) to its breadcrumb.
 A library nobody has listed is reduced. `READABLE_LOGGERS` in the same module lists the exceptions,
-each with its reason: `uvicorn.error`, whose records explain a service that never came up, and
+each with its reason: `uvicorn.error`, whose records explain a service that never came up, except
+those about a client's connection, which hold the target of the request, and
 `sqlalchemy.engine`, the SQL echo of a local debug run. asyncio reports a lost task through the
 logger `asyncio`, so this also covers an event loop that a library creates with the default handler.
 

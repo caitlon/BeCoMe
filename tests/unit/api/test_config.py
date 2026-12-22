@@ -386,9 +386,7 @@ class TestEnvironmentResolution:
         monkeypatch.setenv("SECRET_KEY", "irrelevant")
 
         # WHEN/THEN
-        with pytest.raises(
-            config_module.SettingsError, match="APP_ENV must be one of dev, test, prod"
-        ):
+        with pytest.raises(config_module.SettingsError, match="must be one of dev, test, prod"):
             Settings()
 
     def test_testing_flag_reads_testing_var(self, monkeypatch, tmp_path):

@@ -37,7 +37,7 @@ from api.db.error_text import (
     safe_message_text,
 )
 from api.error_hooks import LifespanFailedError
-from api.foreign_records import reduce_foreign_record
+from api.foreign_records import message_template, reduce_foreign_record
 
 if TYPE_CHECKING:
     from logging import LogRecord
@@ -362,7 +362,7 @@ def _repeats_a_reported_failure(hint: "Hint") -> bool:
     last_line = text.rpartition("\n")[2]
     if last_line == _STAND_IN_LINE:
         return True
-    cancelled = last_line == _CANCELLED_LINE or last_line.startswith(f"{_CANCELLED_LINE}: ")
+    cancelled = last_line.partition(": ")[0] == _CANCELLED_LINE
     return cancelled and multiprocessing.parent_process() is None
 
 
@@ -404,11 +404,17 @@ def filter_breadcrumb(crumb: "Breadcrumb", hint: "BreadcrumbHint") -> "Breadcrum
 
 
 def _reduce_library_event(event: "Event", hint: "Hint") -> None:
-    """Reduce the event of a library's log record as the log handlers reduce the record."""
+    """Reduce the event of a library's log record as the log handlers reduce the record.
+
+    The tracker groups events without a stack trace by ``logentry.message``. So that field is the
+    bare template when there is one: with the line number in it, an update of the library would
+    start a new issue.
+    """
     record = _reduced_record(hint)
     if record is not None:
         text = record.getMessage()
-        event["logentry"] = {"message": text, "formatted": text, "params": []}
+        template = message_template(hint["log_record"])
+        event["logentry"] = {"message": template or text, "formatted": text, "params": []}
         event["extra"] = _keep_fields_of(record, event.get("extra"))
 
 

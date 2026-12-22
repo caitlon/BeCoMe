@@ -272,16 +272,33 @@ def _attach(logger: logging.Logger, handlers: list[logging.Handler], level: int 
         logger.addHandler(handler)
 
 
+def _has_no_handler_of_its_own(record: logging.LogRecord) -> bool:
+    """Tell whether no logger between the record's own and the root one has a handler."""
+    logger: logging.Logger | None = logging.getLogger(record.name)
+    while logger is not None and logger is not logging.root:
+        if logger.handlers:
+            return False
+        logger = logger.parent
+    return True
+
+
 def use_safe_last_resort() -> None:
     """Give the last-resort handler the formatter and the filter of the configured handlers.
 
     Loggers outside the configured set (asyncio, starlette, sqlalchemy.pool) print WARNING and
     above through that handler to stderr, which the platform keeps. So does every logger until
     :func:`setup_logging` has run.
+
+    The handler is also put on the root logger. Python uses the last-resort handler only while
+    the root logger has none, and ``logging.basicConfig``, which a library's call such as
+    ``logging.warning`` runs, would give it one that prints every record in full. A record whose
+    logger has a handler is not written a second time.
     """
     if logging.lastResort is not None:
         logging.lastResort.setFormatter(SafeTextFormatter())
+        logging.lastResort.addFilter(_has_no_handler_of_its_own)
         logging.lastResort.addFilter(reduce_foreign_record)
+        logging.getLogger().addHandler(logging.lastResort)
 
 
 def setup_logging(settings: Settings) -> None:

@@ -17,7 +17,7 @@ import pytest
 import sentry_sdk
 
 from api.config import Environment, Settings
-from api.foreign_records import READABLE_LOGGERS, reduce_foreign_record
+from api.foreign_records import reduce_foreign_record
 from api.logging_config import _EXTERNAL_LOG_LEVELS, setup_logging, use_safe_last_resort
 
 
@@ -43,9 +43,9 @@ def _last_resort_in_use() -> Iterator[None]:
     It writes only when a record finds no handler, and pytest puts its own on the root logger for
     the time of each test.
     """
-    use_safe_last_resort()
     root = logging.getLogger()
     handlers, root.handlers = root.handlers, []
+    use_safe_last_resort()
     try:
         yield
     finally:
@@ -82,12 +82,14 @@ class TestReducedRecord:
             ("failed: %s", ("secret",), _withheld("failed: %s")),
             ("failed: %(why)s", ({"why": "secret"},), _withheld("failed: %(why)s")),
             ("failed: %s\nsecret %s", ("a", "b"), _withheld("failed: %s")),
+            ("failed: %s", (ValueError("secret"),), f"{_withheld('failed: %s')} (ValueError)"),
+            ("%(e)s", ({"e": KeyError("secret")},), f"{_withheld('%(e)s')} (KeyError)"),
             ("failed: secret", (), _withheld()),
             ("first\nsecret", (), _withheld()),
             ("\nsecret %s", ("a",), _withheld()),
             ("", ("a",), _withheld()),
-            (ValueError("secret"), (), _withheld()),
-            (ValueError("secret %s"), ("a",), _withheld()),
+            (ValueError("secret"), (), f"{_withheld()} (ValueError)"),
+            (ValueError("secret %s"), ("a",), f"{_withheld()} (ValueError)"),
         ],
     )
     def test_the_message_is_the_template_or_a_literal(self, msg, args, expected):
@@ -138,7 +140,7 @@ class TestReducedRecord:
         assert reduce_foreign_record(record).stack_info == "Stack (most recent call last):"
 
     @pytest.mark.parametrize(
-        "name", ["api", "api.request", *READABLE_LOGGERS, "sqlalchemy.engine.Engine"]
+        "name", ["api", "api.request", "uvicorn.error", "sqlalchemy.engine.Engine"]
     )
     def test_the_applications_and_the_readable_records_are_untouched(self, name):
         """
@@ -149,6 +151,20 @@ class TestReducedRecord:
         record = _record(name, "text %s", "value", field=1)
 
         assert reduce_foreign_record(record) is record
+
+    def test_a_line_of_the_server_about_a_client_is_reduced(self):
+        """
+        GIVEN the server's readable logger
+        WHEN it logs the target of a client's WebSocket request
+        THEN the target is gone, and a line of the same module without a value stays
+        """
+        where = "/lib/uvicorn/protocols/websockets/websockets_impl.py"
+        line = _record("uvicorn.error", '%s - "WebSocket %s" 403', "address", "/x?token=secret")
+        fixed = _record("uvicorn.error", "Exception in ASGI application")
+        line.pathname = fixed.pathname = where
+
+        assert reduce_foreign_record(line).getMessage() == _withheld('%s - "WebSocket %s" 403')
+        assert reduce_foreign_record(fixed) is fixed
 
     @pytest.mark.parametrize("name", ["root", "apiary", "uvicorn", "uvicorn.errors", "asyncio"])
     def test_a_similar_name_is_reduced(self, name):
@@ -215,6 +231,44 @@ class TestLogHandlers:
         assert marker not in err
 
 
+@pytest.mark.usefixtures("loggers")
+class TestRootLogger:
+    """No library can give the root logger a handler that prints records in full."""
+
+    def test_basic_config_of_a_library_adds_nothing(self, capsys):
+        """
+        GIVEN the safe last-resort handler
+        WHEN a library calls ``logging.warning``, which configures an empty root logger
+        THEN stderr has each later record once and reduced
+        """
+        marker = _marker()
+
+        with _last_resort_in_use():
+            logging.warning("first %s", marker)
+            logging.getLogger("some_library").warning("then %s", marker)
+
+        err = capsys.readouterr().err
+        assert err.count("then %s [test_foreign_records:") == 1
+        assert marker not in err
+
+    def test_a_logger_with_a_handler_is_not_written_twice(self, capsys):
+        """
+        GIVEN a library that gave its own logger a handler, as the rate limiter's does
+        WHEN a child of that logger logs a warning
+        THEN the last-resort handler leaves the record to it
+        """
+        parent = logging.getLogger("library_with_handler")
+        own = logging.NullHandler()
+        parent.addHandler(own)
+        try:
+            with _last_resort_in_use():
+                logging.getLogger("library_with_handler.child").warning("x")
+        finally:
+            parent.removeHandler(own)
+
+        assert capsys.readouterr().err == ""
+
+
 class TestSentry:
     """Events and breadcrumbs of a library's record carry the reduced record."""
 
@@ -234,6 +288,7 @@ class TestSentry:
         logging.getLogger("some_library").error("lost %s", marker, extra={"target": marker})
 
         (event,) = sentry_events().items("event")
+        assert event["logentry"]["message"] == "lost %s"
         assert event["logentry"]["formatted"].startswith("lost %s [test_foreign_records:")
         assert event["logger"] == "some_library"
         assert marker not in self._sent(sentry_events())
