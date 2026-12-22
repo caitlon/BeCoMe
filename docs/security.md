@@ -1061,8 +1061,8 @@ each time they format a record, so a handler that ran earlier with a plain forma
 the standard library's text for them to reuse. A class whose message is built from type names, code
 places, counts and the names an operator chose can mark itself with `keeps_its_message` and then
 prints the first line of that message. `AssistantTurnFailedError` does, so a stream that fails after
-it started still shows the failed type and place, and so do `SetupError` and `MissingFileError`,
-which tell an operator what to put right. The error tracker's event carries no exception message other than two kinds. One is
+it started still shows the failed type and place. So do `SetupError`, `MissingFileError` and
+`CollectionUnavailableError`, which tell an operator what to put right. The error tracker's event carries no exception message other than two kinds. One is
 a database error's reduced text, which an unpaired entry from a SQLAlchemy or driver module also
 keeps. The other is the first line of a marked class. The Sentry filter sets the `value` of every
 entry of `exception.values` to an empty string, and the `type`, `module`, `mechanism` and frames
@@ -1116,14 +1116,14 @@ the drain's standard thread-name field (Better Stack's `runtime.thread_name`) ca
 name, as it does for every other record from that thread. Thread names are set by code.
 
 The vector store's shared loop keeps its handler for the life of the process: the lifespan
-restores only the server loop and the two hooks. The operator scripts in `scripts/assistant/` do not
-call `setup_logging`, which would ship an operator's run to the drain. `ingest.py`,
-`eval_retrieval.py`, `captions.py` and `seed_eval_fixtures.py` call `install_process_hook` alone. A
-record then goes through the last-resort handler with its reducing formatter and filter, and an
+restores only the server loop and the two hooks. Four operator scripts in `scripts/assistant/`,
+`ingest.py`, `eval_retrieval.py`, `captions.py` and `seed_eval_fixtures.py`, do not call
+`setup_logging`, which would ship an operator's run to the drain. They call `install_process_hook`
+alone, once their imports are done. A record then goes through the last-resort handler with its reducing formatter and filter, and an
 exception that ends the script is printed as a record too. The operator sees the type, the frames
-with their source lines and the masked first line of a database error. When a setting, a file or an
-argument is what stopped the run, `SetupError` says which one: it keeps its message, which names
-settings, files, modes, counts and arguments only. An exception that ends a thread or a finaliser of
+with their source lines and the masked first line of a database error. The scripts' own
+checks of a setting, a file or an argument raise `SetupError`, which keeps its message: it names
+settings, files, modes, counts and arguments, and no content of a file. An exception that ends a thread or a finaliser of
 a script is still printed by the interpreter. What the scripts print on success goes to stdout and
 does not change.
 

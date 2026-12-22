@@ -186,6 +186,21 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
             ["--collection", "docs_x", "--golden-set", "missing.jsonl"],
             "MissingFileError: golden set not found: missing.jsonl",
         ),
+        (
+            "eval_retrieval.py",
+            ["--collection", "docs_x", "--golden-set", "broken"],
+            "SetupError: line 2 of broken is not valid JSON",
+        ),
+        (
+            "captions.py",
+            ["missing", "--strategy", "recursive", "--overlap-pct", "200"],
+            "SetupError: an overlap of 200 percent is larger than the chunk",
+        ),
+        (
+            "captions.py",
+            ["missing", "--strategy", "fixed", "--out", "nowhere/batch.json"],
+            "MissingFileError: the folder of --out does not exist: nowhere/batch.json",
+        ),
     ],
 )
 def test_a_run_that_cannot_start_says_what_to_put_right(tmp_path, script, arguments, said):
@@ -194,7 +209,46 @@ def test_a_run_that_cannot_start_says_what_to_put_right(tmp_path, script, argume
     WHEN the script runs
     THEN it exits with 1 and stderr says which one it is
     """
-    ended, _ = _run(tmp_path, script, *arguments)
+    marker = f"sentinel-{uuid.uuid4().hex}"
+    (tmp_path / "broken").write_text(f'{{}}\n{{"question": {marker}\n')
+    environment = {"ASSISTANT_CAPTIONS_FILE": "captions.json"} if script == "captions.py" else {}
+
+    ended, _ = _run(tmp_path, script, *arguments, **environment)
 
     assert ended.code == 1
     assert said in ended.err
+    assert marker not in ended.err
+
+
+@pytest.mark.parametrize(
+    ("content", "said"),
+    [
+        (None, "IsADirectoryError"),
+        ('{"key": sentinel}', "SetupError: captions file is not valid JSON at line 1 column 9: "),
+    ],
+)
+def test_a_captions_file_that_cannot_be_read_is_not_a_first_run(tmp_path, content, said):
+    """
+    GIVEN a captions setting that names a folder, or a file with broken JSON
+    WHEN the captions script looks for missing captions
+    THEN it stops and does not report every chunk as missing
+    AND the content of the file is not printed
+    """
+    path = tmp_path / "captions.json"
+    if content is None:
+        path.mkdir()
+    else:
+        path.write_text(content)
+
+    ended, _ = _run(
+        tmp_path,
+        "captions.py",
+        "missing",
+        "--strategy",
+        "fixed",
+        ASSISTANT_CAPTIONS_FILE=str(path),
+    )
+
+    assert (ended.code, ended.out) == (1, "")
+    assert said in ended.err
+    assert "sentinel" not in ended.err

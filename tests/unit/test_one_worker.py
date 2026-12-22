@@ -32,7 +32,10 @@ def test_no_deploy_file_starts_a_second_worker():
         if "UVICORN_WORKERS" in line and not line.lstrip().startswith("//")
     ]
 
+    flags = re.findall(r"--workers[= ](\S+)", _read("docker/Dockerfile"))
+
     assert image == ["1"], _WHY
+    assert flags == ["${UVICORN_WORKERS}"], _WHY
     assert compose == ["${UVICORN_WORKERS:-1}"], _WHY
     assert railway == [], _WHY
 

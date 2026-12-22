@@ -93,13 +93,13 @@ def _load_markdown(source: CorpusSource) -> list[Document]:
         target_path = (repo_root / target).resolve()
         if not target_path.is_relative_to(repo_root):
             raise SetupError(
-                f"{source.path}: snippet include {target!r} resolves to {target_path}, "
-                "which is outside the repository root"
+                f"{source.path}: the snippet include resolves to a path outside the repository root"
             )
         if is_excluded_public(target_path, repo_root):
             raise SetupError(
-                f"{source.path}: snippet include {target!r} resolves to {target_path}, "
-                "which is in EXCLUDED_PUBLIC and must never be included"
+                f"{source.path}: the snippet include resolves to "
+                f"{target_path.relative_to(repo_root).as_posix()}, which is in EXCLUDED_PUBLIC "
+                "and must never be included"
             )
         target_text = target_path.read_text(encoding="utf-8")
         # A function replacement, not a plain string: re.sub treats a string

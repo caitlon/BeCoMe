@@ -11,6 +11,7 @@ import uuid
 import pytest
 
 from api.assistant.errors import AssistantTurnFailedError, MissingFileError, SetupError
+from api.assistant.rag.store import CollectionUnavailableError
 from api.db import error_text
 from api.db.error_text import (
     ExcInfo,
@@ -27,6 +28,7 @@ _MODULE = __name__
 _MAY_KEEP = {
     AssistantTurnFailedError: "names the type and the place of the exception it stands in for",
     SetupError: "tells the operator which setting, file, argument or count stopped the run",
+    CollectionUnavailableError: "names the collection a setting or an argument gave",
     MissingFileError: "names the path a setting or an argument gave",
 }
 

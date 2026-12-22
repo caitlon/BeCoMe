@@ -24,6 +24,7 @@ from typing import Any
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
+from api.assistant.errors import MissingFileError
 from api.assistant.rag.chunkers import ChunkerConfig, split
 from api.assistant.rag.enrich import chunk_key
 from api.assistant.rag.models import make_embeddings
@@ -241,6 +242,7 @@ def _run_missing(args: argparse.Namespace, settings: Settings, repo_root: Path) 
     :param args: Parsed CLI arguments (strategy, size, overlap_pct, wave, out).
     :param settings: Application settings.
     :param repo_root: Repository root.
+    :raises MissingFileError: If the folder of args.out does not exist.
     """
     config = ChunkerConfig(strategy=args.strategy, size=args.size, overlap_pct=args.overlap_pct)
     documents = load_corpus(settings, repo_root, args.wave)
@@ -250,7 +252,11 @@ def _run_missing(args: argparse.Namespace, settings: Settings, repo_root: Path) 
     stale = len(captions.keys() - keys)
     print(f"{missing} of {total} chunks have no caption; {stale} captions match no chunk")
     if args.out:
-        Path(args.out).write_text(json.dumps(batch, ensure_ascii=False, indent=2), encoding="utf-8")
+        document = json.dumps(batch, ensure_ascii=False, indent=2)
+        try:
+            Path(args.out).write_text(document, encoding="utf-8")
+        except FileNotFoundError:
+            raise MissingFileError(f"the folder of --out does not exist: {args.out}") from None
 
 
 def _run_merge(new_captions: dict[str, str], settings: Settings, repo_root: Path) -> None:

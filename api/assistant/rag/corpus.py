@@ -10,7 +10,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from api.assistant.errors import MissingFileError, SetupError
 
@@ -275,32 +275,30 @@ def _walk_local(
     :param local_manifest: Path to the manifest JSON file, or None for no local layer.
     :return: One CorpusSource per manifest entry.
     :raises MissingFileError: If local_manifest is given but does not exist.
-    :raises SetupError: If an entry resolves outside every allowed root, or its
+    :raises SetupError: If the manifest is not valid JSON, an entry resolves outside every allowed root, or its
         suffix maps to no known Kind.
     """
     if local_manifest is None:
         return []
     manifest_path = _resolve(repo_root, str(local_manifest))
-    if not manifest_path.is_file():
-        raise MissingFileError(f"local corpus manifest not found: {manifest_path}")
+    entries = read_json_file("local corpus manifest", manifest_path)
     # Compared after resolve(): Path.is_relative_to only compares path parts, so
     # "wave-1/../../../.ssh/config" would otherwise pass as being under the corpus.
     allowed_roots = [_resolve(repo_root, str(root)).resolve() for root in private_dirs]
-    entries = json.loads(manifest_path.read_text(encoding="utf-8"))
     sources = []
-    for entry in entries:
+    for number, entry in enumerate(entries, start=1):
         path = _resolve(manifest_path.parent, entry["path"])
         real_path = path.resolve()
         if not any(real_path.is_relative_to(root) for root in allowed_roots):
             raise SetupError(
-                f"local corpus manifest entry {entry['path']!r} resolves to {real_path}, "
-                "which is outside every root in assistant_private_corpus_dirs"
+                f"entry {number} of the local corpus manifest resolves to a path outside "
+                "every root in assistant_private_corpus_dirs"
             )
         kind = _KIND_BY_SUFFIX.get(path.suffix.lower())
         if kind is None:
             raise SetupError(
-                f"local corpus manifest entry {entry['path']!r} has an unsupported "
-                f"suffix {path.suffix!r}"
+                f"entry {number} of the local corpus manifest names a file with an "
+                "unsupported suffix"
             )
         sources.append(
             CorpusSource(
@@ -316,6 +314,25 @@ def _walk_local(
             )
         )
     return sources
+
+
+def read_json_file(what: str, path: Path) -> Any:
+    """Read a JSON file that a setting names, and say which one is missing or broken.
+
+    :param what: What the file is, for the error message.
+    :param path: Where the setting puts it.
+    :return: The parsed document.
+    :raises MissingFileError: If there is no file at that path.
+    :raises SetupError: If the file is not valid JSON. The message has the position only.
+    """
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise MissingFileError(f"{what} not found: {path}") from None
+    except json.JSONDecodeError as exc:
+        raise SetupError(
+            f"{what} is not valid JSON at line {exc.lineno} column {exc.colno}: {path}"
+        ) from None
 
 
 def build_manifest(

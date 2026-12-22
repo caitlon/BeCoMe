@@ -13,6 +13,8 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
+from api.assistant.errors import SetupError
+
 Strategy = Literal[
     "fixed", "recursive", "markdown_headers", "sentences", "semantic", "parent_child"
 ]
@@ -32,6 +34,18 @@ class ChunkerConfig:
     strategy: Strategy
     size: int = 500
     overlap_pct: int = 10
+
+
+def _overlap(config: ChunkerConfig) -> int:
+    """Return the overlap in characters, for a splitter that refuses one over the chunk size.
+
+    :param config: size and overlap_pct.
+    :return: The overlap in characters.
+    :raises SetupError: If the overlap is larger than the chunk.
+    """
+    if config.overlap_pct > 100:
+        raise SetupError(f"an overlap of {config.overlap_pct} percent is larger than the chunk")
+    return int(config.size * config.overlap_pct / 100)
 
 
 def _heading_path(metadata: dict[str, str]) -> str:
@@ -61,7 +75,7 @@ def _split_markdown_headers(docs: list[Document], config: ChunkerConfig) -> list
         headers_to_split_on=_HEADERS_TO_SPLIT_ON, strip_headers=True
     )
     size_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=config.size, chunk_overlap=int(config.size * config.overlap_pct / 100)
+        chunk_size=config.size, chunk_overlap=_overlap(config)
     )
     chunks = []
     for doc in docs:
@@ -113,7 +127,7 @@ def _split_recursive(docs: list[Document], config: ChunkerConfig) -> list[Docume
     :return: Recursively split chunks.
     """
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=config.size, chunk_overlap=int(config.size * config.overlap_pct / 100)
+        chunk_size=config.size, chunk_overlap=_overlap(config)
     )
     chunks = []
     for doc in docs:
@@ -251,7 +265,7 @@ def _split_parent_child(docs: list[Document], config: ChunkerConfig) -> list[Doc
     """
     parent_splitter = RecursiveCharacterTextSplitter(chunk_size=config.size * 4, chunk_overlap=0)
     child_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=config.size, chunk_overlap=int(config.size * config.overlap_pct / 100)
+        chunk_size=config.size, chunk_overlap=_overlap(config)
     )
     chunks = []
     for doc in docs:

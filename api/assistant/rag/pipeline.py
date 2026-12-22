@@ -4,7 +4,6 @@ Used only by scripts/assistant/ingest.py; the running API server never calls thi
 """
 
 import hashlib
-import json
 import logging
 import shutil
 import subprocess
@@ -14,9 +13,9 @@ from pathlib import Path
 import psycopg
 from langchain_core.documents import Document
 
-from api.assistant.errors import MissingFileError, SetupError
+from api.assistant.errors import SetupError
 from api.assistant.rag.chunkers import ChunkerConfig, split
-from api.assistant.rag.corpus import build_manifest
+from api.assistant.rag.corpus import build_manifest, read_json_file
 from api.assistant.rag.enrich import ContextMode, chunk_key, enrich
 from api.assistant.rag.loaders import load_source
 from api.assistant.rag.models import make_chat_model, make_embeddings
@@ -229,9 +228,7 @@ def load_captions(settings: Settings, repo_root: Path) -> dict[str, str]:
             "'captions' collection"
         )
     path = repo_root / settings.assistant_captions_file
-    if not path.is_file():
-        raise MissingFileError(f"captions file not found: {path}")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = read_json_file("captions file", path)
     if not isinstance(data, dict) or not all(isinstance(value, str) for value in data.values()):
         raise SetupError(f"{path}: captions file must be a JSON object of strings to strings")
     return data

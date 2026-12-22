@@ -14,6 +14,7 @@ from langchain_postgres.v2.hybrid_search_config import HybridSearchConfig
 from psycopg import sql
 
 from api.assistant.errors import SetupError
+from api.db.error_text import keeps_its_message
 from api.error_hooks import loop_exception_handler
 
 # PostgreSQL's own identifier limit is 63 bytes. langchain-postgres 0.0.18 escapes
@@ -45,6 +46,7 @@ def _validate_collection_name(name: str) -> None:
         )
 
 
+@keeps_its_message
 class CollectionUnavailableError(RuntimeError):
     """The collection's table cannot be opened: it is missing, unreadable or of the wrong shape.
 
