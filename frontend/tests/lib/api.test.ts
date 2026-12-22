@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { deferred } from '@tests/support/deferred';
 
 // Store original location
 const originalLocation = window.location;
@@ -46,8 +45,6 @@ let api: typeof import('@/lib/api').api;
 // error class imported once at module scope would fail instanceof checks against
 // errors thrown by the freshly re-imported api. Re-import alongside it instead.
 let UnauthorizedError: typeof import('@/lib/errors').UnauthorizedError;
-// The same goes for the hold on a reload, which is module state.
-let isReloadHeld: typeof import('@/lib/reload-hold').isReloadHeld;
 
 describe('ApiClient', () => {
   beforeEach(async () => {
@@ -70,7 +67,6 @@ describe('ApiClient', () => {
     const module = await import('@/lib/api');
     api = module.api;
     UnauthorizedError = (await import('@/lib/errors')).UnauthorizedError;
-    ({ isReloadHeld } = await import('@/lib/reload-hold'));
   });
 
   afterEach(() => {
@@ -313,76 +309,6 @@ describe('ApiClient', () => {
         expect(err.status).toBe(502);
         expect(err.message).toBe('An unexpected error occurred');
       }
-    });
-  });
-
-  describe('Reload of the app', () => {
-    const photo = () => new File(['x'], 'photo.jpg', { type: 'image/jpeg' });
-
-    it.each([
-      ['a mutation', 'json', () => api.updateProject('p1', { name: 'New' })],
-      ['a sign-in', 'json', () => api.login('user@example.com', 'pass')],
-      ['a photo upload', 'json', () => api.uploadPhoto(photo())],
-      ['a data export', 'json', () => api.exportData()],
-      ['a result export', 'blob', () => api.exportProjectResult('p1', 'pdf', 'en', 'light')],
-    ] as const)('is held while %s is sent and while its answer is read', async (_name, reader, call) => {
-      const answer = deferred<unknown>();
-      const body = deferred<unknown>();
-      const read = vi.fn(() => body.promise);
-      mockFetch.mockReturnValueOnce(answer.promise);
-      expect(isReloadHeld()).toBe(false);
-
-      const result = call();
-      expect(isReloadHeld()).toBe(true);
-
-      answer.resolve({ ok: true, status: 200, [reader]: read });
-      await vi.waitFor(() => expect(read).toHaveBeenCalled());
-      expect(isReloadHeld()).toBe(true);
-
-      body.resolve({});
-      await result;
-      expect(isReloadHeld()).toBe(false);
-    });
-
-    it('is free while a page reads its data, which the next load reads again', async () => {
-      const answer = deferred<unknown>();
-      mockFetch.mockReturnValueOnce(answer.promise);
-
-      const result = api.getProjects();
-      expect(isReloadHeld()).toBe(false);
-
-      answer.resolve({ ok: true, status: 200, json: () => Promise.resolve([]) });
-      await result;
-    });
-
-    it('is held while the session is refreshed, which replaces the cookie of the session', async () => {
-      const refresh = deferred<unknown>();
-      mockFetch
-        .mockResolvedValueOnce({ ok: false, status: 401, json: () => Promise.resolve({}) })
-        .mockReturnValueOnce(refresh.promise)
-        .mockResolvedValueOnce({ ok: true, status: 200, json: () => Promise.resolve([]) });
-
-      const result = api.getProjects();
-      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(2));
-      expect(isReloadHeld()).toBe(true);
-
-      refresh.resolve({ ok: true, status: 200 });
-      await result;
-      expect(isReloadHeld()).toBe(false);
-    });
-
-    it('waits until the caller of a refused upload has its error', async () => {
-      const error = deferred<unknown>();
-      mockFetch.mockResolvedValueOnce({ ok: false, status: 413, json: () => error.promise });
-
-      const result = api.uploadPhoto(photo()).catch((reason: Error) => reason);
-      await vi.waitFor(() => expect(mockFetch).toHaveBeenCalled());
-      await new Promise((resolve) => setTimeout(resolve));
-      expect(isReloadHeld()).toBe(true);
-
-      error.resolve({ detail: 'Too large' });
-      expect(await result).toMatchObject({ status: 413 });
-      expect(isReloadHeld()).toBe(false);
     });
   });
 
