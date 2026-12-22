@@ -891,6 +891,15 @@ class TestTheReaderIsReadInLinearTime:
             ),
             pytest.param(lambda n: "1. a\n" * n, 20_000, id="the-first-number-on-every-line"),
             pytest.param(
+                lambda n: "1. a\n\n" + "p\n\n7. x\n\n" * n, 6000, id="lists-that-go-on-from-none"
+            ),
+            pytest.param(
+                lambda n: "x\n" + " \t\n\n" * n, 12_000, id="blank-lines-between-tabs-in-doubt"
+            ),
+            pytest.param(
+                lambda n: "[r]: u\n5. a\n\n      c\n\n\n" * n, 3000, id="refused-items-with-code"
+            ),
+            pytest.param(
                 lambda n: " " * n + ">>>\tx", 100_000, id="a-long-indentation-before-quote-marks"
             ),
             pytest.param(

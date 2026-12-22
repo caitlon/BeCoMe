@@ -384,30 +384,29 @@ its number is 1 or goes on from the last list at the same place. So the only num
 skipped wrongly are 1, a number that continues a chain, a repeat, and a number equal to its place
 counted from the first number of its list. That first number is checked unless it is 1 or continues
 a chain, so where the parsers differ a checked 2024 lets the 2025 and 2026 after it be skipped. A
-known remainder is rare: where the two parsers end an earlier list in different places, a first item
-written with 2, 3 or 5 can be read as going on from it, and so skipped, while the panel shows it as
-text. Another rare remainder: markdown-it does not see an indented code block that micromark sees
-after a list item that the panel reads as text, and the panel then also refuses the list that
-follows the code when it opens at a number other than 1 or has nothing after its marker. The same
-bound holds: only 1, a number that continues a chain, a repeat or a number equal to its place can
-be skipped. An answer the parser cannot read at all (a lone surrogate) has every number at the
-start of a line checked, and the check logs `assistant_list_numbering_unread` once for that text
-while its reading stays in the small cache of recent texts.
+list goes on from an earlier one only when no line in that list or after it is in doubt, because the
+two parsers may end the earlier list in different places around such a line. In doubt are a line of
+a link definition that may go on over the next lines and what follows it up to a blank line. An
+answer the parser cannot read at all (a lone surrogate) has every number at the start of a line
+checked, and the check logs `assistant_list_numbering_unread` once for that text while its reading
+stays in the small cache of recent texts.
 
 The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
-than 1, or nothing after the marker) does so when it is nested in the first item of its line,
-comes after indented code, or follows a link reference definition. The lines under such an item
-read as text up to the next blank line. So does a quote marker after four columns of indentation
-or a tab, indentation that mixes tabs and spaces, and a tab after a marker that is not the first
-on its line. A link reference definition may run over several lines, and an item that cannot
-interrupt a paragraph cannot interrupt it after the last of them either. A title whose emphasis
-the parsers split differently (`**1. a* x**t`) is text. The last rules are the widest. From the
-first line that may start an HTML block (`<` and a letter, `/`, `!` or `?`, after any quote and
-list marks), or that holds only a space that is neither a blank nor a tab (a no-break space), to
-the end of the answer, nothing counts as numbering, because the two parsers disagree on where such
-a block ends and what it swallows under a list item, and one counts that line as blank and the
-other as text. Lists nested deeper than 20 levels (an item and its list count one each) are text to
-markdown-it, so their numbers are checked while the panel shows list numbers.
+than 1, or nothing after the marker) does so when it is nested in the first item of its line, comes
+after indented code, or follows a link reference definition. So does such an item at the start of
+the next list, when the refused item's list holds a line four columns in, or when the text just
+before it ends in one, because the panel may read that line as code. The lines under such an item
+read as text up to the next blank line. So does a quote marker after four columns of indentation or
+a tab, indentation that mixes tabs and spaces, and a tab after a marker that is not the first on its
+line. A link reference definition may run over several lines, and an item that cannot interrupt a
+paragraph cannot interrupt it after the last of them either. A title whose emphasis the parsers
+split differently (`**1. a* x**t`) is text. The last rules are the widest. From the first line that
+may start an HTML block (`<` and a letter, `/`, `!` or `?`, after any quote and list marks), or that
+holds only a space that is neither a blank nor a tab (a no-break space), to the end of the answer,
+nothing counts as numbering, because the two parsers disagree on where such a block ends and what it
+swallows under a list item, and one counts that line as blank and the other as text. Lists nested
+deeper than 20 levels (an item and its list count one each) are text to markdown-it, so their
+numbers are checked while the panel shows list numbers.
 
 ## How the answer streams
 

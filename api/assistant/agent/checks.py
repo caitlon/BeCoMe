@@ -1104,7 +1104,7 @@ def _mark_cuts(
 def _signs(
     read: _Reading, parts: dict[int, tuple[int, bool]], addresses: bytearray
 ) -> Iterator[tuple[int, int]]:
-    """Find the minus signs of numbers outside every address.
+    """Find the minus signs of numbers.
 
     :param read: The text (see :func:`_decode`).
     :param parts: The hidden parts (see :func:`_link_parts`).
