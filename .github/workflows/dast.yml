@@ -16,8 +16,9 @@ name: DAST
 # weekly schedule below does not drag every CI job along), the weekly run, and a manual run.
 # A manual run with `control` set starts control_app:app instead of the real application. That
 # app has one planted fault. The run passes only when both API scanners, Schemathesis and the
-# ZAP API scan, report it as blocking and the reports were stored: it proves the scans can
-# still find something. A normal run fails on any blocking item or on a failed store.
+# ZAP API scan, finish and report it, by its route, as blocking and the reports were stored:
+# it proves the scans can still find something. A normal run fails on any blocking item or on
+# a failed store.
 on:
   workflow_call:
     inputs:
@@ -142,10 +143,11 @@ jobs:
       # Every phase, with a seed made up here and kept in dast-out/seed.txt, so that a
       # finding can be replayed. `--max-time` is no cap: it keeps fuzzing until the time is
       # spent. The cap is `timeout`, and a run it cuts has no finished report, which the gate
-      # counts as a scan that did not complete.
+      # counts as a scan that did not complete. The seed is written without `<<`, because Semgrep
+      # 1.182 reads it as the start of a here-document and then skips the step's shell.
       - name: Schemathesis
         run: |
-          seed=$(( (RANDOM << 15) | RANDOM ))
+          seed=$(( RANDOM * 32768 + RANDOM ))
           echo "$seed" > dast-out/seed.txt
           started=$SECONDS
           rc=0
@@ -305,16 +307,19 @@ jobs:
         env:
           BLOCKING: ${{ steps.gate.outputs.blocking }}
           PUSHED: ${{ steps.reports.outputs.push }}
+          FAULT_ROUTE: /api/v1/dast-control/fault
         run: |
           echo "blocking: ${BLOCKING:-unknown}, reports stored: ${PUSHED:-no}"
           failed=0
           if [ "$CONTROL" = "true" ]; then
-            # The control app has one planted fault. Both API scanners have to name a blocking
-            # finding for it; an incomplete scan has none, so it does not pass for a catch.
-            caught=$(jq -r '[.tools.schemathesis.blocking, .tools["zap-api"].blocking] | map(length >= 1) | all' \
+            # The control app has one planted fault. Both API scanners have to finish and to name
+            # a blocking finding on its route, so a finding elsewhere does not pass for a catch.
+            caught=$(jq -r --arg fault ":GET $FAULT_ROUTE" \
+              '[.tools.schemathesis, .tools["zap-api"]]
+                | all(.incomplete == "" and any(.blocking[]; endswith($fault)))' \
               dast-out/gate.json 2> /dev/null || echo false)
             if [ "$caught" != "true" ]; then
-              echo "::error::control run: a scanner missed the planted fault"
+              echo "::error::control run: a scanner did not finish or missed the planted fault"
               failed=1
             fi
           elif [ "${BLOCKING:-unknown}" != "0" ]; then
