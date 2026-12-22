@@ -95,7 +95,9 @@ def _must_not_run(*args: object, **kwargs: object) -> NoReturn:
 
 
 def _configure_database(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
-    """Make the fixtures script see the given database URL."""
+    """Make the fixtures script see the given database URL, and no libpq redirect."""
+    for name in ("PGHOSTADDR", "PGSERVICE"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(dast_fixtures, "get_settings", lambda: SimpleNamespace(database_url=url))
 
 
@@ -160,6 +162,50 @@ def test_a_refused_database_stops_the_script_before_it_does_anything(
         dast_fixtures.main(tmp_path)
 
     assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("PGHOSTADDR", "192.0.2.10"), ("PGHOSTADDR", "127.0.0.1"), ("PGSERVICE", "elsewhere")],
+    ids=["hostaddr", "local-hostaddr", "service"],
+)
+def test_a_libpq_redirect_in_the_environment_stops_the_script(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+    name: str,
+    value: str,
+) -> None:
+    """A local URL is not enough: nothing is done, and the value is not printed."""
+    _configure_database(monkeypatch, SERVER)
+    monkeypatch.setenv(name, value)
+    monkeypatch.setattr(dast_fixtures, "httpx", SimpleNamespace(Client=_must_not_run))
+    monkeypatch.setattr(dast_fixtures, "verify_email", _must_not_run)
+
+    with pytest.raises(SystemExit) as stop:
+        dast_fixtures.main(tmp_path)
+
+    message = str(stop.value.code)
+    printed = capsys.readouterr()
+    assert name in message
+    for part in (value, SERVER, PASSWORD, "dastuser", "become"):
+        assert part not in message + printed.out + printed.err
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("PGHOSTADDR", ""), ("PGSERVICE", ""), ("PGHOST", "db.example.test")],
+    ids=["empty-hostaddr", "empty-service", "host"],
+)
+def test_a_variable_that_cannot_move_a_local_url_is_accepted(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    """An empty value names no other server, and the URL's host wins over PGHOST."""
+    _configure_database(monkeypatch, SERVER)
+    monkeypatch.setenv(name, value)
+
+    dast_fixtures.require_local_database()
 
 
 def test_every_switched_off_operation_exists_in_the_api(monkeypatch: pytest.MonkeyPatch) -> None:
