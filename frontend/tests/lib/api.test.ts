@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { deferred } from '@tests/support/deferred';
 
 // Store original location
 const originalLocation = window.location;
@@ -45,6 +46,8 @@ let api: typeof import('@/lib/api').api;
 // error class imported once at module scope would fail instanceof checks against
 // errors thrown by the freshly re-imported api. Re-import alongside it instead.
 let UnauthorizedError: typeof import('@/lib/errors').UnauthorizedError;
+// The same goes for the hold on a reload, which is module state.
+let isReloadHeld: typeof import('@/lib/reload-hold').isReloadHeld;
 
 describe('ApiClient', () => {
   beforeEach(async () => {
@@ -67,6 +70,7 @@ describe('ApiClient', () => {
     const module = await import('@/lib/api');
     api = module.api;
     UnauthorizedError = (await import('@/lib/errors')).UnauthorizedError;
+    isReloadHeld = (await import('@/lib/reload-hold')).isReloadHeld;
   });
 
   afterEach(() => {
@@ -309,6 +313,40 @@ describe('ApiClient', () => {
         expect(err.status).toBe(502);
         expect(err.message).toBe('An unexpected error occurred');
       }
+    });
+  });
+
+  describe('Reload of the app', () => {
+    it.each([
+      ['a JSON request', 'json', () => api.getProjects()],
+      ['a photo upload', 'json', () => api.uploadPhoto(new File(['x'], 'photo.jpg', { type: 'image/jpeg' }))],
+      ['a result export', 'blob', () => api.exportProjectResult('p1', 'pdf', 'en', 'light')],
+    ] as const)('is held while %s is sent and while its answer is read', async (_name, reader, call) => {
+      const answer = deferred<unknown>();
+      const body = deferred<unknown>();
+      const read = vi.fn(() => body.promise);
+      mockFetch.mockReturnValueOnce(answer.promise);
+      expect(isReloadHeld()).toBe(false);
+
+      const result = call();
+      expect(isReloadHeld()).toBe(true);
+
+      answer.resolve({ ok: true, status: 200, [reader]: read });
+      await vi.waitFor(() => expect(read).toHaveBeenCalled());
+      await new Promise((resolve) => setTimeout(resolve));
+      expect(isReloadHeld()).toBe(true);
+
+      body.resolve({});
+      await result;
+      expect(isReloadHeld()).toBe(false);
+    });
+
+    it('is free again after a request that failed', async () => {
+      mockFetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+      await expect(api.getProjects()).rejects.toThrow('Failed to fetch');
+
+      expect(isReloadHeld()).toBe(false);
     });
   });
 

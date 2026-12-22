@@ -202,10 +202,13 @@ The error screen with its reload button appears instead in these cases:
   record in the browser's storage.
 - The server does not answer within ten seconds, or answers with a 5xx status. A reload would replace
   the app with the browser's own offline page or a proxy's error page.
-- The assistant panel is open with a typed question or a running answer. It stays on screen through a
-  navigation, so a reload would lose both. It says so with `useReloadHold`
+- The assistant is still answering, or its open panel holds a typed question. The panel stays on
+  screen through a navigation, so a reload would lose both. It says so with `useReloadHold`
   (`src/lib/reload-hold.ts`), and any other part that outlives a page and holds unsaved input should
   do the same.
+- A request of the page the person has left is still running after ten seconds. A reload would cancel
+  it, so `MissingPage` waits for it first. `src/lib/api.ts` reports its requests with
+  `finishBeforeReload`.
 
 Sentry gets an event only when the error screen appears. Only pages reload the document. A chunk that
 belongs to no navigation, such as the assistant's, uses `React.lazy` or a plain `import()`, because

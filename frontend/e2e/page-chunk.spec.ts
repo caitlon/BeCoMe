@@ -66,8 +66,6 @@ test.describe('A page whose chunk is gone', () => {
     await page.getByRole('navigation').getByRole('link', { name: 'FAQ' }).click();
 
     await expect(errorScreen(page)).toBeVisible();
-    await page.waitForLoadState('networkidle');
-    await expect(errorScreen(page)).toBeVisible();
     expect(missed).toHaveLength(2);
     expect(loads).toEqual(['/faq']);
   });

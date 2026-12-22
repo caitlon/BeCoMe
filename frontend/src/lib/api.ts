@@ -19,6 +19,7 @@ import {
 } from '@/types/api';
 import type { SupportedLanguage } from '@/i18n';
 import { logger } from '@/lib/logger';
+import { finishBeforeReload } from '@/lib/reload-hold';
 import {
   HttpError,
   NetworkError,
@@ -154,10 +155,13 @@ export async function toHttpError(response: Response): Promise<HttpError> {
   return new HttpError(detail || 'An unexpected error occurred', response.status, code);
 }
 
-/** Wraps fetch() so a network-level failure (offline, DNS, CORS) surfaces as a NetworkError. */
+/**
+ * Wraps fetch() so a network-level failure (offline, DNS, CORS) surfaces as a NetworkError.
+ * The app does not reload itself while the request, or the reading of its body, is running.
+ */
 export async function safeFetch(input: string, init: RequestInit): Promise<Response> {
   try {
-    return await fetch(input, init);
+    return await finishBeforeReload(fetch(input, init));
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : 'Network request failed';
     throw new NetworkError(message, { cause });
@@ -345,7 +349,7 @@ class ApiClient {
       return undefined as T;
     }
 
-    return response.json();
+    return finishBeforeReload(response.json());
   }
 
   /**
@@ -573,7 +577,7 @@ class ApiClient {
       throw await toHttpError(response);
     }
 
-    return response.json();
+    return finishBeforeReload(response.json());
   }
 
   async deletePhoto(): Promise<void> {
@@ -723,7 +727,7 @@ class ApiClient {
       throw await toHttpError(response);
     }
 
-    return response.blob();
+    return finishBeforeReload(response.blob());
   }
 }
 

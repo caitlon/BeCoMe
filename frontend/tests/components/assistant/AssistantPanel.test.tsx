@@ -252,9 +252,9 @@ describe('AssistantPanel', () => {
       expect(isReloadHeld()).toBe(open);
     });
 
-    it('holds a reload while an answer is running', () => {
+    it.each([true, false])('holds a reload while an answer is running (open: %s)', (open) => {
       chat = makeChat({ messages: [answered[0]], isPending: true });
-      renderPanel();
+      renderPanel({ open });
 
       expect(isReloadHeld()).toBe(true);
     });

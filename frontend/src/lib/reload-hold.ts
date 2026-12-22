@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 
 let holds = 0;
+const running = new Set<Promise<unknown>>();
 
 /**
  * Keeps the app from reloading itself while `active` is true, because a reload would lose
@@ -17,6 +18,30 @@ export function useReloadHold(active: boolean): void {
   }, [active]);
 }
 
+/**
+ * Keeps the app from reloading itself until `work` has settled, and returns it. It is for a
+ * request, which outlives the page that sent it and which a reload would cancel: a photo on its
+ * way to the server, a file on its way back.
+ */
+export function finishBeforeReload<T>(work: Promise<T>): Promise<T> {
+  running.add(work);
+  const settled = () => {
+    running.delete(work);
+  };
+  work.then(settled, settled);
+  return work;
+}
+
+/** Resolves once no work given to `finishBeforeReload` is running. */
+export async function runningWorkSettled(): Promise<void> {
+  while (running.size > 0) {
+    await Promise.allSettled(running);
+    // A new task, so that whoever waited for the result has gone on: read the body of the
+    // response, which is work again, or saved the file.
+    await new Promise((resolve) => setTimeout(resolve));
+  }
+}
+
 export function isReloadHeld(): boolean {
-  return holds > 0;
+  return holds > 0 || running.size > 0;
 }

@@ -2,22 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } fr
 import { act, render, screen } from '@testing-library/react';
 import { Suspense, type ComponentType, type ReactNode } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { deferred } from '@tests/support/deferred';
 
 // Hoisted so the same spy reaches the modules re-imported after vi.resetModules().
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock('@sentry/react', () => sentry);
 
 type PageModule = { default: ComponentType };
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: unknown) => void;
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
 
 function inApp(page: ReactNode) {
   return (

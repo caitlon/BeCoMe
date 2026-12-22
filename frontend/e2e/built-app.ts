@@ -37,8 +37,16 @@ async function buildAndServe(outDir: string): Promise<BuiltApp> {
     [path.join(FRONTEND, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', outDir, '--bypass-lock'],
     {
       cwd: FRONTEND,
-      // Playwright's own NODE_ENV would put the development build of React into the bundle.
-      env: { ...process.env, NODE_ENV: 'production', VITE_ASSISTANT_ENABLED: 'true', VITE_API_URL: '' },
+      env: {
+        ...process.env,
+        // Playwright's own NODE_ENV would put the development build of React into the bundle.
+        NODE_ENV: 'production',
+        VITE_ASSISTANT_ENABLED: 'true',
+        // Empty, so that a developer's own env file cannot point the test at a live service.
+        VITE_API_URL: '',
+        VITE_SENTRY_DSN: '',
+        VITE_TURNSTILE_SITE_KEY: '',
+      },
     },
   );
   const server = await preview({
