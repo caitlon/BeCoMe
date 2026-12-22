@@ -759,7 +759,13 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
 
 
 def _line_starts(text: str, start: int, stop: int) -> set[int]:
-    """Find where the text of each line of a block starts, behind its quote and list marks."""
+    """Find where the text of each line of a block starts, behind its quote and list marks.
+
+    :param text: The text.
+    :param start: Where the block starts.
+    :param stop: Where it ends.
+    :return: The start of each line's text; only the first line can hold list marks.
+    """
     prefix = _BLOCK_PREFIX.match(text, start, stop)
     quotes = prefix[0].count(">") if prefix else 0
     starts = {prefix.end() if prefix else start}
