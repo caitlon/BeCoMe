@@ -233,6 +233,53 @@ def test_ignore_rule_of_the_web_scan_drops_the_style_src_alert_only(run, tool, a
     assert detail["blocking"] == len(blocking)
 
 
+def _with(key: str, value: Any, base: dict[str, Any]) -> dict[str, Any]:
+    """Put a value under a key of a report object, or leave the key out for ``MISSING``."""
+    if value is MISSING:
+        return {name: item for name, item in base.items() if name != key}
+    return base | {key: value}
+
+
+# Every value of the reports that may be left out, each as the overrides of a run that holds it.
+# fmt: off
+PLACES = {
+    "errors": lambda v: {"schemathesis": _with("errors", v, _schemathesis_report([]))},
+    "failures": lambda v: {"schemathesis": _with("failures", v, _schemathesis_report([]))},
+    "failure-operations": lambda v: {
+        "schemathesis": _schemathesis_report([_with("operations", v, {"code": "ST101"})])
+    },
+    "operations": lambda v: {"schemathesis": _with("operations", v, _schemathesis_report([]))},
+    "tested": lambda v: {
+        "schemathesis": _schemathesis_report([], operations=_with("tested", v, {}))
+    },
+    "errored": lambda v: {
+        "schemathesis": _schemathesis_report([], operations=_with("errored", v, {"tested": 3}))
+    },
+    "site": lambda v: {"zap_api": _with("site", v, {})},
+    "alerts": lambda v: {"zap_api": {"site": [_with("alerts", v, {})]}},
+    "instances": lambda v: {
+        "zap_api": {"site": [{"alerts": [_with("instances", v, {"riskcode": "2"})]}]}
+    },
+}
+# fmt: on
+FALSY = ("", 0, False, None)
+NOT_A_LIST = (*FALSY, {})
+# No None: see ``read_operations`` in the gate.
+NOT_A_DICT = ("", 0, False, [])
+NOT_A_COUNT = ("", False, None, [], {}, "3", True, 2.5)
+WRONG_VALUES = {
+    "errors": NOT_A_LIST,
+    "failures": NOT_A_LIST,
+    "failure-operations": NOT_A_LIST,
+    "operations": NOT_A_DICT,
+    "tested": NOT_A_COUNT,
+    "errored": NOT_A_COUNT,
+    "site": NOT_A_LIST,
+    "alerts": NOT_A_LIST,
+    "instances": NOT_A_LIST,
+}
+
+
 def _unjudgeable_cases():
     """List the runs the gate cannot judge, each with the one fixed reason it must give."""
     shape, no_finish = "report has an unexpected shape", "scan did not finish"
@@ -261,6 +308,20 @@ def _unjudgeable_cases():
         ({"schemathesis": report([], operations={"tested": 3, "errored": "x"})}, shape),
     ]
     # fmt: on
+    cases += [(PLACES[place](v), shape) for place, values in WRONG_VALUES.items() for v in values]
+    # An instance is an object: nothing else in its place reads as an alert without one.
+    cases += [(PLACES["instances"]([v]), shape) for v in (None, "", 0, [])]
+    # A failure states its code, which decides whether it blocks.
+    cases += [
+        ({"schemathesis": report([_with("code", v, {"operations": ["GET /x"]})])}, shape)
+        for v in (MISSING, "", 0, 5, False, None, [], {})
+    ]
+    # A broken report is the reason even when the exit code is bad too.
+    cases += [
+        (PLACES[place](v) | {"rcs": rcs}, shape)
+        for place, rcs in (("operations", (2, 0, 0)), ("site", (0, 3, 0)))
+        for v in WRONG_VALUES[place]
+    ]
     cases += [({tool: None}, "report missing") for tool in tools]
     for bad_rc in (None, "x"):
         cases += [
@@ -284,6 +345,59 @@ def test_a_scan_that_cannot_be_judged_blocks_alone(run, tmp_path, overrides, rea
     assert sorted(t["incomplete"] for t in detail["tools"].values()) == ["", "", reason]
     assert detail["blocking"] == 1
     assert (tmp_path / "github_output").read_text() == "blocking=1\n"
+
+
+# The empty value of each place, with the reason and the blocking count it gives.
+EMPTY_VERDICTS = [
+    ("errors", [], "", 0),
+    ("failures", [], "", 0),
+    ("failure-operations", [], "", 1),
+    ("operations", {}, "scan did not finish", 1),
+    ("tested", 0, "scan did not finish", 1),
+    ("errored", 0, "", 0),
+    ("site", [], "target not reached", 1),
+    ("alerts", [], "", 0),
+    ("instances", [], "", 1),
+]
+
+
+EMPTY_CASES = [
+    (place, value, reason, blocking)
+    for place, empty, reason, blocking in EMPTY_VERDICTS
+    for value in (MISSING, empty)
+]
+EMPTY_CASES.append(("operations", None, "scan did not finish", 1))
+
+
+@pytest.mark.parametrize(
+    ("place", "value", "reason", "blocking"),
+    EMPTY_CASES,
+    ids=[f"{c[0]}-{'absent' if c[1] is MISSING else repr(c[1])}" for c in EMPTY_CASES],
+)
+def test_an_absent_key_reads_like_the_empty_value(run, place, value, reason, blocking):
+    """A report may leave a key out; the empty value of the right type means the same."""
+    detail = run(**PLACES[place](value))
+
+    assert sorted(t["incomplete"] for t in detail["tools"].values()) == ["", "", reason]
+    assert detail["tools"]["schemathesis"]["errored"] == 0
+    assert detail["blocking"] == blocking
+
+
+def test_a_run_that_never_loaded_the_schema_keeps_its_reason_and_its_error(run):
+    """Schemathesis then writes ``null`` operations, which is not an odd shape."""
+    report = _schemathesis_report(
+        [],
+        complete=False,
+        stop_reason="error",
+        operations=None,
+        errors=[{"title": "Schema Loading Error", "count": 1}],
+    )
+
+    detail = run(schemathesis=report, rcs=(2, 0, 0))
+
+    tool = detail["tools"]["schemathesis"]
+    assert (tool["incomplete"], tool["errored"]) == ("unexpected exit code", 1)
+    assert detail["blocking"] == 1
 
 
 @pytest.mark.parametrize("rcs", [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 2, 0), (0, 0, 2)])
