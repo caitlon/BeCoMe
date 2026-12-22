@@ -212,9 +212,9 @@ class TestExtraRounds:
     @pytest.mark.parametrize(
         ("full", "rounds"),
         [
-            pytest.param(4.0, 3, id="over-in-the-first-three"),
+            pytest.param(6.0, 3, id="over-in-the-second"),
             pytest.param(2.4, 5, id="over-in-the-fifth"),
-            pytest.param(0.84, 12, id="over-in-the-twelfth"),
+            pytest.param(0.93, 11, id="over-in-the-eleventh"),
         ],
     )
     def test_no_further_round_starts_once_the_runs_have_taken_ten_seconds(
@@ -222,9 +222,9 @@ class TestExtraRounds:
     ):
         """
         GIVEN growth over the limit in every round, and rounds that pass 10 s together in the
-            third, the fifth or the twelfth
+            second, the fifth or the eleventh
         WHEN the growth is checked
-        THEN the check fails after that round, and never before the third
+        THEN the check fails after that round, but not before the third
         """
         lengths: list[int] = []
 
