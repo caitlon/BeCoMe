@@ -1167,8 +1167,9 @@ rotation steps, is in [`secrets.md`](secrets.md).
 ## Dependencies and code scanning
 
 What watches the dependencies and the code, as read from `.github/` and the GitHub API on 11
-November 2026, with the exact-pins row added on 23 November 2026 and the pip-audit row updated on
-24 November 2026. Some of it blocks a merge and some only reports, so the last column says which.
+November 2026, with the exact-pins row added on 23 November 2026, the pip-audit row updated on
+24 November 2026 and the CodeQL and Semgrep rows updated on 22 December 2026. Some of it blocks a
+merge and some only reports, so the last column says which.
 
 | Check | What it covers | Where it runs | Blocks a merge |
 |-------|----------------|---------------|----------------|
@@ -1178,9 +1179,9 @@ November 2026, with the exact-pins row added on 23 November 2026 and the pip-aud
 | pip-audit | An export of every locked extra, which includes the notebook and viz extras that CI does not install | `Dependency Audit` in `ci.yml` | Yes |
 | npm audit | The production dependencies of `frontend`, moderate severity and above | `Dependency Audit` in `ci.yml` | Yes |
 | Trivy | Fixable high and critical vulnerabilities in the operating system and language packages of the built API and web images, reported to code scanning | `image-scan.yml`, on pull requests into `dev` that change a Dockerfile, a lock file or the workflow, and weekly | No. A pull request shows the alerts it adds, and the weekly run fails while any is open |
-| CodeQL | Python, JavaScript/TypeScript and Actions, default query suite | GitHub default setup, on pull requests and weekly | On `dev` only |
+| CodeQL | Python, JavaScript/TypeScript and Actions, extended query suite | GitHub default setup, on pull requests and weekly | On `dev` only |
 | SonarCloud | Code quality and security issues | `SonarCloud Analysis` in `ci.yml`, on pull requests and pushes to `prod` | Not on the quality gate |
-| Semgrep | The diff on a pull request, the whole tree on the weekly and manual runs | `semgrep.yml`, on pull requests into `dev` and `prod` | Yes |
+| Semgrep | The diff on a pull request, the whole tree on the weekly and manual runs | `semgrep.yml`, on pull requests into `dev` and `prod` | On a new code finding of high or critical severity with high confidence, or a malicious dependency. Other findings only report |
 | Dependabot version updates | uv (the application and the scanner tooling in `scripts/dast`), npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the Node and nginx images of the frontend, weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
 | Dependabot alerts and security updates | Known advisories in the dependency graph | GitHub repository settings | No |
 | Secret scanning with push protection | Provider credential patterns | GitHub repository settings | Refuses the push instead |
@@ -1195,10 +1196,18 @@ accepted for, so an update of the package fails the test until someone reviews t
 `dev` the required check `Check` demands that every job pass or skip, the SonarCloud job
 included. On `prod`, `Code Quality Checks` and `Dependency Audit` are among the
 checks required by name. `semgrep/ci` is required by name on both branches; on a promotion
-it covers the Dependabot changes that Semgrep skips on `dev`. A skipped job counts as passed, so
-the Dependabot and fork pull requests Semgrep skips still merge. The check fails only on
-findings the Semgrep policy marks as blocking, and passes when the scan cannot reach the
-platform. No branch requires the SonarCloud quality gate.
+it covers the Dependabot changes that Semgrep skips on `dev`. No branch requires the SonarCloud
+quality gate.
+
+Two policies on the Semgrep platform decide which findings fail `semgrep/ci`. One blocks a pull
+request whose diff adds a code finding of high or critical severity with high confidence. The
+other blocks a malicious dependency. The scan only reports every other finding, and policies block
+diff scans only, so the weekly and manual runs do not fail on a finding. The summary comment says
+when the scan blocks and shows the severity and confidence of each listed finding. The check also
+passes without a scan: on the Dependabot and fork pull requests that the workflow skips, because a
+skipped job counts as passed, and when the scan cannot reach the platform. The scan compares a
+promotion pull request with `prod`, so its diff holds everything since the last promotion, and a
+rule newer than the merged code can match there first and stop it.
 
 The ruleset `dev code scanning` covers `dev` and has no bypass actors. It refuses a merge when
 CodeQL reports a security alert of High or above, or an alert at error level. `prod`

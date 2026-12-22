@@ -9,13 +9,15 @@ name: Semgrep
 # a `dev` commit only after the checks on it pass, so a red full scan there would hold the
 # deploy over findings that were already in the tree.
 #
-# `semgrep/ci` is a required check in the branch protection of `dev` and `prod`. On a
-# promotion pull request it scans everything since the last promotion, which includes the
-# Dependabot changes skipped on `dev`. A job skipped by its `if:` reports success, so the
-# Dependabot and fork pull requests it skips can still merge. `semgrep ci` fails only on findings
-# the platform policy marks as blocking, and that is what the check blocks. When it cannot reach
-# the platform, or the token is rejected, it exits 0, so the check passes without a scan rather
-# than holding every merge over an outage.
+# `semgrep/ci` is a required check in the branch protection of `dev` and `prod`. Policies on the
+# platform fail it for a malicious dependency and for a new code finding of high or critical
+# severity with high confidence. All else is only reported. The policies block diff scans only,
+# so the weekly and manual runs do not fail on findings. A promotion pull request is compared
+# with `prod`: it scans everything since the last promotion, the Dependabot changes skipped on
+# `dev` included, and a rule newer than the merged code can match there first. A job skipped by
+# its `if:` reports success, so Dependabot and fork pull requests can still merge. When
+# `semgrep ci` cannot reach the platform, or the token is rejected, it exits 0, so the check
+# passes without a scan rather than holding every merge over an outage.
 on:
   pull_request:
     branches: [dev, prod]
@@ -43,23 +45,32 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository)
     container:
       image: semgrep/semgrep:1.182.1
+    outputs:
+      exit_code: ${{ steps.scan.outputs.exit_code }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
+      # A later step sees only success or failure, but exit code 1 (the scan blocks) differs
+      # from any other non-zero code (the scan failed), so the code itself is passed on.
       - name: Run Semgrep
-        run: semgrep ci --json-output=semgrep.json
+        id: scan
+        run: |
+          code=0
+          semgrep ci --json-output=semgrep.json || code=$?
+          echo "exit_code=$code" >> "$GITHUB_OUTPUT"
+          exit "$code"
         env:
           SEMGREP_APP_TOKEN: ${{ secrets.SEMGREP_APP_TOKEN }}
 
       # The full report carries finding messages and the matched code, and artifacts of a
       # public repository can be downloaded. Only what the comment reads is kept: path, line,
-      # rule id and severity per finding, and per scan error the path, the error type and the
-      # line ranges it covers, never its message, which quotes the code. A missing or
-      # unreadable report leaves no new file, so the comment says the scan produced no result;
-      # on a re-run, though, the summary of an earlier attempt may remain if this one writes none.
+      # rule id, severity and confidence per finding, and per scan error the path, the error type
+      # and the line ranges it covers, never its message, which quotes the code. A missing or
+      # unreadable report leaves no new file, so the comment has no findings to show. On a
+      # re-run, though, the summary of an earlier attempt may remain if this one writes none.
       - name: Reduce the Semgrep report
         if: always() && github.event_name == 'pull_request'
         run: |
@@ -97,6 +108,14 @@ jobs:
               return {"path": path, "type": kind, "lines": lines}
 
 
+          def reduce_confidence(extra):
+              # Rule metadata is free-form: anything but the three levels becomes null.
+              meta = extra.get("metadata")
+              value = meta.get("confidence") if isinstance(meta, dict) else None
+              level = value.upper() if isinstance(value, str) else None
+              return level if level in ("HIGH", "MEDIUM", "LOW") else None
+
+
           try:
               with open("semgrep.json", encoding="utf-8") as f:
                   data = json.load(f)
@@ -105,7 +124,10 @@ jobs:
                       "path": r["path"],
                       "start": {"line": r["start"]["line"]},
                       "check_id": r["check_id"],
-                      "extra": {"severity": r["extra"]["severity"]},
+                      "extra": {
+                          "severity": r["extra"]["severity"],
+                          "confidence": reduce_confidence(r["extra"]),
+                      },
                   }
                   for r in data.get("results") or []
               ]
@@ -129,11 +151,13 @@ jobs:
           overwrite: true
 
   # Finding messages and code lines are left out of the comment on purpose: only the path,
-  # the line, the rule id and the severity reach it, and for a scan error the path and its
-  # line ranges. A path is repository content the pull request controls, so it is stripped of
-  # backticks, backslashes and control characters and its pipes are escaped before it enters
-  # Markdown. The comment is found by its hidden marker and by its author, so a comment
-  # quoting the marker is never overwritten.
+  # the line, the rule id, the severity and the confidence reach it, and for a scan error the
+  # path and its line ranges. Whether the scan blocks is read from its exit code, never worked
+  # out from the findings, so the platform policy is not copied into the logic here. A path is
+  # repository content the pull request controls, so it is stripped of backticks, backslashes
+  # and control characters and its pipes are escaped before it enters Markdown. The comment is
+  # found by its hidden marker and by its author, so a comment quoting the marker is never
+  # overwritten.
   # `!cancelled()` rather than `always()`: a run cancelled by a newer push must not touch
   # the shared comment.
   semgrep-comment:
@@ -163,11 +187,15 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SCAN_EXIT: ${{ needs.semgrep.outputs.exit_code }}
         run: |
           marker='<!-- semgrep-summary -->'
           platform='https://semgrep.dev/orgs/-/findings'
           data=''
-          if [ -f results/semgrep-summary.json ]; then
+          # 0 is a passed scan and 1 a blocked one. Any other code, or none, is a failed scan,
+          # and a report found then can be an earlier attempt's, so it is not read.
+          if { [ "$SCAN_EXIT" = 0 ] || [ "$SCAN_EXIT" = 1 ]; } &&
+            [ -f results/semgrep-summary.json ]; then
             data=$(jq -ce 'select((.results | type) == "array" and (.errors | type) == "array")' \
               results/semgrep-summary.json 2>/dev/null) || data=''
           fi
@@ -187,11 +215,18 @@ jobs:
             partial=$(jq '.files | length' <<< "$split")
             other=$(jq '.other' <<< "$split")
             if [ "$total" -eq 0 ]; then
-              title='Semgrep: no new findings'
+              found='no new findings'
             elif [ "$total" -eq 1 ]; then
-              title='Semgrep: 1 new finding'
+              found='1 new finding'
             else
-              title="Semgrep: $total new findings"
+              found="$total new findings"
+            fi
+            if [ "$SCAN_EXIT" = 0 ]; then
+              title="Semgrep: $found"
+            elif [ "$total" -eq 0 ]; then
+              title='Semgrep blocks this pull request'
+            else
+              title="Semgrep blocks this pull request: $found"
             fi
             if [ "$partial" -eq 1 ]; then
               title="$title, 1 file only partly scanned"
@@ -238,7 +273,7 @@ jobs:
               fi
               if [ "$total" -gt 0 ]; then
                 echo
-                jq -r '.results[:10][] | "- `\(.path | tostring | gsub("[`\\\\\\x00-\\x1f\\x7f]"; "")):\(.start.line)` \(.check_id | gsub("`"; "")) (\(.extra.severity))"' <<< "$data"
+                jq -r '.results[:10][] | "- `\(.path | tostring | gsub("[`\\\\\\x00-\\x1f\\x7f]"; "")):\(.start.line)` \(.check_id | gsub("`"; "")) (\(.extra.severity), confidence \(.extra.confidence // "unknown"))"' <<< "$data"
                 if [ "$total" -gt 10 ]; then
                   echo "- ... and $((total - 10)) more"
                 fi
@@ -246,10 +281,21 @@ jobs:
               echo
               echo "[Workflow run]($RUN_URL) | [Findings on the platform]($platform)"
             } > comment.md
-          else
+          elif [ "$SCAN_EXIT" = 1 ]; then
             {
               echo "$marker"
-              echo '### Semgrep: the scan produced no result'
+              echo '### Semgrep blocks this pull request'
+              echo
+              echo "See the [workflow run]($RUN_URL) or the [platform]($platform) for the findings."
+            } > comment.md
+          else
+            title='Semgrep: the scan failed'
+            if [ "$SCAN_EXIT" = 0 ]; then
+              title='Semgrep: the scan produced no result'
+            fi
+            {
+              echo "$marker"
+              echo "### $title"
               echo
               echo "See the [workflow run]($RUN_URL) for the reason."
             } > comment.md
