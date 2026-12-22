@@ -264,7 +264,8 @@ PLACES = {
 # fmt: on
 FALSY = ("", 0, False, None)
 NOT_A_LIST = (*FALSY, {})
-NOT_A_DICT = (*FALSY, [])
+# No None: see ``read_operations`` in the gate.
+NOT_A_DICT = ("", 0, False, [])
 NOT_A_COUNT = ("", False, None, [], {}, "3", True, 2.5)
 WRONG_VALUES = {
     "errors": NOT_A_LIST,
@@ -360,17 +361,43 @@ EMPTY_VERDICTS = [
 ]
 
 
-@pytest.mark.parametrize("absent", [True, False], ids=["absent", "empty"])
+EMPTY_CASES = [
+    (place, value, reason, blocking)
+    for place, empty, reason, blocking in EMPTY_VERDICTS
+    for value in (MISSING, empty)
+]
+EMPTY_CASES.append(("operations", None, "scan did not finish", 1))
+
+
 @pytest.mark.parametrize(
-    ("place", "empty", "reason", "blocking"), EMPTY_VERDICTS, ids=[c[0] for c in EMPTY_VERDICTS]
+    ("place", "value", "reason", "blocking"),
+    EMPTY_CASES,
+    ids=[f"{c[0]}-{'absent' if c[1] is MISSING else repr(c[1])}" for c in EMPTY_CASES],
 )
-def test_an_absent_key_reads_like_the_empty_value(run, place, empty, reason, blocking, absent):
+def test_an_absent_key_reads_like_the_empty_value(run, place, value, reason, blocking):
     """A report may leave a key out; the empty value of the right type means the same."""
-    detail = run(**PLACES[place](MISSING if absent else empty))
+    detail = run(**PLACES[place](value))
 
     assert sorted(t["incomplete"] for t in detail["tools"].values()) == ["", "", reason]
     assert detail["tools"]["schemathesis"]["errored"] == 0
     assert detail["blocking"] == blocking
+
+
+def test_a_run_that_never_loaded_the_schema_keeps_its_reason_and_its_error(run):
+    """Schemathesis then writes ``null`` operations, which is not an odd shape."""
+    report = _schemathesis_report(
+        [],
+        complete=False,
+        stop_reason="error",
+        operations=None,
+        errors=[{"title": "Schema Loading Error", "count": 1}],
+    )
+
+    detail = run(schemathesis=report, rcs=(2, 0, 0))
+
+    tool = detail["tools"]["schemathesis"]
+    assert (tool["incomplete"], tool["errored"]) == ("unexpected exit code", 1)
+    assert detail["blocking"] == 1
 
 
 @pytest.mark.parametrize("rcs", [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 2, 0), (0, 0, 2)])
