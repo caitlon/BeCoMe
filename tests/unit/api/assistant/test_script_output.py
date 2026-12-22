@@ -19,9 +19,10 @@ _ROOT = Path(__file__).resolve().parents[4]
 _SCRIPTS = _ROOT / "scripts" / "assistant"
 
 # Runs a script, with the function ``PATCHED`` names replaced by one that logs an exception as
-# the application and as a library would, and then raises, or finishes a build.
+# the application and as a library would, loses a thread and a finaliser and then raises, or by
+# one that finishes a build.
 _RUN = """
-import importlib, logging, os, runpy, sys
+import importlib, logging, os, runpy, sys, threading
 
 from tests import network_guard
 
@@ -38,8 +39,21 @@ def report():
         logging.getLogger("some_library").warning("lost %s", exc, exc_info=True)
 
 
+class Finalised:
+    def __del__(self):
+        raise RuntimeError(marker)
+
+
+def lose():
+    raise LookupError(marker)
+
+
 def fail(*args, **kwargs):
     report()
+    thread = threading.Thread(target=lose)
+    thread.start()
+    thread.join()
+    Finalised()
     raise RuntimeError(marker)
 
 
@@ -118,7 +132,8 @@ def _run(
 def test_a_failed_run_names_its_exceptions_without_their_text(tmp_path, script, arguments, patched):
     """
     GIVEN a run in which the application and a library log an exception that holds a marker
-    WHEN the run then ends on another exception with that marker
+    AND a thread and a finaliser each end on an exception with that marker
+    WHEN the run then ends on another one
     THEN the script exits with 1 and prints nothing on stdout
     AND stderr has each record, the types and the frame that raised, without the marker
     """
@@ -136,6 +151,10 @@ def test_a_failed_run_names_its_exceptions_without_their_text(tmp_path, script, 
     assert ended.out == ""
     assert "own record\n" in ended.err
     assert "lost %s [" in ended.err
+    assert "Unhandled exception in a thread\n" in ended.err
+    assert "\nLookupError\n" in ended.err
+    assert "Unraisable exception\n" in ended.err
+    assert "in __del__\n" in ended.err
     assert "Unhandled exception ended the process\n" in ended.err
     assert "in fail\n" in ended.err
     assert ended.err.rstrip().endswith("RuntimeError")

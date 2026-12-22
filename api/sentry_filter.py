@@ -288,11 +288,9 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     """Reduce the request data of an event to what the error tracker may receive.
 
     Called by :func:`filter_event` for every event it keeps, the logging integration's and the
-    SDK's unraisable-exception hook's included (that hook handles unraisable exceptions outside
-    the app's lifespan; inside it the app's own hook logs them and the logging integration reports
-    them). Keeps the request headers named in ``ALLOWED_REQUEST_HEADERS``, drops cookies, body,
-    environment and query string, removes the client address from the user, and removes the ``ip``
-    field from the data of log breadcrumbs and from the event extras. In the breadcrumb of an
+    SDK's unraisable-exception hook's included. Keeps the request headers named in
+    ``ALLOWED_REQUEST_HEADERS``, drops cookies, body, environment and query string, removes the
+    client address from the user, and removes the ``ip`` field from the data of log breadcrumbs and from the event extras. In the breadcrumb of an
     outgoing request it cuts the credentials, the query and the fragment off ``url`` and
     ``url.full``, drops such an address when it cannot be parsed, and drops ``http.query``,
     ``http.fragment``, ``url.query`` and ``url.fragment``. It also sets the ``value`` of every

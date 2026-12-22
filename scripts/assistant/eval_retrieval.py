@@ -38,7 +38,7 @@ from api.assistant.rag.models import LlamaServerReranker, make_chat_model, make_
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig, RetrievedChunk
 from api.assistant.rag.store import make_engine, open_store
 from api.config import get_settings
-from api.error_hooks import install_process_hook
+from api.error_hooks import install_process_hooks
 
 
 def _title_to_path(repo_root: Path) -> dict[str, str]:
@@ -386,5 +386,5 @@ async def _main() -> None:
 
 
 if __name__ == "__main__":
-    install_process_hook()
+    install_process_hooks()
     asyncio.run(_main())

@@ -73,7 +73,7 @@ from api.data.example_project import EXAMPLE_EXPERTS
 from api.db.engine import _is_local_database, create_db_and_tables, get_engine
 from api.db.models import CalculationResult, MemberRole, Project, ProjectMember, User
 from api.db.utils import utc_now
-from api.error_hooks import install_process_hook
+from api.error_hooks import install_process_hooks
 from api.schemas.calculation import FuzzyNumberOutput
 from api.schemas.project import ProjectCreate
 from api.services.agreement_level import derive_agreement
@@ -439,5 +439,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    install_process_hook()
+    install_process_hooks()
     sys.exit(main())
