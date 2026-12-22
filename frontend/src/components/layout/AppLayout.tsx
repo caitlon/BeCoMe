@@ -12,7 +12,7 @@ interface AppLayoutProps {
  *
  * App.tsx puts every group of routes into this one component at the same depth, so React keeps
  * the same navbar when a navigation crosses from one group to another. A link that is pressed
- * while a page arrives is then still there at the release, and the browser sends the click.
+ * while a page arrives is then the same element at the release, which a click needs.
  */
 export function AppLayout({ guard }: AppLayoutProps) {
   const { isAuthenticated } = useAuth();
