@@ -1084,14 +1084,8 @@ def _mark_cuts(
     for start, (end, opens) in parts.items():
         if opens or address_rule:
             cuts[end] = (start, end, _DROPPED)
-    passed = 0
-    for found in _MINUS.finditer(text):
-        minus, after = found.span()
-        if addresses[minus] or minus < passed:
-            continue
-        digit = _digit_after(text, parts, after)
-        if digit is None or not _is_signed(read, minus):
-            continue
+    for minus, digit in _signs(read, parts, addresses):
+        after = minus + 1
         # A grounding keeps what stood between the sign and its digit, in front of the sign.
         kept = "" if address_rule else text[after:digit].replace("_", _DROPPED)
         if minus in cuts:
@@ -1102,8 +1096,28 @@ def _mark_cuts(
             for end in range(after + 1, digit + 1):
                 cuts.pop(end, None)
             cuts[digit] = (after, digit, "")
-        passed = digit
     return tuple(sorted(cuts.values()))
+
+
+def _signs(
+    read: _Reading, parts: dict[int, tuple[int, bool]], addresses: bytearray
+) -> Iterator[tuple[int, int]]:
+    """Find the minus signs of numbers outside every address.
+
+    :param read: The text (see :func:`_decode`).
+    :param parts: The hidden parts (see :func:`_link_parts`).
+    :param addresses: The characters to pass over (see :func:`_address_mask`).
+    :return: The index of each sign and of the digit after it. A sign between the two is none.
+    """
+    passed = 0
+    for found in _MINUS.finditer(read.text):
+        minus = found.start()
+        if addresses[minus] or minus < passed:
+            continue
+        digit = _digit_after(read.text, parts, minus + 1)
+        if digit is not None and _is_signed(read, minus):
+            passed = digit
+            yield minus, digit
 
 
 def _digit_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> int | None:
