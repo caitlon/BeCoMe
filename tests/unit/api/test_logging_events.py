@@ -278,6 +278,27 @@ class TestTokenRejectionLogging:
         assert refused.value.detail == "Could not validate credentials"
         assert refused.value.headers == {"WWW-Authenticate": "Bearer"}
 
+    def test_an_undecodable_refresh_token_gets_the_same_reasons(self):
+        """
+        GIVEN a refresh token signed with another key
+        WHEN it is decoded
+        THEN the record names bad_signature at WARNING, as for an access token
+        """
+        # GIVEN
+        token = _token(key="k" * 32, type="refresh")
+
+        # WHEN
+        with (
+            captured_log_records("api.security") as records,
+            pytest.raises(jwt_module.TokenError, match="Invalid or expired token"),
+        ):
+            jwt_module.decode_refresh_token(token, revocation_store.InMemoryRevocationStore())
+
+        # THEN
+        assert [(r.levelno, r.reason, r.expected_type) for r in records] == [
+            (logging.WARNING, "bad_signature", "refresh")
+        ]
+
     def test_refusal_carries_no_token_string(self):
         """
         GIVEN a refused token
