@@ -44,7 +44,7 @@ MISSING = object()
 FAULT_ROUTE = "/api/v1/dast-control/fault"
 FAULT = f"GET {FAULT_ROUTE}"
 MISSED = "::error::control run: a scanner did not finish or missed the planted fault"
-NOT_STORED = "::error::DAST reports were not stored"
+NOT_STORED = "::warning::DAST reports were not stored, only the totals of this run are left"
 
 
 def _schemathesis_report(failures: list[Any], **overrides: Any) -> dict[str, Any]:
@@ -652,7 +652,7 @@ def _dast_job() -> dict[str, Any]:
 def last_step(tmp_path, tmp_path_factory):
     """Return a function that runs the last step of dast.yml on what the gate left behind.
 
-    It gives the exit code of the step and its ``::error::`` lines.
+    It gives the exit code of the step and its ``::error::`` and ``::warning::`` lines.
     """
     bash = shutil.which("bash")
     if not bash or not shutil.which("jq"):
@@ -681,7 +681,7 @@ def last_step(tmp_path, tmp_path_factory):
             timeout=30,
         )
         lines = done.stdout.splitlines()
-        return done.returncode, [line for line in lines if line.startswith("::error::")]
+        return done.returncode, [x for x in lines if x.startswith(("::error::", "::warning::"))]
 
     return run_step
 
@@ -722,6 +722,11 @@ NORMAL_CASES = {
     "findings": (_findings(HEALTH_PRINT, HEALTH_PRINT), "ok", ["::error::DAST blocking items: 2"]),
     "planted-route": (_findings(), "ok", ["::error::DAST blocking items: 2"]),
     "not-stored": ({}, "failed", [NOT_STORED]),
+    "findings-not-stored": (
+        _findings(HEALTH_PRINT, HEALTH_PRINT),
+        "failed",
+        ["::error::DAST blocking items: 2", NOT_STORED],
+    ),
 }
 # fmt: on
 
@@ -748,21 +753,27 @@ def test_control_run_without_a_judged_detail_fails(last_step, tmp_path, detail):
 
 
 @pytest.mark.parametrize("pushed", ["failed", ""])
-def test_control_run_with_unstored_reports_fails(run, last_step, pushed):
-    """A catch does not make up for lost reports."""
-    run(**_findings())
+@pytest.mark.parametrize(
+    ("overrides", "code", "lines"),
+    [(_findings(), 0, [NOT_STORED]), (_findings(zap=""), 1, [MISSED, NOT_STORED])],
+    ids=["caught", "missed"],
+)
+def test_control_run_with_unstored_reports_is_judged_by_the_scans(
+    run, last_step, overrides, code, lines, pushed
+):
+    """A lost store gives a warning and changes no verdict."""
+    run(**overrides)
 
-    assert last_step(control=True, pushed=pushed) == (1, [NOT_STORED])
+    assert last_step(control=True, pushed=pushed) == (code, lines)
 
 
 @pytest.mark.parametrize(("overrides", "pushed", "errors"), NORMAL_CASES.values(), ids=NORMAL_CASES)
-def test_normal_run_fails_on_blocking_items_and_lost_reports(
-    run, last_step, overrides, pushed, errors
-):
-    """Outside the control run any blocking item fails, on the planted route too."""
+def test_normal_run_fails_on_blocking_items_only(run, last_step, overrides, pushed, errors):
+    """Outside the control run any blocking item fails, and a lost store only warns."""
     run(**overrides)
 
-    assert last_step(control=False, pushed=pushed) == (int(bool(errors)), errors)
+    code = int(any(line.startswith("::error::") for line in errors))
+    assert last_step(control=False, pushed=pushed) == (code, errors)
 
 
 def test_normal_run_without_a_gate_verdict_fails(last_step):
