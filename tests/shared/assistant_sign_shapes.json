@@ -84,6 +84,6 @@
   {"id": "escaped-underscore", "markdown": "3\\_-5", "shown": "3_-5", "reported": ["3", "5"]},
   {"id": "unpaired-star-after-the-minus", "markdown": "-*5", "shown": "-*5", "reported": ["-5"]},
   {"id": "minus-before-underscore-and-bold", "markdown": "-_**5**_", "shown": "-5", "reported": ["-5"]},
-  {"id": "star-left-open-inside-bold", "markdown": "**a *b** 3*-5", "shown": "a *b 3*-5", "reported": ["3", "-5"]}
+  {"id": "star-left-open-inside-italic", "markdown": "_a *b_ 3*-5", "shown": "a *b 3*-5", "reported": ["3", "-5"]}
  ]
 }
