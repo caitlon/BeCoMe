@@ -20,8 +20,8 @@ export function useReloadHold(active: boolean): void {
 
 /**
  * Keeps the app from reloading itself until `work` has settled, and returns it. It is for a
- * request, which outlives the page that sent it and which a reload would cancel: a photo on its
- * way to the server, a file on its way back.
+ * request that outlives the page it was sent from and that a reload would cancel at a loss: a
+ * photo on its way to the server, a file on its way back.
  */
 export function finishBeforeReload<T>(work: Promise<T>): Promise<T> {
   running.add(work);
@@ -32,14 +32,21 @@ export function finishBeforeReload<T>(work: Promise<T>): Promise<T> {
   return work;
 }
 
-/** Resolves once no work given to `finishBeforeReload` is running. */
-export async function runningWorkSettled(): Promise<void> {
+/**
+ * Waits until no work given to `finishBeforeReload` is running.
+ *
+ * @returns Whether all of it succeeded. The person has yet to read about a failure, and a reload
+ *   would wipe the message.
+ */
+export async function runningWorkSucceeded(): Promise<boolean> {
+  let succeeded = true;
   while (running.size > 0) {
-    await Promise.allSettled(running);
-    // A new task, so that whoever waited for the result has gone on: read the body of the
-    // response, which is work again, or saved the file.
+    const results = await Promise.allSettled(running);
+    succeeded &&= results.every((result) => result.status === "fulfilled");
+    // A new task, so that whoever waited for the result has used it, saved the file for one.
     await new Promise((resolve) => setTimeout(resolve));
   }
+  return succeeded;
 }
 
 export function isReloadHeld(): boolean {

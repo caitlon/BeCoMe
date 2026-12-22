@@ -155,13 +155,10 @@ export async function toHttpError(response: Response): Promise<HttpError> {
   return new HttpError(detail || 'An unexpected error occurred', response.status, code);
 }
 
-/**
- * Wraps fetch() so a network-level failure (offline, DNS, CORS) surfaces as a NetworkError.
- * The app does not reload itself while the request, or the reading of its body, is running.
- */
+/** Wraps fetch() so a network-level failure (offline, DNS, CORS) surfaces as a NetworkError. */
 export async function safeFetch(input: string, init: RequestInit): Promise<Response> {
   try {
-    return await finishBeforeReload(fetch(input, init));
+    return await fetch(input, init);
   } catch (cause) {
     const message = cause instanceof Error ? cause.message : 'Network request failed';
     throw new NetworkError(message, { cause });
@@ -208,7 +205,7 @@ class ApiClient {
    * so a CSRF check can never turn this into a 403 -> false "session expired".
    */
   private refreshSession(): Promise<void> {
-    this.refreshInFlight ??= (async () => {
+    this.refreshInFlight ??= finishBeforeReload((async () => {
       const res = await safeFetch(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
@@ -224,7 +221,7 @@ class ApiClient {
       }
     })().finally(() => {
       this.refreshInFlight = null;
-    });
+    }));
     return this.refreshInFlight;
   }
 
@@ -338,10 +335,21 @@ class ApiClient {
     return response;
   }
 
-  private async request<T>(
+  /** One JSON call. A mutation also keeps the app from reloading itself until it is through. */
+  private request<T>(
     endpoint: string,
     options: RequestInit = {},
     opts: { isAuthProbe?: boolean; isRetry?: boolean } = {}
+  ): Promise<T> {
+    const call = this.requestParsed<T>(endpoint, options, opts);
+    const mutates = MUTATING_METHODS.has((options.method ?? 'GET').toUpperCase());
+    return mutates ? finishBeforeReload(call) : call;
+  }
+
+  private async requestParsed<T>(
+    endpoint: string,
+    options: RequestInit,
+    opts: { isAuthProbe?: boolean; isRetry?: boolean }
   ): Promise<T> {
     const response = await this.requestRaw(endpoint, options, opts);
 
@@ -349,7 +357,7 @@ class ApiClient {
       return undefined as T;
     }
 
-    return finishBeforeReload(response.json());
+    return response.json();
   }
 
   /**
@@ -532,7 +540,7 @@ class ApiClient {
   // a file (never rendered), so it stays an opaque record instead of mirroring
   // the backend schema and risking drift.
   async exportData(): Promise<Record<string, unknown>> {
-    return this.request<Record<string, unknown>>('/users/me/export');
+    return finishBeforeReload(this.request<Record<string, unknown>>('/users/me/export'));
   }
 
   async updateCurrentUser(data: UpdateUserInput): Promise<User> {
@@ -560,6 +568,10 @@ class ApiClient {
   }
 
   async uploadPhoto(file: File): Promise<User> {
+    return finishBeforeReload(this.sendPhoto(file));
+  }
+
+  private async sendPhoto(file: File): Promise<User> {
     const formData = new FormData();
     formData.append('file', file);
 
@@ -577,7 +589,7 @@ class ApiClient {
       throw await toHttpError(response);
     }
 
-    return finishBeforeReload(response.json());
+    return response.json();
   }
 
   async deletePhoto(): Promise<void> {
@@ -714,6 +726,15 @@ class ApiClient {
     lang: string,
     theme: 'light' | 'dark'
   ): Promise<Blob> {
+    return finishBeforeReload(this.fetchProjectResult(projectId, format, lang, theme));
+  }
+
+  private async fetchProjectResult(
+    projectId: string,
+    format: 'pdf' | 'csv',
+    lang: string,
+    theme: 'light' | 'dark'
+  ): Promise<Blob> {
     const url =
       `${API_BASE_URL}/projects/${projectId}/result/export` +
       `?format=${format}&lang=${lang}&theme=${theme}`;
@@ -727,7 +748,7 @@ class ApiClient {
       throw await toHttpError(response);
     }
 
-    return finishBeforeReload(response.blob());
+    return response.blob();
   }
 }
 

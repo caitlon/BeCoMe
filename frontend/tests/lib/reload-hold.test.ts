@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { finishBeforeReload, runningWorkSettled } from '@/lib/reload-hold';
+import { finishBeforeReload, runningWorkSucceeded } from '@/lib/reload-hold';
 import { deferred } from '@tests/support/deferred';
 
-describe('runningWorkSettled', () => {
+describe('runningWorkSucceeded', () => {
   it('resolves after whoever waited for the result has used it', async () => {
     const download = deferred<string>();
     const saved: string[] = [];
@@ -12,14 +12,33 @@ describe('runningWorkSettled', () => {
     void (async () => {
       saved.push(await client());
     })();
-    const savedBySettled = runningWorkSettled().then(() => [...saved]);
+    const savedBySettled = runningWorkSucceeded().then(() => [...saved]);
 
     download.resolve('file');
 
     expect(await savedBySettled).toEqual(['file']);
   });
 
-  it('resolves at once when nothing is running', async () => {
-    await expect(runningWorkSettled()).resolves.toBeUndefined();
+  it('is true at once when nothing is running', async () => {
+    await expect(runningWorkSucceeded()).resolves.toBe(true);
+  });
+
+  it('is false when one of several failed, and waits for the others', async () => {
+    const failing = deferred<string>();
+    const slow = deferred<string>();
+    finishBeforeReload(failing.promise).catch(() => {});
+    void finishBeforeReload(slow.promise);
+    let answer: boolean | undefined;
+    const asked = runningWorkSucceeded().then((succeeded) => {
+      answer = succeeded;
+    });
+
+    failing.reject(new Error('refused'));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(answer).toBeUndefined();
+
+    slow.resolve('done');
+    await asked;
+    expect(answer).toBe(false);
   });
 });

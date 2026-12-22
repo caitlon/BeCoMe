@@ -147,32 +147,31 @@ describe('MissingPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('waits for a request of the page the person left, then reloads', async () => {
+  it.each(['before', 'after'])('waits for a request that starts %s the server is asked', async (when) => {
     const upload = deferred<string>();
-    const body = deferred<string>();
-    // As the API client does it: the body is read once the response is there.
-    void finishBeforeReload(upload.promise).then(() => finishBeforeReload(body.promise));
+    if (when === 'before') void finishBeforeReload(upload.promise);
     render(missingPage());
+    if (when === 'after') void finishBeforeReload(upload.promise);
 
     await serverAnswers(200);
-    await act(async () => upload.resolve('response'));
     expect(reload).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
-    body.resolve('body');
+    upload.resolve('done');
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('waits for a request that fails, too', async () => {
+  it('shows the error screen when that request fails, so that its message stays', async () => {
     const save = deferred<string>();
     finishBeforeReload(save.promise).catch(() => {});
     render(missingPage());
     await serverAnswers(200);
-    expect(reload).not.toHaveBeenCalled();
 
     save.reject(new Error('refused'));
 
-    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('shows the error screen, and cancels nothing, when a request takes longer than ten seconds', async () => {
