@@ -48,6 +48,9 @@ from src.calculators.become_calculator import BeCoMeCalculator
 
 logger = logging.getLogger("api.security")
 
+# One text for a missing project and for one the caller is no member of.
+_PROJECT_NOT_FOUND_DETAIL = "Project not found"
+
 # Bounds on the untrusted Accept-Language header: whatever lies past them is never read.
 _LANGUAGE_HEADER_MAX_CHARS = 200
 _LANGUAGE_HEADER_MAX_RANGES = 10
@@ -349,16 +352,27 @@ class RequireProjectAccess:
         """
         project = project_service.get_project(project_id)
         if not project:
+            # Not access_denied, which the prod alert counts: a stale link to a deleted
+            # project is ordinary traffic.
+            logger.info(
+                "Project not found",
+                extra={
+                    "event": "project_not_found",
+                    "project_id": str(project_id),
+                    "user_id": str(current_user.id),
+                    "required_level": self._access_level.value,
+                },
+            )
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Project not found",
+                detail=_PROJECT_NOT_FOUND_DETAIL,
             )
 
         if not membership_service.is_member(project_id, current_user.id):
             self._log_denied(project_id, current_user.id, "not_member")
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Project not found",
+                detail=_PROJECT_NOT_FOUND_DETAIL,
             )
 
         if self._access_level == AccessLevel.ADMIN and not membership_service.is_admin(
