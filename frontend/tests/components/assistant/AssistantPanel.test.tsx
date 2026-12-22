@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import i18n from '@/i18n';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
+import { isReloadHeld } from '@/lib/reload-hold';
 import { AssistantPanel } from '@/components/assistant/AssistantPanel';
 import type { AssistantMessage } from '@/components/assistant/useAssistantChat';
 import '@/components/assistant/i18n';
@@ -53,10 +54,11 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AssistantPanel>>
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
   const onOpenChange = vi.fn();
-  render(<AssistantPanel open onOpenChange={onOpenChange} projectId={null} userId="u1" mode="workflow" {...props} />, {
-    wrapper,
-  });
-  return { onOpenChange, client };
+  const { unmount } = render(
+    <AssistantPanel open onOpenChange={onOpenChange} projectId={null} userId="u1" mode="workflow" {...props} />,
+    { wrapper },
+  );
+  return { onOpenChange, client, unmount };
 }
 
 function OpenerHarness() {
@@ -226,6 +228,45 @@ describe('AssistantPanel', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
 
       expect(chat.cancel).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('reload hold', () => {
+    it.each([
+      ['an empty draft', ''],
+      ['a draft of blanks only', '  \n '],
+    ])('leaves a reload free with %s', (_name, draft) => {
+      chat = makeChat({ draft });
+      renderPanel();
+
+      expect(isReloadHeld()).toBe(false);
+    });
+
+    it.each([
+      ['holds', 'open', true],
+      ['leaves free', 'closed', false],
+    ])('%s a reload while a question is typed in a panel that is %s', (_verb, _state, open) => {
+      chat = makeChat({ draft: 'Why?' });
+      renderPanel({ open });
+
+      expect(isReloadHeld()).toBe(open);
+    });
+
+    it.each([true, false])('holds a reload while an answer is running (open: %s)', (open) => {
+      chat = makeChat({ messages: [answered[0]], isPending: true });
+      renderPanel({ open });
+
+      expect(isReloadHeld()).toBe(true);
+    });
+
+    it('lets go of the reload when it unmounts', () => {
+      chat = makeChat({ draft: 'Why?' });
+      const { unmount } = renderPanel();
+      expect(isReloadHeld()).toBe(true);
+
+      unmount();
+
+      expect(isReloadHeld()).toBe(false);
     });
   });
 

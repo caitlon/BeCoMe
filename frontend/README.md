@@ -12,6 +12,7 @@ React frontend for BeCoMe (Best Compromise Mean), the system that aggregates exp
 - [Internationalisation](#internationalisation)
 - [Accessibility](#accessibility)
 - [Layout](#layout)
+- [Open tabs and deploys](#open-tabs-and-deploys)
 - [Assistant](#assistant)
 - [Server rendering](#server-rendering)
 - [Testing](#testing)
@@ -183,6 +184,36 @@ On a change of pathname `Navbar` closes the mobile menu and the profile menu, dr
 look and gives an assistant button that threw while rendering a new try.
 `PageShell` draws the rest of a page's frame: the background, `main` and the footer.
 
+## Open tabs and deploys
+
+Every page is a chunk of its own with a hash in its name. A deploy removes the old files, and nginx
+answers 404 for them, so a tab that was open before the deploy cannot load its next page.
+
+`lazyPage` (`src/lib/lazy-page.ts`), which `src/App.tsx` uses for every page in place of `React.lazy`,
+turns that failure into `MissingPage`. It shows the loading placeholder, asks the server for the
+current address with a `HEAD` request and, when the server answers, reloads. The address is already
+the one the person asked for, and its HTML names the new chunks. The person sees the page after one
+full load.
+
+The error screen with its reload button appears instead in these cases:
+
+- The page fails again after that load. The first page of a document is never reloaded, because the
+  document is fresh and would ask for the same file. This is what rules out a loop, and it needs no
+  record in the browser's storage.
+- The server does not answer within ten seconds, or answers with a 5xx status. A reload would replace
+  the app with the browser's own offline page or a proxy's error page.
+- Something that a reload would lose holds it for more than ten seconds. `MissingPage` waits that long
+  for it to end. It can be a mutation, a download or a session refresh that is still running
+  (`finishBeforeReload` in `src/lib/api.ts`), the check of a session that seems to have ended
+  (`AuthContext`), an error message on screen (`Toaster`), or the assistant, when it is answering or
+  its open panel holds a typed question. The last two stay on
+  screen through a navigation and use `useReloadHold` (`src/lib/reload-hold.ts`). Any other part that
+  outlives a page and holds unsaved input should do the same.
+
+Sentry gets an event only when the error screen appears. Only pages reload the document. A chunk that
+belongs to no navigation, such as the assistant's, uses `React.lazy` or a plain `import()`, because
+the person is still on the page and may be typing.
+
 ## Assistant
 
 The assistant panel is behind the build flag `VITE_ASSISTANT_ENABLED`. It is off by default,
@@ -328,6 +359,13 @@ The projects in `playwright.config.ts`:
 - `docs-screenshots`: illustrations for the documentation site, not a check. It overwrites
   the tracked images in `docs/user/img/`, so name the project with `--project=` and do not
   rely on a bare `npm run test:e2e`.
+
+`e2e/page-chunk.spec.ts` is the one spec that does not use the dev server, which has no chunks. It
+builds the app into a temporary folder, once per browser, and serves that build (`e2e/built-app.ts`).
+It needs no API:
+```bash
+npx playwright test page-chunk
+```
 
 CI repeats a failed test up to two times. A functional or `wcag-audit` test that passes only on a
 retry leaves its shard green: the run shows a warning with the test, the browser and the first line

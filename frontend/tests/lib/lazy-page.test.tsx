@@ -1,0 +1,115 @@
+import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
+import { Suspense, type ComponentType, type ReactNode } from 'react';
+import { ErrorBoundary } from '@/components/ErrorBoundary';
+import { deferred } from '@tests/support/deferred';
+
+// Hoisted so the same spy reaches the modules re-imported after vi.resetModules().
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock('@sentry/react', () => sentry);
+
+type PageModule = { default: ComponentType };
+
+function inApp(page: ReactNode) {
+  return (
+    <ErrorBoundary>
+      <Suspense fallback={<p>loading</p>}>{page}</Suspense>
+    </ErrorBoundary>
+  );
+}
+
+describe('lazyPage', () => {
+  let lazyPage: typeof import('@/lib/lazy-page').lazyPage;
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let reload: MockInstance;
+
+  beforeEach(async () => {
+    // Whether any page has loaded is module state.
+    vi.resetModules();
+    ({ lazyPage } = await import('@/lib/lazy-page'));
+    sentry.captureException.mockClear();
+    fetchMock = vi.fn().mockResolvedValue({ status: 200 });
+    vi.stubGlobal('fetch', fetchMock);
+    reload = vi.spyOn(globalThis.location, 'reload').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** A page whose chunk arrives or fails when the test says so. */
+  function pageToLoad() {
+    const chunk = deferred<PageModule>();
+    const load = vi.fn(() => chunk.promise);
+    return { Page: lazyPage(load), load, chunk };
+  }
+
+  async function loadAPage() {
+    const { Page, chunk } = pageToLoad();
+    const view = render(inApp(<Page />));
+    await act(async () => chunk.resolve({ default: () => <p>first page</p> }));
+    expect(screen.getByText('first page')).toBeInTheDocument();
+    view.unmount();
+  }
+
+  it('renders a page that loads, and asks the server for nothing', async () => {
+    const { Page, chunk } = pageToLoad();
+    render(inApp(<Page />));
+
+    await act(async () => chunk.resolve({ default: () => <p>the page</p> }));
+
+    expect(screen.getByText('the page')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('leaves the error screen, and no reload, when the first page of the document fails', async () => {
+    const { Page, chunk } = pageToLoad();
+    render(inApp(<Page />));
+    const error = new Error('chunk gone');
+
+    await act(async () => chunk.reject(error));
+
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(sentry.captureException).toHaveBeenCalledWith(error, expect.anything());
+  });
+
+  it('loads the address in full when a page fails after another one loaded', async () => {
+    await loadAPage();
+    const { Page, chunk } = pageToLoad();
+    render(inApp(<Page />));
+
+    await act(async () => chunk.reject(new Error('chunk gone')));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(globalThis.location.href, expect.objectContaining({ method: 'HEAD' }));
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(sentry.captureException).not.toHaveBeenCalled();
+  });
+
+  it('does not reload for a page the person left before it failed, until that page is shown', async () => {
+    await loadAPage();
+    const { Page, load, chunk } = pageToLoad();
+    const view = render(inApp(<Page />));
+    expect(load).toHaveBeenCalledTimes(1);
+    view.rerender(inApp(<p>elsewhere</p>));
+
+    await act(async () => chunk.reject(new Error('chunk gone')));
+
+    expect(screen.getByText('elsewhere')).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(reload).not.toHaveBeenCalled();
+
+    await act(async () => view.rerender(inApp(<Page />)));
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+});

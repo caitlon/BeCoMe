@@ -7,6 +7,7 @@ import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from "@
 import { useMediaQuery } from "@/hooks/use-media-query";
 import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
+import { useReloadHold } from "@/lib/reload-hold";
 import { cn } from "@/lib/utils";
 import type { AssistantConfigResponse, ProjectWithRole } from "@/types/api";
 import { AssistantComposer } from "./AssistantComposer";
@@ -123,6 +124,10 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
   const isDesktop = useMediaQuery("(min-width: 768px)");
   const chat = useAssistantChat({ projectId, userId });
   const { messages, isPending } = chat;
+  // The panel stays through a navigation and a reload would cut a running answer off, also with
+  // the sheet closed. A typed question counts only while the sheet is open: the error screen has
+  // no button that opens it again, so there a hold would save nothing.
+  useReloadHold(isPending || (open && chat.draft.trim() !== ""));
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const clearButtonRef = useRef<HTMLButtonElement>(null);
   // The confirmation belongs to one conversation: another one, or none, does not inherit it.
