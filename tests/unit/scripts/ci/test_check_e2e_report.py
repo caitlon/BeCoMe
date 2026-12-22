@@ -447,7 +447,7 @@ def test_text_of_a_flaky_test_cannot_break_out_of_the_warning_or_the_summary(
 def test_an_error_of_colour_codes_alone_is_a_placeholder(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """GIVEN a flaky test whose error is only colour codes WHEN checked THEN it is named with `?`."""
+    """GIVEN a flaky test whose error is only colour codes WHEN checked THEN it is listed as `?`."""
     report = _flaky_report({"message": "\x1b[31m\x1b[39m"})
 
     assert check.main([str(_write(tmp_path, report))]) == 0

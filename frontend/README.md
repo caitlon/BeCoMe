@@ -323,8 +323,10 @@ The projects in `playwright.config.ts`:
 CI repeats a failed test up to two times. A functional or `wcag-audit` test that passes only on a
 retry leaves its shard green: the run shows a warning with the test, the browser and the first line
 of the error, the job's summary lists all of them, and the shard uploads its HTML report as
-`playwright-flaky-<shard>`, with the trace of the attempt that failed. Treat the warning as a bug
-in the test or in the app. `scripts/ci/check_e2e_report.py` prints it.
+`playwright-flaky-<shard>`. In Firefox and WebKit the report holds the trace of the attempt that
+failed; in Chromium, where tracing every attempt is slow, it holds that attempt's screenshot and
+the trace of the retry. Treat the warning as a bug in the test or in the app.
+`scripts/ci/check_e2e_report.py` prints it.
 
 The visual baselines live in `e2e/visual-regression.spec.ts-snapshots/`. The committed ones are
 Linux renders (`*-linux.png`), and git ignores `*-darwin.png` (`frontend/.gitignore`). A render from a

@@ -39,8 +39,9 @@ export default defineConfig({
     // (scripts/e2e-cert.mjs), so the error it raises is expected and ignored here.
     baseURL: 'https://localhost:8080',
     ignoreHTTPSErrors: true,
-    // Every failed attempt: a test that passes on a retry leaves its trace in the one before.
-    trace: 'retain-on-failure',
+    // Chromium keeps the trace of the first retry. Tracing every attempt there took its tests
+    // on the CI runner from about 120 s to 171 and 212 s, and cost Firefox and WebKit nothing.
+    trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
   projects: [
@@ -56,15 +57,18 @@ export default defineConfig({
     // it was the worker count holding it, not the app. Going to four workers pushed
     // webkit to 32.7s and firefox to 30.7s, and six tests failed on the timeout alone.
     // The number belongs to the browser rather than to how the run was scheduled.
+    //
+    // Both also trace every attempt and keep the failed ones. The tests that pass only on a
+    // retry have all been in these two, and the trace of the retry shows nothing wrong.
     {
       name: 'firefox',
-      use: { ...devices['Desktop Firefox'] },
+      use: { ...devices['Desktop Firefox'], trace: 'retain-on-failure' },
       testIgnore: /visual-regression|wcag-audit|docs-screenshots/,
       timeout: 60_000,
     },
     {
       name: 'webkit',
-      use: { ...devices['Desktop Safari'] },
+      use: { ...devices['Desktop Safari'], trace: 'retain-on-failure' },
       testIgnore: /visual-regression|wcag-audit|docs-screenshots/,
       timeout: 60_000,
     },
