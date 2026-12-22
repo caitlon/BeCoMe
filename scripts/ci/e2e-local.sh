@@ -38,7 +38,7 @@ cleanup() {
     echo "  API server stopped"
   fi
   if docker ps -aq -f name="$CONTAINER_NAME" 2>/dev/null | grep -q .; then
-    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    docker rm -f -v "$CONTAINER_NAME" >/dev/null 2>&1 || true # -v: its data volume too
     echo "  PostgreSQL container removed"
   fi
   echo "Done."
@@ -52,7 +52,7 @@ echo ""
 # 1. Start PostgreSQL
 echo "[1/3] Starting PostgreSQL..."
 if docker ps -aq -f name="$CONTAINER_NAME" 2>/dev/null | grep -q .; then
-  docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+  docker rm -f -v "$CONTAINER_NAME" >/dev/null 2>&1 || true
 fi
 
 # Loopback only: the login is a known one, so on a shared network a port published on
