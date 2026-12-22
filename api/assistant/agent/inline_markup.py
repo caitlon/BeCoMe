@@ -6,13 +6,22 @@ order it is written, by CommonMark's rules: a backslash, a code span, a tag and 
 characters inside them, and a link takes its target. The walk pairs no emphasis; it gives the runs
 that may.
 
-The entry is :func:`inline_markup`; :func:`without_prefixes` prepares the text for it.
+The entry is :func:`read_paragraphs`. :func:`without_prefixes` prepares the text for
+:func:`inline_markup`, which reads one paragraph.
 """
 
 import re
 from bisect import bisect_left
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
+from functools import lru_cache
 from typing import Literal, NamedTuple
+
+from api.assistant.agent.list_numbering import (
+    definition_labels,
+    inline_ranges,
+    with_plain_blanks,
+    without_numeric_definitions,
+)
 
 # The quote and list marks that start a block, and a quote mark that starts another line of it.
 _BLOCK_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))+")
@@ -54,6 +63,10 @@ _TARGET = re.compile(
     )?[ \t\n]*+\)""",
     re.VERBOSE,
 )
+# The most characters a label may hold, so that nested brackets are not all looked up.
+_LABEL_LENGTH = 999
+# The label that follows the text of a reference link.
+_LABEL = re.compile(rf"\[((?:\\[\[\]\\]|[^\[\]]){{1,{_LABEL_LENGTH}}}+)\]")
 
 
 class Markup(NamedTuple):
@@ -64,13 +77,42 @@ class Markup(NamedTuple):
         so after the markup in its text; ``run`` for the stars or underscores that may be emphasis.
     :ivar start: Index of its first character.
     :ivar end: Index after its last character.
-    :ivar text_end: Index of the ``]`` of a link or an image, else 0.
+    :ivar text_end: Index of the ``]`` that ends the text of a link or an image, else 0.
     """
 
     kind: Literal["literal", "autolink", "link", "image", "run"]
     start: int
     end: int
     text_end: int = 0
+
+
+class Paragraphs(NamedTuple):
+    """The inline markup of a whole text.
+
+    :ivar text: The text, with blanks for the quote and list marks before the lines of paragraphs,
+        and a comma for the first bracket of a numeric definition, which the panel shows as text.
+    :ivar markup: The markup of each paragraph and heading, in order.
+    """
+
+    text: str
+    markup: tuple[tuple[Markup, ...], ...]
+
+
+@lru_cache(maxsize=32)
+def read_paragraphs(text: str, defined: bool = False) -> Paragraphs:
+    """Read the inline markup of every paragraph and heading of a text.
+
+    :param text: The answer, with the invisible characters already removed.
+    :param defined: Whether the definitions of the text make links.
+    :return: The markup.
+    :raises ValueError: When markdown-it cannot read the text (a lone surrogate).
+    """
+    blocks = inline_ranges(text)
+    labels = definition_labels(text) if defined else ()
+    unmarked = without_prefixes(without_numeric_definitions(text), blocks)
+    return Paragraphs(
+        unmarked, tuple(tuple(inline_markup(unmarked, *block, labels)) for block in blocks)
+    )
 
 
 def without_prefixes(text: str, blocks: Iterable[tuple[int, int]]) -> str:
@@ -106,25 +148,34 @@ def without_prefixes(text: str, blocks: Iterable[tuple[int, int]]) -> str:
     return "".join(chars)
 
 
-def inline_markup(text: str, start: int, stop: int) -> Iterator[Markup]:
+def inline_markup(
+    text: str, start: int, stop: int, labels: Collection[str] = ()
+) -> Iterator[Markup]:
     """Read the inline markup of one paragraph or heading.
 
     :param text: The text, with blanks for its quote and list marks.
     :param start: Where the block starts.
     :param stop: Where it ends.
+    :param labels: What the definitions of the text define (see :func:`definition_labels`).
     :return: Its markup, in order of where each piece ends.
     """
-    return _Walk(text, start, stop).pieces()
+    return _Walk(text, start, stop, labels).pieces()
+
+
+def _as_label(text: str) -> str:
+    """Write the text between two brackets as :func:`definition_labels` gives a label."""
+    return " ".join(with_plain_blanks(text).split()).lower().upper()
 
 
 class _Walk:
     """A walk over one block, which knows where it stands and which brackets are open."""
 
-    def __init__(self, text: str, start: int, stop: int) -> None:
+    def __init__(self, text: str, start: int, stop: int, labels: Collection[str]) -> None:
         """Start before the first character of the block; the parameters are its caller's."""
         self._text = text
         self._position = start
         self._stop = stop
+        self._labels = labels
         self._ticks: dict[int, list[int]] = {}
         for found in _TICKS.finditer(text, start, stop):
             self._ticks.setdefault(len(found[0]), []).append(found.start())
@@ -175,16 +226,38 @@ class _Walk:
         return None
 
     def _link(self, at: int) -> Markup | None:
-        """Read the link or the image that a closing bracket and a target after it end."""
+        """Read the link or the image that a closing bracket ends, with what follows it."""
         if not self._brackets:
             return None
         start = self._brackets.pop()
         is_image = self._text[start] == "!"
         if start < self._link_end and not is_image:
             return None  # A link holds no other link.
-        target = _TARGET.match(self._text, self._position, self._stop)
-        if target is None:
+        end = self._target_end(start + 1 + is_image, at)
+        if end is None:
             return None
         if not is_image:
-            self._link_end = target.end()
-        return Markup("image" if is_image else "link", start, target.end(), at)
+            self._link_end = end
+        return Markup("image" if is_image else "link", start, end, at)
+
+    def _target_end(self, start: int, at: int) -> int | None:
+        """Find where a link ends whose text lies between two brackets, or None when it is none.
+
+        :param start: Where the text of the link starts.
+        :param at: Index of its closing bracket.
+        :return: The end of an inline target (``[x](u)``), of a defined label (``[x][r]``), of the
+            empty label (``[r][]``) or of the text, when that is a defined label itself (``[r]``).
+        """
+        after = self._position
+        if target := _TARGET.match(self._text, after, self._stop):
+            return target.end()
+        if not self._labels:
+            return None
+        label = _LABEL.match(self._text, after, self._stop)
+        if label and _as_label(label[1]) in self._labels:
+            return label.end()
+        if at - start > _LABEL_LENGTH or _as_label(self._text[start:at]) not in self._labels:
+            return None
+        if not self._text.startswith("[", after, self._stop):
+            return after
+        return after + 2 if self._text.startswith("[]", after, self._stop) else None

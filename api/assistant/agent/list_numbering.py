@@ -17,7 +17,8 @@ goes on from the last list at the same place. So the only numbers the reader can
 1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
 The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
-same reading, and :func:`literal_ranges` its blocks of code and HTML.
+same reading, :func:`literal_ranges` its blocks of code and HTML, and :func:`definition_labels` what
+its link reference definitions define.
 """
 
 import re
@@ -38,9 +39,15 @@ _MARKDOWN = MarkdownIt("commonmark")
 # The same parser without the inline rule, which costs most of the parse and is needed for the few
 # blocks that may carry a title number only (see :func:`_titles`).
 _BLOCKS = MarkdownIt("commonmark").disable("inline")
+# And once more for the link reference definitions alone. The panel's parser takes any address in
+# one, while markdown-it leaves ``[r]: javascript:x`` as text unless its check is off.
+_DEFINITIONS = MarkdownIt("commonmark").disable("inline")
+_DEFINITIONS.validateLink = lambda url: True  # type: ignore[method-assign]
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
+# A no-break space and the like, which CommonMark takes for no blank.
+_OTHER_BLANK = re.compile(r"[^\S \t\r\n]")
 _NEWLINE_KEPT = re.compile(r"(\r\n|\r|\n)")
 # The panel hides a ``[n]:`` line from its parser (``neutraliseDefinitions`` in
 # ``frontend/src/components/assistant/AssistantMarkdown.tsx``), and these are its patterns, with
@@ -93,20 +100,30 @@ _MISREAD_PREFIX = re.compile(
 _HEADING_PREFIX = re.compile(r"#{1,6}[ \t]*")
 
 
-def _escape_definition(line: str) -> str:
+def with_plain_blanks(text: str) -> str:
+    """Write another character for each blank that is none for the panel, one for each kind.
+
+    :param text: A text.
+    :return: One of the same length, whose only blanks are spaces, tabs and line breaks.
+    """
+    return _OTHER_BLANK.sub(lambda found: chr(0xF0000 + ord(found[0])), text)
+
+
+def _escape_definition(line: str, bracket: str) -> str:
     """Escape the opening bracket of a ``[n]:`` line, as the chat panel does.
 
     :param line: One line of the answer.
-    :return: The line, with a backslash before the bracket of a numeric reference definition
+    :param bracket: What to write for the bracket.
+    :return: The line, with ``bracket`` for the first one of a numeric reference definition
         behind its quote and list markers; any other line unchanged.
     """
     rest = _DEFINITION_PREFIX.sub("", line, count=1)
     if not _DEFINITION_LABEL.match(rest):
         return line
-    return f"{line[: len(line) - len(rest)]}\\[{rest[1:]}"
+    return f"{line[: len(line) - len(rest)]}{bracket}{rest[1:]}"
 
 
-def _neutralise_definitions(text: str) -> str:
+def _neutralise_definitions(text: str, bracket: str = "\\[") -> str:
     """Hide the ``[n]:`` lines of a text from the parser, as the chat panel does.
 
     The panel escapes the bracket of a numeric reference definition, so that the line is text and
@@ -119,6 +136,7 @@ def _neutralise_definitions(text: str) -> str:
     markers are the answer's.
 
     :param text: The answer, with the invisible characters already removed.
+    :param bracket: What to write for such a bracket; one character keeps every position.
     :return: The text the panel's parser reads.
     """
     pieces = _NEWLINE_KEPT.split(text)
@@ -134,7 +152,7 @@ def _neutralise_definitions(text: str) -> str:
         if run:
             fence = run
         elif not _INDENTED_CODE.match(line):
-            pieces[index] = _escape_definition(line)
+            pieces[index] = _escape_definition(line, bracket)
     return "".join(pieces)
 
 
@@ -1134,6 +1152,30 @@ def inline_ranges(text: str) -> list[tuple[int, int]]:
         for token in tokens
         if token.type == "inline" and token.map
     ]
+
+
+def without_numeric_definitions(text: str) -> str:
+    """Write a comma for each bracket that the panel escapes, so that no link starts or ends there.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: A text of the same length.
+    """
+    return _neutralise_definitions(text, ",")
+
+
+@lru_cache(maxsize=8)
+def definition_labels(text: str) -> frozenset[str]:
+    """Find the labels that the link reference definitions of a text define.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: Each label with its blanks collapsed and its case folded. The panel escapes a numeric
+        definition, so ``[1]: url`` defines nothing. markdown-it and the panel's parser disagree on
+        a few definitions with an odd address, so a label may be one that the panel does not know.
+    """
+    env: EnvType = {}
+    if "]:" in text:
+        _DEFINITIONS.parse(with_plain_blanks(_neutralise_definitions(text)), env)
+    return frozenset(env.get("references", {}))
 
 
 def literal_ranges(text: str) -> list[tuple[int, int]]:

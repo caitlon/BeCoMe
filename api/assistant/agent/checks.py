@@ -17,8 +17,8 @@ from functools import lru_cache
 from typing import Literal, NamedTuple
 
 from api.assistant.agent.character_references import Reference, find_references
-from api.assistant.agent.inline_markup import inline_markup, without_prefixes
-from api.assistant.agent.list_numbering import break_ranges, inline_ranges
+from api.assistant.agent.inline_markup import Markup, read_paragraphs
+from api.assistant.agent.list_numbering import break_ranges
 from api.utils.invisible import strip_invisible
 
 logger = logging.getLogger(__name__)
@@ -793,34 +793,32 @@ def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
         the text that :func:`_decode` gives.
     """
     try:
-        blocks = inline_ranges(text)
+        unmarked, paragraphs = read_paragraphs(text)
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
     read = _decode(text, every)
-    text = without_prefixes(text, blocks)
     return {
         read.at(end): (read.at(start), makes_sign)
-        for block in blocks
-        for end, (start, makes_sign) in _block_runs(text, *block)
+        for markup in paragraphs
+        for end, (start, makes_sign) in _block_runs(unmarked, markup)
     }
 
 
-def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[int, bool]]]:
+def _block_runs(text: str, markup: Iterable[Markup]) -> Iterator[tuple[int, tuple[int, bool]]]:
     """Read the emphasis runs of one paragraph or heading.
 
     A run in the text of a link pairs inside it only, and the runs around the link pair across it.
     The target of a link, an image and the brackets of an autolink are not shown, so what is before
     a minus that follows one is the last character that is.
 
-    :param text: The text, with blanks for its quote and list marks (see :func:`without_prefixes`).
-    :param start: Where the block starts.
-    :param stop: Where it ends.
+    :param text: The text, with blanks for its quote and list marks.
+    :param markup: The markup of the paragraph (see :func:`read_paragraphs`).
     :return: The end of each run, with its start and whether it makes a minus after it a sign. An
         end that is not shown counts as a run that leaves the sign to what is before it.
     """
     runs: list[tuple[int, int]] = []
     image = (0, 0)  # The last image, which leaves the text of a link around it empty.
-    for piece in inline_markup(text, start, stop):
+    for piece in markup:
         if piece.kind == "run":
             runs.append((piece.start, piece.end))
         elif piece.kind == "autolink":

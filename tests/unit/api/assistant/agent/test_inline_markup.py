@@ -6,14 +6,15 @@ number are rendered in the panel too (``tests/shared/assistant_sign_shapes.json`
 
 import pytest
 
-from api.assistant.agent.inline_markup import inline_markup, without_prefixes
+from api.assistant.agent.inline_markup import inline_markup, read_paragraphs, without_prefixes
 from tests.shared.timing import assert_linear_time
 
 
-def _pieces(text):
+def _pieces(text, labels=()):
     """Return each piece of a one-paragraph text as its kind and its characters."""
     return [
-        (piece.kind, text[piece.start : piece.end]) for piece in inline_markup(text, 0, len(text))
+        (piece.kind, text[piece.start : piece.end])
+        for piece in inline_markup(text, 0, len(text), labels)
     ]
 
 
@@ -79,6 +80,36 @@ def test_a_link_takes_its_target(text, pieces):
 
 
 @pytest.mark.parametrize(
+    ("text", "pieces"),
+    [
+        ("[a][r]*", [("link", "[a][r]"), ("run", "*")]),
+        ("![a][ R\t\n]", [("image", "![a][ R\t\n]")]),
+        ("[r][]*", [("link", "[r][]"), ("run", "*")]),
+        ("[r]*", [("link", "[r]"), ("run", "*")]),
+        ("[r](a b)", [("link", "[r]")]),
+        ("[r](a)", [("link", "[r](a)")]),
+        ("[r][a]", []),
+        ("[r][a", []),
+        ("[a][r][r]", [("link", "[a][r]"), ("link", "[r]")]),
+        ("[a [r] b][r]", [("link", "[r]"), ("link", "[r]")]),
+        (r"[a][\]]", [("link", r"[a][\]]")]),
+        (r"\[r]", [("literal", r"\[")]),
+        ("[a][s]", []),
+        ("![r]*", [("image", "![r]"), ("run", "*")]),
+        ("[a][" + "r" * 1000 + "]", []),
+    ],
+)
+def test_a_defined_label_makes_a_link(text, pieces):
+    """
+    GIVEN brackets, and definitions of the labels ``r`` and an escaped bracket
+    WHEN the markup is read
+    THEN a defined label ends a link after its text, or is the text itself, and one that another
+         label follows is none
+    """
+    assert _pieces(text, {"R", r"\]", "R" * 1000}) == pieces
+
+
+@pytest.mark.parametrize(
     ("text", "blanked"),
     [
         ("> a\n> > b\n>c", "  a\n  > b\n c"),
@@ -103,6 +134,31 @@ def test_the_marks_of_quotes_and_lists_become_blanks(text, blanked):
     assert without_prefixes(text, [(0, len(text))]) == blanked
 
 
+@pytest.mark.parametrize(
+    ("text", "kinds"),
+    [
+        ("[a][r]\n\n[r]: u", ["link"]),
+        ("[a][r]\n\n[r]: javascript:u", ["link"]),
+        ("> [a][R\n> s]\n\n[r s]: u", ["link"]),
+        ("[a][\u00a0r]\n\n[r\u00a0]: u", []),
+        ("[a][r]\n\n[r\u00a0]: u", []),
+        ("[a][r\u2003]\n\n[r\u00a0]: u", []),
+        ("[a][R\u00a0]\n\n[r\u00a0]: u", ["link"]),
+        ("[a][1]\n\n[1]: u", []),
+        ("x [a\n[1]: b](u)", []),
+        ("[a][r]", []),
+    ],
+)
+def test_the_definitions_of_the_text_make_links(text, kinds):
+    """
+    GIVEN a text with a reference link, with a definition of its label or without one
+    WHEN its first paragraph is read
+    THEN the label makes a link where the text defines it, whatever the address is, and a numeric
+         definition is text, as the panel escapes its bracket
+    """
+    assert [piece.kind for piece in read_paragraphs(text, True).markup[0]] == kinds
+
+
 def test_only_the_block_is_read():
     """
     GIVEN a text whose code span closes after the block
@@ -114,14 +170,30 @@ def test_only_the_block_is_read():
 
 @pytest.mark.parametrize(
     "piece",
-    ["<!--", "<?", "<![CDATA[", "<!A ", "<a b='", "<a ", "[a](", "[", '[a](b "', "[a](   ", "`a``"],
-)
+    [
+        "<!--", "<?", "<![CDATA[", "<!A ", "<a b='", "<a ", "[a](", "[", '[a](b "', "[a](   ",
+        "`a``", "[a][r]", "[r]", "[r][", "[a][b", "]", "[a]", "][",
+    ],
+)  # fmt: skip
 def test_the_time_grows_with_the_length(piece):
     """
-    GIVEN a long paragraph of markup that never closes
+    GIVEN a long paragraph of markup that never closes, or of links by definition
     WHEN it is read at a quarter of the length and at the full one
     THEN the time per character stays about the same
     """
     assert_linear_time(
-        lambda n: piece * n, 20_000, lambda text: list(inline_markup(text, 0, len(text)))
+        lambda n: piece * n, 20_000, lambda text: list(inline_markup(text, 0, len(text), {"R"}))
+    )
+
+
+def test_the_time_grows_with_the_depth_of_brackets():
+    """
+    GIVEN brackets nested in each other, with a definition
+    WHEN they are read at a quarter of the depth and at the full one
+    THEN the time per bracket stays about the same
+    """
+    assert_linear_time(
+        lambda n: "[" * n + "]" * n,
+        20_000,
+        lambda text: list(inline_markup(text, 0, len(text), {"R"})),
     )
