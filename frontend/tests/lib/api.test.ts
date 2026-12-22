@@ -820,7 +820,7 @@ describe('ApiClient', () => {
   });
 
   // These four endpoints are the only ones a Turnstile widget guards
-  // (api/auth/turnstile.py). The header is present only when a token was given
+  // (api/human_check.py). The header is present only when a token was given
   // and absent otherwise -- never an empty string -- which is what keeps a build
   // with no sitekey (no widget, no token) working exactly as it did before the
   // check existed.

@@ -14,8 +14,8 @@ from uuid import UUID
 from fastapi import Depends, Header, HTTPException, status
 from sqlmodel import Session
 
-from api.auth.dependencies import CurrentUser
 from api.config import get_settings
+from api.current_user import CurrentUser
 from api.db.models import Project
 from api.db.session import get_session
 from api.services.calculation_service import CalculationService

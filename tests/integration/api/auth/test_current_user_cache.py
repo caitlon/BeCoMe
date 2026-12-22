@@ -11,7 +11,7 @@ from api.services.user_cache import CachedUserData, get_user_cache
 @pytest.mark.asyncio
 async def test_cache_hit_skips_the_database(monkeypatch):
     """A pre-warmed cache entry satisfies get_current_user without a DB call."""
-    from api.auth import dependencies as deps
+    from api import current_user as deps
 
     user_id = uuid4()
     cached = CachedUserData(
@@ -67,7 +67,7 @@ class _MismatchedCache:
 @pytest.mark.asyncio
 async def test_cache_id_mismatch_falls_through_to_the_database(monkeypatch):
     """A cached snapshot whose id disagrees with the token subject is not served."""
-    from api.auth import dependencies as deps
+    from api import current_user as deps
     from api.db.models import User
 
     token_user_id = uuid4()

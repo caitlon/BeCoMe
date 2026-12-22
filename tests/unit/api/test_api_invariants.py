@@ -6,7 +6,7 @@ to the drain's index, a refusal raised as ``HTTPException`` reaches FastAPI's ow
 which logs nothing, and a setting missing from the example env files is invisible to
 whoever deploys. A reviewer cannot be relied on to notice an absence, so these tests do.
 
-The raise rule covers ``api/routes/``, ``api/dependencies.py`` and ``api/auth/dependencies.py``,
+The raise rule covers ``api/routes/``, ``api/dependencies.py`` and ``api/current_user.py``,
 and the log rule covers literal ``logger.<level>(...)`` calls. An allowlist entry carries the
 reason; a stale entry fails too.
 """
@@ -29,7 +29,7 @@ from tests.unit.api.test_route_authorization import _api_routes, _route_key
 
 ROOT = Path(__file__).resolve().parents[3]
 API_ROOT = ROOT / "api"
-DEPENDENCY_MODULES = (API_ROOT / "dependencies.py", API_ROOT / "auth" / "dependencies.py")
+DEPENDENCY_MODULES = (API_ROOT / "dependencies.py", API_ROOT / "current_user.py")
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 LOG_METHODS = frozenset({"debug", "info", "warning", "error", "exception", "critical", "log"})
 MIN_LOG_CALLS = 100
@@ -53,7 +53,7 @@ RAISES_NEEDING_NO_RECORD: dict[str, str] = {
 
 # Handlers whose direct raises need no record of their own, keyed (file, caught class).
 LOGGED_ON_CONSTRUCTION: dict[tuple[str, str], str] = {
-    ("api/auth/dependencies.py", "TokenError"): (
+    ("api/current_user.py", "TokenError"): (
         "_reject in api/auth/jwt.py logs token_rejected when it builds the error, so a second "
         "record would double it."
     ),
@@ -730,7 +730,7 @@ class TestRoutesThatRaiseHttpExceptionLog:
             ),
             pytest.param(
                 HANDLER_SNIPPET.format(caught="TokenError"),
-                "api/auth/dependencies.py",
+                "api/current_user.py",
                 [False],
                 id="token-error-handler",
             ),
@@ -742,7 +742,7 @@ class TestRoutesThatRaiseHttpExceptionLog:
             ),
             pytest.param(
                 HANDLER_SNIPPET.format(caught="(TokenError, ValueError)"),
-                "api/auth/dependencies.py",
+                "api/current_user.py",
                 [True],
                 id="token-error-in-a-tuple",
             ),

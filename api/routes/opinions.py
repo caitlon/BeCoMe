@@ -10,7 +10,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 
-from api.auth.dependencies import CurrentUser
+from api.current_user import CurrentUser
 from api.dependencies import (
     ProjectMember,
     get_calculation_service,

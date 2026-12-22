@@ -38,7 +38,6 @@ api/
 │   ├── jwt.py              # Token creation/validation (rotation family / sid)
 │   ├── password.py         # Password hashing (bcrypt)
 │   ├── cookies.py          # HttpOnly session cookies + CSRF token helpers
-│   ├── dependencies.py     # CurrentUser dependency (cookie or Bearer)
 │   ├── revocation_store.py # Token revocation store (in-memory / Redis)
 │   ├── login_throttle.py   # Lockouts: failed logins, activation guesses, current-password checks
 │   ├── email_throttle.py   # Per-address cooldown for reset and activation emails
@@ -96,6 +95,8 @@ api/
 ├── logging_config.py   # Centralized logging + JSON formatter (test/prod)
 ├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
+├── current_user.py     # CurrentUser dependency (cookie or Bearer)
+├── human_check.py      # Turnstile check of a route
 ├── exceptions.py       # API exception hierarchy
 ├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
 ├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event

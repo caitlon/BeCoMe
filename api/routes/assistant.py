@@ -29,8 +29,8 @@ from api.assistant.deps import (
 from api.assistant.errors import AssistantUnavailableError, AssistantUpstreamError
 from api.assistant.exception_handlers import INTERNAL_ERROR_DETAIL, UNAVAILABLE_DETAIL
 from api.assistant.sse import KEEP_ALIVE, format_event
-from api.auth.dependencies import CurrentUser
 from api.config import Settings, get_settings
+from api.current_user import CurrentUser
 from api.schemas.assistant import AssistantChatResponse, AssistantConfigResponse
 
 router = APIRouter(prefix="/api/v1/assistant", tags=["assistant"])

@@ -267,10 +267,9 @@ pytest_add_cli_args_test_selection = [
 # collects, and coverage would only slow every mutant run down.
 pytest_add_cli_args = ["-o", "addopts=", "-p", "tests.mutmut_support"]
 
-# Layer boundaries of the backend, checked by `uv run lint-imports` in CI. The
-# ignore_imports list is the violations that exist today: a baseline to shrink over
-# time, not patterns to copy. A new violation fails the check, and so does a listed one
-# that has been fixed but not deleted from the list (unmatched ignores are errors).
+# Layer boundaries of the backend, checked by `uv run lint-imports` in CI. No import is
+# exempt: import-linter leaves an ignored import out of its graph, so a cycle that closes
+# through one would pass.
 [tool.importlinter]
 root_packages = ["src", "api"]
 # Needed so a contract can name sqlmodel and sqlalchemy.
@@ -297,12 +296,14 @@ type = "layers"
 # Order measured on the import graph: services import schemas, schemas import db models and
 # utils, and db imports neither; utils is lowest so generic helpers stay free of the app.
 # auth is below services because services use its password hashing and its email hash for
-# logs. Two of its modules, the sign-in dependencies and the Turnstile check, use services
-# and api.dependencies the other way; with auth above services the list below would be longer.
+# logs. The sign-in dependencies (current_user) and the Turnstile check (human_check) use
+# services, so they are layers of their own above them.
 layers = [
     "api.main",
     "api.routes",
+    "api.human_check",
     "api.dependencies",
+    "api.current_user",
     "api.middleware",
     "api.services",
     "api.auth",
@@ -310,25 +311,3 @@ layers = [
     "api.db",
     "api.utils",
 ]
-# Existing upward imports, to be removed over time; not allowed patterns.
-ignore_imports = [
-    "api.auth.dependencies -> api.services.user_cache",
-    "api.auth.dependencies -> api.services.user_service",
-    "api.auth.turnstile -> api.dependencies",
-    "api.auth.turnstile -> api.services.turnstile_service",
-]
-
-[[tool.importlinter.contracts]]
-name = "Services do not use the sign-in dependencies or the Turnstile check"
-type = "forbidden"
-# The layers contract drops the imports it ignores, so it cannot see a cycle that closes
-# through one of them. These two modules import services, so no service may import them.
-source_modules = ["api.services"]
-forbidden_modules = ["api.auth.dependencies", "api.auth.turnstile"]
-
-[[tool.importlinter.contracts]]
-name = "Dependencies and middleware do not use the Turnstile check"
-type = "forbidden"
-# For the same reason: the Turnstile check imports api.dependencies.
-source_modules = ["api.dependencies", "api.middleware"]
-forbidden_modules = ["api.auth.turnstile"]

@@ -8,10 +8,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 
-from api.auth.dependencies import CurrentUser, CurrentUserFresh
 from api.auth.logging import log_account_deletion, log_data_export, log_password_change
 from api.auth.login_throttle import LoginThrottle, get_current_password_throttle
 from api.auth.revocation_store import RevocationStore, get_revocation_store
+from api.current_user import CurrentUser, CurrentUserFresh
 from api.db.models import Project, User
 from api.dependencies import (
     get_calculation_service,

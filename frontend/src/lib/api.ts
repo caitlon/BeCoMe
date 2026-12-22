@@ -40,7 +40,7 @@ const CSRF_HEADER = 'X-CSRF-Token';
 
 /**
  * Carries a Cloudflare Turnstile token on the four endpoints open to anonymous
- * callers. The API reads the same name (api/auth/turnstile.py) and answers 403
+ * callers. The API reads the same name (api/human_check.py) and answers 403
  * when the token is missing, spent, or minted for another form.
  */
 const TURNSTILE_HEADER = 'X-Turnstile-Token';

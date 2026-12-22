@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
 
-from api.auth.dependencies import (
+from api.current_user import (
     get_current_token_payload,
     get_current_user,
     get_current_user_fresh,
