@@ -292,7 +292,7 @@ forbidden_modules = ["sqlmodel", "sqlalchemy", "api.db.engine", "api.db.session"
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "Backend layers: main, routes, dependencies, middleware, services, auth, schemas, db, utils"
+name = "Backend layers"
 type = "layers"
 # Order measured on the import graph: services import schemas, schemas import db models and
 # utils, and db imports neither; utils is lowest so generic helpers stay free of the app.
@@ -320,3 +320,11 @@ ignore_imports = [
     "api.auth.turnstile -> api.dependencies",
     "api.auth.turnstile -> api.services.turnstile_service",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Services do not use the sign-in dependencies or the Turnstile check"
+type = "forbidden"
+# The layers contract drops the imports it ignores, so it cannot see a cycle that closes
+# through one of them. These two modules import services, so no service may import them.
+source_modules = ["api.services"]
+forbidden_modules = ["api.auth.dependencies", "api.auth.turnstile"]
