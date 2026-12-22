@@ -98,6 +98,7 @@ describe('cleanChecks', () => {
         ungrounded_numbers: [],
         project_name_numbers: ['2026', 5, '3'],
         expert_name_numbers: ['7'],
+        scale_unit_numbers: ['1000', null],
       })
     ).toEqual({
       citations_valid: true,
@@ -105,13 +106,26 @@ describe('cleanChecks', () => {
       ungrounded_numbers: [],
       project_name_numbers: ['2026', '3'],
       expert_name_numbers: ['7'],
+      scale_unit_numbers: ['1000'],
     });
   });
 
   it('keeps an empty name-number list as empty', () => {
     expect(
-      cleanChecks({ citations_valid: true, numbers_grounded: true, ungrounded_numbers: [], project_name_numbers: [] })
-    ).toEqual({ citations_valid: true, numbers_grounded: true, ungrounded_numbers: [], project_name_numbers: [] });
+      cleanChecks({
+        citations_valid: true,
+        numbers_grounded: true,
+        ungrounded_numbers: [],
+        project_name_numbers: [],
+        scale_unit_numbers: [],
+      })
+    ).toEqual({
+      citations_valid: true,
+      numbers_grounded: true,
+      ungrounded_numbers: [],
+      project_name_numbers: [],
+      scale_unit_numbers: [],
+    });
   });
 
   it.each([
@@ -126,6 +140,7 @@ describe('cleanChecks', () => {
         ungrounded_numbers: [],
         project_name_numbers: bad,
         expert_name_numbers: bad,
+        scale_unit_numbers: bad,
       })
     ).toEqual({ citations_valid: true, numbers_grounded: true, ungrounded_numbers: [] });
   });
