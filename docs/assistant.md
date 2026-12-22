@@ -333,16 +333,16 @@ the start of the text and after whitespace, an opening bracket, a separator or a
 of a sentence or an ordinal, after a unit such as `%` or `°`, or after another hyphen, plus or minus
 (`5--7`, `+-5`, `+/-5`). Quotes, pipes, tildes, backticks, backslashes, currency signs and pictures
 decide nothing by themselves, so what stands before them does: `"-5"` is signed and `"3"-5` is a
-range. A currency sign after a number and blanks belongs to that number, so `5 €-7 €` is a range.
+range. A currency sign after an amount belongs to that amount, so `5 €-7 €` and `5 mil. €-7 mil. €`
+are ranges, while `the change €-5` is signed.
 For the sign alone, the check also pairs runs of stars and of underscores by CommonMark's rules,
-inside one paragraph. A run right before the minus makes it a sign when it opens or can open
-emphasis (`**-5**`) and when it is a star the panel shows, as in a product or a power (`2*-5`,
-`2**-5`). A run that closes emphasis is looked through, so `**3**-5` is a range and `**Change:**-5`
-is -5. Runs and backticks between a sign and its digit are removed, so `-**5**` and `` -`5` `` are
--5 and `[4,-_5]` reads 4 and -5 with no citation formed. The pairing has limits. It reads no other
-markup, so a mark in a code span or a link is paired as text: after `[*](x)`, the `3*-5` that
-follows reads as 3 and 5. A run between a minus and its digit that pairs with nothing, as in `-*5`,
-is read as part of a signed number too.
+inside one paragraph and against the ten nearest open runs. A run right before the minus makes it a
+sign when it opens or could open emphasis (`**-5**`) and when it is a star the panel shows, as in a
+product or a power (`2*-5`, `2**-5`). A run that closes emphasis is looked through, so `**3**-5` is a
+range and `**Change:**-5` is -5, and so is an underscore that can open nothing (`x_-5`). Runs and
+backticks between a sign and its digit are removed, so `-**5**` and `` -`5` `` are -5 and `[4,-_5]`
+reads 4 and -5 with no citation formed. A run that pairs with nothing there, as in `-*5`, is removed
+too, so the number is checked with a sign, as a number beside a literal underscore is checked.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or

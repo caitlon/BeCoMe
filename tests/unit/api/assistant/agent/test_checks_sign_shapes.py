@@ -13,6 +13,7 @@ from pathlib import Path
 
 import pytest
 
+from api.assistant.agent import checks
 from api.assistant.agent.checks import _OPEN_RUNS_TRIED, find_ungrounded_numbers
 from tests.shared.timing import assert_linear_time
 
@@ -99,6 +100,29 @@ class TestGroundingOfSignedShapes:
 class TestWhatTheSignRuleLeaves:
     """The readings the sign rule must not change, and the limits of its pairing."""
 
+    @pytest.mark.parametrize(
+        "end", list(checks._NO_SIGN_AFTER) + list("a7)]\uff05\u2103\u33a1\u2122")
+    )
+    def test_a_minus_after_the_end_of_a_number_or_a_word_is_no_sign(self, end):
+        """
+        GIVEN a minus right after a character that ends a number, a word or a sentence
+        WHEN the numbers are checked
+        THEN the number after it has no sign
+        """
+        assert find_ungrounded_numbers(f"x{end}-5", [])[-1:] == ["5"]
+
+    @pytest.mark.parametrize(
+        "mark", list("\"'|~`\\_\u201c\u201d\u00ab\u00bb\u20ac\u2605\u00b4\u0301")
+    )
+    def test_what_stands_before_a_quote_or_the_like_decides(self, mark):
+        """
+        GIVEN a minus right after a character that stands on both sides of a number
+        WHEN a blank or a number comes before that character
+        THEN the minus is a sign after the blank and none after the number
+        """
+        assert find_ungrounded_numbers(f"x {mark}-5", []) == ["-5"]
+        assert find_ungrounded_numbers(f"3{mark}-5", []) == ["3", "5"]
+
     @pytest.mark.parametrize("answer", ['see https://a.b/"-5"', "[x](http://a.b/*-5*)"])
     def test_a_sign_inside_an_address_stays_unread(self, answer):
         """
@@ -133,7 +157,12 @@ class TestWhatTheSignRuleLeaves:
 
     @pytest.mark.parametrize(
         ("answer", "reported"),
-        [("3 \u20ac-5", ["3", "5"]), ("3\n\u20ac-5", ["3", "-5"]), ("3\n\n\u20ac-5", ["3", "-5"])],
+        [
+            ("3 \u20ac-5", ["3", "5"]),
+            ("3 and \u20ac-5", ["3", "-5"]),
+            ("3\n\u20ac-5", ["3", "-5"]),
+            ("3\n\n\u20ac-5", ["3", "-5"]),
+        ],
     )
     def test_a_currency_sign_belongs_to_a_number_of_its_own_line_only(self, answer, reported):
         """
@@ -179,6 +208,8 @@ class TestWhatTheSignRuleLeaves:
             (lambda n: "1 \u20ac-" * n + "1", 20_000),
             (lambda n: "-****" * n + "5", 20_000),
             (lambda n: "-" + "*`" * n + "5", 40_000),
+            (lambda n: "[*a](b) `*` " * n + "3*-5", 10_000),
+            (lambda n: "- *a\n> \n" * n + "3*-5", 10_000),
         ],
         ids=[
             "stars-digits-minuses",
@@ -188,6 +219,8 @@ class TestWhatTheSignRuleLeaves:
             "amounts",
             "minus-and-stars",
             "runs-before-the-digit",
+            "links-and-code",
+            "short-blocks",
         ],
     )
     def test_the_time_grows_with_the_length(self, build, size):

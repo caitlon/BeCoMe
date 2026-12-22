@@ -214,7 +214,7 @@ _SIGN_PREFIXES = "([{=,;:"
 # After one of these it is not: a sentence or an ordinal ends (``3.-5. krok``), a unit ends a number
 # (``5%-7%``, ``5\u00b0-7\u00b0``), a second hyphen or minus makes a dash (``5--7``), and
 # ``+-5`` is a typed plus-minus sign.
-_NO_SIGN_AFTER = ".!?\u2026%\u2030\u2031\u00b0\u2032\u2033+-\u2212\u2010\u2011"
+_NO_SIGN_AFTER = ".!?%\u2030\u2031\u00b0\u2032+-\u2212\u2010"
 # These say nothing by themselves, because they stand on both sides of a number: what is before
 # them decides. The typographic quotes, the currency signs and the pictures are found by category.
 _SEEN_THROUGH = "\"'|~`\\_"
@@ -507,10 +507,27 @@ def _scan_numbers(text: str) -> list[_Token]:
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
-# A backslash with what it escapes, an emphasis run, or the blank line that ends a paragraph.
-_EMPHASIS_TOKEN = re.compile(r"\\.|\*+|_+|\n\s*\n")
-# A number and the blanks of its line that may stand between it and its currency sign.
-_AMOUNT_BEFORE = re.compile(r"\d[^\S\n]{0,8}\Z")
+# What the emphasis runs are read with: a backslash and what it escapes, a code span of one line and
+# a link's target, whose marks are no emphasis, a bracket, a run, or the end of a line.
+_EMPHASIS_TOKEN = re.compile(r"\\.|`[^`\n]+`|\]\([^()\[\]\s]+\)|[\[\]]|\*+|_+|\n")
+_HEADING = re.compile(r"[ \t>]*#{1,6}[ \t]")
+# The start of a line that no paragraph runs on into: a blank one, a heading, a list item, a fence,
+# a rule or the underline of a heading.
+_NEW_BLOCK = re.compile(
+    r"[ \t>]*(?:\n|\Z|#{1,6}[ \t]|[-+*][ \t]|[0-9]{1,9}[.)][ \t]|`{3}|~{3}"
+    r"|(?:-+|=+)[ \t]*(?:\n|\Z))"
+)
+# An amount that a currency sign after it belongs to: a digit, what closes around it, a word or an
+# abbreviation for thousands, millions or billions, the ``,-`` of a whole price, and blanks. With
+# no blank before it, the currency sign is seen through like a quote.
+_CLOSING = "[*_`\"'\u201c\u201d\u00bb)\\]]{0,6}"
+_AMOUNT_BEFORE = re.compile(
+    rf"\d(?:,[-\u2013\u2014])?{_CLOSING}"
+    r"(?:[^\S\n]{0,3}(?:tis|tis[i\u00ed]c\w{0,3}|mil|mili[o\u00f3]n\w{0,3}|mio|mld|mrd"
+    rf"|miliard\w{{0,3}}|thousand|million|billion|bn|k|m)\.?{_CLOSING})?[^\S\n]{{1,8}}\Z",
+    re.IGNORECASE,
+)
+_AMOUNT_LENGTH = 48
 # How many open runs a closing one is tried against, so that the reading stays linear.
 _OPEN_RUNS_TRIED = 10
 # A minus sign, then any emphasis runs and backticks, then a digit.
@@ -586,7 +603,8 @@ def _underscore_marks(text: str) -> list[tuple[int, int]]:
     keeps the underscore that glues its digits. An underscore outside a word next to a number
     (``_7000``, ``7000_``) is read as a mark though the panel may show it as it is. The reading
     never leaves a number glued to an underscore the panel hides, and taking a run out never
-    joins text or makes a sign (see :func:`_mark_cuts`). A number the panel shows across a
+    joins text or makes a sign, apart from a run between a sign and its digit (see
+    :func:`_mark_cuts`). A number the panel shows across a
     mark is read in pieces: ``x 3._93_`` shows 3.93 and reads 3 and 93.
 
     :param text: The answer, with the invisible characters already removed.
@@ -638,27 +656,38 @@ class _OpenRun:
 def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
     """Find the emphasis runs, and whether a minus right after each is a sign.
 
-    It is after a run that opens emphasis, and after a star that is shown. It is left to what
-    stands before the run when the run closes emphasis with all its marks, and when it is an
-    underscore that is shown.
+    It is after a run that opens emphasis or could open it, and after a star that is shown. It is
+    left to what stands before the run when the run closes emphasis with all its marks, and when it
+    is an underscore that can open nothing (``x_-5``).
 
     ``**3**-5`` is shown as 3-5 and ``2**-5`` as it is written, though the run before the minus has
     the same neighbours in both, so the runs are paired by CommonMark's rules. The pairing decides
-    the sign of a number and nothing else. It reads the runs of one paragraph and no other markup,
-    so it can differ from the panel's where a mark stands in a code span or a link: a star that is
-    shown is then taken for a closing one, and ``3**-5`` is read as ``3-5`` is, or the other way
-    round. A run that finds no partner among the last ``_OPEN_RUNS_TRIED`` open ones closes
-    nothing, which can only make a sign.
+    the sign of a number and nothing else. It reads one paragraph at a time and passes over code
+    spans of one line and link targets, and a run in the text of a link pairs inside it. In the
+    shapes it does not know, such as a code span of two lines, a star that is shown can be taken for
+    a closing one, and ``3**-5`` is then read as ``3-5`` is. A run that finds no partner among the
+    last ``_OPEN_RUNS_TRIED`` open ones closes nothing, which can only make a sign.
 
     :param text: The text, with the invisible characters already removed.
     :return: The start of each run and whether it makes a minus a sign, by the end of the run.
     """
     runs: dict[int, tuple[int, bool]] = {}
     opened: list[_OpenRun] = []
+    brackets: list[int] = []  # How many runs were open at each unclosed bracket.
+    line = 0
     for token in _EMPHASIS_TOKEN.finditer(text):
         start, end = token.span()
         if text[start] == "\n":
-            opened.clear()
+            if _NEW_BLOCK.match(text, end) or _HEADING.match(text, line):
+                opened.clear()
+                brackets.clear()
+            line = end
+        elif text[start] == "[":
+            brackets.append(len(opened))
+        elif text[start] == "]" and brackets:
+            before = brackets.pop()
+            if end - start > 1:
+                del opened[before:]
         if text[start] not in "*_":
             continue
         can_open, can_close = _flanks(text, start, end)
@@ -704,8 +733,10 @@ def _sign_after(char: str) -> bool | None:
     :param char: The character before the minus.
     :return: False after what ends a number or a word (a letter, a digit, a closing bracket and
         ``_NO_SIGN_AFTER``), None for a character that is seen through (``_SEEN_THROUGH``), and
-        True after anything else: whitespace, an opening bracket, a separator, an operator.
+        True after anything else: whitespace, an opening bracket, a separator, an operator. A sign
+        made of others (``\u2103``, ``\u33a1``, a full-width ``%``) counts as the last of them.
     """
+    char = unicodedata.normalize("NFKC", char)[-1]
     if char in _NO_SIGN_AFTER:
         return False
     if char == "^" or char.isspace():
@@ -726,8 +757,9 @@ def _is_signed(text: str, minus: int, runs: dict[int, tuple[int, bool]]) -> bool
     so ``"-5"`` is signed and ``"3"-5`` is a range. So is an emphasis run that closes emphasis:
     ``**3**-5`` is a range and ``**Change:**-5`` is signed. A run that opens emphasis right before
     the minus makes it a sign (``**-5**``), and so does a star that is shown (``2*-5``, a product);
-    an underscore that is shown is seen through (``x_-5``). A currency sign after a number and
-    blanks belongs to it (``5 \u20ac-7 \u20ac``), and ``+/-5`` is a typed plus-minus sign.
+    an underscore that can open nothing is seen through (``x_-5``). A currency sign after an amount
+    belongs to it (``5 \u20ac-7 \u20ac``, ``5 mil. \u20ac-7 mil. \u20ac``), and ``+/-5`` is a typed
+    plus-minus sign.
 
     :param text: The text, with the invisible characters already removed.
     :param minus: Index of the minus.
@@ -748,7 +780,9 @@ def _is_signed(text: str, minus: int, runs: dict[int, tuple[int, bool]]) -> bool
         if signed is not None:
             return signed
         at -= 1
-        if unicodedata.category(char) == "Sc" and _AMOUNT_BEFORE.search(text, max(0, at - 9), at):
+        if unicodedata.category(char) == "Sc" and _AMOUNT_BEFORE.search(
+            text, max(0, at - _AMOUNT_LENGTH), at
+        ):
             return False
     return True
 
@@ -800,8 +834,6 @@ def _mark_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, st
         elif digit > after or not _has_minus_sign(text, after):
             cuts[minus] = (minus, minus, _BREAK)
         if digit > after:
-            for position in range(after, digit):
-                cuts.pop(position, None)
             cuts[digit] = (after, digit, "")
     return tuple(sorted(cuts.values()))
 
@@ -819,7 +851,8 @@ def _take_out_marks(
     :param index: For each character of ``text``, the position it came from in the first text,
         the one ``cuts`` were found in.
     :param cuts: The marks of the first text and their fillers (see :func:`_mark_cuts`). A
-        copy of a name never holds an underscore (see ``_COPY_RUN``), so every mark is in
+        masked copy of a name keeps its underscores, stars and minus signs (see ``_COPY_RUN``), and
+        a backtick between a minus and a digit starts a masked run of its own, so every cut is in
         ``index`` whole, and each is found by the position of its first character. A zero-width
         cut is an insertion in front of the character at its position, which it leaves in place.
     :return: The new text and its index; a filler maps to where its cut started.
@@ -1619,22 +1652,22 @@ def find_ungrounded_numbers(
     prints as it is (``_7000``, ``7000_``) goes too, and a run inside a word (``a_1``,
     ``foo_7000_bar``) stays.
     The reading never leaves a number glued to an underscore that the panel hides, and taking a
-    run out never joins text or makes a sign (``1._7x``, ``[4, 12_ 48]`` and ``_20_-40`` read as
-    they did with the run in, or with more numbers). A number the panel shows across a mark is
-    read in pieces (``x 3._93_`` shows 3.93 and reads 3 and 93). A closing run after a dot stays
-    (``__7.__ listopadu`` reports 7). The digit class of the patterns matches every Unicode
-    decimal digit, full-width ones included, and stays that way because the patterns also rely on
-    Unicode word characters: a full-width digit is a number like an ASCII one. Thousands may be
-    grouped with spaces (``1 000``), commas (``1,234.56``) or dots with a decimal comma
-    (``1.000,50``). A token is read every way it can be, and is grounded when one reading has all
-    its numbers grounded: ``14,19`` is 14.19 or 14 and 19, ``1,234`` is 1234 or 1 and 234,
-    ``1.234`` is 1.234 or 1234, ``12.345.678`` is only 12345678, ``6,8.75,11`` is three numbers,
-    and ``100 200 300`` is one number or three. A group of exactly three digits that starts
-    with zero (``5,000,000``, ``5 000``) is a thousands group and never a list member,
-    but ``5,000`` still passes when the data holds 5, because a comma before three
-    digits may be a decimal comma. ``1.422,7`` is one number with dot-grouped thousands
-    and a decimal comma, never a list of two, unless a dot or a comma and a digit
-    follow it (``(1.500,2.500)``, ``(1.884,90,12.1)`` are lists).
+    run out never joins text or makes a sign, apart from a run between a sign and its digit
+    (``1._7x``, ``[4, 12_ 48]`` and ``_20_-40`` read as they did with the run in, or with more
+    numbers). A number the panel shows across a mark is read in pieces (``x 3._93_`` shows 3.93 and
+    reads 3 and 93). A closing run after a dot stays (``__7.__ listopadu`` reports 7). The digit
+    class of the patterns matches every Unicode decimal digit, full-width ones included, and stays
+    that way because the patterns also rely on Unicode word characters: a full-width digit is a
+    number like an ASCII one. Thousands may be grouped with spaces (``1 000``), commas
+    (``1,234.56``) or dots with a decimal comma (``1.000,50``). A token is read every way it can be,
+    and is grounded when one reading has all its numbers grounded: ``14,19`` is 14.19 or 14 and 19,
+    ``1,234`` is 1234 or 1 and 234, ``1.234`` is 1.234 or 1234, ``12.345.678`` is only 12345678,
+    ``6,8.75,11`` is three numbers, and ``100 200 300`` is one number or three. A group of exactly
+    three digits that starts with zero (``5,000,000``, ``5 000``) is a thousands group and never a
+    list member, but ``5,000`` still passes when the data holds 5, because a comma before three
+    digits may be a decimal comma. ``1.422,7`` is one number with dot-grouped thousands and a
+    decimal comma, never a list of two, unless a dot or a comma and a digit follow it
+    (``(1.500,2.500)``, ``(1.884,90,12.1)`` are lists).
 
     A token that fits no reading (``1,000,5``, ``5.5,000``, ``0.000.000``) is reported
     as written, even when the grounding holds the same text.

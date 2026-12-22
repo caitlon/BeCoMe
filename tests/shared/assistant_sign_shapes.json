@@ -66,6 +66,24 @@
   {"id": "typed-plus-minus", "markdown": "+-5", "shown": "+-5", "reported": ["5"]},
   {"id": "plus-slash-minus", "markdown": "+/-5", "shown": "+/-5", "reported": ["5"]},
   {"id": "double-hyphen", "markdown": "5--7", "shown": "5--7", "reported": ["5", "7"]},
-  {"id": "ordinals", "markdown": "3.-5. x", "shown": "3.-5. x", "reported": ["3", "5"]}
+  {"id": "ordinals", "markdown": "3.-5. x", "shown": "3.-5. x", "reported": ["3", "5"]},
+  {"id": "amount-with-a-magnitude", "markdown": "5 mil. \u20ac-7 mil. \u20ac", "shown": "5 mil. \u20ac-7 mil. \u20ac", "reported": ["5", "7"]},
+  {"id": "bold-amounts", "markdown": "**5** \u20ac-**7** \u20ac", "shown": "5 \u20ac-7 \u20ac", "reported": ["5", "7"]},
+  {"id": "bracketed-amount", "markdown": "(5) \u20ac-7 \u20ac", "shown": "(5) \u20ac-7 \u20ac", "reported": ["5", "7"]},
+  {"id": "whole-price", "markdown": "5,- \u20ac-7,- \u20ac", "shown": "5,- \u20ac-7,- \u20ac", "reported": ["5", "7"]},
+  {"id": "amount-after-a-word", "markdown": "change \u20ac-5", "shown": "change \u20ac-5", "reported": ["-5"]},
+  {"id": "bold-opens-after-a-number", "markdown": "3 **\u20ac-5**", "shown": "3 \u20ac-5", "reported": ["3", "-5"]},
+  {"id": "degrees-celsius", "markdown": "5 \u2103-7 \u2103", "shown": "5 \u2103-7 \u2103", "reported": ["5", "7"]},
+  {"id": "product-in-a-list", "markdown": "- 2*x\n- 3*-5", "shown": "2*x\n3*-5", "reported": ["2", "3", "-5"]},
+  {"id": "power-after-a-heading", "markdown": "# 2**x\n10**-5", "shown": "2**x\n10**-5", "reported": ["2", "10", "-5"]},
+  {"id": "star-in-code-before", "markdown": "`*` 3*-5", "shown": "* 3*-5", "reported": ["3", "-5"]},
+  {"id": "star-in-a-link-before", "markdown": "[*](http://a.b) 3*-5", "shown": "* 3*-5", "reported": ["3", "-5"]},
+  {"id": "escaped-star-before", "markdown": "\\*3*-5", "shown": "*3*-5", "reported": ["3", "-5"]},
+  {"id": "shown-underscore", "markdown": "x_-5", "shown": "x_-5", "reported": ["5"]},
+  {"id": "italic-first-end", "markdown": "_3_-5", "shown": "3-5", "reported": ["3", "5"]},
+  {"id": "escaped-underscore", "markdown": "3\\_-5", "shown": "3_-5", "reported": ["3", "5"]},
+  {"id": "unpaired-star-after-the-minus", "markdown": "-*5", "shown": "-*5", "reported": ["-5"]},
+  {"id": "minus-before-underscore-and-bold", "markdown": "-_**5**_", "shown": "-5", "reported": ["-5"]},
+  {"id": "star-left-open-inside-bold", "markdown": "**a *b** 3*-5", "shown": "a *b 3*-5", "reported": ["3", "-5"]}
  ]
 }

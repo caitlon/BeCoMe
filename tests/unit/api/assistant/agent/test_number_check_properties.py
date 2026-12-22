@@ -652,7 +652,7 @@ def _signed_answers(draw: st.DrawFn) -> tuple[str, list[str]]:
     answer = draw(st.sampled_from(["", "Total ", "So: "])) + between.join(
         form.format(s=sign, n=number) for form, sign, number in stated
     )
-    assume(not re.search("\\d[ \t]*\u20ac", answer))
+    assume(not re.search('\\d[*_`"\u201d]*[ \t]*\u20ac', answer))
     return answer + draw(st.sampled_from(["", " CZK", " in all."])), [
         sign + number for _form, sign, number in stated
     ]
