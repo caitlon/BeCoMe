@@ -104,18 +104,39 @@ def is_forbidden(key: str) -> bool:
     return key not in ALLOWED_KEYS and names_forbidden_part(key)
 
 
+def _named_fields(value: object) -> dict[str, object]:
+    """Return the fields that the ``repr`` of a dataclass, a model or a named tuple writes out.
+
+    A value comes from ``__dict__`` where there is one, so a lazy attribute of a database model is
+    not loaded by the check.
+    """
+    kind = type(value)
+    names = (
+        getattr(kind, "__dataclass_fields__", None)
+        or getattr(kind, "model_fields", None)
+        or getattr(kind, "_fields", None)
+        or ()
+    )
+    held = getattr(value, "__dict__", None)
+    if held is None:
+        return {name: getattr(value, name, None) for name in names}
+    return {name: held.get(name) for name in names}
+
+
 def forbidden_paths(value: object, path: str = "") -> Iterator[str]:
     """Find the forbidden names in a value, at every depth.
 
-    Read are mappings and the items of every other collection, such as a list or ``values()``:
-    the JSON formatter writes a list with the keys of its dicts, and the rest as their ``repr``.
+    Read are mappings, the items of every other collection, such as a list or ``values()``, and
+    the fields of dataclasses, models and named tuples: the JSON formatter writes a dict with its
+    keys and any object it does not know as its ``repr``, which names the fields.
 
     :param value: The fields of a record, or a value inside them.
     :param path: Where the value sits, such as ``context.sources[]``.
     :return: The path of each name :func:`is_forbidden` refuses.
     """
-    if isinstance(value, Mapping):
-        for key, inner in value.items():
+    fields = value if isinstance(value, Mapping) else _named_fields(value)
+    if fields:
+        for key, inner in fields.items():
             where = f"{path}.{key}" if path else str(key)
             if is_forbidden(str(key)):
                 yield where

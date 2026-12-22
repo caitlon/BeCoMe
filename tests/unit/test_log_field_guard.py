@@ -2,8 +2,11 @@
 
 import logging
 from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import NamedTuple
 
 import pytest
+from pydantic import BaseModel
 
 from api.config import Settings
 from tests import log_field_guard
@@ -45,6 +48,19 @@ def _forget_deliberate_violations() -> Iterator[None]:
     yield
     take_violations()
     log_field_guard.violations.extend(before)
+
+
+@dataclass
+class _Account:
+    email: str
+
+
+class _Row(NamedTuple):
+    token: str
+
+
+class _Model(BaseModel):
+    phone: str
 
 
 def _spellings(part: str) -> list[str]:
@@ -160,6 +176,9 @@ class TestForbiddenPaths:
             ({"pair": ({"cookie": 1},)}, ["pair[].cookie"]),
             ({"rows": {"a": {"cookie": 1}}.values()}, ["rows[].cookie"]),
             ({"token": {"secret": 1}}, ["token", "token.secret"]),
+            ({"user": _Account(email="x")}, ["user.email"]),
+            ({"users": [_Row("x")]}, ["users[].token"]),
+            ({"user": _Model(phone="x")}, ["user.phone"]),
             ({"event": "password", "names": ["email"], "email_hash": "x"}, []),
             ({1: {"otp": 1}}, ["1.otp"]),
         ],
