@@ -913,13 +913,15 @@ request already fails and the caller already knows. A request that ends in the 5
 handler's `revocation_store_request_failed` record at ERROR.
 
 Every 401 for a request's access token writes a `token_rejected` record that names the reason. A
-request with no token (`missing_token`), an expired token (`expired`) and a string that is no valid
-token (`malformed`) stay at DEBUG: visitors and active sessions cause the first two all day, and
-anyone can send the third without signing in. A token signed with another key or algorithm
-(`bad_signature`) is a WARNING, because it means that the signing secret changed or that someone
-tried to forge a token. The caller gets the same answer in each case. A token that validates for a user who no longer
-exists (`user_not_found`) is a WARNING with the user id, because deleting an account invalidates its
-tokens.
+request with no token (`missing_token`), an expired token (`expired`) and one that is no token or
+has unusable claims (`malformed`) stay at DEBUG: visitors and active sessions cause the first two
+all day, and the third says nothing about the application. A token that is not signed with the
+application's key and algorithm (`bad_signature`) is a WARNING. After a change of `SECRET_KEY` every
+open session causes one, and at any other time the token was made elsewhere. Anyone can send such a
+token without signing in, up to the request limit of an address, so one record alone is no alarm.
+The caller gets the same answer in each case. A refused refresh token writes the same record. A
+token that validates for a user who no longer exists (`user_not_found`) is a WARNING with the user
+id, because deleting an account invalidates its tokens.
 
 Unhandled errors hit a catch-all `500` handler and, when `SENTRY_DSN` carries a value,
 Sentry. The handler's `unhandled_exception` record carries `exception_type`, the class of the

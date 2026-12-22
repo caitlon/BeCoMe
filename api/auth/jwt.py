@@ -22,7 +22,7 @@ ALGORITHM = "HS256"
 
 # Refusals that are ordinary traffic, not a signal. An access token expires every 15
 # minutes, so every active session hits ``expired``, and so does every stale browser tab.
-# Any string sent as a token is ``malformed``, and that takes no sign-in. Logged at DEBUG
+# A string that is no token at all is ``malformed``, and it says nothing. Logged at DEBUG
 # so the refusals that do mean something, a revoked token, an unreachable store or a
 # token signed with another key, stay visible in a stream filtered to WARNING.
 _ROUTINE_REJECTIONS = frozenset({"expired", "malformed", "invalid_user_id"})
@@ -42,9 +42,10 @@ def _undecodable_reason(exc: InvalidTokenError) -> str:
     key is ``bad_signature``.
 
     :param exc: The error ``jwt.decode`` raised.
-    :return: ``expired``; ``bad_signature`` for a token signed with another key or
-        algorithm, which means a changed secret or an attempt to forge one; ``malformed``
-        for a string that is no token or lacks a required claim.
+    :return: ``expired``; ``bad_signature`` for a token that is not signed with the
+        application's key and algorithm, which means a changed secret or a token made
+        elsewhere; ``malformed`` for a string that is no token, and for a signed token
+        whose claims are refused, such as one with no expiry or issued in the future.
     """
     if isinstance(exc, ExpiredSignatureError):
         return "expired"
