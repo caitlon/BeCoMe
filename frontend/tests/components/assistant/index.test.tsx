@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 
 // Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
@@ -8,21 +9,30 @@ vi.mock('@sentry/react', () => sentry);
 
 // The slots import ./triggers lazily; a stand-in with a real button makes
 // "the slot rendered its lazy child" observable instead of "did not throw".
-const triggers = vi.hoisted(() => ({ throws: false, guideLoads: 0, guideFails: false }));
+// `threw` names the ones that reached a render that throws.
+const triggers = vi.hoisted(() => ({
+  throws: false,
+  threw: new Set<string>(),
+  failIfAsked(name: string) {
+    if (!this.throws) return;
+    this.threw.add(name);
+    throw new Error('chunk failed');
+  },
+}));
 vi.mock('@/components/assistant/triggers', () => ({
   HeaderTrigger: () => {
-    if (triggers.throws) throw new Error('chunk failed');
+    triggers.failIfAsked('header');
     return <button type="button">header trigger</button>;
   },
   ResultTrigger: ({ projectId }: { projectId: string }) => {
-    if (triggers.throws) throw new Error('chunk failed');
+    triggers.failIfAsked('result');
     return <button type="button">result trigger {projectId}</button>;
   },
 }));
 
 vi.mock('@/components/assistant/AssistantPrivacyCard', () => ({
   AssistantPrivacyCard: () => {
-    if (triggers.throws) throw new Error('chunk failed');
+    triggers.failIfAsked('profile');
     return <p>privacy card</p>;
   },
 }));
@@ -33,26 +43,27 @@ vi.mock('@/contexts/AuthContext', () => ({
 }));
 
 describe('components/assistant build gate', () => {
+  let guideChunk: LazyChunk;
+  let guideFails: boolean;
+
   beforeEach(() => {
     triggers.throws = false;
-    triggers.guideLoads = 0;
-    triggers.guideFails = false;
+    triggers.threw.clear();
+    guideFails = false;
     sentry.captureException.mockClear();
     // A fresh module instance per test: every export below is computed once
     // from `enabled` at module scope, so re-reading any of them after
     // vi.stubEnv requires re-evaluating the module, exactly like
     // frontend/tests/lib/turnstile.test.ts does for VITE_TURNSTILE_SITE_KEY.
     vi.resetModules();
-    // Registered per test, not hoisted: a hoisted factory runs once per file,
-    // and these tests count and fail the import of the guide.
-    vi.doMock('@/components/assistant/AssistantGuide', () => {
-      triggers.guideLoads += 1;
-      if (triggers.guideFails) throw new Error('chunk failed');
+    guideChunk = new LazyChunk();
+    vi.doMock('@/components/assistant/AssistantGuide', guideChunk.track(() => {
+      if (guideFails) throw new Error('chunk failed');
       return {
         AssistantDocsSection: () => <p>docs section</p>,
         AssistantDocsNavLabel: () => <>docs nav label</>,
       };
-    });
+    }));
   });
 
   afterEach(() => {
@@ -198,12 +209,10 @@ describe('components/assistant build gate', () => {
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const { result } = renderHook(() => useAssistantGuide());
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await settleImports();
 
       expect(result.current).toBeNull();
-      expect(triggers.guideLoads).toBe(0);
+      expect(guideChunk.loads).toBe(0);
     });
 
     it('returns null while the chunk loads, then the guide module', async () => {
@@ -227,20 +236,18 @@ describe('components/assistant build gate', () => {
 
       await waitFor(() => expect(first.result.current).not.toBeNull());
       await waitFor(() => expect(second.result.current).toBe(first.result.current));
-      expect(triggers.guideLoads).toBe(1);
+      expect(guideChunk.loads).toBe(1);
     });
 
     it('stays null when the chunk fails to load, and reports it once', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-      triggers.guideFails = true;
+      guideFails = true;
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const first = renderHook(() => useAssistantGuide());
       const second = renderHook(() => useAssistantGuide());
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await guideChunk.settle();
 
       expect(first.result.current).toBeNull();
       expect(second.result.current).toBeNull();
@@ -255,15 +262,13 @@ describe('components/assistant build gate', () => {
 
     it('reports a failure that lands after the hook unmounted', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-      triggers.guideFails = true;
+      guideFails = true;
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const { unmount } = renderHook(() => useAssistantGuide());
       unmount();
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await guideChunk.settle();
 
       expect(sentry.captureException).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
@@ -271,22 +276,20 @@ describe('components/assistant build gate', () => {
 
     it('tries the import again on the next mount after a failed load', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-      triggers.guideFails = true;
+      guideFails = true;
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const failed = renderHook(() => useAssistantGuide());
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await guideChunk.settle();
       expect(failed.result.current).toBeNull();
       failed.unmount();
 
-      triggers.guideFails = false;
+      guideFails = false;
       const retried = renderHook(() => useAssistantGuide());
       await waitFor(() => expect(retried.result.current).not.toBeNull());
 
-      expect(triggers.guideLoads).toBe(2);
+      expect(guideChunk.loads).toBe(2);
       expect(sentry.captureException).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
     });
@@ -328,10 +331,10 @@ describe('components/assistant build gate', () => {
           <AssistantProfileSlot />
         </>
       );
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await settleImports();
 
+      // All three reached the render that throws, so what follows is not the page before they loaded.
+      expect([...triggers.threw].sort()).toEqual(['header', 'profile', 'result']);
       expect(screen.getByText('page content')).toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.queryByRole('button')).not.toBeInTheDocument();

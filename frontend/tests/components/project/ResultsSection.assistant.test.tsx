@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 import { render, framerMotionMock } from '@tests/utils';
 import { createProjectWithRole, createCalculationResult, createOpinion } from '@tests/factories/project';
 
@@ -30,9 +31,13 @@ async function renderResults() {
 }
 
 describe('ResultsSection assistant trigger (real slot + lazy chunk)', () => {
+  let triggersChunk: LazyChunk;
+
   beforeEach(() => {
     vi.resetModules();
     mockOpenAssistant.mockReset();
+    triggersChunk = new LazyChunk();
+    vi.doMock('@/components/assistant/triggers', triggersChunk.track((importOriginal) => importOriginal()));
   });
 
   afterEach(() => {
@@ -41,15 +46,11 @@ describe('ResultsSection assistant trigger (real slot + lazy chunk)', () => {
 
   it('renders no trigger in a build without the flag', async () => {
     vi.stubEnv('VITE_ASSISTANT_ENABLED', '');
-    // Already loaded, so a gate that wrongly let the slot through would render
-    // the button within one flush instead of staying pending forever.
-    await import('@/components/assistant/triggers');
 
     await renderResults();
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
+    await settleImports();
 
+    expect(triggersChunk.loads).toBe(0);
     expect(screen.queryByRole('button', { name: 'Explain this result' })).not.toBeInTheDocument();
   });
 
