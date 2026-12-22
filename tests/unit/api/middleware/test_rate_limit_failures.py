@@ -199,11 +199,16 @@ class TestTheEndOfAnOutage:
     """The log says where the limits are counted, also when the store comes and goes."""
 
     @staticmethod
-    def _switch(limiter: Limiter, monkeypatch: pytest.MonkeyPatch, *, up: bool) -> None:
-        """Let the store answer or fail, at a time when slowapi looks at it again."""
+    def _switch(
+        limiter: Limiter, monkeypatch: pytest.MonkeyPatch, *, up: bool, pings: bool | None = None
+    ) -> None:
+        """Let the store answer or fail, at a time when slowapi looks at it again.
+
+        ``pings`` says what the store answers to a PING when that differs from ``up``.
+        """
         count = (lambda *_args, **_kwargs: 1) if up else _raise(redis.ConnectionError, MARKER)
         monkeypatch.setattr(limiter._storage, "incr", count)
-        monkeypatch.setattr(limiter._storage, "check", lambda: up)
+        monkeypatch.setattr(limiter._storage, "check", lambda: up if pings is None else pings)
         later = time.time() + 3600
         monkeypatch.setattr("slowapi.extension.time", SimpleNamespace(time=lambda: later))
 
@@ -247,9 +252,33 @@ class TestTheEndOfAnOutage:
 
         assert _events(records)[2:] == ["rate_limit_store_down"]
 
+    def test_a_store_that_answers_a_ping_and_refuses_to_write_has_not_recovered(
+        self, client, limiter, records, monkeypatch, clock
+    ):
+        """
+        GIVEN a store that refuses every write and answers every PING
+        WHEN a client sends a request every two seconds for five minutes
+        THEN slowapi returns to the store again and again, and every request is counted in memory
+        AND the log has the start of the outage only
+        """
+        self._switch(limiter, monkeypatch, up=False, pings=True)
+        start = time.time() + 3600
+        monkeypatch.setattr(
+            "slowapi.extension.time", SimpleNamespace(time=lambda: start + clock[0])
+        )
+        returns: list[bool] = []
+        monkeypatch.setattr(limiter._storage, "check", lambda: not returns.append(True))
+
+        for second in range(0, 300, 2):
+            clock[0] = float(second)
+            client.get("/ping")
+
+        assert len(returns) > 100
+        assert _events(records) == ["rate_limit_store_down"]
+
     def test_a_store_that_comes_and_goes_every_second_writes_two_records_a_minute(self, records):
         """
-        GIVEN a store that fails and answers again every second for two and a half minutes
+        GIVEN a store that fails and counts again every second for two and a half minutes
         WHEN the log is told of each change
         THEN it writes one start and one end a minute, and each counts the ones held back
         """
@@ -260,6 +289,7 @@ class TestTheEndOfAnOutage:
             now[0] = float(second)
             log.store_changed(down=True)
             log.store_changed(down=False)
+            log.write_store_change()
 
         pair = ["rate_limit_store_down", "rate_limit_store_recovered"]
         assert _events(records) == pair * 3
@@ -363,6 +393,7 @@ class TestLimiterLog:
             statuses = [client.get("/ping").status_code for _ in range(2)]
 
         assert statuses == [200, 429]
+        assert sum(limiter._storage.storage.values()) == 2
         assert [record.event for record in records] == ["rate_limit_exceeded"]
         assert library == []
 

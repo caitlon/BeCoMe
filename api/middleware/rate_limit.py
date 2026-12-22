@@ -46,10 +46,12 @@ class LimiterLog(logging.Filter):
     get an event name each. Any other record at WARNING or above becomes ``rate_limiter_record``
     with slowapi's own template and place, without the values, so none holds the key of a limit.
 
-    An outage can fail every request, and a store that answers a PING and refuses to write starts a
-    new outage every second. So each kind is written once in ``_RECORD_INTERVAL`` seconds, and
-    ``unwritten`` counts the ones held back before it. A change of the store that was held back is
-    written later if it still holds, so the last record always tells where the limits are counted.
+    An outage can fail every request, so each kind is written once in ``_RECORD_INTERVAL`` seconds,
+    and ``unwritten`` counts the ones held back before it. A change of the store that was held back
+    is written later if it still holds.
+
+    slowapi takes a PING for the end of an outage, and a store that is full answers one and refuses
+    to write. So the end is written only after a request has been counted in the store.
 
     :param clock: Returns a time in seconds that never goes back.
     """
@@ -83,7 +85,7 @@ class LimiterLog(logging.Filter):
             return self._take(kind)
 
     def store_changed(self, *, down: bool) -> None:
-        """Remember where the limits are counted now, and write it.
+        """Remember where slowapi counts from now on, and write it when it has left its store.
 
         :param down: True when slowapi has left its store for the memory of the process.
         """
@@ -91,7 +93,8 @@ class LimiterLog(logging.Filter):
             if down != self._store_down:
                 self._store_down = down
                 self._happened[self._store_event(down)] += 1
-        self.write_store_change(failing=down)
+        if down:
+            self.write_store_change(failing=True)
 
     @staticmethod
     def _store_event(down: bool) -> str:
@@ -199,7 +202,6 @@ class FallbackLimiter(Limiter):
         """
         # slowapi reads it once the route has run, and sets it only for a request it has counted.
         request.state.view_rate_limit = None
-        _limiter_log.write_store_change()
         try:
             try:
                 super()._check_request_limit(request, endpoint_func, in_middleware)
@@ -211,6 +213,8 @@ class FallbackLimiter(Limiter):
             raise
         except Exception:
             _limiter_log.write_uncounted()
+        finally:
+            _limiter_log.write_store_change()
 
 
 def build_limiter(settings: Settings) -> Limiter:

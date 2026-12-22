@@ -491,14 +491,14 @@ client times out after 2 seconds on connect and on read, and
 never holds the event loop. slowapi reports its own failures to a logger that writes nowhere, so a
 filter on that logger (`LimiterLog`) writes them on `api.ratelimit`:
 `rate_limit_store_down`, a warning, when the counting moves into the process;
-`rate_limit_store_recovered`, at INFO, when it is back in Redis; and `rate_limiter_record`, at
+`rate_limit_store_recovered`, at INFO, once a request is counted in Redis again; and `rate_limiter_record`, at
 slowapi's level, for anything else it reports at WARNING or above. `FallbackLimiter` adds
 `rate_limit_unavailable`, an error, when a limit could not be counted at all. None holds the key of
 a limit. A process writes each kind once a minute at most, and the field `unwritten` says how many
 it held back since the record before. When Redis drops or returns within that minute, the change is
-written after it if it still holds, so the last record tells where the limits are counted. An error
-among them is one Sentry event. See "Accepted risks" for the reasoning. A JSON body is capped at
-2 MiB and a multipart body at the photo limit plus 64 KiB of framing. A body over its cap, declared in
+written after it if it still holds. An error among them is one Sentry event. See "Accepted risks"
+for the reasoning. A JSON body is capped at 2 MiB and a multipart body at the photo limit plus 64
+KiB of framing. A body over its cap, declared in
 `Content-Length` or streamed in chunks, gets a `413` before sign-in or the route runs, and the
 request log records that status. The route still checks the file against its own 5 MB limit, and
 reads the upload in bounded chunks rather than whole into memory.
