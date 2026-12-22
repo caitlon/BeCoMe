@@ -425,13 +425,17 @@ class TestExitHook:
         """
         GIVEN an unraisable exception with a marker, with and without a traceback
         WHEN the exit hook gets it
-        THEN stderr has one line with the type, and the place when there is one
+        THEN stderr has one line with the type, and the line that raised when there is one
         """
         text = _sentinel()
         exc = ValueError(text)
+
+        def fail() -> None:
+            raise exc
+
         if raised:
             with pytest.raises(ValueError, match=text):
-                raise exc
+                fail()
 
         exit_unraisable_hook(
             SimpleNamespace(
@@ -446,7 +450,7 @@ class TestExitHook:
         line = "Unraisable exception at interpreter exit: ValueError"
         err = capsys.readouterr().err
         if raised:
-            assert err.startswith(f"{line} at {__file__}:")
+            assert err == f"{line} at {__file__}:{fail.__code__.co_firstlineno + 1}\n"
         else:
             assert err == f"{line}\n"
         assert text not in err

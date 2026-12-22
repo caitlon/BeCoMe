@@ -233,7 +233,7 @@ class TestFailureUnderUvicorn:
 
 
 class TestLostFailure:
-    """A failure in a thread or a finaliser is reported once, by type, at any time of the process."""
+    """A failure in a thread or a finaliser is reported once, by type, at any time."""
 
     @pytest.mark.parametrize("when", ["before", "inside", "after"])
     @pytest.mark.parametrize(

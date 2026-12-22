@@ -12,15 +12,17 @@ message of an exception on their own, past the formatters, to stderr, which the 
   callback) and the ``repr()`` of the object involved;
 * ``sys.excepthook`` prints the traceback of the exception that ends the process.
 
-The functions below take their place. Each logs a literal message with the exception type and the
-traceback as ``exc_info``, and nothing else from the event. A logged ``exc_info`` is reduced by the
-formatters and by ``before_send``. The context of the loop and the unraisable object are never
-logged, because their text is built from ``repr()`` of values that can hold user text.
+The functions below take their place. Each but :func:`exit_unraisable_hook` logs a literal message
+with the exception type and the traceback as ``exc_info``, and nothing else from the event. A logged
+``exc_info`` is reduced by the formatters and by ``before_send``. The context of the loop and the
+unraisable object are never logged, because their text is built from ``repr()`` of values that can
+hold user text.
 
 :func:`install_process_hooks` sets the three interpreter hooks once for the life of the process,
 before ``api.main`` imports the rest of the application, so a failure at import and one after the
-server has stopped are covered. :func:`install_loop_handler` sets the loop's handler for the time
-of the lifespan, because the loop belongs to the server.
+server has stopped are covered. When the interpreter exits, logging and Sentry are gone, so
+:func:`exit_unraisable_hook` prints one line to stderr itself. :func:`install_loop_handler` sets the
+loop's handler for the time of the lifespan, because the loop belongs to the server.
 
 A failed start or stop takes another path to stderr. Starlette formats the traceback of whatever
 leaves the lifespan into a string, and uvicorn logs that string as a message, which no formatter
@@ -161,6 +163,8 @@ def exit_unraisable_hook(
     :param interpreter: The ``sys`` module.
     """
     trace = unraisable.exc_traceback
+    while trace and trace.tb_next:
+        trace = trace.tb_next
     place = f" at {trace.tb_frame.f_code.co_filename}:{trace.tb_lineno}" if trace else ""
     interpreter.stderr.write(
         f"Unraisable exception at interpreter exit: {unraisable.exc_type.__name__}{place}\n"
