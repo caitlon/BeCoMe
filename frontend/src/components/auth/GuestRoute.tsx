@@ -1,5 +1,6 @@
 import { Navigate, useLocation } from "react-router";
 import { useAuth } from "@/contexts/AuthContext";
+import { PageLoader } from "@/components/PageLoader";
 
 interface GuestRouteProps {
   readonly children: React.ReactNode;
@@ -34,7 +35,13 @@ export function GuestRoute({ children }: GuestRouteProps) {
 
   if (isAuthenticated) {
     const target = returnTarget((location.state as { from?: unknown } | null)?.from);
-    return <Navigate to={target ?? "/projects"} replace />;
+    // The placeholder stays on screen until the page behind the login has loaded.
+    return (
+      <>
+        <PageLoader />
+        <Navigate to={target ?? "/projects"} replace />
+      </>
+    );
   }
 
   // Loading renders the page too: login() re-probes the session during a form

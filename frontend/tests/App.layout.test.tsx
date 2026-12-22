@@ -14,6 +14,7 @@ const page = vi.hoisted(() => (name: string) => ({
 vi.mock('@/pages/Landing', () => page('landing'));
 vi.mock('@/pages/About', () => page('about'));
 vi.mock('@/pages/Login', () => page('login'));
+vi.mock('@/pages/Register', () => page('register'));
 // A test can put a page of its own here, such as one that is still loading.
 const projects = vi.hoisted(() => ({ Page: null as ComponentType | null }));
 vi.mock('@/pages/Projects', () => {
@@ -158,28 +159,39 @@ describe('the navbar across navigations', () => {
     expect(navbar()).not.toHaveClass('shadow-sm');
   });
 
-  // The sign-in form is gone and the projects are still loading: the navbar comes with them.
-  it('is absent while a sign-in moves on to the projects', async () => {
-    auth.current = session('unauthenticated');
-    const { rerender } = await openAt('/login');
-    expect(navbar()).toBeInTheDocument();
-    let deliverProjects = () => {};
-    const delivered = new Promise<void>((resolve) => {
-      deliverProjects = resolve;
-    });
-    projects.Page = lazy(() => delivered.then(() => page('projects')));
+  // The form is gone and the projects are still loading. Nothing takes the focus meanwhile: it
+  // falls to the document with the form and goes to the projects when they arrive.
+  it.each(['login', 'register'])(
+    'gives way to the loading screen while the %s page moves on to the projects',
+    async (form) => {
+      auth.current = session('unauthenticated');
+      const { rerender } = await openAt(`/${form}`);
+      onPage(form);
+      expect(navbar()).toBeInTheDocument();
+      screen.getByRole('main').focus();
+      let deliverProjects = () => {};
+      const delivered = new Promise<void>((resolve) => {
+        deliverProjects = resolve;
+      });
+      projects.Page = lazy(() => delivered.then(() => page('projects')));
 
-    auth.current = session('authenticated');
-    rerender(<App />);
-    await settleImports();
-    expect(window.location.pathname).toBe('/projects');
-    expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
-    deliverProjects();
-    await settleImports();
+      auth.current = session('authenticated');
+      rerender(<App />);
+      await settleImports();
+      expect(window.location.pathname).toBe('/projects');
+      expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+      expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
+      expect(screen.queryByRole('navigation')).not.toBeInTheDocument();
+      expect(document.body).toHaveFocus();
+      deliverProjects();
+      await settleImports();
 
-    onPage('projects');
-    expect(navbar()).toBeInTheDocument();
-  });
+      onPage('projects');
+      expect(screen.queryByRole('status', { name: 'Loading' })).not.toBeInTheDocument();
+      expect(screen.getByRole('main')).toHaveFocus();
+      expect(navbar()).toBeInTheDocument();
+    }
+  );
 
   it.each(['loading', 'serviceUnavailable'] as const)(
     'comes with the page behind the login, not with the screen before it (%s)',
