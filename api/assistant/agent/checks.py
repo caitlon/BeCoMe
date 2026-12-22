@@ -700,62 +700,89 @@ def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
         blocks = inline_ranges(text)
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
-    return {end: run for block in blocks for end, run in _block_runs(text, *block)}
+    return {end: run for block in blocks for end, run in _BlockReader(text, *block).read()}
 
 
-def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[int, bool]]]:
-    """Read the emphasis runs of one paragraph or heading.
+class _BlockReader:
+    """Reads the emphasis runs of one paragraph or heading.
 
     A code span, a tag, an autolink and the target of a link are passed over. A run in the text of a
     link pairs inside it only, and the runs around the link pair across it. The target of a link
     and an image are not shown, so what is before a minus that follows is the end of the link's
     text, or what stands before the image.
-
-    :param text: The text.
-    :param start: Where the block starts.
-    :param stop: Where it ends.
-    :return: The end of each run, with its start and whether it makes a minus after it a sign. A
-        link's target counts as a run that leaves the sign to what is before it.
     """
-    ticks: dict[int, list[int]] = {}
-    for found in _TICKS.finditer(text, start, stop):
-        ticks.setdefault(len(found[0]), []).append(found.start())
-    lines = _line_starts(text, start, stop)
-    around: list[tuple[int, int]] = []
-    # Each bracket a link may start at, and how many runs came before it.
-    brackets: list[tuple[int, int]] = []
-    empty = (0, 0)  # The last image, which leaves the text of a link around it empty.
-    position = start
-    while token := _EMPHASIS_TOKEN.search(text, position, stop):
-        at, position = token.span()
-        mark, size = text[at], position - at
-        if mark == "`":
-            starts = ticks.get(size, [])
-            later = bisect_left(starts, position)
-            position = starts[later] + size if later < len(starts) else position
-        elif mark == "<":
-            raw = _RAW_INLINE.match(text, at, stop)
-            position = raw.end() if raw else position
-            if raw and raw[1]:
-                yield position, (position - 1, False)
-        elif mark in "![":
-            brackets.append((at, len(around)))
-        elif mark == "]" and brackets:
-            opening, before = brackets.pop()
-            target = _TARGET.match(text, position, stop)
-            if target:
-                yield from _paired_runs(text, around[before:], lines)
-                del around[before:]
-                position = target.end()
-                hidden = text[opening] == "!" or empty == (opening + 1, at)
-                yield position, (opening if hidden or opening + 1 == at else at, False)
-                if text[opening] == "!":
-                    empty = (opening, position)
-                else:
-                    brackets.clear()  # A link holds no other link.
-        elif mark in "*_":
-            around.append((at, position))
-    yield from _paired_runs(text, around, lines)
+
+    def __init__(self, text: str, start: int, stop: int) -> None:
+        """Start before the first character of the block.
+
+        :param text: The text.
+        :param start: Where the block starts.
+        :param stop: Where it ends.
+        """
+        self._text = text
+        self._position = start
+        self._stop = stop
+        self._lines = _line_starts(text, start, stop)
+        self._ticks: dict[int, list[int]] = {}
+        for found in _TICKS.finditer(text, start, stop):
+            self._ticks.setdefault(len(found[0]), []).append(found.start())
+        self._runs: list[tuple[int, int]] = []
+        # Each bracket a link may start at, and how many runs came before it.
+        self._brackets: list[tuple[int, int]] = []
+        self._image = (0, 0)  # The last image, which leaves the text of a link around it empty.
+
+    def read(self) -> Iterator[tuple[int, tuple[int, bool]]]:
+        """Read the block.
+
+        :return: The end of each run, with its start and whether it makes a minus after it a sign. A
+            link's target counts as a run that leaves the sign to what is before it.
+        """
+        while token := _EMPHASIS_TOKEN.search(self._text, self._position, self._stop):
+            at, self._position = token.span()
+            mark = self._text[at]
+            if mark == "`":
+                self._pass_code(self._position - at)
+            elif mark == "<":
+                yield from self._pass_raw(at)
+            elif mark in "![":
+                self._brackets.append((at, len(self._runs)))
+            elif mark == "]" and self._brackets:
+                yield from self._close_link(at)
+            elif mark in "*_":
+                self._runs.append((at, self._position))
+        yield from _paired_runs(self._text, self._runs, self._lines)
+
+    def _pass_code(self, size: int) -> None:
+        """Move past the code span that ``size`` backticks open, if as many close it."""
+        starts = self._ticks.get(size, [])
+        later = bisect_left(starts, self._position)
+        if later < len(starts):
+            self._position = starts[later] + size
+
+    def _pass_raw(self, at: int) -> Iterator[tuple[int, tuple[int, bool]]]:
+        """Move past a tag or an autolink; the closing bracket of an autolink is not shown."""
+        raw = _RAW_INLINE.match(self._text, at, self._stop)
+        if raw:
+            self._position = raw.end()
+            if raw[1]:
+                yield self._position, (self._position - 1, False)
+
+    def _close_link(self, at: int) -> Iterator[tuple[int, tuple[int, bool]]]:
+        """Close the last open bracket, and read the link or the image it ends, if it ends one."""
+        opening, before = self._brackets.pop()
+        target = _TARGET.match(self._text, self._position, self._stop)
+        if target is None:
+            return
+        yield from _paired_runs(self._text, self._runs[before:], self._lines)
+        del self._runs[before:]
+        self._position = target.end()
+        is_image = self._text[opening] == "!"
+        shows_nothing = is_image or opening + 1 == at or self._image == (opening + 1, at)
+        yield self._position, (opening if shows_nothing else at, False)
+        if is_image:
+            self._image = (opening, self._position)
+        else:
+            self._brackets.clear()  # A link holds no other link.
 
 
 def _line_starts(text: str, start: int, stop: int) -> set[int]:
@@ -864,6 +891,20 @@ def _sign_after(char: str) -> bool | None:
     return not (category[0] in "LN" or category == "Pe")
 
 
+def _parts_amounts(text: str, at: int) -> bool:
+    """Tell whether a character is a currency sign between two amounts that each end in it.
+
+    :param text: The text.
+    :param at: Index of the character.
+    :return: True for the first currency sign of ``5 \u20ac-7 \u20ac``.
+    """
+    return bool(
+        unicodedata.category(text[at]) == "Sc"
+        and _AMOUNT_BEFORE.search(text, max(0, at - _AMOUNT_LENGTH), at)
+        and _AMOUNT_AFTER.match(text, at)
+    )
+
+
 def _is_signed(text: str, minus: int) -> bool:
     """Tell whether the panel shows a minus before a number as its sign.
 
@@ -895,11 +936,7 @@ def _is_signed(text: str, minus: int) -> bool:
         if signed is not None:
             return signed
         at -= 1
-        if (
-            unicodedata.category(char) == "Sc"
-            and _AMOUNT_BEFORE.search(text, max(0, at - _AMOUNT_LENGTH), at)
-            and _AMOUNT_AFTER.match(text, at)
-        ):
+        if _parts_amounts(text, at):
             return False
     return True
 
