@@ -13,7 +13,6 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import fakeredis
 import pytest
 
 from api.auth import email_throttle, login_throttle
@@ -24,6 +23,7 @@ from api.auth.login_throttle import (
     InMemoryLoginThrottle,
     RedisLoginThrottle,
 )
+from tests.shared.fake_redis import shared_fake_redis
 
 ADDRESS = "user@example.com"
 MINUTE = 60
@@ -59,17 +59,12 @@ def clock():
         yield controlled
 
 
-def _redis() -> fakeredis.FakeStrictRedis:
-    """Return a client on a server of its own, so no scenario sees another's keys."""
-    return fakeredis.FakeStrictRedis(server=fakeredis.FakeServer())
-
-
 @pytest.fixture(params=["memory", "redis"])
 def login(request, clock):
     """A login throttle with the production limits, on each backend."""
     if request.param == "memory":
         return InMemoryLoginThrottle()
-    return RedisLoginThrottle(_redis(), key_prefix="login")
+    return RedisLoginThrottle(shared_fake_redis(), key_prefix="login")
 
 
 class _Stored:
@@ -110,7 +105,7 @@ def email(request, clock):
     """An email-send throttle with the production limits, on each backend."""
     if request.param == "memory":
         return InMemoryEmailSendThrottle()
-    return RedisEmailSendThrottle(_redis(), key_prefix="reset")
+    return RedisEmailSendThrottle(shared_fake_redis(), key_prefix="reset")
 
 
 def _fail(throttle, clock, times: int, gap: float = 1) -> None:

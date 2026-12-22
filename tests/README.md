@@ -157,6 +157,7 @@ tests/
 │   ├── ast_scopes.py         # reads the nodes of a syntax-tree block without entering nested scopes
 │   ├── database_errors.py    # database errors built the way the engine raises them
 │   ├── emitted_records.py    # reads log records at the moment they are emitted
+│   ├── fake_redis.py         # a fake Redis that several threads can share from the start
 │   ├── helpers.py            # constants and helpers used across tiers
 │   ├── pdf_inspection.py     # reads colours back out of a rendered PDF
 │   ├── resp_stub.py          # loopback Redis stub that answers like a read-only replica
