@@ -1412,9 +1412,7 @@ class TestMigrationsKeepAppLoggers:
         migrations/env.py hands alembic.ini to logging.config.fileConfig, which by
         default disables every logger that exists at that moment and is not named in
         the file. The app's loggers are created at import time, so a migration run
-        in the test process used to silence them for the rest of the session. The
-        record is caught by a plain handler rather than captured_log_records, which
-        re-enables disabled loggers and would hide exactly this failure.
+        in the test process used to silence them for the rest of the session.
         """
         # GIVEN
         url = _url(migration_pg)

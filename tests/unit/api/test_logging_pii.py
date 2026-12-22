@@ -4,11 +4,8 @@ Every log record in ``api/`` carries its structured context through ``extra={...
 so the keys of those dict literals are the complete list of field names the drain can
 ever receive. This walks the package's syntax tree and fails on a key that names a
 credential or a raw identifier, which keeps the rule from depending on a reviewer
-noticing it. ``docs/security.md`` states the rule; this enforces it.
-
-The check is deliberately about *names*, not values: a field called ``password`` is
-wrong whatever it holds, and a keyed tag like ``email_hash`` is fine even though it
-derives from an address.
+noticing it. ``docs/security.md`` states the rule; this enforces it with the names in
+``tests/log_field_guard.py``, which also checks every record the tests emit.
 
 The keys come from more than the literal ``extra={...}``. The resolver follows
 
@@ -36,6 +33,7 @@ from typing import NamedTuple
 
 import pytest
 
+from tests.log_field_guard import ALLOWED_KEYS, is_forbidden
 from tests.shared.ast_scopes import scope_nodes
 
 API_ROOT = Path(__file__).resolve().parents[3] / "api"
@@ -49,60 +47,11 @@ LOG_METHODS = frozenset(
     {"debug", "info", "warning", "warn", "error", "exception", "critical", "fatal", "log"}
 )
 
-# Field names that must never appear as an ``extra`` key. Substring matching, so
-# ``reset_token`` and ``api_key`` are caught by ``token`` and ``api_key`` alike. The list
-# covers the credentials and addresses of the never-logged list of ``docs/security.md`` and
-# further identifier name parts.
-FORBIDDEN_KEY_PARTS = (
-    "password",
-    "passwd",
-    "pwd",
-    "token",
-    "secret",
-    "authorization",
-    "bearer",
-    "api_key",
-    "cookie",
-    "credential",
-    "digest",
-    "csrf",
-    "jwt",
-    "otp",
-    "session_id",
-    "email",
-    "username",
-    "phone",
-)
-
 # Expressions the resolver cannot read, with the reason each is safe. The key is
 # ``(module under api/, enclosing function, expression)``: no line number, so an edit above
 # it does not break the entry. An entry that no longer matches anything fails the test, so
 # the list cannot go stale.
 ALLOWED_UNRESOLVED: dict[tuple[str, str, str], str] = {}
-
-# Names that contain a forbidden substring but are safe, with the reason they are safe.
-# An entry that nothing logs any more fails the test.
-ALLOWED_KEYS = frozenset(
-    {
-        # Opaque per-request/session identifiers from the JWT, not credentials on their
-        # own: holding a jti or sid does not let anyone mint or replay a token.
-        "jti",
-        "sid",
-        # A keyed HMAC tag of an address (``api.auth.logging.hash_email``), set from that
-        # call at every site: it correlates repeated attempts and reveals no address.
-        "email_hash",
-        # Integer counts of the model's tokens (text units) in one assistant turn, summed
-        # from the usage the model server reports; never a credential.
-        "input_tokens",
-        "output_tokens",
-        "total_tokens",
-        # What Cloudflare's siteverify answered for a Turnstile token: the action name the
-        # widget was rendered with and the hostname it ran on. Both are public page
-        # identifiers; the token itself never reaches the record.
-        "token_action",
-        "token_hostname",
-    }
-)
 
 
 class _Unresolved(NamedTuple):
@@ -450,11 +399,7 @@ def _forbidden_keys(path: Path) -> list[tuple[str, int]]:
     :param path: Module to scan.
     :return: ``(key, line number)`` for each such name that is not in ``ALLOWED_KEYS``.
     """
-    return [
-        (key, lineno)
-        for key, lineno in _extra_keys(path)
-        if key not in ALLOWED_KEYS and any(part in key.lower() for part in FORBIDDEN_KEY_PARTS)
-    ]
+    return [(key, lineno) for key, lineno in _extra_keys(path) if is_forbidden(key)]
 
 
 def _unallowed_unresolved(path: Path) -> list[_Unresolved]:
@@ -570,10 +515,10 @@ def test_the_guard_actually_catches_a_bad_key(tmp_path):
     """
     GIVEN a module that logs a raw password field
     WHEN its extra keys are collected
-    THEN the forbidden substring check flags it
+    THEN the check of forbidden names flags it, with its line, and not the harmless field
 
     Without this the parametrised test above would pass just as happily if
-    ``_extra_keys`` silently returned nothing.
+    ``_extra_keys`` or ``_forbidden_keys`` silently returned nothing.
     """
     # GIVEN
     module = tmp_path / "bad.py"
@@ -587,26 +532,7 @@ def test_the_guard_actually_catches_a_bad_key(tmp_path):
 
     # THEN
     assert "event" in keys
-    assert any(part in key for key in keys for part in FORBIDDEN_KEY_PARTS)
-
-
-@pytest.mark.parametrize("part", FORBIDDEN_KEY_PARTS)
-def test_every_forbidden_key_part_is_flagged_in_any_case(tmp_path, part):
-    """
-    GIVEN a log call with a key made of one forbidden name part, in lower and in mixed case
-    WHEN the guard collects the forbidden keys
-    THEN both are flagged
-    """
-    # GIVEN
-    keys = [part, part.title()]
-    fields = ", ".join(f'"{key}": 1' for key in keys)
-    module = _write(tmp_path, f'logger.info("m", extra={{"event": "x", {fields}}})\n')
-
-    # WHEN
-    found = [key for key, _ in _forbidden_keys(module)]
-
-    # THEN
-    assert found == keys
+    assert _forbidden_keys(module) == [("password", 1)]
 
 
 def test_the_guard_reads_real_log_calls():
@@ -763,7 +689,7 @@ def test_a_forbidden_key_behind_a_name_or_a_spread_is_found(tmp_path, source, ke
 
     # THEN
     assert key in keys
-    assert any(part in key for part in FORBIDDEN_KEY_PARTS)
+    assert is_forbidden(key)
     assert _unresolved_extras(module) == []
 
 
