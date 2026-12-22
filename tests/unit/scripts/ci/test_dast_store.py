@@ -224,6 +224,7 @@ def test_the_clone_holds_nothing_of_the_other_runs(store):
         f"{store.rival_commit('runs/$(date -u +%F)/other-run/report.json')}"
         "else find . -type f -not -path './.git/*' > \"$RUNNER_TEMP/checked-out\"\n"
         f'{shlex.quote(store.git)} rev-list --objects --all --missing=print > "$RUNNER_TEMP/held"\n'
+        f'{shlex.quote(store.git)} rev-parse --is-shallow-repository > "$RUNNER_TEMP/shallow"\n'
         "fi\n"
     )
 
@@ -232,6 +233,7 @@ def test_the_clone_holds_nothing_of_the_other_runs(store):
     _assert_stored(result)
     assert result.pushes == 2
     temp = store.root / "101" / "temp"
+    assert (temp / "shallow").read_text().strip() == "true"
     checked_out = (temp / "checked-out").read_text().splitlines()
     assert checked_out
     assert all("/101-1-pull_request-pr7/" in path for path in checked_out)
