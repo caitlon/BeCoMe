@@ -985,6 +985,7 @@ _NESTED_KEYS = {
     "assignment-expression": _logging('(made := {"password": p})'),
     "async-helper": 'async def helper(p):\n    return {"password": p}\n\n\n'
     + _logging("await helper(p)"),
+    "loop-name-over-a-tuple": _logging("row", 'for row in ({"password": p},):\n    pass'),
     "loop-name": _logging("row", 'for row in [{"password": p}]:\n    pass'),
     "or": _logging('None or {"password": p}'),
     "union": _logging('{"a": 1} | {"password": p}'),
