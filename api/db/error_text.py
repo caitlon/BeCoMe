@@ -14,7 +14,7 @@ user wrote or what a row held, wherever it was raised, so a printed traceback na
 exception by its type only and keeps the frames. Nothing decides by the content of a message
 which exceptions are safe: what is not a database error is reduced as well. The one way to keep a
 message is for a class to mark itself with :func:`keeps_its_message`, which is only for a class
-whose message is built from type names and code places.
+whose message is built from type names, code places and the names an operator chose.
 """
 
 import re
@@ -141,8 +141,9 @@ _CONTEXT_SEPARATOR = "\nDuring handling of the above exception, another exceptio
 def keeps_its_message[T: type[BaseException]](kind: T) -> T:
     """Mark an exception class whose message may leave the process, as a class decorator.
 
-    Only for a class whose message is built from type names and code places, never from the
-    text of another exception, a request, a user's input or a row. A traceback then prints the
+    Only for a class whose message is built from type names, code places, counts and the names
+    of settings, files and command arguments, never from the text of another exception, a
+    request, a user's input, the content of a file or a row. A traceback then prints the
     first line of the message after the type, and an error event carries it as the entry's
     value when the filter can pair the entry with the exception; an entry it cannot pair is
     blanked. The notes of the exception are still dropped. Only the marked class itself keeps its

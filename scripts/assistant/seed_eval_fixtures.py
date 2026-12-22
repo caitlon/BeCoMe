@@ -73,6 +73,7 @@ from api.data.example_project import EXAMPLE_EXPERTS
 from api.db.engine import _is_local_database, create_db_and_tables, get_engine
 from api.db.models import CalculationResult, MemberRole, Project, ProjectMember, User
 from api.db.utils import utc_now
+from api.error_hooks import install_process_hook
 from api.schemas.calculation import FuzzyNumberOutput
 from api.schemas.project import ProjectCreate
 from api.services.agreement_level import derive_agreement
@@ -401,7 +402,8 @@ def main(argv: list[str] | None = None) -> int:
     """Seed the fixtures and print the JSON document.
 
     :param argv: Arguments without the program name; None reads ``sys.argv``.
-    :return: Exit code: 0 on success, 2 when the target is refused or no password is given.
+    :return: Exit code: 0 on success, 2 when the target or the output is refused or no password
+        is given.
     """
     args = _parse_args(argv)
     settings = get_settings()
@@ -412,6 +414,9 @@ def main(argv: list[str] | None = None) -> int:
         return _EXIT_REFUSED
 
     if args.output is not None:
+        if args.output.is_dir():
+            print(f"Refusing to seed: --output is a folder: {args.output}", file=sys.stderr)
+            return _EXIT_REFUSED
         args.output.parent.mkdir(parents=True, exist_ok=True)
     create_db_and_tables()
     with Session(get_engine()) as session:
@@ -434,4 +439,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    install_process_hook()
     sys.exit(main())

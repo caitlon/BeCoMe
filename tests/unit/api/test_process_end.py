@@ -16,6 +16,7 @@ from typing import Any, NamedTuple
 
 import pytest
 
+from tests import network_guard
 from tests.shared.sentry_capture import FAKE_DSN
 
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -27,6 +28,10 @@ import logging, os, sys
 import sentry_sdk
 import uvicorn
 from sentry_sdk.transport import Transport
+
+from tests import network_guard
+
+network_guard.install()
 
 # Not in the arguments: the SDK sends those with every event.
 mode, marker, sent = (os.environ[name] for name in ("MODE", "MARKER", "SENT"))
@@ -73,6 +78,16 @@ uvicorn.run(api.main.app, host="127.0.0.1", port=0, log_config=None)
 """
 
 
+# Imports the application, which is where the settings are read.
+_IMPORT = """
+from tests import network_guard
+
+network_guard.install()
+
+import api.main
+"""
+
+
 class _Ended(NamedTuple):
     """How a child process ended and everything it wrote."""
 
@@ -85,6 +100,7 @@ class _Ended(NamedTuple):
 
 def _run(tmp_path: Path, program: str, **env: str) -> _Ended:
     """Run a program in a process of its own and collect what it wrote."""
+    refused = tmp_path / "refused.jsonl"
     sent = tmp_path / "sent"
     sent.touch()
     result = subprocess.run(  # noqa: S603 - fixed argv, no shell; sys.executable is trusted
@@ -97,6 +113,7 @@ def _run(tmp_path: Path, program: str, **env: str) -> _Ended:
             "SENTRY_AGENT_HINTS": "0",
             "SENT": str(sent),
             "TESTING": "1",
+            network_guard.LOG_ENV: str(refused),
             **env,
         },
         capture_output=True,
@@ -104,6 +121,7 @@ def _run(tmp_path: Path, program: str, **env: str) -> _Ended:
         timeout=120,
         check=False,
     )
+    assert not refused.exists(), refused.read_text()
     text = sent.read_text()
     payloads = [json.loads(line) for line in text.splitlines() if line.startswith("{")]
     # An event has a level and an id; a session or a client report has not both.
@@ -172,7 +190,7 @@ class TestFailureAtImport:
         """
         marker = _marker()
 
-        ended = _run(tmp_path, "import api.main", REDIS_URL=f"unknown://user:{marker}@host/0")
+        ended = _run(tmp_path, _IMPORT, REDIS_URL=f"unknown://user:{marker}@host/0")
 
         assert ended.code == 1
         assert "Unhandled exception ended the process" in ended.err
@@ -196,7 +214,7 @@ class TestFailureAtImport:
         """
         marker = _marker()
 
-        ended = _run(tmp_path, "import api.main", **{variable: marker})
+        ended = _run(tmp_path, _IMPORT, **{variable: marker})
 
         assert ended.code == 1
         assert named in ended.err
@@ -208,7 +226,7 @@ class TestFailureAtImport:
         WHEN the application is imported
         THEN stderr says what the key must be and holds no part of it
         """
-        ended = _run(tmp_path, "import api.main", APP_ENV="prod", SECRET_KEY="short-key")
+        ended = _run(tmp_path, _IMPORT, APP_ENV="prod", SECRET_KEY="short-key")
 
         assert ended.code == 1
         assert "secret_key must be a strong non-default value" in ended.err
