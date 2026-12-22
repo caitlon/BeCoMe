@@ -34,6 +34,7 @@ from api.assistant.agent.checks import (
     remove_citations,
     repeated_names,
     strip_citations,
+    unlink_citations,
 )
 from api.assistant.agent.context import AssistantContext
 from api.assistant.agent.generation import (
@@ -539,8 +540,9 @@ class AssistantService:
             *PINNED_NUMBERS,
             *FORMULA_NUMBERS,
         ]
-        numbers = _check_numbers(text, grounds, ctx)
-        shown = _shown_text(generated.text, self._hidden_numbers(ctx))
+        hidden = self._hidden_numbers(ctx)
+        shown = _shown_text(generated.text, hidden)
+        numbers = _check_numbers(unlink_citations(text, hidden or ()), grounds, ctx)
         if shown != text:
             # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
             # check also reads the text as shown.

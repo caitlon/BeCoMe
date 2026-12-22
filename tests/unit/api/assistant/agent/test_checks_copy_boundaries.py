@@ -34,17 +34,17 @@ _CASES = [
     # A copy without whitespace ends no URL: the URL goes on past it, and swallows what follows.
     _case("one-word-copy-inside-a-url", "See https://x.y/Jana/reports/2024 now.", ("Jana",), []),
     _case("one-word-copy-ends-the-url", "See https://x.y/Jana;2024 now.", ("Jana",), []),
-    # A link target stops at a space and at a bracket, so a copy that holds either ends it where
-    # the plain scan ends it, and a copy without both leaves it whole.
+    # A link target holds no space, so brackets around a copy with one make no link and are read as
+    # text, and a copy without one leaves the target whole.
     _case("link-target-ends-inside-the-copy", "[x](Budget 7;7)", ("Budget 7",), ["7"]),
     _case("link-target-ends-at-the-copy", "[x](Budget 7)7", ("Budget 7",), ["7"]),
     _case("link-target-and-nothing-follows", "[x](Budget 7)", ("Budget 7",), []),
     _case("one-word-copy-inside-a-link-target", "[x](Jana;7)", ("Jana",), []),
-    _case("bracketed-copy-inside-a-link-target", "[x](Plan(2027);2027)", ("Plan(2027)",), ["2027"]),
+    _case("bracketed-copy-inside-a-link-target", "[x](Plan(2027);2027)", ("Plan(2027)",), []),
     _case("bracketed-copy-with-a-space-in-a-link-target", "[x](Plan (2027);2027)", ("Plan (2027)",), ["2027"]),
     _case("bracketed-copy-alone-in-a-link-target", "[x](Plan(2027))", ("Plan(2027)",), []),
     _case("bracketed-copy-in-running-text", "See (Plan(2027)) now.", ("Plan(2027)",), []),
-    _case("square-bracketed-copy-inside-a-link-target", "[x](Plan[2027];2027)", ("Plan[2027]",), ["2027"]),
+    _case("square-bracketed-copy-inside-a-link-target", "[x](Plan[2027];2027)", ("Plan[2027]",), []),
     _case("bracket-inside-a-copy-in-a-link-target", "[x](Plan [2027];2027)", ("Plan [2027]",), ["2027"]),
     _case("copy-as-link-text", "[Plan 2027](https://x.y/a)", ("Plan 2027",), []),
     # A copy that starts with a URL keeps its scheme, so what is glued to it stays in the URL.
@@ -100,7 +100,7 @@ _STATED = [
     pytest.param("[x](Budget 7;7)", "Budget 7", "7", id="link-target-ends-inside-the-name"),
     pytest.param("[x](Budget 7)7", "Budget 7", "7", id="link-target-ends-at-the-name"),
     pytest.param(
-        "[x](Plan(2027);2027)", "Plan(2027)", "2027", id="link-target-with-a-bracketed-name"
+        "[x](Plan (2027);2027)", "Plan (2027)", "2027", id="link-target-with-a-bracketed-name"
     ),
     pytest.param(
         "See https://x.y/z[ 7] and Plan 7.",

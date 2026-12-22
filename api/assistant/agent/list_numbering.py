@@ -17,8 +17,8 @@ goes on from the last list at the same place. So the only numbers the reader can
 1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
 The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
-same reading, :func:`literal_ranges` its blocks of code and HTML, and :func:`definition_labels` what
-its link reference definitions define.
+same reading, and :func:`literal_ranges` its blocks of code and HTML. :func:`definition_labels` and
+:func:`may_read_otherwise` say where a reading of links is in doubt.
 """
 
 import re
@@ -39,10 +39,6 @@ _MARKDOWN = MarkdownIt("commonmark")
 # The same parser without the inline rule, which costs most of the parse and is needed for the few
 # blocks that may carry a title number only (see :func:`_titles`).
 _BLOCKS = MarkdownIt("commonmark").disable("inline")
-# And once more for the link reference definitions alone. The panel's parser takes any address in
-# one, while markdown-it leaves ``[r]: javascript:x`` as text unless its check is off.
-_DEFINITIONS = MarkdownIt("commonmark").disable("inline")
-_DEFINITIONS.validateLink = lambda url: True  # type: ignore[method-assign]
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
@@ -54,6 +50,15 @@ _NEWLINE_KEPT = re.compile(r"(\r\n|\r|\n)")
 # ``[0-9]`` for the ``\d`` of JavaScript, which matches no other digit.
 _DEFINITION_PREFIX = re.compile(r"^(?:[ \t]*(?:>|[-*+]|[0-9]+[.)]))*[ \t]*")
 _DEFINITION_LABEL = re.compile(r"\[[ \t]*[1-9][0-9]*[ \t]*\]:")
+# What may be a link reference definition for either parser: a label at the start of a line, then an
+# address, and after it nothing or what may open a title. Which of these are definitions the parsers
+# do not agree on.
+_DEFINITION = re.compile(
+    _DEFINITION_PREFIX.pattern
+    + r"\[((?:\\[\[\]\\]|[^\[\]]){1,999}+)\]:[ \t]*+(?:[\r\n]++[ \t>]*+)?"
+    + r"(?:<(?:\\.|[^<>\r\n\\])*>|[^ \t\r\n]+)[ \t]*(?=[\r\n\"'(]|\Z)",
+    re.MULTILINE,
+)
 # The lines the panel leaves as written: the opening of a fenced code block, and a line with four
 # leading spaces or a tab (the ``FENCE`` and ``INDENTED_CODE`` of the same file).
 _PANEL_FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*\Z)|~{3,})")
@@ -64,6 +69,9 @@ _INDENTED_CODE = re.compile(r"(?: {4}|\t)")
 _BEFORE_MARKER = re.compile(r"[ \t>]*")
 _BULLET_MARKER = re.compile(r"[-+*](?=[ \t]|\Z)")
 _ORDERED_MARKER = re.compile(r"([0-9]{1,9})([.)])(?=[ \t]|\Z)")
+_MARK_OR_INDENT = re.compile(
+    rf" {{4}}| *(?:\t|>|{_BULLET_MARKER.pattern}|{_ORDERED_MARKER.pattern})"
+)
 _BLANKS_AFTER_MARKER = re.compile(r"[ \t]*")
 _BLANK_OR_QUOTE = " \t>"
 # A line that ends a paragraph without a blank line before it (after the quote marks, each behind
@@ -1163,19 +1171,62 @@ def without_numeric_definitions(text: str) -> str:
     return _neutralise_definitions(text, ",")
 
 
-@lru_cache(maxsize=8)
-def definition_labels(text: str) -> frozenset[str]:
-    """Find the labels that the link reference definitions of a text define.
+def may_read_otherwise(text: str) -> bool:
+    """Tell whether the panel's parser may see other paragraphs in a text than markdown-it.
+
+    The two agree on plain paragraphs and headings. They differ in too many shapes to list around a
+    quote or list mark, a line that is indented by a tab or four blanks, one that may start HTML or
+    holds only a no-break space, and one that may be a link reference definition.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: Each label with its blanks collapsed and its case folded. The panel escapes a numeric
-        definition, so ``[1]: url`` defines nothing. markdown-it and the panel's parser disagree on
-        a few definitions with an odd address, so a label may be one that the panel does not know.
+    :return: Whether it holds such a line.
     """
-    env: EnvType = {}
-    if "]:" in text:
-        _DEFINITIONS.parse(with_plain_blanks(_neutralise_definitions(text)), env)
-    return frozenset(env.get("references", {}))
+    return "]:" in text or any(
+        _MARK_OR_INDENT.match(line) or _unsure_line(line) for line in _NEWLINE.split(text)
+    )
+
+
+def line_ranges(text: str) -> list[tuple[int, int]]:
+    """Give the ``(start, end)`` range of each line of a text that cannot be a definition."""
+    ends = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
+    return [line for line in pairwise(ends) if not _DEFINITION.match(text, line[0])]
+
+
+@lru_cache(maxsize=8)
+def definition_labels(text: str) -> frozenset[str]:
+    """Find the labels that a text may define for links.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: Each label as :func:`as_label` writes it, of every line that either parser may take for
+        a definition. The panel escapes a numeric one, so ``[1]: url`` defines nothing, and in code,
+        where it is not escaped, it is no definition either.
+    """
+    if "]:" not in text:
+        return frozenset()
+    labels: set[str] = set()
+    code: list[tuple[int, int]] | None = None
+    for found in _DEFINITION.finditer(without_numeric_definitions(text)):
+        label = as_label(re.sub(r"[\r\n][ \t>]*", " ", found[1]))
+        if label.isdecimal():
+            code = _readable_literals(text) if code is None else code
+            block = bisect_left(code, (found.end(), 0)) - 1
+            if block >= 0 and found.start() < code[block][1]:
+                continue
+        labels.add(label)
+    return frozenset(labels)
+
+
+def _readable_literals(text: str) -> list[tuple[int, int]]:
+    """Give the blocks of :func:`literal_ranges`, or none of a text the parser cannot read."""
+    try:
+        return literal_ranges(text)
+    except ValueError:  # a lone surrogate
+        return []
+
+
+def as_label(text: str) -> str:
+    """Write the text between two brackets as a label is compared: blanks and case folded."""
+    return " ".join(with_plain_blanks(text).split()).lower().upper()
 
 
 def literal_ranges(text: str) -> list[tuple[int, int]]:

@@ -2772,6 +2772,25 @@ class TestShowSourcesSetting:
         assert response.sources == []
         assert response.checks.citations_valid is True
 
+    @pytest.mark.parametrize("target", ["(https://a.b/x)", "(https://a.b/x_(y))", "(u 't')", "[r]"])
+    @pytest.mark.parametrize(("show_sources", "reported"), [(False, ["9"]), (True, ["1", "9"])])
+    async def test_a_linked_citation_is_a_number_only_where_it_is_shown(
+        self, show_sources: bool, reported: list[str], target: str
+    ):
+        """
+        GIVEN an answer with a citation written as a link, whatever its target is, and a number written as a link
+        WHEN the turn is answered with the sources hidden, and with the sources shown
+        THEN the citation, which only the second answer still shows, is reported there only
+        """
+        service = AssistantService(
+            _settings(assistant_show_sources=show_sources),
+            _model(_say(f"The midpoint [1]{target} is [9](u).\n\n[r]: u")),
+        )
+
+        response = await service.answer(_request(), _ctx(chunks=[_chunk("None.")]))
+
+        assert response.checks.ungrounded_numbers == reported
+
     async def test_answer_with_the_setting_on_keeps_sources_and_markers(self):
         """
         GIVEN the setting on

@@ -70,8 +70,8 @@ _AS_PLAIN = [
     _case("number-stated-again-after-the-bracket", "Report [2, 3] says 3", "Report [2", ["3"]),
     _case("citation-in-fullwidth-brackets", "\u3010Source 1, 3\u3011", "Source 1", []),
     _case("citation-in-fullwidth-brackets-and-a-number", "\u3010Source 1, 3\u3011 and 42", "Source 1", ["42"]),
-    _case("citation-with-a-link-target", "[Source 1, 3](https://x.y/z?9) now", "Source 1", []),
-    _case("citation-with-a-link-target-and-a-number", "[Source 1, 3](https://x.y/z?9) and 42", "Source 1", ["42"]),
+    _case("citation-in-a-link", "[[Source 1, 3]](https://x.y/z?9) now", "Source 1", []),
+    _case("citation-in-a-link-and-a-number", "[[Source 1, 3]](https://x.y/z?9) and 42", "Source 1", ["42"]),
 ]
 # fmt: on
 
@@ -120,6 +120,8 @@ _BESIDE = [
     _case("citation-glued-to-the-copy", "Plan 7[1]", "Plan 7", ([], ["7"])),
     _case("citation-before-the-copy", "[1] Plan 7", "Plan 7", ([], ["7"])),
     _case("citation-of-words-after-the-copy", "Plan 7 [Source 1]", "Plan 7", ([], ["7"])),
+    # The brackets of a link are no citation: the panel shows its text without them.
+    _case("copy-in-the-text-of-a-link", "[Source 1, 3](https://x.y/z?9) now", "Source 1", (["3"], ["1"])),
     _case("date-after-the-copy", "Plan 5 on 1. 2. 2027", "Plan 5", ([], ["5"])),
     _case("date-after-the-copy-and-a-number", "Plan 7 on 1. 2. 2027 and 42", "Plan 7", (["42"], ["7"])),
     _case("citation-and-date-after-the-copy", "Plan 7 [1, 2] 1. 2. 2027", "Plan 7", ([], ["7"])),
