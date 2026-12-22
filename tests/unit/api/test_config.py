@@ -1059,13 +1059,16 @@ class TestLoggingSettings:
         for var in ("SENTRY_DSN", "BETTERSTACK_SOURCE_TOKEN", "BETTERSTACK_INGESTING_HOST"):
             monkeypatch.delenv(var, raising=False)
 
-    def test_log_level_defaults_to_info(self):
+    def test_log_level_defaults_to_info(self, monkeypatch):
         """
         GIVEN Settings without an explicit log level
         WHEN constructed
         THEN log_level defaults to INFO
         """
-        # GIVEN/WHEN
+        # GIVEN
+        monkeypatch.delenv("LOG_LEVEL")
+
+        # WHEN
         settings = Settings(secret_key="test-secret-key")
 
         # THEN
