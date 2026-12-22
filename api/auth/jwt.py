@@ -6,7 +6,12 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import jwt
-from jwt import InvalidTokenError
+from jwt import (
+    ExpiredSignatureError,
+    InvalidAlgorithmError,
+    InvalidSignatureError,
+    InvalidTokenError,
+)
 
 from api.auth.revocation_store import RevocationStore, RevocationStoreError
 from api.config import get_settings
@@ -15,11 +20,12 @@ logger = logging.getLogger("api.security")
 
 ALGORITHM = "HS256"
 
-# Refusals that are ordinary traffic, not a signal: an access token expires every 15
-# minutes, so every active session hits this, and so does every stale browser tab.
-# Logged at DEBUG so the refusals that do mean something, a revoked token or an
-# unreachable store, stay visible in a stream filtered to WARNING.
-_ROUTINE_REJECTIONS = frozenset({"invalid_or_expired", "invalid_user_id"})
+# Refusals that are ordinary traffic, not a signal. An access token expires every 15
+# minutes, so every active session hits ``expired``, and so does every stale browser tab.
+# Any string sent as a token is ``malformed``, and that takes no sign-in. Logged at DEBUG
+# so the refusals that do mean something, a revoked token, an unreachable store or a
+# token signed with another key, stay visible in a stream filtered to WARNING.
+_ROUTINE_REJECTIONS = frozenset({"expired", "malformed", "invalid_user_id"})
 
 _STORE_UNAVAILABLE_DETAIL = "Revocation store unavailable"
 _REVOKED_DETAIL = "Token has been revoked"
@@ -27,6 +33,24 @@ _REVOKED_DETAIL = "Token has been revoked"
 
 class TokenError(Exception):
     """Raised when token validation fails."""
+
+
+def _undecodable_reason(exc: InvalidTokenError) -> str:
+    """Name why PyJWT refused a token.
+
+    PyJWT checks the signature before the claims, so an expired token signed with another
+    key is ``bad_signature``.
+
+    :param exc: The error ``jwt.decode`` raised.
+    :return: ``expired``; ``bad_signature`` for a token signed with another key or
+        algorithm, which means a changed secret or an attempt to forge one; ``malformed``
+        for a string that is no token or lacks a required claim.
+    """
+    if isinstance(exc, ExpiredSignatureError):
+        return "expired"
+    if isinstance(exc, (InvalidSignatureError, InvalidAlgorithmError)):
+        return "bad_signature"
+    return "malformed"
 
 
 def _reject(reason: str, message: str, **fields: object) -> TokenError:
@@ -255,7 +279,7 @@ def decode_token(token: str, expected_type: str, store: RevocationStore) -> Toke
         )
     except InvalidTokenError as e:
         raise _reject(
-            "invalid_or_expired", "Invalid or expired token", expected_type=expected_type
+            _undecodable_reason(e), "Invalid or expired token", expected_type=expected_type
         ) from e
     except ValueError as e:
         raise _reject(

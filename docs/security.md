@@ -913,8 +913,11 @@ request already fails and the caller already knows. A request that ends in the 5
 handler's `revocation_store_request_failed` record at ERROR.
 
 Every 401 for a request's access token writes a `token_rejected` record that names the reason. A
-request with no token (`missing_token`) stays at DEBUG, and so does a token that cannot be decoded,
-whether it is expired, malformed or wrongly signed. A token that validates for a user who no longer
+request with no token (`missing_token`), an expired token (`expired`) and a string that is no valid
+token (`malformed`) stay at DEBUG: visitors and active sessions cause the first two all day, and
+anyone can send the third without signing in. A token signed with another key or algorithm
+(`bad_signature`) is a WARNING, because it means that the signing secret changed or that someone
+tried to forge a token. The caller gets the same answer in each case. A token that validates for a user who no longer
 exists (`user_not_found`) is a WARNING with the user id, because deleting an account invalidates its
 tokens.
 

@@ -12,11 +12,13 @@ assertions worth keeping when the code around them changes.
 import asyncio
 import json
 import logging
+from datetime import UTC, datetime, timedelta
 from time import perf_counter
 from unittest.mock import MagicMock, call, patch
 from uuid import uuid4
 
 import httpx
+import jwt
 import pytest
 import redis
 from fastapi import FastAPI, HTTPException, Response
@@ -28,6 +30,7 @@ from api import dependencies as api_dependencies
 from api.auth import cookies, email_throttle, login_throttle, revocation_store
 from api.auth import dependencies as auth_dependencies
 from api.auth import jwt as jwt_module
+from api.config import get_settings
 from api.middleware.body_size import BodySizeLimitMiddleware
 from api.middleware.csrf import CSRFMiddleware
 from api.routes import auth as auth_route
@@ -36,6 +39,51 @@ from api.routes import users as users_route
 from api.services import project_query_service, registration_service
 from api.services.email import resend_email_sender
 from api.services.user_cache import InMemoryUserCache
+from tests.shared.helpers import captured_log_records
+
+
+def _token(*, key: str | None = None, algorithm: str = "HS256", **changes: object) -> str:
+    """Sign an access token with the application's key, or with another key or algorithm.
+
+    :param key: Key to sign with, the application's own when None.
+    :param algorithm: Signing algorithm.
+    :param changes: Claims to set over the valid ones; None leaves the claim out.
+    :return: The encoded token.
+    """
+    now = datetime.now(UTC)
+    claims = {
+        "sub": str(uuid4()),
+        "jti": "jti-1",
+        "type": "access",
+        "iat": now - timedelta(minutes=30),
+        "exp": now + timedelta(minutes=15),
+        **changes,
+    }
+    kept = {name: value for name, value in claims.items() if value is not None}
+    return jwt.encode(kept, get_settings().secret_key if key is None else key, algorithm)
+
+
+def _past() -> datetime:
+    """Return a moment before now."""
+    return datetime.now(UTC) - timedelta(minutes=1)
+
+
+# Tokens that do not decode, each with the reason and the level of its record. Built when the
+# test runs: an expiry computed at import could be stale by then.
+_REFUSED_TOKENS = {
+    "expired": (lambda: _token(exp=_past()), "expired", logging.DEBUG),
+    "another-key": (lambda: _token(key="k" * 32), "bad_signature", logging.WARNING),
+    "another-key-and-expired": (
+        lambda: _token(key="k" * 32, exp=_past()),
+        "bad_signature",
+        logging.WARNING,
+    ),
+    "unsigned": (lambda: _token(key="", algorithm="none"), "bad_signature", logging.WARNING),
+    "another-algorithm": (lambda: _token(algorithm="HS512"), "bad_signature", logging.WARNING),
+    "no-token": (lambda: "not-a-jwt", "malformed", logging.DEBUG),
+    "three-parts-of-junk": (lambda: "junk1.junk2.junk3", "malformed", logging.DEBUG),
+    "no-expiry": (lambda: _token(exp=None), "malformed", logging.DEBUG),
+}
 
 
 def _request(method: str = "POST", path: str = "/api/v1/projects") -> Request:
@@ -152,7 +200,7 @@ class TestBodySizeRejectionLogging:
 class TestTokenRejectionLogging:
     """Token refusals split by level: routine traffic at DEBUG, signal at WARNING."""
 
-    @pytest.mark.parametrize("reason", ["invalid_or_expired", "invalid_user_id"])
+    @pytest.mark.parametrize("reason", ["expired", "malformed", "invalid_user_id"])
     def test_routine_refusals_are_debug(self, reason):
         """
         GIVEN an expired or malformed token
@@ -172,11 +220,17 @@ class TestTokenRejectionLogging:
 
     @pytest.mark.parametrize(
         "reason",
-        ["jti_revoked", "session_revoked", "store_unavailable", "issued_before_valid_after"],
+        [
+            "bad_signature",
+            "jti_revoked",
+            "session_revoked",
+            "store_unavailable",
+            "issued_before_valid_after",
+        ],
     )
     def test_meaningful_refusals_are_warning(self, reason):
         """
-        GIVEN a revoked token or an unreachable store
+        GIVEN a wrongly signed or revoked token, or an unreachable store
         WHEN it is refused
         THEN the record is WARNING
         """
@@ -187,6 +241,42 @@ class TestTokenRejectionLogging:
         # THEN
         assert mock_logger.log.call_args[0][0] == logging.WARNING
         assert _extras(mock_logger.log.call_args)["event"] == "token_rejected"
+
+    @pytest.mark.parametrize(
+        ("token", "reason", "level"), _REFUSED_TOKENS.values(), ids=_REFUSED_TOKENS
+    )
+    def test_each_undecodable_token_has_its_reason_and_one_answer(self, token, reason, level):
+        """
+        GIVEN a token that is expired, signed with another key or algorithm, or no valid token
+        WHEN the current user is resolved from it
+        THEN one record names the reason at its level and carries no part of the token, and the
+            caller gets the same 401 whatever the reason
+        """
+        # GIVEN
+        value = token()
+
+        # WHEN
+        with (
+            captured_log_records("api.security") as records,
+            pytest.raises(HTTPException) as refused,
+        ):
+            asyncio.run(
+                auth_dependencies.get_current_user(
+                    value,
+                    MagicMock(),
+                    revocation_store.InMemoryRevocationStore(),
+                    InMemoryUserCache(),
+                )
+            )
+
+        # THEN
+        assert [(r.levelno, r.event, r.reason) for r in records] == [
+            (level, "token_rejected", reason)
+        ]
+        assert not any(part and part in repr(vars(records[0])) for part in value.split("."))
+        assert refused.value.status_code == 401
+        assert refused.value.detail == "Could not validate credentials"
+        assert refused.value.headers == {"WWW-Authenticate": "Bearer"}
 
     def test_refusal_carries_no_token_string(self):
         """
