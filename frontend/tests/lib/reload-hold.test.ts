@@ -23,4 +23,17 @@ describe('reloadReleased', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(released).toHaveBeenCalledWith(true);
   });
+
+  it('does not give up on a hold that ends right at the limit', async () => {
+    const request = deferred<void>();
+    void finishBeforeReload(request.promise);
+    const released = vi.fn();
+    void reloadReleased(1_000).then(released);
+
+    await vi.advanceTimersByTimeAsync(999);
+    request.resolve();
+    await vi.advanceTimersByTimeAsync(51);
+
+    expect(released).toHaveBeenCalledWith(true);
+  });
 });

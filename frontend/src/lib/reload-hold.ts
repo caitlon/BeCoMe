@@ -44,11 +44,11 @@ export function isReloadHeld(): boolean {
 export async function reloadReleased(limit: number): Promise<boolean> {
   const deadline = performance.now() + limit;
   let free = !isReloadHeld();
-  while (performance.now() < deadline) {
+  for (;;) {
     await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS));
     const stillFree = !isReloadHeld();
     if (free && stillFree) return true;
+    if (!stillFree && performance.now() >= deadline) return false;
     free = stillFree;
   }
-  return false;
 }

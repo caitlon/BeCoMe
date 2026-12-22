@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { User } from '@/types/api';
 import { api } from '@/lib/api';
 import { logger } from '@/lib/logger';
+import { finishBeforeReload } from '@/lib/reload-hold';
 import { openAuthBroadcast, type AuthBroadcast } from '@/lib/auth-broadcast';
 import { isUnauthorized, ForbiddenError } from '@/lib/errors';
 import { useToast } from '@/hooks/use-toast';
@@ -230,7 +231,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // check: the tab signs out, and says so, when the session itself is refused.
   useEffect(() => {
     api.setOnSessionExpired(() => {
-      void probeSession(true, {
+      const check = probeSession(true, {
         quiet: true,
         onRefused: () =>
           toast({
@@ -239,6 +240,8 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
             variant: 'destructive',
           }),
       });
+      // Until the toast is up, which then holds the reload itself.
+      void finishBeforeReload(check);
     });
     return () => api.setOnSessionExpired(null);
   }, [toast, tCommon, probeSession]);
@@ -263,7 +266,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
       // event during the request (a logout, an expiry, another login) has settled the tab
       // already, and a probe now would overwrite what it decided.
       if (probeInvalidated && epochRef.current === loginEpoch) {
-        await probeSession(false);
+        await finishBeforeReload(probeSession(false));
       }
       throw err;
     }

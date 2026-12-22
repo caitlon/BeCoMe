@@ -7,6 +7,7 @@ import { AuthProvider, useAuth, registerSignOutListener } from '@/contexts/AuthC
 import { useToast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { UnauthorizedError, ForbiddenError, ServerError, NetworkError } from '@/lib/errors'
+import { isReloadHeld } from '@/lib/reload-hold'
 import { User } from '@/types/api'
 import i18n from '@/i18n'
 import { createUser } from '@tests/factories/user'
@@ -387,6 +388,8 @@ describe('AuthContext', () => {
 
       await act(async () => {
         onSessionExpired?.()
+        // The app must not reload itself before the toast below is up.
+        expect(isReloadHeld()).toBe(true)
       })
 
       await waitFor(() => {
