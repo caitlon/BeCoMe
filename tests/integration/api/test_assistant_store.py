@@ -22,18 +22,9 @@ from api.assistant.rag.store import (
     staging_table,
     swap_in_staging,
 )
-from tests.shared.pgvector import PG_CTL, needs_pgvector
+from tests.shared.pgvector import needs_pgvector
 
 pytestmark = needs_pgvector
-
-try:
-    from pytest_postgresql import factories
-
-    postgresql_proc = factories.postgresql_proc(executable=PG_CTL)
-    postgresql = factories.postgresql("postgresql_proc")
-except ImportError:
-    postgresql_proc = None
-    postgresql = None
 
 
 def _connection_url(postgresql: psycopg.Connection[tuple[Any, ...]]) -> str:

@@ -11,10 +11,12 @@ import dns.asyncresolver
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pytest_postgresql import factories
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import event
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
+from xdist import is_xdist_worker
 
 from api.config import get_settings
 from api.db.models import (  # noqa: F401 - models required for SQLModel.metadata.create_all
@@ -45,6 +47,7 @@ from tests.shared.helpers import (  # noqa: F401
     insert_demo_experts,
     mock_datetime_offset,
 )
+from tests.shared.pgvector import PG_CTL
 
 # Registration address policy for the integration app, with the DNS half switched off so
 # no test ever depends on a live resolver. The blocklist half stays on: it is a local
@@ -540,3 +543,40 @@ def client_with_session(test_engine):
 
         with _HeaderOnlyClient(test_app) as test_client:
             yield test_client, session
+
+
+def _load_schema(**kwargs) -> None:
+    """Create the tables of the models in the database that pytest-postgresql names."""
+    engine = create_engine(
+        f"postgresql+psycopg2://{kwargs['user']}:"
+        f"@{kwargs['host']}:{kwargs['port']}/{kwargs['dbname']}"
+    )
+    SQLModel.metadata.create_all(engine)
+    engine.dispose()
+
+
+postgresql_server = factories.postgresql_proc(executable=PG_CTL)
+
+
+@pytest.fixture(scope="session")
+def postgresql_proc(request, tmp_path_factory):
+    """Start the one PostgreSQL server of this test process.
+
+    It replaces the fixture that pytest-postgresql has under this name, so a test file that asks
+    for the plugin's own fixtures gets this server too. The servers of killed runs are stopped
+    first, because macOS has 32 shared memory segments and each server holds one.
+    """
+    # Imported here because fcntl, which it needs, does not exist on Windows.
+    from tests.shared.postgres_servers import prepare_for_server
+
+    base_temp = tmp_path_factory.getbasetemp()
+    run = base_temp.parent if is_xdist_worker(request) else base_temp
+    prepare_for_server(base_temp, run.parent)
+    return request.getfixturevalue("postgresql_server")
+
+
+postgresql = factories.postgresql("postgresql_proc")
+postgresql_schema_proc = factories.postgresql_noproc(
+    depends_on="postgresql_proc", load=[_load_schema]
+)
+postgresql_with_schema = factories.postgresql("postgresql_schema_proc")

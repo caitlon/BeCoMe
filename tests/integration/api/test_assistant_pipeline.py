@@ -21,18 +21,9 @@ from api.assistant.rag.pipeline import CollectionSpec, build_collection
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
 from api.assistant.rag.store import make_engine, open_store
 from api.config import Settings
-from tests.shared.pgvector import PG_CTL, needs_pgvector
+from tests.shared.pgvector import needs_pgvector
 
 pytestmark = needs_pgvector
-
-try:
-    from pytest_postgresql import factories
-
-    postgresql_proc = factories.postgresql_proc(executable=PG_CTL)
-    postgresql = factories.postgresql("postgresql_proc")
-except ImportError:
-    postgresql_proc = None
-    postgresql = None
 
 
 @pytest.fixture(autouse=True)
