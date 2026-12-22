@@ -197,7 +197,7 @@ class TestEmittedRecords:
 
     def test_an_app_built_in_a_test_keeps_the_debug_records(self):
         """GIVEN the environment of a test run, WHEN settings load, THEN the level is DEBUG."""
-        assert Settings(secret_key="irrelevant-in-tests").log_level == "DEBUG"
+        assert Settings().log_level == "DEBUG"
 
     @pytest.mark.parametrize("name", ["apiary", "httpx", "tests"])
     def test_a_logger_outside_the_api_tree_is_not_checked(self, name):
