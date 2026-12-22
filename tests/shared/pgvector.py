@@ -30,8 +30,13 @@ def pgvector_is_missing(pg_ctl: str | None) -> bool:
         )
     except (OSError, subprocess.SubprocessError):
         return False
-    extensions = Path(answer.stdout.strip()) / "extension"
-    return extensions.is_dir() and not (extensions / "vector.control").is_file()
+    shared = Path(answer.stdout.strip())
+    extensions = shared / "extension"
+    return (
+        shared.is_absolute()
+        and extensions.is_dir()
+        and not (extensions / "vector.control").is_file()
+    )
 
 
 # Marks a module whose tests need a real PostgreSQL with pgvector. A mark is evaluated before the

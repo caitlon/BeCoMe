@@ -76,20 +76,28 @@ class TestPgvectorIsMissing:
         ("pg_config", "extensions"),
         [
             pytest.param(None, ("plpgsql.control",), id="no-pg_config"),
-            pytest.param("exit 1", ("plpgsql.control",), id="pg_config-fails"),
+            pytest.param(
+                'echo "$(dirname "$0")/../share"; exit 1',
+                ("plpgsql.control",),
+                id="pg_config-fails-after-an-answer",
+            ),
             pytest.param("true", ("plpgsql.control",), id="pg_config-says-nothing"),
             pytest.param("echo /nowhere", ("plpgsql.control",), id="folder-does-not-exist"),
         ],
     )
     def test_an_installation_that_cannot_be_read_is_not_missing_it(
-        self, tmp_path, pg_config, extensions
+        self, tmp_path, monkeypatch, pg_config, extensions
     ):
         """
-        GIVEN a PostgreSQL that does not say where its extensions are
+        GIVEN a PostgreSQL that does not say where its extensions are, and a current folder that
+            looks like the shared folder of one without pgvector
         WHEN it is asked for pgvector
         THEN pgvector does not count as missing, so the tests that need it run
         """
-        assert not pgvector_is_missing(_install(tmp_path, pg_config, extensions))
+        pg_ctl = _install(tmp_path, pg_config, extensions)
+        monkeypatch.chdir(tmp_path / "share")
+
+        assert not pgvector_is_missing(pg_ctl)
 
     def test_no_postgresql_is_not_missing_pgvector(self):
         """
