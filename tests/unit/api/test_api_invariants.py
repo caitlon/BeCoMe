@@ -265,8 +265,7 @@ def _judge(tree: ast.Module, file: str) -> Iterator[_Raise]:
     an ``except`` listed in LOGGED_ON_CONSTRUCTION is covered too.
 
     Known limits: a helper that logs on only some of its paths still counts, and so does an
-    expression that logs conditionally; ``HTTPException`` is matched by name, so an alias or
-    a subclass of it is not seen; a ``raise`` outside a function is not seen.
+    expression that logs conditionally; a ``raise`` outside a function is not seen.
 
     :param tree: The parsed module.
     :param file: Its path relative to the repository root.
@@ -328,6 +327,23 @@ def _builds_or_raises(node: ast.AST, name: str) -> bool:
     if isinstance(node, ast.Raise):
         return _class_name(node.exc) == name
     return isinstance(node, ast.Call) and _class_name(node) == name
+
+
+def _hides(node: ast.AST, name: str) -> bool:
+    """Report whether a node subclasses or renames the class of that name.
+
+    :param node: Any node.
+    :param name: The class name, which the rules match by.
+    :return: True for ``class X(name)``, ``import name as X`` and ``X = name``.
+    """
+    match node:
+        case ast.ClassDef(bases=bases):
+            return any(_class_name(base) == name for base in bases)
+        case ast.alias(name=imported, asname=str(asname)):
+            return imported == name != asname
+        case ast.Assign(value=ast.Name() | ast.Attribute() as value):
+            return _class_name(value) == name
+    return False
 
 
 def _settings_env_names() -> set[str]:
@@ -488,6 +504,41 @@ class TestRoutesThatRaiseHttpExceptionLog:
 
         assert not stray, f"add the module to DEPENDENCY_MODULES: {stray}"
 
+    def test_http_exception_keeps_its_name(self):
+        """
+        GIVEN every module under api/
+        WHEN its classes, imports and assignments are searched
+        THEN none subclasses or renames HTTPException, which the raise rule matches by name
+        """
+        hidden = [
+            f"{_relative(path)}:{node.lineno}"
+            for path in sorted(API_ROOT.rglob("*.py"))
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if _hides(node, "HTTPException")
+        ]
+
+        assert not hidden, f"HTTPException under another name, unseen by the rule: {hidden}"
+
+    @pytest.mark.parametrize(
+        ("source", "hidden"),
+        [
+            ("class Forbidden(fastapi.HTTPException): pass", True),
+            ("from fastapi import HTTPException as Refusal", True),
+            ("Refusal = HTTPException", True),
+            ("from fastapi import HTTPException", False),
+            ("error = HTTPException(401)", False),
+        ],
+    )
+    def test_sees_a_class_under_another_name(self, source, hidden):
+        """
+        GIVEN a line of source
+        WHEN it is searched for a subclass or another name of HTTPException
+        THEN only a line that makes one is reported
+        """
+        found = any(_hides(node, "HTTPException") for node in ast.walk(ast.parse(source)))
+
+        assert found is hidden
+
     def test_every_token_error_is_built_by_the_logging_helper(self):
         """
         GIVEN every module under api/
@@ -511,10 +562,7 @@ class TestRoutesThatRaiseHttpExceptionLog:
                 helper = set(ast.walk(reject))
             for node in ast.walk(tree):
                 # ``except TokenError`` catches a subclass too, built with or without a record.
-                subclass = isinstance(node, ast.ClassDef) and any(
-                    _class_name(base) == "TokenError" for base in node.bases
-                )
-                if subclass or _builds_or_raises(node, "TokenError"):
+                if _hides(node, "TokenError") or _builds_or_raises(node, "TokenError"):
                     found = inside if node in helper else outside
                     found.add(f"{_relative(path)}:{node.lineno}")
 
@@ -583,6 +631,59 @@ class TestRoutesThatRaiseHttpExceptionLog:
                 "api/routes/x.py",
                 [False],
                 id="another-class",
+            ),
+            pytest.param(
+                """
+                def _plain():
+                    pass
+
+                def route():
+                    _plain()
+                    raise HTTPException(404)
+                """,
+                "api/routes/x.py",
+                [True],
+                id="helper-that-does-not-log",
+            ),
+            pytest.param(
+                """
+                class Guard:
+                    def _refused(self):
+                        logger.info("refused")
+
+                    def __call__(self, other):
+                        other._refused()
+                        raise HTTPException(404)
+                """,
+                "api/x.py",
+                [True],
+                id="method-of-another-object",
+            ),
+            pytest.param(
+                """
+                class Guard:
+                    @classmethod
+                    def _refused(cls):
+                        logger.info("refused")
+
+                    @classmethod
+                    def check(cls):
+                        cls._refused()
+                        raise HTTPException(404)
+                """,
+                "api/x.py",
+                [False],
+                id="cls-method",
+            ),
+            pytest.param(
+                """
+                def route():
+                    raise HTTPException(404)
+                    logger.info("refused")
+                """,
+                "api/routes/x.py",
+                [True],
+                id="log-after-the-raise",
             ),
             pytest.param(
                 """
