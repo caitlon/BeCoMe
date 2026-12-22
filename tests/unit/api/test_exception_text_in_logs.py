@@ -198,12 +198,12 @@ def _exception_classes() -> frozenset[str]:
     A class is one when a base is an exception by its name or is itself in the result, so a
     subclass of ``UploadTooLarge`` counts too.
     """
-    bases = {
-        node.name: {ast.unparse(base).rpartition(".")[2] for base in node.bases}
-        for module in _api_modules()
-        for node in ast.walk(ast.parse(module.read_text(encoding="utf-8")))
-        if isinstance(node, ast.ClassDef)
-    }
+    bases: dict[str, set[str]] = {}
+    for module in _api_modules():
+        for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ClassDef):
+                names = {ast.unparse(base).rpartition(".")[2] for base in node.bases}
+                bases.setdefault(node.name, set()).update(names)
     return _exception_subclasses(bases)
 
 
