@@ -4232,6 +4232,8 @@ async def _drive(
     loop = asyncio.get_running_loop()
 
     def vanish() -> None:
+        if client_gone.is_set():
+            return
         exchange.gone_at = loop.time()
         client_gone.set()
 
@@ -4366,7 +4368,8 @@ class TestClientDisconnect:
         GIVEN a stream of 50 pieces, 0.2 s apart, and a client that vanishes once it has the
             first of them
         WHEN the request is driven through the application
-        THEN the model's stream is closed before it finished, and the turn slot is free
+        THEN the model's stream is closed long before its 10 s are over, and the turn slot is
+            free
         """
         # GIVEN
         configure(ASSISTANT_STREAM_HEARTBEAT_SECONDS="0.05")
@@ -4380,8 +4383,9 @@ class TestClientDisconnect:
         exchange = await _drive(client.app, STREAM, token, leaves_on=b"event: token")
 
         # THEN
-        assert exchange.gone_at is not None
         assert model.closed_early
+        assert exchange.gone_at is not None
+        assert 0 <= exchange.ended_at - exchange.gone_at < 50 * model.stream_delay_s / 2
         assert deps.get_turn_slots().holders == {}
 
     @pytest.mark.asyncio
