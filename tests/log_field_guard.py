@@ -13,13 +13,14 @@ holds, and a keyed tag like ``email_hash`` is fine even though it derives from a
 import functools
 import logging
 import re
-from collections.abc import Iterator, Mapping
+from collections.abc import Collection, Iterator, Mapping
 from typing import Any
 
-# Names that must never appear as a log field, at any depth. A part of several words matches
-# those words in a row, however the field joins them: ``api key`` covers ``api_key``,
-# ``x-api-key`` and ``apiKey``. The list covers the credentials and addresses of the
-# never-logged list of ``docs/security.md`` and further identifier name parts.
+# Names that must never appear as a log field, at any depth. A part matches anywhere in a name,
+# in any case, and a part of several words matches them joined by nothing or by any separator:
+# ``api key`` covers ``api_key``, ``x-api-key``, ``apiKey`` and ``openapi_key``. The list covers
+# the credentials and addresses of the never-logged list of ``docs/security.md`` and further
+# identifier name parts.
 FORBIDDEN_KEY_PARTS = (
     "password",
     "passwd",
@@ -44,14 +45,11 @@ FORBIDDEN_KEY_PARTS = (
     "e mail",
     "user name",
     "phone",
-    "telephone",
-    "phone number",
 )
 
-# Parts that count only as whole words, because ordinary words contain them (``footprint``,
-# ``microphone``). Every other part also counts inside a word, written together: a compound such
-# as ``userpassword``, ``apikey`` or ``accesstoken`` names the same thing as the part alone.
-WHOLE_WORD_PARTS = frozenset({"otp", "phone"})
+# Ordinary words that hold a short part (``otp``, ``phone``). They are taken out of a name before it
+# is matched, so ``footprint`` passes and ``footprint_otp`` does not.
+ORDINARY_WORDS = ("footprint", "footpath", "hotpath", "microphone", "headphone")
 
 # Names that contain a forbidden part but are safe, with the reason they are safe.
 # An entry that nothing logs any more, or that no part matches, fails a test.
@@ -73,8 +71,6 @@ ALLOWED_KEYS = frozenset(
     }
 )
 
-# A run of capitals before a capitalised word is a word of its own: ``JWTValue`` is two.
-_WORD = re.compile(r"[A-Z]+(?![a-z])|[A-Z]?[a-z]+")
 _SEPARATORS = re.compile(r"[^a-z0-9]+")
 _INSTALLED_MARK = "_become_log_field_guard"
 
@@ -89,22 +85,13 @@ def names_forbidden_part(key: str) -> bool:
     :param key: Name of a log field, in any spelling.
     :return: Whether one of :data:`FORBIDDEN_KEY_PARTS` matches it.
     """
-    words = [word.lower() for word in _WORD.findall(key)]
-    pieces = _SEPARATORS.split(key.lower())
-    for part in FORBIDDEN_KEY_PARTS:
-        run = part.split()
-        starts = range(len(words) - len(run) + 1)
-        if any(_same_words(words[start : start + len(run)], run) for start in starts):
-            return True
-        joined = "".join(run)
-        if part not in WHOLE_WORD_PARTS and any(joined in piece for piece in pieces):
-            return True
-    return False
-
-
-def _same_words(words: list[str], run: list[str]) -> bool:
-    """Compare the words of a field with those of a part, the last one in the plural too."""
-    return words == run or words == [*run[:-1], f"{run[-1]}s"]
+    name = _SEPARATORS.sub("_", key.lower())
+    for word in ORDINARY_WORDS:
+        name = name.replace(word, "")
+    return any(
+        part.replace(" ", "_") in name or part.replace(" ", "") in name
+        for part in FORBIDDEN_KEY_PARTS
+    )
 
 
 def is_forbidden(key: str) -> bool:
@@ -119,8 +106,8 @@ def is_forbidden(key: str) -> bool:
 def forbidden_paths(value: object, path: str = "") -> Iterator[str]:
     """Find the forbidden names in a value, at every depth.
 
-    Read are the containers the JSON formatter writes with their keys: mappings, lists and
-    tuples, and sets on the way.
+    Read are mappings and the items of every other collection, such as a list or ``values()``:
+    the JSON formatter writes a list with the keys of its dicts, and the rest as their ``repr``.
 
     :param value: The fields of a record, or a value inside them.
     :param path: Where the value sits, such as ``context.sources[]``.
@@ -132,7 +119,7 @@ def forbidden_paths(value: object, path: str = "") -> Iterator[str]:
             if is_forbidden(str(key)):
                 yield where
             yield from forbidden_paths(inner, where)
-    elif isinstance(value, (list, tuple, set, frozenset)):
+    elif isinstance(value, Collection) and not isinstance(value, (str, bytes, bytearray)):
         for inner in value:
             yield from forbidden_paths(inner, f"{path}[]")
 
@@ -143,8 +130,8 @@ def install() -> None:
     The check sits in ``Logger.makeRecord``, which puts ``extra`` on the record as the caller
     passed it, so no handler, filter or propagation switch decides what is checked. A violation
     is kept in :data:`violations` and not raised, because the code under test may swallow the
-    error; the root ``conftest.py`` fails the test. It also opens the ``api`` logger to DEBUG, so
-    that a record no test asks for is emitted and checked too.
+    error; the root ``conftest.py`` fails the test. The ``api`` logger is opened to DEBUG, so that
+    a record no test asks for is emitted and checked too.
     """
     if hasattr(logging.Logger, _INSTALLED_MARK):
         return
@@ -159,6 +146,7 @@ def install() -> None:
 
     logging.Logger.makeRecord = checked  # type: ignore[method-assign]
     setattr(logging.Logger, _INSTALLED_MARK, True)
+    logging.getLogger("api").setLevel(logging.DEBUG)
 
 
 def take_violations() -> list[str]:

@@ -5,10 +5,12 @@ from collections.abc import Iterator
 
 import pytest
 
+from api.config import Settings
+from tests import log_field_guard
 from tests.log_field_guard import (
     ALLOWED_KEYS,
     FORBIDDEN_KEY_PARTS,
-    WHOLE_WORD_PARTS,
+    ORDINARY_WORDS,
     forbidden_paths,
     is_forbidden,
     names_forbidden_part,
@@ -34,12 +36,15 @@ def pytest_sessionfinish(session):
 def _forget_deliberate_violations() -> Iterator[None]:
     """Drop the violations these tests cause, so the root check sees only real ones.
 
-    The root fixture is torn down after this one, so it finds the list already empty.
+    The root fixture is torn down after this one, so it finds only what was there before the
+    test: a violation of a module or session fixture is still reported.
 
     :yield: Control to the test.
     """
+    before = take_violations()
     yield
     take_violations()
+    log_field_guard.violations.extend(before)
 
 
 def _spellings(part: str) -> list[str]:
@@ -68,9 +73,9 @@ class TestFieldNames:
         """GIVEN a forbidden part, WHEN a field spells it in each common way, THEN each is refused."""
         assert [key for key in _spellings(part) if not is_forbidden(key)] == []
 
-    @pytest.mark.parametrize("part", sorted(set(FORBIDDEN_KEY_PARTS) - WHOLE_WORD_PARTS))
+    @pytest.mark.parametrize("part", FORBIDDEN_KEY_PARTS)
     def test_a_part_is_found_inside_a_compound_word(self, part):
-        """GIVEN a part that is not limited to whole words, WHEN a word contains it, THEN it is refused."""
+        """GIVEN a part, WHEN a longer word contains it, THEN the name is refused."""
         assert is_forbidden(f"user{part.replace(' ', '')}")
 
     @pytest.mark.parametrize(
@@ -89,6 +94,19 @@ class TestFieldNames:
             "e-mail",
             "phonenumber",
             "Set-Cookie",
+            "totp_code",
+            "otpauth_url",
+            "OTPs",
+            "OTPcode",
+            "PHONEs",
+            "mobilephone",
+            "telephone",
+            "session_identifier",
+            "session_IDs",
+            "jsession_id",
+            "openapi_key",
+            "api_keyid",
+            "footprint_otp",
         ],
     )
     def test_a_name_that_carries_a_secret_or_an_identifier_is_refused(self, key):
@@ -101,6 +119,7 @@ class TestFieldNames:
             "footprint",
             "microphone",
             "hotpath_ms",
+            "robot_path",
             "key",
             "key_prefix",
             "session_count",
@@ -112,8 +131,14 @@ class TestFieldNames:
         ],
     )
     def test_a_name_that_only_looks_like_a_part_passes(self, key):
-        """GIVEN a name that contains the letters or one word of a part, WHEN it is read, THEN it passes."""
+        """GIVEN a name with only the letters or one word of a part, WHEN it is read, THEN it passes."""
         assert not is_forbidden(key)
+
+    @pytest.mark.parametrize("word", ORDINARY_WORDS)
+    def test_every_ordinary_word_holds_a_part(self, word):
+        """GIVEN an ordinary word, WHEN it is searched, THEN a part is in it, so no entry is idle."""
+        assert any(part in word for part in FORBIDDEN_KEY_PARTS)
+        assert not is_forbidden(word)
 
     def test_every_allowed_name_would_be_refused_without_its_entry(self):
         """GIVEN ALLOWED_KEYS, WHEN each name is matched, THEN a part matches it, so no entry is idle."""
@@ -131,6 +156,7 @@ class TestForbiddenPaths:
             ({"context": {"a": {"b": {"token": 1}}}}, ["context.a.b.token"]),
             ({"sources": [{"n": 1}, {"email": 1}]}, ["sources[].email"]),
             ({"pair": ({"cookie": 1},)}, ["pair[].cookie"]),
+            ({"rows": {"a": {"cookie": 1}}.values()}, ["rows[].cookie"]),
             ({"token": {"secret": 1}}, ["token", "token.secret"]),
             ({"event": "password", "names": ["email"], "email_hash": "x"}, []),
             ({1: {"otp": 1}}, ["1.otp"]),
@@ -154,6 +180,24 @@ class TestEmittedRecords:
 
         assert take_violations() == [f"{name}: context.password"]
         assert take_violations() == []
+
+    def test_a_record_is_emitted_before_any_test_opens_the_logger(self, monkeypatch):
+        """GIVEN a fresh ``api`` logger, WHEN the check is installed, THEN a DEBUG record is checked."""
+        monkeypatch.setattr(logging.Logger, "makeRecord", logging.Logger.makeRecord)
+        monkeypatch.delattr(logging.Logger, log_field_guard._INSTALLED_MARK)
+        logging.getLogger("api").setLevel(logging.WARNING)
+
+        log_field_guard.install()
+        once = logging.Logger.makeRecord
+        log_field_guard.install()
+        logging.getLogger("api.x").debug("m", extra={"token": "x"})
+
+        assert take_violations() == ["api.x: token"]
+        assert logging.Logger.makeRecord is once
+
+    def test_an_app_built_in_a_test_keeps_the_debug_records(self):
+        """GIVEN the environment of a test run, WHEN settings load, THEN the level is DEBUG."""
+        assert Settings(secret_key="irrelevant-in-tests").log_level == "DEBUG"
 
     @pytest.mark.parametrize("name", ["apiary", "httpx", "tests"])
     def test_a_logger_outside_the_api_tree_is_not_checked(self, name):

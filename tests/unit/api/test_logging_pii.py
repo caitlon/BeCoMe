@@ -515,10 +515,10 @@ def test_the_guard_actually_catches_a_bad_key(tmp_path):
     """
     GIVEN a module that logs a raw password field
     WHEN its extra keys are collected
-    THEN the forbidden substring check flags it
+    THEN the check of forbidden names flags it, with its line, and not the harmless field
 
     Without this the parametrised test above would pass just as happily if
-    ``_extra_keys`` silently returned nothing.
+    ``_extra_keys`` or ``_forbidden_keys`` silently returned nothing.
     """
     # GIVEN
     module = tmp_path / "bad.py"
@@ -532,7 +532,7 @@ def test_the_guard_actually_catches_a_bad_key(tmp_path):
 
     # THEN
     assert "event" in keys
-    assert any(is_forbidden(key) for key in keys)
+    assert _forbidden_keys(module) == [("password", 1)]
 
 
 def test_the_guard_reads_real_log_calls():
