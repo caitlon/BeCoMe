@@ -63,8 +63,9 @@ _TARGET = re.compile(
     )?[ \t\n]*+\)""",
     re.VERBOSE,
 )
-# The most characters a label may hold, so that nested brackets are not all looked up, and the label that follows the text of a reference link.
+# The most characters a label may hold, so that nested brackets are not all looked up.
 _LABEL_LENGTH = 999
+# The label that follows the text of a reference link.
 _LABEL = re.compile(rf"\[((?:\\[\[\]\\]|[^\[\]]){{1,{_LABEL_LENGTH}}}+)\]")
 
 
@@ -98,7 +99,7 @@ class Paragraphs(NamedTuple):
 
 
 @lru_cache(maxsize=32)
-def read_paragraphs(text: str, defined: bool = True) -> Paragraphs:
+def read_paragraphs(text: str, defined: bool = False) -> Paragraphs:
     """Read the inline markup of every paragraph and heading of a text.
 
     :param text: The answer, with the invisible characters already removed.

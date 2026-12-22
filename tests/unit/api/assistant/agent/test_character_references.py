@@ -89,15 +89,6 @@ def test_a_reference_shown_as_written_is_not_decoded(text):
     assert find_references(text) == []
 
 
-def test_a_label_takes_the_backtick_in_it():
-    """
-    GIVEN a reference between two labels that hold a backtick, with their definition
-    WHEN the references are found
-    THEN it is decoded, because the backticks open no code
-    """
-    assert _shown("[x][`]&#55;[x][`]\n\n[`]: u") == ["7"]
-
-
 @pytest.mark.parametrize("code", [0x061C, 0x0600, 0x070F, 0x200E, 0x200F, 0x202E, 0x2066, 0x2069])
 def test_a_character_that_turns_the_text_is_decoded_only_when_asked_for(code):
     """

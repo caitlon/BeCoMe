@@ -95,6 +95,8 @@ def test_a_link_takes_its_target(text, pieces):
         (r"[a][\]]", [("link", r"[a][\]]")]),
         (r"\[r]", [("literal", r"\[")]),
         ("[a][s]", []),
+        ("![r]*", [("image", "![r]"), ("run", "*")]),
+        ("[a][" + "r" * 1000 + "]", []),
     ],
 )
 def test_a_defined_label_makes_a_link(text, pieces):
@@ -104,7 +106,7 @@ def test_a_defined_label_makes_a_link(text, pieces):
     THEN a defined label ends a link after its text, or is the text itself, and one that another
          label follows is none
     """
-    assert _pieces(text, {"R", r"\]"}) == pieces
+    assert _pieces(text, {"R", r"\]", "R" * 1000}) == pieces
 
 
 @pytest.mark.parametrize(
@@ -140,6 +142,7 @@ def test_the_marks_of_quotes_and_lists_become_blanks(text, blanked):
         ("> [a][R\n> s]\n\n[r s]: u", ["link"]),
         ("[a][\u00a0r]\n\n[r\u00a0]: u", []),
         ("[a][r]\n\n[r\u00a0]: u", []),
+        ("[a][r\u2003]\n\n[r\u00a0]: u", []),
         ("[a][R\u00a0]\n\n[r\u00a0]: u", ["link"]),
         ("[a][1]\n\n[1]: u", []),
         ("x [a\n[1]: b](u)", []),
@@ -153,7 +156,9 @@ def test_the_definitions_of_the_text_make_links(text, kinds):
     THEN the label makes a link where the text defines it, whatever the address is, and a numeric
          definition is text, as the panel escapes its bracket
     """
-    assert [piece.kind for markup in read_paragraphs(text).markup for piece in markup] == kinds
+    assert [
+        piece.kind for markup in read_paragraphs(text, True).markup for piece in markup
+    ] == kinds
 
 
 def test_only_the_block_is_read():
@@ -168,8 +173,8 @@ def test_only_the_block_is_read():
 @pytest.mark.parametrize(
     "piece",
     [
-        "<!--", "<?", "<![CDATA[", "<!A ", "<a b='", "<a ", "[a](", "[", '[a](b "', "[a](   ", "`a``",
-        "[a][r]", "[r]", "[r][", "[a][b", "]", "[a]", "][",
+        "<!--", "<?", "<![CDATA[", "<!A ", "<a b='", "<a ", "[a](", "[", '[a](b "', "[a](   ",
+        "`a``", "[a][r]", "[r]", "[r][", "[a][b", "]", "[a]", "][",
     ],
 )  # fmt: skip
 def test_the_time_grows_with_the_length(piece):

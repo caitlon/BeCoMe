@@ -785,8 +785,6 @@ def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
     the same neighbours in both, so the runs are paired by CommonMark's rules, inside each
     paragraph or heading that markdown-it finds. The pairing decides the sign of a number and
     nothing else, so it is made only for a text with a run, a link or a ``>`` before such a minus.
-    A link by definition is text here, because a label that the panel does not know would change
-    which brackets around it make a link, and with them the sign.
     A text the parser cannot read has no runs, and a star before a minus then makes a sign.
 
     :param text: The text, with the invisible characters already removed.
@@ -795,7 +793,7 @@ def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
         the text that :func:`_decode` gives.
     """
     try:
-        unmarked, paragraphs = read_paragraphs(text, defined=False)
+        unmarked, paragraphs = read_paragraphs(text)
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
     read = _decode(text, every)

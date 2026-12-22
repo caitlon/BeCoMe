@@ -16,8 +16,8 @@ index) or repeats the item before it; the first item is numbering only when its 
 goes on from the last list at the same place. So the only numbers the reader can skip wrongly are
 1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
-The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
-same reading, :func:`literal_ranges` its blocks of code and HTML, and :func:`definition_labels` what
+The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of an
+answer, :func:`literal_ranges` its blocks of code and HTML, and :func:`definition_labels` what
 its link reference definitions define.
 """
 
@@ -100,12 +100,12 @@ _HEADING_PREFIX = re.compile(r"#{1,6}[ \t]*")
 
 
 def with_plain_blanks(text: str) -> str:
-    """Write a letter for each blank that is one for markdown-it and Python, and none for the panel.
+    """Write another character for each blank that is none for the panel, one for each kind.
 
     :param text: A text.
     :return: One of the same length, whose only blanks are spaces, tabs and line breaks.
     """
-    return _OTHER_BLANK.sub("\ue000", text)
+    return _OTHER_BLANK.sub(lambda found: chr(0xF0000 + ord(found[0])), text)
 
 
 def _escape_definition(line: str, bracket: str) -> str:
