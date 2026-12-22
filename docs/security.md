@@ -34,7 +34,7 @@ checked, is in [`data-location.md`](data-location.md).
 
 | Area | Status | Where |
 |------|--------|-------|
-| Authentication: JWT, refresh rotation, lockout | Implemented | `api/auth/` |
+| Authentication: JWT, refresh rotation, lockout | Implemented | `api/auth/`, `api/current_user.py` |
 | Session transport: HttpOnly cookies + CSRF | Implemented | `api/auth/cookies.py`, `api/middleware/csrf.py` |
 | Authorization and tenant isolation | Implemented | `api/dependencies.py` |
 | Rate limiting and abuse control | Implemented | `api/middleware/rate_limit.py` |
