@@ -98,7 +98,7 @@ class TestAStoreThatIsDown:
         assert ADDRESS not in written
         assert MARKER not in written
 
-    def test_a_fallback_that_fails_too_is_an_error_that_says_no_limit_was_counted(
+    def test_a_fallback_that_fails_too_is_an_error_of_its_own(
         self, client, limiter, records, monkeypatch
     ):
         """
@@ -177,7 +177,7 @@ class TestLimiterFailureFilter:
     def test_two_kinds_of_failure_do_not_hold_each_other_back(self, records):
         """
         GIVEN one moment
-        WHEN slowapi reports a fallback, a request without a limit and two problems of other kinds
+        WHEN slowapi reports a fallback, a limit it could not count and two problems of other kinds
         THEN all four are written
         """
         logger = self._logger(lambda: 0.0)

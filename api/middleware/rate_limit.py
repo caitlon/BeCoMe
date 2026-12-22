@@ -40,7 +40,7 @@ _SLOWAPI_FAILURES = {
     ),
     "Failed to rate limit. Swallowing error": (
         "rate_limit_unavailable",
-        "Rate limit not counted, the request passed without it",
+        "Rate limit could not be counted",
     ),
 }
 
@@ -52,8 +52,7 @@ class LimiterFailureFilter(logging.Filter):
     sees a record before any handler and before the error tracker, and holds back what it has dealt
     with: a failure is one record and one event. The two failures of ``_SLOWAPI_FAILURES`` get an
     event name each. Any other record at WARNING or above becomes ``rate_limiter_record`` with
-    slowapi's own template and place, without the values. None holds the limit key, which is a
-    client address or a user id.
+    slowapi's own template and place, without the values, so none holds the key of a limit.
 
     An outage can fail every request, so each kind is written once in ``_FAILURE_RECORD_INTERVAL``
     seconds. ``unwritten`` on the next record counts the ones in between.

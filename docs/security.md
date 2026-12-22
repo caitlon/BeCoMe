@@ -489,9 +489,9 @@ process. The limiter's Redis client times out after 2 seconds on connect and on 
 never holds the event loop. slowapi reports its own failures to a logger that writes nowhere, so a
 filter on that logger (`LimiterFailureFilter`) writes them on `api.ratelimit`:
 `rate_limit_store_down`, a warning, when the counting moves into the process;
-`rate_limit_unavailable`, an error, when a request passed without its limit; and
+`rate_limit_unavailable`, an error, when a limit could not be counted at all; and
 `rate_limiter_record`, at slowapi's level, for anything else it reports at WARNING or above. None
-holds an address, a user or a limit key. A process writes each kind once a minute at most, and the
+holds the key of a limit. A process writes each kind once a minute at most, and the
 field `unwritten` says how many it held back since the record before. An error among them is one
 Sentry event. See "Accepted risks" for the reasoning. A JSON body is capped at 2 MiB
 and a multipart body at the photo limit plus 64 KiB of framing. A body over its cap, declared in
