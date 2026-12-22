@@ -8,7 +8,6 @@ reference masks, and how the time grows.
 """
 
 import json
-from itertools import count
 from pathlib import Path
 
 import pytest
@@ -17,6 +16,7 @@ from api.assistant.agent import service as service_module
 from api.assistant.agent.checks import cited_numbers, find_ungrounded_numbers, repeated_names
 from tests.shared.timing import assert_linear_time
 from tests.unit.api.assistant.agent.test_service import _ctx
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 _FIXTURE = Path(__file__).resolve().parents[4] / "shared" / "assistant_reference_shapes.json"
 _SHAPES = json.loads(_FIXTURE.read_text(encoding="utf-8"))["shapes"]
@@ -170,9 +170,9 @@ def test_the_time_grows_with_the_length(build, size):
     WHEN its numbers are checked at a quarter of the length and at the full one
     THEN the time per character stays about the same
     """
-    calls = count()
 
-    # The readers keep their last texts, so each run gets a text they have not seen.
-    assert_linear_time(
-        build, size, lambda text: find_ungrounded_numbers(f"{text} {next(calls)}", [])
-    )
+    def read(text):
+        clear_text_caches()
+        find_ungrounded_numbers(text, [])
+
+    assert_linear_time(build, size, read)

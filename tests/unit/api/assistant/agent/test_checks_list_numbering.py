@@ -23,6 +23,7 @@ from tests.shared.emitted_records import _STANDARD_ATTRIBUTES
 from tests.shared.helpers import captured_log_records
 from tests.shared.timing import assert_linear_time
 from tests.unit.api.assistant.agent.test_checks_copy_drops import _DECORATION, _sorted_out
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 _COUNTING = "Plan:\n1. First\n2. Second\n3. Third"
 _TEN = "\n".join(f"{n}. Item" for n in range(1, 11))
@@ -449,7 +450,7 @@ class TestNumberingIsReadInLinearTime:
         """
 
         def read(text):
-            checks._list_breaks.cache_clear()  # a cached reading would time nothing
+            clear_text_caches()
             find_ungrounded_numbers(text, [text])
 
         assert_linear_time(build, size, read)
