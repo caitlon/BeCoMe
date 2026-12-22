@@ -349,10 +349,11 @@ A character reference is read as the panel shows it, so `&#55;000` is 7000 and `
 and a 5, in numbers, signs, names and dates. It stays as written in code, in an HTML block, inside a
 tag or an autolink and after a backslash. A decoded character is text for the check, never markup:
 `&#42;` is no emphasis mark, `&#49;.` opens no list, and the 42 of `&#91;42&#93;` is a number to
-check, not a citation. In a block that markdown-it and the panel may read differently, such as one
-in a list that opens at another number than 1 or one after a link reference definition, the
-reference is decoded, so that a number the panel shows is not missed. A reference to a character
-that changes the direction of text stays as written.
+check, not a citation. An answer that shows a reference as written is also read with every reference
+decoded, and a number that either reading finds unsupported is reported. markdown-it and the panel
+read a few odd shapes differently, and this way a number that only the panel shows is not missed. The
+cost is a warning about a number that code writes as a reference. The check leaves a reference to a
+character that changes the direction of text as it is written.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or

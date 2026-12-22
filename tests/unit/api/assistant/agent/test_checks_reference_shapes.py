@@ -27,10 +27,10 @@ def test_the_file_holds_the_shapes():
     """
     GIVEN the shared file of shapes
     WHEN it is loaded
-    THEN it holds at least 45 shapes, each with its own id
+    THEN it holds at least 60 shapes, each with its own id
     """
     ids = [shape["id"] for shape in _SHAPES]
-    assert len(ids) >= 45
+    assert len(ids) >= 60
     assert len(set(ids)) == len(ids)
 
 
@@ -65,13 +65,17 @@ class TestGroundingOfReferences:
             ("&minus;5", f"{_MINUS}5", []),
             ("&#55;000", "55 and 000", ["7000"]),
             ("&minus;5", "5", [f"{_MINUS}5"]),
+            ("`&#55;000`", "7000, 55 and 0", []),
+            ("`&#55;000`", "7000", ["55", "000"]),
+            ("`&#55;000`", "55 and 0", ["7000"]),
         ],
     )
     def test_only_the_shown_number_is_supported(self, answer, grounding, reported):
         """
         GIVEN an answer with a reference and a grounding in plain text
         WHEN the numbers are checked
-        THEN the number the panel shows is what the grounding has to state
+        THEN the number the panel shows is what the grounding has to state, and in code both the
+             digits as written and the number they stand for
         """
         assert find_ungrounded_numbers(answer, [grounding]) == reported
 
@@ -94,11 +98,12 @@ class TestNameCopiesWithReferences:
             ("Plan 7", "Plan&nbsp;7"),
             ("Plan 7", "Pl&#97;n 7"),
             ("R&amp;D 2027", "See R&D 2027"),
+            ("R&amp;D 2027", "See `R&amp;D 2027`"),
         ],
     )
     def test_the_copy_is_masked_and_found(self, name, answer):
         """
-        GIVEN an answer that repeats a name, one of the two written with a reference
+        GIVEN an answer that repeats a name, with a reference in one of the two or in both
         WHEN its numbers are checked with the name as a copy
         THEN the name's number is masked and the name counts as repeated
         """

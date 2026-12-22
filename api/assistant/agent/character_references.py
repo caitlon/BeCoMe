@@ -2,15 +2,14 @@
 
 The panel shows ``&#55;000`` as 7000 and ``&minus;5`` as a minus sign and a 5, but shows a
 reference as it is written in code, in an HTML block, inside a tag or an autolink, and after a
-backslash. This module says which references are decoded, and to what. In the few shapes where
-markdown-it, which reads the blocks here, and the panel's parser may disagree on what is code,
-the reference is decoded, so that a number the panel shows is never read as something else.
+backslash. This module says which references are decoded, and to what. markdown-it, which reads the
+blocks here, and the panel's parser read a few odd shapes differently, so the caller may ask for
+every reference as well, and check both readings.
 
 The entry is :func:`find_references`.
 """
 
 import re
-import unicodedata
 from collections.abc import Iterator
 from html.entities import html5
 from typing import NamedTuple
@@ -24,12 +23,11 @@ _REFERENCE = re.compile(r"&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z0-9]
 # What a number that stands for no character is shown as.
 _REPLACEMENT = "\ufffd"
 _LAST_CODE_POINT = 0x10FFFF
-# A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
-# capital letter there. Where that block ends is not looked for.
-_LOWER_DECLARATION = re.compile(r"^[ \t>*+\-0-9.)]*<![a-z]", re.MULTILINE)
-# The characters that change the direction of the text after them. Decoded, they would make the
-# browser draw a number in another order than the check reads it.
-_DIRECTION_CONTROLS = frozenset({"LRE", "RLE", "LRO", "RLO", "PDF", "LRI", "RLI", "FSI", "PDI"})
+# The marks and controls that change the direction of the text around them. Decoded, they would make
+# the browser draw a number in another order than the check reads it.
+_DIRECTION_CONTROLS = frozenset(
+    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
+)
 
 
 class Reference(NamedTuple):
@@ -45,21 +43,21 @@ class Reference(NamedTuple):
     shown: str
 
 
-def find_references(text: str) -> list[Reference]:
+def find_references(text: str, *, every: bool = False) -> list[Reference]:
     """Find the references of a text that the panel decodes, in order.
 
     :param text: The answer, with the invisible characters already removed.
+    :param every: Whether to give those too that are shown as they are written.
     :return: Each reference with what it is shown as. An unknown name is no reference, and one to a
         direction control is left out, so that it stays in the text as it is written.
     """
     found = [
         Reference(match.start(), match.end(), shown)
         for match in _REFERENCE.finditer(text)
-        if (shown := _decoded(match))
-        and unicodedata.bidirectional(shown[0]) not in _DIRECTION_CONTROLS
+        if (shown := _decoded(match)) and shown[0] not in _DIRECTION_CONTROLS
     ]
-    if not found:
-        return []
+    if every or not found:
+        return found
     literal = bytearray(len(text))
     for start, end in _literal_ranges(text):
         literal[start:end] = b"\x01" * (end - start)
@@ -70,7 +68,8 @@ def _decoded(match: re.Match[str]) -> str | None:
     """Decode a reference as micromark does.
 
     The null character, most controls, the surrogates, the noncharacters and the numbers past the
-    last code point become U+FFFD. ``html.unescape`` differs on all of these.
+    last code point become U+FFFD. ``html.unescape`` shows some of them as another character or as
+    nothing.
 
     :param match: A match of ``_REFERENCE``.
     :return: The characters, or None for a name HTML does not know.
@@ -95,21 +94,18 @@ def _decoded(match: re.Match[str]) -> str | None:
 def _literal_ranges(text: str) -> Iterator[tuple[int, int]]:
     """Find the ranges of a text in which the panel shows a reference as it is written.
 
-    :param text: The answer. In one the parser cannot read every reference is decoded, and so is any
-        after a line that only the panel takes for HTML.
+    :param text: The answer. One the parser cannot read has none.
     :return: ``(start, end)`` ranges: the blocks of code and HTML, then for each paragraph and
         heading an escaped ``&``, the code spans, the tags and the autolinks.
     """
-    unsure = _LOWER_DECLARATION.search(text)
-    stop = unsure.start() if unsure else len(text)
     try:
         blocks = literal_ranges(text)
         paragraphs = inline_ranges(text)
     except ValueError:  # a lone surrogate
         return
-    yield from (block for block in blocks if block[0] < stop)
+    yield from blocks
     unmarked = without_prefixes(text, paragraphs)
     for paragraph in paragraphs:
         for piece in inline_markup(unmarked, *paragraph):
-            if piece.kind in ("literal", "autolink") and piece.end <= stop:
+            if piece.kind in ("literal", "autolink"):
                 yield piece.start, piece.end

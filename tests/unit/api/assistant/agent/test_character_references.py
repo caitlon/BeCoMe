@@ -88,21 +88,22 @@ def test_a_reference_shown_as_written_is_not_decoded(text):
     assert find_references(text) == []
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "2. ```\n   &#55;\n   ```",
-        "[a]: http://b\n\n```\n&#55;\n```",
-        "- <div>\n  &#55;",
-        "`&#55;` \ud800",
-    ],
-    ids=["list-opening-at-2", "after-a-definition", "html-in-a-list-item", "lone-surrogate"],
-)
-def test_a_reference_in_a_doubtful_block_is_decoded(text):
+def test_every_reference_is_given_when_asked_for():
     """
-    GIVEN a reference in a block that the panel's parser may not read as markdown-it does, or in a
-          text markdown-it cannot read
+    GIVEN one reference in code, one in text and one to a direction control
+    WHEN every reference is asked for
+    THEN the one in code is given too, and the direction control still is not
+    """
+    text = "`&#55;` &#56; &rlm;"
+
+    assert [each.shown for each in find_references(text, every=True)] == ["7", "8"]
+    assert _shown(text) == ["8"]
+
+
+def test_a_text_the_parser_cannot_read_has_every_reference_decoded():
+    """
+    GIVEN a reference in code beside a lone surrogate, which markdown-it cannot read
     WHEN the references are found
-    THEN it is decoded, so that the number it may show is checked
+    THEN it is decoded
     """
-    assert _shown(text) == ["7"]
+    assert _shown("`&#55;` \ud800") == ["7"]

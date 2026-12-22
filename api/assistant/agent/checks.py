@@ -529,12 +529,14 @@ class _Reading:
     :ivar index: For each character of ``text``, the position it came from in ``written``.
     :ivar decoded: One byte per character of ``text``: 1 when it comes from a reference, 2 when it
         stands right after a reference that is shown as nothing, else 0.
+    :ivar every: Whether the references that are shown as they are written are decoded too.
     """
 
     written: str
     text: str
     index: list[int]
     decoded: bytes
+    every: bool
 
     def at(self, position: int) -> int:
         """Find the character of ``text`` that comes from a position of ``written``, or the next."""
@@ -567,13 +569,16 @@ class _Reading:
         :param blanks: Whether a decoded blank stays one, as it ends a bare address.
         :return: A text of the same length with ``_FROM_REFERENCE`` for each decoded character. What
             stands right after a reference shown as nothing does not touch what is before it, so a
-            bracket there becomes a blank, unless it opens a citation. An address may start there.
+            bracket there becomes a blank, unless it opens a citation. An address may start there,
+            and a blank stays one, as no link target holds it.
         """
         if not any(self.decoded):
             return text
         hidden = list(text)
         for place, (char, i) in enumerate(zip(text, index, strict=True)):
-            if not self.decoded[i] or char != self.text[i] or (blanks and char.isspace()):
+            if not self.decoded[i] or char != self.text[i]:
+                continue
+            if char.isspace() and (blanks or self.decoded[i] == 2):
                 continue
             hidden[place] = _FROM_REFERENCE if self.decoded[i] == 1 else self._after_nothing(i)
         return "".join(hidden)
@@ -587,10 +592,11 @@ class _Reading:
 
 
 @lru_cache(maxsize=32)
-def _decode(text: str) -> _Reading:
+def _decode(text: str, every: bool = False) -> _Reading:
     """Decode the character references of a text that the panel decodes, each once.
 
     :param text: The text, with the invisible characters already removed.
+    :param every: Whether to decode the references too that are shown as they are written.
     :return: The text as it is shown (see :func:`find_references` for which references are).
     """
     pieces: list[str] = []
@@ -598,7 +604,8 @@ def _decode(text: str) -> _Reading:
     decoded = bytearray()
     position = 0
     after_nothing = False
-    for start, end, characters in [*find_references(text), Reference(len(text), len(text), "")]:
+    references = find_references(text, every=every)
+    for start, end, characters in [*references, Reference(len(text), len(text), "")]:
         shown = strip_invisible(characters)
         plain = bytearray(start - position)
         if after_nothing and plain:
@@ -608,7 +615,7 @@ def _decode(text: str) -> _Reading:
         decoded += plain + b"\x01" * len(shown)
         after_nothing = not shown
         position = end
-    return _Reading(text, "".join(pieces), index, bytes(decoded))
+    return _Reading(text, "".join(pieces), index, bytes(decoded), every)
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
@@ -686,7 +693,7 @@ def _flanks(text: str, start: int, end: int) -> tuple[bool, bool]:
     return bool(opens and (before or not closes)), bool(closes and (after or not opens))
 
 
-def _underscore_marks(text: str) -> list[tuple[int, int]]:
+def _underscore_marks(text: str, every: bool = False) -> list[tuple[int, int]]:
     """Find the underscore runs next to a number that could open or close emphasis in the panel.
 
     The panel shows ``__7000__`` as bold 7000 and ``_7000_`` as italic 7000, with no underscore,
@@ -711,10 +718,11 @@ def _underscore_marks(text: str) -> list[tuple[int, int]]:
     underscore that is itself decoded is shown, and is read as any other that is.
 
     :param text: The answer, with the invisible characters already removed.
+    :param every: Whether to decode the references too that are shown as they are written.
     :return: The ``(start, end)`` range of each run to take out, in order and apart, in the text
         that :func:`_decode` gives.
     """
-    read = _decode(text)
+    read = _decode(text, every)
     text = read.text
     marks: list[tuple[int, int]] = []
     for start, end in read.runs(_UNDERSCORE_RUN):
@@ -766,7 +774,7 @@ class _OpenRun:
 
 
 @lru_cache(maxsize=32)
-def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
+def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
     """Find the emphasis runs, and whether a minus right after each is a sign.
 
     It is after a run that opens emphasis or could open it, and after a star that is shown. It is
@@ -780,6 +788,7 @@ def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
     A text the parser cannot read has no runs, and a star before a minus then makes a sign.
 
     :param text: The text, with the invisible characters already removed.
+    :param every: Whether to decode the references too that are shown as they are written.
     :return: The start of each run and whether it makes a minus a sign, by the end of the run, in
         the text that :func:`_decode` gives.
     """
@@ -787,7 +796,7 @@ def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
         blocks = inline_ranges(text)
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
-    read = _decode(text)
+    read = _decode(text, every)
     text = without_prefixes(text, blocks)
     return {
         read.at(end): (read.at(start), makes_sign)
@@ -945,7 +954,7 @@ def _is_signed(read: _Reading, minus: int) -> bool:
     text, at = read.text, minus
     while at:
         char = text[at - 1]
-        run = _emphasis_runs(read.written).get(at) if char in "*_)>" else None
+        run = _emphasis_runs(read.written, read.every).get(at) if char in "*_)>" else None
         if run:
             at, makes_sign = run
             if makes_sign:
@@ -962,7 +971,9 @@ def _is_signed(read: _Reading, minus: int) -> bool:
     return True
 
 
-def _mark_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, str], ...]:
+def _mark_cuts(
+    text: str, address_rule: bool = True, every: bool = False
+) -> tuple[tuple[int, int, str], ...]:
     """Find the emphasis marks to take out of a text, and what stands in place of each.
 
     Every underscore mark (see :func:`_underscore_marks`) goes. Star runs stay, since a star glues
@@ -993,12 +1004,13 @@ def _mark_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, st
     :param text: The answer or a grounding text, with the invisible characters already removed.
     :param address_rule: Whether an address keeps its marks as ``_DROPPED``; false for a grounding
         text.
+    :param every: Whether to decode the references too that are shown as they are written.
     :return: ``(start, end, filler)`` for each mark, in order and apart, and for each break put
         in front of a minus a zero-width ``(start, start, filler)``, all in the text that
         :func:`_decode` gives.
     """
-    read = _decode(text)
-    cuts = {end: (start, end, _DROPPED) for start, end in _underscore_marks(text)}
+    read = _decode(text, every)
+    cuts = {end: (start, end, _DROPPED) for start, end in _underscore_marks(text, every)}
     text = read.text
     addresses = _address_mask(read) if address_rule else bytearray(len(text))
     for found in _MINUS_THEN_DIGIT.finditer(text):
@@ -1583,7 +1595,7 @@ def _drop_marks(read: _Reading) -> bytearray:
     text = read.text
     marks = bytearray(len(text))
     index = list(range(len(text)))
-    text, index = _take_out_marks(text, index, _mark_cuts(read.written))
+    text, index = _take_out_marks(text, index, _mark_cuts(read.written, every=read.every))
     for step in _DROP_STEPS:
         ranges = _step_ranges(step, read, text, index)
         if step.is_drop:
@@ -1646,13 +1658,14 @@ def _replace_mapped(
 def _copy_prefixes(fields: Iterable[str]) -> set[str]:
     """Reduce fields to what a copy of each looks like in the shown text.
 
-    The references of a field are decoded, as an answer that repeats it is shown, the cut dots go,
-    and each run of whitespace becomes a space.
+    A field counts as it is written, as code shows it, and with its references decoded, as text
+    shows it. The cut dots go, and each run of whitespace becomes a space.
 
     :param fields: Free-text fields as the model was shown them.
     :return: The reduced fields that are names: at least 4 characters and a letter.
     """
-    cut = {" ".join(_decode(field).text.removesuffix(_CUT_MARK).split()) for field in fields}
+    shown = {form for field in fields for form in (field, _decode(field).text)}
+    cut = {" ".join(form.removesuffix(_CUT_MARK).split()) for form in shown}
     return {
         field
         for field in cut
@@ -1714,7 +1727,9 @@ def _list_breaks(text: str) -> tuple[tuple[int, int], ...]:
         return ()
 
 
-def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] = ()) -> str:
+def _strip_answer(
+    answer: str, copies: Iterable[str] = (), kept: Iterable[str] = (), every: bool = False
+) -> str:
     """Remove what is not a data point from an answer, before its numbers are scanned.
 
     The drops run in this order: first the characters that render as nothing (see
@@ -1744,12 +1759,13 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     :param answer: The model's final answer text.
     :param copies: The free-text fields whose digits are part of a copy.
     :param kept: Fields found like the copies but left as written (see :func:`_mask_copies`).
+    :param every: Whether to decode the references too that are shown as they are written.
     :return: The cleaned text.
     """
     written = strip_invisible(answer)
-    read = _decode(written)
+    read = _decode(written, every)
     breaks = [(read.at(start), read.at(end)) for start, end in _list_breaks(written)]
-    cuts = _mark_cuts(written)
+    cuts = _mark_cuts(written, every=every)
     text, index = _mask_copies(read, copies, kept)
     # The scan reads the text the panel shows, so the marks are taken out after the copies are
     # masked and before the breaks, which are mapped on the index that is left.
@@ -1787,7 +1803,7 @@ def _quantized(value: Decimal, places: int, rounding: str) -> Decimal:
 class _Grounding:
     """The values a text collection states, and what a written number may round from."""
 
-    def __init__(self, texts: Iterable[str]) -> None:
+    def __init__(self, texts: Iterable[str], every: bool = False) -> None:
         """Read every number of every reading of every token in the texts.
 
         :param texts: The grounding texts, scanned after their invisible characters are
@@ -1796,13 +1812,16 @@ class _Grounding:
             a run before a minus inside a URL keeps its sign. A text that writes ``_7000_``
             states 7000, and one text read the same way as an answer or as grounding grounds
             itself.
+        :param every: Whether to decode the references too that are shown as they are written.
         """
         cleaned = (strip_invisible(text) for text in texts)
         unmarked = (
             _take_out_marks(
-                read.text, list(range(len(read.text))), _mark_cuts(read.written, address_rule=False)
+                read.text,
+                list(range(len(read.text))),
+                _mark_cuts(read.written, address_rule=False, every=every),
             )[0]
-            for read in map(_decode, cleaned)
+            for read in (_decode(text, every) for text in cleaned)
         )
         self._values = {
             number
@@ -1844,7 +1863,11 @@ def find_ungrounded_numbers(
     nothing (see :func:`~api.utils.invisible.strip_invisible`): a bidirectional override
     cannot hide a number, a zero-width space cannot split one, and a soft hyphen inside a
     source number does not stop it grounding. A character reference is then read as the panel shows
-    it, ``&#55;000`` as 7000 (see :func:`_decode`). The answer then loses the target of markdown
+    it, ``&#55;000`` as 7000 (see :func:`_decode`). An answer that shows a reference as it is
+    written, in code for example, is also read with every reference decoded, and what either
+    reading reports is reported: the parser here and the one of the panel read some odd shapes
+    differently, and a number that only the panel shows would pass unchecked. The cost is a warning
+    about a number that code writes as a reference. The answer then loses the target of markdown
     links, bare URLs, citation-like brackets (see :func:`strip_citations`), dates, the dot-
     or comma-joined digit tail of an identifier (``v1.2.3``, ``Qwen3,5``), names that start
     with a capital of any script before a hyphen and digits (``COVID-19``), list numbering
@@ -1934,18 +1957,20 @@ def find_ungrounded_numbers(
     :param kept: Names found like the copies, among them and longest first, but whose digits
         stay in the scan. They tell a caller which copy covers an occurrence.
     :return: Each ungrounded number as written in the answer, sign included, once, in
-        order of first appearance.
+        order of first appearance, those that only the second reading holds last.
     """
-    grounding = _Grounding(grounding_texts)
-    ungrounded: list[str] = []
-    for token in _scan_numbers(_strip_answer(answer, copies, kept)):
-        if token.written in ungrounded:
-            continue
-        if not any(
-            all(grounding.covers(number) for number in reading) for reading in token.readings
-        ):
-            ungrounded.append(token.written)
-    return ungrounded
+    copies, kept = list(copies), list(kept)
+    written = strip_invisible(answer)
+    readings = [False, True] if _decode(written).text != _decode(written, True).text else [False]
+    ungrounded: dict[str, None] = {}
+    for every in readings:
+        grounding = _Grounding(grounding_texts, every)
+        for token in _scan_numbers(_strip_answer(answer, copies, kept, every)):
+            if not any(
+                all(grounding.covers(number) for number in reading) for reading in token.readings
+            ):
+                ungrounded[token.written] = None
+    return list(ungrounded)
 
 
 def numbers_in(names: Iterable[str]) -> set[str]:
