@@ -29,8 +29,8 @@ def bindings(statements: Iterable[ast.AST], name: str) -> Iterator[ast.AST]:
     """Yield every node of a block that binds a name there, whatever the form.
 
     Read are assignments, ``for`` and ``with`` targets, ``:=``, ``except ... as``, imports, the
-    captures of a ``match`` and nested functions and classes. A star import binds names it does
-    not show, so it is not found.
+    captures of a ``match`` and nested functions and classes. A star import can bind any name, so
+    it counts for each.
 
     :param statements: The statements of one block, as for :func:`scope_nodes`.
     :param name: The name to look for.
@@ -51,7 +51,7 @@ def binds_name(node: ast.AST, name: str) -> bool:
         case ast.Name(id=bound, ctx=ast.Store()):
             return bound == name
         case ast.alias():
-            return (node.asname or node.name.partition(".")[0]) == name
+            return node.name == "*" or (node.asname or node.name.partition(".")[0]) == name
         case ast.MatchMapping(rest=bound):
             return bound == name
         case (

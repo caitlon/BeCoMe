@@ -18,16 +18,16 @@ The keys come from more than the literal ``extra={...}``. The resolver follows
   keyword names its callers in the same module pass, and the spreads they pass in turn.
 
 Values are read too: a dict written inside one, at any depth, in a list, a tuple, a
-comprehension or a ``dict(...)`` call, and behind a name or a helper as above. A value whose shape
-the source does not show (``"context": payload``) is not reported; ``tests/log_field_guard.py``
-reads it on the emitted record.
+comprehension or a ``dict(...)`` call, and behind a name or a helper as above. A value that cannot
+be followed to a dict (``"context": payload``, a helper of another module, a name that a tuple
+unpacks) is not reported; ``tests/log_field_guard.py`` reads it on the emitted record.
 
 What it cannot follow it reports as unresolved: a parameter other than the ``**kwargs`` of a
 private function, an attribute, a call into another module, a comprehension, a computed key at any
 depth, a name bound by anything but a plain assignment of a dict (a loop, a tuple, ``with``,
 ``except``, ``match``, an import, a lambda parameter), a dict that is bound to another name, passed
 to a call or used through any attribute but ``get``, ``items``, ``keys``, ``values`` and ``copy``, a
-helper whose name is bound more than once, a private function that nothing calls, that is used as a
+helper whose name is bound more than once (as the ``extra`` or a spread), a private function that nothing calls, that is used as a
 value or that is reached through an attribute it cannot match, and a ``**`` spread into a log call.
 An unresolved expression fails ``test_every_extra_field_name_can_be_read`` unless it is in
 ``ALLOWED_UNRESOLVED`` with the number of places it stands in and the reason it is safe.
@@ -52,14 +52,27 @@ _SCOPES = (*_FUNCTIONS, ast.Lambda, ast.Module)
 
 # What reads a dict without changing it. Any other attribute of a dict name is unresolved.
 _READ_METHODS = frozenset({"copy", "get", "items", "keys", "values"})
-# Methods that put their arguments into a list or a set.
-_ADD_METHODS = frozenset({"add", "append", "extend", "insert"})
 # Builtins that return the items of their argument.
-_COPIES = frozenset({"dict", "frozenset", "list", "reversed", "set", "sorted", "tuple"})
+_COPIES = frozenset({"dict", "list", "reversed", "sorted", "tuple"})
 
 # Methods of a logger. A ``**`` spread into one of these calls can carry ``extra``.
 LOG_METHODS = frozenset(
     {"debug", "info", "warning", "warn", "error", "exception", "critical", "fatal", "log"}
+)
+
+
+# Statements and expressions that read a dict without changing it or keeping a reference to it.
+_HARMLESS = (
+    ast.Return,
+    ast.Compare,
+    ast.UnaryOp,
+    ast.If,
+    ast.While,
+    ast.Assert,
+    ast.For,
+    ast.comprehension,
+    ast.Starred,
+    ast.Expr,
 )
 
 
@@ -83,7 +96,7 @@ class _Allowance(NamedTuple):
     """Why an expression the resolver cannot read is safe.
 
     :param places: How many places of the function hold the expression. One more fails, so an
-        entry never covers a log call written after it.
+        entry never covers a place written after it.
     :param reason: Why the fields are safe in each of them.
     """
 
@@ -154,18 +167,21 @@ def _is_dict(value: ast.expr | None) -> bool:
     )
 
 
-def _leaves_dict_alone(use: ast.Name, parent: ast.AST) -> bool:
-    """Tell whether a use of a dict name leaves the dict as it is.
+def _leaves_dict_alone(use: ast.expr, parent: ast.AST) -> bool:
+    """Tell whether a use of a dict name, or of an item of the dict, leaves the dict as it is.
 
-    A spread, an ``extra=`` value, a test, a comparison or a return does. Anything else could
-    hand it to code that changes it: a call argument, another name, a container.
+    A spread, an ``extra=`` value, a test, a comparison, a loop, a copy, ``len`` or a return does.
+    Anything else could hand it to code that changes it: a call argument, another name, a
+    container.
     """
+    if isinstance(parent, ast.Call) and isinstance(parent.func, ast.Name):
+        return parent.func.id in {*_COPIES, "len"}
     if isinstance(parent, ast.keyword):
         return parent.arg in {None, "extra"}
     if isinstance(parent, ast.Dict):
         pairs = zip(parent.keys, parent.values, strict=True)
         return any(key is None and value is use for key, value in pairs)
-    return isinstance(parent, (ast.Return, ast.Compare, ast.UnaryOp, ast.If, ast.While, ast.Assert))
+    return isinstance(parent, _HARMLESS)
 
 
 class _ExtraResolver:
@@ -308,10 +324,15 @@ class _ExtraResolver:
 
     def _key(self, key: ast.expr, expression: ast.expr, anchor: ast.expr | ast.stmt) -> None:
         """Collect a key written as a string; report the expression it sits in for any other."""
+        if not self._named(key):
+            self._unread(expression, anchor)
+
+    def _named(self, key: ast.expr) -> bool:
+        """Collect a key written as a string, and tell whether it is one."""
         if isinstance(key, ast.Constant) and isinstance(key.value, str):
             self.keys.append((key.value, key.lineno))
-        else:
-            self._unread(expression, anchor)
+            return True
+        return False
 
     def _keywords(self, call: ast.Call, anchor: ast.expr | ast.stmt) -> None:
         """Collect the keyword names of a call as field names, its ``**`` spreads included."""
@@ -325,9 +346,9 @@ class _ExtraResolver:
     def _nested(self, value: ast.AST, anchor: ast.expr | ast.stmt) -> None:
         """Collect the field names of the dicts written inside a value, at every depth.
 
-        A dict found here is read as strictly as ``extra`` itself. A value of any other shape
-        (``payload``, ``build()``, ``item.data``) is not reported, because most hold a number or
-        a string: ``tests/log_field_guard.py`` checks those on the emitted records.
+        A dict found here is read as strictly as ``extra`` itself. A value it cannot follow to one
+        (``payload``, ``build()``, ``item.data``) is not reported, because most hold a number or a
+        string: ``tests/log_field_guard.py`` checks those on the emitted records.
         """
         match value:
             case ast.Dict():
@@ -335,9 +356,9 @@ class _ExtraResolver:
             case ast.DictComp():
                 self._key(value.key, value.key, anchor)
                 self._nested(value.value, anchor)
-            case ast.ListComp() | ast.SetComp() | ast.GeneratorExp():
+            case ast.ListComp() | ast.GeneratorExp():
                 self._nested(value.elt, anchor)
-            case ast.List() | ast.Tuple() | ast.Set() | ast.BoolOp() | ast.BinOp():
+            case ast.List() | ast.Tuple() | ast.BoolOp() | ast.BinOp():
                 for child in ast.iter_child_nodes(value):
                     self._nested(child, anchor)
             case ast.IfExp():
@@ -356,6 +377,11 @@ class _ExtraResolver:
                 self._nested_name(source, anchor)
             case ast.Call() if (function := self._target(value.func)) is not None:
                 self._returned(function, nested=True)
+            case ast.Call():
+                # The value holds what the call made of a dict written here, as json.dumps does.
+                for node in ast.walk(value):
+                    if isinstance(node, ast.Dict):
+                        self._fields(node, anchor)
 
     def _nested_name(self, use: ast.Name, anchor: ast.expr | ast.stmt) -> None:
         """Collect the field names of the dict, or of the dicts in the list, a value's name holds.
@@ -379,6 +405,9 @@ class _ExtraResolver:
                 if value is not None:
                     self._nested(value, value)
             for node in uses:
+                loop = self.parents[node]
+                if isinstance(loop, (ast.For, ast.comprehension)) and loop.target is node:
+                    self._nested(loop.iter, loop.iter)
                 self._added(node)
         self._active.discard(guard)
 
@@ -389,16 +418,15 @@ class _ExtraResolver:
         if isinstance(parent, ast.AugAssign) and parent.target is use:
             self._nested(parent.value, parent)
         elif isinstance(parent, ast.Subscript) and isinstance(parent.ctx, ast.Store):
-            if isinstance(parent.slice, ast.Constant) and isinstance(parent.slice.value, str):
-                self.keys.append((parent.slice.value, parent.lineno))
+            self._named(parent.slice)
             self._stored(parent)
-        elif (
-            isinstance(parent, ast.Attribute)
-            and parent.attr in _ADD_METHODS
-            and isinstance(call, ast.Call)
-        ):
+        elif isinstance(parent, ast.Attribute) and isinstance(call, ast.Call):
             for argument in call.args:
                 self._nested(argument, call)
+            if parent.attr == "update":
+                self._keywords(call, call)
+            elif parent.attr in {"setdefault", "__setitem__"} and call.args:
+                self._named(call.args[0])
 
     def _stored(self, target: ast.Subscript) -> None:
         """Collect the field names of the value a subscript store puts under its key."""
@@ -413,7 +441,7 @@ class _ExtraResolver:
         :param nested: Whether the call is a value inside ``extra``, where a return that is no
             dict is not reported.
         """
-        guard = f"returns {id(function)} {nested}"
+        guard = f"returns {id(function)}"
         if guard in self._active:
             return
         self._active.add(guard)
@@ -500,24 +528,26 @@ class _ExtraResolver:
     ) -> None:
         """Read one use of a dict name: a store adds a key, an unseen change is unresolved.
 
-        ``name["a"]["b"]`` is followed to its end, so a store or a call there counts too.
+        ``name["a"]["b"]`` is followed to its end, so what happens to the item there counts too.
         """
         node: ast.expr = use
         while isinstance(parent, ast.Subscript) and parent.value is node:
             if isinstance(parent.ctx, ast.Store):
                 self._key(parent.slice, parent, anchor)
                 self._stored(parent)
+            if not isinstance(parent.ctx, ast.Load):
+                return
             node, parent = parent, self.parents[parent]
         if isinstance(parent, ast.Attribute):
             if parent.attr not in _READ_METHODS:
                 self._unread(expression, anchor)
-        elif node is use and not (_leaves_dict_alone(use, parent) or self._is_logged(use)):
+        elif not (_leaves_dict_alone(node, parent) or self._is_logged(node)):
             self._unread(expression, anchor)
 
-    def _is_logged(self, use: ast.Name) -> bool:
+    def _is_logged(self, use: ast.expr) -> bool:
         """Tell whether a use only puts the dict inside the value of an ``extra=``."""
         node = self.parents[use]
-        while isinstance(node, (ast.Dict, ast.List, ast.Tuple, ast.Set, ast.IfExp, ast.BoolOp)):
+        while isinstance(node, (ast.Dict, ast.List, ast.Tuple, ast.IfExp, ast.BoolOp)):
             node = self.parents[node]
         return isinstance(node, ast.keyword) and node.arg == "extra"
 
@@ -526,9 +556,10 @@ class _ExtraResolver:
 
         A public function can be called from another module, which this walk does not read, so
         its ``**kwargs`` stay unresolved. So do those of a private function that nothing in the
-        module calls, that is used as a value, or that an attribute of its name reaches through
-        a receiver the walk cannot match (a subclass, ``other.f``). A keyword that names a
-        parameter of the function does not reach ``**kwargs``.
+        module calls, that is used as a value, whose name something else binds where it is used,
+        or that an attribute of its name reaches through a receiver the walk cannot match (a
+        subclass, ``other.f``). A keyword that names a parameter of the function does not reach
+        ``**kwargs``.
         """
         if not function.name.startswith("_"):
             self._unread(expression, function)
@@ -544,10 +575,10 @@ class _ExtraResolver:
                 isinstance(ref, (ast.Name, ast.Attribute)) and _called_name(ref) == function.name
             ):
                 continue
-            if self._target(ref) is not function:
+            if (target := self._target(ref)) is not function:
                 # In the body of its own class the bare name is the method too.
                 around = self._around(ref, (*_SCOPES, ast.ClassDef))
-                if isinstance(ref, ast.Attribute) or function in _body(around):
+                if isinstance(ref, ast.Attribute) or target is None or function in _body(around):
                     self._unread(expression, function)
                 continue
             call = self.parents[ref]
@@ -937,10 +968,16 @@ _NESTED_KEYS = {
     "list": _logging('[{"n": 1}, {"password": p}]'),
     "tuple": _logging('({"password": p},)'),
     "list-comprehension": _logging('[{"password": q} for q in p]'),
+    "list-comprehension-over-a-list": _logging('[q for q in [{"password": p}] if q]'),
     "generator": _logging('tuple({"password": q} for q in p)'),
-    "dict-comprehension-value": _logging('[{"a": {"password": q}} for q in p]'),
+    "dict-comprehension-value": _logging('{"a": {"password": q} for q in p}'),
     "starred-item": _logging('[*[{"password": p}]]'),
     "condition": _logging('{"password": p} if p else None'),
+    "condition-else": _logging('None if p else {"password": p}'),
+    "assignment-expression": _logging('(made := {"password": p})'),
+    "async-helper": 'async def helper(p):\n    return {"password": p}\n\n\n'
+    + _logging("await helper(p)"),
+    "loop-name": _logging("row", 'for row in [{"password": p}]:\n    pass'),
     "or": _logging('None or {"password": p}'),
     "union": _logging('{"a": 1} | {"password": p}'),
     "dict-call": _logging("dict(password=p)"),
@@ -950,11 +987,24 @@ _NESTED_KEYS = {
     "name": _logging("inner", 'inner = {"password": p}'),
     "name-with-a-store": _logging("inner", 'inner = {}\ninner["password"] = p'),
     "name-in-a-list": _logging("[inner]", 'inner = {"password": p}'),
+    "name-in-a-tuple": _logging("(inner,)", 'inner = {"password": p}'),
+    "name-in-a-condition": _logging("inner if p else None", 'inner = {"password": p}'),
+    "name-in-an-or": _logging("p or inner", 'inner = {"password": p}'),
+    "name-in-a-copy": _logging("dict(inner)", 'inner = {"password": p}'),
     "copy-of-a-name": _logging("inner.copy()", 'inner = {"password": p}'),
     "list-name": _logging("rows", 'rows = [{"password": p}]'),
     "list-name-with-an-append": _logging("rows", 'rows = []\nrows.append({"password": p})'),
     "list-name-with-an-addition": _logging("rows", 'rows = []\nrows += [{"password": p}]'),
     "list-name-with-an-item-store": _logging("rows", 'rows = [None]\nrows[0] = {"password": p}'),
+    "list-name-with-a-setitem-call": _logging(
+        "rows", 'rows = [None]\nrows.__setitem__(0, {"password": p})'
+    ),
+    "call-result-with-an-update": _logging("made", "made = build()\nmade.update(password=p)"),
+    "call-result-with-a-setdefault": _logging(
+        "made", 'made = build()\nmade.setdefault("password", p)'
+    ),
+    "argument-of-another-call": _logging('json.dumps({"a": {"password": p}})'),
+    "copy-of-a-dict": _logging('{"password": p}.copy()'),
     "store-into-a-parameter": _logging("p", 'p["password"] = 1'),
     "helper": 'def helper(p):\n    return [{"password": p}]\n\n\n' + _logging("helper(p)"),
     "module-level-name": 'INNER = {"password": 1}\n\n\n' + _logging("INNER"),
@@ -1051,6 +1101,17 @@ def test_a_nested_value_of_unknown_shape_is_left_to_the_run_time_check(tmp_path)
             '        return {"token": 1}\n\n    logger.info("m", extra=helper())\n',
             {"token"},
             id="the-nearest-definition-wins",
+        ),
+        pytest.param(
+            'def work():\n    fields = {"event": "x", "count": 0}\n'
+            '    fields["count"] += len(fields)\n    fields["count"]\n    assert fields\n    assert not fields\n'
+            "    while fields:\n        break\n    for key in fields:\n        pass\n"
+            "    [*fields], list(fields), sorted(fields), reversed(fields), tuple(fields)\n"
+            '    if fields:\n        logger.info("m", extra=fields)\n'
+            '    if fields["count"] > 1:\n        return fields\n'
+            "    return [key for key in fields]\n",
+            {"event", "count"},
+            id="reads-that-leave-the-dict-alone",
         ),
     ],
 )
@@ -1258,6 +1319,8 @@ _UNREADABLE = {
     "ior-call": ("fields", 'fields.__ior__({"password": p})'),
     "update-of-a-nested-dict": ("fields", 'fields["context"].update(p)'),
     "a-method-taken-as-a-value": ("fields", "put = fields.update"),
+    "an-item-bound-to-a-name": ("fields", 'inner = fields["context"]'),
+    "an-item-passed-to-a-call": ("fields", 'fill(fields["context"], p)'),
     # A key or a spread at depth that the source does not name.
     "nested-computed-key": ("p", _logging("{p: 1}")),
     "nested-comprehension-key": ("n", _logging("{n: 1 for n in p}")),
@@ -1284,7 +1347,12 @@ _UNREADABLE = {
         f"{_FIELDS}def setup():\n    global FIELDS\n    from other import fields as FIELDS\n\n\n"
         f"def work():\n    {_LOG}",
     ),
+    "import-of-a-package": (
+        "FIELDS",
+        f"{_FIELDS}def work():\n    import FIELDS.other\n\n    {_LOG}",
+    ),
     "import-of-the-name": ("FIELDS", f"from other import FIELDS\n\n\ndef work():\n    {_LOG}"),
+    "star-import": ("FIELDS", f"{_FIELDS}from other import *\n\n\ndef work():\n    {_LOG}"),
     "except-as-at-module-level": (
         "FIELDS",
         f"{_FIELDS}try:\n    run()\nexcept ValueError as FIELDS:\n    {_LOG}",
@@ -1304,6 +1372,10 @@ _UNREADABLE = {
         "helper()",
         f"{_HELPER}def work():\n    from other import helper\n\n    {_CALL}",
     ),
+    "class-over-a-helper": (
+        "helper()",
+        f"{_HELPER}def work():\n    class helper(dict):\n        pass\n\n    {_CALL}",
+    ),
     "helper-that-is-rebound": (
         "helper()",
         f"{_HELPER}helper = wrap(helper)\n\n\ndef work():\n    {_CALL}",
@@ -1311,6 +1383,11 @@ _UNREADABLE = {
     "helper-that-is-bound-before": (
         "helper()",
         f"helper = None\n\n\n{_HELPER}def work():\n    {_CALL}",
+    ),
+    "private-function-over-a-loop-name": (
+        "fields",
+        f"def _log(**fields):\n{_LOG_FIELDS}\n\ndef work():\n    _log(user_id=1)\n\n\n"
+        "def later(rows, p):\n    names = [_log for _log in rows]\n    _log(password=p)\n",
     ),
     # A private method used by its bare name in the body of its class.
     "method-aliased-in-its-class": ("fields", f"{_SENDER}    alias = _log\n"),
