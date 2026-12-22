@@ -3,7 +3,8 @@
 import pytest
 
 from api.db.models import Project
-from api.services.agreement_level import AgreementLevel, derive_agreement
+from api.schemas.calculation import AgreementLevel
+from api.services.agreement_level import derive_agreement
 
 
 def _project(scale_min: float = 0.0, scale_max: float = 100.0) -> Project:

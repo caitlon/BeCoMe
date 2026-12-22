@@ -3,7 +3,7 @@
 from io import BytesIO
 from unittest.mock import MagicMock
 
-from api.services.storage.stored_object import DEFAULT_CHUNK_SIZE, StoredObject
+from api.utils.stored_object import DEFAULT_CHUNK_SIZE, StoredObject
 
 PAYLOAD = b"0123456789abcdef"
 

@@ -22,7 +22,7 @@ from datetime import UTC, datetime
 import pytest
 from reportlab.pdfbase import pdfmetrics
 
-from api.services.agreement_level import AgreementLevel
+from api.schemas.calculation import AgreementLevel
 from api.services.export.data import (
     FuzzyTriple,
     OpinionRow,

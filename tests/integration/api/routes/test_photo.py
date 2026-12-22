@@ -17,7 +17,7 @@ from api.services.storage.exceptions import (
     StorageError,
     StorageUploadError,
 )
-from api.services.storage.stored_object import DEFAULT_CHUNK_SIZE, StoredObject
+from api.utils.stored_object import DEFAULT_CHUNK_SIZE, StoredObject
 from tests.integration.api.conftest import (
     auth_header,
     create_test_app,

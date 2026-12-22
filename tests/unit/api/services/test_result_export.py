@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from api.db.models import CalculationResult, ExpertOpinion, Project, User
-from api.services.agreement_level import AgreementLevel
+from api.schemas.calculation import AgreementLevel
 from api.services.export.data import (
     ExportFormat,
     FuzzyTriple,

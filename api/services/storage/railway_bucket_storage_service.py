@@ -14,8 +14,8 @@ from api.services.storage.exceptions import (
     StorageError,
     StorageUploadError,
 )
-from api.services.storage.stored_object import StoredObject
 from api.services.storage.validation import extension_for
+from api.utils.stored_object import StoredObject
 
 if TYPE_CHECKING:
     from api.config import Settings

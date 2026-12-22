@@ -88,7 +88,9 @@ api/
 │   ├── invisible.py        # Removal of characters that render as nothing
 │   ├── client_ip.py        # Real client IP behind trusted proxies
 │   ├── upload.py           # Size-capped streaming reads
-│   └── photo_links.py      # Photo proxy URL builder
+│   ├── photo_links.py      # Photo proxy URL builder
+│   ├── stored_object.py    # Chunked read handle over a stored object
+│   └── streaming.py        # Streaming response that releases a stored object
 ├── config.py           # Settings (Pydantic Settings) + deploy invariants
 ├── pagination.py       # Shared limit/offset params (cap 100)
 ├── logging_config.py   # Centralized logging + JSON formatter (test/prod)

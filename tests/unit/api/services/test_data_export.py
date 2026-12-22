@@ -188,6 +188,62 @@ class TestDataExportServiceBuildExport:
         # THEN
         assert export.owned_projects[0].result is None
 
+    def test_exports_likert_verdict_of_the_best_compromise(
+        self, user: User, project: Project, result: CalculationResult
+    ):
+        """The exported verdict reads the best compromise, not the mean or the median."""
+        # GIVEN: a unitless 0-100 project whose three stored triples read differently
+        project.scale_unit = ""
+        result.arithmetic_mean_lower = 80.0
+        result.arithmetic_mean_peak = 90.0
+        result.arithmetic_mean_upper = 100.0
+        result.median_lower = 40.0
+        result.median_peak = 50.0
+        result.median_upper = 60.0
+        result.best_compromise_lower = 60.0
+        result.best_compromise_peak = 70.0
+        result.best_compromise_upper = 80.0
+        session = MagicMock()
+        session.exec.side_effect = [
+            _exec_returning([(project, result)]),
+            _exec_returning([]),
+            _exec_returning([]),
+            _exec_returning([]),
+        ]
+        service = DataExportService(session)
+
+        # WHEN
+        export = service.build_export(user)
+
+        # THEN
+        exported = export.owned_projects[0].result
+        assert exported is not None
+        assert exported.likert_value == 75
+        assert exported.likert_decision == "Rather agree"
+
+    def test_exports_no_likert_verdict_for_a_scale_with_a_unit(
+        self, user: User, project: Project, result: CalculationResult
+    ):
+        """A percentage shares the 0-100 range but does not express agreement."""
+        # GIVEN: the 0-100 project carries the "%" unit
+        session = MagicMock()
+        session.exec.side_effect = [
+            _exec_returning([(project, result)]),
+            _exec_returning([]),
+            _exec_returning([]),
+            _exec_returning([]),
+        ]
+        service = DataExportService(session)
+
+        # WHEN
+        export = service.build_export(user)
+
+        # THEN
+        exported = export.owned_projects[0].result
+        assert exported is not None
+        assert exported.likert_value is None
+        assert exported.likert_decision is None
+
     def test_export_never_contains_password_material(self, user: User):
         """The serialized export leaks neither the hash value nor its field name."""
         # GIVEN: a user with no related data

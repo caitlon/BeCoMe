@@ -24,7 +24,7 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from api.services.agreement_level import AgreementLevel
+from api.schemas.calculation import AgreementLevel
 from api.services.export.data import ExportFormat, ResultExportData
 from api.services.export.fonts import (
     FONT_DISPLAY,

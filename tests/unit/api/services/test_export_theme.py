@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from api.services.agreement_level import AgreementLevel
+from api.schemas.calculation import AgreementLevel
 from api.services.export.data import FuzzyTriple, OpinionRow, ReportLang, ResultExportData
 from api.services.export.labels import get_labels
 from api.services.export.renderers import PdfResultRenderer
