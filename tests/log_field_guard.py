@@ -13,7 +13,7 @@ holds, and a keyed tag like ``email_hash`` is fine even though it derives from a
 import functools
 import logging
 import re
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any
 
 # Names that must never appear as a log field, at any depth. A part matches anywhere in a name,
@@ -104,25 +104,52 @@ def is_forbidden(key: str) -> bool:
     return key not in ALLOWED_KEYS and names_forbidden_part(key)
 
 
-def forbidden_paths(value: object, path: str = "") -> Iterator[str]:
+def _named_fields(value: object) -> dict[str, object]:
+    """Return the fields a named tuple, a dataclass or a model declares.
+
+    A value comes from ``__dict__`` where there is one, so a lazy attribute of a database model is
+    not loaded by the check.
+    """
+    kind = type(value)
+    if isinstance(value, tuple):
+        labels = getattr(kind, "_fields", None)
+        return dict(zip(labels, value, strict=False)) if isinstance(labels, tuple) else {}
+    names: Iterable[str] = (
+        getattr(kind, "__dataclass_fields__", None) or getattr(kind, "model_fields", None) or ()
+    )
+    held = getattr(value, "__dict__", None)
+    if held is None:
+        return {name: getattr(value, name, None) for name in names}
+    return {name: held.get(name) for name in names}
+
+
+def forbidden_paths(
+    value: object, path: str = "", around: tuple[object, ...] = ()
+) -> Iterator[str]:
     """Find the forbidden names in a value, at every depth.
 
-    Read are mappings and the items of every other collection, such as a list or ``values()``:
-    the JSON formatter writes a list with the keys of its dicts, and the rest as their ``repr``.
+    Read are mappings, the items of every other collection, such as a list or ``values()``, and
+    the declared fields of dataclasses, models and named tuples. The JSON formatter writes a dict
+    with its keys, a named tuple as a list of its values and any object it does not know as its
+    ``repr``, which names the fields.
 
     :param value: The fields of a record, or a value inside them.
     :param path: Where the value sits, such as ``context.sources[]``.
+    :param around: The values it sits in. One that comes back inside itself is not read again.
     :return: The path of each name :func:`is_forbidden` refuses.
     """
-    if isinstance(value, Mapping):
-        for key, inner in value.items():
-            where = f"{path}.{key}" if path else str(key)
-            if is_forbidden(str(key)):
-                yield where
-            yield from forbidden_paths(inner, where)
-    elif isinstance(value, Collection) and not isinstance(value, str):
+    if any(value is outer for outer in around):
+        return
+    around = (*around, value)
+    fields = value if isinstance(value, Mapping) else _named_fields(value)
+    for key, inner in fields.items():
+        where = f"{path}.{key}" if path else str(key)
+        if is_forbidden(str(key)):
+            yield where
+        yield from forbidden_paths(inner, where, around)
+    if isinstance(value, Collection) and not isinstance(value, (str, Mapping)):
         for inner in value:
-            yield from forbidden_paths(inner, f"{path}[]")
+            yield from forbidden_paths(inner, f"{path}[]", around)
 
 
 def install() -> None:

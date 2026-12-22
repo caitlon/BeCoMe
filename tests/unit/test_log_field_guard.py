@@ -2,8 +2,11 @@
 
 import logging
 from collections.abc import Iterator
+from dataclasses import dataclass
+from typing import NamedTuple
 
 import pytest
+from pydantic import BaseModel
 
 from api.config import Settings
 from tests import log_field_guard
@@ -45,6 +48,50 @@ def _forget_deliberate_violations() -> Iterator[None]:
     yield
     take_violations()
     log_field_guard.violations.extend(before)
+
+
+@dataclass
+class _Account:
+    email: str
+
+
+class _Row(NamedTuple):
+    token: str
+
+
+class _Held(NamedTuple):
+    held: object
+
+
+class _Named(_Held):
+    """A subclass with an empty ``__dict__`` beside the values of the tuple."""
+
+
+@dataclass(slots=True)
+class _Slots:
+    held: object
+
+
+class _PropertyRow(tuple):
+    """Like a database row: ``_fields`` is a property, so the class names no field."""
+
+    __slots__ = ()
+
+    @property
+    def _fields(self) -> tuple[str, ...]:
+        return ("held",)
+
+
+class _Model(BaseModel):
+    phone: str
+
+
+@dataclass
+class _Lazy:
+    held: object
+
+    def __getattr__(self, name: str) -> object:
+        raise RuntimeError(f"{name} was loaded")
 
 
 def _spellings(part: str) -> list[str]:
@@ -160,6 +207,12 @@ class TestForbiddenPaths:
             ({"pair": ({"cookie": 1},)}, ["pair[].cookie"]),
             ({"rows": {"a": {"cookie": 1}}.values()}, ["rows[].cookie"]),
             ({"token": {"secret": 1}}, ["token", "token.secret"]),
+            ({"user": _Account(email="x")}, ["user.email"]),
+            ({"users": [_Row("x")]}, ["users[].token"]),
+            ({"user": _Named({"otp": 1})}, ["user.held.otp", "user[].otp"]),
+            ({"row": _PropertyRow([{"otp": 1}])}, ["row[].otp"]),
+            ({"user": _Slots({"otp": 1})}, ["user.held.otp"]),
+            ({"user": _Model(phone="x")}, ["user.phone"]),
             ({"event": "password", "names": ["email"], "email_hash": "x"}, []),
             ({1: {"otp": 1}}, ["1.otp"]),
         ],
@@ -167,6 +220,24 @@ class TestForbiddenPaths:
     def test_a_name_is_found_at_every_depth_and_a_value_is_not_read(self, fields, paths):
         """GIVEN nested fields, WHEN they are walked, THEN each forbidden name is listed by its path."""
         assert list(forbidden_paths(fields)) == paths
+
+    def test_a_value_that_holds_itself_is_read_once(self):
+        """GIVEN a list and an object that hold themselves, WHEN they are walked, THEN the walk ends."""
+        rows: list[object] = [{"token": 1}]
+        rows.append(rows)
+        slot = _Slots(rows)
+        rows.append(slot)
+
+        found = set(forbidden_paths({"rows": rows, "slot": slot}))
+
+        assert {"rows[].token", "slot.held[].token"} <= found
+
+    def test_a_field_that_is_not_loaded_is_not_read(self):
+        """GIVEN a field that loads on access, WHEN the object is walked, THEN it stays unloaded."""
+        lazy = _Lazy(1)
+        del lazy.__dict__["held"]
+
+        assert list(forbidden_paths({"user": lazy})) == []
 
 
 class TestEmittedRecords:
