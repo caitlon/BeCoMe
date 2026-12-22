@@ -86,6 +86,31 @@ describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
     consoleError.mockRestore();
   });
 
+  it('loads a chunk that failed again on the next page, for both button groups at once', async () => {
+    vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+    let chunkGone = true;
+    triggersChunk = new LazyChunk();
+    vi.doMock('@/components/assistant/triggers', triggersChunk.track((importOriginal) => {
+      if (chunkGone) throw new Error('chunk gone');
+      return importOriginal();
+    }));
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { Navbar: FreshNavbar } = await import('@/components/layout/Navbar');
+    const user = userEvent.setup();
+    render(<FreshNavbar />);
+    await triggersChunk.settle();
+    expect(screen.queryByRole('button', { name: 'Assistant' })).not.toBeInTheDocument();
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith('[ERROR] Assistant buttons failed to load', expect.anything());
+
+    chunkGone = false;
+    await user.click(screen.getByRole('link', { name: 'About' }));
+    await triggersChunk.settle();
+
+    expect(screen.getAllByRole('button', { name: 'Assistant' })).toHaveLength(2);
+    expect(triggersChunk.loads).toBe(2);
+    consoleError.mockRestore();
+  });
+
   it('puts the trigger immediately before the language switcher in each group', async () => {
     vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
     const { Navbar: FreshNavbar } = await import('@/components/layout/Navbar');
