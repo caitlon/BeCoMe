@@ -9,6 +9,7 @@ grows.
 """
 
 import json
+from itertools import count
 from pathlib import Path
 
 import pytest
@@ -257,4 +258,9 @@ class TestWhatTheSignRuleLeaves:
         WHEN its numbers are checked at a quarter of the length and at the full one
         THEN the time per character stays about the same
         """
-        assert_linear_time(build, size, lambda text: find_ungrounded_numbers(text, []))
+        calls = count()
+
+        # The readers keep their last texts, so each run gets a text they have not seen.
+        assert_linear_time(
+            build, size, lambda text: find_ungrounded_numbers(f"{text} {next(calls)}", [])
+        )

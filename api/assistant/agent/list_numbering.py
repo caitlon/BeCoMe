@@ -17,13 +17,14 @@ goes on from the last list at the same place. So the only numbers the reader can
 1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
 The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
-same reading.
+same reading, and :func:`literal_ranges` its blocks of code and HTML.
 """
 
 import re
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import pairwise
 
 from markdown_it import MarkdownIt
@@ -58,6 +59,13 @@ _BULLET_MARKER = re.compile(r"[-+*](?=[ \t]|\Z)")
 _ORDERED_MARKER = re.compile(r"([0-9]{1,9})([.)])(?=[ \t]|\Z)")
 _BLANKS_AFTER_MARKER = re.compile(r"[ \t]*")
 _BLANK_OR_QUOTE = " \t>"
+# A blank that is whitespace for the parser and not for the panel, a no-break space for example.
+_ODD_BLANK = re.compile(r"[^\S \t]")
+# A line that may hold the end of the label of a link reference definition, other than the escaped
+# ``\\[n]:``: the label starts the line, or an earlier one.
+_DEFINITION = re.compile(
+    r"(?:[ \t]*(?:>|(?:[-*+]|[0-9]+[.)])[ \t]))*+[ \t]*+\[?[^\[\]]*+(?<!\\)\]:"
+)
 # A line that ends a paragraph without a blank line before it (after the quote marks, each behind
 # up to three spaces; four spaces make it text of the paragraph): an ATX heading, a code fence, a
 # thematic break.
@@ -1127,11 +1135,60 @@ def inline_ranges(text: str) -> list[tuple[int, int]]:
     :return: The ``(start, end)`` range of the lines of each, in order. A line of code or of an
         HTML block is in none.
     """
+    starts, _lines, tokens = _parsed_blocks(text)
+    return [
+        (starts[token.map[0]], starts[token.map[1]])
+        for token in tokens
+        if token.type == "inline" and token.map
+    ]
+
+
+def literal_ranges(text: str) -> list[tuple[int, int]]:
+    """Find the blocks of code and HTML of a text, whose text the panel shows as it is written.
+
+    A block that only markdown-it may read as code is left out, so that its text is read like any
+    other: one in a list that opens at another number than 1, one inside a list or a quote after a
+    line that may start HTML, any after a link reference definition, code indented right under a
+    line of text, and HTML whose first line holds a blank other than a space or a tab.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The ``(start, end)`` range of the lines of each, in order.
+    """
+    starts, lines, tokens = _parsed_blocks(text)
+    definition = next((n for n, line in enumerate(lines) if _DEFINITION.match(line)), len(lines))
+    html = next((n for n, line in enumerate(lines) if _unsure_line(line)), len(lines))
+    ranges: list[tuple[int, int]] = []
+    odd: list[bool] = []  # For each open list, whether it opens at another number than 1.
+    for token in tokens:
+        if token.type.endswith("list_open"):
+            odd.append(token.attrGet("start") not in (None, 1))
+        elif token.type.endswith("list_close"):
+            odd.pop()
+        elif token.type in ("fence", "code_block", "html_block") and token.map:
+            first = token.map[0]
+            indented = token.type != "html_block" and not token.level
+            under_text = bool(
+                indented
+                and first
+                and _INDENTED_CODE.match(lines[first])
+                and lines[first - 1].strip()
+            )
+            nested = token.level and first >= html
+            odd_blank = token.type == "html_block" and _ODD_BLANK.search(lines[first])
+            if not (any(odd) or under_text or first > definition or nested or odd_blank):
+                ranges.append((starts[first], starts[token.map[1]]))
+    return ranges
+
+
+@lru_cache(maxsize=8)
+def _parsed_blocks(text: str) -> tuple[list[int], list[str], list[Token]]:
+    """Parse the blocks of a text.
+
+    :param text: The answer.
+    :return: Where each line starts, with the end of the text after the last, the lines, and the
+        tokens of the blocks.
+    """
     neutral = _neutralise_definitions(text)
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    return [
-        (starts[token.map[0]], starts[min(token.map[1], len(starts) - 1)])
-        for token in _BLOCKS.parse(neutral)
-        if token.type == "inline" and token.map
-    ]
+    return starts, _NEWLINE.split(neutral), _BLOCKS.parse(neutral)

@@ -328,7 +328,7 @@ The texts the answer is checked against (the passages, the project's values and 
 messages) are read the same way, except that their URLs are read too, so a passage that writes
 `_7000_` states 7000 and a run before a minus inside a URL keeps its sign.
 
-Whether a minus before a number is its sign is decided once, on the text as written. It is a sign at
+Whether a minus before a number is its sign is decided once, on the text as shown. It is a sign at
 the start of the text and after whitespace, an opening bracket, a separator or an operator (`x -5`,
 `a=-5`, `<-5`, `10^-5`). It is not one after a letter, a digit or a closing bracket, after the end
 of a sentence or an ordinal, after a unit such as `%` or `°`, or after another hyphen, plus or minus
@@ -344,6 +344,15 @@ so is an underscore that can open nothing (`x_-5`). Runs and backticks between a
 are removed, so `-**5**` and `` -`5` `` are -5 and `[4,-_5]` reads 4 and -5 with no citation formed.
 A run that pairs with nothing there, as in `-*5`, is removed too, so the number is checked with a
 sign, as a number beside a literal underscore is checked.
+
+A character reference is read as the panel shows it, so `&#55;000` is 7000 and `&minus;5` is a minus
+and a 5, in numbers, signs, names and dates. It stays as written in code, in an HTML block, inside a
+tag or an autolink and after a backslash. A decoded character is text for the check, never markup:
+`&#42;` is no emphasis mark, `&#49;.` opens no list, and the 42 of `&#91;42&#93;` is a number to
+check, not a citation. In a block that markdown-it and the panel may read differently, such as one
+in a list that opens at another number than 1 or one after a link reference definition, the
+reference is decoded, so that a number the panel shows is not missed. A reference to a character
+that changes the direction of text stays as written.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
