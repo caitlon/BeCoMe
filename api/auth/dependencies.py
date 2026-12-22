@@ -7,6 +7,7 @@ injected, and UserService is created with this injected dependency.
 
 import logging
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Cookie, Depends, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
@@ -46,12 +47,29 @@ def _get_access_token(
     """
     token = cookie_token or bearer_token
     if token is None:
+        # DEBUG: every signed-out visitor causes it.
+        logger.debug("Token rejected", extra={"event": "token_rejected", "reason": "missing_token"})
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Not authenticated",
             headers={"WWW-Authenticate": "Bearer"},
         )
     return token
+
+
+def _log_user_missing(user_id: UUID) -> None:
+    """Log a token that validated for a user who is not in the database.
+
+    Deleting an account sets a cutoff that invalidates its tokens (``delete_current_user``
+    in ``api/routes/users.py``), so such a token means the cutoff is missing. Hence the
+    warning.
+
+    :param user_id: User ID carried by the token.
+    """
+    logger.warning(
+        "Token rejected",
+        extra={"event": "token_rejected", "reason": "user_not_found", "user_id": str(user_id)},
+    )
 
 
 async def get_current_user(
@@ -97,6 +115,7 @@ async def get_current_user(
         user_service = UserService(session)
         loaded = await run_in_threadpool(user_service.get_by_id, user_id)
         if loaded is None:
+            _log_user_missing(user_id)
             raise credentials_exception
         cache.set(CachedUserData.from_user(loaded), get_settings().user_cache_ttl_seconds)
         user = loaded
@@ -143,6 +162,7 @@ async def get_current_user_fresh(
     user_service = UserService(session)
     user = await run_in_threadpool(user_service.get_by_id, user_id)
     if user is None:
+        _log_user_missing(user_id)
         raise credentials_exception
     set_user_id(str(user.id))
     return user

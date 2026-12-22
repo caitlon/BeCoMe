@@ -392,8 +392,8 @@ BeCoMe is multi-tenant: every project-scoped route runs through `RequireProjectA
 the project gets `404 Not Found`, the same answer as a project that does not exist, so the
 API never confirms the existence of a project to someone with no business knowing about it.
 A member who lacks the required role (an expert attempting an admin action) gets `403`,
-since they already know the project is there. The API logs each denial with the project and
-user id for audit.
+since they already know the project is there. For audit, the API logs a denial as
+`access_denied` and a missing project as `project_not_found`, both with the project and user id.
 
 Row-level security is deliberately off (migration `c83186b79ad7`): the tables arrived from
 Supabase with RLS enabled and forced but no policies, which is a no-op for a superuser and a
@@ -946,6 +946,7 @@ them. The abuse, 5xx and latency rules exist on prod only and notify the team by
 
 Two rules watch for abuse and errors. The first counts `login_failure` and `access_denied` events
 apart and opens an incident of its own for either one that reaches 10 within five minutes.
+It does not count `project_not_found`, because a stale link to a deleted project is ordinary traffic.
 The logs of the three sources then in service for 7 to 10 November 2026 held no `login_failure` or
 `access_denied` at all. The login lockout trips at 10 failures per account in 15 minutes, so ten
 in five minutes is one account running into its lockout, or several accounts at once. The second

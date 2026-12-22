@@ -9,10 +9,11 @@ just compared, a throttle record must not carry the account it throttled. Those 
 assertions worth keeping when the code around them changes.
 """
 
+import asyncio
 import json
 import logging
 from time import perf_counter
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 from uuid import uuid4
 
 import httpx
@@ -23,7 +24,9 @@ from fastapi import Request as FastAPIRequest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
+from api import dependencies as api_dependencies
 from api.auth import cookies, email_throttle, login_throttle, revocation_store
+from api.auth import dependencies as auth_dependencies
 from api.auth import jwt as jwt_module
 from api.middleware.body_size import BodySizeLimitMiddleware
 from api.middleware.csrf import CSRFMiddleware
@@ -32,6 +35,7 @@ from api.routes import invitations as invitations_route
 from api.routes import users as users_route
 from api.services import project_query_service, registration_service
 from api.services.email import resend_email_sender
+from api.services.user_cache import InMemoryUserCache
 
 
 def _request(method: str = "POST", path: str = "/api/v1/projects") -> Request:
@@ -611,3 +615,142 @@ class TestRouteRefusalLogging:
         extra = _extras(mock_logger.debug.call_args)
         assert extra == {"event": "refresh_rejected", "reason": reason}
         mock_logger.warning.assert_not_called()
+
+
+class TestProjectAccessRefusalLogging:
+    """A missing project leaves its own record, and answers like a refused membership."""
+
+    def test_missing_project_is_one_info_record(self):
+        """
+        GIVEN a project id that matches no project
+        WHEN access to it is checked
+        THEN the only record is project_not_found at INFO, so access_denied is not counted
+        """
+        # GIVEN
+        project_id, user_id = uuid4(), uuid4()
+        project_service = MagicMock()
+        project_service.get_project.return_value = None
+
+        # WHEN
+        with (
+            patch("api.dependencies.logger") as mock_logger,
+            pytest.raises(HTTPException) as refused,
+        ):
+            api_dependencies.require_project_member(
+                project_id, MagicMock(id=user_id), project_service, MagicMock()
+            )
+
+        # THEN
+        assert refused.value.status_code == 404
+        assert mock_logger.method_calls == [
+            call.info(
+                "Project not found",
+                extra={
+                    "event": "project_not_found",
+                    "project_id": str(project_id),
+                    "user_id": str(user_id),
+                    "required_level": "member",
+                },
+            )
+        ]
+
+    def test_the_two_responses_are_the_same(self):
+        """
+        GIVEN a route guarded by project membership
+        WHEN a non-member asks for a missing project and for an existing one
+        THEN both answers are a 404 with the same body
+        """
+        # GIVEN
+        project_service = MagicMock()
+        project_service.get_project.side_effect = [None, MagicMock()]
+        membership_service = MagicMock()
+        membership_service.is_member.return_value = False
+        app = FastAPI()
+        app.dependency_overrides = {
+            auth_dependencies.get_current_user: lambda: MagicMock(id=uuid4()),
+            api_dependencies.get_project_service: lambda: project_service,
+            api_dependencies.get_project_membership_service: lambda: membership_service,
+        }
+
+        @app.get("/projects/{project_id}")
+        def read_project(project: api_dependencies.ProjectMember) -> None:
+            return None
+
+        client = TestClient(app)
+        url = f"/projects/{uuid4()}"
+
+        # WHEN
+        missing, foreign = client.get(url), client.get(url)
+
+        # THEN
+        assert missing.status_code == foreign.status_code == 404
+        assert missing.content == foreign.content
+        assert missing.headers == foreign.headers
+
+
+class TestAuthenticationRefusalLogging:
+    """A refused sign-in that no token check recorded is recorded by the dependency."""
+
+    def test_missing_token_is_debug(self):
+        """
+        GIVEN a request with no session cookie and no Bearer header
+        WHEN the access token is read
+        THEN a token_rejected record at DEBUG names missing_token
+
+        Every signed-out visitor causes it, so it is routine traffic.
+        """
+        # GIVEN/WHEN
+        with (
+            patch("api.auth.dependencies.logger") as mock_logger,
+            pytest.raises(HTTPException) as refused,
+        ):
+            auth_dependencies._get_access_token(None, None)
+
+        # THEN
+        assert refused.value.status_code == 401
+        assert mock_logger.method_calls == [
+            call.debug(
+                "Token rejected", extra={"event": "token_rejected", "reason": "missing_token"}
+            )
+        ]
+
+    @pytest.mark.parametrize("fresh", [False, True], ids=["cached", "fresh"])
+    def test_valid_token_of_a_missing_user_is_a_warning(self, fresh):
+        """
+        GIVEN a token that validates for a user who is not in the database
+        WHEN the current user is resolved, through the cache or fresh
+        THEN a token_rejected warning names user_not_found and carries no token
+        """
+        # GIVEN
+        user_id = uuid4()
+        token = jwt_module.create_access_token(user_id)
+        store = revocation_store.InMemoryRevocationStore()
+        if fresh:
+            resolve = auth_dependencies.get_current_user_fresh(token, MagicMock(), store)
+        else:
+            resolve = auth_dependencies.get_current_user(
+                token, MagicMock(), store, InMemoryUserCache()
+            )
+
+        # WHEN
+        with (
+            patch("api.auth.dependencies.UserService") as mock_service_class,
+            patch("api.auth.dependencies.logger") as mock_logger,
+            pytest.raises(HTTPException) as refused,
+        ):
+            mock_service_class.return_value.get_by_id.return_value = None
+            asyncio.run(resolve)
+
+        # THEN
+        assert refused.value.status_code == 401
+        assert mock_logger.method_calls == [
+            call.warning(
+                "Token rejected",
+                extra={
+                    "event": "token_rejected",
+                    "reason": "user_not_found",
+                    "user_id": str(user_id),
+                },
+            )
+        ]
+        assert token not in str(mock_logger.method_calls)

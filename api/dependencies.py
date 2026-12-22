@@ -349,6 +349,17 @@ class RequireProjectAccess:
         """
         project = project_service.get_project(project_id)
         if not project:
+            # Not access_denied, which the prod alert counts: a stale link to a deleted
+            # project is ordinary traffic.
+            logger.info(
+                "Project not found",
+                extra={
+                    "event": "project_not_found",
+                    "project_id": str(project_id),
+                    "user_id": str(current_user.id),
+                    "required_level": self._access_level.value,
+                },
+            )
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Project not found",
