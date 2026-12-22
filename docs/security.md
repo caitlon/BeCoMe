@@ -1210,9 +1210,10 @@ compares a promotion pull request with `prod`, so its diff holds everything sinc
 promotion, and a rule newer than the merged code can match there first and stop it.
 
 The check also passes without a scan. The workflow skips Dependabot and fork pull requests, and a
-skipped job counts as passed. `semgrep ci` also turns its own errors into a success. When it cannot
-reach the platform or the platform rejects the token, the summary comment says that the scan
-produced no result. Other errors show in the comment as scan errors beside the findings.
+skipped job counts as passed. `semgrep ci` also turns its own errors into a success. An error that
+stops the run before the report is written, an unreachable platform or a rejected token among them,
+makes the summary comment say that the scan produced no result. An error that the report records
+shows in the comment, as a partly scanned file or as another scan error.
 
 To let a false positive through, triage the finding as ignored on the Semgrep platform, with the
 reason, and run the failed workflow again. That needs no push, and the triage also covers the same
