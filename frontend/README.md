@@ -206,8 +206,9 @@ The error screen with its reload button appears instead in these cases:
   screen through a navigation, so a reload would lose both. It says so with `useReloadHold`
   (`src/lib/reload-hold.ts`), and any other part that outlives a page and holds unsaved input should
   do the same.
-- A mutation, a download or a refresh of the session was running, and it failed or took more than ten
-  seconds. A reload would cancel it or wipe its error message, so `MissingPage` waits for it first.
+- A mutation, a download or a refresh of the session is still running after ten more seconds, or a
+  mutation or a download failed in the last five. A reload would cancel the first and wipe the error
+  message of the second, so `MissingPage` waits for running ones first.
   `src/lib/api.ts` reports these requests with `finishBeforeReload`. It does not report plain reads,
   because the next load reads the data again.
 

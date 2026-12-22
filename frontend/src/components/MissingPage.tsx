@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { PageLoader } from "@/components/PageLoader";
 import { logger } from "@/lib/logger";
-import { failedWorkCount, isReloadHeld, runningWorkSettled } from "@/lib/reload-hold";
+import { isReloadHeld, runningWorkSettled, workJustFailed } from "@/lib/reload-hold";
 
 const TIMEOUT_MS = 10_000;
 
@@ -25,23 +25,11 @@ async function serverAnswers(): Promise<boolean> {
   }
 }
 
-/** Waits for the running requests, but not longer than for the server. */
-async function requestsSettled(): Promise<void> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, TIMEOUT_MS);
-  });
-  await Promise.race([runningWorkSettled(), timeout]);
-  clearTimeout(timer);
-}
-
 async function reloadIsSafe(): Promise<boolean> {
-  const failedBefore = failedWorkCount();
   if (!(await serverAnswers())) return false;
   // After the server's answer, because a request can start while it is out.
-  await requestsSettled();
-  // The person has yet to read about a request that failed, and a reload would wipe the message.
-  return !isReloadHeld() && failedWorkCount() === failedBefore;
+  await Promise.race([runningWorkSettled(), new Promise((resolve) => setTimeout(resolve, TIMEOUT_MS))]);
+  return !isReloadHeld() && !workJustFailed();
 }
 
 interface MissingPageProps {

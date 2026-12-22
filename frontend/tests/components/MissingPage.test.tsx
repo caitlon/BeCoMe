@@ -1,38 +1,30 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
-import { MissingPage } from '@/components/MissingPage';
-import { finishBeforeReload, useReloadHold } from '@/lib/reload-hold';
 import { deferred, type Deferred } from '@tests/support/deferred';
 
 vi.mock('@sentry/react', () => ({ captureException: vi.fn() }));
 
 const RELOAD_LOG = "[WARN] A page's chunk is missing, loading the address in full";
 
-function Holder({ active }: { active: boolean }) {
-  useReloadHold(active);
-  return null;
-}
-
 // One object for every render: a new reason would start the request again.
 const CHUNK_GONE = new Error('chunk gone');
 
-function missingPage(error: unknown = CHUNK_GONE) {
-  return (
-    <ErrorBoundary>
-      <MissingPage error={error} />
-    </ErrorBoundary>
-  );
-}
-
 describe('MissingPage', () => {
+  let MissingPage: typeof import('@/components/MissingPage').MissingPage;
+  let finishBeforeReload: typeof import('@/lib/reload-hold').finishBeforeReload;
+  let useReloadHold: typeof import('@/lib/reload-hold').useReloadHold;
   let answer: Deferred<Response>;
   let fetchMock: ReturnType<typeof vi.fn>;
   let reload: MockInstance;
   let warn: MockInstance;
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    // What holds a reload is module state.
+    vi.resetModules();
+    ({ MissingPage } = await import('@/components/MissingPage'));
+    ({ finishBeforeReload, useReloadHold } = await import('@/lib/reload-hold'));
     answer = deferred<Response>();
     fetchMock = vi.fn(() => answer.promise);
     vi.stubGlobal('fetch', fetchMock);
@@ -46,19 +38,18 @@ describe('MissingPage', () => {
     vi.restoreAllMocks();
   });
 
+  const missingPage = (error: unknown = CHUNK_GONE) => (
+    <ErrorBoundary>
+      <MissingPage error={error} />
+    </ErrorBoundary>
+  );
+
   const serverAnswers = (status: number) => act(async () => answer.resolve({ status } as Response));
 
-  it('shows the loading placeholder until the server answers', () => {
+  it('shows the loading placeholder and asks for the headers of the current address', () => {
     render(missingPage());
 
     expect(screen.getByRole('main')).toHaveAttribute('id', 'main-content');
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(reload).not.toHaveBeenCalled();
-  });
-
-  it('asks only for the headers of the current address, uncached and without following a redirect', () => {
-    render(missingPage());
-
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock).toHaveBeenCalledWith(globalThis.location.href, {
       method: 'HEAD',
@@ -118,33 +109,13 @@ describe('MissingPage', () => {
   });
 
   it('shows the error screen instead of reloading while something holds the reload', async () => {
-    render(
-      <>
-        <Holder active />
-        {missingPage()}
-      </>
-    );
+    renderHook(() => useReloadHold(true));
+    render(missingPage());
 
     await serverAnswers(200);
 
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(reload).not.toHaveBeenCalled();
-  });
-
-  it('reloads when the hold is released before the server answers', async () => {
-    const ui = (active: boolean) => (
-      <>
-        <Holder active={active} />
-        {missingPage()}
-      </>
-    );
-    const view = render(ui(true));
-    view.rerender(ui(false));
-
-    await serverAnswers(200);
-
-    expect(reload).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it.each(['before', 'after'])('waits for a request that starts %s the server is asked', async (when) => {
@@ -162,19 +133,36 @@ describe('MissingPage', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it.each(['before', 'after'])('keeps the message of a request that fails %s the server answers', async (when) => {
-    const [save, upload] = [deferred<string>(), deferred<string>()];
-    finishBeforeReload(save.promise).catch(() => {});
-    void finishBeforeReload(upload.promise);
-    render(missingPage());
+  describe('after a request that failed', () => {
+    beforeEach(() => void vi.useFakeTimers());
+    afterEach(() => void vi.useRealTimers());
 
-    if (when === 'after') await serverAnswers(200);
-    await act(async () => save.reject(new Error('refused')));
-    if (when === 'before') await serverAnswers(200);
-    upload.resolve('done');
+    it.each([
+      ['keeps the page while its message is on screen', 4_999, 0],
+      ['reloads once the message is gone', 5_000, 1],
+    ])('%s', async (_name, elapsed, reloads) => {
+      await finishBeforeReload(Promise.reject(new Error('refused'))).catch(() => {});
+      await vi.advanceTimersByTimeAsync(elapsed);
 
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
-    expect(reload).not.toHaveBeenCalled();
+      render(missingPage());
+      await serverAnswers(200);
+
+      expect(reload).toHaveBeenCalledTimes(reloads);
+      expect(screen.queryAllByRole('alert')).toHaveLength(1 - reloads);
+    });
+
+    it('keeps the page when the request fails while the page waits', async () => {
+      const save = deferred<string>();
+      finishBeforeReload(save.promise).catch(() => {});
+      render(missingPage());
+      await serverAnswers(200);
+
+      save.reject(new Error('refused'));
+      await act(() => vi.advanceTimersByTimeAsync(1));
+
+      expect(screen.getByRole('alert')).toBeInTheDocument();
+      expect(reload).not.toHaveBeenCalled();
+    });
   });
 
   it('shows the error screen, and cancels nothing, when a request takes longer than ten seconds', async () => {

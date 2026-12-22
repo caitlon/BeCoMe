@@ -48,6 +48,7 @@ let api: typeof import('@/lib/api').api;
 let UnauthorizedError: typeof import('@/lib/errors').UnauthorizedError;
 // The same goes for the hold on a reload, which is module state.
 let isReloadHeld: typeof import('@/lib/reload-hold').isReloadHeld;
+let workJustFailed: typeof import('@/lib/reload-hold').workJustFailed;
 
 describe('ApiClient', () => {
   beforeEach(async () => {
@@ -70,7 +71,7 @@ describe('ApiClient', () => {
     const module = await import('@/lib/api');
     api = module.api;
     UnauthorizedError = (await import('@/lib/errors')).UnauthorizedError;
-    isReloadHeld = (await import('@/lib/reload-hold')).isReloadHeld;
+    ({ isReloadHeld, workJustFailed } = await import('@/lib/reload-hold'));
   });
 
   afterEach(() => {
@@ -371,6 +372,15 @@ describe('ApiClient', () => {
       expect(isReloadHeld()).toBe(false);
     });
 
+    it('does not take a refused refresh for a failure the person has to read about', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 401, json: () => Promise.resolve({}) });
+
+      await expect(api.getCurrentUser(true)).rejects.toBeInstanceOf(UnauthorizedError);
+
+      expect(isReloadHeld()).toBe(false);
+      expect(workJustFailed()).toBe(false);
+    });
+
     it('waits until the caller of a refused upload has its error', async () => {
       const error = deferred<unknown>();
       mockFetch.mockResolvedValueOnce({ ok: false, status: 413, json: () => error.promise });
@@ -383,6 +393,7 @@ describe('ApiClient', () => {
       error.resolve({ detail: 'Too large' });
       expect(await result).toMatchObject({ status: 413 });
       expect(isReloadHeld()).toBe(false);
+      expect(workJustFailed()).toBe(true);
     });
   });
 
