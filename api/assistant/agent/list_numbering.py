@@ -17,13 +17,14 @@ goes on from the last list at the same place. So the only numbers the reader can
 1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
 The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
-same reading.
+same reading, and :func:`literal_ranges` its blocks of code and HTML.
 """
 
 import re
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from functools import lru_cache
 from itertools import pairwise
 
 from markdown_it import MarkdownIt
@@ -1127,11 +1128,37 @@ def inline_ranges(text: str) -> list[tuple[int, int]]:
     :return: The ``(start, end)`` range of the lines of each, in order. A line of code or of an
         HTML block is in none.
     """
+    starts, tokens = _parsed_blocks(text)
+    return [
+        (starts[token.map[0]], starts[token.map[1]])
+        for token in tokens
+        if token.type == "inline" and token.map
+    ]
+
+
+def literal_ranges(text: str) -> list[tuple[int, int]]:
+    """Find the blocks of code and HTML of a text, whose text is shown as it is written.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The ``(start, end)`` range of the lines of each, in order.
+    """
+    starts, tokens = _parsed_blocks(text)
+    return [
+        (starts[token.map[0]], starts[token.map[1]])
+        for token in tokens
+        if token.type in ("fence", "code_block", "html_block") and token.map
+    ]
+
+
+@lru_cache(maxsize=8)
+def _parsed_blocks(text: str) -> tuple[list[int], list[Token]]:
+    """Parse the blocks of a text.
+
+    :param text: The answer.
+    :return: Where each line starts, with the end of the text after the last, and the tokens of the
+        blocks.
+    """
     neutral = _neutralise_definitions(text)
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    return [
-        (starts[token.map[0]], starts[min(token.map[1], len(starts) - 1)])
-        for token in _BLOCKS.parse(neutral)
-        if token.type == "inline" and token.map
-    ]
+    return starts, _BLOCKS.parse(neutral)
