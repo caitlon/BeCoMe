@@ -196,10 +196,11 @@ jobs:
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
         run: |
           python3 -I scripts/ci/scan_summary.py --semgrep-report "$REPORT" \
             --semgrep-exit "$SCAN_EXIT" --repo "$REPO" --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" \
-            --run-url "$RUN_URL" --wait-seconds 240 --output comment.md
+            --base-ref "$BASE_REF" --run-url "$RUN_URL" --wait-seconds 240 --output comment.md
           delimiter="body-$(openssl rand -hex 16)"
           {
             echo "body<<$delimiter"

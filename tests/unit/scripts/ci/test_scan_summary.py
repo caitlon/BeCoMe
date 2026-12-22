@@ -75,17 +75,27 @@ class _Gh:
     """Stand in for ``gh api``: hand out the queued answers, repeating the last one.
 
     An answer that is an exception is raised, a string is returned as it is, and anything
-    else is returned as JSON.
+    else is returned as JSON. ``alerts`` are those of the pull request's head, ``branches``
+    holds the answer for each branch that has alerts of its own.
     """
 
-    def __init__(self, analyses: Sequence[object], alerts: Sequence[object] = ([[]],)) -> None:
+    def __init__(
+        self,
+        analyses: Sequence[object],
+        alerts: Sequence[object] = ([[]],),
+        branches: dict[str, object] | None = None,
+    ) -> None:
         self._queues = {"analyses": list(analyses), "alerts": list(alerts)}
+        self._branches = branches or {}
         self.calls: list[list[str]] = []
 
     def __call__(self, args: list[str]) -> str:
         self.calls.append(args)
-        queue = self._queues["analyses" if "/analyses?" in args[-1] else "alerts"]
-        answer = queue.pop(0) if len(queue) > 1 else queue[0]
+        if branch := re.search(r"ref=refs/heads/([^&]+)", args[-1]):
+            answer = self._branches.get(branch[1], [[]])
+        else:
+            queue = self._queues["analyses" if "/analyses?" in args[-1] else "alerts"]
+            answer = queue.pop(0) if len(queue) > 1 else queue[0]
         if isinstance(answer, BaseException):
             raise answer
         return answer if isinstance(answer, str) else json.dumps(answer)
@@ -117,10 +127,12 @@ def _alert(
     rule: str = "js/xss",
     path: str = "frontend/x.ts",
     line: int = 15,
+    number: int = 1,
 ) -> dict[str, Any]:
     """Build one code scanning alert."""
     location = {"path": path, "start_line": line}
     return {
+        "number": number,
         "rule": {"id": rule, "severity": severity, "security_severity_level": security},
         "most_recent_instance": {"location": location, "message": {"text": "SECRET MESSAGE"}},
     }
@@ -134,6 +146,7 @@ def _arguments(tmp_path: Path, **changes: str) -> list[str]:
         "repo": "owner/name",
         "pr": "7",
         "head_sha": HEAD,
+        "base_ref": "dev",
         "wait_seconds": "0",
         "run_url": RUN_URL,
         "output": str(tmp_path / "comment.md"),
@@ -181,7 +194,7 @@ def test_clean_run_is_written_in_full(tmp_path: Path) -> None:
     assert comment == (
         "<!-- semgrep-summary -->\n### Security scan: Semgrep 0, CodeQL 0\n\n"
         f"#### Semgrep\n\nNo new findings.\n\n{SEMGREP_LINKS}\n\n"
-        f"#### CodeQL\n\nNo open alerts on this pull request.\n\n{CODEQL_LINK}\n"
+        f"#### CodeQL\n\nNo new alerts.\n\n{CODEQL_LINK}\n"
     )
 
 
@@ -406,6 +419,7 @@ def test_semgrep_odd_and_hostile_values_stay_inert(tmp_path: Path) -> None:
         "repo",
         "pr",
         "head-sha",
+        "base-ref",
         "wait-seconds",
     ],
 )
@@ -427,8 +441,8 @@ def test_missing_argument_exits_with_status_2(
 
 
 def test_workflow_posts_what_the_script_builds_with_the_least_rights() -> None:
-    """The posting job looks for the script's marker, only it may write, and the report the
-    script reads is the downloaded one."""
+    """The posting job looks for the script's marker, only it may write, the script reads the
+    downloaded report, gets the pull request's own values and ends within the job's time."""
     # GIVEN
     yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     workflow = (ROOT / ".github" / "workflows" / "semgrep.yml").read_text(encoding="utf-8")
@@ -451,6 +465,19 @@ def test_workflow_posts_what_the_script_builds_with_the_least_rights() -> None:
     assert fetch["with"]["path"].startswith("${{ runner.temp }}/")
     assert script["env"]["REPORT"] == f"{fetch['with']['path']}/semgrep-summary.json"
     assert '--semgrep-report "$REPORT"' in script["run"]
+    values = {
+        "GH_TOKEN": "${{ github.token }}",
+        "REPO": "${{ github.repository }}",
+        "PR_NUMBER": "${{ github.event.pull_request.number }}",
+        "HEAD_SHA": "${{ github.event.pull_request.head.sha }}",
+        "BASE_REF": "${{ github.event.pull_request.base.ref }}",
+    }
+    assert {name: script["env"][name] for name in values} == values
+    for option in ('--repo "$REPO"', '--pr "$PR_NUMBER"', '--head-sha "$HEAD_SHA"'):
+        assert option in script["run"]
+    assert '--base-ref "$BASE_REF"' in script["run"]
+    [wait] = re.findall(r"--wait-seconds (\d+)", script["run"])
+    assert int(wait) + 120 < build["timeout-minutes"] * 60
 
 
 def test_unwritable_output_exits_with_status_1(
@@ -466,7 +493,10 @@ def test_unwritable_output_exits_with_status_1(
     assert "cannot write" in capsys.readouterr().err
 
 
-def test_codeql_list_ranks_rule_severities_with_security_ones(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("step", "order"), [(1, "6452301"), (-1, "0123456")])
+def test_codeql_list_ranks_rule_severities_with_security_ones(
+    tmp_path: Path, step: int, order: str
+) -> None:
     """Error ranks with high, warning with medium, note with low; ties keep report order."""
     # GIVEN
     levels = [
@@ -478,13 +508,13 @@ def test_codeql_list_ranks_rule_severities_with_security_ones(tmp_path: Path) ->
         ("high", "error"),
         ("critical", "error"),
     ]
-    alerts = [_alert(security, level, line=n) for n, (security, level) in enumerate(levels)]
+    alerts = [_alert(s, level, line=n) for n, (s, level) in enumerate(levels[::step])]
 
     # WHEN
     comment = _comment(tmp_path, _semgrep(), gh=_Gh([_analyses()], [[alerts]]))
 
     # THEN
-    assert re.findall(r"x.ts:(\d+)`", comment) == list("6452301")
+    assert re.findall(r"x.ts:(\d+)`", comment) == list(order)
 
 
 @pytest.mark.parametrize(
@@ -531,18 +561,42 @@ def test_codeql_alerts_of_all_pages_are_listed_most_severe_first(tmp_path: Path)
         f"{listed}- ... and 2 more\n\n{CODEQL_LINK}"
     )
     assert "SECRET MESSAGE" not in comment
-    query = "ref=refs/pull/7/head&tool_name=CodeQL&per_page=100"
+    api, query = "repos/owner/name/code-scanning", "tool_name=CodeQL&per_page=100"
     assert gh.calls == [
-        [f"repos/owner/name/code-scanning/analyses?{query}"],
-        ["--paginate", "--slurp", f"repos/owner/name/code-scanning/alerts?{query}&state=open"],
+        [f"{api}/analyses?ref=refs/pull/7/head&{query}"],
+        ["--paginate", "--slurp", f"{api}/alerts?ref=refs/pull/7/head&{query}&state=open"],
+        ["--paginate", "--slurp", f"{api}/alerts?ref=refs/heads/dev&{query}&state=open"],
     ]
+
+
+@pytest.mark.parametrize("base", ["prod", "release/1.0_a-b"])
+def test_codeql_counts_only_the_alerts_the_pull_request_adds(tmp_path: Path, base: str) -> None:
+    """An alert already open on the base branch or on ``dev`` leaves no trace in the comment."""
+    # GIVEN one alert open on dev, one only on the base's second page, and a new one
+    on_dev = _alert("critical", rule="py/on-dev", path="dev.py", number=1)
+    on_base = _alert("medium", rule="py/on-base", path="base.py", number=2)
+    new = _alert("low", number=3)
+    branches = {"dev": [[on_dev]], base: [[], [on_base]]}
+    gh = _Gh([_analyses()], [[[on_dev, on_base, new]]], branches)
+
+    # WHEN
+    comment = _comment(tmp_path, _semgrep(), gh=gh, base_ref=base)
+
+    # THEN
+    _title(comment, "CodeQL 1 (Low)")
+    assert _section(comment, "CodeQL") == (
+        "| Severity | Count |\n| --- | --- |\n| Low | 1 |\n\n"
+        f"- `frontend/x.ts:15` js/xss (Low)\n\n{CODEQL_LINK}"
+    )
+    asked = [re.findall(r"ref=([^&]+)", call[-1])[0] for call in gh.calls[1:]]
+    assert asked == ["refs/pull/7/head", f"refs/heads/{base}", "refs/heads/dev"]
 
 
 def test_codeql_odd_and_hostile_alerts_stay_inert(tmp_path: Path) -> None:
     """Missing fields still count; a path stays in its code span, a rule id loses Markdown."""
     # GIVEN
-    odd = {"rule": None, "most_recent_instance": None}
-    alerts = [odd, {}, _alert(rule=HOSTILE_TOKEN, path=HOSTILE_PATH, line=1)]
+    odd = {"number": 2, "rule": None, "most_recent_instance": None}
+    alerts = [odd, {"number": 3}, _alert(rule=HOSTILE_TOKEN, path=HOSTILE_PATH, line=1)]
 
     # WHEN
     comment = _comment(tmp_path, _semgrep(), gh=_Gh([_analyses()], [[alerts]]))
@@ -560,6 +614,7 @@ def test_codeql_odd_and_hostile_alerts_stay_inert(tmp_path: Path) -> None:
         _analyses(2),
         [*_analyses(2), *_analyses(sha="b" * 40)],
         [{}, {"category": ["x"], "commit_sha": HEAD}],
+        _analyses(2) * 2,
     ],
 )
 def test_codeql_not_reported_yet(tmp_path: Path, analyses: list[object]) -> None:
@@ -618,16 +673,22 @@ def test_codeql_is_asked_until_final_or_the_deadline(
         "not json",
         {"message": "Not Found"},
         [[_alert(), 3]],
+        [[{}]],
+        [[{**_alert(), "number": True}]],
     ],
 )
-@pytest.mark.parametrize("endpoint", ["analyses", "alerts"])
-def test_codeql_unavailable(tmp_path: Path, endpoint: str, failure: object) -> None:
-    """A failed or odd API answer is neither a zero nor a late analysis."""
-    # GIVEN
-    gh = _Gh([failure]) if endpoint == "analyses" else _Gh([_analyses()], [failure])
+@pytest.mark.parametrize("failing", ["analyses", "alerts", "prod", "dev"])
+def test_codeql_unavailable(tmp_path: Path, failing: str, failure: object) -> None:
+    """A failed or odd API answer is no zero, no late analysis and no unfiltered list."""
+    # GIVEN one call that goes wrong, with an alert on the head
+    gh = _Gh(
+        [failure] if failing == "analyses" else [_analyses()],
+        [failure] if failing == "alerts" else [[[_alert()]]],
+        {failing: failure},
+    )
 
     # WHEN
-    comment = _comment(tmp_path, _semgrep(), gh=gh)
+    comment = _comment(tmp_path, _semgrep(), gh=gh, base_ref="prod")
 
     # THEN
     _title(comment, "CodeQL results unavailable")
@@ -655,29 +716,50 @@ def test_codeql_analysis_with_an_error_is_not_a_result(tmp_path: Path) -> None:
     assert (len(gh.calls), clock.sleeps) == (1, [])
 
 
-def test_codeql_newest_analysis_of_a_category_counts(tmp_path: Path) -> None:
-    """A newer successful analysis replaces an older failed one, listed after it."""
-    # GIVEN
-    gh = _Gh([[*_analyses(), *_analyses(error="out of memory")]])
+NEWER = "b" * 40
+FAILED_ANALYSES = _analyses(error="out of\nmemory")
+
+
+@pytest.mark.parametrize(
+    ("analyses", "codeql"),
+    [
+        ([*_analyses(), *FAILED_ANALYSES], "CodeQL 0"),
+        ([*FAILED_ANALYSES, *_analyses()], "CodeQL results unavailable"),
+        ([*_analyses(sha=NEWER), *_analyses()], "CodeQL has not reported yet"),
+        ([*_analyses(sha=NEWER, error="x"), *_analyses()], "CodeQL has not reported yet"),
+        ([*_analyses(1, sha=NEWER), *_analyses()], "CodeQL has not reported yet"),
+    ],
+)
+def test_codeql_newest_analysis_of_a_category_decides(
+    tmp_path: Path, analyses: list[object], codeql: str
+) -> None:
+    """Only the newest analysis of a category counts, and only for the head commit."""
+    # GIVEN the newest first, as the API lists them
+    gh = _Gh([analyses])
 
     # WHEN
     comment = _comment(tmp_path, _semgrep(), gh=gh)
 
     # THEN
-    _title(comment, "CodeQL 0")
+    _title(comment, codeql)
 
 
-def test_api_failure_is_named_in_the_log(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("analyses", "reason"),
+    [
+        (API_FAILURE, "gh: Resource not accessible by integration (HTTP 403)"),
+        (FAILED_ANALYSES, "analysis error: out of memory"),
+    ],
+)
+def test_codeql_failure_is_named_in_the_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], analyses: object, reason: str
 ) -> None:
-    """The workflow log gets one warning line with what ``gh`` said."""
+    """The workflow log gets one warning line with what went wrong."""
     # WHEN
-    _comment(tmp_path, _semgrep(), gh=_Gh([API_FAILURE]), wait_seconds="40")
+    _comment(tmp_path, _semgrep(), gh=_Gh([analyses]), wait_seconds="40")
 
     # THEN
-    assert capsys.readouterr().out == (
-        "::warning::CodeQL: gh: Resource not accessible by integration (HTTP 403)\n"
-    )
+    assert capsys.readouterr().out == f"::warning::CodeQL: {reason}\n"
 
 
 def test_run_gh_calls_the_cli_with_a_timeout(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -698,6 +780,7 @@ def test_run_gh_calls_the_cli_with_a_timeout(monkeypatch: pytest.MonkeyPatch) ->
     assert output == "[]"
     assert seen["argv"] == ["gh", "api", "repos/owner/name"]
     assert seen["check"] is True and seen["timeout"] > 0 and "env" not in seen
+    assert seen["capture_output"] is True and seen["encoding"] == "utf-8"
 
 
 @pytest.mark.parametrize(
@@ -708,16 +791,23 @@ def test_run_gh_calls_the_cli_with_a_timeout(monkeypatch: pytest.MonkeyPatch) ->
         ("pr", "0"),
         ("head_sha", "abc123"),
         ("wait_seconds", "-1"),
+        ("base_ref", ""),
+        ("base_ref", "-dev"),
+        ("base_ref", "/dev"),
+        ("base_ref", "dev..prod"),
+        ("base_ref", "dev&state=fixed"),
+        ("base_ref", "dev\n"),
     ],
 )
 def test_bad_argument_exits_with_status_2(tmp_path: Path, option: str, value: str) -> None:
     """A bad value stops the script before anything is asked or written."""
-    # GIVEN
+    # GIVEN the bad value after the good one, joined so that a leading dash stays a value
     gh = _Gh([[]])
+    args = [*_arguments(tmp_path), f"--{option.replace('_', '-')}={value}"]
 
     # WHEN
     with pytest.raises(SystemExit) as stop:
-        scan.main(_arguments(tmp_path, **{option: value}), gh=gh)
+        scan.main(args, gh=gh)
 
     # THEN
     assert stop.value.code == 2

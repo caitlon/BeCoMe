@@ -4,7 +4,8 @@ r"""Build the body of the pull request comment that sums up the Semgrep and Code
 The script writes Markdown to a file and posts nothing. The Semgrep part comes from the reduced
 report of the scan job and the exit code of the scan. The CodeQL part comes from the code
 scanning API through ``gh``, which takes its token from ``GH_TOKEN``. The script asks again
-until all three languages have reported for the head commit or the wait is over.
+until all three languages have reported for the head commit or the wait is over. It counts only
+the alerts that are not open on the base branch or on ``dev`` already.
 
 Only paths, line numbers, rule ids, severities and confidence levels reach the comment, never a
 finding message or a line of code. These values come from outside, so a path is stripped of
@@ -15,7 +16,8 @@ CI runs the script with the runner's own python3 (3.12), so it stays free of new
 Usage::
 
     python3 scripts/ci/scan_summary.py --semgrep-report REPORT.json --semgrep-exit CODE \
-        --repo OWNER/NAME --pr N --head-sha SHA --run-url URL --wait-seconds N --output FILE
+        --repo OWNER/NAME --pr N --head-sha SHA --base-ref BRANCH --run-url URL \
+        --wait-seconds N --output FILE
 
 Exit status: 0 when the comment was written, 1 when it cannot be, 2 on bad arguments.
 """
@@ -64,6 +66,7 @@ CODEQL_SEVERITIES = CODEQL_SECURITY_SEVERITIES + CODEQL_RULE_SEVERITIES
 # The analyses of the default setup. Its languages are a repository setting, and one added there
 # has to be added here.
 CODEQL_CATEGORIES = ("/language:python", "/language:javascript-typescript", "/language:actions")
+INTEGRATION_BRANCH = "dev"
 
 type GhApi = Callable[[list[str]], str]
 
@@ -94,7 +97,7 @@ class CodeQLResult:
 
     ``state`` is ``done``, ``late`` (not all analyses are in), ``errored`` (an analysis
     failed) or ``unavailable`` (the API did not answer as expected). Only ``done`` has
-    findings, and ``reason`` is for the workflow log.
+    findings, the alerts that the pull request adds, and ``reason`` is for the workflow log.
     """
 
     state: str
@@ -344,28 +347,48 @@ def _codeql_finding(alert: dict[str, Any]) -> Finding:
     )
 
 
-def _ask_codeql(gh: GhApi, repo: str, pr: int, head_sha: str) -> CodeQLResult:
+def _open_alerts(gh: GhApi, endpoint: str, ref: str) -> list[dict[str, Any]]:
+    """Return the open CodeQL alerts of a ref, each with its number.
+
+    :raises ValueError: When the answer has another shape
+    """
+    url = f"{endpoint}/alerts?ref={ref}&tool_name=CodeQL&per_page=100&state=open"
+    pages: object = json.loads(gh(["--paginate", "--slurp", url]))
+    if not isinstance(pages, list):
+        raise ValueError("the answer is not a list of pages")
+    alerts = [alert for page in pages for alert in _objects(page)]
+    if not all(type(alert.get("number")) is int for alert in alerts):
+        raise ValueError("an alert has no number")
+    return alerts
+
+
+def _ask_codeql(gh: GhApi, repo: str, pr: int, head_sha: str, base_ref: str) -> CodeQLResult:
     """Ask the code scanning API once for the state of CodeQL on ``head_sha``."""
     endpoint = f"repos/{repo}/code-scanning"
-    query = f"ref=refs/pull/{pr}/head&tool_name=CodeQL&per_page=100"
+    head_ref = f"refs/pull/{pr}/head"
+    analyses_url = f"{endpoint}/analyses?ref={head_ref}&tool_name=CodeQL&per_page=100"
     try:
-        listing = _objects(json.loads(gh([f"{endpoint}/analyses?{query}"])))
-        head = [item for item in listing if item.get("commit_sha") == head_sha]
+        listing = _objects(json.loads(gh([analyses_url])))
         # The API lists the newest analysis first.
         latest = [
-            next((item for item in head if item.get("category") == category), None)
+            next((item for item in listing if item.get("category") == category), {})
             for category in CODEQL_CATEGORIES
         ]
-        for item in latest:
-            if item and item.get("error"):
+        # A run started again after a newer push finds that push here and reports none of it.
+        current = [item for item in latest if item.get("commit_sha") == head_sha]
+        for item in current:
+            if item.get("error"):
                 return CodeQLResult("errored", reason=f"analysis error: {item['error']}")
-        if None in latest:
+        if len(current) < len(CODEQL_CATEGORIES):
             return CodeQLResult("late")
-        alerts_url = f"{endpoint}/alerts?{query}&state=open"
-        pages: object = json.loads(gh(["--paginate", "--slurp", alerts_url]))
-        if not isinstance(pages, list):
-            raise ValueError("the answer is not a list of pages")
-        findings = [_codeql_finding(alert) for page in pages for alert in _objects(page)]
+        alerts = _open_alerts(gh, endpoint, head_ref)
+        # A known alert is shown to people with write access only, so the public comment omits it.
+        known = {
+            alert["number"]
+            for branch in dict.fromkeys((base_ref, INTEGRATION_BRANCH))
+            for alert in _open_alerts(gh, endpoint, f"refs/heads/{branch}")
+        }
+        findings = [_codeql_finding(alert) for alert in alerts if alert["number"] not in known]
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         said = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
         return CodeQLResult("unavailable", reason=said or str(error))
@@ -377,6 +400,7 @@ def poll_codeql(
     repo: str,
     pr: int,
     head_sha: str,
+    base_ref: str,
     wait_seconds: int,
     clock: Callable[[], float],
     sleep: Callable[[float], None],
@@ -386,6 +410,7 @@ def poll_codeql(
     A result or a failed analysis is final. A late analysis or a failed call is asked again
     every ``POLL_SECONDS``, a last time at the deadline, and the last answer counts.
 
+    :param base_ref: The branch the pull request merges into
     :param wait_seconds: How long to keep asking, 0 to ask once
     :param clock: A monotonic clock in seconds
     :param sleep: Waits the given number of seconds
@@ -393,7 +418,7 @@ def poll_codeql(
     """
     deadline = clock() + wait_seconds
     while True:
-        result = _ask_codeql(gh, repo, pr, head_sha)
+        result = _ask_codeql(gh, repo, pr, head_sha, base_ref)
         left = deadline - clock()
         if result.state in ("done", "errored") or left <= 0:
             return result
@@ -425,7 +450,7 @@ def codeql_section(result: CodeQLResult, repo: str, pr: int) -> str:
     elif result.state == "unavailable":
         blocks = ["The CodeQL results could not be read from GitHub, so there is no count here."]
     elif not result.findings:
-        blocks = ["No open alerts on this pull request."]
+        blocks = ["No new alerts."]
     else:
         blocks = [
             _severity_table(result.findings, CODEQL_SEVERITIES),
@@ -450,6 +475,7 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--repo", required=True, help="owner/name")
     parser.add_argument("--pr", type=int, required=True, help="pull request number")
     parser.add_argument("--head-sha", required=True, help="full sha of the head commit")
+    parser.add_argument("--base-ref", required=True, help="name of the base branch")
     parser.add_argument("--wait-seconds", type=int, required=True, help="how long to await CodeQL")
     parser.add_argument("--run-url", required=True, help="URL of the workflow run")
     parser.add_argument("--output", type=Path, required=True, help="Markdown file to write")
@@ -460,6 +486,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         parser.error("--pr must be a positive integer")
     if not re.fullmatch(r"[0-9a-f]{40}", args.head_sha):
         parser.error("--head-sha must be a full commit sha")
+    # The name goes into the query of an API call.
+    if not re.fullmatch(r"[A-Za-z0-9._][A-Za-z0-9._/-]*", args.base_ref) or ".." in args.base_ref:
+        parser.error("--base-ref must be a branch name")
     if args.wait_seconds < 0:
         parser.error("--wait-seconds must not be negative")
     return args
@@ -484,7 +513,14 @@ def main(
     # attempt's, so it is not read.
     report = read_semgrep(args.semgrep_report) if args.semgrep_exit in ("0", "1") else None
     codeql = poll_codeql(
-        gh, args.repo, args.pr, args.head_sha, args.wait_seconds, clock=clock, sleep=sleep
+        gh,
+        args.repo,
+        args.pr,
+        args.head_sha,
+        args.base_ref,
+        args.wait_seconds,
+        clock=clock,
+        sleep=sleep,
     )
     if codeql.reason:
         # One line, so that nothing in the reason can start a workflow command of its own.
