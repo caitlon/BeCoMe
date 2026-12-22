@@ -19,7 +19,7 @@ The name lists of a turn are named in ``_LISTS`` and the names the answers repea
 import re
 from dataclasses import dataclass
 
-from hypothesis import assume, given, settings
+from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from api.assistant.agent import service as service_module
@@ -634,8 +634,6 @@ def _signed_answers(draw: st.DrawFn) -> tuple[str, list[str]]:
     """Draw an answer of signed numbers in ``_SIGNED_FORMS``, and those numbers with their signs.
 
     The forms stand in one sentence or in paragraphs of their own, between words that hold no digit.
-    A currency sign after a number and blanks on its line belongs to that number, as in a range
-    of amounts, so no draw puts a signed amount there.
     """
     stated = draw(
         st.lists(
@@ -652,7 +650,6 @@ def _signed_answers(draw: st.DrawFn) -> tuple[str, list[str]]:
     answer = draw(st.sampled_from(["", "Total ", "So: "])) + between.join(
         form.format(s=sign, n=number) for form, sign, number in stated
     )
-    assume(not re.search('\\d[*_`"\u201d]*[ \t]*\u20ac', answer))
     return answer + draw(st.sampled_from(["", " CZK", " in all."])), [
         sign + number for _form, sign, number in stated
     ]

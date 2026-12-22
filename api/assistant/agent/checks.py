@@ -10,12 +10,12 @@ import re
 import unicodedata
 from bisect import bisect_left
 from collections import deque
-from collections.abc import Callable, Collection, Iterable
+from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
 from functools import lru_cache
 
-from api.assistant.agent.list_numbering import break_ranges
+from api.assistant.agent.list_numbering import break_ranges, inline_ranges
 from api.utils.invisible import strip_invisible
 
 logger = logging.getLogger(__name__)
@@ -218,7 +218,7 @@ _NO_SIGN_AFTER = ".!?%\u2030\u2031\u00b0\u2032+-\u2212\u2010"
 # These say nothing by themselves, because they stand on both sides of a number: what is before
 # them decides. The typographic quotes, the currency signs and the pictures are found by category.
 _SEEN_THROUGH = "\"'|~`\\_"
-_SEEN_THROUGH_CATEGORIES = frozenset({"Pi", "Pf", "Sc", "So", "Sk", "Mn", "Mc", "Me"})
+_SEEN_THROUGH_CATEGORIES = frozenset({"Pi", "Pf", "So", "Sk", "Mn", "Mc", "Me"})
 
 # What a number can run on through: the spaces, dots, commas, slashes, colons and dashes that
 # join the parts of a longer number, a date or a range. A copy never starts or ends in the
@@ -507,29 +507,46 @@ def _scan_numbers(text: str) -> list[_Token]:
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
-# What the emphasis runs are read with: a backslash and what it escapes, a code span of one line and
-# a link's target, whose marks are no emphasis, a bracket, a run, or the end of a line.
-_EMPHASIS_TOKEN = re.compile(r"\\.|`[^`\n]+`|\]\([^()\[\]\s]+\)|[\[\]]|\*+|_+|\n")
-_HEADING = re.compile(r"[ \t>]*#{1,6}[ \t]")
-# The start of a line that no paragraph runs on into: a blank one, a heading, a list item, a fence,
-# a rule or the underline of a heading.
-_NEW_BLOCK = re.compile(
-    r"[ \t>]*(?:\n|\Z|#{1,6}[ \t]|[-+*][ \t]|[0-9]{1,9}[.)][ \t]|`{3}|~{3}"
-    r"|(?:-+|=+)[ \t]*(?:\n|\Z))"
+# What decides whether a mark is emphasis: a backslash and what it escapes, the backticks of a code
+# span, an angle bracket, a square one, or a run.
+_EMPHASIS_TOKEN = re.compile(r"\\.|`+|[<\[\]]|\*+|_+")
+_TICKS = re.compile(r"`+")
+# A tag or an autolink, which the panel shows as it is written, by CommonMark's rules.
+_RAW_INLINE = re.compile(
+    r"""<(?:[A-Za-z][A-Za-z0-9+.\-]{1,31}:[^\s<>]*
+    |[A-Za-z][A-Za-z0-9\-]*
+      (?:\s+[A-Za-z_:][A-Za-z0-9_.:\-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*/?
+    |/[A-Za-z][A-Za-z0-9\-]*\s*)>""",
+    re.VERBOSE,
 )
-# An amount that a currency sign after it belongs to: a digit, what closes around it, a word or an
-# abbreviation for thousands, millions or billions, the ``,-`` of a whole price, and blanks. With
-# no blank before it, the currency sign is seen through like a quote.
+# The target of a link: an address, in angle brackets or with at most one level of parentheses in
+# it, and a title.
+_TARGET = re.compile(
+    r"""\(\s*
+    (?:<(?:\\.|[^<>\n\\])*>
+      |(?!<)(?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))+
+    )?
+    (?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?
+    \s*\)""",
+    re.VERBOSE,
+)
+# An amount that a currency sign after it belongs to: a digit, the ``,-`` of a whole price, what
+# closes around it, a word or an abbreviation for thousands, millions or billions, and blanks.
 _CLOSING = "[*_`\"'\u201c\u201d\u00bb)\\]]{0,6}"
-_AMOUNT_BEFORE = re.compile(
-    rf"\d(?:,[-\u2013\u2014])?{_CLOSING}"
+_AMOUNT_END = (
+    rf"(?:,[-\u2013\u2014])?{_CLOSING}"
     r"(?:[^\S\n]{0,3}(?:tis|tis[i\u00ed]c\w{0,3}|mil|mili[o\u00f3]n\w{0,3}|mio|mld|mrd"
-    rf"|miliard\w{{0,3}}|thousand|million|billion|bn|k|m)\.?{_CLOSING})?[^\S\n]{{1,8}}\Z",
+    rf"|miliard\w{{0,3}}|thousand|million|billion|bn|k|m)\.?{_CLOSING})?"
+)
+_AMOUNT_BEFORE = re.compile(rf"\d{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
+_AMOUNT_LENGTH = 48
+# The second amount of such a range, from the first currency sign to its own, the same one:
+# ``\u20ac-7 mil. \u20ac``.
+_AMOUNT_AFTER = re.compile(
+    rf"(\S){_CLOSING}[{_MINUS_SIGNS}][*_`]{{0,6}}\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}"
+    rf"[^\S\n]{{0,8}}\1(?![^\S\n]{{0,2}}[{_MINUS_SIGNS}]?[*_`]{{0,6}}\d)",
     re.IGNORECASE,
 )
-_AMOUNT_LENGTH = 48
-# How many open runs a closing one is tried against, so that the reading stays linear.
-_OPEN_RUNS_TRIED = 10
 # A minus sign, then any emphasis runs and backticks, then a digit.
 _MINUS_THEN_DIGIT = re.compile(rf"[{_MINUS_SIGNS}](?=([*_`]*)\d)")
 # A minus sign, then any number of underscores, then a digit: what may follow a run that opens
@@ -653,6 +670,7 @@ class _OpenRun:
     can_close: bool
 
 
+@lru_cache(maxsize=32)
 def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
     """Find the emphasis runs, and whether a minus right after each is a sign.
 
@@ -661,69 +679,123 @@ def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
     is an underscore that can open nothing (``x_-5``).
 
     ``**3**-5`` is shown as 3-5 and ``2**-5`` as it is written, though the run before the minus has
-    the same neighbours in both, so the runs are paired by CommonMark's rules. The pairing decides
-    the sign of a number and nothing else. It reads one paragraph at a time and passes over code
-    spans of one line and link targets, and a run in the text of a link pairs inside it. In the
-    shapes it does not know, such as a code span of two lines, a star that is shown can be taken for
-    a closing one, and ``3**-5`` is then read as ``3-5`` is. A run that finds no partner among the
-    last ``_OPEN_RUNS_TRIED`` open ones closes nothing, which can only make a sign.
+    the same neighbours in both, so the runs are paired by CommonMark's rules, inside each
+    paragraph or heading that markdown-it finds. The pairing decides the sign of a number and
+    nothing else, so it is made only for a text with a run or a link before such a minus. A text the
+    parser cannot read has no runs, and a star before a minus then makes a sign.
 
     :param text: The text, with the invisible characters already removed.
     :return: The start of each run and whether it makes a minus a sign, by the end of the run.
     """
-    runs: dict[int, tuple[int, bool]] = {}
+    try:
+        blocks = inline_ranges(text)
+    except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
+        return {}
+    return {end: run for block in blocks for end, run in _block_runs(text, *block)}
+
+
+def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[int, bool]]]:
+    """Read the emphasis runs of one paragraph or heading.
+
+    A code span, a tag, an autolink and the target of a link are passed over. A run in the text of a
+    link pairs inside it only, and the runs around the link pair across it. The target of a link
+    is not shown, so what is before a minus that follows it is the end of the link's text.
+
+    :param text: The text.
+    :param start: Where the block starts.
+    :param stop: Where it ends.
+    :return: The end of each run, with its start and whether it makes a minus after it a sign. A
+        link's target counts as a run that leaves the sign to what is before it.
+    """
+    ticks: dict[int, list[int]] = {}
+    for found in _TICKS.finditer(text, start, stop):
+        ticks.setdefault(len(found[0]), []).append(found.start())
+    around: list[tuple[int, int]] = []
+    # Each bracket a link may start at, and how many runs came before it.
+    brackets: list[tuple[int, int]] = []
+    position = start
+    while token := _EMPHASIS_TOKEN.search(text, position, stop):
+        at, position = token.span()
+        mark, size = text[at], position - at
+        if mark == "`":
+            starts = ticks.get(size, [])
+            later = bisect_left(starts, position)
+            position = starts[later] + size if later < len(starts) else position
+        elif mark == "<":
+            raw = _RAW_INLINE.match(text, at, stop)
+            position = raw.end() if raw else position
+        elif mark == "[":
+            brackets.append((at, len(around)))
+        elif mark == "]" and brackets:
+            opening, before = brackets.pop()
+            target = _TARGET.match(text, position, stop)
+            if target:
+                yield from _paired_runs(text, around[before:])
+                del around[before:]
+                brackets.clear()  # A link holds no other link.
+                position = target.end()
+                yield position, (opening if opening + 1 == at else at, False)
+        elif mark in "*_":
+            around.append((at, position))
+    yield from _paired_runs(text, around)
+
+
+def _paired_runs(text: str, runs: list[tuple[int, int]]) -> Iterator[tuple[int, tuple[int, bool]]]:
+    """Pair emphasis runs, and tell of each whether a minus right after it is a sign.
+
+    :param text: The text.
+    :param runs: The start and the end of each run, in order.
+    :return: The end of each run, with its start and whether it makes a minus after it a sign.
+    """
     opened: list[_OpenRun] = []
-    brackets: list[int] = []  # How many runs were open at each unclosed bracket.
-    line = 0
-    for token in _EMPHASIS_TOKEN.finditer(text):
-        start, end = token.span()
-        if text[start] == "\n":
-            if _NEW_BLOCK.match(text, end) or _HEADING.match(text, line):
-                opened.clear()
-                brackets.clear()
-            line = end
-        elif text[start] == "[":
-            brackets.append(len(opened))
-        elif text[start] == "]" and brackets:
-            before = brackets.pop()
-            if end - start > 1:
-                del opened[before:]
-        if text[start] not in "*_":
-            continue
+    searched: dict[tuple[str, bool, int], int] = {}
+    for start, end in runs:
+        mark = text[start]
         can_open, can_close = _flanks(text, start, end)
         left = end - start
         if can_close:
-            left = _close_run(opened, text[start], left, can_open)
-        runs[end] = (start, bool(left) and (can_open or text[start] == "*"))
+            left = _close_run(opened, searched, mark, left, can_open)
+        yield end, (start, bool(left) and (can_open or mark == "*"))
         if left and can_open:
-            opened.append(_OpenRun(text[start], left, can_close))
-    return runs
+            opened.append(_OpenRun(mark, left, can_close))
 
 
-def _close_run(opened: list[_OpenRun], mark: str, size: int, can_open: bool) -> int:
+def _close_run(
+    opened: list[_OpenRun],
+    searched: dict[tuple[str, bool, int], int],
+    mark: str,
+    size: int,
+    can_open: bool,
+) -> int:
     """Pair an emphasis run that can close with the open runs before it, the nearest first.
 
     Two runs of one mark pair unless one of them can both open and close, their lengths add up to
     a multiple of three and the closing one's is none (CommonMark's rule of three).
 
     :param opened: The open runs, which lose the marks that pair and the runs passed over.
+    :param searched: For each kind of closing run, how many of the open runs are known not to pair
+        with it, so that no run is tried twice and the reading stays linear.
     :param mark: ``*`` or ``_``.
     :param size: The number of marks in the run.
     :param can_open: Whether the run can open emphasis as well.
     :return: How many of its marks found no partner.
     """
     while size:
-        for back in range(1, min(len(opened), _OPEN_RUNS_TRIED) + 1):
-            run = opened[-back]
+        kind = (mark, can_open, size % 3)
+        for place in range(len(opened) - 1, min(searched.get(kind, 0), len(opened)) - 1, -1):
+            run = opened[place]
             apart = (can_open or run.can_close) and size % 3 and not (run.size + size) % 3
             if run.mark == mark and not apart:
                 break
         else:
+            searched[kind] = len(opened)
             return size
         used = 2 if run.size > 1 and size > 1 else 1
         run.size -= used
         size -= used
-        del opened[len(opened) - back + (run.size > 0) :]
+        del opened[place + (run.size > 0) :]
+        for other, known in searched.items():
+            searched[other] = min(known, place)
     return size
 
 
@@ -736,6 +808,8 @@ def _sign_after(char: str) -> bool | None:
         True after anything else: whitespace, an opening bracket, a separator, an operator. A sign
         made of others (``\u2103``, ``\u33a1``, a full-width ``%``) counts as the last of them.
     """
+    if unicodedata.category(char) == "Sc":
+        return None
     char = unicodedata.normalize("NFKC", char)[-1]
     if char in _NO_SIGN_AFTER:
         return False
@@ -749,7 +823,7 @@ def _sign_after(char: str) -> bool | None:
     return not (category[0] in "LN" or category == "Pe")
 
 
-def _is_signed(text: str, minus: int, runs: dict[int, tuple[int, bool]]) -> bool:
+def _is_signed(text: str, minus: int) -> bool:
     """Tell whether the panel shows a minus before a number as its sign.
 
     The characters before the minus are read backwards until one decides (see
@@ -757,31 +831,33 @@ def _is_signed(text: str, minus: int, runs: dict[int, tuple[int, bool]]) -> bool
     so ``"-5"`` is signed and ``"3"-5`` is a range. So is an emphasis run that closes emphasis:
     ``**3**-5`` is a range and ``**Change:**-5`` is signed. A run that opens emphasis right before
     the minus makes it a sign (``**-5**``), and so does a star that is shown (``2*-5``, a product);
-    an underscore that can open nothing is seen through (``x_-5``). A currency sign after an amount
-    belongs to it (``5 \u20ac-7 \u20ac``, ``5 mil. \u20ac-7 mil. \u20ac``), and ``+/-5`` is a typed
-    plus-minus sign.
+    an underscore that can open nothing is seen through (``x_-5``). Between two amounts that
+    each end in the same currency sign the minus is a range (``5 mil. \u20ac-7 mil. \u20ac``), while
+    ``[1] \u20ac-5`` is signed, and ``+/-5`` is a typed plus-minus sign.
 
     :param text: The text, with the invisible characters already removed.
     :param minus: Index of the minus.
-    :param runs: The emphasis runs (see :func:`_emphasis_runs`).
     :return: True when the minus is a sign.
     """
     at = minus
     while at:
-        if at in runs:
-            at, makes_sign = runs[at]
+        char = text[at - 1]
+        run = _emphasis_runs(text).get(at) if char in "*_)" else None
+        if run:
+            at, makes_sign = run
             if makes_sign:
                 return True
             continue
-        char = text[at - 1]
         if char == "/" and text[at - 2 : at - 1] == "+":
             return False
         signed = _sign_after(char)
         if signed is not None:
             return signed
         at -= 1
-        if unicodedata.category(char) == "Sc" and _AMOUNT_BEFORE.search(
-            text, max(0, at - _AMOUNT_LENGTH), at
+        if (
+            unicodedata.category(char) == "Sc"
+            and _AMOUNT_BEFORE.search(text, max(0, at - _AMOUNT_LENGTH), at)
+            and _AMOUNT_AFTER.match(text, at)
         ):
             return False
     return True
@@ -822,11 +898,10 @@ def _mark_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, st
         in front of a minus a zero-width ``(start, start, filler)``.
     """
     addresses = _address_mask(text) if address_rule else bytearray(len(text))
-    runs = _emphasis_runs(text)
     cuts = {end: (start, end, _DROPPED) for start, end in _underscore_marks(text)}
     for found in _MINUS_THEN_DIGIT.finditer(text):
         minus, after = found.span()
-        if addresses[minus] or not _is_signed(text, minus, runs):
+        if addresses[minus] or not _is_signed(text, minus):
             continue
         digit = found.end(1)
         if minus in cuts:

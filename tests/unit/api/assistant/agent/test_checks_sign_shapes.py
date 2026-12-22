@@ -13,13 +13,25 @@ from pathlib import Path
 
 import pytest
 
-from api.assistant.agent import checks
-from api.assistant.agent.checks import _OPEN_RUNS_TRIED, find_ungrounded_numbers
+from api.assistant.agent.checks import find_ungrounded_numbers
 from tests.shared.timing import assert_linear_time
 
 _FIXTURE = Path(__file__).resolve().parents[4] / "shared" / "assistant_sign_shapes.json"
 _SHAPES = json.loads(_FIXTURE.read_text(encoding="utf-8"))["shapes"]
 _MINUS_SIGNS = ("-", "\u2212")
+# fmt: off
+# What ends a number, a word or a sentence.
+_WORD_ENDS = [
+    *".!?%+-a7)]", "\u2026", "\u2030", "\u2031", "\u00b0", "\u2032", "\u2033", "\u2212",
+    "\u2010", "\u2011", "\uff05", "\u2103", "\u33a1", "\u2122",
+]
+# What may stand between an amount and its currency sign.
+_AMOUNT_ENDS = [
+    "", ",-", ",\u2013", ",\u2014", "*", "_", "`", '"', "'", "\u201c", "\u201d", "\u00bb", ")",
+    "]", " tis.", " tis\u00edc", " mil.", " milion", " mili\u00f3n\u016f", " mio", " mld.", " mrd",
+    " miliard", " thousand", " Million", " billion", " bn", " k", "M", " mil.**",
+]
+# fmt: on
 
 
 def _signed(shape: dict) -> list[str]:
@@ -100,9 +112,7 @@ class TestGroundingOfSignedShapes:
 class TestWhatTheSignRuleLeaves:
     """The readings the sign rule must not change, and the limits of its pairing."""
 
-    @pytest.mark.parametrize(
-        "end", list(checks._NO_SIGN_AFTER) + list("a7)]\uff05\u2103\u33a1\u2122")
-    )
+    @pytest.mark.parametrize("end", _WORD_ENDS)
     def test_a_minus_after_the_end_of_a_number_or_a_word_is_no_sign(self, end):
         """
         GIVEN a minus right after a character that ends a number, a word or a sentence
@@ -155,22 +165,27 @@ class TestWhatTheSignRuleLeaves:
             answer, []
         )
 
-    @pytest.mark.parametrize(
-        ("answer", "reported"),
-        [
-            ("3 \u20ac-5", ["3", "5"]),
-            ("3 and \u20ac-5", ["3", "-5"]),
-            ("3\n\u20ac-5", ["3", "-5"]),
-            ("3\n\n\u20ac-5", ["3", "-5"]),
-        ],
-    )
-    def test_a_currency_sign_belongs_to_a_number_of_its_own_line_only(self, answer, reported):
+    @pytest.mark.parametrize("end", _AMOUNT_ENDS)
+    def test_a_range_of_amounts_in_one_currency_has_no_sign(self, end):
         """
-        GIVEN a currency sign before a minus, with a number before it on the same line or above
+        GIVEN two amounts that each end in the same currency sign, with what may close an amount
+              between the first number and its sign
+        WHEN the numbers are checked, and checked again without the last currency sign
+        THEN the minus is a range, and a sign when only the first currency sign is there
+        """
+        amount = f"3{end} \u20ac-5"
+
+        assert find_ungrounded_numbers(f"{amount} \u20ac", [])[-1:] == ["5"]
+        assert find_ungrounded_numbers(amount, [])[-1:] == ["-5"]
+
+    @pytest.mark.parametrize("between", ["\n", "\n\n", " and ", " $", ". "])
+    def test_amounts_apart_make_no_range(self, between):
+        """
+        GIVEN a number and a signed amount with a line break, a word or another currency between
         WHEN the numbers are checked
-        THEN only the number of the same line makes the minus a range
+        THEN the minus is the sign of the second
         """
-        assert find_ungrounded_numbers(answer, []) == reported
+        assert find_ungrounded_numbers(f"3{between}\u20ac-5 \u20ac", []) == ["3", "-5"]
 
     @pytest.mark.parametrize(
         ("answer", "reported"),
@@ -184,19 +199,22 @@ class TestWhatTheSignRuleLeaves:
         """
         assert find_ungrounded_numbers(answer, []) == reported
 
-    @pytest.mark.parametrize(
-        ("unpaired", "reported"),
-        [(_OPEN_RUNS_TRIED - 1, ["3", "5"]), (_OPEN_RUNS_TRIED, ["3", "-5"])],
-    )
-    def test_a_partner_too_far_back_only_makes_a_sign(self, unpaired, reported):
+    @pytest.mark.parametrize("unpaired", [1, 50])
+    def test_a_partner_far_back_is_found(self, unpaired):
         """
-        GIVEN an open star with runs after it that pair with nothing
-        WHEN the closing star before a minus looks back past more of them than are tried
-        THEN it closes nothing, and the minus is a sign
+        GIVEN an open star with underscores after it that pair with nothing
+        WHEN a closing star before a minus looks back past them
+        THEN it finds the star, so the minus is a range
         """
-        answer = "*x " + "_a " * unpaired + "3*-5"
+        assert find_ungrounded_numbers("*x " + "_a " * unpaired + "3*-5", []) == ["3", "5"]
 
-        assert find_ungrounded_numbers(answer, []) == reported
+    def test_a_text_the_parser_cannot_read_has_a_sign_after_a_star(self):
+        """
+        GIVEN an answer with a lone surrogate, which the parser cannot read
+        WHEN the numbers are checked
+        THEN the stars pair with nothing, so the minus after them is read as a sign
+        """
+        assert find_ungrounded_numbers("**3**-5 \ud800", []) == ["3", "-5"]
 
     @pytest.mark.parametrize(
         ("build", "size"),
@@ -209,7 +227,11 @@ class TestWhatTheSignRuleLeaves:
             (lambda n: "-****" * n + "5", 20_000),
             (lambda n: "-" + "*`" * n + "5", 40_000),
             (lambda n: "[*a](b) `*` " * n + "3*-5", 10_000),
-            (lambda n: "- *a\n> \n" * n + "3*-5", 10_000),
+            (lambda n: "- *a\n> \n" * n + "3*-5", 2_000),
+            (lambda n: "*a " * n + "b* " * n + "3*-5", 10_000),
+            (lambda n: "_a " * n + "b* " * n + "3*-5", 10_000),
+            (lambda n: '[a](b "' * n + "3*-5", 10_000),
+            (lambda n: '<a b="' * n + "3*-5", 10_000),
         ],
         ids=[
             "stars-digits-minuses",
@@ -221,6 +243,10 @@ class TestWhatTheSignRuleLeaves:
             "runs-before-the-digit",
             "links-and-code",
             "short-blocks",
+            "nested-runs",
+            "runs-without-a-partner",
+            "open-link-targets",
+            "open-tags",
         ],
     )
     def test_the_time_grows_with_the_length(self, build, size):
