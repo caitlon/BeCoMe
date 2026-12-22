@@ -158,11 +158,12 @@ SANITIZERS: dict[str, str] = {
 
 
 # Calls that build an exception from the text of the one they caught, on purpose. The key is
-# ``(module under api/, class)``, the value how many uses of the caught exception the module puts
-# into such calls and why their text is safe. One use more or fewer fails a test, so an entry
-# never covers a new call.
-MESSAGE_FOR_THE_CALLER: dict[tuple[str, str], tuple[int, str]] = {
-    ("routes/calculate.py", "HTTPException"): (
+# ``(module under api/, class, what the handler catches)``, the value how many uses of the caught
+# exception the module puts into such calls and why their text is safe. One use more or fewer
+# fails a test, so an entry never covers a new call, and a handler that catches another type is
+# not covered at all.
+MESSAGE_FOR_THE_CALLER: dict[tuple[str, str, str], tuple[int, str]] = {
+    ("routes/calculate.py", "HTTPException", "BeCoMeError"): (
         1,
         "a BeCoMeError of the core: a fixed sentence about the submitted opinions, for the client",
     ),
@@ -178,12 +179,15 @@ class ExceptionUse(NamedTuple):
     :param sink: The call that writes the text, as written in the source; empty for a read of
         the current exception.
     :param allowed: True for one of the allowed forms.
+    :param caught: What the ``except`` that bound the variable catches, as written in the source;
+        empty for a variable no handler bound.
     """
 
     line: int
     variable: str
     sink: str
     allowed: bool
+    caught: str = ""
 
 
 def _is_exception_name(identifier: str) -> bool:
@@ -634,11 +638,20 @@ class _ExceptionUseScanner(ast.NodeVisitor):
         if node.type is not None:
             self.visit(node.type)
         outer = self._names
+        before = len(self.uses)
+        bound: frozenset[str] = frozenset()
         if node.name is not None:
+            bound = _with_aliases(node.body, frozenset({node.name}))
             self._names = _with_aliases(node.body, outer | {node.name})
         for statement in node.body:
             self.visit(statement)
         self._names = outer
+        # An inner handler has named its own uses by now, so the innermost binding wins.
+        caught = "" if node.type is None else ast.unparse(node.type)
+        self.uses[before:] = [
+            use._replace(caught=caught) if use.variable in bound and not use.caught else use
+            for use in self.uses[before:]
+        ]
 
 
 def exception_uses(path: Path) -> list[ExceptionUse]:
@@ -685,7 +698,7 @@ def test_no_exception_text_reaches_a_log_call_outside_the_allowed_forms(module):
     source = module.read_text(encoding="utf-8").splitlines()
     offenders = []
     for use in exception_text_violations(module):
-        if (_module_id(module), use.sink) in MESSAGE_FOR_THE_CALLER:
+        if (_module_id(module), use.sink, use.caught) in MESSAGE_FOR_THE_CALLER:
             continue
         where = f"in {use.sink}(...)" if use.sink else "reads the current exception"
         offenders.append(f"line {use.line}: {use.variable} {where}: {source[use.line - 1].strip()}")
@@ -1488,12 +1501,12 @@ def test_every_message_for_the_caller_is_still_built():
     """
     GIVEN the MESSAGE_FOR_THE_CALLER entries
     WHEN the modules they name are read
-    THEN each builds that exception from the text of a caught one as often as the entry says, and
-        the entry carries a reason
+    THEN each builds that exception from the text of one of the type the entry names, as often as
+        the entry says, and the entry carries a reason
     """
     # GIVEN/WHEN
     built = Counter(
-        (_module_id(module), use.sink)
+        (_module_id(module), use.sink, use.caught)
         for module in _api_modules()
         for use in exception_text_violations(module)
     )
@@ -1501,6 +1514,58 @@ def test_every_message_for_the_caller_is_still_built():
     # THEN
     assert {key: places for key, (places, _) in MESSAGE_FOR_THE_CALLER.items()} == built
     assert all(reason.strip() for _, reason in MESSAGE_FOR_THE_CALLER.values())
+
+
+def test_a_wider_handler_is_not_covered_by_the_entry_of_a_narrow_one(tmp_path):
+    """
+    GIVEN a copy of the calculation route, and one whose handler catches every exception
+    WHEN the rule reads them
+    THEN the entry covers the first and not the second
+    """
+    # GIVEN
+    source = (API_ROOT / "routes/calculate.py").read_text(encoding="utf-8")
+    narrow = "except BeCoMeError as e:"
+    assert source.count(narrow) == 1
+    path = tmp_path / "calculate.py"
+
+    # WHEN
+    found = []
+    for handler in (narrow, "except Exception as e:"):
+        path.write_text(source.replace(narrow, handler), encoding="utf-8")
+        (use,) = exception_text_violations(path)
+        found.append(("routes/calculate.py", use.sink, use.caught))
+
+    # THEN
+    assert [key in MESSAGE_FOR_THE_CALLER for key in found] == [True, False]
+
+
+@pytest.mark.parametrize(
+    ("body", "caught"),
+    [
+        ("alias = e\nraise SendError(str(alias))", ["ValueError"]),
+        ("try:\n    work()\nexcept KeyError:\n    raise SendError(str(e))", ["ValueError"]),
+        ("try:\n    work()\nexcept KeyError as e:\n    raise SendError(str(e))", ["KeyError"]),
+        (
+            "try:\n    work()\nexcept KeyError as other:\n    raise SendError(str(e), str(other))",
+            ["ValueError", "KeyError"],
+        ),
+    ],
+)
+def test_a_use_names_what_its_own_handler_catches(tmp_path, body, caught):
+    """
+    GIVEN a handler of ValueError that puts an alias, its own variable or that of an inner handler
+        into a new exception
+    WHEN the rule reads the module
+    THEN each use names the type of the handler that bound its variable
+    """
+    lines = "".join(f"        {line}\n" for line in body.splitlines())
+    path = tmp_path / "module.py"
+    path.write_text(
+        f"def f():\n    try:\n        work()\n    except ValueError as e:\n{lines}",
+        encoding="utf-8",
+    )
+
+    assert [use.caught for use in exception_text_violations(path)] == caught
 
 
 def test_every_sanitizer_is_still_defined_in_api():
