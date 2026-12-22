@@ -24,9 +24,14 @@ ADDRESS = "203.0.113.5"
 MARKER = f"sentinel-{uuid.uuid4().hex}"
 
 
-def _raise(error: Exception) -> Callable[..., None]:
+def _raise(error: type[Exception], text: str) -> Callable[..., None]:
+    """Return a function that raises a new exception on every call.
+
+    Sentry sends one exception object once, so raising the same one again would hide a repeat.
+    """
+
     def fail(*_args: object, **_kwargs: object) -> None:
-        raise error
+        raise error(text)
 
     return fail
 
@@ -53,8 +58,8 @@ def failures(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 @pytest.fixture
 def limiter(failures: None, monkeypatch: pytest.MonkeyPatch) -> Limiter:
     """The limiter of a deployed service whose Redis refuses every connection."""
-    refused = redis.ConnectionError(f"Error 61 connecting to {MARKER}:6379")
-    monkeypatch.setattr("redis.connection.Connection.connect", _raise(refused))
+    refuse = _raise(redis.ConnectionError, f"Error 61 connecting to {MARKER}:6379")
+    monkeypatch.setattr("redis.connection.Connection.connect", refuse)
     settings = SimpleNamespace(testing=False, redis_url="redis://store.test:6379/0")
     return build_limiter(settings)
 
@@ -107,8 +112,8 @@ class TestAStoreThatIsDown:
         THEN each passes without a limit, and one ERROR says so, with the type of the error
         AND it holds neither the client's address nor the text of the error
         """
-        broken = RuntimeError(f"{MARKER} for {ADDRESS}")
-        monkeypatch.setattr(limiter._fallback_storage, "incr", _raise(broken))
+        broken = _raise(RuntimeError, f"{MARKER} for {ADDRESS}")
+        monkeypatch.setattr(limiter._fallback_storage, "incr", broken)
 
         statuses = {client.get("/ping").status_code for _ in range(10)}
 
@@ -131,8 +136,8 @@ class TestAStoreThatIsDown:
         THEN Sentry gets one event, titled by the application's record
         AND nothing it gets holds the client's address or the text of the error
         """
-        broken = RuntimeError(f"{MARKER} for {ADDRESS}")
-        monkeypatch.setattr(limiter._fallback_storage, "incr", _raise(broken))
+        broken = _raise(RuntimeError, f"{MARKER} for {ADDRESS}")
+        monkeypatch.setattr(limiter._fallback_storage, "incr", broken)
 
         for _ in range(10):
             client.get("/ping")
@@ -153,9 +158,15 @@ class TestLimiterFailureFilter:
     """The filter on slowapi's logger writes each kind of failure once in an interval."""
 
     @staticmethod
-    def _logger(clock: Callable[[], float]) -> logging.Logger:
+    def _logger(
+        clock: Callable[[], float], seen: list[logging.LogRecord] | None = None
+    ) -> logging.Logger:
+        """Return a logger with the filter; ``seen`` gets the records that reach its handler."""
         logger = logging.Logger("slowapi")
         logger.addFilter(LimiterFailureFilter(clock))
+        handler = logging.Handler()
+        handler.emit = ([] if seen is None else seen).append  # type: ignore[method-assign]
+        logger.addHandler(handler)
         return logger
 
     def test_a_long_outage_writes_one_record_a_minute_that_counts_the_rest(self, records):
@@ -198,14 +209,25 @@ class TestLimiterFailureFilter:
         """
         GIVEN a record of slowapi that is neither of the two failures
         WHEN the filter sees it
-        THEN the record keeps its level and names slowapi's template, and no value is in it
+        THEN the application's record keeps the level and the exception and names slowapi's
+             template, and no value is in it
+        AND slowapi's own record goes no further
         """
-        self._logger(lambda: 0.0).error("Skipping limit: %s. Empty value found.", MARKER)
+        seen: list[logging.LogRecord] = []
+        logger = self._logger(lambda: 0.0, seen)
+
+        try:
+            raise LookupError(MARKER)
+        except LookupError:
+            logger.warning("Skipping limit: %s. Empty value found.", MARKER, exc_info=True)
 
         (record,) = records
-        assert (record.levelno, record.event) == (logging.ERROR, "rate_limiter_record")
+        assert (record.levelno, record.event) == (logging.WARNING, "rate_limiter_record")
         assert record.reported.startswith("Skipping limit: %s. Empty value found. [")
-        assert MARKER not in _lines(records)
+        written = _lines(records)
+        assert "LookupError" in written
+        assert MARKER not in written
+        assert seen == []
 
     def test_a_refused_request_is_left_to_the_record_of_the_429(self, failures, records):
         """
@@ -241,10 +263,7 @@ class TestLimiterFailureFilter:
         THEN it goes on to slowapi's own handlers, and the application writes nothing
         """
         seen: list[logging.LogRecord] = []
-        logger = self._logger(lambda: 0.0)
-        handler = logging.Handler()
-        handler.emit = seen.append  # type: ignore[method-assign]
-        logger.addHandler(handler)
+        logger = self._logger(lambda: 0.0, seen)
 
         logger.info("Rate limit storage recovered")
 
