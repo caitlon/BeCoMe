@@ -48,6 +48,7 @@ from tests.shared.helpers import (  # noqa: F401
     mock_datetime_offset,
 )
 from tests.shared.pgvector import PG_CTL
+from tests.shared.postgres_servers import prepare_for_server
 
 # Registration address policy for the integration app, with the DNS half switched off so
 # no test ever depends on a live resolver. The blocklist half stays on: it is a local
@@ -566,9 +567,6 @@ def postgresql_proc(request, tmp_path_factory):
     for the plugin's own fixtures gets this server too. The servers of killed runs are stopped
     first, because macOS has 32 shared memory segments and each server holds one.
     """
-    # Imported here because fcntl, which it needs, does not exist on Windows.
-    from tests.shared.postgres_servers import prepare_for_server
-
     base_temp = tmp_path_factory.getbasetemp()
     run = base_temp.parent if is_xdist_worker(request) else base_temp
     prepare_for_server(base_temp, run.parent)
