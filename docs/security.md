@@ -1115,10 +1115,13 @@ the drain's standard thread-name field (Better Stack's `runtime.thread_name`) ca
 name, as it does for every other record from that thread. Thread names are set by code.
 
 The vector store's shared loop keeps its handler for the life of the process: the lifespan
-restores only the server loop and the two hooks. A process that never calls `setup_logging`, such
-as the ingest script (`scripts/assistant/ingest.py`), has no handler on the `api` loggers, so the
-standard library's last-resort handler prints these records with the standard formatter, which
-writes the exception's message in the traceback.
+restores only the server loop and the two hooks. The two operator scripts that use this loop,
+`ingest.py` and `eval_retrieval.py` in `scripts/assistant/`, do not call `setup_logging`, which would
+ship an operator's run to the drain. They call `install_process_hook` alone. A record then goes
+through the last-resort handler with its reducing formatter and filter, and an exception that ends
+the script is printed as a record too. The operator sees the type, the frames with their source
+lines and the masked first line of a database error. What the scripts print on success goes to stdout
+and does not change.
 
 A library's own log call follows none of the rules for `api.*`. It can format the exception it caught,
 a request target or the `repr()` of a task into the message, and then no formatter finds an

@@ -28,6 +28,7 @@ from api.assistant.rag.pipeline import (
 )
 from api.assistant.rag.screening import FlaggedChunk
 from api.config import get_settings
+from api.error_hooks import install_process_hook
 from api.utils.invisible import strip_invisible
 
 
@@ -152,4 +153,5 @@ async def _main() -> BuildReport:
 
 
 if __name__ == "__main__":
+    install_process_hook()
     asyncio.run(_main())
