@@ -180,16 +180,18 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: semgrep-results
-          path: results
+          path: ${{ runner.temp }}/results
 
+      # The report lies outside the checkout, so no file of the pull request passes for it.
       # The delimiter is random, so no line of the text can end the output early.
       - name: Build the summary comment
         id: build
         env:
           SCAN_EXIT: ${{ needs.semgrep.outputs.exit_code }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT: ${{ runner.temp }}/results/semgrep-summary.json
         run: |
-          python3 -I scripts/ci/scan_summary.py --semgrep-report results/semgrep-summary.json \
+          python3 -I scripts/ci/scan_summary.py --semgrep-report "$REPORT" \
             --semgrep-exit "$SCAN_EXIT" --run-url "$RUN_URL" --output comment.md
           delimiter="body-$(openssl rand -hex 16)"
           {

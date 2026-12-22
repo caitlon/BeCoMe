@@ -6,7 +6,8 @@ scan job and the exit code of the scan. Only paths, line numbers, rule ids, seve
 confidence levels reach the comment, never a finding message or a line of code. These values
 come from outside, so a path is stripped of what could end its code span, and what is shown
 outside a code span keeps only the characters of a rule id. The workflow finds the comment to
-update by the hidden marker on its first line.
+update by the hidden marker on its first line. CI runs the script with the runner's own
+python3 (3.12), so it stays free of newer syntax.
 
 Usage::
 
@@ -30,6 +31,9 @@ MARKER = "<!-- semgrep-summary -->"
 PLATFORM_URL = "https://semgrep.dev/orgs/-/findings"
 MAX_LISTED = 10
 SEMGREP_SEVERITIES = ("critical", "error", "high", "warning", "medium", "low", "info")
+# The list's order. A rule label and a platform level of the same weight share a rank.
+LIST_RANKS = {"critical": 0, "error": 1, "high": 1, "warning": 2, "medium": 2, "low": 3, "info": 3}
+CONFIDENCES = ("HIGH", "MEDIUM", "LOW")
 # The errors by which Semgrep says it could only partly parse a file.
 PARSE_ERRORS = (
     "PartialParsing",
@@ -169,6 +173,8 @@ def semgrep_title(report: SemgrepReport | None, exit_code: str) -> str:
     if report and (other := report.other_errors):
         notes.append(f"{other} other scan error{'s' if other > 1 else ''}")
     note = f" ({', '.join(notes)})" if notes else ""
+    # Blocking is read from the exit code and never worked out from the findings, so the
+    # platform's policy is not copied into this logic.
     if exit_code != "1":
         return f"Semgrep {len(findings)}{note}"
     if findings:
@@ -182,11 +188,18 @@ def _severity_table(findings: list[Finding], order: tuple[str, ...]) -> str:
     return "\n".join(["| Severity | Count |", "| --- | --- |", *rows])
 
 
-def _finding_list(
-    findings: list[Finding], order: tuple[str, ...], note: Callable[[Finding], str]
-) -> str:
+def _list_rank(finding: Finding) -> tuple[int, int]:
+    """Rank a finding by severity, then by confidence, unknown values last."""
+    sure = finding.confidence
+    return (
+        LIST_RANKS.get(finding.severity.lower(), len(LIST_RANKS)),
+        CONFIDENCES.index(sure) if sure in CONFIDENCES else len(CONFIDENCES),
+    )
+
+
+def _finding_list(findings: list[Finding], note: Callable[[Finding], str]) -> str:
     """List the most severe findings, each with its note in parentheses."""
-    ranked = sorted(findings, key=lambda finding: _rank(finding.severity, order))
+    ranked = sorted(findings, key=_list_rank)
     lines = [f"- `{f.path}:{f.line}` {f.rule} ({note(f)})" for f in ranked[:MAX_LISTED]]
     if len(findings) > MAX_LISTED:
         lines.append(f"- ... and {len(findings) - MAX_LISTED} more")
@@ -243,11 +256,7 @@ def semgrep_section(report: SemgrepReport | None, exit_code: str, run_url: str) 
     if report and report.other_errors:
         blocks.append(f"Other scan errors: {report.other_errors}.")
     if findings:
-        blocks.append(
-            _finding_list(
-                findings, SEMGREP_SEVERITIES, lambda f: f"{f.severity}, confidence {f.confidence}"
-            )
-        )
+        blocks.append(_finding_list(findings, lambda f: f"{f.severity}, confidence {f.confidence}"))
     blocks.append(f"[Workflow run]({run_url}) | [Findings on the platform]({PLATFORM_URL})")
     return "\n\n".join(blocks)
 

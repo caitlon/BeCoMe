@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 import sys
 from collections.abc import Sequence
 from pathlib import Path
@@ -17,6 +18,10 @@ SEMGREP_LINKS = (
 )
 HOSTILE_PATH = "a`b\\c\n|d<!-- x -->@octocat.py"
 HOSTILE_TOKEN = "r`ule\n|<!-- x -->@octocat [a](http://e)"
+NOTE = (
+    "Semgrep could not parse these lines, so no rule looked at them. The base commit is "
+    "scanned too, so a range can refer to the file before this pull request."
+)
 
 
 def _load() -> ModuleType:
@@ -37,7 +42,7 @@ scan = _load()
 def _finding(
     severity: str = "ERROR",
     path: str = "api/x.py",
-    line: int = 3,
+    line: object = 3,
     rule: str = "python.rule",
     confidence: str | None = "HIGH",
 ) -> dict[str, Any]:
@@ -150,7 +155,7 @@ STALE = {"results": [{"path": "stale.py"}], "errors": []}
         ("not json", "0", "Semgrep produced no result", NO_RESULT),
         ("[]", "0", "Semgrep produced no result", NO_RESULT),
         (None, "1", "Semgrep blocks the merge", NO_REPORT),
-        ({"results": []}, "1", "Semgrep blocks the merge", NO_REPORT),
+        ({"results": []}, "0", "Semgrep produced no result", NO_RESULT),
         ({"results": [], "errors": []}, "1", "Semgrep blocks the merge", NONE_LISTED),
         (STALE, "", "Semgrep scan failed", FAILED),
         (STALE, "2", "Semgrep scan failed", FAILED),
@@ -168,59 +173,106 @@ def test_semgrep_without_listed_findings(
     assert _section(comment, "Semgrep") == f"{sentence}\n\n{SEMGREP_LINKS}"
 
 
-def test_semgrep_findings_are_ordered_by_severity(tmp_path: Path) -> None:
-    """The table and the list follow the severity order, ties in report order."""
+def test_semgrep_list_goes_by_severity_confidence_then_report_order(tmp_path: Path) -> None:
+    """The table keeps one row per label; the list mixes labels of the same weight."""
+    # GIVEN every label, in an order the list has to change
+    labels = [
+        ("NEW_LEVEL", "HIGH"),
+        ("INFO", "LOW"),
+        ("INFO", "HIGH"),
+        ("LOW", "HIGH"),
+        ("MEDIUM", "MEDIUM"),
+        ("WARNING", None),
+        ("WARNING", "MEDIUM"),
+        ("HIGH", "LOW"),
+        ("ERROR", "LOW"),
+        ("CRITICAL", None),
+    ]
+    findings = [_finding(s, line=n, confidence=c) for n, (s, c) in enumerate(labels)]
+
+    # WHEN
+    section = _section(_comment(tmp_path, _semgrep(findings)), "Semgrep")
+
+    # THEN
+    assert section.startswith(
+        "| Severity | Count |\n| --- | --- |\n| Critical | 1 |\n| Error | 1 |\n| High | 1 |\n"
+        "| Warning | 2 |\n| Medium | 1 |\n| Low | 1 |\n| Info | 2 |\n| New_level | 1 |\n\n"
+    )
+    assert re.findall(r"api/x.py:(\d+)`", section) == list("9784652310")
+
+
+@pytest.mark.parametrize(
+    ("common", "rare"),
+    [("ERROR", "HIGH"), ("HIGH", "ERROR"), ("WARNING", "MEDIUM"), ("INFO", "LOW")],
+)
+def test_semgrep_sure_finding_of_the_same_weight_is_listed_first(
+    tmp_path: Path, common: str, rare: str
+) -> None:
+    """Ten unsure findings of one label do not push out a sure one of its equal."""
     # GIVEN
-    report = _semgrep(
-        [
-            _finding("NEW_LEVEL", "d.py", 4, "r.four", "MEDIUM"),
-            _finding("WARNING", "c.py", 3, "r.three", None),
-            _finding("ERROR", "b.py", 2, "r.two", "HIGH"),
-            _finding("WARNING", "a.py", 1, "r.one", "LOW"),
-        ]
-    )
+    findings = [_finding(common, confidence="LOW") for _ in range(10)]
+    findings.append(_finding(rare, "late.py"))
 
     # WHEN
-    comment = _comment(tmp_path, report)
+    section = _section(_comment(tmp_path, _semgrep(findings)), "Semgrep")
 
     # THEN
-    assert _section(comment, "Semgrep") == (
-        "| Severity | Count |\n| --- | --- |\n"
-        "| Error | 1 |\n| Warning | 2 |\n| New_level | 1 |\n\n"
-        "- `b.py:2` r.two (ERROR, confidence HIGH)\n"
-        "- `c.py:3` r.three (WARNING, confidence unknown)\n"
-        "- `a.py:1` r.one (WARNING, confidence LOW)\n"
-        "- `d.py:4` r.four (NEW_LEVEL, confidence MEDIUM)\n\n"
-        f"{SEMGREP_LINKS}"
-    )
+    assert section.split("\n- ")[1].startswith("`late.py:3`")
 
 
-def test_semgrep_blocking_with_no_listed_findings(tmp_path: Path) -> None:
-    """A blocking scan whose report is empty does not claim that nothing was found."""
-    # GIVEN an empty report
+@pytest.mark.parametrize(("count", "more"), [(10, []), (12, ["- ... and 2", "| ... and 2"])])
+def test_semgrep_lists_stop_at_ten(tmp_path: Path, count: int, more: list[str]) -> None:
+    """Both lists keep their first ten entries and count the rest only when there is one."""
+    # GIVEN
+    findings = [_finding(line=n) for n in range(count)]
+    errors = [_parse_error(f"f{n}.py", [[1, 1]]) for n in range(10, 10 + count)]
 
     # WHEN
-    comment = _comment(tmp_path, _semgrep(), semgrep_exit="1")
+    section = _section(_comment(tmp_path, _semgrep(findings, errors)), "Semgrep")
 
     # THEN
+    assert re.findall(r"api/x.py:(\d+)`", section) == [str(n) for n in range(10)]
+    assert re.findall(r"`f(\d+).py`", section) == [str(n) for n in range(10, 20)]
+    assert re.findall(r"[-|] \.\.\. and \d+", section) == more[::-1]
+
+
+@pytest.mark.parametrize(("exit_code", "blocks"), [("0", ""), ("1", " blocks the merge")])
+def test_semgrep_section_holds_findings_and_scan_errors(
+    tmp_path: Path, exit_code: str, blocks: str
+) -> None:
+    """Findings, partly parsed files and other errors come in one order, blocking or not."""
+    # GIVEN
+    errors = [_parse_error("a.py", [[1, 2]]), _parse_error(None, [], "Rule parse error")]
+
+    # WHEN
+    comment = _comment(tmp_path, _semgrep([_finding()], errors), semgrep_exit=exit_code)
+
+    # THEN
+    notes = "Error, 1 file only partly scanned, 1 other scan error"
+    assert _title(comment) == f"Semgrep 1 ({notes}){blocks}"
     assert _section(comment, "Semgrep") == (
-        "The report lists no findings. The workflow run and the platform show why the scan "
-        f"blocks.\n\n{SEMGREP_LINKS}"
+        "| Severity | Count |\n| --- | --- |\n| Error | 1 |\n\n"
+        "| Not fully parsed | Lines |\n| --- | --- |\n| `a.py` | 1-2 |\n\n"
+        f"{NOTE}\n\nOther scan errors: 1.\n\n"
+        f"- `api/x.py:3` python.rule (ERROR, confidence HIGH)\n\n{SEMGREP_LINKS}"
     )
 
 
 def test_semgrep_parse_errors_are_grouped_by_file(tmp_path: Path) -> None:
-    """Parse errors give one row per file with its distinct ranges; other errors are counted."""
+    """Each kind of parse error gives its file one row; anything else is another error."""
     # GIVEN
     report = _semgrep(
         errors=[
             _parse_error("b.py", [[7, 9]]),
-            _parse_error("a.py", [[4, 4], [1, 3]]),
-            _parse_error("a.py", [[4, 4]], kind="Syntax error"),
-            {"path": "c.py", "type": "Lexical error", "lines": [[1], ["1", "2"], None]},
-            _parse_error("e.py", [], kind="Timeout"),
+            _parse_error("a.py", [[4, 4], [1, 3]], "Syntax error"),
+            _parse_error("a.py", [[4, 4]]),
+            _parse_error("c.py", [[1], ["1", "2"], [True, 2], [1.0, 2], None], "Lexical error"),
+            _parse_error("d.py", [], "Other syntax error"),
+            _parse_error("e.py", [[2, 2]], "AST builder error"),
+            _parse_error("f.py", [], "Timeout"),
             _parse_error("", []),
             None,
+            "x",
         ]
     )
 
@@ -231,28 +283,9 @@ def test_semgrep_parse_errors_are_grouped_by_file(tmp_path: Path) -> None:
     assert section == (
         "No new findings.\n\n"
         "| Not fully parsed | Lines |\n| --- | --- |\n"
-        "| `a.py` | 1-3, 4 |\n| `b.py` | 7-9 |\n| `c.py` | - |\n\n"
-        "Semgrep could not parse these lines, so no rule looked at them. The base commit is "
-        "scanned too, so a range can refer to the file before this pull request.\n\n"
-        f"Other scan errors: 3.\n\n{SEMGREP_LINKS}"
+        "| `a.py` | 1-3, 4 |\n| `b.py` | 7-9 |\n| `c.py` | - |\n| `d.py` | - |\n| `e.py` | 2 |\n\n"
+        f"{NOTE}\n\nOther scan errors: 4.\n\n{SEMGREP_LINKS}"
     )
-
-
-def test_semgrep_lists_stop_at_ten(tmp_path: Path) -> None:
-    """Both lists show ten entries, the most severe findings first, and count the rest."""
-    # GIVEN two errors behind ten warnings
-    findings = [_finding("WARNING")] * 10 + [_finding("ERROR", "late.py")] * 2
-    errors = [_parse_error(f"f{index:02}.py", [[1, 1]]) for index in range(11)]
-
-    # WHEN
-    section = _section(_comment(tmp_path, _semgrep(findings, errors)), "Semgrep")
-
-    # THEN
-    assert section.count("- `late.py:3`") == 2
-    assert section.count("- `api/x.py:3`") == 8
-    assert "\n- ... and 2 more\n" in section
-    assert section.count("| 1 |") == 10
-    assert "\n| ... and 1 more | |\n" in section
 
 
 def test_semgrep_odd_and_hostile_values_stay_inert(tmp_path: Path) -> None:
@@ -260,30 +293,58 @@ def test_semgrep_odd_and_hostile_values_stay_inert(tmp_path: Path) -> None:
     # GIVEN missing and wrongly typed fields, a lone surrogate and Markdown in every value
     odd = {"path": 5, "start": [], "check_id": None, "extra": {"severity": None}}
     hostile = _finding(HOSTILE_TOKEN, HOSTILE_PATH, 1, HOSTILE_TOKEN, HOSTILE_TOKEN)
-    findings = [None, {}, odd, _finding(path="a\ud800.py"), hostile]
+    findings = [None, {}, "x", odd, hostile, _finding(path="a\ud800.py")]
+    findings += [_finding(line=True), _finding(line=1.5)]
 
     # WHEN
     comment = _comment(tmp_path, _semgrep(findings, [_parse_error(HOSTILE_PATH, [[1, 1]])]))
 
     # THEN
     token = "rule--x--octocatahttp//e"
-    assert comment.count("- `?:?` ? (unknown, confidence unknown)") == 3
+    assert comment.count("- `?:?` ? (unknown, confidence unknown)") == 4
+    assert comment.count("- `api/x.py:?` python.rule") == 2
     assert "- `a?.py:3`" in comment
     assert f"- `abc|d<!-- x -->@octocat.py:1` {token} ({token}, confidence {token})" in comment
     assert "| `abc\\|d<!-- x -->@octocat.py` | 1 |" in comment
     assert f"| {token.capitalize()} | 1 |" in comment
 
 
-def test_missing_argument_exits_with_status_2() -> None:
+@pytest.mark.parametrize("option", ["semgrep-report", "semgrep-exit", "run-url", "output"])
+def test_missing_argument_exits_with_status_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], option: str
+) -> None:
     """Every option is required."""
-    # GIVEN no arguments
+    # GIVEN the command line without one option and its value
+    args = _arguments(tmp_path)
+    at = args.index(f"--{option}")
 
     # WHEN
     with pytest.raises(SystemExit) as stop:
-        scan.main([])
+        scan.main(args[:at] + args[at + 2 :])
 
     # THEN
     assert stop.value.code == 2
+    assert f"required: --{option}" in capsys.readouterr().err
+
+
+def test_workflow_posts_what_the_script_builds_with_the_least_rights() -> None:
+    """The posting job looks for the script's marker, and only it may write."""
+    # GIVEN
+    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
+    workflow = (ROOT / ".github" / "workflows" / "semgrep.yml").read_text(encoding="utf-8")
+    jobs = yaml.safe_load(workflow)["jobs"].values()
+    runs = [(job, step) for job in jobs for step in job["steps"] if "run" in step]
+
+    # WHEN
+    [(build, script)] = [(j, s) for j, s in runs if "scripts/ci/scan_summary.py" in s["run"]]
+    [(post, poster)] = [(j, s) for j, s in runs if "/comments" in s["run"]]
+
+    # THEN
+    assert re.findall(r"marker='([^']*)'", poster["run"]) == [scan.MARKER]
+    assert build["permissions"] == {"contents": "read"}
+    assert post["permissions"] == {"pull-requests": "write"}
+    assert not any("actions/checkout" in step.get("uses", "") for step in post["steps"])
+    assert script["env"]["REPORT"].startswith("${{ runner.temp }}/")
 
 
 def test_unwritable_output_exits_with_status_1(
