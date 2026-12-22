@@ -24,7 +24,7 @@ from typing import Any
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
-from api.assistant.errors import MissingFileError
+from api.assistant.errors import MissingFileError, SetupError
 from api.assistant.rag.chunkers import ChunkerConfig, split
 from api.assistant.rag.enrich import chunk_key
 from api.assistant.rag.models import make_embeddings
@@ -243,6 +243,7 @@ def _run_missing(args: argparse.Namespace, settings: Settings, repo_root: Path) 
     :param settings: Application settings.
     :param repo_root: Repository root.
     :raises MissingFileError: If the folder of args.out does not exist.
+    :raises SetupError: If args.out is a folder.
     """
     config = ChunkerConfig(strategy=args.strategy, size=args.size, overlap_pct=args.overlap_pct)
     documents = load_corpus(settings, repo_root, args.wave)
@@ -257,6 +258,8 @@ def _run_missing(args: argparse.Namespace, settings: Settings, repo_root: Path) 
             Path(args.out).write_text(document, encoding="utf-8")
         except FileNotFoundError:
             raise MissingFileError(f"the folder of --out does not exist: {args.out}") from None
+        except IsADirectoryError:
+            raise SetupError(f"--out is a folder, not a file: {args.out}") from None
 
 
 def _run_merge(new_captions: dict[str, str], settings: Settings, repo_root: Path) -> None:

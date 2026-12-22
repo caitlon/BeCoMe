@@ -41,10 +41,13 @@ def _overlap(config: ChunkerConfig) -> int:
 
     :param config: size and overlap_pct.
     :return: The overlap in characters.
-    :raises SetupError: If the overlap is larger than the chunk.
+    :raises SetupError: If the splitter would refuse the size or the overlap.
     """
-    if config.overlap_pct > 100:
-        raise SetupError(f"an overlap of {config.overlap_pct} percent is larger than the chunk")
+    if config.size < 1 or not 0 <= config.overlap_pct <= 100:
+        raise SetupError(
+            f"no chunk of {config.size} characters with an overlap of {config.overlap_pct} "
+            "percent: the size must be at least 1 and the overlap 0 to 100"
+        )
     return int(config.size * config.overlap_pct / 100)
 
 

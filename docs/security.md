@@ -1121,9 +1121,10 @@ restores only the server loop and the two hooks. Four operator scripts in `scrip
 `setup_logging`, which would ship an operator's run to the drain. They call `install_process_hook`
 alone, once their imports are done. A record then goes through the last-resort handler with its reducing formatter and filter, and an
 exception that ends the script is printed as a record too. The operator sees the type, the frames
-with their source lines and the masked first line of a database error. The scripts' own
-checks of a setting, a file or an argument raise `SetupError`, which keeps its message: it names
-settings, files, modes, counts and arguments, and no content of a file. An exception that ends a thread or a finaliser of
+with their source lines and the masked first line of a database error. A
+`SetupError`, which most checks of a setting, a file or an argument raise, keeps its message: it
+names settings, files, modes, counts and arguments, and no content of a file. The other checks end
+the script through the argument parser or `SystemExit`, which print their own text. An exception that ends a thread or a finaliser of
 a script is still printed by the interpreter. What the scripts print on success goes to stdout and
 does not change.
 

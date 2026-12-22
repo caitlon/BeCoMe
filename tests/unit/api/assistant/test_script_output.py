@@ -194,7 +194,22 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
         (
             "captions.py",
             ["missing", "--strategy", "recursive", "--overlap-pct", "200"],
-            "SetupError: an overlap of 200 percent is larger than the chunk",
+            "SetupError: no chunk of 500 characters with an overlap of 200 percent",
+        ),
+        (
+            "captions.py",
+            ["missing", "--strategy", "recursive", "--size", "0"],
+            "SetupError: no chunk of 0 characters",
+        ),
+        (
+            "eval_retrieval.py",
+            ["--collection", "docs_x", "--golden-set", "."],
+            "SetupError: golden set is a folder, not a file: .",
+        ),
+        (
+            "captions.py",
+            ["missing", "--strategy", "fixed", "--out", "."],
+            "SetupError: --out is a folder, not a file: .",
         ),
         (
             "captions.py",
@@ -223,7 +238,7 @@ def test_a_run_that_cannot_start_says_what_to_put_right(tmp_path, script, argume
 @pytest.mark.parametrize(
     ("content", "said"),
     [
-        (None, "IsADirectoryError"),
+        (None, "SetupError: captions file is a folder, not a file: "),
         ('{"key": sentinel}', "SetupError: captions file is not valid JSON at line 1 column 9: "),
     ],
 )

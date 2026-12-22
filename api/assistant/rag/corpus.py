@@ -275,8 +275,8 @@ def _walk_local(
     :param local_manifest: Path to the manifest JSON file, or None for no local layer.
     :return: One CorpusSource per manifest entry.
     :raises MissingFileError: If local_manifest is given but does not exist.
-    :raises SetupError: If the manifest is not valid JSON, an entry resolves outside every allowed root, or its
-        suffix maps to no known Kind.
+    :raises SetupError: If the manifest cannot be read as JSON, an entry resolves outside every
+        allowed root, or its suffix maps to no known Kind.
     """
     if local_manifest is None:
         return []
@@ -323,12 +323,15 @@ def read_json_file(what: str, path: Path) -> Any:
     :param path: Where the setting puts it.
     :return: The parsed document.
     :raises MissingFileError: If there is no file at that path.
-    :raises SetupError: If the file is not valid JSON. The message has the position only.
+    :raises SetupError: If the path is a folder, or the file is not valid JSON. The message has
+        the position only.
     """
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except FileNotFoundError:
         raise MissingFileError(f"{what} not found: {path}") from None
+    except IsADirectoryError:
+        raise SetupError(f"{what} is a folder, not a file: {path}") from None
     except json.JSONDecodeError as exc:
         raise SetupError(
             f"{what} is not valid JSON at line {exc.lineno} column {exc.colno}: {path}"

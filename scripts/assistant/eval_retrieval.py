@@ -74,12 +74,15 @@ def _load_golden_set(path: Path) -> list[dict[str, Any]]:
     :param path: Path to golden_set.jsonl.
     :return: One dict per entry, in file order.
     :raises MissingFileError: If the file does not exist.
-    :raises SetupError: If a line is not valid JSON. The message has its number only.
+    :raises SetupError: If the path is a folder, or a line is not valid JSON. The message has
+        the number of the line only.
     """
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
         raise MissingFileError(f"golden set not found: {path}") from None
+    except IsADirectoryError:
+        raise SetupError(f"golden set is a folder, not a file: {path}") from None
     entries = []
     for number, line in enumerate(lines, start=1):
         if line.strip():
