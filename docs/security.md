@@ -918,13 +918,12 @@ has unusable claims (`malformed`) stay at DEBUG: visitors and active sessions ca
 all day, and a string that is no token says nothing about the application. A signed token with
 unusable claims, such as one issued in the future, lands under `malformed` too. A token that is not
 signed with the application's key and algorithm (`bad_signature`) is a WARNING. After a change of
-`SECRET_KEY` the next request of every open session causes one; otherwise the token was made
-elsewhere.
-Anyone can send such a token without signing in, and the request limits count per address and path,
-so they do not cap these records: one record alone is no alarm. The caller gets the same answer in
-each case. A refresh token that fails these checks writes the same record. A token that validates
-for a user who no longer exists (`user_not_found`) is a WARNING with the user id, because deleting
-an account invalidates its tokens.
+`SECRET_KEY` every open session that sends a request causes at least one; otherwise the token was
+made elsewhere. Anyone can send such a token without signing in, and the request limits count per
+address and path, so they do not cap these records: one record alone is no alarm. The caller gets
+the same answer in each case. A refresh token that fails these checks writes the same record. A
+token that validates for a user who no longer exists (`user_not_found`) is a WARNING with the user
+id, because deleting an account invalidates its tokens.
 
 Unhandled errors hit a catch-all `500` handler and, when `SENTRY_DSN` carries a value,
 Sentry. The handler's `unhandled_exception` record carries `exception_type`, the class of the
