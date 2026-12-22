@@ -29,6 +29,7 @@ from api.assistant.rag.enrich import chunk_key
 from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.pipeline import load_captions, load_corpus
 from api.config import Settings, get_settings
+from api.error_hooks import install_process_hook
 
 
 def _read_captions_or_empty(settings: Settings, repo_root: Path) -> dict[str, str]:
@@ -312,4 +313,5 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
+    install_process_hook()
     _main()

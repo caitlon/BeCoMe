@@ -14,6 +14,7 @@ from pathlib import Path
 import psycopg
 from langchain_core.documents import Document
 
+from api.assistant.errors import MissingFileError, SetupError
 from api.assistant.rag.chunkers import ChunkerConfig, split
 from api.assistant.rag.corpus import build_manifest
 from api.assistant.rag.enrich import ContextMode, chunk_key, enrich
@@ -217,20 +218,22 @@ def load_captions(settings: Settings, repo_root: Path) -> dict[str, str]:
         from here, the same way assistant_private_corpus_manifest does - an
         absolute path wins the join.
     :return: chunk_key(chunk's own text) -> caption, as read from that file.
-    :raises FileNotFoundError: If assistant_captions_file is set but does not resolve
+    :raises MissingFileError: If assistant_captions_file is set but does not resolve
         to an existing file.
-    :raises ValueError: If assistant_captions_file is not set, or the file's content
+    :raises SetupError: If assistant_captions_file is not set, or the file's content
         is not a JSON object mapping strings to strings.
     """
     if not settings.assistant_captions_file:
-        raise ValueError(
+        raise SetupError(
             "no captions file configured: set ASSISTANT_CAPTIONS_FILE to build a "
             "'captions' collection"
         )
     path = repo_root / settings.assistant_captions_file
+    if not path.is_file():
+        raise MissingFileError(f"captions file not found: {path}")
     data = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(data, dict) or not all(isinstance(value, str) for value in data.values()):
-        raise ValueError(f"{path}: captions file must be a JSON object of strings to strings")
+        raise SetupError(f"{path}: captions file must be a JSON object of strings to strings")
     return data
 
 
@@ -333,7 +336,7 @@ async def build_collection(
         total = len(chunks)
         missing = sum(1 for chunk in chunks if chunk_key(chunk.page_content) not in captions)
         if chunks and missing == total:
-            raise ValueError(
+            raise SetupError(
                 f"{missing} of {total} chunks have no matching caption; the captions "
                 "file probably belongs to another corpus revision or chunker"
             )

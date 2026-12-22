@@ -1,4 +1,4 @@
-"""Tests of what the two operator scripts write when something in a run fails.
+"""Tests of what the operator scripts write when something in a run fails.
 
 Each script runs as ``__main__`` in a process of its own, with the call that would reach a
 database or a model server replaced. No test opens a connection.
@@ -18,17 +18,15 @@ from tests import network_guard
 _ROOT = Path(__file__).resolve().parents[4]
 _SCRIPTS = _ROOT / "scripts" / "assistant"
 
-# Logs an exception as the application and as a library would, then ends
-# the run as ``MODE`` says: with the exception itself or with a finished build.
+# Runs a script, with the function ``PATCHED`` names replaced by one that logs an exception as
+# the application and as a library would, and then raises, or finishes a build.
 _RUN = """
-import logging, os, runpy, sys
+import importlib, logging, os, runpy, sys
 
 from tests import network_guard
 
 network_guard.install()
 
-script, patched, *arguments = sys.argv[1:]
-module, name = patched.rsplit(".", 1)
 marker = os.environ["MARKER"]
 
 
@@ -40,31 +38,25 @@ def report():
         logging.getLogger("some_library").warning("lost %s", exc, exc_info=True)
 
 
-async def build(*args, **kwargs):
-    from api.assistant.rag.pipeline import BuildReport
-
-    report()
-    if os.environ["MODE"] == "fail":
-        raise RuntimeError(marker)
-    return BuildReport(chunk_count=5, flagged=[])
-
-
-def engine(url):
+def fail(*args, **kwargs):
     report()
     raise RuntimeError(marker)
 
 
-setattr(__import__(module, fromlist=[name]), name, build if name == "build_collection" else engine)
-sys.argv = [script, *arguments]
-runpy.run_path(script, run_name="__main__")
-"""
+async def build(*args, **kwargs):
+    from api.assistant.rag.pipeline import BuildReport
 
-_INGEST = (
-    "ingest.py",
-    "api.assistant.rag.pipeline.build_collection",
-    ["--name", "docs_x", "--strategy", "fixed"],
-)
-_EVAL = ("eval_retrieval.py", "api.assistant.rag.store.make_engine", ["--collection", "docs_x"])
+    report()
+    return BuildReport(chunk_count=5, flagged=[])
+
+
+if os.environ["PATCHED"]:
+    module, name = os.environ["PATCHED"].rsplit(".", 1)
+    stand_in = {"fail": fail, "build": build}[os.environ["STAND_IN"]]
+    setattr(importlib.import_module(module), name, stand_in)
+sys.argv = sys.argv[1:]
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
 
 
 class _Ended(NamedTuple):
@@ -75,20 +67,27 @@ class _Ended(NamedTuple):
     err: str
 
 
-def _run(tmp_path: Path, call: tuple[str, str, list[str]], marker: str, mode: str) -> _Ended:
-    """Run a script with a bare environment, away from any ``.env`` and from the network."""
-    script, patched, arguments = call
+def _run(
+    tmp_path: Path, script: str, *arguments: str, patched: str = "", stand_in: str = "", **env: str
+) -> tuple[_Ended, str]:
+    """Run a script with a bare environment, away from any ``.env`` and from the network.
+
+    :return: How it ended, and the marker its exceptions held.
+    """
+    marker = f"sentinel-{uuid.uuid4().hex}"
     refused = tmp_path / "refused.jsonl"
     result = subprocess.run(  # noqa: S603 - fixed argv, no shell; sys.executable is trusted
-        [sys.executable, "-c", _RUN, str(_SCRIPTS / script), patched, *arguments],
+        [sys.executable, "-c", _RUN, str(_SCRIPTS / script), *arguments],
         cwd=tmp_path,
         env={
             "PATH": os.environ["PATH"],
             "PYTHONPATH": str(_ROOT),
             "SECRET_KEY": uuid.uuid4().hex,
             "MARKER": marker,
-            "MODE": mode,
+            "PATCHED": patched,
+            "STAND_IN": stand_in,
             network_guard.LOG_ENV: str(refused),
+            **env,
         },
         capture_output=True,
         text=True,
@@ -96,27 +95,49 @@ def _run(tmp_path: Path, call: tuple[str, str, list[str]], marker: str, mode: st
         check=False,
     )
     assert not refused.exists(), refused.read_text()
-    return _Ended(result.returncode, result.stdout, result.stderr)
+    return _Ended(result.returncode, result.stdout, result.stderr), marker
 
 
-@pytest.mark.parametrize("call", [_INGEST, _EVAL], ids=["ingest", "eval_retrieval"])
-def test_a_failed_run_names_its_exceptions_without_their_text(tmp_path, call):
+@pytest.mark.parametrize(
+    ("script", "arguments", "patched"),
+    [
+        (
+            "ingest.py",
+            ["--name", "docs_x", "--strategy", "fixed"],
+            "api.assistant.rag.pipeline.build_collection",
+        ),
+        ("eval_retrieval.py", ["--collection", "docs_x"], "api.assistant.rag.store.make_engine"),
+        (
+            "captions.py",
+            ["missing", "--strategy", "fixed"],
+            "api.assistant.rag.pipeline.load_corpus",
+        ),
+        ("seed_eval_fixtures.py", ["--password", "x"], "api.db.engine.create_db_and_tables"),
+    ],
+)
+def test_a_failed_run_names_its_exceptions_without_their_text(tmp_path, script, arguments, patched):
     """
     GIVEN a run in which the application and a library log an exception that holds a marker
     WHEN the run then ends on another exception with that marker
     THEN the script exits with 1 and prints nothing on stdout
     AND stderr has each record, the types and the frame that raised, without the marker
     """
-    marker = f"sentinel-{uuid.uuid4().hex}"
-
-    ended = _run(tmp_path, call, marker, "fail")
+    ended, marker = _run(
+        tmp_path,
+        script,
+        *arguments,
+        patched=patched,
+        stand_in="fail",
+        ASSISTANT_CAPTIONS_FILE="captions.json",
+        DATABASE_URL="sqlite:///never-opened.db",
+    )
 
     assert ended.code == 1, ended.err
     assert ended.out == ""
     assert "own record\n" in ended.err
     assert "lost %s [" in ended.err
     assert "Unhandled exception ended the process\n" in ended.err
-    assert "in _main" in ended.err
+    assert "in fail\n" in ended.err
     assert ended.err.rstrip().endswith("RuntimeError")
     assert marker not in ended.err
 
@@ -127,9 +148,53 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
     WHEN the ingest script ends
     THEN stdout is the count line alone, and the marker is not on stderr
     """
-    marker = f"sentinel-{uuid.uuid4().hex}"
-
-    ended = _run(tmp_path, _INGEST, marker, "succeed")
+    ended, marker = _run(
+        tmp_path,
+        "ingest.py",
+        "--name",
+        "docs_x",
+        "--strategy",
+        "fixed",
+        patched="api.assistant.rag.pipeline.build_collection",
+        stand_in="build",
+    )
 
     assert (ended.code, ended.out) == (0, "Built collection 'docs_x': 5 chunks\n")
     assert marker not in ended.err
+
+
+@pytest.mark.parametrize(
+    ("script", "arguments", "said"),
+    [
+        (
+            "ingest.py",
+            ["--name", "docs_x", "--strategy", "fixed", "--context", "captions"],
+            "SetupError: no captions file configured: set ASSISTANT_CAPTIONS_FILE",
+        ),
+        (
+            "ingest.py",
+            ["--name", "Not-A-Name", "--strategy", "fixed"],
+            "SetupError: collection name 'Not-A-Name' is not a plain identifier",
+        ),
+        (
+            "eval_retrieval.py",
+            ["--collection", "docs_x"],
+            "SetupError: ASSISTANT_VECTOR_DB_URL is not set",
+        ),
+        (
+            "eval_retrieval.py",
+            ["--collection", "docs_x", "--golden-set", "missing.jsonl"],
+            "MissingFileError: golden set not found: missing.jsonl",
+        ),
+    ],
+)
+def test_a_run_that_cannot_start_says_what_to_put_right(tmp_path, script, arguments, said):
+    """
+    GIVEN a setting, a file or an argument that is missing or wrong
+    WHEN the script runs
+    THEN it exits with 1 and stderr says which one it is
+    """
+    ended, _ = _run(tmp_path, script, *arguments)
+
+    assert ended.code == 1
+    assert said in ended.err

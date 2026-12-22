@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from api.assistant.errors import MissingFileError, SetupError
+
 Layer = Literal["public", "local"]
 Kind = Literal["markdown", "i18n_json", "text", "pdf", "latex"]
 
@@ -130,7 +132,7 @@ def _walk_docs(repo_root: Path, wave: int) -> list[CorpusSource]:
     :param repo_root: Repository root.
     :param wave: Wave number stamped on every source this call produces.
     :return: One CorpusSource per markdown file under docs/, EXCLUDED_PUBLIC omitted.
-    :raises ValueError: If a walked file's resolved path is outside repo_root - a
+    :raises SetupError: If a walked file's resolved path is outside repo_root - a
         symlink pointing out of the repository would otherwise pull an arbitrary file
         into the public layer.
     """
@@ -145,7 +147,7 @@ def _walk_docs(repo_root: Path, wave: int) -> list[CorpusSource]:
         # does: Path.is_relative_to only compares path parts, so a symlink climbing
         # out of the repository would otherwise pass as being inside repo_root.
         if not resolved.is_relative_to(resolved_root):
-            raise ValueError(
+            raise SetupError(
                 f"{md_file}: resolves to {resolved}, which is outside the repository root"
             )
         if is_excluded_public(resolved, resolved_root):
@@ -272,15 +274,15 @@ def _walk_local(
         entry must resolve, symlinks and ".." included, to one of these or below it.
     :param local_manifest: Path to the manifest JSON file, or None for no local layer.
     :return: One CorpusSource per manifest entry.
-    :raises FileNotFoundError: If local_manifest is given but does not exist.
-    :raises ValueError: If an entry resolves outside every allowed root, or its
+    :raises MissingFileError: If local_manifest is given but does not exist.
+    :raises SetupError: If an entry resolves outside every allowed root, or its
         suffix maps to no known Kind.
     """
     if local_manifest is None:
         return []
     manifest_path = _resolve(repo_root, str(local_manifest))
     if not manifest_path.is_file():
-        raise FileNotFoundError(f"local corpus manifest not found: {manifest_path}")
+        raise MissingFileError(f"local corpus manifest not found: {manifest_path}")
     # Compared after resolve(): Path.is_relative_to only compares path parts, so
     # "wave-1/../../../.ssh/config" would otherwise pass as being under the corpus.
     allowed_roots = [_resolve(repo_root, str(root)).resolve() for root in private_dirs]
@@ -290,13 +292,13 @@ def _walk_local(
         path = _resolve(manifest_path.parent, entry["path"])
         real_path = path.resolve()
         if not any(real_path.is_relative_to(root) for root in allowed_roots):
-            raise ValueError(
+            raise SetupError(
                 f"local corpus manifest entry {entry['path']!r} resolves to {real_path}, "
                 "which is outside every root in assistant_private_corpus_dirs"
             )
         kind = _KIND_BY_SUFFIX.get(path.suffix.lower())
         if kind is None:
-            raise ValueError(
+            raise SetupError(
                 f"local corpus manifest entry {entry['path']!r} has an unsupported "
                 f"suffix {path.suffix!r}"
             )

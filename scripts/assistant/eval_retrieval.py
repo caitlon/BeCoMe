@@ -32,6 +32,7 @@ from typing import Any
 import psycopg
 from psycopg.errors import UndefinedTable
 
+from api.assistant.errors import MissingFileError, SetupError
 from api.assistant.rag.corpus import build_manifest
 from api.assistant.rag.models import LlamaServerReranker, make_chat_model, make_embeddings
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig, RetrievedChunk
@@ -49,7 +50,7 @@ def _title_to_path(repo_root: Path) -> dict[str, str]:
     :param repo_root: Repository root.
     :return: {title: repo-relative path}, public layer only (the golden set's
         questions are all answerable from public docs).
-    :raises ValueError: If two public sources share the same title - this mapping
+    :raises SetupError: If two public sources share the same title - this mapping
         could then not tell which path a chunk with that title actually came from.
     """
     sources = build_manifest(repo_root=repo_root, private_dirs=[])
@@ -59,10 +60,9 @@ def _title_to_path(repo_root: Path) -> dict[str, str]:
             continue
         path = source.path.relative_to(repo_root).as_posix()
         if source.title in title_to_path:
-            raise ValueError(
-                f"two public corpus sources share the title {source.title!r} "
-                f"({title_to_path[source.title]} and {path}); give one of them a "
-                "distinct heading"
+            raise SetupError(
+                f"two public corpus sources share a title ({title_to_path[source.title]} and "
+                f"{path}); give one of them a distinct heading"
             )
         title_to_path[source.title] = path
     return title_to_path
@@ -73,7 +73,10 @@ def _load_golden_set(path: Path) -> list[dict[str, Any]]:
 
     :param path: Path to golden_set.jsonl.
     :return: One dict per entry, in file order.
+    :raises MissingFileError: If the file does not exist.
     """
+    if not path.is_file():
+        raise MissingFileError(f"golden set not found: {path}")
     return [
         json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()
     ]
@@ -148,12 +151,12 @@ async def _evaluate(
     :param title_to_path: _title_to_path()'s mapping.
     :return: {"per_query": [...], "hit_at_1": ..., "hit_at_3": ..., "hit_at_5": ...,
         "mrr": ..., "ndcg_at_5": ...} - the last five averaged over all entries.
-    :raises ValueError: If entries is empty (an empty or blank golden set) - there
+    :raises SetupError: If entries is empty (an empty or blank golden set) - there
         would be nothing to average, and dividing by the query count would otherwise
         raise ZeroDivisionError instead of a message that says what is actually wrong.
     """
     if not entries:
-        raise ValueError("the golden set is empty; nothing to evaluate")
+        raise SetupError("the golden set is empty; nothing to evaluate")
     per_query = []
     for entry in entries:
         gold_paths = frozenset(source["path"] for source in entry["gold_sources"])
@@ -209,12 +212,12 @@ def _require_collection_versions(
     :param row: _fetch_collection_row()'s result.
     :param name: The collection name, for the error message.
     :return: row, unwrapped.
-    :raises ValueError: If row is None - a report with no app_version or corpus_version
+    :raises SetupError: If row is None - a report with no app_version or corpus_version
         cannot be traced back to what corpus and application code produced it, which is
         the reason assistant_collections records them in the first place (pipeline.py).
     """
     if row is None:
-        raise ValueError(
+        raise SetupError(
             f"no assistant_collections registry row for collection {name!r}; run the "
             "ingest CLI for it first, so this report can be traced to an app and corpus "
             "version"
@@ -321,7 +324,7 @@ def _parse_args() -> argparse.Namespace:
 async def _main() -> None:
     """Evaluate one collection against the golden set and write a JSON report.
 
-    :raises ValueError: If the golden set is empty, or the collection has no
+    :raises SetupError: If the golden set is empty, or the collection has no
         assistant_collections registry row (_evaluate, _require_collection_versions).
     """
     args = _parse_args()

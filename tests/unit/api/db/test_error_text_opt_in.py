@@ -1,7 +1,7 @@
 """Tests of the opt-in that lets a class keep the first line of its message.
 
-A class marked with ``keeps_its_message`` is for messages built from type names and code
-places. Only the exact class keeps its message in a traceback.
+A class marked with ``keeps_its_message`` is for messages built from type names, code places,
+counts and the names an operator chose. Only the exact class keeps its message in a traceback.
 """
 
 import logging
@@ -10,7 +10,7 @@ import uuid
 
 import pytest
 
-from api.assistant.errors import AssistantTurnFailedError
+from api.assistant.errors import AssistantTurnFailedError, MissingFileError, SetupError
 from api.db import error_text
 from api.db.error_text import (
     ExcInfo,
@@ -21,6 +21,14 @@ from api.db.error_text import (
 from api.logging_config import JsonLogFormatter, SafeTextFormatter
 
 _MODULE = __name__
+
+# Every class that may keep its message, with the reason. A class joins only with a message that
+# holds nothing a user, a row, a file's content or another exception wrote.
+_MAY_KEEP = {
+    AssistantTurnFailedError: "names the type and the place of the exception it stands in for",
+    SetupError: "tells the operator which setting, file, argument or count stopped the run",
+    MissingFileError: "names the path a setting or an argument gave",
+}
 
 
 class _PlacesError(Exception):
@@ -60,13 +68,33 @@ def _raised(error: BaseException) -> ExcInfo:
         return sys.exc_info()
 
 
-def test_the_marked_classes_are_exactly_the_one_of_the_assistant():
+def test_only_the_listed_classes_keep_their_message():
     """
     GIVEN the module that defines the assistant's errors is imported
     WHEN the set of classes that keep their message is read
-    THEN it holds the failed-turn error and no other class
+    THEN it holds the listed classes and no other, so a new mark needs a reason here
     """
-    assert {AssistantTurnFailedError} == error_text._KEEPING_THEIR_MESSAGE
+    assert set(_MAY_KEEP) == error_text._KEEPING_THEIR_MESSAGE
+
+
+@pytest.mark.parametrize("kind", [SetupError, MissingFileError])
+def test_a_setup_error_is_a_value_error_that_drops_what_is_behind_it(kind, text: str):
+    """
+    GIVEN a setup error raised over another exception that holds a text
+    WHEN its traceback is formatted
+    THEN the setup error's own message is there and the other exception's is not
+    """
+    try:
+        try:
+            raise RuntimeError(text)
+        except RuntimeError:
+            raise kind("set THIS_SETTING")  # noqa: B904 - the context is what the test needs
+    except ValueError:
+        printed = format_exception_safely(sys.exc_info())
+
+    assert printed is not None
+    assert printed.endswith(f"{kind.__name__}: set THIS_SETTING")
+    assert text not in printed
 
 
 class TestAMarkedClass:
