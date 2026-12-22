@@ -160,8 +160,9 @@ jobs:
     name: semgrep/summary
     needs: semgrep
     runs-on: ubuntu-24.04
-    # The script waits up to four minutes for CodeQL.
-    timeout-minutes: 10
+    # The script waits up to four minutes for CodeQL, then up to fifteen for the DAST job of
+    # the CI workflow. The comment is posted once, after that.
+    timeout-minutes: 25
     if: >-
       !cancelled() && github.event_name == 'pull_request' &&
       github.actor != 'dependabot[bot]' &&
@@ -169,6 +170,7 @@ jobs:
     permissions:
       contents: read
       security-events: read
+      checks: read
     outputs:
       body: ${{ steps.build.outputs.body }}
 
@@ -200,7 +202,8 @@ jobs:
         run: |
           python3 -I scripts/ci/scan_summary.py --semgrep-report "$REPORT" \
             --semgrep-exit "$SCAN_EXIT" --repo "$REPO" --pr "$PR_NUMBER" --head-sha "$HEAD_SHA" \
-            --base-ref "$BASE_REF" --run-url "$RUN_URL" --wait-seconds 240 --output comment.md
+            --base-ref "$BASE_REF" --run-url "$RUN_URL" --wait-seconds 240 \
+            --dast-wait-seconds 900 --output comment.md
           delimiter="body-$(openssl rand -hex 16)"
           {
             echo "body<<$delimiter"

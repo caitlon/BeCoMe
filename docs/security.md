@@ -1286,10 +1286,12 @@ carries no such rule, and code reaches it only through `dev`.
 
 The summary comment on a pull request counts Semgrep's findings and CodeQL's alerts apart, each by
 severity. For CodeQL it counts the alerts that the pull request adds, not the ones already known on
-its base branch or on `dev`, fixed ones included. The two scans run in separate workflows, so the
-comment waits up to four minutes until CodeQL has reported all three languages for the head commit.
-If a report is missing, a CodeQL analysis failed or GitHub cannot be read, the comment says so
-instead of showing 0.
+its base branch or on `dev`, fixed ones included. It also gives the blocking items and the warnings
+of each dynamic scan, totals only. The scans run in separate workflows, so the comment waits up to
+four minutes until CodeQL has reported all three languages for the head commit, and then up to 15
+minutes more for the dynamic scans. A pull request into `prod` has no dynamic scan. If a report or a
+total is missing, a CodeQL analysis failed or GitHub cannot be read, the comment says so instead of
+showing 0.
 
 Some things are not covered. `dependabot.yml` has a `docker` entry only for the frontend
 image: the Node build stage, pinned to an exact tag, and the nginx stage, pinned to the digest
@@ -1318,9 +1320,9 @@ authentication that is not enforced, on one user's object returned to another us
 alert of Medium risk or higher, on a scan that did not finish, and when the reports could not be
 stored. The API runs in the test profile, with the rate limiter off and the schema made by
 `create_all`, so rate limits are out of its reach. The API scan ignores ZAP's card-number rule
-(10062): random UUIDs trip it and the API holds no payment data. The public log and step summary
-carry totals per tool only, and the full reports go to a private repository with
-`DAST_REPORTS_TOKEN`. That token exists as an Actions secret and as a Dependabot secret, and
+(10062): random UUIDs trip it and the API holds no payment data. The public log, the step summary
+and the summary comment carry totals per tool only, and the full reports go to a private repository
+with `DAST_REPORTS_TOKEN`. That token exists as an Actions secret and as a Dependabot secret, and
 losing the Dependabot copy turns Dependabot pull requests red.
 
 A manual run with `control` set starts an app with one planted fault,

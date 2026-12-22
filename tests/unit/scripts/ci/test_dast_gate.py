@@ -484,6 +484,40 @@ def test_public_output_holds_totals_and_fixed_reasons_only(run, tmp_path, capsys
             assert secret not in text
 
 
+@pytest.mark.parametrize(
+    ("overrides", "totals"),
+    [
+        ({}, "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 0 0 finished"),
+        (
+            {
+                "schemathesis": _schemathesis_report(
+                    [_failure("ST101", HEALTH_PRINT), _failure("ST108", HEALTH_PRINT)]
+                ),
+                "zap_api": _zap_report(_alert("90022", 2)),
+                "zap_web": _zap_report(_alert("100001", 1, WEB_ROOT)),
+            },
+            "schemathesis 1 1 finished; zap-api 1 0 finished; zap-web 0 1 finished",
+        ),
+        (
+            {"zap_web": {"site": []}},
+            "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 1 0 incomplete",
+        ),
+    ],
+    ids=["clean", "findings", "incomplete"],
+)
+def test_totals_go_into_one_notice_and_not_into_the_step_summary(
+    run, tmp_path, capsys, overrides, totals
+):
+    """The log gets one annotation with counts and states, no route, code or reason."""
+    run(**overrides)
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.startswith("::")] == [
+        f"::notice title=DAST totals::{totals}"
+    ]
+    assert "::notice" not in (tmp_path / "github_summary").read_text()
+
+
 def test_parsers_and_shipped_rules(tmp_path):
     """Open fingerprints drop blanks and comments, only IGNORE lines count, and the files agree."""
     rules = tmp_path / "rules.conf"

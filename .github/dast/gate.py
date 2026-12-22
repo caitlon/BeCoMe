@@ -39,7 +39,11 @@ A fingerprint never holds a payload or an id::
 
 Output. The job log and ``$GITHUB_STEP_SUMMARY`` get totals per tool and, for a scan that did
 not complete, one reason out of a fixed list of strings in this file, never text from a report,
-because the repository is public. ``<out dir>/gate.json`` gets the detail with fingerprints and
+because the repository is public. The job log also gets one ``::notice`` line titled
+``DAST totals`` with, for each tool, its blocking items, its warnings and ``finished`` or
+``incomplete``. GitHub keeps it as an annotation of the job, from which
+``scripts/ci/scan_summary.py`` takes the totals for the pull request comment. It is not written
+to the step summary. ``<out dir>/gate.json`` gets the detail with fingerprints and
 stays private. Whatever the reports hold, the script exits 0 and writes ``blocking=<n>`` to
 ``$GITHUB_OUTPUT``; a report it cannot judge counts as one blocking item. The last step of the
 job fails on a value other than 0, including a missing one.
@@ -449,6 +453,20 @@ def summary_lines(results: list[ToolResult]) -> list[str]:
     return lines
 
 
+def totals_notice(results: list[ToolResult]) -> str:
+    """Write the totals as a workflow command, which GitHub keeps as an annotation of the job.
+
+    :param results: The result of each tool
+    :return: One ``::notice`` line with each tool's name, blocking items, warnings and state
+    """
+    totals = []
+    for result in results:
+        counts = result.counts()
+        state = "incomplete" if result.incomplete else "finished"
+        totals.append(f"{result.name} {counts['blocking']} {counts['warnings']} {state}")
+    return f"::notice title=DAST totals::{'; '.join(totals)}"
+
+
 def main(out: Path) -> None:
     """Judge the scans in ``out`` and write the summary, the detail and the job output.
 
@@ -489,6 +507,7 @@ def main(out: Path) -> None:
     blocking = sum(result.counts()["blocking"] for result in results)
     lines = summary_lines(results)
     print("\n".join(lines))
+    print(totals_notice(results))
     summary_file = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary_file:
         with open(summary_file, "a") as handle:
