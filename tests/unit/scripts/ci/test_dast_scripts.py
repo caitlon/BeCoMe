@@ -96,7 +96,7 @@ def _must_not_run(*args: object, **kwargs: object) -> NoReturn:
 
 def _configure_database(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     """Make the fixtures script see the given database URL, and no libpq redirect."""
-    for name in ("PGHOSTADDR", "PGSERVICE"):
+    for name in dast_fixtures.LIBPQ_REDIRECT_VARIABLES:
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(dast_fixtures, "get_settings", lambda: SimpleNamespace(database_url=url))
 
@@ -121,6 +121,7 @@ def test_a_local_database_is_accepted(monkeypatch: pytest.MonkeyPatch, host: str
         f"{SERVER}?host=db.example.test",
         f"{SERVER}?hostaddr=192.0.2.10",
         f"{SERVER}?service=elsewhere",
+        f"{SERVER}?dsn=hostaddr%3D192.0.2.10",
         "postgresql:///become",
         "sqlite:///./become.db",
     ],
@@ -130,6 +131,7 @@ def test_a_local_database_is_accepted(monkeypatch: pytest.MonkeyPatch, host: str
         "host-query",
         "hostaddr-query",
         "service-query",
+        "dsn-query",
         "no-host",
         "sqlite",
     ],
@@ -166,8 +168,15 @@ def test_a_refused_database_stops_the_script_before_it_does_anything(
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("PGHOSTADDR", "192.0.2.10"), ("PGHOSTADDR", "127.0.0.1"), ("PGSERVICE", "elsewhere")],
-    ids=["hostaddr", "local-hostaddr", "service"],
+    [
+        ("PGHOSTADDR", "192.0.2.10"),
+        ("PGHOSTADDR", "127.0.0.1"),
+        ("PGHOSTADDR", ""),
+        ("PGPORT", "6543"),
+        ("PGSERVICE", "elsewhere"),
+        ("PGSERVICE", ""),
+    ],
+    ids=["hostaddr", "local-hostaddr", "empty-hostaddr", "port", "service", "empty-service"],
 )
 def test_a_libpq_redirect_in_the_environment_stops_the_script(
     monkeypatch: pytest.MonkeyPatch,
@@ -188,22 +197,15 @@ def test_a_libpq_redirect_in_the_environment_stops_the_script(
     message = str(stop.value.code)
     printed = capsys.readouterr()
     assert name in message
-    for part in (value, SERVER, PASSWORD, "dastuser", "become"):
+    for part in filter(None, (value, SERVER, PASSWORD, "dastuser", "become")):
         assert part not in message + printed.out + printed.err
     assert list(tmp_path.iterdir()) == []
 
 
-@pytest.mark.parametrize(
-    ("name", "value"),
-    [("PGHOSTADDR", ""), ("PGSERVICE", ""), ("PGHOST", "db.example.test")],
-    ids=["empty-hostaddr", "empty-service", "host"],
-)
-def test_a_variable_that_cannot_move_a_local_url_is_accepted(
-    monkeypatch: pytest.MonkeyPatch, name: str, value: str
-) -> None:
-    """An empty value names no other server, and the URL's host wins over PGHOST."""
+def test_pghost_beside_a_local_url_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The URL's host wins over PGHOST."""
     _configure_database(monkeypatch, SERVER)
-    monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PGHOST", "db.example.test")
 
     dast_fixtures.require_local_database()
 
