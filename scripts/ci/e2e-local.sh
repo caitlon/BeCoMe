@@ -38,8 +38,7 @@ cleanup() {
     echo "  API server stopped"
   fi
   if docker ps -aq -f name="$CONTAINER_NAME" 2>/dev/null | grep -q .; then
-    # -v: the image keeps its data in an anonymous volume that outlives the container.
-    docker rm -f -v "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    docker rm -f -v "$CONTAINER_NAME" >/dev/null 2>&1 || true # -v: its data volume too
     echo "  PostgreSQL container removed"
   fi
   echo "Done."
