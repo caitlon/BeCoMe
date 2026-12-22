@@ -36,6 +36,7 @@ import threading
 import unicodedata
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from itertools import groupby
 from typing import Protocol
 
 from api.assistant.agent.prompt import clean_text
@@ -189,6 +190,54 @@ def _comparable(text: str) -> str:
     if text.isascii():
         return text
     return unicodedata.normalize("NFKC", text).translate(_FOLDED)
+
+
+# The Unicode categories of a letter. Lm is left out: a modifier letter stands beside letters,
+# and PDF text can hold one on its own, such as the caron U+02C7.
+_LETTER_CATEGORIES = frozenset(("Lu", "Ll", "Lt", "Lo"))
+# Greek letters in a row that make a word. A shorter run without an acute accent is read as a
+# symbol of the method or of a formula.
+_MIN_GREEK_WORD = 5
+
+
+def other_script_letters(text: str) -> set[str]:
+    """Collect the letters of a text that are not Latin, in the form names are compared in.
+
+    :param text: Any text.
+    :return: The letters.
+    """
+    if text.isascii():
+        return set()
+    return {
+        char
+        for char in set(_comparable(text))
+        if unicodedata.category(char) in _LETTER_CATEGORIES
+        and not unicodedata.name(char, "").startswith("LATIN ")
+    }
+
+
+def _is_greek_word(run: str) -> bool:
+    """Whether a run of Greek letters is a word: a long one, or one with an acute accent."""
+    return len(run) >= _MIN_GREEK_WORD or "\u0301" in unicodedata.normalize("NFD", run)
+
+
+def holds_other_script(text: str) -> bool:
+    """Whether a text holds writing in which the mask would not find a stored name.
+
+    Not covered: a name respelled in Latin letters (Benesh), a short Greek run without an acute
+    accent and a letter newer than Python's Unicode data.
+
+    :param text: Any text.
+    :return: True for a letter that is neither Latin nor Greek, and for a Greek word.
+    """
+    letters = other_script_letters(text)
+    greek = {char for char in letters if unicodedata.name(char, "").startswith("GREEK ")}
+    if letters - greek:
+        return True
+    if not greek:
+        return False
+    runs = groupby(_comparable(text), greek.__contains__)
+    return any(is_greek and _is_greek_word("".join(run)) for is_greek, run in runs)
 
 
 def _is_word_char(char: str) -> bool:
@@ -426,6 +475,8 @@ class TurnRoster:
 
     :ivar incomplete: True while the turn is about a project whose opinions have not been read
         into the roster, so a name may be missing from it.
+    :ivar other_script: True once the trace was found to hold another script; set and read on
+        the tracing client's worker thread only.
     """
 
     def __init__(self) -> None:
@@ -435,10 +486,25 @@ class TurnRoster:
         self._count = 0
         # True until the opinions of the project the turn is about are read into the roster.
         self.incomplete = False
+        self.other_script = False
         # A position to the position as written and the participants holding it. An acronym is
         # keyed by its exact spelling, any other position case folded.
         self._positions: dict[str, tuple[str, set[int]]] = {}
         self._matcher: _Matcher | None = None
+
+    @property
+    def has_participants(self) -> bool:
+        """Whether the turn has met anyone, past the registration limit too."""
+        with self._lock:
+            return self._count > 0
+
+    def has_other_script_name(self) -> bool:
+        """Whether a participant's name holds a letter that is not Latin.
+
+        A single Greek letter counts here, because a name holds no formula.
+        """
+        with self._lock:
+            return any(other_script_letters(name) for name in self._by_name)
 
     def add(self, opinions: Sequence[Expert]) -> None:
         """Register the experts of a list of opinions.

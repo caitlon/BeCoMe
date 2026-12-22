@@ -20,8 +20,12 @@ of them into the roster, then masks and sends the runs in order. That work runs 
 thread of the client, not on the event loop. Two layers apply: the roster mask, then the
 opinions-block mask by shape (see :func:`~api.assistant.agent.tools.mask_opinion_names`),
 which also runs in the client's anonymizer. A call that cannot be tied to a turn, or that
-cannot be masked, is dropped and never sent as it is. What this costs and leaves open:
+cannot be masked, is dropped and never sent as it is. The mask looks for a name as it is
+stored, so a turn that has participants and holds a letter of a script other than Latin is
+not sent at all (see :func:`~api.assistant.agent.masking.holds_other_script`). What this
+costs and leaves open:
 
+- A turn that has participants and is held in another script leaves no trace.
 - A trace appears in LangSmith only after the turn ends. A process that dies mid-turn loses
   that trace, and so does :func:`shutdown_tracing` for a turn still running.
 - A name is found in its Czech cases and without diacritics. A typo, a diminutive and a form
@@ -42,7 +46,7 @@ import logging
 import threading
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -53,7 +57,7 @@ import langsmith as ls
 from langsmith.anonymizer import CallableNodeProcessor, create_anonymizer
 from langsmith.run_trees import RunTree
 
-from api.assistant.agent.masking import TurnRoster, mask_participants
+from api.assistant.agent.masking import TurnRoster, holds_other_script, mask_participants
 from api.assistant.agent.tools import mask_opinion_names, mask_opinion_rows
 from api.config import Settings
 
@@ -200,6 +204,34 @@ def _masked(op: _Op, roster: TurnRoster) -> _Op:
     return _Op(op.kind, kwargs)
 
 
+def _holds_other_script(ops: Sequence[_Op], roster: TurnRoster) -> bool:
+    """Whether the mask could miss a participant because of the script a turn is written in.
+
+    Each field is read as the JSON text of its value, so that dict keys and every depth count.
+    A field that cannot be written counts as one that holds another script, and is logged with
+    the exception class only.
+
+    :param ops: The calls of a turn.
+    :param roster: The turn's participants.
+    :return: True when a participant's name or anything the calls would carry holds one.
+    """
+    if roster.has_other_script_name():
+        return True
+    try:
+        return any(
+            holds_other_script(json.dumps(op.kwargs[name], default=_plain, ensure_ascii=False))
+            for op in ops
+            for name in _MASKED_FIELDS
+            if op.kwargs.get(name)
+        )
+    except Exception as exc:
+        logger.warning(
+            "LangSmith call could not be read for its script",
+            extra={"event": "assistant_trace_read_failed", "reason": type(exc).__name__},
+        )
+        return True
+
+
 class MaskingClient(ls.Client):
     """A LangSmith client that holds the runs of a turn until the turn ends, then masks them.
 
@@ -208,7 +240,8 @@ class MaskingClient(ls.Client):
     :meth:`release` hands them, in order, to the client's single worker thread, which masks
     each with the turn's roster and sends it. A call for a trace that was released goes to the
     same worker, so it stays behind the held ones. A call that belongs to no known trace, or
-    that cannot be masked, is dropped: the client never sends a call it did not mask. The calls
+    that cannot be masked, is dropped: the client never sends a call it did not mask. A turn
+    that has participants and holds a letter of another script is not sent. The calls
     come from the event loop and from executor threads, so the maps are guarded by a lock.
     """
 
@@ -249,10 +282,7 @@ class MaskingClient(ls.Client):
             self._remember(key, held.roster)
             if held.roster.incomplete:
                 # A name may be missing from the roster: drop the trace, do not send it.
-                logger.info(
-                    "LangSmith trace dropped",
-                    extra={"event": "assistant_trace_dropped", "reason": "roster_incomplete"},
-                )
+                self._log_trace_dropped("roster_incomplete")
                 return
             # Under the lock, so that no late call reaches the worker before this flush.
             self._submit(self._flush, held)
@@ -322,8 +352,16 @@ class MaskingClient(ls.Client):
         self._log_dropped(key, "unknown_trace" if roster is None else "roster_incomplete")
 
     @staticmethod
+    def _log_trace_dropped(reason: str) -> None:
+        """Log that a turn's trace, or the rest of one already sent, is dropped."""
+        logger.info(
+            "LangSmith trace dropped",
+            extra={"event": "assistant_trace_dropped", "reason": reason},
+        )
+
+    @staticmethod
     def _log_dropped(key: str | None, reason: str) -> None:
-        """Log a call dropped for want of a turn.
+        """Log a call dropped before it reached the mask.
 
         The first call with no trace id is logged at WARNING, so that a library that stopped
         sending it cannot drop every update in silence. Every call is logged at DEBUG.
@@ -335,24 +373,37 @@ class MaskingClient(ls.Client):
             extra={"event": "assistant_trace_dropped", "reason": reason},
         )
 
-    def _flush(self, held: _Held) -> None:
+    def _flush(self, held: _Held, reason: str = "other_script") -> None:
         """Mask and send the calls of a turn that ended, in order; runs on the worker.
 
         The opinions blocks of all the calls are read into the roster first, so that a name
         met only in a later run is masked in an earlier one, the question in the root run
-        included. A call that cannot be read here is dropped by the second pass.
+        included. A call that cannot be read here adds nobody. Before the first send, a turn
+        with participants is checked for another script, and one that holds it is marked on its
+        roster and not sent. A call that cannot be masked is dropped as it is met.
+
+        :param reason: The reason the INFO record gives when the script check drops the calls.
         """
         for op in held.ops:
             with contextlib.suppress(Exception):
                 _read_blocks(op, held.roster)
-        for op in held.ops:
-            self._send_masked(op, held.roster)
+        if held.roster.has_participants and _holds_other_script(held.ops, held.roster):
+            held.roster.other_script = True
+            self._log_trace_dropped(reason)
+        else:
+            for op in held.ops:
+                self._send_masked(op, held.roster)
         held.roster.drop_matcher()
 
     def _send_late(self, op: _Op, roster: TurnRoster) -> None:
-        """Mask and send a call that came after its turn, keeping no pattern in its roster."""
-        self._send_masked(op, roster)
-        roster.drop_matcher()
+        """Check, mask and send a call that came after its turn, as the turn's own calls were.
+
+        A call of a turn already dropped for its script is dropped too.
+        """
+        if roster.other_script:
+            self._log_dropped(_trace_key(op.kwargs.get("trace_id")), "other_script")
+            return
+        self._flush(_Held(roster, [op]), reason="other_script_late")
 
     def _send_masked(self, op: _Op, roster: TurnRoster) -> None:
         """Mask a call and send it. A call that cannot be masked is dropped, with a log record

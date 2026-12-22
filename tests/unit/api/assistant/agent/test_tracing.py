@@ -975,6 +975,236 @@ class TestReleaseWorker:
         client.drain(1)
 
 
+@pytest.fixture
+def clients():
+    """Build the shared client as a capturing one and list the clients built."""
+    built: list[_CapturingClient] = []
+
+    def build(**kwargs):
+        built.append(_CapturingClient(**kwargs))
+        return built[-1]
+
+    with patch.object(tracing, "_new_client", build):
+        yield built
+
+
+class TestOtherScript:
+    """A turn with participants whose trace holds a letter of another script is not sent."""
+
+    @staticmethod
+    def _roster(name: str = "Karel Beneš") -> TurnRoster:
+        roster = TurnRoster()
+        roster.add([_opinion(name)])
+        return roster
+
+    @staticmethod
+    def _reasons(records: list[logging.LogRecord], level: int) -> list[tuple[str, str]]:
+        return [(r.__dict__["event"], r.__dict__["reason"]) for r in records if r.levelno == level]
+
+    @pytest.mark.parametrize(
+        ("name", "question", "history", "answer", "secret"),
+        [
+            pytest.param("Karel Beneš", "Кто это?", "q", "a", "Кто", id="question"),
+            pytest.param("Karel Beneš", "q", {"history": ["Карел"]}, "a", "Карел", id="history"),
+            pytest.param("Karel Beneš", "q", "q", "Карел Бенеш", "Карел", id="answer"),
+            pytest.param("Карел Бенеш", "q", "q", "a", "Карел", id="roster name"),
+            pytest.param("Karel Beneš", "q", {"Карел": 1}, "a", "Карел", id="dict key"),
+        ],
+    )
+    def test_another_script_anywhere_drops_the_trace_with_one_info_record(
+        self, clients, name, question, history, answer, secret
+    ):
+        """
+        GIVEN a turn with a participant, and another script in one place only: the question,
+            the history of a child run, the answer, a name of the roster or a dict key
+        WHEN the turn ends
+        THEN nothing at all is sent, though the other script may stand in the last call, and
+            one INFO record names the event and the reason and holds none of the text
+        """
+        settings = _enabled_settings()
+        run = tracing.start_turn(settings, question, self._roster(name))
+        (client,) = clients
+        with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={"h": history}):
+            pass
+
+        with captured_log_records("api.assistant.agent.tracing") as records:
+            tracing.end_turn(run, outputs={"answer": answer})
+            client.wait_idle(10)
+
+        assert client.bodies == []
+        assert self._reasons(records, logging.INFO) == [("assistant_trace_dropped", "other_script")]
+        assert all(secret not in r.getMessage() + str(r.__dict__) for r in records)
+
+    def test_participants_met_only_in_a_later_opinions_block_drop_the_trace(self, clients):
+        """
+        GIVEN a turn with a Russian question and an empty roster, whose participants only a
+            later run's opinions block introduces
+        WHEN the turn ends
+        THEN nothing is sent
+        """
+        settings = _enabled_settings()
+        run = tracing.start_turn(settings, "Кто дальше всех?", TurnRoster())
+        with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={}) as span:
+            span.end(outputs={"block": render_opinions([_opinion("Karel Beneš")])})
+
+        tracing.end_turn(run, outputs={"answer": "a"})
+
+        assert clients[0].bodies == []
+
+    def test_latin_writing_and_greek_symbols_are_sent_masked(self, clients):
+        """
+        GIVEN a turn with a participant, written in Czech, Slovak, Polish and German, with
+            the method's Greek symbols and a micro sign
+        WHEN the turn ends
+        THEN it is sent with the name masked, and no drop is logged
+        """
+        question = "Řekni, čo ťa trápi: zażółć, Straße, Δmax, ΓΩMean, 5 \u00b5s, Karel Beneš"
+        run = tracing.start_turn(_enabled_settings(), question, self._roster())
+
+        with captured_log_records("api.assistant.agent.tracing") as records:
+            tracing.end_turn(run, outputs={"answer": "Karel Beneš"})
+            clients[0].wait_idle(10)
+
+        payload = "\n".join(clients[0].bodies)
+        assert "Expert 1" in payload
+        assert "ΓΩMean" in payload
+        assert "Karel" not in payload
+        assert self._reasons(records, logging.INFO) == []
+
+    def test_a_turn_without_participants_is_sent_in_any_script(self, clients):
+        """
+        GIVEN a turn that met no participant
+        WHEN it ends with a Russian question
+        THEN it is sent as it is
+        """
+        run = tracing.start_turn(_enabled_settings(), "Что такое BeCoMe?", TurnRoster())
+
+        tracing.end_turn(run, outputs={"answer": "a"})
+
+        assert "Что такое BeCoMe?" in "\n".join(clients[0].bodies)
+
+    def test_a_late_call_of_a_dropped_turn_is_dropped_at_debug(self, clients):
+        """
+        GIVEN a turn dropped for another script
+        WHEN a late call in Latin letters arrives
+        THEN it is not sent, it is logged at DEBUG with the reason, and there is still one
+            INFO record
+        """
+        run = tracing.start_turn(_enabled_settings(), "Кто это?", self._roster())
+        (client,) = clients
+
+        with captured_log_records("api.assistant.agent.tracing") as records:
+            tracing.end_turn(run)
+            client.update_run(run.id, trace_id=run.trace_id, outputs={"late": "plain"})
+            client.wait_idle(10)
+
+        assert client.bodies == []
+        assert self._reasons(records, logging.INFO) == [("assistant_trace_dropped", "other_script")]
+        assert self._reasons(records, logging.DEBUG) == [
+            ("assistant_trace_dropped", "other_script")
+        ]
+
+    def test_a_late_call_that_brings_another_script_stops_the_late_calls(self, clients):
+        """
+        GIVEN a turn that was sent
+        WHEN a late call in Cyrillic arrives, then a late call in Latin letters
+        THEN neither is sent, and one INFO record names the drop
+        """
+        run = tracing.start_turn(_enabled_settings(), "q", self._roster())
+        (client,) = clients
+        tracing.end_turn(run, outputs={"answer": "a"})
+        sent = len(client.bodies)
+
+        with captured_log_records("api.assistant.agent.tracing") as records:
+            for late in ("Карел", "plain"):
+                client.update_run(run.id, trace_id=run.trace_id, outputs={"late": late})
+            client.wait_idle(10)
+
+        assert len(client.bodies) == sent
+        assert self._reasons(records, logging.INFO) == [
+            ("assistant_trace_dropped", "other_script_late")
+        ]
+
+    @pytest.mark.parametrize("field", tracing._MASKED_FIELDS)
+    def test_the_script_check_reads_every_masked_field(self, field):
+        """
+        GIVEN a roster with a participant in Latin letters, and a call that holds text in one
+            field only
+        WHEN the check reads a call with Cyrillic text and one with Latin text
+        THEN it finds another script in the first and none in the second
+        """
+
+        def call(text: str) -> tracing._Op:
+            wrapped = {
+                "name": text,
+                "error": text,
+                "tags": [text],
+                "events": [{"message": text}],
+            }.get(field, {"note": text})
+            return tracing._Op("update", {field: wrapped})
+
+        roster = self._roster()
+
+        assert tracing._holds_other_script([call("Карел")], roster) is True
+        assert tracing._holds_other_script([call("Karel")], roster) is False
+
+    def test_a_tool_that_raises_in_another_script_drops_the_trace(self, clients):
+        """
+        GIVEN a turn with a participant and a tool that raises a ValueError with a Russian
+            message, which LangChain stores in the run as repr(exc)
+        WHEN the tool is invoked inside the turn's tracing scope, the error is raised, and the
+            turn ends
+        THEN nothing at all is sent
+        """
+
+        @tool
+        def failing_tool() -> str:
+            """Fail with a message in Russian."""
+            raise ValueError("Нет такого проекта")
+
+        settings = _enabled_settings()
+        run = tracing.start_turn(settings, "q", self._roster())
+        with (
+            pytest.raises(ValueError, match="Нет такого"),
+            tracing.tracing_scope(settings, parent=run),
+        ):
+            failing_tool.invoke({})
+
+        tracing.end_turn(run, outputs={"answer": "a"})
+
+        assert clients[0].bodies == []
+
+    @pytest.mark.parametrize("unreadable", ["tuple key", "circular"])
+    @pytest.mark.parametrize("participants", [True, False], ids=["with", "without"])
+    def test_a_call_that_cannot_be_read_counts_as_another_script(
+        self, clients, participants, unreadable
+    ):
+        """
+        GIVEN a turn that holds a call which cannot be written as JSON
+        WHEN the turn ends
+        THEN with participants the whole turn is dropped for another script and a WARNING
+            names the exception class, and without them the other calls are sent
+        """
+        value: dict[object, object] = {("a", "b"): 1} if unreadable == "tuple key" else {}
+        if unreadable == "circular":
+            value["self"] = value
+        roster = self._roster() if participants else TurnRoster()
+        run = tracing.start_turn(_enabled_settings(), "q", roster)
+        (client,) = clients
+        client.update_run(run.id, trace_id=run.trace_id, outputs=value)
+
+        with captured_log_records("api.assistant.agent.tracing") as records:
+            tracing.end_turn(run, outputs={"answer": "a"})
+            client.wait_idle(10)
+
+        dropped = [("assistant_trace_dropped", "other_script")] if participants else []
+        assert self._reasons(records, logging.INFO) == dropped
+        event = "assistant_trace_read_failed" if participants else "assistant_trace_mask_failed"
+        error = "TypeError" if unreadable == "tuple key" else "ValueError"
+        assert self._reasons(records, logging.WARNING) == [(event, error)]
+        assert bool(client.bodies) is not participants
+
+
 class TestShutdownTracing:
     """The application flushes the shared client on the way down."""
 
