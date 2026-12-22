@@ -420,7 +420,7 @@ class TestEnvironmentResolution:
         monkeypatch.setenv("SECRET_KEY", "irrelevant")
 
         # WHEN/THEN
-        with pytest.raises(ValueError, match="with APP_ENV, not ENVIRONMENT"):
+        with pytest.raises(config_module.SettingsError, match="with APP_ENV, not ENVIRONMENT"):
             Settings()
 
 

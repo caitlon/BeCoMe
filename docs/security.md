@@ -998,7 +998,8 @@ this, because it matches local *names* against a denylist and the leaking local 
 hook looks into frame variables, so frame locals are the one kind of request data that only the SDK
 setting keeps out. As a second line of defence, the credential fields in `api/schemas/auth.py` carry
 `repr=False`, so those values stay out of any `repr()` regardless of who calls it. The second layer
-is two hooks in `api/sentry_filter.py`. `before_send` is `filter_event`. It drops the repeats of a
+is three hooks in `api/sentry_filter.py`: one for events, one for spans and one for the breadcrumbs
+of library log records. `before_send` is `filter_event`. It drops the repeats of a
 failed start or stop, described below, and runs `scrub_request_data` on every other event, which
 includes the events of the logging integration and, outside the app's lifespan, of the SDK's
 unraisable-exception hook (inside it the app's own hook logs the exception and the logging
@@ -1039,7 +1040,8 @@ at INFO with its full URL and `urllib3` a redirect with its target and the new l
 WARNING records of `urllib3.connectionpool` and `urllib3.connection` carry a request target too,
 and the SDK's logging integration ignores both loggers by default. A test notices if it stops.
 No record is sent as a Sentry log, because such a log would carry the message and the extra fields
-of the record past both hooks. `attach_stacktrace` is off, as it was by default in sentry-sdk 2.
+of the record past both hooks. Turning the logs on would need the reduction below in
+`before_send_log` too. `attach_stacktrace` is off, as it was by default in sentry-sdk 2.
 Version 3 would attach the current stack to a message without an exception, and the issue of such an
 ERROR record, which is grouped by its message, would change. The SDK's dedupe integration drops the
 ERROR record of the handler for an exception that `UnhandledErrorMiddleware` has already reported,
@@ -1118,6 +1120,25 @@ as the ingest script (`scripts/assistant/ingest.py`), has no handler on the `api
 standard library's last-resort handler prints these records with the standard formatter, which
 writes the exception's message in the traceback.
 
+A library's own log call follows none of the rules for `api.*`. It can format the exception it caught,
+a request target or the `repr()` of a task into the message, and then no formatter finds an
+exception to reduce. So `reduce_foreign_record` (`api/foreign_records.py`) rewrites the record of
+every logger outside `api`. The level, the logger, the traceback of `exc_info` and the first line of
+the message template stay, followed by the module and line that logged it, as in
+`error connecting in %r: %s [pool:680] (OperationalError)`. The type of an exception among the
+arguments stays, as there. The arguments and the extra fields go, except `request_id` and `user_id`. A message without arguments may be built text and cannot be told from a constant, so
+it becomes `Library message withheld [module:line]`. The function is a filter on every handler
+`setup_logging` attaches (the console, the log file and the Better Stack handler) and on the
+last-resort handler, which writes for every logger without one. That handler also sits on the root
+logger, so that `logging.basicConfig` in a library puts no unfiltered one there, unless it is called
+with `force=True`, which no library in use does. For Sentry, `before_send` applies it
+to the event of a library's record and `before_breadcrumb` (`filter_breadcrumb`) to its breadcrumb.
+A library nobody has listed is reduced. `READABLE_LOGGERS` in the same module lists the exceptions,
+each with its reason: `uvicorn.error`, whose records explain a service that never came up, except
+those about a client's connection, which hold the target of the request, and
+`sqlalchemy.engine`, the SQL echo of a local debug run. asyncio reports a lost task through the
+logger `asyncio`, so this also covers an event loop that a library creates with the default handler.
+
 A start or a stop that fails takes another path. Starlette formats the traceback of whatever leaves
 the lifespan into a string, and uvicorn logs that string as a message, which no formatter can
 reduce. So the lifespan in `api/main.py` logs the failure itself, as `app_startup_failed` or
@@ -1145,8 +1166,10 @@ The hook covers a server with one worker, which is what every deployed service r
 exception that ends it by itself.
 
 Before the lifespan starts and after it restores the previous hooks, the interpreter's defaults
-apply again to the server's event loop, to threads and to unraisable exceptions. The `warnings` module and the `handleError`
-method of `logging` still write to stderr, and so does uvicorn's own startup output.
+apply again. For the server's event loop that is a record of the logger `asyncio`, reduced like any
+library's. For threads and unraisable exceptions the interpreter prints the message. The `warnings`
+module and the `handleError` method of `logging` still write to stderr, and so does uvicorn's own
+startup output.
 
 Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration`,
 `ThreadingIntegration` and `UnraisablehookIntegration` are on, and `AsyncioIntegration` is not.

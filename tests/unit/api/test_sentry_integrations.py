@@ -26,7 +26,7 @@ from sentry_sdk.integrations.unraisablehook import _make_unraisable
 from tests.shared.helpers import captured_log_records
 from tests.shared.sentry_capture import KeepEnvelopes
 
-_LOGGER = "sentry_probe"
+_LOGGER = "api.sentry_probe"
 _ADDRESS = "203.0.113.5"
 
 
