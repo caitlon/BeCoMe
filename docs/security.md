@@ -1185,6 +1185,12 @@ November 2026, with the exact-pins row added on 23 November 2026 and the pip-aud
 | Dependabot alerts and security updates | Known advisories in the dependency graph | GitHub repository settings | No |
 | Secret scanning with push protection | Provider credential patterns | GitHub repository settings | Refuses the push instead |
 
+pip-audit can skip an advisory that does not reach the code here and has no fixed release yet. An
+exception names that one advisory by its id with `--ignore-vuln` in the audit step, a comment above
+the step gives the reason, and the task tracker holds an item for its removal.
+`tests/unit/scripts/ci/test_audit_exceptions.py` ties each exception to the pinned version it was
+accepted for, so an update of the package fails the test until someone reviews the exception.
+
 `ci.yml` runs on every pull request into `dev` and `prod` and on every push to them. On
 `dev` the required check `Check` demands that every job pass or skip, the SonarCloud job
 included. On `prod`, `Code Quality Checks` and `Dependency Audit` are among the

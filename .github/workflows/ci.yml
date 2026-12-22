@@ -173,11 +173,14 @@ jobs:
       # export of every locked extra, which covers what CI and the image install as well as
       # the notebook and viz extras CI never installs; an extra added later is
       # covered without editing this step.
+      #
+      # The skipped advisory is about Pillow's ImageMath, which nothing here uses, and no Pillow
+      # release up to 13.0.0 fixes it.
       - name: Audit every locked extra (pip-audit)
         run: |
           uv export --locked --all-extras --no-emit-project -o "$RUNNER_TEMP/all-extras.txt"
           for attempt in 1 2 3; do
-            uv run pip-audit --timeout 30 --disable-pip -r "$RUNNER_TEMP/all-extras.txt" && exit 0
+            uv run pip-audit --timeout 30 --disable-pip --ignore-vuln GHSA-rr9w-vmjp-9cg9 -r "$RUNNER_TEMP/all-extras.txt" && exit 0
             echo "::warning::pip-audit attempt $attempt failed (network?); retrying in 15s"
             sleep 15
           done
