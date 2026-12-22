@@ -29,13 +29,14 @@ leaves the lifespan into a string, and uvicorn logs that string as a message, wh
 can reduce. The lifespan therefore logs the failure through :func:`log_lifespan_failure` and raises
 :class:`LifespanFailedError` in its place, whose message is fixed.
 
-None of the hooks calls the one it replaced. The previous hooks end in the interpreter's
-defaults, which print the message to stderr. Two kinds of exception that end the process still
-print: an error in the settings, which names the setting and not its value, and an interrupt, with
-its traceback reduced. Once Sentry is set up it still gets the failure: each hook logs at ERROR and
-the logging integration turns that record into an event whose values ``before_send`` blanks. For a
-thread, for an unraisable exception and for one that ends the process, the SDK's own integration
-has captured the exception before this hook runs, and the dedupe integration drops the repeat.
+None of the hooks calls the one it replaced. The previous hooks end in the interpreter's defaults,
+which print the message to stderr. Two kinds of exception that end the process still print: an error
+in the settings, which names the setting and not its value, and an interrupt, with its traceback
+reduced. Once Sentry is set up it still gets every failure but one at interpreter exit: every other
+hook logs at ERROR and the logging integration turns that record into an event whose values
+``before_send`` blanks. For a thread, for an unraisable exception and for one that ends the process,
+the SDK's own integration has captured the exception before this hook runs, and the dedupe
+integration drops the repeat.
 """
 
 import asyncio
