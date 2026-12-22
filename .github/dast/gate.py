@@ -273,7 +273,7 @@ def judge_schemathesis(out: Path, accepted: frozenset[str]) -> ToolResult:
     """Read the Schemathesis report and sort its failures.
 
     A run writes exactly one ``json-<timestamp>.json`` (``config/_report.py`` of the pinned
-    release 4.34.2). More than one file means more than one run wrote into the directory, so the
+    release). More than one file means more than one run wrote into the directory, so the
     exit code cannot be tied to a report and the run counts as incomplete.
 
     :param out: The output directory of the run

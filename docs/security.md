@@ -1270,8 +1270,18 @@ stored. The API runs in the test profile, with the rate limiter off and the sche
 (10062): random UUIDs trip it and the API holds no payment data. The public log and step summary
 carry totals per tool only, and the full reports go to a private repository with
 `DAST_REPORTS_TOKEN`. That token exists as an Actions secret and as a Dependabot secret, and
-losing the Dependabot copy turns Dependabot pull requests red. A manual run with `control` set
-starts an app with one planted fault and passes only when both API scanners report it.
+losing the Dependabot copy turns Dependabot pull requests red.
+
+A manual run with `control` set starts an app with one planted fault,
+`GET /api/v1/dast-control/fault`. It passes only when Schemathesis and the ZAP API scan both
+finished and each reports a blocking finding on that route. A finding on another route does not
+count.
+
+A finding that is already known and tracked can be let through by its fingerprint, which
+`gate.json` in the private report gives. The secret `DAST_OPEN_FINGERPRINTS` lists them, one per
+line, and a line that begins with `#` is a comment. Dependabot pull requests read only Dependabot
+secrets, so the list has to exist twice, as an Actions secret and as a Dependabot secret. A listed
+finding no longer blocks. A scan that did not finish blocks whatever the list says.
 
 GitHub private vulnerability reporting is on. `.github/SECURITY.md` describes how to report.
 

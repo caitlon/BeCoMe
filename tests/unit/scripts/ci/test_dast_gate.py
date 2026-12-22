@@ -2,6 +2,10 @@
 
 import importlib.util
 import json
+import os
+import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -37,6 +41,10 @@ ZERO = {"blocking": 0, "warnings": 0, "low": 0, "info": 0}
 BLOCKED = {**ZERO, "blocking": 1}
 LOW_ONLY = {**ZERO, "warnings": 1, "low": 1}
 MISSING = object()
+FAULT_ROUTE = "/api/v1/dast-control/fault"
+FAULT = f"GET {FAULT_ROUTE}"
+MISSED = "::error::control run: a scanner did not finish or missed the planted fault"
+NOT_STORED = "::error::DAST reports were not stored"
 
 
 def _schemathesis_report(failures: list[Any], **overrides: Any) -> dict[str, Any]:
@@ -483,3 +491,155 @@ def test_two_sites_in_one_report_are_both_read(run):
         "zap-web:10038:GET /{x}",
         "zap-web:10096:GET /{x}",
     ]
+
+
+def _dast_job() -> dict[str, Any]:
+    """Read the job of the DAST workflow."""
+    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
+    workflow = (ROOT / ".github" / "workflows" / "dast.yml").read_text(encoding="utf-8")
+    return yaml.safe_load(workflow)["jobs"]["dast"]
+
+
+@pytest.fixture
+def last_step(tmp_path, tmp_path_factory):
+    """Return a function that runs the last step of dast.yml on what the gate left behind.
+
+    It gives the exit code of the step and its ``::error::`` lines.
+    """
+    bash = shutil.which("bash")
+    if not bash or not shutil.which("jq"):
+        pytest.skip("the step runs in `bash` and reads gate.json with `jq`")
+    job_dir = tmp_path_factory.mktemp("job")
+    (job_dir / "dast-out").symlink_to(tmp_path)
+
+    def run_step(*, control: bool, pushed: str = "ok") -> tuple[int, list[str]]:
+        step = _dast_job()["steps"][-1]
+        (job_dir / "step.sh").write_text(step["run"])
+        output = tmp_path / "github_output"
+        blocking = output.read_text().strip() if output.exists() else ""
+        env = {name: value for name, value in step["env"].items() if "${{" not in value} | {
+            "PATH": os.environ["PATH"],
+            "CONTROL": "true" if control else "false",
+            "BLOCKING": blocking.removeprefix("blocking="),
+            "PUSHED": pushed,
+        }
+        done = subprocess.run(  # noqa: S603 - fixed argv, no shell; the workflow's own step
+            [bash, "-e", "step.sh"],
+            cwd=job_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        lines = done.stdout.splitlines()
+        return done.returncode, [line for line in lines if line.startswith("::error::")]
+
+    return run_step
+
+
+def _findings(schemathesis: str = FAULT, zap: str = FAULT) -> dict[str, Any]:
+    """Overrides of a run where each API scan blocks on one operation, none when it is empty."""
+    failures = [_failure("ST101", schemathesis)] if schemathesis else []
+    alerts = []
+    if zap:
+        method, path = zap.split()
+        alerts = [_alert("10098", 2, f"http://127.0.0.1:8000{path}", method)]
+    paths = (FAULT_ROUTE, f"{FAULT_ROUTE}/x", "/api/v1/health")
+    return {
+        "schemathesis": _schemathesis_report(failures),
+        "zap_api": _zap_report(*alerts),
+        "spec": {"paths": {path: {} for path in paths}},
+    }
+
+
+UNFINISHED = _schemathesis_report([_failure("ST101", FAULT)], complete=False)
+WEB_FINDING = _zap_report(_alert("10038", 2, WEB_ROOT))
+# fmt: off
+CONTROL_CASES = {
+    "both-on-the-route": (_findings(), []),
+    "web-finding-besides": (_findings() | {"zap_web": WEB_FINDING}, []),
+    "schemathesis-missed": (_findings(schemathesis=""), [MISSED]),
+    "zap-api-missed": (_findings(zap=""), [MISSED]),
+    "other-routes-only": (_findings(HEALTH_PRINT, HEALTH_PRINT), [MISSED]),
+    "only-schemathesis-on-the-route": (_findings(FAULT, HEALTH_PRINT), [MISSED]),
+    "only-zap-api-on-the-route": (_findings(HEALTH_PRINT, FAULT), [MISSED]),
+    "longer-route": (_findings(f"{FAULT}/x", f"{FAULT}/x"), [MISSED]),
+    "other-method": (_findings(f"POST {FAULT_ROUTE}", f"POST {FAULT_ROUTE}"), [MISSED]),
+    "schemathesis-unfinished": (_findings() | {"schemathesis": UNFINISHED}, [MISSED]),
+    "zap-api-unfinished": (_findings() | {"rcs": (0, 3, 0)}, [MISSED]),
+}
+NORMAL_CASES = {
+    "clean": ({}, "ok", []),
+    "findings": (_findings(HEALTH_PRINT, HEALTH_PRINT), "ok", ["::error::DAST blocking items: 2"]),
+    "planted-route": (_findings(), "ok", ["::error::DAST blocking items: 2"]),
+    "not-stored": ({}, "failed", [NOT_STORED]),
+}
+# fmt: on
+
+
+@pytest.mark.parametrize(("overrides", "errors"), CONTROL_CASES.values(), ids=CONTROL_CASES)
+def test_control_run_passes_only_when_both_api_scans_report_the_planted_fault(
+    run, last_step, overrides, errors
+):
+    """Each API scan has to finish and to block on the planted route."""
+    run(**overrides)
+
+    assert last_step(control=True) == (int(bool(errors)), errors)
+
+
+@pytest.mark.parametrize(
+    "detail", [None, '{"blocking": null, "tools": {}}'], ids=["no-gate-file", "placeholder"]
+)
+def test_control_run_without_a_judged_detail_fails(last_step, tmp_path, detail):
+    """No gate.json, or the stand-in the store step writes, is not a catch."""
+    if detail:
+        (tmp_path / "gate.json").write_text(detail)
+
+    assert last_step(control=True) == (1, [MISSED])
+
+
+@pytest.mark.parametrize("pushed", ["failed", ""])
+def test_control_run_with_unstored_reports_fails(run, last_step, pushed):
+    """A catch does not make up for lost reports."""
+    run(**_findings())
+
+    assert last_step(control=True, pushed=pushed) == (1, [NOT_STORED])
+
+
+@pytest.mark.parametrize(("overrides", "pushed", "errors"), NORMAL_CASES.values(), ids=NORMAL_CASES)
+def test_normal_run_fails_on_blocking_items_and_lost_reports(
+    run, last_step, overrides, pushed, errors
+):
+    """Outside the control run any blocking item fails, on the planted route too."""
+    run(**overrides)
+
+    assert last_step(control=False, pushed=pushed) == (int(bool(errors)), errors)
+
+
+def test_normal_run_without_a_gate_verdict_fails(last_step):
+    """A gate that wrote no number counts as unknown, never as zero."""
+    assert last_step(control=False) == (1, ["::error::DAST blocking items: unknown"])
+
+
+def test_last_step_reads_the_gate_and_the_store_step():
+    """The verdict comes from the outputs of the two earlier steps and always runs."""
+    job = _dast_job()
+    steps = job["steps"]
+    by_id = {step["id"]: step for step in steps[:-1] if "id" in step}
+
+    assert steps[-1]["env"]["BLOCKING"] == "${{ steps.gate.outputs.blocking }}"
+    assert steps[-1]["env"]["PUSHED"] == "${{ steps.reports.outputs.push }}"
+    assert steps[-1]["if"] == "always()"
+    assert ".github/dast/gate.py" in by_id["gate"]["run"]
+    assert 'echo "push=ok" >> "$GITHUB_OUTPUT"' in by_id["reports"]["run"]
+    assert job["env"]["CONTROL"] == "${{ inputs.control == true }}"
+
+
+def test_control_run_looks_for_the_route_the_control_app_plants():
+    """The route is read from the source, since importing it changes the shared application."""
+    source = (ROOT / ".github" / "dast" / "control_app.py").read_text()
+
+    routes = re.findall(r'@app\.(\w+)\("([^"]+)"', source)
+
+    assert routes == [("get", _dast_job()["steps"][-1]["env"]["FAULT_ROUTE"])]
