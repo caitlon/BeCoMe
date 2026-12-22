@@ -144,7 +144,7 @@ jobs:
       # finding can be replayed. `--max-time` is no cap: it keeps fuzzing until the time is
       # spent. The cap is `timeout`, and a run it cuts has no finished report, which the gate
       # counts as a scan that did not complete. The seed is written without `<<`, because Semgrep
-      # 1.182 takes that for the start of a here-document and cannot parse the line.
+      # 1.182 cannot parse that operator inside `$(( ))`.
       - name: Schemathesis
         run: |
           seed=$(( RANDOM * 32768 + RANDOM ))
