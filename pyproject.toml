@@ -328,3 +328,10 @@ type = "forbidden"
 # through one of them. These two modules import services, so no service may import them.
 source_modules = ["api.services"]
 forbidden_modules = ["api.auth.dependencies", "api.auth.turnstile"]
+
+[[tool.importlinter.contracts]]
+name = "Dependencies and middleware do not use the Turnstile check"
+type = "forbidden"
+# For the same reason: the Turnstile check imports api.dependencies.
+source_modules = ["api.dependencies", "api.middleware"]
+forbidden_modules = ["api.auth.turnstile"]
