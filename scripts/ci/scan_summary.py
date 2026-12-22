@@ -5,7 +5,7 @@ The script writes Markdown to a file and posts nothing. The Semgrep part comes f
 report of the scan job and the exit code of the scan. The CodeQL part comes from the code
 scanning API through ``gh``, which takes its token from ``GH_TOKEN``. The script asks again
 until all three languages have reported for the head commit or the wait is over. It counts only
-the alerts that are not open on the base branch or on ``dev`` already.
+the alerts that the base branch and ``dev`` do not know yet.
 
 Only paths, line numbers, rule ids, severities and confidence levels reach the comment, never a
 finding message or a line of code. These values come from outside, so a path is stripped of
@@ -347,12 +347,12 @@ def _codeql_finding(alert: dict[str, Any]) -> Finding:
     )
 
 
-def _open_alerts(gh: GhApi, endpoint: str, ref: str) -> list[dict[str, Any]]:
-    """Return the open CodeQL alerts of a ref, each with its number.
+def _alerts(gh: GhApi, endpoint: str, query: str) -> list[dict[str, Any]]:
+    """Return the CodeQL alerts of a query, each with its number.
 
     :raises ValueError: When the answer has another shape
     """
-    url = f"{endpoint}/alerts?ref={ref}&tool_name=CodeQL&per_page=100&state=open"
+    url = f"{endpoint}/alerts?{query}&tool_name=CodeQL&per_page=100"
     pages: object = json.loads(gh(["--paginate", "--slurp", url]))
     if not isinstance(pages, list):
         raise ValueError("the answer is not a list of pages")
@@ -381,12 +381,13 @@ def _ask_codeql(gh: GhApi, repo: str, pr: int, head_sha: str, base_ref: str) -> 
                 return CodeQLResult("errored", reason=f"analysis error: {item['error']}")
         if len(current) < len(CODEQL_CATEGORIES):
             return CodeQLResult("late")
-        alerts = _open_alerts(gh, endpoint, head_ref)
+        alerts = _alerts(gh, endpoint, f"ref={head_ref}&state=open")
         # A known alert is shown to people with write access only, so the public comment omits it.
+        # Known means in any state: one fixed on `dev` can still be open in what is deployed.
         known = {
             alert["number"]
             for branch in dict.fromkeys((base_ref, INTEGRATION_BRANCH))
-            for alert in _open_alerts(gh, endpoint, f"refs/heads/{branch}")
+            for alert in _alerts(gh, endpoint, f"ref=refs/heads/{branch}")
         }
         findings = [_codeql_finding(alert) for alert in alerts if alert["number"] not in known]
     except (OSError, ValueError, subprocess.SubprocessError) as error:

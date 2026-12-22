@@ -477,7 +477,7 @@ def test_workflow_posts_what_the_script_builds_with_the_least_rights() -> None:
         assert option in script["run"]
     assert '--base-ref "$BASE_REF"' in script["run"]
     [wait] = re.findall(r"--wait-seconds (\d+)", script["run"])
-    assert int(wait) + 120 < build["timeout-minutes"] * 60
+    assert 120 <= int(wait) < build["timeout-minutes"] * 60 - 120
 
 
 def test_unwritable_output_exits_with_status_1(
@@ -564,15 +564,15 @@ def test_codeql_alerts_of_all_pages_are_listed_most_severe_first(tmp_path: Path)
     api, query = "repos/owner/name/code-scanning", "tool_name=CodeQL&per_page=100"
     assert gh.calls == [
         [f"{api}/analyses?ref=refs/pull/7/head&{query}"],
-        ["--paginate", "--slurp", f"{api}/alerts?ref=refs/pull/7/head&{query}&state=open"],
-        ["--paginate", "--slurp", f"{api}/alerts?ref=refs/heads/dev&{query}&state=open"],
+        ["--paginate", "--slurp", f"{api}/alerts?ref=refs/pull/7/head&state=open&{query}"],
+        ["--paginate", "--slurp", f"{api}/alerts?ref=refs/heads/dev&{query}"],
     ]
 
 
 @pytest.mark.parametrize("base", ["prod", "release/1.0_a-b"])
 def test_codeql_counts_only_the_alerts_the_pull_request_adds(tmp_path: Path, base: str) -> None:
-    """An alert already open on the base branch or on ``dev`` leaves no trace in the comment."""
-    # GIVEN one alert open on dev, one only on the base's second page, and a new one
+    """An alert that the base branch or ``dev`` knows leaves no trace in the comment."""
+    # GIVEN one alert known on dev, one only on the base's second page, and a new one
     on_dev = _alert("critical", rule="py/on-dev", path="dev.py", number=1)
     on_base = _alert("medium", rule="py/on-base", path="base.py", number=2)
     new = _alert("low", number=3)

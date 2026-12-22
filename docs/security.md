@@ -1234,8 +1234,8 @@ CodeQL reports a security alert of High or above, or an alert at error level. `p
 carries no such rule, and code reaches it only through `dev`.
 
 The summary comment on a pull request counts Semgrep's findings and CodeQL's alerts apart, each by
-severity. For CodeQL it counts the alerts that the pull request adds, not the ones already open on
-its base branch or on `dev`. The two scans run in separate workflows, so the comment waits up to
+severity. For CodeQL it counts the alerts that the pull request adds, not the ones already known on
+its base branch or on `dev`, fixed ones included. The two scans run in separate workflows, so the comment waits up to
 four minutes until CodeQL has reported all three languages for the head commit. If a report is
 missing, a CodeQL analysis failed or GitHub cannot be read, the comment says so instead of
 showing 0.
