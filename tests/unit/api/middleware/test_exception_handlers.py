@@ -199,7 +199,9 @@ class TestEmailFailureMapping:
         THEN each is there with a fixed detail, so none falls back to its own text
         """
         # GIVEN
-        errors = [EmailError, *EmailError.__subclasses__()]
+        errors = [EmailError]
+        for error in errors:
+            errors.extend(error.__subclasses__())
 
         # WHEN/THEN
         assert EmailSendError in errors
