@@ -13,7 +13,7 @@ export default defineConfig({
   // More parallelism here needs more machines, not more workers on this one.
   workers: process.env.CI ? 2 : undefined,
   // `list` alongside `html`: the HTML report is written to a directory that CI only
-  // uploads when the job fails, so a green run left no record of where its nine
+  // uploads when a test failed at least once, so a green run left no record of where its nine
   // minutes went. `list` prints a line and a duration per test into the job log,
   // which is what makes the slow projects visible without re-running anything.
   reporter: [['list'], ['html']],
@@ -39,8 +39,8 @@ export default defineConfig({
     // (scripts/e2e-cert.mjs), so the error it raises is expected and ignored here.
     baseURL: 'https://localhost:8080',
     ignoreHTTPSErrors: true,
-    // The first attempt, not a retry: a test that passes on its retry leaves its trace there.
-    trace: 'retain-on-first-failure',
+    // Every failed attempt: a test that passes on a retry leaves its trace in the one before.
+    trace: 'retain-on-failure',
     screenshot: 'only-on-failure',
   },
   projects: [

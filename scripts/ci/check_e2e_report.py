@@ -15,7 +15,8 @@ report fails too, so a dropped reporter setting cannot pass silently.
 
 Usage::
 
-    python scripts/ci/check_e2e_report.py [--min-tests N] [--summary FILE] [--output FILE] REPORT.json
+    python scripts/ci/check_e2e_report.py [--min-tests N] [--summary FILE] [--output FILE] \\
+        REPORT.json
 
 ``REPORT.json`` is written by Playwright's ``json`` reporter to the file named by the
 ``PLAYWRIGHT_JSON_OUTPUT_FILE`` variable. The counts come from the report's top-level
@@ -81,9 +82,8 @@ def _is_count(value: object) -> bool:
 def _first_line(error: object) -> str:
     """Return the first line of a report error's ``message``, or ``?`` when it has none."""
     message = error.get("message") if isinstance(error, dict) else None
-    if not isinstance(message, str) or not message.strip():
-        return "?"
-    return ANSI.sub("", message).strip().splitlines()[0]
+    text = ANSI.sub("", message).strip() if isinstance(message, str) else ""
+    return text.splitlines()[0] if text else "?"
 
 
 def _dicts(value: object) -> list[dict[str, Any]]:
@@ -141,9 +141,9 @@ def _escape(text: str, *, is_property: bool = False) -> str:
     return text.replace(":", "%3A").replace(",", "%2C") if is_property else text
 
 
-def _cell(text: str) -> str:
-    """Return text as a code span that cannot break out of a Markdown table cell."""
-    return f"`{' '.join(text.split()).replace('`', chr(39)).replace('|', chr(92) + '|')}`"
+def _code(text: str) -> str:
+    """Return text as a one-line Markdown code span that it cannot break out of."""
+    return f"`{' '.join(text.split()).replace('`', chr(39))}`"
 
 
 def _print_warnings(tests: list[FlakyTest]) -> None:
@@ -156,14 +156,10 @@ def _print_warnings(tests: list[FlakyTest]) -> None:
 
 def _summary(tests: list[FlakyTest]) -> str:
     """Return the Markdown section that lists every flaky test."""
-    rows = [f"| {_cell(test.title)} | {test.browser} | {_cell(test.error)} |" for test in tests]
-    head = [
-        f"### Passed only on a retry: {len(tests)}",
-        "",
-        "| Test | Browser | Error of the first attempt |",
-        "| --- | --- | --- |",
+    items = [
+        f"- {_code(test.title)} in {_code(test.browser)}: {_code(test.error)}" for test in tests
     ]
-    return "\n".join([*head, *rows]) + "\n\n"
+    return "\n".join([f"### Passed only on a retry: {len(tests)}", "", *items]) + "\n\n"
 
 
 def _append(path: Path, text: str) -> None:

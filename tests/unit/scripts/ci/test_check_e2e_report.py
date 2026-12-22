@@ -363,8 +363,8 @@ def test_the_summary_and_the_output_get_the_flaky_tests(tmp_path: Path) -> None:
     text = summary.read_text(encoding="utf-8")
     assert status == 0
     assert text.startswith("before\n### Passed only on a retry: 12\n")
-    assert text.count("| `Dialog > test ") == 12
-    assert "| `Dialog > test 11` | webkit | `Error: still open` |" in text
+    assert text.count("- `Dialog > test ") == 12
+    assert "- `Dialog > test 11` in `webkit`: `Error: still open`\n" in text
     assert output.read_text(encoding="utf-8") == "flaky=12\n"
 
 
@@ -411,30 +411,48 @@ def test_a_failed_run_still_names_its_flaky_tests(
     assert "1 test(s) failed unexpectedly" in captured.err
 
 
-def test_text_of_a_flaky_test_cannot_break_out_of_the_warning_or_the_table(
+def test_text_of_a_flaky_test_cannot_break_out_of_the_warning_or_the_summary(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """
-    GIVEN a flaky test whose title and error hold colour codes, a percent sign, a pipe and a
-        backtick, and whose file name holds a comma
+    GIVEN a flaky test whose title, browser and error hold line breaks, backticks, a percent sign
+        and colour codes, and whose file name holds a comma
     WHEN checked
-    THEN the warning is one escaped line and the summary row keeps its three cells
+    THEN the warning is one escaped line and the summary has one line for the test
     """
     summary = tmp_path / "summary.md"
     test = {
-        "title": "a | b `c`",
+        "title": "opens `x`\r\n::error::no",
+        "browser": "web`kit\n# head",
         "file": "x,y.spec.ts",
-        "message": "\x1b[31mError: 100% | of `it`\x1b[39m\r\n::error::no",
+        "message": "\x1b[31mError: 100% of `it`\x1b[39m\n::error::no",
     }
 
     check.main([str(_write(tmp_path, _flaky_report(test))), "--summary", str(summary)])
 
-    warning = capsys.readouterr().out.splitlines()[0]
-    assert warning.startswith("::warning file=frontend/e2e/x%2Cy.spec.ts,line=118,")
-    assert warning.endswith("::[webkit] Dialog > a | b `c`: Error: 100%25 | of `it`")
-    assert summary.read_text(encoding="utf-8").splitlines()[4] == (
-        "| `Dialog > a \\| b 'c'` | webkit | `Error: 100% \\| of 'it'` |"
+    warning, *rest = capsys.readouterr().out.splitlines()
+    assert warning == (
+        "::warning file=frontend/e2e/x%2Cy.spec.ts,line=118,title=Passed only on a retry"
+        "::[web`kit%0A# head] Dialog > opens `x`%0D%0A::error::no: Error: 100%25 of `it`"
     )
+    assert rest == ["E2E report: 2 ran (1 passed, 1 flaky), 0 skipped"]
+    assert summary.read_text(encoding="utf-8").splitlines() == [
+        "### Passed only on a retry: 1",
+        "",
+        "- `Dialog > opens 'x' ::error::no` in `web'kit # head`: `Error: 100% of 'it'`",
+        "",
+    ]
+
+
+def test_an_error_of_colour_codes_alone_is_a_placeholder(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """GIVEN a flaky test whose error is only colour codes WHEN checked THEN it is named with `?`."""
+    report = _flaky_report({"message": "\x1b[31m\x1b[39m"})
+
+    assert check.main([str(_write(tmp_path, report))]) == 0
+
+    assert "Dialog > closes on Escape: ?\n" in capsys.readouterr().out
 
 
 def test_a_flaky_test_with_broken_details_is_still_named(
