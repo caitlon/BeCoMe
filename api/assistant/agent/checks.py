@@ -1081,9 +1081,11 @@ def _mark_cuts(
         for start, end in _underscore_marks(read.written, every)
         if addresses[start] != _HIDDEN
     }
-    for start, (end, opens) in parts.items():
-        if opens or address_rule:
-            cuts[end] = (start, end, _DROPPED)
+    cuts |= {
+        end: (start, end, _DROPPED)
+        for start, (end, opens) in parts.items()
+        if opens or address_rule
+    }
     for minus, digit in _signs(read, parts, addresses):
         after = minus + 1
         # A grounding keeps what stood between the sign and its digit, in front of the sign.
@@ -1092,9 +1094,9 @@ def _mark_cuts(
             cuts[minus] = (cuts[minus][0], minus, kept + _BREAK)
         elif digit > after or not _has_minus_sign(text, after):
             cuts[minus] = (minus, minus, kept + _BREAK)
+        for end in range(after + 1, digit + 1):
+            cuts.pop(end, None)
         if digit > after:
-            for end in range(after + 1, digit + 1):
-                cuts.pop(end, None)
             cuts[digit] = (after, digit, "")
     return tuple(sorted(cuts.values()))
 
