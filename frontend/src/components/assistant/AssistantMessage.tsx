@@ -127,6 +127,7 @@ function ChecksLines({ checks }: { readonly checks: AnswerChecks }) {
 
   const projectNameNumbers = checks.project_name_numbers ?? [];
   const expertNameNumbers = checks.expert_name_numbers ?? [];
+  const scaleUnitNumbers = checks.scale_unit_numbers ?? [];
   const notes: { key: string; text: string }[] = [];
   if (projectNameNumbers.length > 0) {
     notes.push({
@@ -138,6 +139,12 @@ function ChecksLines({ checks }: { readonly checks: AnswerChecks }) {
     notes.push({
       key: "expert-name-numbers",
       text: t("message.numbersFromExpertName", { numbers: expertNameNumbers.join(", ") }),
+    });
+  }
+  if (scaleUnitNumbers.length > 0) {
+    notes.push({
+      key: "scale-unit-numbers",
+      text: t("message.numbersFromScaleUnit", { numbers: scaleUnitNumbers.join(", ") }),
     });
   }
 

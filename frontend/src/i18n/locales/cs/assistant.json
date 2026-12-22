@@ -57,6 +57,7 @@
     "numbersNotConfirmedGeneric": "Některá čísla zdroje nepotvrzují.",
     "numbersFromProjectName": "Z názvu projektu, ne z dat: {{numbers}}",
     "numbersFromExpertName": "Z jména experta, ne z dat: {{numbers}}",
+    "numbersFromScaleUnit": "Z jednotky škály, ne z dat: {{numbers}}",
     "citationInvalid": "Citace odkazuje na neexistující zdroj.",
     "read": "Načteno: {{tools}}",
     "tools": {
