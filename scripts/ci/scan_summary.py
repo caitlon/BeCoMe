@@ -661,7 +661,9 @@ def dast_section(result: DastResult) -> str:
             names = ", ".join(unfinished)
             blocks.append(f"Not finished, which adds one blocking item each: {names}.")
         if result.not_passed_otherwise:
-            blocks.append("Nothing blocks, but the DAST job did not pass. The run shows why.")
+            blocks.append(
+                "No scan has a blocking item, but the DAST job did not pass. The run shows why."
+            )
     else:
         blocks = [DAST_STATES[result.state][1]]
     if result.link:

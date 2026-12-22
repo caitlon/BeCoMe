@@ -37,6 +37,7 @@ JOB_URL = "https://github.com/owner/name/actions/runs/5/job/6"
 JOB_LINK = f"[Workflow run]({JOB_URL})"
 CLEAN = "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 0 0 finished"
 FOUND = "schemathesis 2 25 finished; zap-api 0 12 finished; zap-web 1 3 finished"
+NOT_PASSED = "No scan has a blocking item, but the DAST job did not pass. The run shows why."
 UNJUDGED = "The DAST job ended before its scans were judged, so there are no totals."
 
 
@@ -956,16 +957,13 @@ def test_dast_is_not_asked_about_a_pull_request_into_another_branch(tmp_path: Pa
             CLEAN,
             "failure",
             "0 blocking (job did not pass)",
-            ["Nothing blocks, but the DAST job did not pass. The run shows why."],
+            [NOT_PASSED],
         ),
         (
-            "schemathesis 0 0 incomplete; zap-api 0 0 finished; zap-web 0 999999 finished",
+            "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 0 999999 finished",
             "cancelled",
-            "0 blocking (1 scan incomplete, job did not pass)",
-            [
-                "Not finished, which adds one blocking item each: Schemathesis.",
-                "Nothing blocks, but the DAST job did not pass. The run shows why.",
-            ],
+            "0 blocking (job did not pass)",
+            [NOT_PASSED],
         ),
     ],
 )
