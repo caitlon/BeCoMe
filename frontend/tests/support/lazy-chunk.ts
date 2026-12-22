@@ -5,7 +5,9 @@ type ImportOriginal = <T>() => Promise<T>;
 
 /**
  * Waits until every dynamic import the test has started has been fetched, and lets React render
- * the result. For a build that must import nothing; a chunk that must load has `LazyChunk.settle()`.
+ * the result. It does not know whether anything was imported, so the test has to check that
+ * itself. A module mocked with an asynchronous factory needs `LazyChunk.settle()`, which waits
+ * for the factory too.
  *
  * Vitest tracks a dynamic import while it fetches the module and waits a tick after the fetch
  * ends; from there to the mock factory takes only microtasks, which that tick drains. So once

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 import { framerMotionMock } from '@tests/utils';
@@ -102,7 +102,8 @@ describe('Onboarding assistant step', () => {
       await renderOnboarding();
 
       expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
-      expect(await screen.findByText('Step 1 of 7')).toBeInTheDocument();
+      await guideChunk.settle();
+      expect(screen.getByText('Step 1 of 7')).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: /go to step/i })).toHaveLength(7);
       expect(guideChunk.loads).toBe(1);
     });
@@ -110,11 +111,11 @@ describe('Onboarding assistant step', () => {
     it('puts the assistant step right before "complete"', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       const user = await renderOnboarding();
-      await screen.findByText('Step 1 of 7');
+      await guideChunk.settle();
 
       await next(user, 5);
       expect(screen.getByText('Step 6 of 7')).toBeInTheDocument();
-      expect(await screen.findByRole('heading', { name: 'Ask the assistant' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Ask the assistant' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: /documentation/i })).toHaveAttribute('href', '/docs');
       expect(screen.getByRole('link', { name: /documentation/i })).toHaveAttribute('target', '_blank');
       expect(screen.getByText(/opens in new tab/)).toHaveClass('sr-only');
@@ -128,10 +129,10 @@ describe('Onboarding assistant step', () => {
     it('points to the header button with its icon instead of a label', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       const user = await renderOnboarding();
-      await screen.findByText('Step 1 of 7');
+      await guideChunk.settle();
       await next(user, 5);
 
-      const body = await screen.findByText(/Click the assistant button/);
+      const body = screen.getByText(/Click the assistant button/);
       expect(body.textContent).toBe(
         'Not sure what a result or a term means? Click the assistant button  in the top bar and ask in your own words. It knows the BeCoMe method and the projects you are a member of. It is an AI and can be wrong, so check what matters on the result page.',
       );
@@ -143,10 +144,11 @@ describe('Onboarding assistant step', () => {
       const { default: i18n } = await import('@/i18n');
       await i18n.changeLanguage('cs');
       const user = await renderOnboarding();
-      await screen.findByText('Krok 1 z 7');
+      await guideChunk.settle();
+      expect(screen.getByText('Krok 1 z 7')).toBeInTheDocument();
       await next(user, 5);
 
-      expect(await screen.findByRole('heading', { name: 'Zeptejte se asistenta' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Zeptejte se asistenta' })).toBeInTheDocument();
       expect(screen.getByText(/Klikněte v horní liště na tlačítko asistenta/).querySelector('svg')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: /dokumentaci/ })).toHaveAttribute('href', '/docs');
       await i18n.changeLanguage('en');
@@ -163,11 +165,10 @@ describe('Onboarding assistant step', () => {
       expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /go to projects/i })).toBeInTheDocument();
 
-      await act(async () => {
-        guide.release?.();
-      });
+      guide.release?.();
+      await guideChunk.settle();
 
-      expect(await screen.findByText('Step 7 of 7')).toBeInTheDocument();
+      expect(screen.getByText('Step 7 of 7')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /go to projects/i })).toBeInTheDocument();
       expect(screen.queryByText('Ask the assistant')).not.toBeInTheDocument();
     });
@@ -182,11 +183,10 @@ describe('Onboarding assistant step', () => {
       await next(user, 2);
       expect(screen.getByText('Step 3 of 6')).toBeInTheDocument();
 
-      await act(async () => {
-        guide.release?.();
-      });
+      guide.release?.();
+      await guideChunk.settle();
 
-      expect(await screen.findByText('Step 3 of 7')).toBeInTheDocument();
+      expect(screen.getByText('Step 3 of 7')).toBeInTheDocument();
     });
 
     it('keeps six steps when the module fails to load', async () => {
@@ -209,7 +209,7 @@ describe('Onboarding assistant step', () => {
       guide.stepThrows = true;
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       const user = await renderOnboarding();
-      await screen.findByText('Step 1 of 7');
+      await guideChunk.settle();
 
       await next(user, 5);
 

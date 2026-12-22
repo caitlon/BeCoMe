@@ -55,7 +55,8 @@ describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
     const user = userEvent.setup();
 
     render(<FreshNavbar />);
-    const buttons = await screen.findAllByRole('button', { name: 'Assistant' });
+    await triggersChunk.settle();
+    const buttons = screen.getAllByRole('button', { name: 'Assistant' });
     await user.click(buttons[0]);
 
     expect(buttons).toHaveLength(2);
@@ -67,7 +68,8 @@ describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
     const { Navbar: FreshNavbar } = await import('@/components/layout/Navbar');
 
     render(<FreshNavbar />);
-    const buttons = await screen.findAllByRole('button', { name: 'Assistant' });
+    await triggersChunk.settle();
+    const buttons = screen.getAllByRole('button', { name: 'Assistant' });
 
     for (const button of buttons) {
       expect(button.nextElementSibling).toHaveTextContent(/^EN$/);

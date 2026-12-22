@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, renderHook, screen, waitFor } from '@testing-library/react';
+import { render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 
@@ -167,10 +167,12 @@ describe('components/assistant build gate', () => {
       // One at a time: React Testing Library drops the retry of a second root
       // that suspends while the first one is still pending.
       render(<AssistantHeaderSlot />);
-      expect(await screen.findByRole('button', { name: 'header trigger' })).toBeInTheDocument();
+      await settleImports();
+      expect(screen.getByRole('button', { name: 'header trigger' })).toBeInTheDocument();
 
       render(<AssistantResultSlot projectId="p1" />);
-      expect(await screen.findByRole('button', { name: 'result trigger p1' })).toBeInTheDocument();
+      await settleImports();
+      expect(screen.getByRole('button', { name: 'result trigger p1' })).toBeInTheDocument();
     });
   });
 
@@ -198,8 +200,9 @@ describe('components/assistant build gate', () => {
 
       const { AssistantProfileSlot } = await import('@/components/assistant');
       render(<AssistantProfileSlot />);
+      await settleImports();
 
-      expect(await screen.findByText('privacy card')).toBeInTheDocument();
+      expect(screen.getByText('privacy card')).toBeInTheDocument();
     });
   });
 
@@ -222,7 +225,7 @@ describe('components/assistant build gate', () => {
       const { result } = renderHook(() => useAssistantGuide());
 
       expect(result.current).toBeNull();
-      await waitFor(() => expect(result.current).not.toBeNull());
+      await guideChunk.settle();
       expect(result.current).toHaveProperty('AssistantDocsSection');
       expect(result.current).toHaveProperty('AssistantDocsNavLabel');
     });
@@ -234,8 +237,10 @@ describe('components/assistant build gate', () => {
       const first = renderHook(() => useAssistantGuide());
       const second = renderHook(() => useAssistantGuide());
 
-      await waitFor(() => expect(first.result.current).not.toBeNull());
-      await waitFor(() => expect(second.result.current).toBe(first.result.current));
+      await guideChunk.settle();
+
+      expect(first.result.current).not.toBeNull();
+      expect(second.result.current).toBe(first.result.current);
       expect(guideChunk.loads).toBe(1);
     });
 
@@ -287,8 +292,9 @@ describe('components/assistant build gate', () => {
 
       guideFails = false;
       const retried = renderHook(() => useAssistantGuide());
-      await waitFor(() => expect(retried.result.current).not.toBeNull());
+      await guideChunk.settle();
 
+      expect(retried.result.current).not.toBeNull();
       expect(guideChunk.loads).toBe(2);
       expect(sentry.captureException).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
@@ -299,7 +305,8 @@ describe('components/assistant build gate', () => {
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const first = renderHook(() => useAssistantGuide());
-      await waitFor(() => expect(first.result.current).not.toBeNull());
+      await guideChunk.settle();
+      expect(first.result.current).not.toBeNull();
       first.unmount();
 
       const seen: unknown[] = [];

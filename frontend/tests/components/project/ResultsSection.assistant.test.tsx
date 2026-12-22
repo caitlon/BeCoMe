@@ -59,7 +59,8 @@ describe('ResultsSection assistant trigger (real slot + lazy chunk)', () => {
     const user = userEvent.setup();
 
     await renderResults();
-    await user.click(await screen.findByRole('button', { name: 'Explain this result' }));
+    await triggersChunk.settle();
+    await user.click(screen.getByRole('button', { name: 'Explain this result' }));
 
     expect(mockOpenAssistant).toHaveBeenCalledWith('project-42');
   });
