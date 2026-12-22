@@ -18,8 +18,8 @@ const https = process.env.E2E_HTTPS
       key: fs.readFileSync(keyFile),
       cert: fs.readFileSync(certFile),
       // HTTP/1.1 only. Vite offers HTTP/2 first, and over it a browser now and then loses one of
-      // the hundreds of modules of a page, which then stays blank: with WebKit on macOS in 9 of
-      // 76 page loads, against 0 of 347 over HTTP/1.1.
+      // the hundreds of modules of a page, which then stays blank: Firefox on the CI runner in 6
+      // of 3000 page loads and WebKit on macOS in 20 of 242, against none over HTTP/1.1.
       ALPNCallback: ({ protocols }: { protocols: string[] }) =>
         protocols.find((name) => name === "http/1.1"),
     }
