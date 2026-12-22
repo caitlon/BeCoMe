@@ -1092,9 +1092,11 @@ its constructor or by `from_exception`, and on `sys.exc_info()`,
 except `exc_info=sys.exc_info()` and `exc_info=sys.exception()` on a logger call. A plain
 assignment to or a delete of `sys.last_value` and `sys.last_exc` is not a read, while `+=` is, and a
 parameter hides a name imported from `sys` or `traceback` but never a module or a sink. `exc_info`
-is allowed on logger calls only. The rule does not follow a value derived from an exception, such as
-`message = str(error)`, an exception kept in a container or an attribute, or text put into the
-message of a new exception. The docstring of the test module lists everything else it does not
+is allowed on logger calls only. A call that builds another exception from the text of a caught one
+fails too, because that message can reach a caller; the one intended case, the calculation route
+that returns the core's own sentence, is listed in the test with its reason. The rule does not
+follow a value derived from an exception, such as `message = str(error)`, or an exception kept in a
+container or an attribute. The docstring of the test module lists everything else it does not
 follow.
 
 Three hooks of the interpreter and the event loop print the message on their own, past the
