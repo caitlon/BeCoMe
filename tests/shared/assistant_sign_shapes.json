@@ -96,6 +96,12 @@
   {"id": "rupee-sign", "markdown": "x \u20a8-5", "shown": "x \u20a8-5", "reported": ["-5"]},
   {"id": "range-in-a-link", "markdown": "[**3**-5](http://a.b)", "shown": "3-5", "reported": ["3", "5"]},
   {"id": "stars-closed-in-turn", "markdown": " b****a** bb***3**-5", "shown": "ba** bb*3-5", "reported": ["3", "5"]},
-  {"id": "bold-that-opens-a-quote", "markdown": ">**\"a\" 3*-5", "shown": "*\"a\" 3-5", "reported": ["3", "5"]}
+  {"id": "bold-that-opens-a-quote", "markdown": ">**\"a\" 3*-5", "shown": "*\"a\" 3-5", "reported": ["3", "5"]},
+  {"id": "range-before-a-number", "markdown": "5 \u20ac-7 \u20ac 3 times", "shown": "5 \u20ac-7 \u20ac 3 times", "reported": ["5", "7", "3"]},
+  {"id": "minus-after-an-image", "markdown": "x ![a](http://a.b)-5", "shown": "x -5", "reported": ["-5"]},
+  {"id": "minus-after-an-email", "markdown": "3<a@b.cz>-5", "shown": "3a@b.cz-5", "reported": ["3", "5"]},
+  {"id": "nested-parentheses", "markdown": "[*a](b(c(d))) 3*-5", "shown": "*a 3*-5", "reported": ["3", "-5"]},
+  {"id": "star-in-a-comment", "markdown": "x <!--*c--> 3*-5", "shown": "x <!--*c--> 3*-5", "reported": ["3", "-5"]},
+  {"id": "quote-in-a-list-item", "markdown": "- >**\"a\" 3*-5", "shown": "*\"a\" 3-5", "reported": ["3", "5"]}
  ]
 }

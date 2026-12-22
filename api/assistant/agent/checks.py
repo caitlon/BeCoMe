@@ -509,44 +509,44 @@ def _scan_numbers(text: str) -> list[_Token]:
 _UNDERSCORE_RUN = re.compile(r"_+")
 # What decides whether a mark is emphasis: a backslash and what it escapes, the backticks of a code
 # span, an angle bracket, a square one, or a run.
-_EMPHASIS_TOKEN = re.compile(r"\\.|`+|[<\[\]]|\*+|_+")
+_EMPHASIS_TOKEN = re.compile(r"\\.|`+|!?\[|[<\]]|\*+|_+")
 _TICKS = re.compile(r"`+")
-# A tag or an autolink, which the panel shows as it is written, by CommonMark's rules.
+# The quote and list marks that start a line, looked for this far back.
+_LINE_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))+")
+_LINE_PREFIX_LENGTH = 64
+# An autolink, whose brackets the panel does not show, or a tag, a comment and the like, which it
+# shows as written, by CommonMark's rules.
 _RAW_INLINE = re.compile(
-    r"""<(?:[A-Za-z][A-Za-z0-9+.\-]{1,31}:[^\s<>]*
+    r"""<(?:([A-Za-z][A-Za-z0-9+.\-]{1,31}:[^\s<>]*|[A-Za-z0-9_.!\#$%&'*+/=?^`{|}~\-]+@[A-Za-z0-9.\-]+)
     |[A-Za-z][A-Za-z0-9\-]*
       (?:\s+[A-Za-z_:][A-Za-z0-9_.:\-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*/?
-    |/[A-Za-z][A-Za-z0-9\-]*\s*)>""",
+    |/[A-Za-z][A-Za-z0-9\-]*\s*|!--(?:(?!-->)[^<])*--|\?(?:(?!\?>)[^<])*\?|![A-Za-z][^<>]*)>""",
     re.VERBOSE,
 )
-# The target of a link: an address, in angle brackets or with at most one level of parentheses in
-# it, and a title.
+# The target of a link: an address, in angle brackets or with parentheses nested in it, then a
+# title. The blanks are possessive, so that a long run of them is read once.
+_NESTED = r"\((?:\\.|[^\s()\\])*\)"
+for _ in range(2):
+    _NESTED = rf"\((?:\\.|[^\s()\\]|{_NESTED})*\)"
 _TARGET = re.compile(
-    r"""\(\s*
-    (?:<(?:\\.|[^<>\n\\])*>
-      |(?!<)(?:\\.|[^\s()\\]|\((?:\\.|[^\s()\\])*\))+
-    )?
-    (?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?
-    \s*\)""",
+    rf"""\(\s*+
+    (?:(?:<(?:\\.|[^<>\n\\])*>|(?!<)(?:\\.|[^\s()\\]|{_NESTED})+)
+      (?:\s++(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?
+    )?\s*+\)""",
     re.VERBOSE,
 )
 # An amount that a currency sign after it belongs to: a digit, the ``,-`` of a whole price, what
-# closes around it, a word or an abbreviation for thousands, millions or billions, and blanks.
+# closes around it, a word such as ``mil.`` or ``million``, and blanks.
 _CLOSING = "[*_`\"'\u201c\u201d\u00bb)\\]]{0,6}"
-_AMOUNT_END = (
-    rf"(?:,[-\u2013\u2014])?{_CLOSING}"
-    r"(?:[^\S\n]{0,3}(?:tis|tis[i\u00ed]c\w{0,3}|mil|mili[o\u00f3]n\w{0,3}|mio|mld|mrd"
-    rf"|miliard\w{{0,3}}|thousand|million|billion|bn|k|m)\.?{_CLOSING})?"
-)
-_AMOUNT_BEFORE = re.compile(rf"\d{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
-_AMOUNT_LENGTH = 48
-# The second amount of such a range, from the first currency sign to its own, the same one:
-# ``\u20ac-7 mil. \u20ac``.
+_AMOUNT_END = rf"(?:,[-\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}[^\W\d_]{{1,10}}\.?{_CLOSING})?"
+_AMOUNT_BEFORE = re.compile(rf"\d{_AMOUNT_END}[^\S\n]{{1,8}}\Z")
+# The second amount of such a range, from the first currency sign to its own, the same one
+# (``\u20ac-7 mil. \u20ac``), which is not the first sign of the next amount (``\u20ac-7 \u20ac-9``).
 _AMOUNT_AFTER = re.compile(
     rf"(\S){_CLOSING}[{_MINUS_SIGNS}][*_`]{{0,6}}\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}"
-    rf"[^\S\n]{{0,8}}\1(?![^\S\n]{{0,2}}[{_MINUS_SIGNS}]?[*_`]{{0,6}}\d)",
-    re.IGNORECASE,
+    rf"[^\S\n]{{0,8}}\1(?![{_MINUS_SIGNS}]?[*_`]{{0,6}}\d)"
 )
+_AMOUNT_LENGTH = 48
 # A minus sign, then any emphasis runs and backticks, then a digit.
 _MINUS_THEN_DIGIT = re.compile(rf"[{_MINUS_SIGNS}](?=([*_`]*)\d)")
 # A minus sign, then any number of underscores, then a digit: what may follow a run that opens
@@ -595,11 +595,11 @@ def _flanks(text: str, start: int, end: int) -> tuple[bool, bool]:
     :param end: Index after the run's last character.
     :return: ``(can_open, can_close)``.
     """
-    quoted = start
-    while quoted and text[quoted - 1] in " \t>":
-        quoted -= 1
-    opens_line = not quoted or text[quoted - 1] == "\n"
-    before = _WHITESPACE if opens_line else _flank_class(text[start - 1])
+    before = _flank_class(text[start - 1]) if start else _WHITESPACE
+    if before and text[start - 1] == ">":
+        line = text.rfind("\n", max(0, start - _LINE_PREFIX_LENGTH), start) + 1
+        if (line or start <= _LINE_PREFIX_LENGTH) and _LINE_PREFIX.fullmatch(text, line, start):
+            before = _WHITESPACE
     after = _flank_class(text[end]) if end < len(text) else _WHITESPACE
     opens = not after or (after == _PUNCTUATION and before)
     closes = not before or (before == _PUNCTUATION and after)
@@ -703,7 +703,8 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
 
     A code span, a tag, an autolink and the target of a link are passed over. A run in the text of a
     link pairs inside it only, and the runs around the link pair across it. The target of a link
-    is not shown, so what is before a minus that follows it is the end of the link's text.
+    and an image are not shown, so what is before a minus that follows is the end of the link's
+    text, or what stands before the image.
 
     :param text: The text.
     :param start: Where the block starts.
@@ -728,7 +729,9 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
         elif mark == "<":
             raw = _RAW_INLINE.match(text, at, stop)
             position = raw.end() if raw else position
-        elif mark == "[":
+            if raw and raw[1]:
+                yield position, (position - 1, False)
+        elif mark in "![":
             brackets.append((at, len(around)))
         elif mark == "]" and brackets:
             opening, before = brackets.pop()
@@ -736,9 +739,11 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
             if target:
                 yield from _paired_runs(text, around[before:])
                 del around[before:]
-                brackets.clear()  # A link holds no other link.
                 position = target.end()
-                yield position, (opening if opening + 1 == at else at, False)
+                image = text[opening] == "!"
+                yield position, (opening if image or opening + 1 == at else at, False)
+                if not image:
+                    brackets.clear()  # A link holds no other link.
         elif mark in "*_":
             around.append((at, position))
     yield from _paired_runs(text, around)
@@ -846,7 +851,7 @@ def _is_signed(text: str, minus: int) -> bool:
     at = minus
     while at:
         char = text[at - 1]
-        run = _emphasis_runs(text).get(at) if char in "*_)" else None
+        run = _emphasis_runs(text).get(at) if char in "*_)>" else None
         if run:
             at, makes_sign = run
             if makes_sign:
@@ -920,7 +925,7 @@ def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, i
 def _take_out_marks(
     text: str, index: list[int], cuts: tuple[tuple[int, int, str], ...]
 ) -> tuple[str, list[int]]:
-    """Take the underscore marks out of a text, and keep the map of each character to its origin.
+    """Take the emphasis marks out of a text, put its breaks in, and keep the map of each character to its origin.
 
     This is the one place that takes marks out, for the answer, for the drops that a copy must
     follow and for the grounding texts, so that all three read the same text (the grounding
@@ -1600,7 +1605,7 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     holds a marker is still a copy. The underscore runs that the panel shows as emphasis (see
     :func:`_underscore_marks`) are found in the same text and taken out with a filler that joins
     nothing and makes no sign (see :func:`_underscore_cuts`), so that ``__7000__`` is read as
-    7000. Links and URLs go next so that a digit in an address is never read; citations go
+    7000, and a minus that the panel shows as a sign gets a line break in front. Links and URLs go next so that a digit in an address is never read; citations go
     before the words because ``[doc1]`` is a citation; dates and words go before the ordinals
     because those match on a number and a dot. A URL, a citation, a date, a name and a digit
     tail are each replaced by a filler that is not whitespace, so a hyphen right after one
@@ -1655,8 +1660,8 @@ class _Grounding:
         """Read every number of every reading of every token in the texts.
 
         :param texts: The grounding texts, scanned after their invisible characters are
-            removed and the underscore runs that read as emphasis marks are taken out (see
-            :func:`_take_out_marks`), as the answer's text is, but without the address rule, so
+            removed, and their emphasis marks and signs are read (see
+            :func:`_underscore_cuts`), as the answer's text is, but without the address rule, so
             a run before a minus inside a URL keeps its sign. A text that writes ``_7000_``
             states 7000, and one text read the same way as an answer or as grounding grounds
             itself.
