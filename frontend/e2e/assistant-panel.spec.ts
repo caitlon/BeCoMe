@@ -161,16 +161,21 @@ test.describe('Assistant panel', () => {
     await expect(page.getByRole('dialog').getByRole('status')).toHaveText('Answering');
     await expect(box(page)).toBeEnabled();
 
+    const dialog = page.getByRole('dialog', { name: 'Assistant' });
     await page.keyboard.press('Escape');
     // A closing sheet stays in the DOM through its exit animation, so "visible" alone would
     // pass a sheet that has begun to close: read its state, which flips the moment it does.
-    await expect(page.getByRole('dialog', { name: 'Assistant' })).toHaveAttribute('data-state', 'open');
+    await expect(dialog).toHaveAttribute('data-state', 'open');
     await expect(stop).toBeVisible();
 
     await stop.click();
     expect((await aborted).failure()?.errorText).toMatch(/abort/i);
     await expect(page.getByText('Stopped')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
+
+    // With nothing running the same key closes the panel, so it is one the panel acts on.
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
   });
 
   test('a rate limit names the wait and puts the question back in the box', async ({ page }) => {
