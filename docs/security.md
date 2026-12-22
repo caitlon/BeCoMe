@@ -480,20 +480,25 @@ deployed service with no secret configured, keys under one constant. It never re
 `X-Forwarded-For`, so a client cannot spoof its way around the per-IP limits. The assistant's
 in-process API client (`UserApiClient`) runs through the same limiter, so when the secret is set it
 sends `X-Origin-Verify`, and the transport's peer address is the caller's key; the header never
-leaves the process. Rate limiting fails **open**: `swallow_errors` and an in-memory fallback keep a
-Redis outage from refusing traffic, at the cost of the shared counters. During an outage every route
-counts `LIMIT_FALLBACK`, `60/minute` per client address and path in each process, in place of its
-shared limits. A route with its own limit also keeps counting the two default limits, in the same
+leaves the process. Rate limiting fails **open**: `FallbackLimiter` and an in-memory fallback keep a
+Redis outage from refusing traffic, at the cost of the shared counters. A request whose count fails
+is counted again in the memory of the process, those in flight when Redis drops included. One that
+cannot be counted there either passes. During an outage every route counts `LIMIT_FALLBACK`,
+`60/minute` per client address and path in each process, in place of its shared limits. A route with
+its own limit also keeps counting the two default limits, in the same
 process. The limiter's Redis client times out after 2 seconds on connect and on read, and
 `enforce_default_limits` is a plain function that FastAPI runs in a worker thread, so a slow store
 never holds the event loop. slowapi reports its own failures to a logger that writes nowhere, so a
-filter on that logger (`LimiterFailureFilter`) writes them on `api.ratelimit`:
+filter on that logger (`LimiterLog`) writes them on `api.ratelimit`:
 `rate_limit_store_down`, a warning, when the counting moves into the process;
-`rate_limit_unavailable`, an error, when a limit could not be counted at all; and
-`rate_limiter_record`, at slowapi's level, for anything else it reports at WARNING or above. None
-holds the key of a limit. A process writes each kind once a minute at most, and the
-field `unwritten` says how many it held back since the record before. An error among them is one
-Sentry event. See "Accepted risks" for the reasoning. A JSON body is capped at 2 MiB
+`rate_limit_store_recovered`, at INFO, when it is back in Redis; and `rate_limiter_record`, at
+slowapi's level, for anything else it reports at WARNING or above. `FallbackLimiter` adds
+`rate_limit_unavailable`, an error, when a limit could not be counted at all. None holds the key of
+a limit. A process writes each kind once a minute at most, and the field `unwritten` says how many
+it held back since the record before. When Redis drops or returns within that minute, the change is
+written after it if it still holds, so the last record tells where the limits are counted. An error
+among them is one Sentry event. See "Accepted risks" for the reasoning. A JSON body is capped at 2
+MiB
 and a multipart body at the photo limit plus 64 KiB of framing. A body over its cap, declared in
 `Content-Length` or streamed in chunks, gets a `413` before sign-in or the route runs, and the
 request log records that status. The route still checks the file against its own 5 MB limit, and
