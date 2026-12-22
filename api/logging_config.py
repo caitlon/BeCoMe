@@ -9,6 +9,7 @@ from logtail import LogtailHandler
 
 from api.config import Environment, Settings
 from api.db.error_text import format_exception_safely
+from api.foreign_records import reduce_foreign_record
 from api.logging_context import ContextFilter
 
 if TYPE_CHECKING:
@@ -206,7 +207,9 @@ def _build_handlers(settings: Settings) -> list[logging.Handler]:
     Always a console handler, plus a rotating file handler when ``LOG_FILE`` is set
     and a Better Stack handler when both of its settings are present. Each carries
     a :class:`~api.logging_context.ContextFilter` so the request-scoped
-    ``request_id`` and ``user_id`` reach every record.
+    ``request_id`` and ``user_id`` reach every record, and then
+    :func:`~api.foreign_records.reduce_foreign_record`, so a library's record is written
+    without the values the library put into it.
 
     The handlers are built once and shared, not rebuilt per logger: that keeps the
     Better Stack handler a single HTTP client with a single buffer instead of one
@@ -243,6 +246,7 @@ def _build_handlers(settings: Settings) -> list[logging.Handler]:
 
     for handler in handlers:
         handler.addFilter(context_filter)
+        handler.addFilter(reduce_foreign_record)
     return handlers
 
 
@@ -269,7 +273,7 @@ def _attach(logger: logging.Logger, handlers: list[logging.Handler], level: int 
 
 
 def use_safe_last_resort() -> None:
-    """Give the last-resort handler the formatter that reduces the text of an exception.
+    """Give the last-resort handler the formatter and the filter of the configured handlers.
 
     Loggers outside the configured set (asyncio, starlette, sqlalchemy.pool) print WARNING and
     above through that handler to stderr, which the platform keeps. So does every logger until
@@ -277,6 +281,7 @@ def use_safe_last_resort() -> None:
     """
     if logging.lastResort is not None:
         logging.lastResort.setFormatter(SafeTextFormatter())
+        logging.lastResort.addFilter(reduce_foreign_record)
 
 
 def setup_logging(settings: Settings) -> None:

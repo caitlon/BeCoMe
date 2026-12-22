@@ -37,7 +37,7 @@ from api.middleware.request_logging import RequestLoggingMiddleware
 from api.middleware.security_headers import SecurityHeadersMiddleware
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from api.routes import auth, calculate, health, invitations, opinions, projects, users
-from api.sentry_filter import data_collection, filter_event, scrub_span
+from api.sentry_filter import data_collection, filter_breadcrumb, filter_event, scrub_span
 from api.startup_checks import run_startup_checks
 
 logger = logging.getLogger("api.main")
@@ -142,12 +142,13 @@ def _init_sentry(settings: Settings) -> None:
     integration. A no-op when the DSN is unset, which keeps development and
     tests offline.
 
-    What the SDK collects is set by :func:`api.sentry_filter.data_collection`, and two hooks
+    What the SDK collects is set by :func:`api.sentry_filter.data_collection`, and three hooks
     apply the allowlist again on the result: :func:`api.sentry_filter.filter_event` for
     every event, which drops the repeats of a failed start or stop and empties the value of
     every exception (a database error keeps its reduced text, and an exception of a marked
-    class keeps the first line of its message), and
-    :func:`api.sentry_filter.scrub_span` for every span. There are no transactions: a sampled
+    class keeps the first line of its message), :func:`api.sentry_filter.filter_breadcrumb` for
+    every breadcrumb and :func:`api.sentry_filter.scrub_span` for every span. The first two also
+    reduce the log record of a library, as the log handlers do. There are no transactions: a sampled
     request is a segment span. The logging integration turns an ERROR record into an event and
     an INFO record into a breadcrumb, and sends no record as a Sentry log. The SDK attaches no
     stack trace to an event that has no exception, so such an ERROR record stays grouped by its
@@ -204,6 +205,7 @@ def _init_sentry(settings: Settings) -> None:
             # A second layer behind data_collection, whose http_bodies is empty.
             max_request_body_size="never",
             before_send=filter_event,
+            before_breadcrumb=filter_breadcrumb,
             before_send_span=scrub_span,
         )
 

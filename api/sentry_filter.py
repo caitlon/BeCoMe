@@ -6,6 +6,10 @@ defaults collect widely. Two hooks apply the exact allowlist again on what the S
 :func:`filter_event` for error events and :func:`scrub_span` for spans, so a setting that
 is dropped or a SDK default that moves does not let request data through unnoticed.
 
+A log record of a library keeps the words of its author and loses the values put into them
+(:mod:`api.foreign_records`): :func:`filter_event` does that for the event of such a record and
+:func:`filter_breadcrumb` for its breadcrumb.
+
 Only the request data listed here reaches the error tracker. Log records the SDK turns into
 breadcrumbs or event extras lose their ``ip`` field, which the access, auth, CSRF and
 rate-limit records carry. The breadcrumb of an outgoing request keeps its address without
@@ -33,9 +37,19 @@ from api.db.error_text import (
     safe_message_text,
 )
 from api.error_hooks import LifespanFailedError
+from api.foreign_records import reduce_foreign_record
 
 if TYPE_CHECKING:
-    from sentry_sdk._types import DataCollectionUserOptions, Event, Hint, SpanJSON
+    from logging import LogRecord
+
+    from sentry_sdk._types import (
+        Breadcrumb,
+        BreadcrumbHint,
+        DataCollectionUserOptions,
+        Event,
+        Hint,
+        SpanJSON,
+    )
 
 # Compared in lower case. Any other header can carry credentials, client addresses or tokens.
 ALLOWED_REQUEST_HEADERS = frozenset({"host", "accept", "content-type", "content-length"})
@@ -348,7 +362,54 @@ def _repeats_a_reported_failure(hint: "Hint") -> bool:
     last_line = text.rpartition("\n")[2]
     if last_line == _STAND_IN_LINE:
         return True
-    return last_line == _CANCELLED_LINE and multiprocessing.parent_process() is None
+    cancelled = last_line == _CANCELLED_LINE or last_line.startswith(f"{_CANCELLED_LINE}: ")
+    return cancelled and multiprocessing.parent_process() is None
+
+
+def _reduced_record(hint: "Hint | BreadcrumbHint") -> "LogRecord | None":
+    """Return the reduced copy of the library record behind an event or a breadcrumb.
+
+    :param hint: SDK hint, which names the record the logging integration read.
+    :return: The copy, or ``None`` for a record that is sent as it is and when there is none.
+    """
+    record = hint.get("log_record")
+    if record is None:
+        return None
+    reduced = reduce_foreign_record(record)
+    return None if reduced is record else reduced
+
+
+def _keep_fields_of(record: "LogRecord", fields: object) -> dict[str, object]:
+    """Return the entries of ``fields`` that ``record`` still has as attributes."""
+    if not isinstance(fields, dict):
+        return {}
+    return {name: value for name, value in fields.items() if name in vars(record)}
+
+
+def filter_breadcrumb(crumb: "Breadcrumb", hint: "BreadcrumbHint") -> "Breadcrumb":
+    """Reduce the breadcrumb of a library's log record as the log handlers reduce the record.
+
+    Used as ``before_breadcrumb``, because only here is the record at hand: an event holds the
+    finished text of its breadcrumbs.
+
+    :param crumb: The breadcrumb the SDK is about to keep, modified in place.
+    :param hint: SDK hint for the breadcrumb.
+    :return: The same breadcrumb.
+    """
+    record = _reduced_record(hint)
+    if record is not None:
+        crumb["message"] = record.getMessage()
+        crumb["data"] = _keep_fields_of(record, crumb.get("data"))
+    return crumb
+
+
+def _reduce_library_event(event: "Event", hint: "Hint") -> None:
+    """Reduce the event of a library's log record as the log handlers reduce the record."""
+    record = _reduced_record(hint)
+    if record is not None:
+        text = record.getMessage()
+        event["logentry"] = {"message": text, "formatted": text, "params": []}
+        event["extra"] = _keep_fields_of(record, event.get("extra"))
 
 
 def filter_event(event: "Event", hint: "Hint") -> "Event | None":
@@ -358,11 +419,13 @@ def filter_event(event: "Event", hint: "Hint") -> "Event | None":
 
     :param event: The event the SDK is about to send, modified in place.
     :param hint: SDK hint for the event.
-    :return: The event reduced by :func:`scrub_request_data`, or ``None`` when it repeats a
-        failed start or stop that is already reported.
+    :return: The event, reduced by :func:`scrub_request_data` and, when a library logged it, to
+        the library's own words; or ``None`` when it repeats a failed start or stop that is
+        already reported.
     """
     if _repeats_a_reported_failure(hint):
         return None
+    _reduce_library_event(event, hint)
     return scrub_request_data(event, hint)
 
 

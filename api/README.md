@@ -394,7 +394,8 @@ JSON on every deployed service, the Railway `dev` service included, since it is 
 a laptop. A drain can then index `event`, `request_id`, `status_code`, and `duration_ms`.
 
 Seven third-party loggers share those handlers at pinned levels (`_EXTERNAL_LOG_LEVELS` in
-`api/logging_config.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
+`api/logging_config.py`). A library's record is written as its message template without the values,
+apart from `uvicorn.error` and `sqlalchemy.engine` (`api/foreign_records.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
 in the drain. `httpx` and `botocore` sit at WARNING, since `email_sent` and `s3_upload` already
 cover their successful calls. `httpx2` and `urllib3`, the transports under the model, trace and
 storage clients, sit at WARNING too, because their INFO records carry a request's full URL with its

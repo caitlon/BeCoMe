@@ -30,6 +30,7 @@ class TestDropped:
             "Application startup failed. Exiting.",
             "Application shutdown failed. Exiting.",
             _CANCELLED,
+            f"{_CANCELLED.rstrip()}: by the server\n",
         ],
     )
     def test_the_servers_own_records_of_it_are_dropped(self, message):
