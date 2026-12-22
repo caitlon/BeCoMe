@@ -17,9 +17,10 @@ from functools import lru_cache
 from typing import Literal, NamedTuple
 
 from api.assistant.agent.list_numbering import (
+    as_label,
     definition_labels,
     inline_ranges,
-    with_plain_blanks,
+    line_ranges,
     without_numeric_definitions,
 )
 
@@ -51,15 +52,17 @@ _RAW_HTML = (
     (re.compile(r"<![A-Za-z]"), 0, ">"),
 )
 # The target of a link: an address, in angle brackets or with parentheses nested in it, then a
-# title. The blanks are possessive, so that a long run of them is read once.
+# title. The blanks are possessive, so that a long run of them is read once. A title in parentheses
+# may hold open ones, so it is bounded: many that never close would each be read to the end.
 _PART = r"\\[^ \t\n]?+|[^ \t\n()\\]"
-_NESTED = rf"\((?:{_PART})*\)"
-for _ in range(5):
-    _NESTED = rf"\((?:{_PART}|{_NESTED})*\)"
+_NESTED = rf"\((?:{_PART})*+\)"
+for _ in range(31):  # the panel's parser takes 32 levels
+    _NESTED = rf"\((?:{_PART}|{_NESTED})*+\)"
 _TARGET = re.compile(
     rf"""\([ \t\n]*+
     (?:(?:<(?:\\.|[^<>\n\\])*>|(?!<)(?:{_PART}|{_NESTED})+)
-      (?:[ \t\n]++(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?
+      (?:[ \t\n]++(?:"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'
+        |\((?:\\[\s\S]|[^)\\]){{0,4000}}+\)))?
     )?[ \t\n]*+\)""",
     re.VERBOSE,
 )
@@ -99,16 +102,17 @@ class Paragraphs(NamedTuple):
 
 
 @lru_cache(maxsize=32)
-def read_paragraphs(text: str, defined: bool = False) -> Paragraphs:
+def read_paragraphs(text: str, by_line: bool = False) -> Paragraphs:
     """Read the inline markup of every paragraph and heading of a text.
 
     :param text: The answer, with the invisible characters already removed.
-    :param defined: Whether the definitions of the text make links.
-    :return: The markup.
+    :param by_line: Whether to read each line on its own instead, code and HTML included, for a text
+        in which the panel may see other paragraphs.
+    :return: The markup, with the links that the labels of the text may make.
     :raises ValueError: When markdown-it cannot read the text (a lone surrogate).
     """
-    blocks = inline_ranges(text)
-    labels = definition_labels(text) if defined else ()
+    blocks = line_ranges(text) if by_line else inline_ranges(text)
+    labels = definition_labels(text)
     unmarked = without_prefixes(without_numeric_definitions(text), blocks)
     return Paragraphs(
         unmarked, tuple(tuple(inline_markup(unmarked, *block, labels)) for block in blocks)
@@ -160,11 +164,6 @@ def inline_markup(
     :return: Its markup, in order of where each piece ends.
     """
     return _Walk(text, start, stop, labels).pieces()
-
-
-def _as_label(text: str) -> str:
-    """Write the text between two brackets as :func:`definition_labels` gives a label."""
-    return " ".join(with_plain_blanks(text).split()).lower().upper()
 
 
 class _Walk:
@@ -254,9 +253,9 @@ class _Walk:
         if not self._labels:
             return None
         label = _LABEL.match(self._text, after, self._stop)
-        if label and _as_label(label[1]) in self._labels:
+        if label and as_label(label[1]) in self._labels:
             return label.end()
-        if at - start > _LABEL_LENGTH or _as_label(self._text[start:at]) not in self._labels:
+        if at - start > _LABEL_LENGTH or as_label(self._text[start:at]) not in self._labels:
             return None
         if not self._text.startswith("[", after, self._stop):
             return after

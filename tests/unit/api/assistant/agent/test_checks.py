@@ -254,7 +254,7 @@ class TestFindUngroundedNumbers:
         [
             "See [see the formula](method.md#step-3).",
             "See [the guide](guide2.md).",
-            "See [1](doc1).",
+            "See [a](doc1).",
         ],
     )
     def test_a_bare_relative_link_target_is_not_read(self, answer: str):
@@ -265,15 +265,15 @@ class TestFindUngroundedNumbers:
         """
         assert find_ungrounded_numbers(answer, ["nothing"]) == []
 
-    def test_a_markdown_citation_link_is_not_read(self):
+    def test_a_number_that_is_a_link_is_read_without_its_target(self):
         """
-        GIVEN a citation written as a markdown link
+        GIVEN a number written as a markdown link
         WHEN the numbers are checked
-        THEN neither the citation nor the target is flagged
+        THEN it is flagged, as the panel shows it bare, and the target is not
         """
         answer = "See [1](https://becomify.app/docs/v12/page5)."
 
-        assert find_ungrounded_numbers(answer, ["nothing"]) == []
+        assert find_ungrounded_numbers(answer, ["nothing"]) == ["1"]
 
     def test_a_bare_url_is_not_read(self):
         """
@@ -1931,7 +1931,7 @@ class TestUnderscoreEmphasis:
         assert checks._mark_cuts("[4,_-5]") == ((3, 4, breaks),)
         assert find_ungrounded_numbers("[4,-5]", []) == []
         assert find_ungrounded_numbers("[4,_-5]", []) == ["4", "-5"]
-        assert find_ungrounded_numbers("1.](__-100)2027", []) == ["1", "2027"]
+        assert find_ungrounded_numbers("1.](__-100)2027", []) == ["1", "-100", "2027"]
 
     @pytest.mark.parametrize("after", [",", ";", "(", "="])
     def test_a_run_after_a_link_target_that_holds_a_scheme_keeps_its_sign(self, after: str):

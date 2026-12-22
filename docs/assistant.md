@@ -300,7 +300,24 @@ their own lines, so later runs are not comparable with it.
 
 The number check has limits. It sees the numbers but not what they belong to, so a real number
 attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
-number written inside a URL or a link's target.
+number written inside a bare URL.
+
+The panel shows only the text of a link and nothing of an image, and the check reads them the same
+way. The brackets and the target of a link are taken out, with a title if it has one, and so is a
+whole image: `[see](9999)` reports nothing, `[5](https://a.example)` is the number 5 and `-[5](u)`
+is -5. The number of such a link names a source as well, so `[7](https://a.example)` fails the
+citation check when the turn has no source 7. A link that takes its target from a definition
+(`[5][r]` with a line `[r]: url`) is read the same way, and `[1][2]` stays two citations. A target
+that belongs to no link is text for the panel, so its number is checked: `total](7000)`,
+`\[see](9999)` and `` `[x](7000)` `` report it. The check finds the paragraphs with markdown-it, and
+the panel's parser may find others around a list, a quote, a line that may start HTML, a line that
+holds only a no-break space, or one indented by a tab or four spaces. What is a link for one may
+then be text for the other, so an answer with both such a line and a link is read a second time with
+the targets and the images as text. The two do not agree on every link definition either. An answer
+with a line that may be one is read both ways too, and once more as if it had none. A number that
+any reading finds unsupported is reported. The cost is a warning about a number that the panel may
+hide. The line of a definition itself is always read as text, though the panel hides it. A number
+that a link splits is read in pieces, as one split by emphasis is.
 
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. One kind of
@@ -314,7 +331,7 @@ run the panel prints as a literal underscore as well (`_7000`, `7000_`, `` `_700
 panel hides, and taking a run out never joins text or makes a sign: a filler stands where the run
 stood (and a break in front of a minus that the run separates from its digit, so `[4,-_5]` reads 4
 and -5 and no citation forms), so `1._7x`, `[4, 12_ 48]`, `5 _000` and `_20_-40` read as they did
-with the run in, or with more numbers, and a URL or a link target that holds a run stays whole and
+with the run in, or with more numbers, and a URL that holds a run stays whole and
 unread. A number the
 panel shows across a mark is read in pieces: `x 3._93_` shows 3.93 and reads 3 and 93. A run
 inside a word (`a_1`, `foo_7000_bar`, the closing run of `__7000__CZK`) can do neither and stays.
@@ -325,7 +342,7 @@ deleted marks of `[_7_]` no longer leave a citation, so that 7 is reported. A re
 "Numbers from a name" above) keeps the minus sign it ends in, a hyphen or the minus sign U+2212, so
 with a name `Alpha −` the answer `Alpha −_5_` reports −5, as it does when no name is repeated.
 The texts the answer is checked against (the passages, the project's values and the user's own
-messages) are read the same way, except that their URLs are read too, so a passage that writes
+messages) are read the same way, except that their URLs, link targets and images are read too, so a passage that writes
 `_7000_` states 7000 and a run before a minus inside a URL keeps its sign.
 
 Whether a minus before a number is its sign is decided once, on the text as shown. It is a sign at

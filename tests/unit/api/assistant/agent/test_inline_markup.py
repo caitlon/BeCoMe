@@ -144,6 +144,12 @@ def test_the_marks_of_quotes_and_lists_become_blanks(text, blanked):
         ("[a][r]\n\n[r\u00a0]: u", []),
         ("[a][r\u2003]\n\n[r\u00a0]: u", []),
         ("[a][R\u00a0]\n\n[r\u00a0]: u", ["link"]),
+        ("[a][r]\n\n[r]: u ((x)", ["link"]),
+        ("[a][r]\n\n[r]:\nu 't'", ["link"]),
+        ("[a][r]\n\n[r]: <a \\> b>", ["link"]),
+        ("[a][r]\n\n[r]: u v", []),
+        ("[a][r]\n\nx [r]: u", []),
+        ("[a][r s]\n\n> [r\n> s]: u", ["link"]),
         ("[a][1]\n\n[1]: u", []),
         ("x [a\n[1]: b](u)", []),
         ("[a][r]", []),
@@ -156,7 +162,7 @@ def test_the_definitions_of_the_text_make_links(text, kinds):
     THEN the label makes a link where the text defines it, whatever the address is, and a numeric
          definition is text, as the panel escapes its bracket
     """
-    assert [piece.kind for piece in read_paragraphs(text, True).markup[0]] == kinds
+    assert [piece.kind for piece in read_paragraphs(text).markup[0]] == kinds
 
 
 def test_only_the_block_is_read():
@@ -172,7 +178,7 @@ def test_only_the_block_is_read():
     "piece",
     [
         "<!--", "<?", "<![CDATA[", "<!A ", "<a b='", "<a ", "[a](", "[", '[a](b "', "[a](   ",
-        "`a``", "[a][r]", "[r]", "[r][", "[a][b", "]", "[a]", "][",
+        "`a``", "[a](u (", "[a](((", "[a][r]", "[r]", "[r][", "[a][b", "]", "[a]", "][",
     ],
 )  # fmt: skip
 def test_the_time_grows_with_the_length(piece):

@@ -14,11 +14,16 @@ from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
 from functools import lru_cache
+from itertools import product
 from typing import Literal, NamedTuple
 
 from api.assistant.agent.character_references import Reference, find_references
 from api.assistant.agent.inline_markup import Markup, read_paragraphs
-from api.assistant.agent.list_numbering import break_ranges
+from api.assistant.agent.list_numbering import (
+    break_ranges,
+    definition_labels,
+    may_read_otherwise,
+)
 from api.utils.invisible import strip_invisible
 
 logger = logging.getLogger(__name__)
@@ -61,10 +66,7 @@ _CITATION_CONTENT = re.compile(
 _LABEL_WORD = re.compile(_LABEL, re.IGNORECASE)
 _CITED_RANGE = re.compile(r"(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?")
 
-# What is dropped from an answer before its numbers are scanned. A link's target stops
-# at the first bracket, parenthesis or space, so that a text made of unclosed "](" never
-# makes the scan run to the end of the text once per bracket.
-_LINK_TARGET = re.compile(r"\]\([^()\[\]\s]+\)")
+# What is dropped from an answer before its numbers are scanned.
 _BARE_URL = re.compile(r"https?://\S+")
 _ISO_REST = r"-\d{2}-\d{2}(?!\d)"
 _DOTTED_HEAD = r"(?<![\w.])\d{1,2}\. ?\d{1,2}\."
@@ -204,7 +206,9 @@ _ORDINAL = re.compile(
 )
 # The number and the dot of an ordinal, the part that is taken away.
 _ORDINAL_NUMBER = re.compile(r"\d{1,2}\.")
-# A markdown link's target, when it directly follows a citation.
+# A markdown link's target, when it directly follows a citation (see ``strip_citations``). It stops
+# at the first bracket, parenthesis or space, so that a text made of unclosed "](" never makes the
+# scan run to the end of the text once per bracket.
 _LINK_AFTER = re.compile(r"\([^()\[\]\s]*\)")
 
 # The spaces that may group thousands: a space, a no-break space, a narrow no-break space.
@@ -297,6 +301,8 @@ def check_citations(answer: str, valid_numbers: set[int]) -> bool:
     fuzzy number written ``[6, 8, 11]`` is misread; and the full-width form with a
     dagger, a number followed by a dagger and a word inside full-width brackets, as some
     models write it, is not read.
+    The chat panel shows the 1 of ``[1](https://...)`` bare, so :func:`find_ungrounded_numbers`
+    checks it as a number as well.
 
     :param answer: The model's final answer text.
     :param valid_numbers: The source numbers handed out this turn, one-based.
@@ -514,6 +520,9 @@ def _scan_numbers(text: str) -> list[_Token]:
 _FROM_REFERENCE = "\ufffc"
 
 
+_Links = Literal["none", "hidden", "doubted"]
+
+
 @dataclass(frozen=True)
 class _Reading:
     """A text as the panel shows its character references, with the way back to how it is written.
@@ -530,6 +539,7 @@ class _Reading:
     :ivar decoded: One byte per character of ``text``: 1 when it comes from a reference, 2 when it
         stands right after a reference that is shown as nothing, else 0.
     :ivar every: Whether the references that are shown as they are written are decoded too.
+    :ivar links: How its links are read (see :func:`_how_links_read`).
     """
 
     written: str
@@ -537,6 +547,7 @@ class _Reading:
     index: list[int]
     decoded: bytes
     every: bool
+    links: _Links
 
     def at(self, position: int) -> int:
         """Find the character of ``text`` that comes from a position of ``written``, or the next."""
@@ -570,7 +581,7 @@ class _Reading:
         :return: A text of the same length with ``_FROM_REFERENCE`` for each decoded character. What
             stands right after a reference shown as nothing does not touch what is before it, so a
             bracket there becomes a blank, unless it opens a citation. An address may start there,
-            and a blank stays one, as no link target holds it.
+            and a blank stays one.
         """
         if not any(self.decoded):
             return text
@@ -589,6 +600,24 @@ class _Reading:
         if char in "[\u3010" or self.text.startswith(("http://", "https://"), i):
             return char
         return " " if char in "()]\u3011" else _FROM_REFERENCE
+
+
+def _how_links_read(text: str, second: bool) -> _Links:
+    """Tell how the links of a text are read.
+
+    markdown-it, which finds the paragraphs here, and the panel's parser take a few odd shapes for
+    different blocks, and what is a link for one may be text for the other. A text that may hold
+    such a shape is read a second time, each line on its own, code and HTML included, and with
+    nothing of a link hidden but its opening bracket, so that a number is found whichever of the
+    two is right.
+
+    :param text: The text, with the invisible characters already removed.
+    :param second: Whether this is the second reading.
+    :return: ``none`` for a text without a target and without a definition.
+    """
+    if "](" not in text and "]:" not in text:
+        return "none"
+    return "doubted" if second and may_read_otherwise(text) else "hidden"
 
 
 @lru_cache(maxsize=32)
@@ -615,7 +644,8 @@ def _decode(text: str, every: bool = False) -> _Reading:
         decoded += plain + b"\x01" * len(shown)
         after_nothing = not shown
         position = end
-    return _Reading(text, "".join(pieces), index, bytes(decoded), every)
+    links = _how_links_read(text, every)
+    return _Reading(text, "".join(pieces), index, bytes(decoded), every, links)
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
@@ -636,11 +666,14 @@ _AMOUNT_AFTER = re.compile(
     re.IGNORECASE,
 )
 _AMOUNT_LENGTH = 48
-# A minus sign, then any emphasis runs and backticks, then a digit.
-_MINUS_THEN_DIGIT = re.compile(rf"[{_MINUS_SIGNS}](?=([*_`]*)\d)")
+_MINUS = re.compile(rf"[{_MINUS_SIGNS}]")
+# What may stand between a minus and its digit, besides the hidden parts of a link.
+_SIGN_MARKS = "*_`"
 # A minus sign, then any number of underscores, then a digit: what may follow a run that opens
 # a signed number (``_-5``, ``__-_5``).
 _SIGN_THEN_DIGIT = re.compile(rf"[{_MINUS_SIGNS}]_*\d")
+# What marks a character that lies in a hidden part of a link (see ``_address_mask``).
+_HIDDEN = 2
 # The classes of the character before or after a run: none of the two, whitespace, punctuation.
 _OTHER, _WHITESPACE, _PUNCTUATION = 0, 1, 2
 
@@ -736,26 +769,59 @@ def _underscore_marks(text: str, every: bool = False) -> list[tuple[int, int]]:
     return marks
 
 
-def _address_mask(read: _Reading) -> bytearray:
-    """Mark the characters of a shown text that lie in a link target or in a bare URL.
+def _link_parts(read: _Reading) -> dict[int, tuple[int, bool]]:
+    """Find what the panel does not show of the links and images of a text.
 
-    The addresses are found as the drop steps find them (``_DROP_STEPS``): the link targets
-    first, then the bare URLs in the text with the targets replaced by ``]`` of the same length,
+    A link shows its text alone, so its opening bracket is hidden, and so is all from its closing
+    bracket to the end of its target or label. An image shows nothing. Everything else that looks
+    like a target, such as the ``](7000)`` that no bracket opens, is text.
+
+    :param read: The text (see :func:`_decode`).
+    :return: By where each part starts, in order and apart: its end, and whether it is the opening
+        bracket of a link. All are places in the shown text. A text the parser cannot read has none,
+        and the second reading of a doubtful one has only the opening brackets.
+    """
+    if read.links == "none":
+        return {}
+    try:
+        paragraphs = read_paragraphs(read.written, read.links == "doubted").markup
+    except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
+        return {}
+    spans: list[tuple[int, int, bool]] = []
+    for kind, start, end, text_end in (piece for markup in paragraphs for piece in markup):
+        if kind == "link":
+            spans.append((start, start + 1, True))
+        if kind in ("link", "image") and read.links == "hidden":
+            spans.append((start if kind == "image" else text_end, end, False))
+    parts: dict[int, tuple[int, bool]] = {}
+    position = 0
+    for start, end, opens in sorted(spans):
+        if start >= position:  # not inside an image
+            parts[read.at(start)] = (read.at(end), opens)
+            position = end
+    return parts
+
+
+def _address_mask(read: _Reading, parts: dict[int, tuple[int, bool]]) -> bytearray:
+    """Mark the characters of a shown text that lie in a hidden part of a link or in a bare URL.
+
+    The bare URLs are found in the text with the hidden parts replaced by ``]`` of the same length,
     so that a URL that starts inside a target is no URL and the positions stay those of ``text``.
 
     :param read: The text (see :func:`_decode`).
-    :return: One byte per character of the shown text: 1 inside an address, else 0.
+    :param parts: The hidden parts (see :func:`_link_parts`).
+    :return: One byte per character of the shown text: ``_HIDDEN`` inside a hidden part, 1 inside a
+        bare URL, else 0.
     """
     text = read.text
     addresses = bytearray(len(text))
-    same = list(range(len(text)))
-    spans = [found.span() for found in _LINK_TARGET.finditer(read.as_written(text, same))]
-    left = list(read.as_written(text, same, blanks=True))
-    for start, end in spans:
+    left = list(read.as_written(text, list(range(len(text))), blanks=True))
+    for start, (end, _opens) in parts.items():
         left[start:end] = "]" * (end - start)
-    spans += [found.span() for found in _BARE_URL.finditer("".join(left))]
-    for start, end in spans:
-        addresses[start:end] = b"\x01" * (end - start)
+    for found in _BARE_URL.finditer("".join(left)):
+        addresses[found.start() : found.end()] = b"\x01" * len(found[0])
+    for start, (end, _opens) in parts.items():
+        addresses[start:end] = bytes([_HIDDEN]) * (end - start)
     return addresses
 
 
@@ -775,7 +841,7 @@ class _OpenRun:
 
 @lru_cache(maxsize=32)
 def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
-    """Find the emphasis runs, and whether a minus right after each is a sign.
+    """Find the runs and hidden parts of links that a minus may follow, and whether it is a sign.
 
     It is after a run that opens emphasis or could open it, and after a star that is shown. It is
     left to what stands before the run when the run closes emphasis with all its marks, and when it
@@ -785,18 +851,19 @@ def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
     the same neighbours in both, so the runs are paired by CommonMark's rules, inside each
     paragraph or heading that markdown-it finds. The pairing decides the sign of a number and
     nothing else, so it is made only for a text with a run, a link or a ``>`` before such a minus.
-    A text the parser cannot read has no runs, and a star before a minus then makes a sign.
+    What the panel hides of a link or an image leaves the sign to what stands before it. A text the
+    parser cannot read has no runs, and a star before a minus then makes a sign.
 
     :param text: The text, with the invisible characters already removed.
     :param every: Whether to decode the references too that are shown as they are written.
-    :return: The start of each run and whether it makes a minus a sign, by the end of the run, in
-        the text that :func:`_decode` gives.
+    :return: The start of each run and hidden part, and whether it makes a minus a sign, by its end,
+        in the text that :func:`_decode` gives.
     """
+    read = _decode(text, every)
     try:
-        unmarked, paragraphs = read_paragraphs(text)
+        unmarked, paragraphs = read_paragraphs(text, read.links == "doubted")
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
-    read = _decode(text, every)
     return {
         read.at(end): (read.at(start), makes_sign)
         for markup in paragraphs
@@ -808,8 +875,8 @@ def _block_runs(text: str, markup: Iterable[Markup]) -> Iterator[tuple[int, tupl
     """Read the emphasis runs of one paragraph or heading.
 
     A run in the text of a link pairs inside it only, and the runs around the link pair across it.
-    The target of a link, an image and the brackets of an autolink are not shown, so what is before
-    a minus that follows one is the last character that is.
+    The brackets and the target of a link, an image and the brackets of an autolink are not shown,
+    so what is before a minus that follows one is the last character that is.
 
     :param text: The text, with blanks for its quote and list marks.
     :param markup: The markup of the paragraph (see :func:`read_paragraphs`).
@@ -817,7 +884,6 @@ def _block_runs(text: str, markup: Iterable[Markup]) -> Iterator[tuple[int, tupl
         end that is not shown counts as a run that leaves the sign to what is before it.
     """
     runs: list[tuple[int, int]] = []
-    image = (0, 0)  # The last image, which leaves the text of a link around it empty.
     for piece in markup:
         if piece.kind == "run":
             runs.append((piece.start, piece.end))
@@ -827,12 +893,9 @@ def _block_runs(text: str, markup: Iterable[Markup]) -> Iterator[tuple[int, tupl
             first = bisect_left(runs, (piece.start, 0))
             yield from _paired_runs(text, runs[first:])
             del runs[first:]
-            inside = (piece.start + 1, piece.text_end)
-            is_image = piece.kind == "image"
-            shows_nothing = is_image or inside[0] == inside[1] or inside == image
-            yield piece.end, (piece.start if shows_nothing else piece.text_end, False)
-            if is_image:
-                image = (piece.start, piece.end)
+            if piece.kind == "link":
+                yield piece.start + 1, (piece.start, False)
+            yield piece.end, (piece.start if piece.kind == "image" else piece.text_end, False)
     yield from _paired_runs(text, runs)
 
 
@@ -950,9 +1013,11 @@ def _is_signed(read: _Reading, minus: int) -> bool:
     :return: True when the minus is a sign.
     """
     text, at = read.text, minus
+    # In a doubtful text the bracket before a minus may be shown, and the minus is a sign after it.
+    marks = {"none": "*_>", "hidden": "*_>)[]", "doubted": "*_>)]"}[read.links]
     while at:
         char = text[at - 1]
-        run = _emphasis_runs(read.written, read.every).get(at) if char in "*_)>" else None
+        run = _emphasis_runs(read.written, read.every).get(at) if char in marks else None
         if run:
             at, makes_sign = run
             if makes_sign:
@@ -972,57 +1037,102 @@ def _is_signed(read: _Reading, minus: int) -> bool:
 def _mark_cuts(
     text: str, address_rule: bool = True, every: bool = False
 ) -> tuple[tuple[int, int, str], ...]:
-    """Find the emphasis marks to take out of a text, and what stands in place of each.
+    """Find the marks to take out of a text, and what stands in place of each.
 
-    Every underscore mark (see :func:`_underscore_marks`) goes. Star runs stay, since a star glues
-    nothing, except where one parts a sign from its digit. Every minus before a number is judged
-    once, here, on the text as it is shown (see :func:`_is_signed`), so that nothing a later step
-    masks or drops changes it:
+    Every underscore mark (see :func:`_underscore_marks`) goes, and so does what the panel hides of
+    a link or an image (see :func:`_link_parts`): left in, the brackets of ``[5](u)`` would make its
+    5 a citation. Star runs stay, since a star glues nothing, except where one parts a sign from its
+    digit. Every minus before a number is judged once, here, on the text as it is shown (see
+    :func:`_is_signed`), so that nothing a later step masks or drops changes it:
 
     - A sign that the scan would not see as one gets a break (``_BREAK``) in front, whose line
-      break is whitespace: ``"-5"`` and ``**-5**`` are -5. An underscore run right before the minus
-      is replaced by that break, and otherwise the break is an insertion of its own, which keeps
-      the minus in place.
-    - The runs and backticks between a sign and its digit are replaced by nothing, so ``x -_5_``
-      and ``-**5**`` are -5, and ``[4,-_5]`` is 4 and -5, because no citation forms across the
-      break.
-    - Every other underscore mark is replaced by ``_DROPPED``, which is no whitespace, so it never
-      makes a sign (``_20_-40`` is a range, not 20 and -40), and no word character, so it glues
-      nothing. No citation, date, ordinal or thousands pattern crosses it, and a bare URL or a link
-      target, which end at whitespace, run on through it and stay whole.
+      break is whitespace: ``"-5"`` and ``**-5**`` are -5. A mark right before the minus is
+      replaced by that break, and otherwise the break is an insertion of its own, which keeps the
+      minus in place.
+    - The marks and backticks between a sign and its digit are replaced by nothing, so ``x -_5_``,
+      ``-**5**`` and ``-[5](u)`` are -5, and ``[4,-_5]`` is 4 and -5, because no citation forms
+      across the break.
+    - Every other mark is replaced by ``_DROPPED``, which is no whitespace, so it never makes a sign
+      (``_20_-40`` is a range, not 20 and -40), and no word character, so it glues nothing. No
+      citation, date, ordinal or thousands pattern crosses it, and a bare URL, which ends at
+      whitespace, runs on through it and stays whole.
 
-    The address rule: inside a link target or a bare URL every underscore mark is replaced by
-    ``_DROPPED`` and no break goes in, wherever a minus is, because a break would end the address
-    and leave its digits to be read. The addresses are found as the drop steps find them
-    (``_DROP_STEPS``): the link targets first, then the bare URLs in the text with the targets
-    replaced, so that a URL that starts inside a target is no URL and the marks after the link are
-    read as text. The grounding texts do not use the rule: they are scanned with their addresses,
-    so the digits of an address ground what they state, and a run there is read as anywhere else.
+    The address rule: inside a bare URL every mark is replaced by ``_DROPPED`` and no break goes in,
+    wherever a minus is, because a break would end the address and leave its digits to be read. The
+    grounding texts do not use the rule: they are scanned with their addresses, the targets of
+    links and what an image holds included, so the digits of an address ground what they state, and
+    a run there is read as anywhere else. Of a link they lose the opening bracket alone, after which
+    the scan would take a range's minus for a sign.
 
     :param text: The answer or a grounding text, with the invisible characters already removed.
-    :param address_rule: Whether an address keeps its marks as ``_DROPPED``; false for a grounding
-        text.
+    :param address_rule: Whether addresses are dropped, and a bare URL keeps its marks as
+        ``_DROPPED``; false for a grounding text.
     :param every: Whether to decode the references too that are shown as they are written.
     :return: ``(start, end, filler)`` for each mark, in order and apart, and for each break put
         in front of a minus a zero-width ``(start, start, filler)``, all in the text that
         :func:`_decode` gives.
     """
     read = _decode(text, every)
-    cuts = {end: (start, end, _DROPPED) for start, end in _underscore_marks(text, every)}
+    parts = _link_parts(read)
     text = read.text
-    addresses = _address_mask(read) if address_rule else bytearray(len(text))
-    for found in _MINUS_THEN_DIGIT.finditer(text):
-        minus, after = found.span()
-        if addresses[minus] or not _is_signed(read, minus):
-            continue
-        digit = found.end(1)
+    addresses = _address_mask(read, parts) if address_rule else bytearray(len(text))
+    cuts = {
+        end: (start, end, _DROPPED)
+        for start, end in _underscore_marks(read.written, every)
+        if addresses[start] != _HIDDEN
+    }
+    cuts |= {
+        end: (start, end, _DROPPED)
+        for start, (end, opens) in parts.items()
+        if opens or address_rule
+    }
+    for minus, digit in _signs(read, parts, addresses):
+        after = minus + 1
+        # A grounding keeps what stood between the sign and its digit, in front of the sign.
+        kept = "" if address_rule else text[after:digit].replace("_", _DROPPED)
         if minus in cuts:
-            cuts[minus] = (cuts[minus][0], minus, _BREAK)
+            cuts[minus] = (cuts[minus][0], minus, kept + _BREAK)
         elif digit > after or not _has_minus_sign(text, after):
-            cuts[minus] = (minus, minus, _BREAK)
+            cuts[minus] = (minus, minus, kept + _BREAK)
+        for end in range(after + 1, digit + 1):
+            cuts.pop(end, None)
         if digit > after:
             cuts[digit] = (after, digit, "")
     return tuple(sorted(cuts.values()))
+
+
+def _signs(
+    read: _Reading, parts: dict[int, tuple[int, bool]], addresses: bytearray
+) -> Iterator[tuple[int, int]]:
+    """Find the minus signs of numbers outside every address.
+
+    :param read: The text (see :func:`_decode`).
+    :param parts: The hidden parts (see :func:`_link_parts`).
+    :param addresses: The characters to pass over (see :func:`_address_mask`).
+    :return: The index of each sign and of the digit after it. A sign between the two is none.
+    """
+    passed = 0
+    for found in _MINUS.finditer(read.text):
+        minus = found.start()
+        if addresses[minus] or minus < passed:
+            continue
+        digit = _digit_after(read.text, parts, minus + 1)
+        if digit is not None and _is_signed(read, minus):
+            passed = digit
+            yield minus, digit
+
+
+def _digit_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> int | None:
+    """Find the digit that follows a minus over marks and hidden parts of links.
+
+    :param text: The shown text.
+    :param parts: The hidden parts (see :func:`_link_parts`).
+    :param at: Index after the minus.
+    :return: Index of the digit, or None when something else follows.
+    """
+    while at < len(text) and (at in parts or text[at] in _SIGN_MARKS):
+        at = parts[at][0] if at in parts else at + 1
+    return at if text[at : at + 1].isdecimal() else None
 
 
 def _take_out_marks(
@@ -1061,43 +1171,45 @@ def strip_citations(text: str) -> str:
     """Remove citation-like brackets from a text, and the target of a link after one.
 
     The brackets are those :func:`check_citations` reads. A bracket that is not a
-    citation, such as ``[11.54, 14.19]``, stays. The number check uses this for its own
-    citation step, and the chat service uses it on earlier answers in the history,
-    whose ``[n]`` numbers mean nothing in a new turn.
+    citation, such as ``[11.54, 14.19]``, stays. The chat service uses this on earlier answers in
+    the history, whose ``[n]`` numbers mean nothing in a new turn.
 
     :param text: The text to clean.
     :return: The text with each citation replaced by one space.
     """
-    return _replace_citations(text, " ")
-
-
-def _replace_citations(text: str, filler: str) -> str:
-    """Replace each citation-like bracket, and the link target after it, by a filler.
-
-    :param text: The text to clean.
-    :param filler: What stands in place of each citation.
-    :return: The cleaned text.
-    """
-    return _replace_ranges(text, _citation_ranges(text), filler)
-
-
-def _citation_ranges(text: str) -> list[tuple[int, int]]:
-    """Find what :func:`_replace_citations` replaces: each citation and the link target after it.
-
-    :param text: The text to scan.
-    :return: A ``(start, end)`` pair per citation-like bracket group, with the parenthesised
-        link target that directly follows it, in order and apart; a group that starts inside
-        the one before is left out.
-    """
     ranges: list[tuple[int, int]] = []
     position = 0
     for start, end, _numbers in _citation_spans(text):
-        if start < position:
+        if start < position:  # inside the target of the one before
             continue
         link = _LINK_AFTER.match(text, end)
         position = link.end() if link else end
         ranges.append((start, position))
-    return ranges
+    return _replace_ranges(text, ranges, " ")
+
+
+def unlink_citations(text: str, source_numbers: Collection[int]) -> str:
+    """Make no link of a citation that :func:`remove_citations` removes, whatever follows it.
+
+    What the reader is not shown must not be reported: the 1 of ``[1](https://...)`` is then a
+    citation for the number check, and not the text of a link.
+
+    :param text: The answer, before its citations are removed.
+    :param source_numbers: The source numbers handed out this turn, one-based.
+    :return: The text without the target that goes with such a citation, and with a blank before a
+        bracket that would make another link of it.
+    """
+    pieces: list[str] = []
+    position = 0
+    for _start, end, numbers in _citation_spans(text):
+        if end < position or not numbers <= set(source_numbers):
+            continue
+        link = _LINK_AFTER.match(text, end)
+        pieces.append(text[position:end])
+        position = link.end() if link else end
+        if text[position : position + 1] in ("(", "["):
+            pieces.append(" ")
+    return "".join([*pieces, text[position:]])
 
 
 class _DropStep(NamedTuple):
@@ -1108,7 +1220,7 @@ class _DropStep(NamedTuple):
     :ivar is_drop: Whether the range is a citation or a date (what a copy that overlaps one must
         leave as written).
     :ivar reads: ``markup`` and ``address`` look at the text as it is written, where a decoded
-        character is no part of a link, a citation or an address (a decoded blank ends an address);
+        character is no part of a citation or an address (a decoded blank ends an address);
         ``shown`` looks at it as it is shown.
     """
 
@@ -1121,11 +1233,15 @@ class _DropStep(NamedTuple):
 # The drops, in order. ``_strip_answer`` runs the steps and ``_drop_marks`` follows them to the
 # text; the ordinals that come after them are marked by ``_drop_marks`` as well.
 _DROP_STEPS = (
-    _DropStep(lambda text: [m.span() for m in _LINK_TARGET.finditer(text)], "]", False, "markup"),
     _DropStep(
         lambda text: [m.span() for m in _BARE_URL.finditer(text)], _DROPPED, False, "address"
     ),
-    _DropStep(_citation_ranges, _DROPPED, True, "markup"),
+    _DropStep(
+        lambda text: [(start, end) for start, end, _numbers in _citation_spans(text)],
+        _DROPPED,
+        True,
+        "markup",
+    ),
     _DropStep(lambda text: [m.span() for m in _DATE_ISO.finditer(text)], _DROPPED, True, "shown"),
     _DropStep(
         lambda text: [m.span() for m in _DATE_DOTTED.finditer(text)], _DROPPED, True, "shown"
@@ -1484,9 +1600,9 @@ def _mask_copies(
     characters ``> # * _ -`` and the minus sign U+2212 of the copy, which the plain scan reads as
     they are (a bracket pairs with another, a hyphen or a minus sign before a number is its sign,
     as in ``Alpha \u2212_5_`` after a name ``Alpha \u2212``), and replaces every run of the other
-    characters by a dropped token. A link's target stops at whitespace and at a bracket,
-    a bare URL at whitespace, so a URL or a link target that runs into a copy ends where the
-    plain scan ends it, and no digit of the copy is left. A scheme (``https://``) is kept
+    characters by a dropped token. A bare URL stops at whitespace, so one that runs into a copy
+    ends where the plain scan ends it, and no digit of the copy is left. A link is found in the
+    text before the copies are masked, and keeps its brackets. A scheme (``https://``) is kept
     wherever it is in the copy, so that a URL that starts inside the copy still runs on past
     its end, a bracket included, as in the plain scan; a copy that starts with one gets no
     letter in front. A scheme the copy cuts is kept the same way: its first part at the end of
@@ -1500,7 +1616,7 @@ def _mask_copies(
     after it, so a masked word would change that (``Ve 2. kroku 2027`` with a name ``kroku 2027``:
     the number and the word stay as written). The rest of the copy is masked as above, so its
     digits are hidden (the ``5``, the ``2027``). What is a citation, a date or an ordinal is
-    decided as the plain scan decides it, after it has dropped the link targets and the bare URLs
+    decided as the plain scan decides it, after it has dropped the links' targets and the bare URLs
     (see :func:`_drop_marks`), so a copy in a URL, or in a citation or a date that a URL cuts, is
     masked as any other.
 
@@ -1560,18 +1676,16 @@ def _drop_marks(read: _Reading) -> bytearray:
     They are what the plain scan drops as a citation, a date or an ordinal, and the words that
     make a number an ordinal.
 
-    The scan first takes out the underscore runs that the panel shows as emphasis (see
-    :func:`_take_out_marks`), and so does this function, so that a date that a run stood before
-    (``_1. 2. 2027``, which a literal underscore would keep from being a date) is marked as the
-    plain scan reads it.
+    The scan first takes out the underscore runs that the panel shows as emphasis and what it hides
+    of links and images (see :func:`_take_out_marks`), and so does this function, so that a date
+    that a run stood before (``_1. 2. 2027``, which a literal underscore would keep from being a
+    date) is marked as the plain scan reads it.
 
-    The scan drops what it drops in turn: the targets of links, the bare URLs, the citations with
-    the link target after each, the ISO dates, the dotted dates (``_DROP_STEPS``, which
-    ``_strip_answer`` runs as well). Each step here reads the text the step before it left, and an
-    index map takes every character back to the one in ``text`` it came from, so a citation or a
-    date that a URL cuts, or that an earlier date eats, is marked only as far as the plain scan
-    drops it. A filler stands for the character where its match started: for a link target that is
-    the ``]``, a bracket of the citation it follows.
+    The scan drops what it drops in turn: the bare URLs, the citations, the ISO dates, the dotted
+    dates (``_DROP_STEPS``, which ``_strip_answer`` runs as well). Each step here reads the text the
+    step before it left, and an index map takes every character back to the one in ``text`` it came
+    from, so a citation or a date that a URL cuts, or that an earlier date eats, is marked only as
+    far as the plain scan drops it. A filler stands for the character where its match started.
 
     The steps then run as ``_strip_answer`` runs them: the digits of names and identifiers go (see
     :func:`_word_drops`), and last each ordinal (see :func:`_drop_ordinals`) is marked, its
@@ -1730,28 +1844,33 @@ def _list_breaks(text: str) -> tuple[tuple[int, int], ...]:
 
 
 def _strip_answer(
-    answer: str, copies: Iterable[str] = (), kept: Iterable[str] = (), every: bool = False
+    answer: str,
+    copies: Iterable[str] = (),
+    kept: Iterable[str] = (),
+    every: bool = False,
+    listed: str | None = None,
 ) -> str:
     """Remove what is not a data point from an answer, before its numbers are scanned.
 
     The drops run in this order: first the characters that render as nothing (see
     :func:`~api.utils.invisible.strip_invisible`), so that none can hide a digit or
     split a number; then the character references are decoded (see :func:`_decode`); then the
-    list markers (see :func:`break_ranges`); then the target of
-    every markdown link, bare URLs, citation-like
-    brackets, dates, the digits of identifiers and names (see :func:`_drop_words`: a word
-    that mixes letters and digits stays, only its digit tail goes, and a capitalised name
-    before a hyphen and digits goes whole), and last Czech ordinals (one or two
-    digits and a dot before a Czech word that follows an ordinal, see :func:`_drop_ordinals`).
-    Invisible characters go before everything else so that no pattern is cut by one. What is a
-    marker depends on the lines around it, which a later drop would change, so the markers are
-    read once, on the text the panel is sent. Copies of the fields the model was shown are found
-    in that same text (see :func:`_mask_copies`), as :func:`repeated_names` finds them, and the
-    markers are broken off after that, at the places the masking moved them to, so a copy that
-    holds a marker is still a copy. The underscore runs that the panel shows as emphasis (see
-    :func:`_underscore_marks`) are found in the same text and taken out with a filler that joins
-    nothing and makes no sign (see :func:`_mark_cuts`), so that ``__7000__`` is read as
-    7000. Links and URLs go next so that a digit in an address is never read; citations go
+    list markers (see :func:`break_ranges`), and with them what the panel hides of links and images
+    (see :func:`_link_parts`); then bare URLs, citation-like brackets, dates, the digits of
+    identifiers and names (see :func:`_drop_words`: a word that mixes letters and digits stays, only
+    its digit tail goes, and a capitalised name before a hyphen and digits goes whole), and last
+    Czech ordinals (one or two digits and a dot before a Czech word that follows an ordinal, see
+    :func:`_drop_ordinals`). Invisible characters go before everything else so that no pattern is
+    cut by one. What is a marker depends on the lines around it, which a later drop would change, so
+    the markers are read once, on the text the panel is sent. Copies of the fields the model was
+    shown are found in that same text (see :func:`_mask_copies`), as :func:`repeated_names` finds
+    them, and the markers are broken off after that, at the places the masking moved them to, so a
+    copy that holds a marker is still a copy. The underscore runs that the panel shows as emphasis
+    (see
+    :func:`_underscore_marks`), the brackets and targets of links and the images are found in the
+    same text and taken out with a filler that joins nothing and makes no sign (see
+    :func:`_mark_cuts`), so that ``__7000__`` and ``[7000](u)`` are read as 7000. URLs go next so
+    that a digit in an address is never read; citations go
     before the words because ``[doc1]`` is a citation; dates and words go before the ordinals
     because those match on a number and a dot. A URL, a citation, a date, a name and a digit
     tail are each replaced by a filler that is not whitespace, so a hyphen right after one
@@ -1762,11 +1881,12 @@ def _strip_answer(
     :param copies: The free-text fields whose digits are part of a copy.
     :param kept: Fields found like the copies but left as written (see :func:`_mask_copies`).
     :param every: Whether to decode the references too that are shown as they are written.
+    :param listed: The text to find the list markers in, of the same length; the answer by default.
     :return: The cleaned text.
     """
     written = strip_invisible(answer)
     read = _decode(written, every)
-    breaks = [(read.at(start), read.at(end)) for start, end in _list_breaks(written)]
+    breaks = [(read.at(start), read.at(end)) for start, end in _list_breaks(listed or written)]
     cuts = _mark_cuts(written, every=every)
     text, index = _mask_copies(read, copies, kept)
     # The scan reads the text the panel shows, so the marks are taken out after the copies are
@@ -1869,15 +1989,19 @@ def find_ungrounded_numbers(
     written, in code for example, is also read with every reference decoded, and what either
     reading reports is reported: the parser here and the one of the panel read some odd shapes
     differently, and a reference that only the panel decodes would hide its number. The cost is a
-    warning about a number that code writes as a reference. The answer then loses the target of
-    markdown links, bare URLs, citation-like brackets (see :func:`strip_citations`), dates, the dot-
-    or comma-joined digit tail of an identifier (``v1.2.3``, ``Qwen3,5``), names that start
-    with a capital of any script before a hyphen and digits (``COVID-19``), list numbering
-    and Czech ordinals; the order is in ``_strip_answer``. An ordinal is one or two digits and a dot
-    before one of the Czech words that follow an ordinal (``Ve 2. kroku``, ``5. listopadu``; see
-    ``_ORDINAL_WORDS`` and ``_ORDINAL_ABBREVIATIONS``), or each number of a run (``11. a 12.
-    hodnota``); the same number before any other word (``57. million``, ``12. units``) is checked.
-    List numbering is what the chat panel shows as such (see
+    warning about a number that code writes as a reference. An answer with a link is read again for
+    the same reason where the two may see other paragraphs (see :func:`_how_links_read`), and one
+    that may define a label once more as if it defined none. The answer then loses the
+    brackets and targets of links and whole images, neither of which the panel shows, but no
+    ``](7000)`` that ends no link, which is text (see :func:`_link_parts`); bare URLs, citation-like
+    brackets (see :func:`strip_citations`), dates, the dot- or comma-joined digit tail of an
+    identifier (``v1.2.3``, ``Qwen3,5``), names that start with a capital of any script before a
+    hyphen and digits (``COVID-19``), list numbering and Czech ordinals; the order is in
+    ``_strip_answer``. An ordinal is one or two digits and a dot before one of the Czech words that
+    follow an ordinal (``Ve 2. kroku``, ``5. listopadu``; see ``_ORDINAL_WORDS`` and
+    ``_ORDINAL_ABBREVIATIONS``), or each number of a run (``11. a 12. hodnota``); the same number
+    before any other word (``57. million``, ``12. units``) is checked. List numbering is what the
+    chat panel shows as such (see
     :mod:`api.assistant.agent.list_numbering`): an item of a list after the first when it is written
     with 1, with its place in the list or with the number of the item before it, the first item when
     it is 1 or goes on from an earlier list, and the number a title starts with. Any other number
@@ -1926,10 +2050,9 @@ def find_ungrounded_numbers(
     Other known limits: a number spelled as a word is not checked; the check matches a
     bag of numbers, so a grounded number attached to the wrong quantity passes; a
     citation written outside square brackets (``(Source 3)``) is not seen by
-    :func:`check_citations`; a link target that holds a bracket or a parenthesis is not
-    recognised as a target (a bare ``http`` address in it is still dropped); and a number
-    written inside a URL or a link's target is never checked: the plain scan drops a bare URL
-    up to the next whitespace, and the target of a link, so a number there goes into no list; a
+    :func:`check_citations`; a number written inside a bare URL is never checked, though the panel
+    shows it: the plain scan drops the URL up to the next whitespace, so a number there goes into no
+    list; a link reference definition (``[r]: 7000``) is read as text, though the panel hides it; a
     one- or two-digit number written right before one of the Czech words of ``_ORDINAL_WORDS``
     or ``_ORDINAL_ABBREVIATIONS`` is read as an ordinal and not checked, in an answer in any
     language.
@@ -1963,11 +2086,17 @@ def find_ungrounded_numbers(
     """
     copies, kept = list(copies), list(kept)
     written = strip_invisible(answer)
-    readings = [False, True] if _decode(written).text != _decode(written, True).text else [False]
+    first, second = _decode(written), _decode(written, True)
+    defines = bool(definition_labels(written))
+    differ = first.text != second.text or first.links != second.links
     ungrounded: dict[str, None] = {}
-    for every in readings:
-        grounding = _Grounding(grounding_texts, every)
-        for token in _scan_numbers(_strip_answer(answer, copies, kept, every)):
+    for every, colon in product((False, True)[: 1 + differ], ("]:", "];")[: 1 + defines]):
+        # With another mark for its colon a definition is text. The lists stay as they were.
+        text, *names = (each.replace("]:", colon) for each in (written, *copies, *kept))
+        grounds = (strip_invisible(each).replace("]:", colon) for each in grounding_texts)
+        grounding = _Grounding(grounds, every)
+        stripped = _strip_answer(text, names[: len(copies)], names[len(copies) :], every, written)
+        for token in _scan_numbers(stripped):
             if not any(
                 all(grounding.covers(number) for number in reading) for reading in token.readings
             ):
