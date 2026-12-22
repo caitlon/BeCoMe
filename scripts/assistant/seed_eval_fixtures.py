@@ -402,7 +402,8 @@ def main(argv: list[str] | None = None) -> int:
     """Seed the fixtures and print the JSON document.
 
     :param argv: Arguments without the program name; None reads ``sys.argv``.
-    :return: Exit code: 0 on success, 2 when the target is refused or no password is given.
+    :return: Exit code: 0 on success, 2 when the target or the output is refused or no password
+        is given.
     """
     args = _parse_args(argv)
     settings = get_settings()
@@ -413,6 +414,9 @@ def main(argv: list[str] | None = None) -> int:
         return _EXIT_REFUSED
 
     if args.output is not None:
+        if args.output.is_dir():
+            print(f"Refusing to seed: --output is a folder: {args.output}", file=sys.stderr)
+            return _EXIT_REFUSED
         args.output.parent.mkdir(parents=True, exist_ok=True)
     create_db_and_tables()
     with Session(get_engine()) as session:

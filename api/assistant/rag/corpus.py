@@ -275,8 +275,8 @@ def _walk_local(
     :param local_manifest: Path to the manifest JSON file, or None for no local layer.
     :return: One CorpusSource per manifest entry.
     :raises MissingFileError: If local_manifest is given but does not exist.
-    :raises SetupError: If the manifest cannot be read as JSON, an entry resolves outside every
-        allowed root, or its suffix maps to no known Kind.
+    :raises SetupError: If the manifest is a folder or is not valid JSON, an entry resolves
+        outside every allowed root, or its suffix maps to no known Kind.
     """
     if local_manifest is None:
         return []

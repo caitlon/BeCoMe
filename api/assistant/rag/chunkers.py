@@ -36,19 +36,17 @@ class ChunkerConfig:
     overlap_pct: int = 10
 
 
-def _overlap(config: ChunkerConfig) -> int:
-    """Return the overlap in characters, for a splitter that refuses one over the chunk size.
+def _check_sizes(config: ChunkerConfig) -> None:
+    """Refuse a size or an overlap that gives no chunks or that a splitter would refuse.
 
     :param config: size and overlap_pct.
-    :return: The overlap in characters.
-    :raises SetupError: If the splitter would refuse the size or the overlap.
+    :raises SetupError: If the size is under 1 or the overlap is not from 0 to 100 percent.
     """
     if config.size < 1 or not 0 <= config.overlap_pct <= 100:
         raise SetupError(
             f"no chunk of {config.size} characters with an overlap of {config.overlap_pct} "
             "percent: the size must be at least 1 and the overlap 0 to 100"
         )
-    return int(config.size * config.overlap_pct / 100)
 
 
 def _heading_path(metadata: dict[str, str]) -> str:
@@ -78,7 +76,7 @@ def _split_markdown_headers(docs: list[Document], config: ChunkerConfig) -> list
         headers_to_split_on=_HEADERS_TO_SPLIT_ON, strip_headers=True
     )
     size_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=config.size, chunk_overlap=_overlap(config)
+        chunk_size=config.size, chunk_overlap=int(config.size * config.overlap_pct / 100)
     )
     chunks = []
     for doc in docs:
@@ -130,7 +128,7 @@ def _split_recursive(docs: list[Document], config: ChunkerConfig) -> list[Docume
     :return: Recursively split chunks.
     """
     splitter = RecursiveCharacterTextSplitter(
-        chunk_size=config.size, chunk_overlap=_overlap(config)
+        chunk_size=config.size, chunk_overlap=int(config.size * config.overlap_pct / 100)
     )
     chunks = []
     for doc in docs:
@@ -268,7 +266,7 @@ def _split_parent_child(docs: list[Document], config: ChunkerConfig) -> list[Doc
     """
     parent_splitter = RecursiveCharacterTextSplitter(chunk_size=config.size * 4, chunk_overlap=0)
     child_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=config.size, chunk_overlap=_overlap(config)
+        chunk_size=config.size, chunk_overlap=int(config.size * config.overlap_pct / 100)
     )
     chunks = []
     for doc in docs:
@@ -288,9 +286,12 @@ def split(
     :param config: Which strategy to apply, and its size/overlap.
     :param embeddings: Used by strategy="semantic".
     :return: The resulting chunks.
+    :raises SetupError: For a size or an overlap out of range; strategy="semantic" reads neither.
     :raises ValueError: For strategy="semantic" with no embeddings client, and for a
         config.strategy value none of the branches above recognize.
     """
+    if config.strategy != "semantic":
+        _check_sizes(config)
     if config.strategy == "markdown_headers":
         return _split_markdown_headers(docs, config)
     if config.strategy == "fixed":

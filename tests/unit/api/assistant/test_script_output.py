@@ -196,10 +196,13 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
             ["missing", "--strategy", "recursive", "--overlap-pct", "200"],
             "SetupError: no chunk of 500 characters with an overlap of 200 percent",
         ),
-        (
-            "captions.py",
-            ["missing", "--strategy", "recursive", "--size", "0"],
-            "SetupError: no chunk of 0 characters",
+        *(
+            (
+                "captions.py",
+                ["missing", "--strategy", strategy, "--size", "0"],
+                "SetupError: no chunk of 0 characters",
+            )
+            for strategy in ("fixed", "parent_child")
         ),
         (
             "eval_retrieval.py",
@@ -267,3 +270,24 @@ def test_a_captions_file_that_cannot_be_read_is_not_a_first_run(tmp_path, conten
     assert (ended.code, ended.out) == (1, "")
     assert said in ended.err
     assert "sentinel" not in ended.err
+
+
+def test_seeding_refuses_a_folder_as_its_output_before_it_writes(tmp_path):
+    """
+    GIVEN an output argument that names a folder
+    WHEN the fixture script runs
+    THEN it stops with its refusal code and says why, and no database file was made
+    """
+    ended, _ = _run(
+        tmp_path,
+        "seed_eval_fixtures.py",
+        "--password",
+        "x",
+        "--output",
+        ".",
+        DATABASE_URL="sqlite:///never-made.db",
+    )
+
+    assert (ended.code, ended.out) == (2, "")
+    assert "Refusing to seed: --output is a folder: ." in ended.err
+    assert not (tmp_path / "never-made.db").exists()
