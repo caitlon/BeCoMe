@@ -9,13 +9,13 @@ grows.
 """
 
 import json
-from itertools import count
 from pathlib import Path
 
 import pytest
 
 from api.assistant.agent.checks import find_ungrounded_numbers
 from tests.shared.timing import assert_linear_time
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 _FIXTURE = Path(__file__).resolve().parents[4] / "shared" / "assistant_sign_shapes.json"
 _SHAPES = json.loads(_FIXTURE.read_text(encoding="utf-8"))["shapes"]
@@ -258,9 +258,9 @@ class TestWhatTheSignRuleLeaves:
         WHEN its numbers are checked at a quarter of the length and at the full one
         THEN the time per character stays about the same
         """
-        calls = count()
 
-        # The readers keep their last texts, so each run gets a text they have not seen.
-        assert_linear_time(
-            build, size, lambda text: find_ungrounded_numbers(f"{text} {next(calls)}", [])
-        )
+        def read(text):
+            clear_text_caches()
+            find_ungrounded_numbers(text, [])
+
+        assert_linear_time(build, size, read)

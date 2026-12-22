@@ -5,6 +5,7 @@ import pytest
 from api.assistant.agent import checks
 from api.assistant.agent.checks import check_citations, find_ungrounded_numbers, strip_citations
 from tests.shared.timing import assert_linear_time
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 # Every citation-like form, with the numbers it names.
 _CITATION_FORMS = [
@@ -1233,7 +1234,7 @@ class TestAdversarialInputs:
         """
 
         def read(text: str) -> None:
-            checks._list_breaks.cache_clear()  # a cached reading would time nothing
+            clear_text_caches()
             find_ungrounded_numbers(text, [text])
             check_citations(text, set())
             strip_citations(text)
