@@ -634,6 +634,7 @@ def _signed_answers(draw: st.DrawFn) -> tuple[str, list[str]]:
     """Draw an answer of signed numbers in ``_SIGNED_FORMS``, and those numbers with their signs.
 
     The forms stand in one sentence or in paragraphs of their own, between words that hold no digit.
+    No number comes twice, so that one that keeps its sign hides none that loses it.
     """
     stated = draw(
         st.lists(
@@ -644,6 +645,7 @@ def _signed_answers(draw: st.DrawFn) -> tuple[str, list[str]]:
             ),
             min_size=1,
             max_size=3,
+            unique_by=lambda item: item[2],
         )
     )
     between = draw(st.sampled_from([" and ", " ", "\n\n", ", then "]))
