@@ -31,6 +31,7 @@ from api.assistant.agent.tools import (
     render_opinions,
     render_project,
     render_project_list,
+    scale_unit_copies,
     search_docs,
 )
 from api.assistant.client import UserApiClient
@@ -555,6 +556,20 @@ class TestGetProject:
         assert result == render_project(_project())
         assert ctx.tool_outputs == [result]
         client.get_project.assert_awaited_once_with(PROJECT_ID)
+
+    async def test_keeps_the_unit_as_a_copy_of_the_turn(self):
+        """
+        GIVEN a client that returns a project with a unit that holds a number
+        WHEN the tool runs
+        THEN the unit as the block shows it is added to the context's unit copies
+        """
+        client = AsyncMock(spec=UserApiClient)
+        client.get_project.return_value = _project(scale_unit="per 1000 people")
+        ctx = _ctx(client)
+
+        await get_project.ainvoke({"project_id": PROJECT_ID, "runtime": _runtime(ctx)})
+
+        assert ctx.scale_unit_copies == ["per 1000 people"]
 
 
 class TestRenderProject:
@@ -1216,6 +1231,37 @@ class TestProjectValues:
         assert all(value in render_project(project) for value in project_values(project))
 
 
+class TestScaleUnitCopies:
+    """The unit of a project as a copy, written as the block writes it."""
+
+    @pytest.mark.parametrize(
+        ("unit", "expected"),
+        [
+            pytest.param("per 1000 people", ["per 1000 people"], id="as-stored"),
+            pytest.param("deaths per 1000 people a year", ["deaths per 1000 p..."], id="cut"),
+            pytest.param("<b> per 1000\u200b\n\n people", ["b per 1000 people"], id="cleaned"),
+            pytest.param("", [], id="empty"),
+            pytest.param(" \n\t ", [], id="whitespace-only"),
+            pytest.param("<\u200b>", [], id="nothing-visible"),
+        ],
+    )
+    def test_lists_the_unit_as_the_scale_line_shows_it(self, unit, expected):
+        """
+        GIVEN a project with a unit (short, too long, with a tag, invisible characters and line
+              breaks, empty, blank or with nothing visible)
+        WHEN its unit copies are listed
+        THEN they are the cleaned and cut unit, or nothing, and the Scale line of the block
+             ends in exactly that text
+        """
+        project = _project(scale_unit=unit)
+
+        copies = scale_unit_copies(project)
+
+        assert copies == expected
+        (line,) = [x for x in render_project(project).splitlines() if x.startswith("Scale: ")]
+        assert line == " ".join(["Scale: 0.00 to 100.00", *copies])
+
+
 class TestProjectListValues:
     """The numbers of a project list, written as the block writes them."""
 
@@ -1424,7 +1470,7 @@ class TestDataValues:
         """
         GIVEN a client whose call fails, finds nothing or has no data
         WHEN the tool runs
-        THEN the line reaches tool_outputs but data_values stays empty
+        THEN the line reaches tool_outputs but data_values and the unit copies stay empty
         """
         client = AsyncMock(spec=UserApiClient)
         mock = getattr(client, method)
@@ -1440,6 +1486,7 @@ class TestDataValues:
         assert reply.startswith(("not_found:", "unavailable:", "no_result:"))
         assert ctx.tool_outputs == [reply]
         assert ctx.data_values == []
+        assert ctx.scale_unit_copies == []
 
     async def test_a_search_adds_no_value(self):
         """

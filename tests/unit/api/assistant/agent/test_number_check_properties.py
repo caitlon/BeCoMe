@@ -1,16 +1,17 @@
 """Property-based tests for the number check of an assistant turn (no network, no database).
 
-``_check_numbers`` sorts the numbers of an answer into three lists: the ones no ground
-supports, the ones a copy of a project name explains and the ones a copy of an expert name
-explains. The example tests in ``test_checks_copy_boundaries.py`` and
-``test_checks_copy_drops.py`` pin single shapes; these draw answers that mix URLs, link
-targets, brackets, URL schemes (whole and cut), dates, citations, list markers (numbering and
+``_check_numbers`` sorts the numbers of an answer into four lists: the ones no ground
+supports, and the ones a copy of a project name, of an expert name or of a scale unit
+explains (a unit is read as a name is, except that it may follow a number). The example tests in
+``test_checks_copy_boundaries.py`` and ``test_checks_copy_drops.py`` pin single shapes; these draw
+answers that mix URLs, link targets, brackets, URL schemes (whole and cut), dates, citations, list markers (numbering and
 numbers that are data), Czech ordinals (alone, in runs, glued to a name) and numbers before other
-words, copies of names and stated numbers, and check what must hold for every one of them. The
-last two classes draw lists built from CommonMark containers (ordered and bullet lists, quotes,
-blank lines, lazy lines, titles), and sentences with ordinals and with data numbers, with copies
-of names that may cover a marker or cut an ordinal. Signed numbers and ranges come in the shapes of
-``test_checks_sign_shapes.py``, mixed into the answers and alone, where their signs are checked.
+words, copies of names and units, and stated numbers, and check what must hold for every one of
+them. Three further classes draw lists built from CommonMark containers (ordered and bullet lists,
+quotes, blank lines, lazy lines, titles), sentences with ordinals and with data numbers, with
+copies of names that may cover a marker or cut an ordinal, and a number right before a unit.
+Signed numbers and ranges come in the shapes of ``test_checks_sign_shapes.py``, mixed into the
+answers and alone, where their signs are checked.
 
 The name lists of a turn are named in ``_LISTS`` and the names the answers repeat come from
 ``_NAME_POOL``, so a further list or a further shape of a name is a line there.
@@ -26,11 +27,13 @@ from api.assistant.agent import service as service_module
 from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in
 from tests.unit.api.assistant.agent.test_service import _ctx
 
-# Each list of names the number check knows: the context field that holds the names the model
-# was shown, and the field of the check that holds the numbers those names explain.
+# Each list of copies the number check knows: the context field that holds the names or units the
+# model was shown, and the field of the check that holds the numbers those copies explain. The
+# order is the priority: a number that several kinds hold goes to the first of them.
 _LISTS = {
     "project": ("project_name_copies", "project_name"),
     "expert": ("expert_name_copies", "expert_name"),
+    "unit": ("scale_unit_copies", "scale_unit"),
 }
 
 # Names as the data blocks may show them: digits, spaces, tabs and newlines, brackets, whole
@@ -65,6 +68,8 @@ _NAME_POOL = [
     "Alpha \u2212", "Plan 7 \u2212", "\u2212Alpha \u2212", "Budget 2027 \u2212", "Alpha -",
     # Names that end in stars, which may pair with the runs of the number after them.
     "Alpha *", "Plan 7*", "**Budget 2027**", "Beta **",
+    # Units with numbers in them, which may follow a number.
+    "per 1000 people", "1000 CZK", "500 CZK", "m3 per 10 km", "100 000 CZK", "per 100...",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
@@ -275,9 +280,18 @@ def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
     copy_piece = st.tuples(st.sampled_from(shown), st.sampled_from(_GAPS)).map(
         lambda pair: pair[0].replace(" ", pair[1])
     )
+    # A number right before a copy, as a unit follows a value.
+    after_a_number = st.builds(
+        "{}{}{}".format,
+        st.sampled_from(_NUMBERS),
+        st.sampled_from([" ", "\u00a0"]),
+        st.sampled_from(shown),
+    )
     pieces = draw(
         st.lists(
-            st.one_of(copy_piece, *plain_pieces) if copies else st.one_of(*plain_pieces),
+            st.one_of(copy_piece, after_a_number, *plain_pieces)
+            if copies
+            else st.one_of(*plain_pieces),
             min_size=2,
             max_size=8,
         )
@@ -606,7 +620,9 @@ class TestACopyEndingInAMinusSign:
         """
         turn, name, _sign, _number = drawn
 
-        masked = find_ungrounded_numbers(turn.answer, turn.grounds, copies=[name])
+        masked = find_ungrounded_numbers(
+            turn.answer, turn.grounds, copies=[name], units=turn.names["unit"]
+        )
 
         held = numbers_in([name])
         plain = find_ungrounded_numbers(turn.answer, turn.grounds)
@@ -616,8 +632,9 @@ class TestACopyEndingInAMinusSign:
     @given(_minus_turns(signed=False))
     def test_a_grounded_signed_number_after_the_name_stays_grounded_in_the_service(self, drawn):
         """
-        GIVEN such an answer, with the name shown to the model as a project's name, an expert's or
-              both, and the stated number with the name's sign as the only grounding
+        GIVEN such an answer, with the name shown to the model as a project's name, an expert's, a
+              unit or several of them, and the stated number with the name's sign as the only
+              grounding
         WHEN the turn's numbers are checked
         THEN nothing is ungrounded, and no list of names holds the signed number, the number the
              name holds itself being in one list of the name's kinds
@@ -628,8 +645,8 @@ class TestACopyEndingInAMinusSign:
         ungrounded, named = _run(turn)
 
         assert ungrounded == [], (ungrounded, named)
-        # A number that a project name and an expert name both hold is listed with the project's.
-        listed = "project" if turn.names["project"] else "expert"
+        # A number that several kinds hold is listed with the first of them.
+        listed = next(kind for kind in _LISTS if turn.names[kind])
         assert named == {
             kind: (sorted(numbers_in([name])) if kind == listed else []) for kind in _LISTS
         }, named
@@ -882,7 +899,10 @@ class TestListShapedAnswers:
         ungrounded, _named = _run(turn)
 
         plain = set(find_ungrounded_numbers(turn.answer, turn.grounds))
-        assert set(find_ungrounded_numbers(turn.answer, turn.grounds, copies=names)) <= plain
+        masked = find_ungrounded_numbers(
+            turn.answer, turn.grounds, copies=names, units=turn.names["unit"]
+        )
+        assert set(masked) <= plain
         assert set(ungrounded) <= plain
 
 
@@ -987,8 +1007,79 @@ class TestOrdinalShapedAnswers:
         names = [name for each in turn.names.values() for name in each]
 
         plain = set(find_ungrounded_numbers(turn.answer, turn.grounds))
+        masked = find_ungrounded_numbers(
+            turn.answer, turn.grounds, copies=names, units=turn.names["unit"]
+        )
 
-        assert set(find_ungrounded_numbers(turn.answer, turn.grounds, copies=names)) <= plain
+        assert set(masked) <= plain
+
+
+# Numbers that stand before a unit, and units that open with a letter or with one to four digits.
+_VALUES = ["7", "14", "250", "1400", "14.19", "14,19", "3.5", "1,234"]
+_VALUE_GAPS = [" ", "\u00a0", "\u202f"]
+_UNITS_WITH_NUMBERS = [
+    "per 1000 people", "m3 per 10 km", "CZK per 5 m", "5 year plan", "12 months", "250 litres",
+    "500 CZK", "1000 CZK", "100 000 CZK",
+]  # fmt: skip
+_VALUE_BEFORE = ["", "The value is ", "It is "]
+_VALUE_AFTER = ["", ".", " in all.", ", then more"]
+
+
+@st.composite
+def _unit_turns(draw: st.DrawFn) -> tuple[str, str]:
+    """Draw an answer that writes a number, one space and a unit, and the unit.
+
+    The number is one the unit does not hold.
+    """
+    unit = draw(st.sampled_from(_UNITS_WITH_NUMBERS))
+    held = numbers_in([unit])
+    number = draw(st.sampled_from([each for each in _VALUES if each not in held]))
+    answer = (
+        draw(st.sampled_from(_VALUE_BEFORE))
+        + number
+        + draw(st.sampled_from(_VALUE_GAPS))
+        + unit
+        + draw(st.sampled_from(_VALUE_AFTER))
+    )
+    return answer, unit
+
+
+class TestAUnitAfterANumber:
+    """A unit written right after a number is a copy where the plain scan reads them apart."""
+
+    @_SETTINGS
+    @given(_unit_turns())
+    def test_the_masked_scan_reads_the_plain_scan_less_the_units_numbers(self, drawn):
+        """
+        GIVEN a number, one space and a unit, with no grounding
+        WHEN it is checked with the unit as a unit copy
+        THEN it reports what the plain scan reports, less the numbers the unit holds
+        """
+        answer, unit = drawn
+
+        masked = find_ungrounded_numbers(answer, [], copies=[unit], units=[unit])
+
+        held = numbers_in([unit])
+        plain = find_ungrounded_numbers(answer, [])
+        assert masked == [number for number in plain if number not in held], (answer, plain)
+
+    @_SETTINGS
+    @given(_unit_turns())
+    def test_the_service_lists_cover_the_plain_scan(self, drawn):
+        """
+        GIVEN such an answer, the unit shown to the model as a unit
+        WHEN the turn's numbers are checked
+        THEN the plain numbers the unit holds are on the unit line, the rest ungrounded
+        """
+        answer, unit = drawn
+
+        ungrounded, named = _run(_Turn(answer, {"unit": [unit]}, []))
+
+        held = numbers_in([unit])
+        plain = find_ungrounded_numbers(answer, [])
+        assert sorted(ungrounded + named["unit"]) == sorted(plain), (answer, ungrounded, named)
+        assert named["unit"] == [number for number in plain if number in held], (answer, named)
+        assert named["project"] == named["expert"] == []
 
 
 # No line starts with a number, so that a reference cannot change what is a list marker.

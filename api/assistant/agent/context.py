@@ -138,6 +138,7 @@ class AssistantContext:
         coming from the project name (see ``copies`` of ``find_ungrounded_numbers``); they
         ground nothing.
     :ivar expert_name_copies: The same for the names of the experts.
+    :ivar scale_unit_copies: The same for the scale units of the projects.
     :ivar roster: The experts of every opinions list this turn fetched, with their labels.
         The trace of the turn is masked with it.
     :ivar prepared: True once :meth:`~api.assistant.agent.service.AssistantService.prepare` has
@@ -154,5 +155,6 @@ class AssistantContext:
     data_values: list[str] = field(default_factory=list)
     project_name_copies: list[str] = field(default_factory=list)
     expert_name_copies: list[str] = field(default_factory=list)
+    scale_unit_copies: list[str] = field(default_factory=list)
     roster: TurnRoster = field(default_factory=TurnRoster)
     prepared: bool = False

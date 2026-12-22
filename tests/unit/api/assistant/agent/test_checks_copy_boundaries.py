@@ -1,4 +1,4 @@
-"""Tests for a verbatim copy of a name that a bare URL or a link target runs into."""
+"""Tests for where a verbatim copy of a name or a unit starts and ends."""
 
 import pytest
 
@@ -80,6 +80,53 @@ class TestUrlsAndCopies:
              the copy holds
         """
         assert find_ungrounded_numbers(answer, [], copies=list(copies), kept=list(kept)) == expected
+
+
+_PEOPLE = "per 1000 people"
+_UNIT_500 = "500 CZK"
+
+# fmt: off
+_AFTER_A_NUMBER = [
+    pytest.param("14.19 per 1000 people", _PEOPLE, ["14.19"], id="after-a-space"),
+    pytest.param("14 per 1000 people", _PEOPLE, ["14"], id="after-a-whole-number"),
+    pytest.param("14.19\u00a0per 1000 people", _PEOPLE, ["14.19"], id="after-a-no-break-space"),
+    pytest.param("14.19\u202fper 1000 people", _PEOPLE, ["14.19"],
+                 id="after-a-narrow-no-break-space"),
+    pytest.param("14.19-per 1000 people", _PEOPLE, ["14.19", "1000"], id="after-a-hyphen"),
+    pytest.param("14.19/per 1000 people", _PEOPLE, ["14.19", "1000"], id="after-a-slash"),
+    pytest.param("14.19,per 1000 people", _PEOPLE, ["14.19", "1000"], id="after-a-comma"),
+    pytest.param("xper 1000 people", _PEOPLE, ["1000"], id="after-a-letter"),
+    pytest.param("It costs 7 500 CZK.", _UNIT_500, ["7 500"], id="a-thousands-group"),
+    pytest.param("It costs 1 000 500 CZK.", _UNIT_500, ["1 000 500"], id="two-groups-before"),
+    pytest.param("7.25 500 CZK", _UNIT_500, ["7.25"], id="a-decimal-takes-no-group"),
+    pytest.param("1400 500 CZK", _UNIT_500, ["1400"], id="four-digits-take-no-group"),
+]
+# fmt: on
+
+
+class TestAUnitThatFollowsANumber:
+    """A unit may be written right after a value; a name may not."""
+
+    @pytest.mark.parametrize(("answer", "unit", "expected"), _AFTER_A_NUMBER)
+    def test_the_unit_is_a_copy_where_the_table_says(self, answer, unit, expected):
+        """
+        GIVEN a unit that holds a number, written after another number, a joiner or a letter (the
+              table above), with no grounding
+        WHEN it is checked with the unit as a unit copy
+        THEN it reports exactly what the table says: the value alone where the unit is a copy,
+             and the unit's number as well, or the group it forms, where it is not
+        """
+        assert find_ungrounded_numbers(answer, [], copies=[unit], units=[unit]) == expected
+
+    def test_the_same_text_as_a_plain_name_is_no_copy_after_a_number(self):
+        """
+        GIVEN the unit's text shown as a name, not as a unit, after a number
+        WHEN it is checked
+        THEN it is no copy, and its number is reported
+        """
+        reported = find_ungrounded_numbers("14.19 per 1000 people", [], copies=[_PEOPLE])
+
+        assert reported == ["14.19", "1000"]
 
 
 def _sorted_out(answer, *, project=(), expert=()):

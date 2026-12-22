@@ -234,7 +234,17 @@ _NUMBER_JOINERS = "[ \u00a0\u202f.,/:\\-\u2013\u2212]"
 # A copy is a whole word sequence: no letter or digit right before or after it (an underscore
 # counts as a boundary, so ``_Budget 2027_`` is a copy), no digit and joiner before it, no
 # joiner and digit after it, and no percent or per-mille sign after it (``Budget 2027%``).
-_COPY_BEFORE = rf"(?<![^\W_])(?<!\d{_NUMBER_JOINERS})"
+_WORD_BEFORE = r"(?<![^\W_])"
+_COPY_BEFORE = rf"(?<!\d{_NUMBER_JOINERS})"
+# A scale unit is written right after a value (``14.19 per 1000 people``, ``14.19 1000 CZK``), so a
+# copy of one may follow a digit and a space. Only a unit that opens with a group of three digits
+# may not, where the number before it can take that group as its thousands: ``7 500 CZK`` is no copy
+# of ``500 CZK``, while ``7.25 500 CZK`` holds one.
+_UNIT_BEFORE = (
+    r"(?<!\d[.,/:\-\u2013\u2212])"
+    rf"(?:(?!\d{{3}}(?!\d))|(?<!(?<![\d.,])\d{_SPACE})(?<!(?<![\d.,])\d\d{_SPACE})"
+    rf"(?<!(?<![\d.,])\d\d\d{_SPACE}))"
+)
 _COPY_AFTER = rf"(?![^\W_])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 # A field is a name, and its digits part of the name, only when it has this many characters
 # and a letter: ``Budget 2027``, ``7351 CZK``. A bare number (``2027``, ``12.5``) is never a copy.
@@ -1581,16 +1591,16 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
 
 
 def _mask_copies(
-    read: _Reading, copies: Iterable[str], kept: Iterable[str]
+    read: _Reading, copies: Iterable[str], kept: Iterable[str], units: Iterable[str]
 ) -> tuple[str, list[int]]:
     """Replace every verbatim copy of a free-text field in a text by a filler.
 
-    A copy is a field as the model was shown it, matched case-sensitively and as a whole
-    word sequence (see ``_COPY_BEFORE`` and ``_COPY_AFTER``); any run of whitespace in the
-    field matches any run of whitespace in the text. A field that ends in ``...`` was cut
-    to its limit and is matched without the dots. A field is a copy only when, after that,
-    it has at least 4 characters and a letter. The longest copy is tried first. The pattern
-    is built from escaped literals only, so matching is linear in the text.
+    A copy is a field as the model was shown it, matched case-sensitively and as a whole word
+    sequence (see ``_COPY_BEFORE``, ``_UNIT_BEFORE`` and ``_COPY_AFTER``); any run of whitespace in
+    the field matches any run of whitespace in the text. A field that ends in ``...`` was cut to its
+    limit and is matched without the dots. A field is a copy only when, after that, it has at least
+    4 characters and a letter. The longest copy is tried first. The pattern is built from escaped
+    literals only, so matching is linear in the text.
 
     The kept fields are matched the same way, among the others and longest first, but their
     matches stay as written: they decide which copy covers an occurrence, and a shorter
@@ -1630,6 +1640,7 @@ def _mask_copies(
     :param read: The answer, with the invisible characters already removed (see :func:`_decode`).
     :param copies: The fields the model was shown, as it was shown them.
     :param kept: Fields to find but not to mask.
+    :param units: Those of the fields that are scale units.
     :return: The shown text with each copy replaced by the filler of a dropped token, and for each
         of its characters the position it came from in the shown text.
     """
@@ -1641,7 +1652,7 @@ def _mask_copies(
         return text, index
     marks = _drop_marks(read)
     ranges: list[tuple[int, int]] = []
-    for match in _copy_pattern(found).finditer(text):
+    for match in _copy_pattern(found, _copy_prefixes(units)).finditer(text):
         if " ".join(match[0].split()) in held:
             continue
         offset = match.start()
@@ -1789,22 +1800,28 @@ def _copy_prefixes(fields: Iterable[str]) -> set[str]:
     }
 
 
-def _copy_pattern(prefixes: list[str]) -> re.Pattern[str]:
+def _copy_pattern(prefixes: list[str], units: Collection[str]) -> re.Pattern[str]:
     """Build the pattern that finds copies, the longest of the given prefixes first.
 
     :param prefixes: Reduced fields, longest first (see :func:`_copy_prefixes`).
+    :param units: Those of them that are scale units, which may follow a number.
     :return: A pattern whose match is one copy, with its boundaries checked.
     """
-    alternatives = "|".join(r"\s+".join(map(re.escape, copy.split())) for copy in prefixes)
-    return re.compile(f"{_COPY_BEFORE}(?:{alternatives}){_COPY_AFTER}")
+    alternatives = "|".join(
+        (_UNIT_BEFORE if copy in units else _COPY_BEFORE)
+        + r"\s+".join(map(re.escape, copy.split()))
+        for copy in prefixes
+    )
+    return re.compile(f"{_WORD_BEFORE}(?:{alternatives}){_COPY_AFTER}")
 
 
-def repeated_names(answer: str, names: Iterable[str]) -> list[str]:
+def repeated_names(answer: str, names: Iterable[str], units: Iterable[str] = ()) -> list[str]:
     """List the names that an answer repeats as a copy, matched as :func:`_mask_copies` does.
 
     :param answer: The model's final answer text.
     :param names: Names as the model was shown them; every name of the turn, whatever its
         kind, so that the longest copy covers an occurrence as it does when masking.
+    :param units: Those of the names that are scale units.
     :return: The given names that have a copy in the answer, in the given order.
     """
     names = list(names)
@@ -1812,7 +1829,8 @@ def repeated_names(answer: str, names: Iterable[str]) -> list[str]:
     if not found:
         return []
     shown = _decode(strip_invisible(answer)).text
-    matched = {" ".join(m[0].split()) for m in _copy_pattern(found).finditer(shown)}
+    pattern = _copy_pattern(found, _copy_prefixes(units))
+    matched = {" ".join(m[0].split()) for m in pattern.finditer(shown)}
     return [name for name in names if _copy_prefixes([name]) & matched]
 
 
@@ -1847,6 +1865,7 @@ def _strip_answer(
     answer: str,
     copies: Iterable[str] = (),
     kept: Iterable[str] = (),
+    units: Iterable[str] = (),
     every: bool = False,
     listed: str | None = None,
 ) -> str:
@@ -1880,6 +1899,7 @@ def _strip_answer(
     :param answer: The model's final answer text.
     :param copies: The free-text fields whose digits are part of a copy.
     :param kept: Fields found like the copies but left as written (see :func:`_mask_copies`).
+    :param units: Those of the copies and the kept fields that are scale units.
     :param every: Whether to decode the references too that are shown as they are written.
     :param listed: The text to find the list markers in, of the same length; the answer by default.
     :return: The cleaned text.
@@ -1888,7 +1908,7 @@ def _strip_answer(
     read = _decode(written, every)
     breaks = [(read.at(start), read.at(end)) for start, end in _list_breaks(listed or written)]
     cuts = _mark_cuts(written, every=every)
-    text, index = _mask_copies(read, copies, kept)
+    text, index = _mask_copies(read, copies, kept, units)
     # The scan reads the text the panel shows, so the marks are taken out after the copies are
     # masked and before the breaks, which are mapped on the index that is left.
     text, index = _take_out_marks(text, index, cuts)
@@ -1978,6 +1998,7 @@ def find_ungrounded_numbers(
     *,
     copies: Iterable[str] = (),
     kept: Iterable[str] = (),
+    units: Iterable[str] = (),
 ) -> list[str]:
     """Return the numbers in the answer that no grounding text supports.
 
@@ -2057,17 +2078,17 @@ def find_ungrounded_numbers(
     or ``_ORDINAL_ABBREVIATIONS`` is read as an ordinal and not checked, in an answer in any
     language.
 
-    ``copies`` lists the names the model was shown (the names of the projects and of the
-    experts, as the data blocks write them): an answer that repeats one verbatim, as a whole
-    word sequence and in the same case, is not scanned for the digits inside it (see
-    :func:`_mask_copies` for what counts as a repeat and as a name). The caller decides what
-    to say about those digits: the assistant service reports them on a line of their own,
-    so a name written as a claim (a project called ``is 7351``) hides nothing, and only when
-    a name the answer repeats holds the number (see :func:`numbers_in` and
-    :func:`repeated_names`), so that a number beside a name that the name does not hold stays
-    ungrounded, whatever a copy changes around it. A copy grounds nothing: the same number
-    written anywhere else in the answer is checked as usual. A masked copy becomes a filler like
-    any other dropped token, so a minus right after it is not read as a sign.
+    ``copies`` lists the names and the scale units the model was shown (of the projects and of the
+    experts, as the data blocks write them): an answer that repeats one verbatim, as a whole word
+    sequence and in the same case, is not scanned for the digits inside it (see :func:`_mask_copies`
+    for what counts as a repeat and as a name; a unit is read by the same rules, except that it may
+    follow a number and a space). The caller decides what to say about those digits: the assistant
+    service reports them on a line of their own, so a name written as a claim (a project called
+    ``is 7351``) hides nothing, and only when a name the answer repeats holds the number (see
+    :func:`numbers_in` and :func:`repeated_names`), so that a number beside a name that the name
+    does not hold stays ungrounded, whatever a copy changes around it. A copy grounds nothing: the
+    same number written anywhere else in the answer is checked as usual. A masked copy becomes a
+    filler like any other dropped token, so a minus right after it is not read as a sign.
 
     :param answer: The model's final answer text.
     :param grounding_texts: Everything the answer may legitimately quote: the source
@@ -2077,14 +2098,15 @@ def find_ungrounded_numbers(
         description, unit, expert names, positions), never earlier answers, and never the
         system prompt, whose citation example would ground a digit.
     :param copies: The names the model was shown, as written in the data blocks: the names of
-        the projects and of the experts. Never the description, the unit or a position, and
-        never part of the grounding.
+        the projects and of the experts, and the scale units. Never the description or a
+        position, and never part of the grounding.
     :param kept: Names found like the copies, among them and longest first, but whose digits
         stay in the scan. They tell a caller which copy covers an occurrence.
+    :param units: Those of the copies and the kept names that are scale units.
     :return: Each ungrounded number as written in the answer, sign included, once, in
         order of first appearance, those that only the second reading holds last.
     """
-    copies, kept = list(copies), list(kept)
+    copies, kept, units = list(copies), list(kept), list(units)
     written = strip_invisible(answer)
     first, second = _decode(written), _decode(written, True)
     defines = bool(definition_labels(written))
@@ -2092,10 +2114,13 @@ def find_ungrounded_numbers(
     ungrounded: dict[str, None] = {}
     for every, colon in product((False, True)[: 1 + differ], ("]:", "];")[: 1 + defines]):
         # With another mark for its colon a definition is text. The lists stay as they were.
-        text, *names = (each.replace("]:", colon) for each in (written, *copies, *kept))
+        text = written.replace("]:", colon)
+        masked, found, of_scale = (
+            [each.replace("]:", colon) for each in fields] for fields in (copies, kept, units)
+        )
         grounds = (strip_invisible(each).replace("]:", colon) for each in grounding_texts)
         grounding = _Grounding(grounds, every)
-        stripped = _strip_answer(text, names[: len(copies)], names[len(copies) :], every, written)
+        stripped = _strip_answer(text, masked, found, of_scale, every, written)
         for token in _scan_numbers(stripped):
             if not any(
                 all(grounding.covers(number) for number in reading) for reading in token.readings
@@ -2121,36 +2146,41 @@ def numbers_in(names: Iterable[str]) -> set[str]:
 class NumberCheck:
     """What the number check found in one answer, with no number in two lists.
 
-    :ivar ungrounded: The numbers no grounding text supports and no copy of a name explains.
-    :ivar project_name: The numbers whose every unsupported occurrence lies inside a copy of
-        a name, at least one of them a copy of a project name, and that a project name the
-        answer repeats holds.
-    :ivar expert_name: The numbers whose every unsupported occurrence lies inside a copy of an
-        expert name, and that an expert name the answer repeats holds.
+    A number that several kinds of copy hold is in the list of the first of them, in the order
+    of the fields.
+
+    :ivar ungrounded: The numbers no grounding text supports and no copy explains.
+    :ivar project_name: The numbers whose every unsupported occurrence lies inside a copy of a
+        name or a unit, at least one of them a copy of a project name, and that a project name
+        the answer repeats holds.
+    :ivar expert_name: The same for the expert names, where no occurrence needs a project name.
+    :ivar scale_unit: The numbers whose every unsupported occurrence lies inside a copy of a
+        scale unit, and that a unit the answer repeats holds.
     """
 
     ungrounded: list[str]
     project_name: list[str]
     expert_name: list[str]
+    scale_unit: list[str]
 
     def merge(self, other: "NumberCheck") -> "NumberCheck":
         """Join the checks of two readings of one answer into one.
 
-        A number that is ungrounded in either reading is ungrounded, and so in no name list;
-        a number named by a project in either reading is the project's.
+        A number that is ungrounded in either reading is ungrounded, and so in no other list; a
+        number that the readings put in two lists is in the first of them, in the order of the
+        fields.
 
         :param other: The check of the second reading.
         :return: The union of both, each number in one list, first appearance first.
         """
-        ungrounded = list(dict.fromkeys([*self.ungrounded, *other.ungrounded]))
-        project = [
-            number
-            for number in dict.fromkeys([*self.project_name, *other.project_name])
-            if number not in ungrounded
-        ]
-        expert = [
-            number
-            for number in dict.fromkeys([*self.expert_name, *other.expert_name])
-            if number not in ungrounded and number not in project
-        ]
-        return NumberCheck(ungrounded, project, expert)
+        placed: set[str] = set()
+        merged: list[list[str]] = []
+        for mine, theirs in (
+            (self.ungrounded, other.ungrounded),
+            (self.project_name, other.project_name),
+            (self.expert_name, other.expert_name),
+            (self.scale_unit, other.scale_unit),
+        ):
+            merged.append([n for n in dict.fromkeys([*mine, *theirs]) if n not in placed])
+            placed.update(merged[-1])
+        return NumberCheck(*merged)

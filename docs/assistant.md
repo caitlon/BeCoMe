@@ -216,11 +216,11 @@ without calling any model.
   formulas). A project number counts only when it is one of the project's calculated or entered
   values: the result, the opinions' values, the scale bounds and the counts the assistant is
   shown. A number that appears only in the project's name, description or unit, or in an
-  expert's name or position, does not count (the next point covers a name the answer repeats). A
-  rounded or shortened value counts as found: if the data says 14.19, an answer that says 14.2
-  passes. A list item's own number is not checked. The check reads the answer the way the chat panel
-  shows it, and the panel numbers an ordered list itself, from the number its first item is written
-  with. An item after the first is numbering when it is written with 1, with the number the panel
+  expert's name or position, does not count (the next point covers a name or a unit the answer
+  repeats). A rounded or shortened value counts as found: if the data says 14.19, an answer that
+  says 14.2 passes. A list item's own number is not checked. The check reads the answer the way the
+  chat panel shows it, and the panel numbers an ordered list itself, from the number its first item
+  is written with. An item after the first is numbering when it is written with 1, with the number the panel
   shows there (the first number plus the item's place) or with the number of the item before it, so
   `1. a`, `2. b` and `2. c` pass. A list that opens at 5 and goes on with 6 and 7 reports the 5,
   which is its opening number, and not the 6 and the 7, which are where the panel shows them. Any
@@ -260,26 +260,29 @@ without calling any model.
   května 2027" at the start of a line reports only 2027, and "5. Million" reports 5. The limit: a
   one- or two-digit number written right before one of those Czech words is not checked, in an
   answer in any language.
-- **Numbers from a name.** The digits of a project name or an expert name that this turn's data
-  showed are part of the name, and the answer may repeat the name. When it repeats a name exactly as
-  shown, a number that appears only inside such a repeat is not reported as unconfirmed. The repeat
-  has the same case and is a whole word sequence. It is not counted when a digit runs into it (a
-  digit right before or after it, or across a space, dot, comma, slash, colon or dash) or when a
-  percent sign follows, while trailing punctuation such as "Budget 2027." is fine. A name cut to its
-  limit is matched without its dots, and a name needs at least 4 characters and a letter. The panel
-  shows such a number on a neutral line of its own instead, "From the project name, not the data:
-  2027" or "From an expert's name, not the data: 41", and nothing is hidden: a project named "is
-  7351" gives that line when the answer says "The best compromise is 7351." A number is shown as
-  from a name only when a name the answer repeats holds it, so a number next to a name stays among
-  the unconfirmed ones, as does a number that is also written anywhere else in the answer. A number
-  from both kinds of name is listed as from the project name. A name that starts at a list marker
-  ("1. Alpha 500" at the start of a line) is still a repeat: the check reads the marker first, as
-  numbering, and then hides the rest of the name. A number that another rule already drops from
-  the check (a date, a name such as "COVID-19", list numbering, a Czech ordinal) gets no
-  line. The response's `checks` carries the two lists as `project_name_numbers` and
-  `expert_name_numbers`, empty by default, and `numbers_grounded` stays true while only they are
-  filled. A client that does not read them shows no line for such a number, so the panel that reads
-  them ships before the server that fills them.
+- **Numbers from a name or the unit.** The digits of a project name, an expert name or a scale unit
+  that this turn's data showed are part of that text, and the answer may repeat it. When it repeats
+  one exactly as shown, a number that appears only inside such a repeat is not reported as
+  unconfirmed. The repeat has the same case and is a whole word sequence. It is not counted when a
+  digit runs into it (a digit right before or after it, or across a space, dot, comma, slash, colon
+  or dash) or when a percent sign follows, while trailing punctuation such as "Budget 2027." is
+  fine. A unit may also stand right after a value and a space ("14.19 per 1000 people"), except
+  where it opens with three digits that the value could take as its thousands ("7 500 CZK" is not a
+  repeat of the unit "500 CZK"). A text cut to its limit is matched without its dots, and it needs
+  at least 4 characters and a letter. The panel shows such a number on a neutral line of its own
+  instead, "From the project name, not the data: 2027", "From an expert's name, not the data: 41" or
+  "From the scale unit, not the data: 1000", and nothing is hidden: a project named "is 7351" gives
+  the first line when the answer says "The best compromise is 7351." A number is shown on such a
+  line only when a text of that kind that the answer repeats holds it, so a number next to a name or
+  a unit stays among the unconfirmed ones, as does a number that is also written anywhere else in
+  the answer. A number that several kinds hold is listed under the first of project name, expert
+  name and unit. A name that starts at a list marker ("1. Alpha 500" at the start of a line) is
+  still a repeat: the check reads the marker first, as numbering, and then hides the rest of the
+  name. A number that another rule already drops from the check (a date, a name such as "COVID-19",
+  list numbering, a Czech ordinal) gets no line. The response's `checks` carries the three lists as
+  `project_name_numbers`, `expert_name_numbers` and `scale_unit_numbers`, empty by default, and
+  `numbers_grounded` stays true while only they are filled. A client that does not read them shows
+  no line for such a number, so the panel that reads them ships before the server that fills them.
 
 Invisible formatting characters, such as zero-width spaces and text-direction overrides, are
 removed from the answer before the checks and before it is shown, and from the passages and the
@@ -291,8 +294,9 @@ stays.
 
 A failed check does not block the answer and does not regenerate it. The answer arrives with a flag,
 and the panel shows an orange warning under it: numbers not confirmed, or a citation that is
-invalid. The numbers from a name are not a failed check: they come on their own neutral line and do
-not raise the warning. With sources hidden, as on production, only the number warning can appear.
+invalid. The numbers from a name or the unit are not a failed check: they come on their own neutral
+line and do not raise the warning. With sources hidden, as on production, only the number warning
+can appear.
 Answering again would cost another model call and could fail the same way, while the warning tells
 you what to verify. On the sealed set, 3% of the answers had a number the check could not confirm,
 and 1% cited a passage that did not exist. That figure was measured before numbers from names got
@@ -339,8 +343,9 @@ A closing run after a dot stays as well, so `__7.__ listopadu` reports 7: taking
 also turn `3._ kroku`, with a literal underscore, into an ordinal and hide the 3. A closing run
 after a word is no mark either, so `_5. listopadu_` reports 5, as `_Ve 2. kroku_` reports 2. The
 deleted marks of `[_7_]` no longer leave a citation, so that 7 is reported. A repeated name (see
-"Numbers from a name" above) keeps the minus sign it ends in, a hyphen or the minus sign U+2212, so
-with a name `Alpha −` the answer `Alpha −_5_` reports −5, as it does when no name is repeated.
+"Numbers from a name or the unit" above) keeps the minus sign it ends in, a hyphen or the minus
+sign U+2212, so with a name `Alpha −` the answer `Alpha −_5_` reports −5, as it does when no name
+is repeated.
 The texts the answer is checked against (the passages, the project's values and the user's own
 messages) are read the same way, except that their URLs, link targets and images are read too, so a passage that writes
 `_7000_` states 7000 and a run before a minus inside a URL keeps its sign.
