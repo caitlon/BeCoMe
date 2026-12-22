@@ -101,6 +101,9 @@
   {"id": "empty-comment", "markdown": "**a <!--> b** --> 3**-5", "shown": "a <!--> b --> 3**-5", "reported": ["3", "-5"]},
   {"id": "star-in-a-comment-with-a-tag", "markdown": "x <!--*c<b--> 3*-5", "shown": "x <!--*c<b--> 3*-5", "reported": ["3", "-5"]},
   {"id": "escaped-star-before", "markdown": "\\*3*-5", "shown": "*3*-5", "reported": ["3", "-5"]},
-  {"id": "quote-mark-inside-a-paragraph", "markdown": "**x\n    - >**\"a\" 3**-5", "shown": "x\n- >\"a\" 3**-5", "reported": ["3", "-5"]}
+  {"id": "quote-mark-inside-a-paragraph", "markdown": "**x\n    - >**\"a\" 3**-5", "shown": "x\n- >\"a\" 3**-5", "reported": ["3", "-5"]},
+  {"id": "bold-in-a-nested-quote", "markdown": "- a\n    - >**\"b\" 3* c 3**-5", "shown": "a\n\n\n\n\"b\" 3 c 3*-5", "reported": ["3", "-5"]},
+  {"id": "second-item-quote", "markdown": "1. a\n2. >**\"b\" 3* c 3**-5", "shown": "a\n\n\n\"b\" 3 c 3*-5", "reported": ["3", "-5"]},
+  {"id": "literal-quote-mark", "markdown": "**x\n    >**\"a\" 3**-5", "shown": "x\n>\"a\" 3**-5", "reported": ["3", "-5"]}
  ]
 }

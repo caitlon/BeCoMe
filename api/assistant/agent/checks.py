@@ -511,9 +511,9 @@ _UNDERSCORE_RUN = re.compile(r"_+")
 # span, an angle bracket, a square one, or a run.
 _EMPHASIS_TOKEN = re.compile(r"\\.|`+|!?\[|[<\]]|\*+|_+")
 _TICKS = re.compile(r"`+")
-# The quote and list marks that start a line, looked for this far back.
-_LINE_PREFIX = re.compile(r"(?:[ \t]*>| {0,3}(?:[-+*]|1[.)])[ \t])+")
-_LINE_PREFIX_LENGTH = 64
+# The quote and list marks that start a block, and a quote mark that starts another line of it.
+_BLOCK_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))+")
+_QUOTE_MARK = re.compile(r"[ \t]*>")
 # An autolink, whose brackets the panel does not show, or a tag, a comment and the like, which it
 # shows as written, by CommonMark's rules.
 _DOMAIN = r"[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?"
@@ -589,25 +589,22 @@ def _flank_class(char: str) -> int:
     return _PUNCTUATION if category[0] in "PS" or category == "Cn" else _OTHER
 
 
-def _flanks(text: str, start: int, end: int) -> tuple[bool, bool]:
+def _flanks(text: str, start: int, end: int, opens_line: bool = False) -> tuple[bool, bool]:
     """Tell whether an emphasis run can open emphasis and whether it can close it.
 
     A star run can open when it is left-flanking (the next character is no whitespace, and is no
     punctuation unless the one before is whitespace or punctuation), and can close when it is
     right-flanking, by the mirror rule. An underscore run can open only when, besides, it is not
     right-flanking or the one before is punctuation, and close by the mirror of that. The start
-    and the end of the text are whitespace, and so is the ``>`` of a quote before the run.
+    and the end of the text are whitespace.
 
     :param text: The text, with the invisible characters already removed.
     :param start: Index of the run's first character, a star or an underscore.
     :param end: Index after the run's last character.
+    :param opens_line: Whether only quote and list marks stand before the run on its line.
     :return: ``(can_open, can_close)``.
     """
-    before = _flank_class(text[start - 1]) if start else _WHITESPACE
-    if before and text[start - 1] == ">":
-        line = text.rfind("\n", max(0, start - _LINE_PREFIX_LENGTH), start) + 1
-        if (line or start <= _LINE_PREFIX_LENGTH) and _LINE_PREFIX.fullmatch(text, line, start):
-            before = _WHITESPACE
+    before = _flank_class(text[start - 1]) if start and not opens_line else _WHITESPACE
     after = _flank_class(text[end]) if end < len(text) else _WHITESPACE
     opens = not after or (after == _PUNCTUATION and before)
     closes = not before or (before == _PUNCTUATION and after)
@@ -723,6 +720,7 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
     ticks: dict[int, list[int]] = {}
     for found in _TICKS.finditer(text, start, stop):
         ticks.setdefault(len(found[0]), []).append(found.start())
+    lines = _line_starts(text, start, stop)
     around: list[tuple[int, int]] = []
     # Each bracket a link may start at, and how many runs came before it.
     brackets: list[tuple[int, int]] = []
@@ -746,7 +744,7 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
             opening, before = brackets.pop()
             target = _TARGET.match(text, position, stop)
             if target:
-                yield from _paired_runs(text, around[before:])
+                yield from _paired_runs(text, around[before:], lines)
                 del around[before:]
                 position = target.end()
                 hidden = text[opening] == "!" or empty == (opening + 1, at)
@@ -757,21 +755,38 @@ def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[i
                     brackets.clear()  # A link holds no other link.
         elif mark in "*_":
             around.append((at, position))
-    yield from _paired_runs(text, around)
+    yield from _paired_runs(text, around, lines)
 
 
-def _paired_runs(text: str, runs: list[tuple[int, int]]) -> Iterator[tuple[int, tuple[int, bool]]]:
+def _line_starts(text: str, start: int, stop: int) -> set[int]:
+    """Find where the text of each line of a block starts, behind its quote and list marks."""
+    prefix = _BLOCK_PREFIX.match(text, start, stop)
+    quotes = prefix[0].count(">") if prefix else 0
+    starts = {prefix.end() if prefix else start}
+    while quotes and (start := text.find("\n", start, stop) + 1):
+        at = start
+        for _ in range(quotes):
+            mark = _QUOTE_MARK.match(text, at, stop)
+            at = mark.end() if mark else at
+        starts.add(at)
+    return starts
+
+
+def _paired_runs(
+    text: str, runs: list[tuple[int, int]], lines: set[int]
+) -> Iterator[tuple[int, tuple[int, bool]]]:
     """Pair emphasis runs, and tell of each whether a minus right after it is a sign.
 
     :param text: The text.
     :param runs: The start and the end of each run, in order.
+    :param lines: Where the text of each line starts (see :func:`_line_starts`).
     :return: The end of each run, with its start and whether it makes a minus after it a sign.
     """
     opened: list[_OpenRun] = []
     searched: dict[tuple[str, bool, int], int] = {}
     for start, end in runs:
         mark = text[start]
-        can_open, can_close = _flanks(text, start, end)
+        can_open, can_close = _flanks(text, start, end, start in lines)
         left = end - start
         if can_close:
             left = _close_run(opened, searched, mark, left, can_open)
