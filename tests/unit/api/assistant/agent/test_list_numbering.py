@@ -907,8 +907,9 @@ class TestTheReaderIsReadInLinearTime:
     def test_a_long_answer_takes_time_in_proportion_to_its_length(self, build, size):
         """
         GIVEN an answer of one repeated shape that makes a quadratic reader slow, made once at a
-              quarter of its size and once at its full size
-        WHEN the reader says what to break, each answer read three times and the shortest time kept
+              sixteenth of its size and once at its full size
+        WHEN the reader says what to break, each answer read at least three times and
+             the shortest time kept
         THEN the time grows in proportion to the length
         """
         assert_linear_time(

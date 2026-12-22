@@ -184,7 +184,7 @@ def test_only_the_block_is_read():
 def test_the_time_grows_with_the_length(piece):
     """
     GIVEN a long paragraph of markup that never closes, or of links by definition
-    WHEN it is read at a quarter of the length and at the full one
+    WHEN it is read at a sixteenth of the length and at the full one
     THEN the time per character stays about the same
     """
     assert_linear_time(
@@ -195,7 +195,7 @@ def test_the_time_grows_with_the_length(piece):
 def test_the_time_grows_with_the_depth_of_brackets():
     """
     GIVEN brackets nested in each other, with a definition
-    WHEN they are read at a quarter of the depth and at the full one
+    WHEN they are read at a sixteenth of the depth and at the full one
     THEN the time per bracket stays about the same
     """
     assert_linear_time(

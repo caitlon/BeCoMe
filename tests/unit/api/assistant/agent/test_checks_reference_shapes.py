@@ -167,7 +167,7 @@ class TestNameCopiesWithReferences:
 def test_the_time_grows_with_the_length(build, size):
     """
     GIVEN a long answer of references and of what hides them
-    WHEN its numbers are checked at a quarter of the length and at the full one
+    WHEN its numbers are checked at a sixteenth of the length and at the full one
     THEN the time per character stays about the same
     """
 
