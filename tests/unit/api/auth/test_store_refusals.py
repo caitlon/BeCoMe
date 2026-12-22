@@ -2,7 +2,7 @@
 
 redis-py puts the text of a failed pipeline command, key included, into the message of the
 error it raises. The login and email throttles log that error with its traceback, the
-revocation store copies its message into the error it raises, and the error tracker turns every
+revocation store makes it the cause of the error it raises, and the error tracker turns every
 ERROR record into an event. A refused read is covered as well as a refused write. These tests
 run the real stores against a loopback stub that answers like a read-only replica, so the error
 is the one redis-py really raises, and read everything a record and an event say.
@@ -264,6 +264,7 @@ class TestRevocationStoreRefusal:
         assert READ_ONLY_TEXT in warning.text
         assert_no_record_holds(records(), needles, redis_stub)
         handler_text = self._handler_text(error)
+        assert str(error) == "Revocation store unavailable"
         for needle in needles:
             assert needle not in str(error)
             assert needle not in chain

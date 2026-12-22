@@ -182,7 +182,7 @@ class ResendEmailSender(EmailSender):
             response.raise_for_status()
         except httpx.HTTPError as exc:
             _log_send_result(kind, email_hash, start=start, exc=exc)
-            raise EmailSendError(f"Failed to send {label}: {exc}") from exc
+            raise EmailSendError(f"Failed to send {label}") from exc
         _log_send_result(kind, email_hash, start=start, status_code=response.status_code)
 
     async def _post(self, payload: dict[str, object], headers: dict[str, str]) -> httpx.Response:
