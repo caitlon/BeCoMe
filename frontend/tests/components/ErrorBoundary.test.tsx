@@ -151,4 +151,35 @@ describe('ErrorBoundary', () => {
       expect.anything()
     );
   });
+
+  it('renders the children again when the reset key changes, and only then', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = (resetKey: string, fails: boolean) => (
+      <ErrorBoundary fallback={<p>custom fallback</p>} resetKey={resetKey}>
+        {fails ? <Boom /> : <p>content</p>}
+      </ErrorBoundary>
+    );
+    const { rerender } = render(page('/a', true));
+    expect(screen.getByText('custom fallback')).toBeInTheDocument();
+
+    rerender(page('/a', false));
+    expect(screen.getByText('custom fallback')).toBeInTheDocument();
+
+    rerender(page('/b', false));
+    expect(screen.getByText('content')).toBeInTheDocument();
+  });
+
+  it('catches again when the children still fail after a reset', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = (resetKey: string) => (
+      <ErrorBoundary fallback={<p>custom fallback</p>} resetKey={resetKey}>
+        <Boom />
+      </ErrorBoundary>
+    );
+    const { rerender } = render(page('/a'));
+
+    rerender(page('/b'));
+
+    expect(screen.getByText('custom fallback')).toBeInTheDocument();
+  });
 });

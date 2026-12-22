@@ -6,7 +6,9 @@ import { settleImports } from '@tests/support/lazy-chunk';
 vi.mock('@/pages/Landing', () => ({ default: () => <div data-testid="landing" /> }));
 vi.mock('@/contexts/AuthContext', () => ({
   AuthProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useAuth: () => ({ isAuthenticated: false }),
 }));
+vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
 const root = vi.hoisted(() => ({ throws: false }));
 vi.mock('@/components/assistant/AssistantRoot', async () => {
   const { useLocation } = await import('react-router');

@@ -5,6 +5,7 @@ import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 import { render } from '@tests/utils';
 
 const mockOpenAssistant = vi.fn();
+let triggerFails = false;
 
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
@@ -18,10 +19,13 @@ vi.mock('@/contexts/AuthContext', () => ({
 // the backend to look available once (if ever) the trigger chunk loads.
 vi.mock('@/contexts/AssistantUIContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/contexts/AssistantUIContext')>()),
-  useAssistantUI: () => ({
-    isAvailable: true, isOpen: false, projectId: null,
-    setAvailable: vi.fn(), setPageProjectId: vi.fn(), openAssistant: mockOpenAssistant, closeAssistant: vi.fn(),
-  }),
+  useAssistantUI: () => {
+    if (triggerFails) throw new Error('trigger failed');
+    return {
+      isAvailable: true, isOpen: false, projectId: null,
+      setAvailable: vi.fn(), setPageProjectId: vi.fn(), openAssistant: mockOpenAssistant, closeAssistant: vi.fn(),
+    };
+  },
 }));
 
 describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
@@ -30,6 +34,7 @@ describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
   beforeEach(() => {
     vi.resetModules();
     mockOpenAssistant.mockReset();
+    triggerFails = false;
     triggersChunk = new LazyChunk();
     vi.doMock('@/components/assistant/triggers', triggersChunk.track((importOriginal) => importOriginal()));
   });
@@ -61,6 +66,24 @@ describe('Navbar assistant trigger (real slot + lazy chunk)', () => {
 
     expect(buttons).toHaveLength(2);
     expect(mockOpenAssistant).toHaveBeenCalledWith();
+  });
+
+  it('tries a trigger that failed again on the next page', async () => {
+    vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+    triggerFails = true;
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { Navbar: FreshNavbar } = await import('@/components/layout/Navbar');
+    const user = userEvent.setup();
+    render(<FreshNavbar />);
+    await triggersChunk.settle();
+    expect(screen.queryByRole('button', { name: 'Assistant' })).not.toBeInTheDocument();
+
+    triggerFails = false;
+    await user.click(screen.getByRole('link', { name: 'About' }));
+
+    expect(screen.getAllByRole('button', { name: 'Assistant' })).toHaveLength(2);
+    expect(consoleError).toHaveBeenCalledWith('[ERROR] React rendering error', expect.objectContaining({ error: 'trigger failed' }));
+    consoleError.mockRestore();
   });
 
   it('puts the trigger immediately before the language switcher in each group', async () => {

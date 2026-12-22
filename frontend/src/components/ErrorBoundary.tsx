@@ -7,12 +7,15 @@ interface ErrorBoundaryProps {
   readonly children: ReactNode;
   /** Rendered instead of the default full-page recovery screen when the boundary catches. */
   readonly fallback?: ReactNode;
+  /** A change of this value drops the caught error and renders the children again. */
+  readonly resetKey?: string;
   /** Called after the error is logged, so the owner of a silent fallback can drop what pointed at it. */
   readonly onError?: () => void;
 }
 
 interface ErrorBoundaryState {
   readonly hasError: boolean;
+  readonly resetKey?: string;
 }
 
 /**
@@ -24,10 +27,17 @@ interface ErrorBoundaryState {
  * still renders correctly even if a context provider is what failed.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { hasError: false };
+  state: ErrorBoundaryState = { hasError: false, resetKey: this.props.resetKey };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
+  static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
     return { hasError: true };
+  }
+
+  static getDerivedStateFromProps(
+    { resetKey }: ErrorBoundaryProps,
+    state: ErrorBoundaryState,
+  ): ErrorBoundaryState | null {
+    return resetKey === state.resetKey ? null : { hasError: false, resetKey };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
