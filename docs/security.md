@@ -1197,7 +1197,8 @@ Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration
 Each captures the exception before the hook above runs, and the dedupe integration drops the event
 of the log record, so a lost thread, an unraisable exception and the end of the process are one
 event each, with an exception value that the filter empties. Before Sentry is set up, while the
-application is imported, such a failure reaches stderr only. For a
+application is imported, such a failure reaches stderr only. The SDK's debug output is off whatever
+`SENTRY_DEBUG` says, because it prints the text of an exception it drops as a repeat. For a
 failed start or stop the event is that of the lifespan's own record. `filter_event` drops the three
 that repeat it (the stand-in exception, uvicorn's record of its traceback and uvicorn's line that it
 is exiting) and the traceback of a lifespan cancelled because an exception ended the server.

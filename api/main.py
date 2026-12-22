@@ -185,6 +185,9 @@ def _init_sentry(settings: Settings) -> None:
             dsn=settings.sentry_dsn,
             traces_sample_rate=0.1,
             environment=settings.environment.value,
+            # Left out, it follows SENTRY_DEBUG, and then the SDK prints the text of every
+            # exception it drops as a repeat to stderr.
+            debug=False,
             # What the SDK collects, key by key (api/sentry_filter.py). This replaces the
             # 2.x switches send_default_pii and include_local_variables; the SDK's defaults
             # for it collect the user, the query string, bodies and frame locals.

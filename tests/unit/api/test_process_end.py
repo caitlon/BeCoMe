@@ -247,7 +247,8 @@ class TestLostFailure:
         self, tmp_path, source, mechanism, logged, when
     ):
         """
-        GIVEN the application under uvicorn, with Sentry on
+        GIVEN the application under uvicorn, with Sentry on and its debug output asked for in the
+              environment, which would print each repeated event with the exception's text
         WHEN a thread or a finaliser raises before the lifespan starts, inside it or after it ends
         THEN the server ends as it would without the failure
         AND one record names the failure, with the frame that raised it
@@ -256,7 +257,14 @@ class TestLostFailure:
         """
         marker = _marker()
 
-        ended = _run(tmp_path, _SERVE, MODE=f"{source} {when}", MARKER=marker, SENTRY_DSN=FAKE_DSN)
+        ended = _run(
+            tmp_path,
+            _SERVE,
+            MODE=f"{source} {when}",
+            MARKER=marker,
+            SENTRY_DSN=FAKE_DSN,
+            SENTRY_DEBUG="1",
+        )
 
         assert ended.code == 0, ended.err
         records = [json.loads(line) for line in ended.out.splitlines()]
