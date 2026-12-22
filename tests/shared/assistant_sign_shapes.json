@@ -113,6 +113,8 @@
   {"id": "declaration-in-a-quote", "markdown": "> **a <!A <b**\n> c**-5", "shown": "a <!A <b\nc**-5", "reported": ["-5"]},
   {"id": "tag-over-two-quoted-lines", "markdown": "> *a <b c=\"\n> *\"> 3*-5", "shown": "a <b c=\"\n*\"> 3-5", "reported": ["3", "5"]},
   {"id": "link-in-an-image", "markdown": "x ![a [b](c) d](e*f) 3*-5", "shown": "x  3*-5", "reported": ["3", "-5"]},
-  {"id": "shown-quote-mark-in-a-quote", "markdown": "> x <!A **a\n    > c**-5", "shown": "x <!A **a\n > c**-5", "reported": ["-5"]}
+  {"id": "shown-quote-mark-in-a-quote", "markdown": "> x <!A **a\n    > c**-5", "shown": "x <!A **a\n > c**-5", "reported": ["-5"]},
+  {"id": "quote-in-a-list-item-over-two-lines", "markdown": "- i\n\n  > **x\n    >**\"a\" 3**-5", "shown": "i\n\n**x\n\"a\" 3-5", "reported": ["3", "5"]},
+  {"id": "declaration-in-a-quote-in-a-list", "markdown": "- a\n  > **a <!A <b**\n    > c**-5", "shown": "a\n\na <!A <b\nc**-5", "reported": ["-5"]}
  ]
 }

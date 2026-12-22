@@ -87,6 +87,9 @@ def test_a_link_takes_its_target(text, pieces):
         ("> a\n   > b\n    > c\n\t> d", "  a\n     b\n    > c\n\t> d"),
         ("- > a\n     > b\n      > c", "    a\n       b\n      > c"),
         ("> > a\n>    > b\n>      > c", "    a\n       b\n       > c"),
+        (">> a\n>    > b\n>     > c", "   a\n       b\n      > c"),
+        ("  > a\n     > b\n      > c", "    a\n       b\n      > c"),
+        (">   > a\n>      > b", "      a\n         b"),
         ("a > b\n> c", "a > b\n> c"),
     ],
 )

@@ -91,17 +91,17 @@ def without_prefixes(text: str, blocks: Iterable[tuple[int, int]]) -> str:
         if prefix is None:
             continue
         chars[start : prefix.end()] = " " * (prefix.end() - start)
-        marks = prefix[0].expandtabs(4)
-        quotes = marks.count(">")
-        indent = marks.find(">")
-        first_room = 3 if marks[:indent].isspace() and indent < 4 else indent + 3
-        while quotes and (start := text.find("\n", start, stop) + 1):
-            at, room = start, first_room
-            for _ in range(quotes):
+        # The columns before each quote mark of the first line, of which one more may be the blank
+        # that belongs to the mark before it, and the three that a mark may be indented by.
+        gaps = [len(gap) for gap in prefix[0].expandtabs(4).split(">")[:-1]]
+        rooms = [max(gap, min(place, 1)) + 3 for place, gap in enumerate(gaps)]
+        while rooms and (start := text.find("\n", start, stop) + 1):
+            at = start
+            for room in rooms:
                 mark = _QUOTE_MARK.match(text, at, stop)
                 if mark is None or len(mark[1].expandtabs(4)) > room:
                     break
-                at, room = mark.end(), 4
+                at = mark.end()
             chars[start:at] = " " * (at - start)
     return "".join(chars)
 
