@@ -174,6 +174,14 @@ The three calls that send a localised email, `register`, `resendVerification` an
 The navigation bar shows its full row from the `xl` breakpoint (1280 px) and a menu button
 below it, and a long signed-in name is truncated.
 
+`AppLayout` (`src/components/layout/AppLayout.tsx`) draws the bar once and the current page below it.
+Every route in `src/App.tsx` sits in one of three groups of that component, so the bar stays in the DOM
+while the pages change and a click on it that is held while a page arrives still counts. The `guard`
+prop names the wrapper the pages of the group use, `ProtectedRoute` or `GuestRoute`: while the wrapper
+holds a page back, the bar is absent too. On a change of pathname `Navbar` closes the mobile menu
+and the profile menu, drops the scrolled look and gives an assistant button that failed a new try.
+`PageShell` draws the rest of a page's frame: the background, `main` and the footer.
+
 ## Assistant
 
 The assistant panel is behind the build flag `VITE_ASSISTANT_ENABLED`. It is off by default,

@@ -52,6 +52,11 @@ const LazyHeaderTrigger: LazyExoticComponent<ComponentType> | null = enabled
   ? lazy(() => import("./triggers").then((m) => ({ default: m.HeaderTrigger })))
   : null;
 
+export interface AssistantHeaderSlotProps {
+  /** The page the slot is on. A slot that failed on one page is tried again on the next. */
+  readonly resetKey?: string;
+}
+
 /**
  * What Navbar.tsx renders in place of a header button. Navbar itself never
  * imports useAssistantUI, useTranslation("assistant") or an icon for this
@@ -59,10 +64,10 @@ const LazyHeaderTrigger: LazyExoticComponent<ComponentType> | null = enabled
  * chunk this loads, so a build without the flag carries none of it, not even
  * the assistant.json key names.
  */
-export function AssistantHeaderSlot() {
+export function AssistantHeaderSlot({ resetKey }: AssistantHeaderSlotProps) {
   if (!LazyHeaderTrigger) return null;
   return (
-    <ErrorBoundary fallback={null}>
+    <ErrorBoundary fallback={null} resetKey={resetKey}>
       <Suspense fallback={null}>
         <LazyHeaderTrigger />
       </Suspense>

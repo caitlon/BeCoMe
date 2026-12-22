@@ -31,7 +31,7 @@ vi.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
-// AuthLayout renders Navbar, which calls useAuth -> mock it (as Login/Register tests do)
+// The page checks the session again after a reset.
 const mockRefreshUser = vi.fn();
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({

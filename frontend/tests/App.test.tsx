@@ -59,6 +59,7 @@ vi.mock('@/components/ui/tooltip', () => ({
   TooltipProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/components/RouteAnnouncer', () => ({ RouteAnnouncer: () => null }));
+vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
 
 // 5. Mock i18next and lucide-react for PageLoader.
 // Keep the real initReactI18next so the transitively-imported @/i18n singleton

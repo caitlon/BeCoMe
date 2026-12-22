@@ -349,6 +349,26 @@ describe('components/assistant build gate', () => {
     });
   });
 
+  describe('a header slot that failed on one page', () => {
+    it('is tried again on the next page', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      triggers.throws = true;
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { AssistantHeaderSlot } = await import('@/components/assistant');
+      const { rerender } = render(<AssistantHeaderSlot resetKey="/about" />);
+      await settleImports();
+      expect([...triggers.threw]).toEqual(['header']);
+
+      triggers.throws = false;
+      rerender(<AssistantHeaderSlot resetKey="/about" />);
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      rerender(<AssistantHeaderSlot resetKey="/faq" />);
+
+      expect(screen.getByRole('button', { name: 'header trigger' })).toBeInTheDocument();
+      consoleError.mockRestore();
+    });
+  });
+
   describe('useAssistantProjectScope', () => {
     async function importHarness() {
       const { AssistantProvider, useAssistantProjectScope } = await import('@/components/assistant');

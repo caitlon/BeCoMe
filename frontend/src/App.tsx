@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route } from "react-router";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { GuestRoute } from "@/components/auth/GuestRoute";
+import { AppLayout } from "@/components/layout/AppLayout";
 import { RouteAnnouncer } from "@/components/RouteAnnouncer";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageLoader } from "@/components/PageLoader";
@@ -53,48 +54,54 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
                 <Suspense fallback={<PageLoader />}>
                   <ErrorBoundary>
                     <Routes>
-                      <Route path="/" element={<Landing />} />
-                      <Route path="/about" element={<About />} />
-                      <Route path="/docs" element={<Documentation />} />
-                      <Route path="/faq" element={<FaqPage />} />
-                      <Route path="/privacy" element={<Privacy />} />
-                      <Route path="/terms" element={<Terms />} />
-                      <Route path="/case-studies" element={<CaseStudies />} />
-                      <Route path="/case-study/:id" element={<CaseStudy />} />
-                      <Route path="/login" element={
-                        <GuestRoute>
-                          <Login />
-                        </GuestRoute>
-                      } />
-                      <Route path="/register" element={
-                        <GuestRoute>
-                          <Register />
-                        </GuestRoute>
-                      } />
-                      <Route path="/forgot-password" element={<ForgotPassword />} />
-                      <Route path="/reset-password" element={<ResetPassword />} />
-                      <Route path="/verify-email" element={<VerifyEmail />} />
-                      <Route path="/projects" element={
-                        <ProtectedRoute>
-                          <Projects />
-                        </ProtectedRoute>
-                      } />
-                      <Route path="/projects/:id" element={
-                        <ProtectedRoute>
-                          <ProjectDetail />
-                        </ProtectedRoute>
-                      } />
-                      <Route path="/profile" element={
-                        <ProtectedRoute>
-                          <Profile />
-                        </ProtectedRoute>
-                      } />
-                      <Route path="/onboarding" element={
-                        <ProtectedRoute>
-                          <Onboarding />
-                        </ProtectedRoute>
-                      } />
-                      <Route path="*" element={<NotFound />} />
+                      <Route element={<AppLayout />}>
+                        <Route path="/" element={<Landing />} />
+                        <Route path="/about" element={<About />} />
+                        <Route path="/docs" element={<Documentation />} />
+                        <Route path="/faq" element={<FaqPage />} />
+                        <Route path="/privacy" element={<Privacy />} />
+                        <Route path="/terms" element={<Terms />} />
+                        <Route path="/case-studies" element={<CaseStudies />} />
+                        <Route path="/case-study/:id" element={<CaseStudy />} />
+                        <Route path="/forgot-password" element={<ForgotPassword />} />
+                        <Route path="/reset-password" element={<ResetPassword />} />
+                        <Route path="/verify-email" element={<VerifyEmail />} />
+                        <Route path="*" element={<NotFound />} />
+                      </Route>
+                      <Route element={<AppLayout guard="guest" />}>
+                        <Route path="/login" element={
+                          <GuestRoute>
+                            <Login />
+                          </GuestRoute>
+                        } />
+                        <Route path="/register" element={
+                          <GuestRoute>
+                            <Register />
+                          </GuestRoute>
+                        } />
+                      </Route>
+                      <Route element={<AppLayout guard="session" />}>
+                        <Route path="/projects" element={
+                          <ProtectedRoute>
+                            <Projects />
+                          </ProtectedRoute>
+                        } />
+                        <Route path="/projects/:id" element={
+                          <ProtectedRoute>
+                            <ProjectDetail />
+                          </ProtectedRoute>
+                        } />
+                        <Route path="/profile" element={
+                          <ProtectedRoute>
+                            <Profile />
+                          </ProtectedRoute>
+                        } />
+                        <Route path="/onboarding" element={
+                          <ProtectedRoute>
+                            <Onboarding />
+                          </ProtectedRoute>
+                        } />
+                      </Route>
                     </Routes>
                   </ErrorBoundary>
                 </Suspense>

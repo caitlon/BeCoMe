@@ -35,19 +35,6 @@ vi.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: mockToast }),
 }));
 
-// AuthLayout renders Navbar, which calls useAuth -> mock it (as the other auth
-// page tests do).
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: null,
-    isLoading: false,
-    isAuthenticated: false,
-    login: vi.fn(),
-    logout: vi.fn(),
-    refreshUser: vi.fn(),
-  }),
-}));
-
 const VALID_TOKEN = 'valid-verify-token';
 
 // Starts the page at a specific route, so useSearchParams reads a real query
@@ -65,12 +52,7 @@ describe('VerifyEmail', () => {
 
   const getPasswordInput = () => screen.getByPlaceholderText('Enter your password');
   const getSubmitButton = () => screen.getByRole('button', { name: /confirm email/i });
-  // Navbar always renders its own "Sign In" nav link, so a plain getByRole
-  // would find two matches; filter down to the page's own link by href.
-  const getLoginLink = () =>
-    screen
-      .getAllByRole('link', { name: /sign in/i })
-      .find((link) => link.getAttribute('href') === '/login');
+  const getLoginLink = () => screen.getByRole('link', { name: /sign in/i });
   // The two locale-switching tests below render the page in whatever language
   // they set, so the English-text lookups above (placeholder, button name)
   // cannot find anything once the UI genuinely renders in Czech. The DOM
@@ -102,7 +84,7 @@ describe('VerifyEmail', () => {
 
     expect(screen.queryByPlaceholderText('Enter your password')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /confirm email/i })).not.toBeInTheDocument();
-    expect(getLoginLink()).toBeInTheDocument();
+    expect(getLoginLink()).toHaveAttribute('href', '/login');
   });
 
   it('shows a loading state during submission', async () => {
@@ -219,7 +201,7 @@ describe('VerifyEmail', () => {
       expect(screen.queryByPlaceholderText('Enter your password')).not.toBeInTheDocument();
     });
 
-    expect(getLoginLink()).toBeInTheDocument();
+    expect(getLoginLink()).toHaveAttribute('href', '/login');
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 

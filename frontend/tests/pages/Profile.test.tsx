@@ -83,9 +83,7 @@ describe('Profile', () => {
   it('renders user name and email', () => {
     render(<Profile />);
 
-    // Name appears in both navbar and profile, use getAllByText
-    const nameElements = screen.getAllByText('John Doe');
-    expect(nameElements.length).toBeGreaterThan(0);
+    expect(screen.getByText('John Doe')).toBeInTheDocument();
     expect(screen.getByText('john@example.com')).toBeInTheDocument();
   });
 
@@ -100,9 +98,7 @@ describe('Profile', () => {
   it('renders user initials in avatar', () => {
     render(<Profile />);
 
-    // JD appears in both navbar avatar and profile avatar
-    const initials = screen.getAllByText('JD');
-    expect(initials.length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText('JD')).toBeInTheDocument();
   });
 
   it('renders Edit Profile section', () => {

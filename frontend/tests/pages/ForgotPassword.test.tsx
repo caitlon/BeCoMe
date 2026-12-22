@@ -58,18 +58,6 @@ vi.mock('@/components/forms', async (importOriginal) => {
   };
 });
 
-// AuthLayout renders Navbar, which calls useAuth -> mock it (as Login/Register tests do)
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: null,
-    isLoading: false,
-    isAuthenticated: false,
-    login: vi.fn(),
-    logout: vi.fn(),
-    refreshUser: vi.fn(),
-  }),
-}));
-
 describe('ForgotPassword', () => {
   beforeEach(() => {
     vi.clearAllMocks();
