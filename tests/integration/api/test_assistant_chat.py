@@ -2273,21 +2273,22 @@ class TestFailedPreparationGivesTheMessageBack:
     ):
         """
         GIVEN a budget of one message per hour, a global ceiling of one, a first-byte limit of
-            0.2 s and a retriever whose search takes 30 s
+            2 s and a retriever whose search takes 30 s
         WHEN a message is posted
-        THEN it is the fixed 503, each counter gave its message back once and the model was
-            never asked
+        THEN the search had begun, the answer is the fixed 503, each counter gave its message
+            back once and the model was never asked
         """
         # GIVEN
         configure(
             ASSISTANT_RATE_LIMIT_PER_HOUR="1",
             ASSISTANT_GLOBAL_TURNS_PER_HOUR="1",
-            ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="0.2",
+            ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="2.0",
         )
         token = register_and_login(client, "timeout-refund@example.com")
         model = _scripted("fine")
         _use_model(client, model)
-        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: _SlowRetriever()
+        retriever = _SlowRetriever()
+        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
 
         with _watched_refunds() as (user_refund, global_refund):
             # WHEN
@@ -2296,6 +2297,7 @@ class TestFailedPreparationGivesTheMessageBack:
             # THEN
             assert slow.status_code == 503
             assert slow.json() == UNAVAILABLE_BODY
+            assert retriever.started.is_set()
             assert model.seen == []
             assert (user_refund.call_count, global_refund.call_count) == (1, 1)
 
