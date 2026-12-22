@@ -77,6 +77,8 @@ INTEGRATION_BRANCH = "dev"
 # is what a run has when an earlier job of CI did not pass and the call was skipped.
 DAST_JOB_NAMES = ("DAST / DAST (Schemathesis + ZAP)", "DAST")
 # The title and the form of the notice that the gate of the DAST job prints.
+# No `rf` string here or in `_job_link`: Semgrep 1.182 cannot parse a file that has one beside a
+# `type` statement.
 DAST_NOTICE_TITLE = "DAST totals"
 DAST_SCANS = (("schemathesis", "Schemathesis"), ("zap-api", "ZAP API"), ("zap-web", "ZAP web"))
 DAST_TOTALS = re.compile(
