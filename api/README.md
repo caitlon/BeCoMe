@@ -431,9 +431,13 @@ The test suite includes:
 # Run all API tests (needs `uv sync --extra dev --extra api --extra assistant`)
 uv run pytest tests/unit/api/ tests/integration/api/ -v
 
-# Run with coverage
-uv run pytest tests/unit/api/ tests/integration/api/ --cov=api --cov-report=term-missing
+# Run with coverage, then report on api/ alone
+uv run pytest tests/unit/api/ tests/integration/api/ --cov-report=
+uv run coverage report -m --include='api/*'
 ```
+
+By default a test run measures `api/` and `src/` together. The empty `--cov-report=` saves the data
+without printing that joint table, and `coverage report` reads the saved data for one package.
 
 ## Related documentation
 

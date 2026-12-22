@@ -211,7 +211,10 @@ Unit tests live in `tests/unit/` (models, calculators, interpreters). Integratio
 
 ```bash
 uv run pytest tests/unit/
-uv run pytest --cov=src tests/
+
+# Run everything with coverage, then report on src/ alone
+uv run pytest --cov-report=
+uv run coverage report --include='src/*'
 ```
 
 See [Tests](https://docs.becomify.app/dev/testing/) for details.
@@ -236,5 +239,5 @@ coverage. Run all three checks before submitting:
 ```bash
 uv run mypy src/
 uv run ruff check src/
-uv run pytest --cov=src tests/
+uv run pytest --cov-report= && uv run coverage report --include='src/*' --fail-under=100
 ```
