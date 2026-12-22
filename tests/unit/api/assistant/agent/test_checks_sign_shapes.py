@@ -28,8 +28,8 @@ _WORD_ENDS = [
 # What may stand between an amount and its currency sign.
 _AMOUNT_ENDS = [
     "", ",-", ",\u2013", ",\u2014", "*", "_", "`", '"', "'", "\u201c", "\u201d", "\u00bb", ")",
-    "]", " tis.", " tis\u00edc", " mil.", " milion\u016f", " mili\u00f3ny", "M", " mln", " mld.", " mrd",
-    " mio", " miliard", " bn", " k", " thousand", " millions", " Billion", " mil.**",
+    "]", " tis.", " tis\u00edc", " mil.", " milion\u016f", " mili\u00f3ny", "M", " mln", " mld.",
+    " mrd", " mio", " miliard", " bn", " k", " thousand", " millions", " Billion", " mil.**",
 ]
 # fmt: on
 

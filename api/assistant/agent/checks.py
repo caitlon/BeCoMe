@@ -512,7 +512,7 @@ _UNDERSCORE_RUN = re.compile(r"_+")
 _EMPHASIS_TOKEN = re.compile(r"\\.|`+|!?\[|[<\]]|\*+|_+")
 _TICKS = re.compile(r"`+")
 # The quote and list marks that start a line, looked for this far back.
-_LINE_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|1[.)])[ \t]))+")
+_LINE_PREFIX = re.compile(r"(?:[ \t]*>| {0,3}(?:[-+*]|1[.)])[ \t])+")
 _LINE_PREFIX_LENGTH = 64
 # An autolink, whose brackets the panel does not show, or a tag, a comment and the like, which it
 # shows as written, by CommonMark's rules.
