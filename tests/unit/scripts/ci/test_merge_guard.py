@@ -152,6 +152,7 @@ def test_good_title_passes(tmp_path: Path, title: str) -> None:
         "a fix: keep the chat history",
         "note\nfix: keep the chat history",
         "fix: keep the chat\nhistory",
+        "fix: keep the chat\rhistory",
         "fix: keep the chat history\n",
         'Revert "fix: keep the chat history"',
         "chore(deps): bump semver from 6.3.1 to 6.3.2",
