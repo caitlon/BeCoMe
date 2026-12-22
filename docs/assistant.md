@@ -328,6 +328,23 @@ The texts the answer is checked against (the passages, the project's values and 
 messages) are read the same way, except that their URLs are read too, so a passage that writes
 `_7000_` states 7000 and a run before a minus inside a URL keeps its sign.
 
+Whether a minus before a number is its sign is decided once, on the text as written. It is a sign at
+the start of the text and after whitespace, an opening bracket, a separator or an operator (`x -5`,
+`a=-5`, `<-5`, `10^-5`). It is not one after a letter, a digit or a closing bracket, after the end
+of a sentence or an ordinal, after a unit such as `%` or `°`, or after another hyphen, plus or minus
+(`5--7`, `+-5`, `+/-5`). Quotes, pipes, tildes, backticks, backslashes, currency signs and pictures
+decide nothing by themselves, so what stands before them does: `"-5"` is signed and `"3"-5` is a
+range. Two amounts that each end in the same currency sign are a range (`5 €-7 €`,
+`5 mil. €-7 mil. €`), while `[1] €-5` is signed. For the sign alone, the check also pairs runs of
+stars and of underscores by CommonMark's rules inside each paragraph and heading, passing over code
+spans, tags and link targets. A run right before the minus makes it a sign when it opens or could open emphasis
+(`**-5**`) and when it is a star the panel shows, as in a product or a power (`2*-5`, `2**-5`). A
+run that closes emphasis is looked through, so `**3**-5` is a range and `**Change:**-5` is -5, and
+so is an underscore that can open nothing (`x_-5`). Runs and backticks between a sign and its digit
+are removed, so `-**5**` and `` -`5` `` are -5 and `[4,-_5]` reads 4 and -5 with no citation formed.
+A run that pairs with nothing there, as in `-*5`, is removed too, so the number is checked with a
+sign, as a number beside a literal underscore is checked.
+
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
 starts a title, or where one of the reader's guards falls back to text on a shape the panel shows as

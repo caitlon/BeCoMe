@@ -16,7 +16,8 @@ index) or repeats the item before it; the first item is numbering only when its 
 goes on from the last list at the same place. So the only numbers the reader can skip wrongly are
 1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
-The one entry is :func:`break_ranges`.
+The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
+same reading.
 """
 
 import re
@@ -1092,7 +1093,7 @@ def break_ranges(
 ) -> list[tuple[int, int]]:
     """Find what takes the list markers and title numbers of a text out of the way of the scan.
 
-    This is the one entry of the module. The number check reads numbers in an answer that a chat
+    The number check reads numbers in an answer that a chat
     panel shows, and a number the panel shows as list numbering is no quantity: an item after the
     first of an ordered list, the opening number of a list that goes on from an earlier one, a
     title's number such as ``**1. Method**``. The module reads the answer with markdown-it, which
@@ -1117,3 +1118,20 @@ def break_ranges(
     """
     markers = _ordered_markers(text, ordinal, date)
     return [(a, m.end) for m in markers if (a := m.start if m.numbering else m.stop) < m.end]
+
+
+def inline_ranges(text: str) -> list[tuple[int, int]]:
+    """Find the paragraphs and headings of a text, the blocks in which emphasis can stand.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The ``(start, end)`` range of the lines of each, in order. A line of code or of an
+        HTML block is in none.
+    """
+    neutral = _neutralise_definitions(text)
+    neutral.encode()
+    starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
+    return [
+        (starts[token.map[0]], starts[min(token.map[1], len(starts) - 1)])
+        for token in _BLOCKS.parse(neutral)
+        if token.type == "inline" and token.map
+    ]
