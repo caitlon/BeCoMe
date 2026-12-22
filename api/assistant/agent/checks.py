@@ -210,6 +210,15 @@ _ZERO_LED_GROUP = re.compile(r"0\d\d")
 _LETTER_OR_UNDERSCORE = re.compile(r"[^\W\d]")
 _MINUS_SIGNS = "-\u2212"
 _SIGN_PREFIXES = "([{=,;:"
+# What stands before a minus on the raw text decides whether it is a sign (see ``_is_signed``).
+# After one of these it is not: a sentence or an ordinal ends (``3.-5. krok``), a unit ends a number
+# (``5%-7%``, ``5\u00b0-7\u00b0``), a second hyphen or minus makes a dash (``5--7``), and
+# ``+-5`` is a typed plus-minus sign.
+_NO_SIGN_AFTER = ".!?\u2026%\u2030\u2031\u00b0\u2032\u2033+-\u2212\u2010\u2011"
+# These say nothing by themselves, because they stand on both sides of a number: what is before
+# them decides. The typographic quotes, the currency signs and the pictures are found by category.
+_SEEN_THROUGH = "\"'|~`\\_"
+_SEEN_THROUGH_CATEGORIES = frozenset({"Pi", "Pf", "Sc", "So", "Sk", "Mn", "Mc", "Me"})
 
 # What a number can run on through: the spaces, dots, commas, slashes, colons and dashes that
 # join the parts of a longer number, a date or a range. A copy never starts or ends in the
@@ -455,7 +464,9 @@ def _has_minus_sign(text: str, start: int) -> bool:
 
     It is when it opens the text or follows whitespace, an opening bracket, an equals
     sign, a comma, a semicolon or a colon (``lower=-2.50``, ``(-5,-3)``, ``peak:-3``);
-    in ``20-40`` it is a range.
+    in ``20-40`` it is a range. A sign after any other character (``"-5"``, ``**-5**``) is
+    found on the raw text by :func:`_is_signed`, and reaches this scan with a line break in
+    front of it (see :func:`_mark_cuts`).
 
     :param text: The scanned text.
     :param start: Index of the number's first digit.
@@ -496,6 +507,14 @@ def _scan_numbers(text: str) -> list[_Token]:
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
+# A backslash with what it escapes, an emphasis run, or the blank line that ends a paragraph.
+_EMPHASIS_TOKEN = re.compile(r"\\.|\*+|_+|\n\s*\n")
+# A number and the blanks of its line that may stand between it and its currency sign.
+_AMOUNT_BEFORE = re.compile(r"\d[^\S\n]{0,8}\Z")
+# How many open runs a closing one is tried against, so that the reading stays linear.
+_OPEN_RUNS_TRIED = 10
+# A minus sign, then any emphasis runs and backticks, then a digit.
+_MINUS_THEN_DIGIT = re.compile(rf"[{_MINUS_SIGNS}](?=([*_`]*)\d)")
 # A minus sign, then any number of underscores, then a digit: what may follow a run that opens
 # a signed number (``_-5``, ``__-_5``).
 _SIGN_THEN_DIGIT = re.compile(rf"[{_MINUS_SIGNS}]_*\d")
@@ -529,22 +548,25 @@ def _flank_class(char: str) -> int:
 
 
 def _flanks(text: str, start: int, end: int) -> tuple[bool, bool]:
-    """Tell whether an underscore run can open emphasis and whether it can close it.
+    """Tell whether an emphasis run can open emphasis and whether it can close it.
 
-    It can open when it is left-flanking (the next character is no whitespace, and is no
-    punctuation unless the one before is whitespace or punctuation) and it is not right-flanking
-    or the one before is punctuation; it can close by the mirror rule. The start and the end of
-    the text are whitespace.
+    A star run can open when it is left-flanking (the next character is no whitespace, and is no
+    punctuation unless the one before is whitespace or punctuation), and can close when it is
+    right-flanking, by the mirror rule. An underscore run can open only when, besides, it is not
+    right-flanking or the one before is punctuation, and close by the mirror of that. The start
+    and the end of the text are whitespace.
 
     :param text: The text, with the invisible characters already removed.
-    :param start: Index of the run's first underscore.
-    :param end: Index after the run's last underscore.
+    :param start: Index of the run's first character, a star or an underscore.
+    :param end: Index after the run's last character.
     :return: ``(can_open, can_close)``.
     """
     before = _flank_class(text[start - 1]) if start else _WHITESPACE
     after = _flank_class(text[end]) if end < len(text) else _WHITESPACE
     opens = not after or (after == _PUNCTUATION and before)
     closes = not before or (before == _PUNCTUATION and after)
+    if text[start] == "*":
+        return bool(opens), bool(closes)
     return bool(opens and (before or not closes)), bool(closes and (after or not opens))
 
 
@@ -564,7 +586,7 @@ def _underscore_marks(text: str) -> list[tuple[int, int]]:
     keeps the underscore that glues its digits. An underscore outside a word next to a number
     (``_7000``, ``7000_``) is read as a mark though the panel may show it as it is. The reading
     never leaves a number glued to an underscore the panel hides, and taking a run out never
-    joins text or makes a sign (see :func:`_underscore_cuts`). A number the panel shows across a
+    joins text or makes a sign (see :func:`_mark_cuts`). A number the panel shows across a
     mark is read in pieces: ``x 3._93_`` shows 3.93 and reads 3 and 93.
 
     :param text: The answer, with the invisible characters already removed.
@@ -599,57 +621,188 @@ def _address_mask(text: str) -> bytearray:
     return addresses
 
 
-def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, str], ...]:
-    """Find the underscore marks of a text and what stands in place of each.
+@dataclass
+class _OpenRun:
+    """An emphasis run that can open emphasis and still has marks that no closing run took.
 
-    The filler of a run is chosen by what follows it, and whether a minus is a sign is decided on
-    the text with every mark taken out (it opens that text or follows whitespace or one of
-    ``_SIGN_PREFIXES``, as :func:`_has_minus_sign` decides). A run between a sign minus and its
-    digit is replaced by nothing, and a break goes in front of the minus (an insertion of its
-    own, which keeps the minus in place), so that the minus stays a sign and no citation forms
-    across it: ``x -_5_`` is -5 and ``[4,-_5]`` is 4 and -5. A run right before a sign minus is
-    replaced by a break (``_BREAK``), whose line break is whitespace, so the minus stays a sign:
-    ``_-5_`` is -5; the minus then has its break already. Every other run is replaced by
-    ``_DROPPED``, which is no whitespace, so it never makes a sign (``_20_-40`` is a range, not
-    20 and -40), and no word character, so it glues nothing. No citation, date, ordinal or
-    thousands pattern crosses it, and a bare URL or a link target, which end at whitespace, run
-    on through it and stay whole. Taking a run out then never joins text and never makes a sign.
+    :ivar mark: ``*`` or ``_``.
+    :ivar size: How many of its marks are left.
+    :ivar can_close: Whether the run could close emphasis as well.
+    """
 
-    The address rule: a run inside a link target, or inside a bare URL, is always replaced by
-    ``_DROPPED``, wherever a minus is, because a break would end the address and leave its digits
-    to be read. The addresses are found as the drop steps find them (``_DROP_STEPS``): the link
-    targets first, then the bare URLs in the text with the targets replaced, so that a URL that
-    starts inside a target is no URL and the marks after the link are read as text. The grounding
-    texts do not use the rule: they are scanned with their addresses, so the digits of an address
-    ground what they state, and a run there is read as anywhere else.
+    mark: str
+    size: int
+    can_close: bool
+
+
+def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
+    """Find the emphasis runs, and whether a minus right after each is a sign.
+
+    It is after a run that opens emphasis, and after a star that is shown. It is left to what
+    stands before the run when the run closes emphasis with all its marks, and when it is an
+    underscore that is shown.
+
+    ``**3**-5`` is shown as 3-5 and ``2**-5`` as it is written, though the run before the minus has
+    the same neighbours in both, so the runs are paired by CommonMark's rules. The pairing decides
+    the sign of a number and nothing else. It reads the runs of one paragraph and no other markup,
+    so it can differ from the panel's where a mark stands in a code span or a link: a star that is
+    shown is then taken for a closing one, and ``3**-5`` is read as ``3-5`` is, or the other way
+    round. A run that finds no partner among the last ``_OPEN_RUNS_TRIED`` open ones closes
+    nothing, which can only make a sign.
+
+    :param text: The text, with the invisible characters already removed.
+    :return: The start of each run and whether it makes a minus a sign, by the end of the run.
+    """
+    runs: dict[int, tuple[int, bool]] = {}
+    opened: list[_OpenRun] = []
+    for token in _EMPHASIS_TOKEN.finditer(text):
+        start, end = token.span()
+        if text[start] == "\n":
+            opened.clear()
+        if text[start] not in "*_":
+            continue
+        can_open, can_close = _flanks(text, start, end)
+        left = end - start
+        if can_close:
+            left = _close_run(opened, text[start], left, can_open)
+        runs[end] = (start, bool(left) and (can_open or text[start] == "*"))
+        if left and can_open:
+            opened.append(_OpenRun(text[start], left, can_close))
+    return runs
+
+
+def _close_run(opened: list[_OpenRun], mark: str, size: int, can_open: bool) -> int:
+    """Pair an emphasis run that can close with the open runs before it, the nearest first.
+
+    Two runs of one mark pair unless one of them can both open and close, their lengths add up to
+    a multiple of three and the closing one's is none (CommonMark's rule of three).
+
+    :param opened: The open runs, which lose the marks that pair and the runs passed over.
+    :param mark: ``*`` or ``_``.
+    :param size: The number of marks in the run.
+    :param can_open: Whether the run can open emphasis as well.
+    :return: How many of its marks found no partner.
+    """
+    while size:
+        for back in range(1, min(len(opened), _OPEN_RUNS_TRIED) + 1):
+            run = opened[-back]
+            apart = (can_open or run.can_close) and size % 3 and not (run.size + size) % 3
+            if run.mark == mark and not apart:
+                break
+        else:
+            return size
+        used = 2 if run.size > 1 and size > 1 else 1
+        run.size -= used
+        size -= used
+        del opened[len(opened) - back + (run.size > 0) :]
+    return size
+
+
+def _sign_after(char: str) -> bool | None:
+    """Tell whether a minus right after a character is a sign, as far as the character says.
+
+    :param char: The character before the minus.
+    :return: False after what ends a number or a word (a letter, a digit, a closing bracket and
+        ``_NO_SIGN_AFTER``), None for a character that is seen through (``_SEEN_THROUGH``), and
+        True after anything else: whitespace, an opening bracket, a separator, an operator.
+    """
+    if char in _NO_SIGN_AFTER:
+        return False
+    if char == "^" or char.isspace():
+        return True
+    if char in _SEEN_THROUGH:
+        return None
+    category = unicodedata.category(char)
+    if category in _SEEN_THROUGH_CATEGORIES:
+        return None
+    return not (category[0] in "LN" or category == "Pe")
+
+
+def _is_signed(text: str, minus: int, runs: dict[int, tuple[int, bool]]) -> bool:
+    """Tell whether the panel shows a minus before a number as its sign.
+
+    The characters before the minus are read backwards until one decides (see
+    :func:`_sign_after`). A quote, a pipe, a tilde, a backtick or a currency sign is seen through,
+    so ``"-5"`` is signed and ``"3"-5`` is a range. So is an emphasis run that closes emphasis:
+    ``**3**-5`` is a range and ``**Change:**-5`` is signed. A run that opens emphasis right before
+    the minus makes it a sign (``**-5**``), and so does a star that is shown (``2*-5``, a product);
+    an underscore that is shown is seen through (``x_-5``). A currency sign after a number and
+    blanks belongs to it (``5 \u20ac-7 \u20ac``), and ``+/-5`` is a typed plus-minus sign.
+
+    :param text: The text, with the invisible characters already removed.
+    :param minus: Index of the minus.
+    :param runs: The emphasis runs (see :func:`_emphasis_runs`).
+    :return: True when the minus is a sign.
+    """
+    at = minus
+    while at:
+        if at in runs:
+            at, makes_sign = runs[at]
+            if makes_sign:
+                return True
+            continue
+        char = text[at - 1]
+        if char == "/" and text[at - 2 : at - 1] == "+":
+            return False
+        signed = _sign_after(char)
+        if signed is not None:
+            return signed
+        at -= 1
+        if unicodedata.category(char) == "Sc" and _AMOUNT_BEFORE.search(text, max(0, at - 9), at):
+            return False
+    return True
+
+
+def _mark_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, str], ...]:
+    """Find the emphasis marks to take out of a text, and what stands in place of each.
+
+    Every underscore mark (see :func:`_underscore_marks`) goes. Star runs stay, since a star glues
+    nothing, except where one parts a sign from its digit. Every minus before a number is judged
+    once, here, on the raw text (see :func:`_is_signed`), so that nothing a later step masks or
+    drops changes it:
+
+    - A sign that the scan would not see as one gets a break (``_BREAK``) in front, whose line
+      break is whitespace: ``"-5"`` and ``**-5**`` are -5. An underscore run right before the minus
+      is replaced by that break, and otherwise the break is an insertion of its own, which keeps
+      the minus in place.
+    - The runs and backticks between a sign and its digit are replaced by nothing, so ``x -_5_``
+      and ``-**5**`` are -5, and ``[4,-_5]`` is 4 and -5, because no citation forms across the break.
+    - Every other underscore mark is replaced by ``_DROPPED``, which is no whitespace, so it never
+      makes a sign (``_20_-40`` is a range, not 20 and -40), and no word character, so it glues
+      nothing. No citation, date, ordinal or thousands pattern crosses it, and a bare URL or a link
+      target, which end at whitespace, run on through it and stay whole.
+
+    The address rule: inside a link target or a bare URL every underscore mark is replaced by
+    ``_DROPPED`` and no break goes in, wherever a minus is, because a break would end the address
+    and leave its digits to be read. The addresses are found as the drop steps find them
+    (``_DROP_STEPS``): the link targets first, then the bare URLs in the text with the targets
+    replaced, so that a URL that starts inside a target is no URL and the marks after the link are
+    read as text. The grounding texts do not use the rule: they are scanned with their addresses,
+    so the digits of an address ground what they state, and a run there is read as anywhere else.
 
     :param text: The answer or a grounding text, with the invisible characters already removed.
-    :param address_rule: Whether the runs inside an address are always ``_DROPPED``; false for a
-        grounding text.
+    :param address_rule: Whether an address keeps its marks as ``_DROPPED``; false for a grounding
+        text.
     :return: ``(start, end, filler)`` for each mark, in order and apart, and for each break put
         in front of a minus a zero-width ``(start, start, filler)``.
     """
-    marks = _underscore_marks(text)
-    free = _replace_ranges(text, marks, "")
     addresses = _address_mask(text) if address_rule else bytearray(len(text))
-    cuts: list[tuple[int, int, str]] = []
-    taken = 0
-    for start, end in marks:
-        filler = _DROPPED
-        sign_before = start and text[start - 1] in _MINUS_SIGNS and text[end : end + 1].isdecimal()
-        if not addresses[start] and sign_before and _has_minus_sign(free, start - taken):
-            filler = ""
-            if not (cuts and cuts[-1][1] == start - 1):
-                cuts.append((start - 1, start - 1, _BREAK))
-        elif (
-            not addresses[start]
-            and _SIGN_THEN_DIGIT.match(text, end)
-            and _has_minus_sign(free, start - taken + 1)
-        ):
-            filler = _BREAK
-        cuts.append((start, end, filler))
-        taken += end - start
-    return tuple(cuts)
+    runs = _emphasis_runs(text)
+    cuts = {end: (start, end, _DROPPED) for start, end in _underscore_marks(text)}
+    for found in _MINUS_THEN_DIGIT.finditer(text):
+        minus, after = found.span()
+        if addresses[minus] or not _is_signed(text, minus, runs):
+            continue
+        digit = found.end(1)
+        if minus in cuts:
+            cuts[minus] = (cuts[minus][0], minus, _BREAK)
+        elif digit > after or not _has_minus_sign(text, after):
+            cuts[minus] = (minus, minus, _BREAK)
+        if digit > after:
+            for position in range(after, digit):
+                cuts.pop(position, None)
+            cuts[digit] = (after, digit, "")
+    return tuple(sorted(cuts.values()))
 
 
 def _take_out_marks(
@@ -659,12 +812,12 @@ def _take_out_marks(
 
     This is the one place that takes marks out, for the answer, for the drops that a copy must
     follow and for the grounding texts, so that all three read the same text (the grounding
-    texts without the address rule, see :func:`_underscore_cuts`).
+    texts without the address rule, see :func:`_mark_cuts`).
 
     :param text: The text to change; it may be the first text with copies masked.
     :param index: For each character of ``text``, the position it came from in the first text,
         the one ``cuts`` were found in.
-    :param cuts: The marks of the first text and their fillers (see :func:`_underscore_cuts`). A
+    :param cuts: The marks of the first text and their fillers (see :func:`_mark_cuts`). A
         copy of a name never holds an underscore (see ``_COPY_RUN``), so every mark is in
         ``index`` whole, and each is found by the position of its first character. A zero-width
         cut is an insertion in front of the character at its position, which it leaves in place.
@@ -1186,7 +1339,7 @@ def _drop_marks(text: str) -> bytearray:
     """
     marks = bytearray(len(text))
     index = list(range(len(text)))
-    text, index = _take_out_marks(text, index, _underscore_cuts(text))
+    text, index = _take_out_marks(text, index, _mark_cuts(text))
     for find, filler, is_drop in _DROP_STEPS:
         ranges = find(text)
         if is_drop:
@@ -1333,7 +1486,7 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     markers are broken off after that, at the places the masking moved them to, so a copy that
     holds a marker is still a copy. The underscore runs that the panel shows as emphasis (see
     :func:`_underscore_marks`) are found in the same text and taken out with a filler that joins
-    nothing and makes no sign (see :func:`_underscore_cuts`), so that ``__7000__`` is read as
+    nothing and makes no sign (see :func:`_mark_cuts`), so that ``__7000__`` is read as
     7000. Links and URLs go next so that a digit in an address is never read; citations go
     before the words because ``[doc1]`` is a citation; dates and words go before the ordinals
     because those match on a number and a dot. A URL, a citation, a date, a name and a digit
@@ -1348,7 +1501,7 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     """
     text = strip_invisible(answer)
     breaks = _list_breaks(text)
-    cuts = _underscore_cuts(text)
+    cuts = _mark_cuts(text)
     text, index = _mask_copies(text, copies, kept)
     # The scan reads the text the panel shows, so the marks are taken out after the copies are
     # masked and before the breaks, which are mapped on the index that is left.
@@ -1396,14 +1549,14 @@ class _Grounding:
             itself.
         """
         cleaned = (strip_invisible(text) for text in texts)
+        unmarked = (
+            _take_out_marks(text, list(range(len(text))), _mark_cuts(text, address_rule=False))[0]
+            for text in cleaned
+        )
         self._values = {
             number
-            for text in cleaned
-            for token in _scan_numbers(
-                _take_out_marks(
-                    text, list(range(len(text))), _underscore_cuts(text, address_rule=False)
-                )[0]
-            )
+            for text in unmarked
+            for token in _scan_numbers(text)
             for reading in token.readings
             for number in reading
         }
@@ -1453,16 +1606,17 @@ def find_ungrounded_numbers(
     it is 1 or goes on from an earlier list, and the number a title starts with. Any other number
     the panel shows is checked like a number anywhere, an opening above 1 and a joined line
     (``3.`` under a line of text) among them. A number is then a digit run, with a sign when a
-    minus opens the text or
-    follows whitespace, an opening bracket, an equals sign or a separator (comma, semicolon,
-    colon), and never one that sits next to a letter or an underscore, so a number glued to a unit
+    minus opens the text or follows anything that ends no number and no word (whitespace, an opening
+    bracket, a separator, an operator, a run that opens emphasis; see :func:`_is_signed`), and
+    never one that sits next to a letter or an underscore, so a number glued to a unit
     (``8mm``, ``5 000km``, ``12.5m2``) is not checked. An underscore run that the chat panel can
     show as emphasis is no such underscore: a run with a digit right after it (or a minus sign
     and a digit) that CommonMark's flanking rules let open emphasis, or with a digit right before
     it that they let close it, is taken out with a filler that joins nothing and makes no sign
-    (see :func:`_underscore_cuts`), so ``__7000__`` and ``_7000_`` are the number 7000 and
-    ``_-5_`` is -5. No pairing and no parsing decide this, so an underscore the panel prints as it
-    is (``_7000``, ``7000_``) goes too, and a run inside a word (``a_1``, ``foo_7000_bar``) stays.
+    (see :func:`_mark_cuts`), so ``__7000__`` and ``_7000_`` are the number 7000 and
+    ``_-5_`` is -5. No pairing and no parsing decide which run goes, so an underscore the panel
+    prints as it is (``_7000``, ``7000_``) goes too, and a run inside a word (``a_1``,
+    ``foo_7000_bar``) stays.
     The reading never leaves a number glued to an underscore that the panel hides, and taking a
     run out never joins text or makes a sign (``1._7x``, ``[4, 12_ 48]`` and ``_20_-40`` read as
     they did with the run in, or with more numbers). A number the panel shows across a mark is

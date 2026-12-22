@@ -9,7 +9,8 @@ numbers that are data), Czech ordinals (alone, in runs, glued to a name) and num
 words, copies of names and stated numbers, and check what must hold for every one of them. The
 last two classes draw lists built from CommonMark containers (ordered and bullet lists, quotes,
 blank lines, lazy lines, titles), and sentences with ordinals and with data numbers, with copies
-of names that may cover a marker or cut an ordinal.
+of names that may cover a marker or cut an ordinal. Signed numbers and ranges come in the shapes of
+``test_checks_sign_shapes.py``, mixed into the answers and alone, where their signs are checked.
 
 The name lists of a turn are named in ``_LISTS`` and the names the answers repeat come from
 ``_NAME_POOL``, so a further list or a further shape of a name is a line there.
@@ -18,7 +19,7 @@ The name lists of a turn are named in ``_LISTS`` and the names the answers repea
 import re
 from dataclasses import dataclass
 
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from api.assistant.agent import service as service_module
@@ -62,13 +63,15 @@ _NAME_POOL = [
     # and one that starts with it: before an underscore run around a number, the sign is the sign
     # of that number.
     "Alpha \u2212", "Plan 7 \u2212", "\u2212Alpha \u2212", "Budget 2027 \u2212", "Alpha -",
+    # Names that end in stars, which may pair with the runs of the number after them.
+    "Alpha *", "Plan 7*", "**Budget 2027**", "Beta **",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
     "Plan", "Pilot", "Source", "doc", "Budget", "x.y", "http", "https:", "//", "/", ":", "[", "]",
     "(", ")", " ", " ", " ", "1", "2", "3", "5", "7", "2027", ".", ",", "-", "\t", "\n",
     "\u3010", "\u3011", ">", "#", "*", "_", "kroku", "hodnota", "a", "12.", "kv\u011btna", "\u2013",
-    "st.", "COVID-19", "\u2212",
+    "st.", "COVID-19", "\u2212", "**", '"',
 ]
 _NUMBERS = ["1", "2", "3", "5", "7", "9", "12", "17", "42", "99", "2027", "1999", "7351", "100", "3.14"]
 _URLS = [
@@ -109,7 +112,22 @@ _WORDS = [
 ]
 # The underscore runs that wrap a stated number: the panel shows it in italic, in bold or in both.
 _MARKS = ["_", "__", "___"]
+# A signed number (``{s}`` is its minus sign) in each way a minus before it stays its sign, and
+# ranges and subtractions of two numbers, which hold no sign.
+_SIGNED_FORMS = [
+    "**{s}{n}**", "*{s}{n}*", "***{s}{n}***", "{s}**{n}**", "{s}***{n}***", "_**{s}{n}**_",
+    "**_{s}{n}_**", "*_{s}{n}_*", "_*{s}{n}*_", "{s}**_{n}_**", "{s}`{n}`", '"{s}{n}"',
+    '"_{s}{n}_"', "|{s}{n}|", ">{s}{n}", "\u201c{s}{n}\u201d", "~{s}{n}", "\u20ac{s}{n}",
+]
+_RANGE_FORMS = [
+    "{n}-{m}", "**{n}**-**{m}**", "**{n}**-{m}", "{n}-**{m}**", "*{n}*-*{m}*", '"{n}"-"{m}"',
+    '"{n}"-{m}', "({n})-{m}", "~~{n}~~-{m}", "{n}\\-{m}", "*({n})*-{m}", "{n}%-{m}%",
+    "{n}\u20ac-{m}\u20ac", "{n} \u20ac-{m} \u20ac", "{n}--{m}", "{n}.-{m}. x",
+]
+# Forms in which only the second number is one: the first is a letter or no number at all.
+_ONE_NUMBER_FORMS = ["a-{m}", "|x|-{m}", "+-{m}", "+/-{m}"]
 _SEPARATORS = [" ", ";", ".", ",", "-", ""]
+_MINUS_SIGNS = ["\u2212", "\u2212", "\u2212", "-"]
 _GAPS = [" ", "\t", "\n", "   ", " \n "]
 _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 12", "9 17 99"]
 # fmt: on
@@ -234,6 +252,18 @@ def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
         st.tuples(st.sampled_from(_MARKS), st.sampled_from(_NUMBERS)).map(
             lambda pair: f" ; {pair[0]}{pair[1]}{pair[0]} ; "
+        ),
+        st.builds(
+            lambda form, sign, number: f" {form.format(s=sign, n=number)} ",
+            st.sampled_from(_SIGNED_FORMS),
+            st.sampled_from(_MINUS_SIGNS),
+            st.sampled_from(_NUMBERS),
+        ),
+        st.builds(
+            lambda form, n, m: f" {form.format(n=n, m=m)} ",
+            st.sampled_from(_RANGE_FORMS + _ONE_NUMBER_FORMS),
+            st.sampled_from(_NUMBERS),
+            st.sampled_from(_NUMBERS),
         ),
     ]
     copy_piece = st.tuples(st.sampled_from(shown), st.sampled_from(_GAPS)).map(
@@ -517,7 +547,6 @@ class TestCopiesCutFromTheAnswer:
 # stated one.
 _MINUS_WORDS = ["Alpha", "Plan", "Budget", "Pilot", "Jana Novak"]
 _MINUS_OWN_NUMBERS = ["", "", "5", "7", "12", "2027"]
-_MINUS_SIGNS = ["\u2212", "\u2212", "\u2212", "-"]
 _MINUS_BEFORE = ["", "So ", "Total ", "\n"]
 _MINUS_AFTER = ["", " in all.", ", ok", " CZK"]
 
@@ -598,6 +627,72 @@ class TestACopyEndingInAMinusSign:
         assert named == {
             kind: (sorted(numbers_in([name])) if kind == listed else []) for kind in _LISTS
         }, named
+
+
+@st.composite
+def _signed_answers(draw: st.DrawFn) -> tuple[str, list[str]]:
+    """Draw an answer of signed numbers in ``_SIGNED_FORMS``, and those numbers with their signs.
+
+    The forms stand in one sentence or in paragraphs of their own, between words that hold no digit.
+    A currency sign after a number and blanks on its line belongs to that number, as in a range
+    of amounts, so no draw puts a signed amount there.
+    """
+    stated = draw(
+        st.lists(
+            st.tuples(
+                st.sampled_from(_SIGNED_FORMS),
+                st.sampled_from(_MINUS_SIGNS),
+                st.sampled_from(_NUMBERS),
+            ),
+            min_size=1,
+            max_size=3,
+        )
+    )
+    between = draw(st.sampled_from([" and ", " ", "\n\n", ", then "]))
+    answer = draw(st.sampled_from(["", "Total ", "So: "])) + between.join(
+        form.format(s=sign, n=number) for form, sign, number in stated
+    )
+    assume(not re.search("\\d[ \t]*\u20ac", answer))
+    return answer + draw(st.sampled_from(["", " CZK", " in all."])), [
+        sign + number for _form, sign, number in stated
+    ]
+
+
+class TestSignedNumbersAndRanges:
+    """A minus keeps to the number it signs in every shape, and signs no end of a range."""
+
+    @_SETTINGS
+    @given(_signed_answers())
+    def test_a_signed_number_is_reported_with_its_sign(self, drawn):
+        """
+        GIVEN signed numbers in the shapes the panel shows with their minus, and the same numbers
+              without a sign as the only grounding
+        WHEN the numbers are checked
+        THEN each is reported with its sign
+        """
+        answer, signed = drawn
+
+        reported = find_ungrounded_numbers(answer, [" ; ".join(number[1:] for number in signed)])
+
+        assert [number for number in signed if number not in reported] == [], reported
+
+    @_SETTINGS
+    @given(
+        st.sampled_from(_RANGE_FORMS + _ONE_NUMBER_FORMS),
+        st.lists(st.sampled_from(_NUMBERS), min_size=2, max_size=2, unique=True),
+        st.sampled_from(["", "Total "]),
+    )
+    def test_a_range_reports_its_numbers_without_a_sign(self, form, numbers, before):
+        """
+        GIVEN a range or a subtraction of two numbers, with no grounding
+        WHEN the numbers are checked
+        THEN both are reported as they are written, or the second alone where the first is no
+             number, and neither has a sign
+        """
+        n, m = numbers
+        expected = [m] if form in _ONE_NUMBER_FORMS else [n, m]
+
+        assert find_ungrounded_numbers(before + form.format(n=n, m=m), []) == expected
 
 
 @dataclass(frozen=True)
