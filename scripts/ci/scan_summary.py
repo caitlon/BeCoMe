@@ -81,7 +81,7 @@ DAST_NOTICE_TITLE = "DAST totals"
 DAST_SCANS = (("schemathesis", "Schemathesis"), ("zap-api", "ZAP API"), ("zap-web", "ZAP web"))
 DAST_TOTALS = re.compile(
     "; ".join(
-        rf"{tool} ([0-9]{{1,6}}) ([0-9]{{1,6}}) (finished|incomplete)" for tool, _ in DAST_SCANS
+        f"{tool} " + r"([0-9]{1,6}) ([0-9]{1,6}) (finished|incomplete)" for tool, _ in DAST_SCANS
     )
 )
 # The title part and the sentence of each state without totals.
@@ -485,7 +485,7 @@ def _ask_codeql(gh: GhApi, repo: str, pr: int, head_sha: str, base_ref: str) -> 
 
 def _job_link(url: object, repo: str) -> str:
     """Rebuild the address of a job from its digits, or return an empty string for any other."""
-    pattern = rf"https://github\.com/{re.escape(repo)}/actions/runs/([0-9]+)/job/([0-9]+)"
+    pattern = re.escape(f"https://github.com/{repo}/actions/runs/") + "([0-9]+)/job/([0-9]+)"
     match = re.fullmatch(pattern, url) if isinstance(url, str) else None
     return f"https://github.com/{repo}/actions/runs/{match[1]}/job/{match[2]}" if match else ""
 
