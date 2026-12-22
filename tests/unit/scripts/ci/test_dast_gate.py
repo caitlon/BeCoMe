@@ -562,6 +562,8 @@ CONTROL_CASES = {
     "schemathesis-missed": (_findings(schemathesis=""), [MISSED]),
     "zap-api-missed": (_findings(zap=""), [MISSED]),
     "other-routes-only": (_findings(HEALTH_PRINT, HEALTH_PRINT), [MISSED]),
+    "only-schemathesis-on-the-route": (_findings(FAULT, HEALTH_PRINT), [MISSED]),
+    "only-zap-api-on-the-route": (_findings(HEALTH_PRINT, FAULT), [MISSED]),
     "longer-route": (_findings(f"{FAULT}/x", f"{FAULT}/x"), [MISSED]),
     "other-method": (_findings(f"POST {FAULT_ROUTE}", f"POST {FAULT_ROUTE}"), [MISSED]),
     "schemathesis-unfinished": (_findings() | {"schemathesis": UNFINISHED}, [MISSED]),
