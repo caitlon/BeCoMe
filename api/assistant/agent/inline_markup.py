@@ -16,7 +16,7 @@ from typing import Literal, NamedTuple
 
 # The quote and list marks that start a block, and a quote mark that starts another line of it.
 _BLOCK_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))+")
-_QUOTE_MARK = re.compile(r"[ \t]*>")
+_QUOTE_MARK = re.compile(r"([ \t]*)>")
 # What the walk stops at: a backslash and the punctuation it escapes, the backticks of a code span,
 # the brackets of a link or an image, an angle bracket, or an emphasis run.
 _TOKEN = re.compile(r"\\[!-/:-@\[-`{-~]|`+|!?\[|[<\]]|\*+|_+")
@@ -29,7 +29,7 @@ _TAG = re.compile(
       |[A-Za-z0-9_.!\#$%&'*+/=?^`{{|}}~\-]+@{_DOMAIN}(?:\.{_DOMAIN})*)
     |[A-Za-z][A-Za-z0-9\-]*
       (?:[ \t\n]+[A-Za-z_:][A-Za-z0-9_.:\-]*
-        (?:[ \t\n]*=[ \t\n]*(?:[^ \t\n"'=<>`/]+|'[^']*'|"[^"]*"))?)*[ \t\n]*/?
+        (?:[ \t\n]*=[ \t\n]*(?:[^ \t\n"'=<>`][^ \t\n"'=<>`/]*+|'[^']*'|"[^"]*"))?)*[ \t\n]*/?
     |/[A-Za-z][A-Za-z0-9\-]*[ \t\n]*)>""",
     re.VERBOSE,
 )
@@ -78,7 +78,8 @@ def without_prefixes(text: str, blocks: Iterable[tuple[int, int]]) -> str:
 
     The panel's parser takes those marks away before it reads a paragraph, so a ``>`` that starts
     a line of a quote ends no tag, and a star after it stands at the start of its line. Only the
-    first line of a block can hold list marks, and a later one holds no more quote marks than it.
+    first line of a block can hold list marks. A later one holds no more quote marks than it, and
+    one that is indented four columns or more past its place is text.
 
     :param text: The text.
     :param blocks: The range of the lines of each paragraph and heading.
@@ -90,12 +91,17 @@ def without_prefixes(text: str, blocks: Iterable[tuple[int, int]]) -> str:
         if prefix is None:
             continue
         chars[start : prefix.end()] = " " * (prefix.end() - start)
-        quotes = prefix[0].count(">")
+        marks = prefix[0].expandtabs(4)
+        quotes = marks.count(">")
+        indent = marks.find(">")
+        first_room = 3 if marks[:indent].isspace() and indent < 4 else indent + 3
         while quotes and (start := text.find("\n", start, stop) + 1):
-            at = start
+            at, room = start, first_room
             for _ in range(quotes):
                 mark = _QUOTE_MARK.match(text, at, stop)
-                at = mark.end() if mark else at
+                if mark is None or len(mark[1].expandtabs(4)) > room:
+                    break
+                at, room = mark.end(), 4
             chars[start:at] = " " * (at - start)
     return "".join(chars)
 

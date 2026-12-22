@@ -112,6 +112,7 @@
   {"id": "no-break-space-in-an-address", "markdown": "[*a](b\u00a0c) 3*-5", "shown": "*a 3*-5", "reported": ["3", "-5"]},
   {"id": "declaration-in-a-quote", "markdown": "> **a <!A <b**\n> c**-5", "shown": "a <!A <b\nc**-5", "reported": ["-5"]},
   {"id": "tag-over-two-quoted-lines", "markdown": "> *a <b c=\"\n> *\"> 3*-5", "shown": "a <b c=\"\n*\"> 3-5", "reported": ["3", "5"]},
-  {"id": "link-in-an-image", "markdown": "x *a ![b [c](d) *](e) 3*-5", "shown": "x a  3-5", "reported": ["3", "5"]}
+  {"id": "link-in-an-image", "markdown": "x ![a [b](c) d](e*f) 3*-5", "shown": "x  3*-5", "reported": ["3", "-5"]},
+  {"id": "shown-quote-mark-in-a-quote", "markdown": "> x <!A **a\n    > c**-5", "shown": "x <!A **a\n > c**-5", "reported": ["-5"]}
  ]
 }
