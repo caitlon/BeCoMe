@@ -39,8 +39,9 @@ export default defineConfig({
     // (scripts/e2e-cert.mjs), so the error it raises is expected and ignored here.
     baseURL: 'https://localhost:8080',
     ignoreHTTPSErrors: true,
-    // Chromium keeps the trace of the first retry. Tracing every attempt there took its tests
-    // on the CI runner from about 120 s to 171 and 212 s, and cost Firefox and WebKit nothing.
+    // Chromium keeps the trace of the first retry. Tracing every attempt took its tests on the
+    // CI runner from about 120 s to 171 and 212 s. In Firefox and WebKit, which trace every
+    // attempt below, it adds about a fifth, and their shards still end before the Python tests.
     trace: 'on-first-retry',
     screenshot: 'only-on-failure',
   },
