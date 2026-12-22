@@ -142,7 +142,7 @@ def test_the_marks_of_quotes_and_lists_become_blanks(text, blanked):
         ("> [a][R\n> s]\n\n[r s]: u", ["link"]),
         ("[a][\u00a0r]\n\n[r\u00a0]: u", ["link"]),
         ("[a][1]\n\n[1]: u", []),
-        ("[a\n[1]: b](u)", []),
+        ("x [a\n[1]: b](u)", []),
         ("[a][r]", []),
     ],
 )
