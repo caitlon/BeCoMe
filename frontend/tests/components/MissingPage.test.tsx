@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { deferred, type Deferred } from '@tests/support/deferred';
@@ -21,6 +21,7 @@ describe('MissingPage', () => {
   let warn: MockInstance;
 
   beforeEach(async () => {
+    vi.useFakeTimers();
     // What holds a reload is module state.
     vi.resetModules();
     ({ MissingPage } = await import('@/components/MissingPage'));
@@ -34,6 +35,7 @@ describe('MissingPage', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -44,7 +46,11 @@ describe('MissingPage', () => {
     </ErrorBoundary>
   );
 
-  const serverAnswers = (status: number) => act(async () => answer.resolve({ status } as Response));
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const serverAnswers = async (status: number) => {
+    answer.resolve({ status } as Response);
+    await pass(50);
+  };
 
   it('shows the loading placeholder and asks for the headers of the current address', () => {
     render(missingPage());
@@ -108,16 +114,6 @@ describe('MissingPage', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it('shows the error screen instead of reloading while something holds the reload', async () => {
-    renderHook(() => useReloadHold(true));
-    render(missingPage());
-
-    await serverAnswers(200);
-
-    expect(screen.getByRole('alert')).toBeInTheDocument();
-    expect(reload).not.toHaveBeenCalled();
-  });
-
   it.each(['before', 'after'])('waits for a request that starts %s the server is asked', async (when) => {
     const upload = deferred<string>();
     if (when === 'before') void finishBeforeReload(upload.promise);
@@ -125,65 +121,29 @@ describe('MissingPage', () => {
     if (when === 'after') void finishBeforeReload(upload.promise);
 
     await serverAnswers(200);
+    await pass(9_000);
     expect(reload).not.toHaveBeenCalled();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
     upload.resolve('done');
-    await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+    await pass(100);
+    expect(reload).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  describe('after a request that failed', () => {
-    beforeEach(() => void vi.useFakeTimers());
-    afterEach(() => void vi.useRealTimers());
+  it('shows the error screen instead of reloading when something holds it for ten seconds', async () => {
+    const holder = renderHook(() => useReloadHold(true));
+    render(missingPage());
+    await serverAnswers(200);
 
-    it.each([
-      ['keeps the page while its message is on screen', 4_999, 0],
-      ['reloads once the message is gone', 5_000, 1],
-    ])('%s', async (_name, elapsed, reloads) => {
-      await finishBeforeReload(Promise.reject(new Error('refused'))).catch(() => {});
-      await vi.advanceTimersByTimeAsync(elapsed);
+    await pass(9_900);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await pass(100);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
 
-      render(missingPage());
-      await serverAnswers(200);
-
-      expect(reload).toHaveBeenCalledTimes(reloads);
-      expect(screen.queryAllByRole('alert')).toHaveLength(1 - reloads);
-    });
-
-    it('keeps the page when the request fails while the page waits', async () => {
-      const save = deferred<string>();
-      finishBeforeReload(save.promise).catch(() => {});
-      render(missingPage());
-      await serverAnswers(200);
-
-      save.reject(new Error('refused'));
-      await act(() => vi.advanceTimersByTimeAsync(1));
-
-      expect(screen.getByRole('alert')).toBeInTheDocument();
-      expect(reload).not.toHaveBeenCalled();
-    });
-  });
-
-  it('shows the error screen, and cancels nothing, when a request takes longer than ten seconds', async () => {
-    vi.useFakeTimers();
-    const upload = deferred<string>();
-    try {
-      void finishBeforeReload(upload.promise);
-      render(missingPage());
-      await serverAnswers(200);
-
-      await act(() => vi.advanceTimersByTimeAsync(9_999));
-      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-      await act(() => vi.advanceTimersByTimeAsync(1));
-
-      expect(screen.getByRole('alert')).toBeInTheDocument();
-      expect(reload).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-      upload.resolve('done');
-      await upload.promise;
-    }
+    holder.unmount();
+    await pass(1_000);
+    expect(reload).not.toHaveBeenCalled();
   });
 
   it('reloads once when React runs the effect twice', async () => {

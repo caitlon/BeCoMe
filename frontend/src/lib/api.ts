@@ -205,7 +205,7 @@ class ApiClient {
    * so a CSRF check can never turn this into a 403 -> false "session expired".
    */
   private refreshSession(): Promise<void> {
-    this.refreshInFlight ??= (async () => {
+    this.refreshInFlight ??= finishBeforeReload((async () => {
       const res = await safeFetch(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
@@ -221,9 +221,7 @@ class ApiClient {
       }
     })().finally(() => {
       this.refreshInFlight = null;
-    });
-    // Its failure is no news to the person: a signed-out visitor's first probe ends in one.
-    void finishBeforeReload(this.refreshInFlight.catch(() => {}));
+    }));
     return this.refreshInFlight;
   }
 

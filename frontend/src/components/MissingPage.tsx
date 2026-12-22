@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { PageLoader } from "@/components/PageLoader";
 import { logger } from "@/lib/logger";
-import { isReloadHeld, runningWorkSettled, workJustFailed } from "@/lib/reload-hold";
+import { reloadReleased } from "@/lib/reload-hold";
 
 const TIMEOUT_MS = 10_000;
 
@@ -26,10 +26,8 @@ async function serverAnswers(): Promise<boolean> {
 }
 
 async function reloadIsSafe(): Promise<boolean> {
-  if (!(await serverAnswers())) return false;
-  // After the server's answer, because a request can start while it is out.
-  await Promise.race([runningWorkSettled(), new Promise((resolve) => setTimeout(resolve, TIMEOUT_MS))]);
-  return !isReloadHeld() && !workJustFailed();
+  // The holds come second, because a request can start while the server is asked.
+  return (await serverAnswers()) && (await reloadReleased(TIMEOUT_MS));
 }
 
 interface MissingPageProps {
@@ -40,7 +38,7 @@ interface MissingPageProps {
 /**
  * Stands in for a page whose chunk did not load and replaces the document with a fresh one
  * from the server. It throws the error to the boundary above instead when the server does not
- * answer or when a reload would lose unfinished work (`reload-hold.ts`).
+ * answer or when something still holds the reload (`reload-hold.ts`) after a wait.
  *
  * The reload starts here and not where the import fails, because the router keeps the page a
  * person is leaving on screen until the next one is ready. Once this is mounted they have left

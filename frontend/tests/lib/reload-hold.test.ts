@@ -1,21 +1,26 @@
-import { describe, it, expect } from 'vitest';
-import { finishBeforeReload, runningWorkSettled } from '@/lib/reload-hold';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { finishBeforeReload, reloadReleased } from '@/lib/reload-hold';
 import { deferred } from '@tests/support/deferred';
 
-describe('runningWorkSettled', () => {
-  it('resolves after whoever waited for the result has used it', async () => {
-    const download = deferred<string>();
-    const saved: string[] = [];
-    // The layers between a request and the page that saves the file.
-    const request = async () => finishBeforeReload(download.promise);
-    const client = async () => request();
-    void (async () => {
-      saved.push(await client());
-    })();
-    const savedBySettled = runningWorkSettled().then(() => [...saved]);
+describe('reloadReleased', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
 
-    download.resolve('file');
+  it('does not take the gap between two holds for the end of them', async () => {
+    const [request, message] = [deferred<void>(), deferred<void>()];
+    void finishBeforeReload(request.promise);
+    const released = vi.fn();
+    void reloadReleased(10_000).then(released);
 
-    expect(await savedBySettled).toEqual(['file']);
+    await vi.advanceTimersByTimeAsync(149);
+    request.resolve();
+    await vi.advanceTimersByTimeAsync(1);
+    void finishBeforeReload(message.promise);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(released).not.toHaveBeenCalled();
+
+    message.resolve();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(released).toHaveBeenCalledWith(true);
   });
 });

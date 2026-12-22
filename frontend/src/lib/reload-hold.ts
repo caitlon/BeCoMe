@@ -1,25 +1,24 @@
 import { useEffect } from "react";
 
-let holds = 0;
-const running = new Set<Promise<unknown>>();
-let lastFailureAt = -Infinity;
+const CHECK_EVERY_MS = 50;
 
-/** How long a toast stays on screen, which is where a failed request is reported. */
-const FAILURE_SHOWN_MS = 5_000;
+let holds = 0;
+
+/** Takes a hold on a reload and returns what lets go of it. */
+function hold(): () => void {
+  holds += 1;
+  return () => {
+    holds -= 1;
+  };
+}
 
 /**
  * Keeps the app from reloading itself while `active` is true, because a reload would lose
- * something the person has not finished. It is for what stays on screen across a navigation:
- * whatever belongs to a page is gone once the person has left that page.
+ * something: a text the person has typed, a message they have not read. It is for what stays on
+ * screen across a navigation. Whatever belongs to a page is gone once the person has left it.
  */
 export function useReloadHold(active: boolean): void {
-  useEffect(() => {
-    if (!active) return;
-    holds += 1;
-    return () => {
-      holds -= 1;
-    };
-  }, [active]);
+  useEffect(() => (active ? hold() : undefined), [active]);
 }
 
 /**
@@ -28,34 +27,28 @@ export function useReloadHold(active: boolean): void {
  * photo on its way to the server, a file on its way back.
  */
 export function finishBeforeReload<T>(work: Promise<T>): Promise<T> {
-  running.add(work);
-  work.then(
-    () => running.delete(work),
-    () => {
-      lastFailureAt = performance.now();
-      running.delete(work);
-    },
-  );
+  const release = hold();
+  work.then(release, release);
   return work;
 }
 
-/** Resolves once no work given to `finishBeforeReload` is running. */
-export async function runningWorkSettled(): Promise<void> {
-  while (running.size > 0) {
-    await Promise.allSettled(running);
-    // A new task, so that whoever waited for the result has used it, saved the file for one.
-    await new Promise((resolve) => setTimeout(resolve));
-  }
+export function isReloadHeld(): boolean {
+  return holds > 0;
 }
 
 /**
- * Whether work given to `finishBeforeReload` failed a moment ago. The message about it is still
- * on screen then, and a reload would wipe it before the person has read it.
+ * Waits until nothing holds a reload, for at most `limit` milliseconds, and says whether that
+ * came to pass. It asks twice in a row, because one hold can follow another: a request that has
+ * failed lets go a moment before its error message is on screen.
  */
-export function workJustFailed(): boolean {
-  return performance.now() - lastFailureAt < FAILURE_SHOWN_MS;
-}
-
-export function isReloadHeld(): boolean {
-  return holds > 0 || running.size > 0;
+export async function reloadReleased(limit: number): Promise<boolean> {
+  const deadline = performance.now() + limit;
+  let free = !isReloadHeld();
+  while (performance.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, CHECK_EVERY_MS));
+    const stillFree = !isReloadHeld();
+    if (free && stillFree) return true;
+    free = stillFree;
+  }
+  return false;
 }
