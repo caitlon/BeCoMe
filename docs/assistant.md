@@ -220,8 +220,9 @@ without calling any model.
   repeats). A rounded or shortened value counts as found: if the data says 14.19, an answer that
   says 14.2 passes. A list item's own number is not checked. The check reads the answer the way the
   chat panel shows it, and the panel numbers an ordered list itself, from the number its first item
-  is written with. An item after the first is numbering when it is written with 1, with the number the panel
-  shows there (the first number plus the item's place) or with the number of the item before it, so
+  is written with. An item after the first is numbering when it is written with 1, with the number
+  the panel shows there (the first number plus the item's place) or with the number of the item
+  before it, so
   `1. a`, `2. b` and `2. c` pass. A list that opens at 5 and goes on with 6 and 7 reports the 5,
   which is its opening number, and not the 6 and the 7, which are where the panel shows them. Any
   other number in a later item is checked: in `1. a`, `2. b` and `42. c` the 42 is reported, because

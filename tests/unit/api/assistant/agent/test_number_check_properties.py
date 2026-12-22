@@ -4,12 +4,13 @@
 supports, and the ones a copy of a project name, of an expert name or of a scale unit
 explains (a unit is read as a name is, except that it may follow a number). The example tests in
 ``test_checks_copy_boundaries.py`` and ``test_checks_copy_drops.py`` pin single shapes; these draw
-answers that mix URLs, link targets, brackets, URL schemes (whole and cut), dates, citations, list markers (numbering and
-numbers that are data), Czech ordinals (alone, in runs, glued to a name) and numbers before other
-words, copies of names and units, and stated numbers, and check what must hold for every one of
-them. Three further classes draw lists built from CommonMark containers (ordered and bullet lists,
-quotes, blank lines, lazy lines, titles), sentences with ordinals and with data numbers, with
-copies of names that may cover a marker or cut an ordinal, and a number right before a unit.
+answers that mix URLs, link targets, brackets, URL schemes (whole and cut), dates, citations, list
+markers (numbering and numbers that are data), Czech ordinals (alone, in runs, glued to a name) and
+numbers before other words, copies of names and units, and stated numbers, and check what must hold
+for every one of them. Three further classes draw lists built from CommonMark containers (ordered
+and bullet lists, quotes, blank lines, lazy lines, titles), sentences with ordinals and with data
+numbers, with copies of names that may cover a marker or cut an ordinal, and a number right before
+a unit.
 Signed numbers and ranges come in the shapes of ``test_checks_sign_shapes.py``, mixed into the
 answers and alone, where their signs are checked.
 

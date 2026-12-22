@@ -14,7 +14,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
 from functools import lru_cache
-from itertools import product
+from itertools import groupby, product
 from typing import Literal, NamedTuple
 
 from api.assistant.agent.character_references import Reference, find_references
@@ -239,8 +239,9 @@ _COPY_BEFORE = rf"(?<!\d{_NUMBER_JOINERS})"
 # A scale unit is written right after a value (``14.19 per 1000 people``, ``14.19 1000 CZK``), so a
 # copy of one may follow a digit and a space. Only a unit that opens with a group of three digits
 # may not, where the number before it can take that group as its thousands: ``7 500 CZK`` is no copy
-# of ``500 CZK``, while ``7.25 500 CZK`` holds one.
-_NUMBER_STARTS = r"(?<!\d)(?<!\d[.,])"
+# of ``500 CZK``, while ``7.25 500 CZK`` holds one. A number starts where no digit runs into it: the
+# ``25`` of ``7.25`` does not, and the last ``1`` of ``3.5.1`` does, after the number ``3.5``.
+_NUMBER_STARTS = r"(?<!\d)(?<!\d,)(?<!(?<!\.)(?<!\.\d)(?<!\.\d\d)\d\.)"
 _UNIT_BEFORE = (
     r"(?<!\d[.,/:\-\u2013\u2212])"
     rf"(?:(?!\d{{3}}(?!\d))|(?<!{_NUMBER_STARTS}\d{_SPACE})(?<!{_NUMBER_STARTS}\d\d{_SPACE})"
@@ -1828,10 +1829,11 @@ def _copy_pattern(prefixes: list[str], units: Collection[str]) -> re.Pattern[str
     :param units: Those of them that are scale units, which may follow a number.
     :return: A pattern whose match is one copy, with its boundaries checked.
     """
+    # Neighbours of one kind share their boundary: the search is then as fast as for names alone.
     alternatives = "|".join(
-        (_UNIT_BEFORE if copy in units else _COPY_BEFORE)
-        + r"\s+".join(map(re.escape, copy.split()))
-        for copy in prefixes
+        (_UNIT_BEFORE if of_scale else _COPY_BEFORE)
+        + f"(?:{'|'.join(r'\s+'.join(map(re.escape, copy.split())) for copy in group)})"
+        for of_scale, group in groupby(prefixes, key=lambda copy: copy in units)
     )
     return re.compile(f"{_WORD_BEFORE}(?:{alternatives}){_COPY_AFTER}")
 

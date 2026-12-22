@@ -125,6 +125,9 @@ def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> Numb
     repeated = set(repeated_names(text, shown, ctx.scale_unit_copies))
     placed: list[list[str]] = []
     for place, kind in enumerate(kinds):
+        if not kind:
+            placed.append([])
+            continue
         # The later kinds mask, this one and the earlier ones only take their place in the
         # longest-first match, so a number that is still there and that no earlier kind took
         # sits in an occurrence a text of this kind covers.
