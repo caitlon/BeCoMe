@@ -6,14 +6,15 @@ number are rendered in the panel too (``tests/shared/assistant_sign_shapes.json`
 
 import pytest
 
-from api.assistant.agent.inline_markup import inline_markup, without_prefixes
+from api.assistant.agent.inline_markup import inline_markup, read_paragraphs, without_prefixes
 from tests.shared.timing import assert_linear_time
 
 
-def _pieces(text):
+def _pieces(text, labels=()):
     """Return each piece of a one-paragraph text as its kind and its characters."""
     return [
-        (piece.kind, text[piece.start : piece.end]) for piece in inline_markup(text, 0, len(text))
+        (piece.kind, text[piece.start : piece.end])
+        for piece in inline_markup(text, 0, len(text), labels)
     ]
 
 
@@ -65,6 +66,7 @@ def test_the_markup_is_read_in_order(text, pieces):
         ('[a](b "`") `*`', [("link", '[a](b "`")'), ("literal", "`*`")]),
         ("[a](\u00a0*)", [("link", "[a](\u00a0*)")]),
         ("[a](b *)", [("run", "*")]),
+        ("[a](b\f*)", [("run", "*")]),
         (r"[a](b\ *)", [("run", "*")]),
         ("[a](b\u00a0*)", [("link", "[a](b\u00a0*)")]),
     ],
@@ -76,6 +78,35 @@ def test_a_link_takes_its_target(text, pieces):
     THEN a link and an image are given when they close, with their target, and a link holds no other
     """
     assert _pieces(text) == pieces
+
+
+@pytest.mark.parametrize(
+    ("text", "pieces"),
+    [
+        ("[a][r]*", [("link", "[a][r]"), ("run", "*")]),
+        ("![a][ R\t\n]", [("image", "![a][ R\t\n]")]),
+        ("[r][]*", [("link", "[r][]"), ("run", "*")]),
+        ("[r]*", [("link", "[r]"), ("run", "*")]),
+        ("[r](a b)", [("link", "[r]")]),
+        ("[r](a)", [("link", "[r](a)")]),
+        ("[r][a]", []),
+        ("[r][a", []),
+        ("[a][r][r]", [("link", "[a][r]"), ("link", "[r]")]),
+        ("[a [r] b][r]", [("link", "[r]"), ("link", "[r]")]),
+        (r"[a][\]]", [("link", r"[a][\]]")]),
+        (r"\[r]", [("literal", r"\[")]),
+        ("[a][s]", []),
+        ("[r" + " " * 1000 + "]", []),
+    ],
+)
+def test_a_defined_label_makes_a_link(text, pieces):
+    """
+    GIVEN brackets, and definitions of the labels ``r`` and an escaped bracket
+    WHEN the markup is read
+    THEN a defined label ends a link after its text, or is the text itself, and one that another
+         label follows is none
+    """
+    assert _pieces(text, {"R", r"\]"}) == pieces
 
 
 @pytest.mark.parametrize(
@@ -101,6 +132,28 @@ def test_the_marks_of_quotes_and_lists_become_blanks(text, blanked):
          positions stay
     """
     assert without_prefixes(text, [(0, len(text))]) == blanked
+
+
+@pytest.mark.parametrize(
+    ("text", "kinds"),
+    [
+        ("[a][r]\n\n[r]: u", ["link"]),
+        ("[a][r]\n\n[r]: javascript:u", ["link"]),
+        ("> [a][R\n> s]\n\n[r s]: u", ["link"]),
+        ("[a][\u00a0r]\n\n[r\u00a0]: u", ["link"]),
+        ("[a][1]\n\n[1]: u", []),
+        ("[a\n[1]: b](u)", []),
+        ("[a][r]", []),
+    ],
+)
+def test_the_definitions_of_the_text_make_links(text, kinds):
+    """
+    GIVEN a text with a reference link, with a definition of its label or without one
+    WHEN its paragraphs are read
+    THEN the label makes a link where the text defines it, whatever the address is, and a numeric
+         definition is text, as the panel escapes its bracket
+    """
+    assert [piece.kind for markup in read_paragraphs(text).markup for piece in markup] == kinds
 
 
 def test_only_the_block_is_read():

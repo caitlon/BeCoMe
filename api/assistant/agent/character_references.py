@@ -15,8 +15,8 @@ from collections.abc import Iterator
 from html.entities import html5
 from typing import NamedTuple
 
-from api.assistant.agent.inline_markup import inline_markup, without_prefixes
-from api.assistant.agent.list_numbering import inline_ranges, literal_ranges
+from api.assistant.agent.inline_markup import read_paragraphs
+from api.assistant.agent.list_numbering import literal_ranges
 
 # A reference as CommonMark defines it: it ends in a semicolon, and holds one to seven decimal
 # digits, one to six hexadecimal ones, or a name.
@@ -110,14 +110,13 @@ def _literal_ranges(text: str) -> Iterator[tuple[int, int]]:
     """
     try:
         blocks = literal_ranges(text)
-        paragraphs = inline_ranges(text)
+        paragraphs = read_paragraphs(text).markup
     except ValueError:  # a lone surrogate
         return
     if lower := _LOWER_DECLARATION.search(text):
         yield lower.start(), len(text)
     yield from blocks
-    unmarked = without_prefixes(text, paragraphs)
     for paragraph in paragraphs:
-        for piece in inline_markup(unmarked, *paragraph):
+        for piece in paragraph:
             if piece.kind in ("literal", "autolink"):
                 yield piece.start, piece.end

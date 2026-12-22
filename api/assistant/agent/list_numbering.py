@@ -17,7 +17,8 @@ goes on from the last list at the same place. So the only numbers the reader can
 1, a repeat, a number equal to its place in a list and a number that continues a chain.
 
 The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
-same reading, and :func:`literal_ranges` its blocks of code and HTML.
+same reading, :func:`literal_ranges` its blocks of code and HTML, and :func:`definition_labels` what
+its link reference definitions define.
 """
 
 import re
@@ -38,6 +39,9 @@ _MARKDOWN = MarkdownIt("commonmark")
 # The same parser without the inline rule, which costs most of the parse and is needed for the few
 # blocks that may carry a title number only (see :func:`_titles`).
 _BLOCKS = MarkdownIt("commonmark").disable("inline")
+# The panel's parser takes a definition for one whatever its address is, and the panel hides the
+# address afterwards; markdown-it leaves ``[r]: javascript:x`` as text unless its check is off.
+_BLOCKS.validateLink = lambda url: True  # type: ignore[method-assign]
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
@@ -93,20 +97,21 @@ _MISREAD_PREFIX = re.compile(
 _HEADING_PREFIX = re.compile(r"#{1,6}[ \t]*")
 
 
-def _escape_definition(line: str) -> str:
+def _escape_definition(line: str, bracket: str) -> str:
     """Escape the opening bracket of a ``[n]:`` line, as the chat panel does.
 
     :param line: One line of the answer.
-    :return: The line, with a backslash before the bracket of a numeric reference definition
+    :param bracket: What to write for the bracket.
+    :return: The line, with ``bracket`` for the first one of a numeric reference definition
         behind its quote and list markers; any other line unchanged.
     """
     rest = _DEFINITION_PREFIX.sub("", line, count=1)
     if not _DEFINITION_LABEL.match(rest):
         return line
-    return f"{line[: len(line) - len(rest)]}\\[{rest[1:]}"
+    return f"{line[: len(line) - len(rest)]}{bracket}{rest[1:]}"
 
 
-def _neutralise_definitions(text: str) -> str:
+def _neutralise_definitions(text: str, bracket: str = "\\[") -> str:
     """Hide the ``[n]:`` lines of a text from the parser, as the chat panel does.
 
     The panel escapes the bracket of a numeric reference definition, so that the line is text and
@@ -119,6 +124,7 @@ def _neutralise_definitions(text: str) -> str:
     markers are the answer's.
 
     :param text: The answer, with the invisible characters already removed.
+    :param bracket: What to write for such a bracket; one character keeps every position.
     :return: The text the panel's parser reads.
     """
     pieces = _NEWLINE_KEPT.split(text)
@@ -134,7 +140,7 @@ def _neutralise_definitions(text: str) -> str:
         if run:
             fence = run
         elif not _INDENTED_CODE.match(line):
-            pieces[index] = _escape_definition(line)
+            pieces[index] = _escape_definition(line, bracket)
     return "".join(pieces)
 
 
@@ -1128,12 +1134,31 @@ def inline_ranges(text: str) -> list[tuple[int, int]]:
     :return: The ``(start, end)`` range of the lines of each, in order. A line of code or of an
         HTML block is in none.
     """
-    starts, tokens = _parsed_blocks(text)
+    starts, tokens, _labels = _parsed_blocks(text)
     return [
         (starts[token.map[0]], starts[token.map[1]])
         for token in tokens
         if token.type == "inline" and token.map
     ]
+
+
+def without_numeric_definitions(text: str) -> str:
+    """Write a comma for each bracket that the panel escapes, so that no link starts or ends there.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: A text of the same length.
+    """
+    return _neutralise_definitions(text, ",")
+
+
+def definition_labels(text: str) -> frozenset[str]:
+    """Find the labels that the link reference definitions of a text define.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: Each label with its blanks collapsed and its case folded, as markdown-it keeps it. The
+        panel escapes a numeric definition, so ``[1]: url`` defines nothing.
+    """
+    return _parsed_blocks(text)[2]
 
 
 def literal_ranges(text: str) -> list[tuple[int, int]]:
@@ -1142,7 +1167,7 @@ def literal_ranges(text: str) -> list[tuple[int, int]]:
     :param text: The answer, with the invisible characters already removed.
     :return: The ``(start, end)`` range of the lines of each, in order.
     """
-    starts, tokens = _parsed_blocks(text)
+    starts, tokens, _labels = _parsed_blocks(text)
     return [
         (starts[token.map[0]], starts[token.map[1]])
         for token in tokens
@@ -1151,14 +1176,16 @@ def literal_ranges(text: str) -> list[tuple[int, int]]:
 
 
 @lru_cache(maxsize=8)
-def _parsed_blocks(text: str) -> tuple[list[int], list[Token]]:
+def _parsed_blocks(text: str) -> tuple[list[int], list[Token], frozenset[str]]:
     """Parse the blocks of a text.
 
     :param text: The answer.
-    :return: Where each line starts, with the end of the text after the last, and the tokens of the
-        blocks.
+    :return: Where each line starts, with the end of the text after the last, the tokens of the
+        blocks, and the labels of the definitions.
     """
     neutral = _neutralise_definitions(text)
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    return starts, _BLOCKS.parse(neutral)
+    env: EnvType = {}
+    tokens = _BLOCKS.parse(neutral, env)
+    return starts, tokens, frozenset(env.get("references", {}))
