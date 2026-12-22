@@ -1008,9 +1008,8 @@ setting keeps out. As a second line of defence, the credential fields in `api/sc
 is three hooks in `api/sentry_filter.py`: one for events, one for spans and one for the breadcrumbs
 of library log records. `before_send` is `filter_event`. It drops the repeats of a
 failed start or stop, described below, and runs `scrub_request_data` on every other event, which
-includes the events of the logging integration and, outside the app's lifespan, of the SDK's
-unraisable-exception hook (inside it the app's own hook logs the exception and the logging
-integration reports it). That function
+includes the events of the logging integration and of the SDK's unraisable-exception hook. That
+function
 keeps the headers `host`, `accept`, `content-type` and `content-length` only, and removes the
 cookies, the request body, the environment block, the query string, and the client address on the
 user. It also removes the `ip` field from the data of log breadcrumbs and from the extras of an
@@ -1107,15 +1106,18 @@ follow a value derived from an exception, such as `message = str(error)`, or an 
 container or an attribute. The docstring of the test module lists everything else it does not
 follow.
 
-Three hooks of the interpreter and the event loop print the message on their own, past the
+Four hooks of the interpreter and the event loop print the message on their own, past the
 formatters, to stderr, which Railway keeps: the loop's default handler, which puts the `repr()` of
 its context into a log message (for a task nobody awaited, that `repr()` holds
-`exception=<Type('message')>`), `threading.excepthook` and `sys.unraisablehook`. The lifespan
-installs `api/error_hooks.py` in their place at startup and puts the previous server-loop handler
-and the two hooks back at shutdown, even if another step of the shutdown raises. While the app runs,
-the handlers cover the server's event loop, the background loop that the vector store's connection
-pool runs its queries on (`make_engine` in `api/assistant/rag/store.py` sets it), every thread, and
-every unraisable exception. The loop handler logs the exception type and `exc_info` when the context
+`exception=<Type('message')>`), `threading.excepthook`, `sys.unraisablehook` and `sys.excepthook`.
+`api/error_hooks.py` takes their place. `api/main.py` calls `install_process_hooks` once, before it
+imports the modules that read the settings and open the rate limiter's storage, so the three hooks
+of the interpreter cover every thread and every unraisable exception from the import to the exit of
+the process. The lifespan sets the handler of the server's event loop at startup and puts the
+previous one back at shutdown, even if another step of the shutdown raises. The background loop that
+the vector store's connection pool runs its queries on gets the same handler from `make_engine` in
+`api/assistant/rag/store.py`. The loop handler logs the exception type and `exc_info` when the
+context
 holds an exception, and otherwise a warning with only the context's key names (`context_keys`). The
 thread and unraisable hooks log a literal message with the exception type and `exc_info`. All log on
 the `api.runtime` logger. None logs the asyncio context's message, task or future, or the unraisable
@@ -1124,16 +1126,21 @@ message. The thread hook never reads the thread, but the record is created in th
 the drain's standard thread-name field (Better Stack's `runtime.thread_name`) carries that thread's
 name, as it does for every other record from that thread. Thread names are set by code.
 
+The interpreter empties every module before it deletes the last objects. By then logging and Sentry
+have shut down, so a finaliser that raises that late gets a hook of its own, `exit_unraisable_hook`,
+which prints one line with the exception type, the file and the line. Sentry does not receive it.
+
 The vector store's shared loop keeps its handler for the life of the process: the lifespan
-restores only the server loop and the two hooks. Four operator scripts in `scripts/assistant/`,
+restores only the server loop. Four operator scripts in `scripts/assistant/`,
 `ingest.py`, `eval_retrieval.py`, `captions.py` and `seed_eval_fixtures.py`, do not call
-`setup_logging`, which would ship an operator's run to the drain. They call `install_process_hook`
+`setup_logging`, which would ship an operator's run to the drain. They call `install_process_hooks`
 alone, once their imports are done. A record then goes through the last-resort handler with its reducing formatter and filter, and an
-exception that ends the script is printed as a record too. The operator sees the type, the frames
+exception that ends the script, a thread or a finaliser of it is printed as a record too. The
+operator sees the type, the frames
 with their source lines and the masked first line of a database error. A
 `SetupError`, which most checks of a setting, a file or an argument raise, keeps its message: it
-names settings, files, modes, counts and arguments, and no content of a file. An exception that ends a thread or a finaliser of
-a script is still printed by the interpreter. What the scripts print on success goes to stdout and
+names settings, files, modes, counts and arguments, and no content of a file. What the scripts print
+on success goes to stdout and
 does not change.
 
 A library's own log call follows none of the rules for `api.*`. It can format the exception it caught,
@@ -1166,11 +1173,10 @@ an exception ends the server, the lifespan is cancelled while that exception is 
 the traceback would print both. An interrupt also loses its text. A cancellation that ends the start
 or the stop is logged as the failure.
 
-`sys.excepthook` prints the exception that ends the process. `api/main.py` replaces it through
-`install_process_hook` for the life of the process, before it imports the modules that read the
-settings and open the rate limiter's storage. The hook logs `process_exception` with the exception
-type and `exc_info`. Until `setup_logging` has run, the last-resort handler prints that record, with
-the reducing formatter. Two kinds of exception are printed and not logged. An error in the settings
+The hook in the place of `sys.excepthook` logs the exception that ends the process, as
+`process_exception` with the exception type and `exc_info`. Until `setup_logging` has run, the
+last-resort handler prints the record of each hook, with the reducing formatter. Two kinds of
+exception are printed and not logged. An error in the settings
 keeps its message, because an operator needs the name of the setting and the rule it broke;
 `Settings` sets `hide_input_in_errors`, so pydantic leaves the rejected value out, and the checks in
 `api/config.py` quote no value but the profile and the name of the Railway environment. The settings
@@ -1181,26 +1187,26 @@ The hook covers a server with one worker, which is what every deployed service r
 `UVICORN_WORKERS` above one, each worker is a child process of `multiprocessing`, which prints the
 exception that ends it by itself.
 
-Before the lifespan starts and after it restores the previous hooks, the interpreter's defaults
-apply again. For the server's event loop that is a record of the logger `asyncio`, reduced like any
-library's. For threads and unraisable exceptions the interpreter prints the message. The `warnings`
-module and the `handleError` method of `logging` still write to stderr, and so does uvicorn's own
+Before the lifespan starts and after it ends, the server's event loop has its default handler. That
+one writes a record of the logger `asyncio`, reduced like any library's. The `warnings` module and
+the `handleError` method of `logging` still write to stderr, and so does uvicorn's own
 startup output.
 
 Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration`,
 `ThreadingIntegration` and `UnraisablehookIntegration` are on, and `AsyncioIntegration` is not.
-For an unraisable exception, the hook above replaces the integration's own, so the event now comes
-through the logging integration (mechanism `logging`, marked handled) with an exception value that
-the filter empties. A thread still comes through the threading integration, which captures the
-exception before the hook runs, and the dedupe integration drops the event of the log record. An
-exception that ends the process comes through the excepthook integration in the same way. For a
+Each captures the exception before the hook above runs, and the dedupe integration drops the event
+of the log record, so a lost thread, an unraisable exception and the end of the process are one
+event each, with an exception value that the filter empties. Before Sentry is set up, while the
+application is imported, such a failure reaches stderr only. The SDK's debug output is off whatever
+`SENTRY_DEBUG` says, because it prints the text of an exception it drops as a repeat. For a
 failed start or stop the event is that of the lifespan's own record. `filter_event` drops the three
 that repeat it (the stand-in exception, uvicorn's record of its traceback and uvicorn's line that it
 is exiting) and the traceback of a lifespan cancelled because an exception ended the server.
 `tests/unit/api/test_error_hooks.py` runs the loop, thread and unraisable paths with a marker text
 and looks for it in the output of both formatters, in the serialized envelopes and on stderr.
 `tests/unit/api/test_process_end.py` does the same for the start, the stop and the end of the
-process, with the application under uvicorn in a process of its own.
+process, and for a thread and a finaliser before, inside and after the lifespan, with the
+application under uvicorn in a process of its own.
 
 The browser SDK needs its own guard, since the reset link carries its token in the query
 string: `frontend/src/main.tsx` installs `beforeSend` and `beforeBreadcrumb` hooks

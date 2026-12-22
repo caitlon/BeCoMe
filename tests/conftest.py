@@ -13,12 +13,19 @@ its teardown) fails the run when the session ends.
 
 The same way, a record of an ``api`` logger with a field that names a credential or a raw
 identifier fails the test that emitted it (``tests/log_field_guard.py``).
+
+``api.main`` replaces the thread and unraisable hooks for the life of its process. pytest warns
+about a lost thread and a failing finaliser through the same two hooks, so its own are put back
+around every test.
 """
 
 import logging
 import os
+import sys
+import threading
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -77,6 +84,30 @@ def _pin_environment() -> None:
 _pin_environment()
 network_guard.install()
 log_field_guard.install()
+
+_PYTEST_HOOKS = pytest.StashKey[tuple[Any, Any]]()
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_configure(config: pytest.Config) -> None:
+    """Remember the hooks pytest installed, before a test module imports the application.
+
+    :param config: The configuration of the run.
+    """
+    config.stash[_PYTEST_HOOKS] = (threading.excepthook, sys.unraisablehook)
+
+
+@pytest.fixture(autouse=True)
+def _pytest_hooks_in_place(pytestconfig: pytest.Config) -> Iterator[None]:
+    """Give each test pytest's thread and unraisable hooks, and take back what it left.
+
+    :param pytestconfig: The configuration that holds them.
+    :yield: Control to the test.
+    """
+    hooks = pytestconfig.stash[_PYTEST_HOOKS]
+    threading.excepthook, sys.unraisablehook = hooks
+    yield
+    threading.excepthook, sys.unraisablehook = hooks
 
 
 @pytest.fixture(autouse=True)

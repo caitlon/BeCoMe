@@ -16,14 +16,14 @@ from slowapi.errors import RateLimitExceeded
 
 from api.error_hooks import (
     LifespanFailedError,
-    install_error_hooks,
-    install_process_hook,
+    install_loop_handler,
+    install_process_hooks,
     log_lifespan_failure,
 )
 
 # Before the imports below: api.middleware.rate_limit reads the settings and opens the limiter's
 # storage when it is imported, and an exception there ends the process.
-install_process_hook()
+install_process_hooks()
 
 from api.config import Environment, Settings, get_settings
 from api.db.engine import create_db_and_tables, warm_up_connection_pool
@@ -94,8 +94,8 @@ async def _running(app: FastAPI) -> AsyncGenerator[None]:
     The backends are checked in a background task once the app has started, so
     the app serves at once, and the task is cancelled if it is still running at
     shutdown, including when the app exits on an exception. Test runs skip the
-    checks, which would reach the network. It also installs the loop handler and the thread and
-    unraisable hooks of ``api/error_hooks.py`` and puts the previous ones back at shutdown.
+    checks, which would reach the network. It also installs the loop handler of
+    ``api/error_hooks.py`` and puts the previous one back at shutdown.
     """
     settings = get_settings()
     lifecycle = {"api_version": settings.api_version, "environment": settings.environment.value}
@@ -105,9 +105,9 @@ async def _running(app: FastAPI) -> AsyncGenerator[None]:
     # instead of paying the TCP + TLS + auth cost (a no-op for SQLite/test runs).
     warm_up_connection_pool()
     logger.info("Application started", extra={"event": "app_startup", **lifecycle})
-    # Before the checks task exists, so its failures and those of every task and thread the
-    # app starts reach handlers that keep the message of an exception out of stderr.
-    restore_error_hooks = install_error_hooks(asyncio.get_running_loop())
+    # Before the checks task exists, so its failures and those of every task the app starts
+    # reach a handler that keeps the message of an exception out of stderr.
+    restore_loop_handler = install_loop_handler(asyncio.get_running_loop())
     try:
         checks = None if settings.testing else asyncio.create_task(run_startup_checks(settings))
         try:
@@ -129,8 +129,8 @@ async def _running(app: FastAPI) -> AsyncGenerator[None]:
                     await close_assistant_resources()
             logger.info("Application stopped", extra={"event": "app_shutdown", **lifecycle})
     finally:
-        # Outermost, so the interpreter's own hooks come back even when the cleanup above raises.
-        restore_error_hooks()
+        # Outermost, so the loop's own handler comes back even when the cleanup above raises.
+        restore_loop_handler()
 
 
 def _init_sentry(settings: Settings) -> None:
@@ -185,6 +185,9 @@ def _init_sentry(settings: Settings) -> None:
             dsn=settings.sentry_dsn,
             traces_sample_rate=0.1,
             environment=settings.environment.value,
+            # Left out, it follows SENTRY_DEBUG, and then the SDK prints the text of every
+            # exception it drops as a repeat to stderr.
+            debug=False,
             # What the SDK collects, key by key (api/sentry_filter.py). This replaces the
             # 2.x switches send_default_pii and include_local_variables; the SDK's defaults
             # for it collect the user, the query string, bodies and frame locals.

@@ -1,4 +1,4 @@
-"""Tests of what a failed start, a failed stop and the end of the process write.
+"""Tests of what a failed start, a failed stop, a lost thread and the end of the process write.
 
 Each test runs the application in a process of its own, because what it checks happens past the
 last ``try``: uvicorn's exit code, the interpreter's exception hook and the output of both. The
@@ -24,7 +24,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 # Runs the application under uvicorn's own ``run`` with one planted failure. Records are written
 # by both formatters: the text one of the profile to stderr, the JSON one to stdout.
 _SERVE = """
-import logging, os, sys
+import logging, os, sys, threading
 import sentry_sdk
 import uvicorn
 from sentry_sdk.transport import Transport
@@ -60,7 +60,26 @@ def fail(*args, **kwargs):
     raise RuntimeError(marker)
 
 
+class Finalised:
+    def __del__(self):
+        fail()
+
+    def __repr__(self):
+        return marker
+
+
+# Lets a thread or a finaliser fail when the mode asks for one at this moment.
+def lose(when):
+    if mode == f"thread {when}":
+        thread = threading.Thread(target=fail, name=marker)
+        thread.start()
+        thread.join()
+    if mode == f"finaliser {when}":
+        Finalised()
+
+
 async def main_loop(self):
+    lose("inside")
     if mode == "serving":
         fail()
 
@@ -74,7 +93,13 @@ if mode == "shutdown":
         fail() if message == "Application stopped" else real_info(message, **kwargs)
     )
 # log_config=None keeps the handlers setup_logging attached at import.
+lose("before")
 uvicorn.run(api.main.app, host="127.0.0.1", port=0, log_config=None)
+lose("after")
+if mode == "finaliser at exit":
+    # Lives until the interpreter empties this module, which starts with the names in "_", so
+    # the finaliser still finds the function it calls.
+    _kept = Finalised()
 """
 
 
@@ -86,6 +111,34 @@ network_guard.install()
 
 import api.main
 """
+
+# The same, with a thread and a finaliser that fail while the application is imported.
+_LOSE_AT_IMPORT = (
+    """
+import os, sys, threading
+
+
+def fail(*args):
+    raise RuntimeError(os.environ["MARKER"])
+
+
+class Finalised:
+    __del__ = fail
+
+
+class FailOnTheWay:
+    def find_spec(self, name, path=None, target=None):
+        if name == "api.db.engine":
+            thread = threading.Thread(target=fail)
+            thread.start()
+            thread.join()
+            Finalised()
+
+
+sys.meta_path.insert(0, FailOnTheWay())
+"""
+    + _IMPORT
+)
 
 
 class _Ended(NamedTuple):
@@ -179,8 +232,88 @@ class TestFailureUnderUvicorn:
             assert marker not in written
 
 
+class TestLostFailure:
+    """A failure in a thread or a finaliser is reported once, by type, at any time."""
+
+    @pytest.mark.parametrize("when", ["before", "inside", "after"])
+    @pytest.mark.parametrize(
+        ("source", "mechanism", "logged"),
+        [
+            ("thread", "threading", "thread_exception"),
+            ("finaliser", "unraisablehook", "unraisable_exception"),
+        ],
+    )
+    def test_it_is_one_event_and_its_text_is_nowhere(
+        self, tmp_path, source, mechanism, logged, when
+    ):
+        """
+        GIVEN the application under uvicorn, with Sentry on and its debug output asked for in the
+              environment, which would print each repeated event with the exception's text
+        WHEN a thread or a finaliser raises before the lifespan starts, inside it or after it ends
+        THEN the server ends as it would without the failure
+        AND one record names the failure, with the frame that raised it
+        AND Sentry gets one event, with the exception type and an empty value
+        AND the marker is not on stderr, not in the JSON records and in nothing Sentry gets
+        """
+        marker = _marker()
+
+        ended = _run(
+            tmp_path,
+            _SERVE,
+            MODE=f"{source} {when}",
+            MARKER=marker,
+            SENTRY_DSN=FAKE_DSN,
+            SENTRY_DEBUG="1",
+        )
+
+        assert ended.code == 0, ended.err
+        records = [json.loads(line) for line in ended.out.splitlines()]
+        (record,) = [item for item in records if item.get("event") == logged]
+        assert record["exception_type"] == "RuntimeError"
+        assert "in fail" in record["exception"]
+        assert "in fail\n" in ended.err
+        (event,) = ended.events
+        (value,) = event["exception"]["values"]
+        assert (value["type"], value["value"]) == ("RuntimeError", "")
+        assert value["mechanism"]["type"] == mechanism
+        for written in (ended.err, ended.out, ended.sent):
+            assert marker not in written
+
+    def test_a_finaliser_that_runs_at_interpreter_exit_names_its_type_only(self, tmp_path):
+        """
+        GIVEN the application stopped, and an object that lives until its module is emptied
+        WHEN its finaliser raises, after logging and Sentry have shut down
+        THEN one line on stderr has the exception type and the place, without the marker
+        """
+        marker = _marker()
+
+        ended = _run(tmp_path, _SERVE, MODE="finaliser at exit", MARKER=marker, SENTRY_DSN=FAKE_DSN)
+
+        assert ended.code == 0, ended.err
+        last = ended.err.splitlines()[-1]
+        assert last.startswith("Unraisable exception at interpreter exit: RuntimeError at ")
+        for written in (ended.err, ended.out, ended.sent):
+            assert marker not in written
+
+
 class TestFailureAtImport:
     """An exception raised while the application is imported prints no value it was given."""
+
+    def test_a_lost_thread_and_a_finaliser_are_named_without_their_text(self, tmp_path):
+        """
+        GIVEN a thread and a finaliser that raise while the application imports its modules
+        WHEN the import goes on to its end
+        THEN stderr names both failures, without the marker
+        """
+        marker = _marker()
+
+        ended = _run(tmp_path, _LOSE_AT_IMPORT, MARKER=marker)
+
+        assert ended.code == 0, ended.err
+        assert "Unhandled exception in a thread\n" in ended.err
+        assert "Unraisable exception\n" in ended.err
+        assert ended.err.count("\nRuntimeError\n") == 2
+        assert marker not in ended.err
 
     def test_a_storage_address_stays_out_of_stderr(self, tmp_path):
         """
