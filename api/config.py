@@ -406,7 +406,7 @@ class Settings(BaseSettings):
     mx_check_enabled: bool = True
 
     # Cloudflare Turnstile bot check on the unauthenticated auth endpoints
-    # (api/auth/turnstile.py). Off by default so a fresh clone, local development, and
+    # (api/human_check.py). Off by default so a fresh clone, local development, and
     # the test suite all run with no widget and no secret. Every deployed service is
     # meant to switch it on, and turnstile_enabled doubles as the kill switch for a
     # siteverify outage, so a deploy that leaves it off starts and is reported at ERROR

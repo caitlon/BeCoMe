@@ -10,10 +10,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from api.auth.cookies import ACCESS_COOKIE
-from api.auth.dependencies import AccessToken, get_current_token_payload, get_current_user
 from api.auth.jwt import ALGORITHM, create_access_token, revoke_token
 from api.auth.revocation_store import InMemoryRevocationStore
 from api.config import get_settings
+from api.current_user import AccessToken, get_current_token_payload, get_current_user
 from api.logging_context import get_user_id
 from api.services.user_cache import InMemoryUserCache
 
@@ -43,7 +43,7 @@ class TestGetCurrentUser:
         mock_user.id = user_id
 
         # WHEN
-        with patch("api.auth.dependencies.UserService") as mock_service_class:
+        with patch("api.current_user.UserService") as mock_service_class:
             mock_service = MagicMock()
             mock_service.get_by_id.return_value = mock_user
             mock_service_class.return_value = mock_service
@@ -64,7 +64,7 @@ class TestGetCurrentUser:
         mock_user.id = user_id
 
         async def resolve_then_read() -> str | None:
-            with patch("api.auth.dependencies.UserService") as mock_service_class:
+            with patch("api.current_user.UserService") as mock_service_class:
                 mock_service = MagicMock()
                 mock_service.get_by_id.return_value = mock_user
                 mock_service_class.return_value = mock_service
@@ -98,7 +98,7 @@ class TestGetCurrentUser:
         mock_session = MagicMock()
 
         # WHEN
-        with patch("api.auth.dependencies.UserService") as mock_service_class:
+        with patch("api.current_user.UserService") as mock_service_class:
             mock_service = MagicMock()
             mock_service.get_by_id.return_value = None  # User not found
             mock_service_class.return_value = mock_service

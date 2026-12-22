@@ -11,9 +11,9 @@ themselves refused.
 
 import pytest
 
-from api.auth.turnstile import TURNSTILE_HEADER
 from api.dependencies import get_turnstile_verifier
 from api.exceptions import TurnstileVerificationError
+from api.human_check import TURNSTILE_HEADER
 from api.middleware.exception_handlers import TURNSTILE_REFUSED_CODE, TURNSTILE_REFUSED_DETAIL
 from api.services.user_service import UserService
 from tests.integration.api.conftest import (

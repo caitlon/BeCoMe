@@ -26,9 +26,9 @@ from fastapi import Request as FastAPIRequest
 from fastapi.testclient import TestClient
 from starlette.requests import Request
 
+from api import current_user as auth_dependencies
 from api import dependencies as api_dependencies
 from api.auth import cookies, email_throttle, login_throttle, revocation_store
-from api.auth import dependencies as auth_dependencies
 from api.auth import jwt as jwt_module
 from api.config import get_settings
 from api.middleware.body_size import BodySizeLimitMiddleware
@@ -812,7 +812,7 @@ class TestAuthenticationRefusalLogging:
         """
         # GIVEN/WHEN
         with (
-            patch("api.auth.dependencies.logger") as mock_logger,
+            patch("api.current_user.logger") as mock_logger,
             pytest.raises(HTTPException) as refused,
         ):
             auth_dependencies._get_access_token(None, None)
@@ -845,8 +845,8 @@ class TestAuthenticationRefusalLogging:
 
         # WHEN
         with (
-            patch("api.auth.dependencies.UserService") as mock_service_class,
-            patch("api.auth.dependencies.logger") as mock_logger,
+            patch("api.current_user.UserService") as mock_service_class,
+            patch("api.current_user.logger") as mock_logger,
             pytest.raises(HTTPException) as refused,
         ):
             mock_service_class.return_value.get_by_id.return_value = None

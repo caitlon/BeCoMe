@@ -671,8 +671,8 @@ class TestAssistantRouterGating:
         """
         from fastapi.testclient import TestClient
 
-        from api.auth.dependencies import get_current_user
         from api.config import get_settings
+        from api.current_user import get_current_user
         from api.db.models import User
         from api.main import create_app
 

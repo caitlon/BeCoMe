@@ -38,7 +38,7 @@ checked, is in [`data-location.md`](data-location.md).
 | Session transport: HttpOnly cookies + CSRF | Implemented | `api/auth/cookies.py`, `api/middleware/csrf.py` |
 | Authorization and tenant isolation | Implemented | `api/dependencies.py` |
 | Rate limiting and abuse control | Implemented | `api/middleware/rate_limit.py` |
-| Bot check on the unauthenticated auth endpoints | Implemented | `api/auth/turnstile.py`, `api/services/turnstile_service.py` |
+| Bot check on the unauthenticated auth endpoints | Implemented | `api/human_check.py`, `api/services/turnstile_service.py` |
 | Input validation | Implemented | `api/schemas/` |
 | Configuration invariants per profile | Implemented | `api/config.py` |
 | Network and edge: Cloudflare, Access on dev, CORS, headers | Implemented | `api/main.py`, `api/middleware/origin_lock.py`, Cloudflare |
@@ -505,7 +505,7 @@ Rate limiting bounds how fast one caller can drive an endpoint. It does nothing 
 caller with a thousand addresses, and the four endpoints that take a request from nobody
 in particular are exactly the ones worth driving: `POST /api/v1/auth/register`, `/login`,
 `/forgot-password`, and `/resend-verification`. Each of those also requires a Cloudflare
-Turnstile token, sent as the `X-Turnstile-Token` request header (`api/auth/turnstile.py`).
+Turnstile token, sent as the `X-Turnstile-Token` request header (`api/human_check.py`).
 A header rather than a body field because login takes an OAuth2 form while the other three
 take JSON: one mechanism covers all four and no request schema changes.
 
