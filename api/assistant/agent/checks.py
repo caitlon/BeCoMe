@@ -466,7 +466,7 @@ def _has_minus_sign(text: str, start: int) -> bool:
     sign, a comma, a semicolon or a colon (``lower=-2.50``, ``(-5,-3)``, ``peak:-3``);
     in ``20-40`` it is a range. A sign after any other character (``"-5"``, ``**-5**``) is
     found on the raw text by :func:`_is_signed`, and reaches this scan with a line break in
-    front of it (see :func:`_mark_cuts`).
+    front of it (see :func:`_underscore_cuts`).
 
     :param text: The scanned text.
     :param start: Index of the number's first digit.
@@ -588,14 +588,18 @@ def _flanks(text: str, start: int, end: int) -> tuple[bool, bool]:
     punctuation unless the one before is whitespace or punctuation), and can close when it is
     right-flanking, by the mirror rule. An underscore run can open only when, besides, it is not
     right-flanking or the one before is punctuation, and close by the mirror of that. The start
-    and the end of the text are whitespace.
+    and the end of the text are whitespace, and so is the ``>`` of a quote before the run.
 
     :param text: The text, with the invisible characters already removed.
     :param start: Index of the run's first character, a star or an underscore.
     :param end: Index after the run's last character.
     :return: ``(can_open, can_close)``.
     """
-    before = _flank_class(text[start - 1]) if start else _WHITESPACE
+    quoted = start
+    while quoted and text[quoted - 1] in " \t>":
+        quoted -= 1
+    opens_line = not quoted or text[quoted - 1] == "\n"
+    before = _WHITESPACE if opens_line else _flank_class(text[start - 1])
     after = _flank_class(text[end]) if end < len(text) else _WHITESPACE
     opens = not after or (after == _PUNCTUATION and before)
     closes = not before or (before == _PUNCTUATION and after)
@@ -621,7 +625,7 @@ def _underscore_marks(text: str) -> list[tuple[int, int]]:
     (``_7000``, ``7000_``) is read as a mark though the panel may show it as it is. The reading
     never leaves a number glued to an underscore the panel hides, and taking a run out never
     joins text or makes a sign, apart from a run between a sign and its digit (see
-    :func:`_mark_cuts`). A number the panel shows across a
+    :func:`_underscore_cuts`). A number the panel shows across a
     mark is read in pieces: ``x 3._93_`` shows 3.93 and reads 3 and 93.
 
     :param text: The answer, with the invisible characters already removed.
@@ -863,7 +867,7 @@ def _is_signed(text: str, minus: int) -> bool:
     return True
 
 
-def _mark_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, str], ...]:
+def _underscore_cuts(text: str, address_rule: bool = True) -> tuple[tuple[int, int, str], ...]:
     """Find the emphasis marks to take out of a text, and what stands in place of each.
 
     Every underscore mark (see :func:`_underscore_marks`) goes. Star runs stay, since a star glues
@@ -920,12 +924,12 @@ def _take_out_marks(
 
     This is the one place that takes marks out, for the answer, for the drops that a copy must
     follow and for the grounding texts, so that all three read the same text (the grounding
-    texts without the address rule, see :func:`_mark_cuts`).
+    texts without the address rule, see :func:`_underscore_cuts`).
 
     :param text: The text to change; it may be the first text with copies masked.
     :param index: For each character of ``text``, the position it came from in the first text,
         the one ``cuts`` were found in.
-    :param cuts: The marks of the first text and their fillers (see :func:`_mark_cuts`). A
+    :param cuts: The marks of the first text and their fillers (see :func:`_underscore_cuts`). A
         masked copy of a name keeps its underscores, stars and minus signs (see ``_COPY_RUN``), and
         a backtick between a minus and a digit starts a masked run of its own, so every cut is in
         ``index`` whole, and each is found by the position of its first character. A zero-width
@@ -1448,7 +1452,7 @@ def _drop_marks(text: str) -> bytearray:
     """
     marks = bytearray(len(text))
     index = list(range(len(text)))
-    text, index = _take_out_marks(text, index, _mark_cuts(text))
+    text, index = _take_out_marks(text, index, _underscore_cuts(text))
     for find, filler, is_drop in _DROP_STEPS:
         ranges = find(text)
         if is_drop:
@@ -1595,7 +1599,7 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     markers are broken off after that, at the places the masking moved them to, so a copy that
     holds a marker is still a copy. The underscore runs that the panel shows as emphasis (see
     :func:`_underscore_marks`) are found in the same text and taken out with a filler that joins
-    nothing and makes no sign (see :func:`_mark_cuts`), so that ``__7000__`` is read as
+    nothing and makes no sign (see :func:`_underscore_cuts`), so that ``__7000__`` is read as
     7000. Links and URLs go next so that a digit in an address is never read; citations go
     before the words because ``[doc1]`` is a citation; dates and words go before the ordinals
     because those match on a number and a dot. A URL, a citation, a date, a name and a digit
@@ -1610,7 +1614,7 @@ def _strip_answer(answer: str, copies: Iterable[str] = (), kept: Iterable[str] =
     """
     text = strip_invisible(answer)
     breaks = _list_breaks(text)
-    cuts = _mark_cuts(text)
+    cuts = _underscore_cuts(text)
     text, index = _mask_copies(text, copies, kept)
     # The scan reads the text the panel shows, so the marks are taken out after the copies are
     # masked and before the breaks, which are mapped on the index that is left.
@@ -1659,7 +1663,9 @@ class _Grounding:
         """
         cleaned = (strip_invisible(text) for text in texts)
         unmarked = (
-            _take_out_marks(text, list(range(len(text))), _mark_cuts(text, address_rule=False))[0]
+            _take_out_marks(
+                text, list(range(len(text))), _underscore_cuts(text, address_rule=False)
+            )[0]
             for text in cleaned
         )
         self._values = {
@@ -1722,7 +1728,7 @@ def find_ungrounded_numbers(
     show as emphasis is no such underscore: a run with a digit right after it (or a minus sign
     and a digit) that CommonMark's flanking rules let open emphasis, or with a digit right before
     it that they let close it, is taken out with a filler that joins nothing and makes no sign
-    (see :func:`_mark_cuts`), so ``__7000__`` and ``_7000_`` are the number 7000 and
+    (see :func:`_underscore_cuts`), so ``__7000__`` and ``_7000_`` are the number 7000 and
     ``_-5_`` is -5. No pairing and no parsing decide which run goes, so an underscore the panel
     prints as it is (``_7000``, ``7000_``) goes too, and a run inside a word (``a_1``,
     ``foo_7000_bar``) stays.

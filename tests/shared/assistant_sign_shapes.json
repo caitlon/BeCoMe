@@ -95,6 +95,7 @@
   {"id": "range-after-a-link", "markdown": "[3](http://a.b)-5", "shown": "3-5", "reported": ["5"]},
   {"id": "rupee-sign", "markdown": "x \u20a8-5", "shown": "x \u20a8-5", "reported": ["-5"]},
   {"id": "range-in-a-link", "markdown": "[**3**-5](http://a.b)", "shown": "3-5", "reported": ["3", "5"]},
-  {"id": "stars-closed-in-turn", "markdown": " b****a** bb***3**-5", "shown": "ba** bb*3-5", "reported": ["3", "5"]}
+  {"id": "stars-closed-in-turn", "markdown": " b****a** bb***3**-5", "shown": "ba** bb*3-5", "reported": ["3", "5"]},
+  {"id": "bold-that-opens-a-quote", "markdown": ">**\"a\" 3*-5", "shown": "*\"a\" 3-5", "reported": ["3", "5"]}
  ]
 }

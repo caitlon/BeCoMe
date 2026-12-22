@@ -1873,12 +1873,12 @@ class TestUnderscoreEmphasis:
         """
         dropped, breaks = checks._DROPPED, checks._BREAK
 
-        assert checks._mark_cuts("x -_5_") == ((2, 2, breaks), (3, 4, ""), (5, 6, dropped))
-        assert checks._mark_cuts("[4,-_5]") == ((3, 3, breaks), (4, 5, ""))
-        assert checks._mark_cuts("_-5_") == ((0, 1, breaks), (3, 4, dropped))
-        assert checks._mark_cuts("3-_5_") == ((2, 3, dropped), (4, 5, dropped))
-        assert checks._mark_cuts("_20_-40") == ((0, 1, dropped), (3, 4, dropped))
-        assert checks._mark_cuts("__-_5_ x__") == (
+        assert checks._underscore_cuts("x -_5_") == ((2, 2, breaks), (3, 4, ""), (5, 6, dropped))
+        assert checks._underscore_cuts("[4,-_5]") == ((3, 3, breaks), (4, 5, ""))
+        assert checks._underscore_cuts("_-5_") == ((0, 1, breaks), (3, 4, dropped))
+        assert checks._underscore_cuts("3-_5_") == ((2, 3, dropped), (4, 5, dropped))
+        assert checks._underscore_cuts("_20_-40") == ((0, 1, dropped), (3, 4, dropped))
+        assert checks._underscore_cuts("__-_5_ x__") == (
             (0, 2, breaks),
             (3, 4, ""),
             (5, 6, dropped),
@@ -1923,11 +1923,11 @@ class TestUnderscoreEmphasis:
         """
         dropped, breaks = checks._DROPPED, checks._BREAK
 
-        assert checks._mark_cuts("see https://a.b/x?id=_-5_") == (
+        assert checks._underscore_cuts("see https://a.b/x?id=_-5_") == (
             (21, 22, dropped),
             (24, 25, dropped),
         )
-        assert checks._mark_cuts("[4,_-5]") == ((3, 4, breaks),)
+        assert checks._underscore_cuts("[4,_-5]") == ((3, 4, breaks),)
         assert find_ungrounded_numbers("[4,-5]", []) == []
         assert find_ungrounded_numbers("[4,_-5]", []) == ["4", "-5"]
         assert find_ungrounded_numbers("1.](__-100)2027", []) == ["1", "2027"]
@@ -1956,8 +1956,8 @@ class TestUnderscoreEmphasis:
 
         assert find_ungrounded_numbers("-5", [grounding]) == []
         assert find_ungrounded_numbers("-5", ["see https://a.b/x?id=-5"]) == []
-        assert checks._mark_cuts(grounding)[0][2] == checks._DROPPED
-        assert checks._mark_cuts(grounding, address_rule=False)[0][2] == checks._BREAK
+        assert checks._underscore_cuts(grounding)[0][2] == checks._DROPPED
+        assert checks._underscore_cuts(grounding, address_rule=False)[0][2] == checks._BREAK
 
     def test_a_minus_that_a_run_separates_from_its_digit_does_not_make_a_citation(self):
         """
