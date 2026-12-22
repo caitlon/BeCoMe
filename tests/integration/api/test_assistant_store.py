@@ -1,16 +1,11 @@
 """Integration tests for store.py against a real, temporary PostgreSQL + pgvector.
 
-Skipped (like tests/integration/api/db/test_postgres_integration.py) when pg_ctl is not
-on PATH - a machine with no PostgreSQL at all. Also skipped, by _require_pgvector below,
-when PostgreSQL is present but pgvector is not (a Homebrew postgresql@16 machine that
-never built pgvector - see api/assistant/README.md). CI is not exposed to either skip:
-ci.yml installs postgresql-16-pgvector and a dedicated step fails the job before
-pytest runs if that install is broken, so a broken CI install never reaches this file at
-all - PGEngine.ainit_vectorstore_table's own CREATE EXTENSION IF NOT EXISTS vector would
-raise there uncaught, but that path is CI-only and already gated earlier.
+Skipped on a machine with no PostgreSQL (no pg_ctl on PATH) and on one whose PostgreSQL has no
+pgvector, such as a Homebrew postgresql@16 that never built it (see api/assistant/README.md).
+Both are read from the installed files, before a server starts. In CI neither skip applies:
+ci.yml installs postgresql-16-pgvector and fails the job before pytest runs when that is broken.
 """
 
-import shutil
 from typing import Any
 
 import psycopg
@@ -27,15 +22,14 @@ from api.assistant.rag.store import (
     staging_table,
     swap_in_staging,
 )
+from tests.shared.pgvector import PG_CTL, needs_pgvector
 
-pytestmark = pytest.mark.skipif(
-    not shutil.which("pg_ctl"), reason="PostgreSQL not installed (pg_ctl not found in PATH)"
-)
+pytestmark = needs_pgvector
 
 try:
     from pytest_postgresql import factories
 
-    postgresql_proc = factories.postgresql_proc()
+    postgresql_proc = factories.postgresql_proc(executable=PG_CTL)
     postgresql = factories.postgresql("postgresql_proc")
 except ImportError:
     postgresql_proc = None
@@ -46,27 +40,6 @@ def _connection_url(postgresql: psycopg.Connection[tuple[Any, ...]]) -> str:
     """Build a postgresql+psycopg:// URL from pytest-postgresql's connection info."""
     info = postgresql.info
     return f"postgresql+psycopg://{info.user}:@{info.host}:{info.port}/{info.dbname}"
-
-
-@pytest.fixture(autouse=True)
-def _require_pgvector(postgresql):
-    """Skip with a clear reason when this PostgreSQL has no pgvector extension.
-
-    Checked through pg_available_extensions before anything calls CREATE EXTENSION, so
-    a developer machine with PostgreSQL but no pgvector next to it (Homebrew's
-    postgresql@16 formula does not carry it - see api/assistant/README.md) gets a clear
-    skip instead of create_collection's own CREATE EXTENSION IF NOT EXISTS failing with
-    sqlalchemy.exc.NotSupportedError. CI is not exposed to this path: its
-    "Verify the pgvector extension is installed" step already fails the job before
-    pytest runs if the apt install is broken, so a CI run either has pgvector for real
-    or never reaches this fixture at all.
-    """
-    with postgresql.cursor() as cursor:
-        cursor.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")
-        if cursor.fetchone() is None:
-            pytest.skip(
-                "pgvector is not installed next to this PostgreSQL (see api/assistant/README.md)"
-            )
 
 
 class TestCreateCollection:
