@@ -29,6 +29,10 @@ name: the words before the cut, and the last word as the block shows it when it 
 or more, even if the cut fell inside it. A roster registers at most 100 participants. Past that
 an expert is still masked wherever a block shows the name in a row, but the name is not searched
 for anywhere else in the text.
+
+A trace reads a string both as written and as the chat panel shows it (see
+:func:`~api.assistant.agent.character_references.as_shown`). So a position is registered in both
+forms, and a row head is read as shown.
 """
 
 import re
@@ -39,6 +43,7 @@ from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Protocol
 
+from api.assistant.agent.character_references import as_shown
 from api.assistant.agent.prompt import clean_text
 
 # The longest an expert's name and the longest position are in a data block, in characters.
@@ -564,12 +569,18 @@ class TurnRoster:
             self._note_position(participant, position)
 
     def _note_position(self, participant: _Participant, position: str) -> None:
-        """Record that a participant holds a position; the caller holds the lock."""
-        position = _comparable(position)
-        if len(position) >= _MIN_POSITION:
-            key = position if _is_acronym(position) else position.casefold()
-            _, holders = self._positions.setdefault(key, (position, set()))
-            holders.add(participant.number)
+        """Record that a participant holds a position; the caller holds the lock.
+
+        It is recorded as given and as the panel shows it, because a stored position may hold
+        a character reference (``R&amp;D``) that a model quotes either way.
+        """
+        for form in (position, as_shown(position)):
+            # A space written as a reference must not lengthen a one-letter position.
+            spaced = " ".join(_comparable(form).split())
+            if len(spaced) >= _MIN_POSITION:
+                key = spaced if _is_acronym(spaced) else spaced.casefold()
+                _, holders = self._positions.setdefault(key, (spaced, set()))
+                holders.add(participant.number)
 
     def _note_name_forms(self, owner: _Participant, name: str) -> None:
         """Record the forms of a new participant's name that the trace is searched for.
@@ -600,10 +611,11 @@ class TurnRoster:
         in the rest of the trace under that label. A name the roster knows keeps its label,
         whatever position the row gives it.
 
-        :param head: What stands between ``- `` and ``: `` in an opinion row.
+        :param head: What stands between ``- `` and ``: `` in an opinion row; it is read as
+            the panel shows it.
         :return: The label.
         """
-        text = _comparable(head)
+        text = _comparable(as_shown(head))
         with self._lock:
             for participant in self._by_name.values():
                 if text in participant.heads or text in participant.names:
@@ -719,19 +731,21 @@ def mask_participants(text: str, roster: TurnRoster) -> str:
 
     :param text: Any text. It is read in the form names are compared in (see
         :func:`_comparable`), so a name typed with a combining accent, in full-width letters
-        or with an invisible character in it is found, and the text comes back in that form.
+        or with an invisible character in it is found.
     :param roster: The turn's participants.
     :return: The text with every name replaced by ``Expert N`` and every position by
-        ``[position of Expert N]``, or by ``[position]`` when several hold it.
+        ``[position of Expert N]``, or by ``[position]`` when several hold it, in the form it
+        was read in. When nothing is replaced, the text as it was given.
     """
     matcher = roster.matcher()
     if matcher is None or not text:
         return text
-    text = _comparable(text)
+    read = _comparable(text)
     replacements = matcher.replacements
 
     def replace(match: re.Match[str]) -> str:
         replacement = replacements[(match.lastindex or 1) - 1]
         return match.group(0) if replacement is None else replacement
 
-    return matcher.pattern.sub(replace, text)
+    masked = matcher.pattern.sub(replace, read)
+    return text if masked == read else masked

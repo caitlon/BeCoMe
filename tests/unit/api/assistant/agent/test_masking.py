@@ -806,3 +806,24 @@ def test_a_roster_has_participants_once_it_met_one_in_either_way():
     assert TurnRoster().has_participants is False
     assert _roster("Karel Beneš").has_participants is True
     assert met.has_participants is True
+
+
+def test_a_text_that_names_nobody_comes_back_as_it_was_given():
+    """
+    GIVEN a roster with a participant, and a text with a full-width letter and an ellipsis
+        that names nobody
+    WHEN the participants are masked
+    THEN the text is not rewritten into the form names are compared in
+    """
+    text = "Wait\u2026 \uff38"
+
+    assert mask_participants(text, _roster("Alice Moore")) == text
+
+
+def test_a_position_of_one_shown_character_is_not_searched_for():
+    """
+    GIVEN a position that is one letter and a space written as a reference
+    WHEN a text holds that letter alone
+    THEN it stays
+    """
+    assert mask_participants("n = 5", _roster(("Alice Moore", "n&nbsp;"))) == "n = 5"

@@ -1009,6 +1009,15 @@ class TestOtherScript:
             pytest.param("Karel Beneš", "q", "q", "Карел Бенеш", "Карел", id="answer"),
             pytest.param("Карел Бенеш", "q", "q", "a", "Карел", id="roster name"),
             pytest.param("Karel Beneš", "q", {"Карел": 1}, "a", "Карел", id="dict key"),
+            pytest.param(
+                "Karel Beneš",
+                "q",
+                "q",
+                "&#1050;&#1072;&#1088;&#1077;&#1083;",
+                "&#1050;",
+                id="numbered references",
+            ),
+            pytest.param("Karel Beneš", "q", "q", "&ZHcy;", "&ZHcy;", id="named reference"),
         ],
     )
     def test_another_script_anywhere_drops_the_trace_with_one_info_record(
@@ -1058,7 +1067,9 @@ class TestOtherScript:
         WHEN the turn ends
         THEN it is sent with the name masked, and no drop is logged
         """
-        question = "Řekni, čo ťa trápi: zażółć, Straße, Δmax, ΓΩMean, 5 \u00b5s, Karel Beneš"
+        question = (
+            "Řekni, čo ťa trápi: zażółć, Straße, Δmax, &Delta;max, ΓΩMean, 5 \u00b5s, Karel Beneš"
+        )
         run = tracing.start_turn(_enabled_settings(), question, self._roster())
 
         with captured_log_records("api.assistant.agent.tracing") as records:
@@ -1203,6 +1214,170 @@ class TestOtherScript:
         error = "TypeError" if unreadable == "tuple key" else "ValueError"
         assert self._reasons(records, logging.WARNING) == [(event, error)]
         assert bool(client.bodies) is not participants
+
+
+_VALUES = "lower=37.00, peak=42.00, upper=47.00, centroid=42.00"
+_ZDENKA = ("Zdenka Vymyslena", "Chief Tester")
+
+
+def _experts(*specs: tuple[str, str]) -> TurnRoster:
+    """Build a roster from (name, position) pairs."""
+    roster = TurnRoster()
+    roster.add([_opinion(name).model_copy(update={"position": pos}) for name, pos in specs])
+    return roster
+
+
+def _rows(*heads: str, count_line: str = "Number of opinions: ") -> str:
+    """Write an opinions block with the given row heads."""
+    lines = [f"{count_line}{len(heads)}", *(f"- {head}: {_VALUES}" for head in heads)]
+    return "\n".join(lines)
+
+
+class TestShownText:
+    """A string is masked as the chat panel shows it, character references decoded."""
+
+    @pytest.mark.parametrize(
+        ("experts", "text", "expected"),
+        [
+            pytest.param([_ZDENKA], "&#90;denka Vymyslena", "Expert 1", id="first letter"),
+            pytest.param([_ZDENKA], "Zdenka V&#121;myslena", "Expert 1", id="inside a word"),
+            pytest.param(
+                [_ZDENKA], "Chief&#32;Tester", "[position of Expert 1]", id="space of position"
+            ),
+            pytest.param([_ZDENKA], "Zdenka&nbsp;Vymyslena", "Expert 1", id="no-break space"),
+            pytest.param([_ZDENKA], "&#x5A;denka", "Expert 1", id="hexadecimal"),
+            pytest.param([("Jan Novák", "")], "Nov&aacute;k", "Expert 1", id="named"),
+            pytest.param([_ZDENKA], "`&#90;denka`", "`Expert 1`", id="code span"),
+            pytest.param(
+                [_ZDENKA], "Zdenka V&#8203;ymyslena", "Expert 1", id="zero-width reference"
+            ),
+            pytest.param([_ZDENKA], "Zdenka V&#x202E;ymyslena", "Expert 1", id="override ref"),
+            pytest.param([_ZDENKA], "&#9\u200b0;denka", "Expert 1", id="invisible in reference"),
+            pytest.param([_ZDENKA], "Zdenka V\u202eymyslena", "Expert 1", id="raw override"),
+            pytest.param(
+                [_ZDENKA],
+                "a &amp; b &lt; c, &#90;denka",
+                "a & b < c, Expert 1",
+                id="other references",
+            ),
+            pytest.param(
+                [("Zdenka Vymyslena", "R&amp;D")],
+                "Zdenka Vymyslena, R&amp;D",
+                "Expert 1, [position of Expert 1]",
+                id="stored reference beside a name",
+            ),
+            pytest.param(
+                [("Zdenka Vymyslena", "R&amp;D")],
+                "R&amp;D",
+                "[position of Expert 1]",
+                id="stored reference alone",
+            ),
+            pytest.param(
+                [("Jan Novák", ""), ("Petr Novák", "")],
+                "Petr Nov&aacute;k",
+                "Expert 2",
+                id="one of two surnames",
+            ),
+            pytest.param([("Eta", "")], "&Eta;", "&Expert 1;", id="name of an entity"),
+        ],
+    )
+    def test_a_participant_written_with_references_is_hidden(self, experts, text, expected):
+        """
+        GIVEN a roster, and a string that writes a name or a position with character
+            references or invisible characters
+        WHEN the string is masked
+        THEN it holds the label where the panel shows the name, and the rest decoded
+        """
+        assert tracing._mask_text(text, _experts(*experts)) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "Č a &amp; b\u2026",
+            "Č 5&nbsp;%\u2026",
+            "Č &amp;\u2026",
+            "&amp;#90;denka",
+        ],
+    )
+    def test_a_string_that_hides_nothing_stays_as_written(self, text):
+        """
+        GIVEN a roster with a participant, and a string with references whose shown form
+            names nobody
+        WHEN the string is masked
+        THEN it comes back exactly as written
+        """
+        assert tracing._mask_text(text, _experts(_ZDENKA)) == text
+
+    def test_a_known_experts_row_written_with_references_keeps_the_label(self):
+        """
+        GIVEN a roster where Zdenka is the second expert, and a row that writes her name with
+            a reference
+        WHEN the block is masked
+        THEN the row has her label
+        """
+        roster = _experts(("Jan Novák", ""), _ZDENKA)
+
+        masked = tracing._mask_text(_rows("Zd&#101;nka Vymyslena (Chief Tester)"), roster)
+
+        assert masked == _rows("Expert 2")
+
+    def test_a_block_that_is_one_only_once_decoded_is_masked(self):
+        """
+        GIVEN a count line that writes its space as a reference, above a known expert's row
+            and a stranger's
+        WHEN the string is masked
+        THEN both rows have labels
+        """
+        text = _rows(
+            "Zdenka Vymyslena (Chief Tester)",
+            "Stranger Unknown (Hydrologist)",
+            count_line="Number of opinions:&#32;",
+        )
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert masked == _rows("Expert 1", "Expert 2")
+
+    def test_a_reference_to_a_line_break_in_a_row_leaves_the_next_row_masked(self):
+        """
+        GIVEN a block where one position holds a reference to a line break, and a known name
+            after the block
+        WHEN the string is masked
+        THEN every row has a label, the one below the reference too
+        """
+        text = _rows("First Stranger (Boss&#10;x)", "Second Stranger") + "\nZdenka Vymyslena"
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert masked == _rows("Expert 2", "Expert 3") + "\nExpert 1"
+
+    @pytest.mark.parametrize(
+        "block",
+        [
+            pytest.param(_rows("Str&#97;nger Unknown"), id="head with a reference"),
+            pytest.param(
+                _rows("Stranger Unknown", count_line="Number of opinions:&#32;"),
+                id="count line with a reference",
+            ),
+        ],
+    )
+    def test_a_strangers_name_is_hidden_in_an_earlier_call(self, clients, block):
+        """
+        GIVEN a turn whose question names a stranger, whom only a later run's block, written
+            with a reference, introduces to the roster
+        WHEN the turn ends
+        THEN the question is masked
+        """
+        settings = _enabled_settings()
+        run = tracing.start_turn(settings, "What does Stranger Unknown think?", TurnRoster())
+        with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={}) as span:
+            span.end(outputs={"block": block})
+
+        tracing.end_turn(run, outputs={"answer": "a"})
+
+        question = json.loads(clients[0].bodies[0])["inputs"]["question"]
+        assert question == "What does Expert 1 think?"
+        assert "Unknown" not in "\n".join(clients[0].bodies)
 
 
 class TestShutdownTracing:

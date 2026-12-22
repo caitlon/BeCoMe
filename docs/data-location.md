@@ -63,7 +63,8 @@ project. Its roster includes every expert of the project the turn is about, also
 objected to the assistant.
 
 A name is replaced as the whole name and as each of its words, in the Czech case forms and without
-diacritics. A position is replaced only as the whole phrase.
+diacritics. A position is replaced only as the whole phrase. A name or a position written with
+HTML character references, which the chat panel shows decoded, is replaced too.
 
 These pass unmasked:
 
