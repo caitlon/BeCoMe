@@ -60,8 +60,18 @@ def test_each_exception_still_matches_its_pin() -> None:
 
     assert stale == [], (
         f"The pin moved for {stale}: check whether the advisory still applies, then remove the "
-        "exception from ci.yml and ACCEPTED, or update the pin in ACCEPTED."
+        "exception from ci.yml and ACCEPTED and its import ban from pyproject.toml, or update "
+        "the pin in ACCEPTED."
     )
+
+
+def test_imagemath_is_banned_exactly_while_its_advisory_is_accepted() -> None:
+    """GIVEN pyproject.toml WHEN the ruff bans are read THEN ImageMath's follows the exception."""
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+    banned = config["tool"]["ruff"]["lint"]["flake8-tidy-imports"]["banned-api"]
+
+    assert ("PIL.ImageMath" in banned) == ("GHSA-rr9w-vmjp-9cg9" in ACCEPTED)
 
 
 @pytest.mark.parametrize(
