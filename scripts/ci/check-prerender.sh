@@ -23,8 +23,7 @@ set -euo pipefail
 # Image checks (--docker): builds the frontend image, runs it, and fetches pages over HTTP to
 # prove that nginx answers without a redirect, with the security headers, with no version in the
 # Server header, with no-cache on the HTML, the prerendered page for a public route, the shell
-# for each app route of the nginx allowlist (read from frontend/nginx.conf, with a number in place
-# of a project id, so a route added there is fetched without touching this script) and for
+# for each app route of the nginx allowlist (with a number in place of a project id) and for
 # /profile/ with its trailing slash, a real 404 with the not-found page for an unknown path and an
 # unknown case study, and a plain 404 with the security headers for a missing asset, also one
 # under an allowlisted prefix (/projects/x.js), and a real 404 for an allowlisted route, a project
@@ -107,7 +106,6 @@ node --input-type=module -e '
     process.exit(2);
   };
   const conf = readFileSync(process.argv[1], "utf8");
-  // The greedy group keeps a nested one whole, so it is refused below instead of cut short.
   const lines = [...conf.matchAll(/^[ \t]*location[ \t]+~[ \t]+\^\/\((.*)\)\/\?\\z\s*\{/gm)];
   if (lines.length === 0) stop("frontend/nginx.conf has no allowlist location line");
   if (lines.length > 1) stop(`frontend/nginx.conf has ${lines.length} allowlist location lines`);

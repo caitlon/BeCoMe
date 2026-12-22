@@ -155,11 +155,11 @@ def test_repository_allowlist_is_read_whole(tmp_path: Path) -> None:
 
 def test_route_added_to_the_allowlist_alone_is_fetched(tmp_path: Path) -> None:
     """GIVEN two routes added to nginx.conf only, WHEN checking the image, THEN both are fetched."""
-    conf = _replaced("|onboarding)", r"|onboarding|billing|teams/[^/\s]+/members)")
+    conf = _replaced("|onboarding)", r"|onboarding|billing|teams/[^/\s]+/members/[^/\s]+)")
 
     result = _check(tmp_path, conf, "--docker")
 
-    expected = [*SAMPLE_ROUTES, "/billing", "/teams/123/members"]
+    expected = [*SAMPLE_ROUTES, "/billing", "/teams/123/members/123"]
     assert sorted(result.app_routes) == sorted(expected), result.process.stderr
 
 
