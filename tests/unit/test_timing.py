@@ -185,16 +185,16 @@ class TestBestOfThree:
 
 
 class TestExtraRounds:
-    """Further rounds run only while the growth is over the limit, up to twelve in all."""
+    """Further rounds run only while the growth is over the limit, up to twelve or 10 s."""
 
     @pytest.mark.parametrize("fast", [4, 8, 12])
     def test_the_check_goes_on_until_a_full_run_is_fast_enough(self, monkeypatch, fast):
         """
-        GIVEN full runs that are far too slow until round 4, 8 or 12
+        GIVEN full runs that are too slow until round 4, 8 or 12
         WHEN the growth is checked
         THEN the check passes in that round and runs no further one
         """
-        assert len(_check(monkeypatch, [0.01], [2.0] * (fast - 1) + [0.16])) == 2 * fast
+        assert len(_check(monkeypatch, [0.01], [0.8] * (fast - 1) + [0.16])) == 2 * fast
 
     def test_growth_in_every_round_fails_after_twelve(self, monkeypatch):
         """
@@ -208,6 +208,44 @@ class TestExtraRounds:
             _check(monkeypatch, [0.01], [0.65], lengths=lengths)
 
         assert lengths == [100, 1600] * 12
+
+    @pytest.mark.parametrize(
+        ("full", "rounds"),
+        [
+            pytest.param(4.0, 3, id="over-in-the-first-three"),
+            pytest.param(2.4, 5, id="over-in-the-fifth"),
+            pytest.param(0.84, 12, id="over-in-the-twelfth"),
+        ],
+    )
+    def test_no_further_round_starts_once_the_runs_have_taken_ten_seconds(
+        self, monkeypatch, full, rounds
+    ):
+        """
+        GIVEN growth over the limit in every round, and rounds that pass 10 s together in the
+            third, the fifth or the twelfth
+        WHEN the growth is checked
+        THEN the check fails after that round, and never before the third
+        """
+        lengths: list[int] = []
+
+        with pytest.raises(AssertionError, match="against"):
+            _check(monkeypatch, [0.01], [full], lengths=lengths)
+
+        assert len(lengths) == 2 * rounds
+
+    def test_the_short_runs_count_towards_the_ten_seconds(self, monkeypatch):
+        """
+        GIVEN growth over the limit in every round, and full runs that take under 10 s in nine
+            rounds, but over 10 s together with the short ones
+        WHEN the growth is checked
+        THEN the check fails after nine rounds
+        """
+        lengths: list[int] = []
+
+        with pytest.raises(AssertionError, match="against"):
+            _check(monkeypatch, [0.016], [1.1], lengths=lengths)
+
+        assert len(lengths) == 2 * 9
 
     def test_a_slow_short_run_in_a_later_round_does_not_end_the_check(self, monkeypatch):
         """
@@ -346,7 +384,7 @@ class TestRealReaders:
     @pytest.mark.parametrize(
         ("run", "size", "short_size"),
         [
-            pytest.param(_quadratic, 3200, 200, id="in-python"),
+            pytest.param(_quadratic, 4800, 300, id="in-python"),
             pytest.param(_quadratic_in_the_regex_engine, 20_000, 1250, id="in-the-regex-engine"),
         ],
     )
