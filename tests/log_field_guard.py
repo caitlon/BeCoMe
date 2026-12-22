@@ -42,7 +42,6 @@ FORBIDDEN_KEY_PARTS = (
     "otp",
     "session id",
     "email",
-    "e mail",
     "user name",
     "phone",
 )
@@ -72,6 +71,8 @@ ALLOWED_KEYS = frozenset(
 )
 
 _SEPARATORS = re.compile(r"[^a-z0-9]+")
+# ``e_mail`` at the start of a word: in ``welcome_mail`` the ``e`` belongs to the word before.
+_SPLIT_EMAIL = re.compile(r"(?<![a-z0-9])e_mail")
 _INSTALLED_MARK = "_become_log_field_guard"
 
 # ``logger: path of the field`` for each forbidden field emitted and not yet reported.
@@ -85,7 +86,7 @@ def names_forbidden_part(key: str) -> bool:
     :param key: Name of a log field, in any spelling.
     :return: Whether one of :data:`FORBIDDEN_KEY_PARTS` matches it.
     """
-    name = _SEPARATORS.sub("_", key.lower())
+    name = _SPLIT_EMAIL.sub("email", _SEPARATORS.sub("_", key.lower()))
     for word in ORDINARY_WORDS:
         name = name.replace(word, "")
     return any(
@@ -119,7 +120,7 @@ def forbidden_paths(value: object, path: str = "") -> Iterator[str]:
             if is_forbidden(str(key)):
                 yield where
             yield from forbidden_paths(inner, where)
-    elif isinstance(value, Collection) and not isinstance(value, (str, bytes, bytearray)):
+    elif isinstance(value, Collection) and not isinstance(value, str):
         for inner in value:
             yield from forbidden_paths(inner, f"{path}[]")
 

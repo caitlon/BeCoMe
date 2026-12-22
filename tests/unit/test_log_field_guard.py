@@ -92,6 +92,7 @@ class TestFieldNames:
             "JWTValue",
             "userName",
             "e-mail",
+            "user_e_mail",
             "phonenumber",
             "Set-Cookie",
             "totp_code",
@@ -120,6 +121,7 @@ class TestFieldNames:
             "microphone",
             "hotpath_ms",
             "robot_path",
+            "welcome_mail_sent",
             "key",
             "key_prefix",
             "session_count",
@@ -228,6 +230,25 @@ class TestEmittedRecords:
 
         result.assert_outcomes(passed=2, errors=1)
         result.stdout.fnmatch_lines(["*forbidden log field(s): api.x: context.token*"])
+
+    def test_a_test_that_raises_the_level_does_not_blind_the_next(self, pytester):
+        """GIVEN a test that leaves WARNING, WHEN the next logs a bad DEBUG field, THEN that one fails."""
+        pytester.makeconftest(_CONFTEST)
+        pytester.makepyfile(
+            """
+            import logging
+
+            def test_first():
+                logging.getLogger("api").setLevel(logging.WARNING)
+
+            def test_second():
+                logging.getLogger("api.x").debug("m", extra={"token": 1})
+            """
+        )
+
+        result = pytester.runpytest_inprocess(*_INNER_ARGS)
+
+        result.assert_outcomes(passed=2, errors=1)
 
     def test_a_forbidden_field_emitted_after_the_last_test_fails_the_run(self, pytester):
         """GIVEN a session fixture that logs at teardown, WHEN the run ends, THEN the run fails."""
