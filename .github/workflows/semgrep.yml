@@ -2,8 +2,8 @@ name: Semgrep
 
 # Static analysis and supply chain scanning through the Semgrep AppSec Platform.
 # On a pull request `semgrep ci` reports only what the diff adds; the weekly and the manual
-# runs scan the whole tree. Findings and triage live on the platform. On a pull request the
-# `semgrep-comment` job posts one summary comment, kept up to date on every push.
+# runs scan the whole tree. Findings and triage live on the platform. On a pull request two more
+# jobs build one summary comment and post it, kept up to date on every push.
 #
 # There is deliberately no push trigger, not even for a change to this file. Railway deploys
 # a `dev` commit only after the checks on it pass, so a red full scan there would hold the
@@ -152,18 +152,12 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
 
-  # Finding messages and code lines are left out of the comment on purpose: only the path,
-  # the line, the rule id, the severity and the confidence reach it, and for a scan error the
-  # path and its line ranges. Whether the scan blocks is read from its exit code, never worked
-  # out from the findings, so the platform policy is not copied into the logic here. A path is
-  # repository content the pull request controls, so it is stripped of backticks, backslashes
-  # and control characters and its pipes are escaped before it enters Markdown. The comment is
-  # found by its hidden marker and by its author, so a comment quoting the marker is never
-  # overwritten.
+  # `scripts/ci/scan_summary.py` builds the text, in a job that may not write anything: the
+  # script comes from the pull request's own checkout. The job after it only posts the text.
   # `!cancelled()` rather than `always()`: a run cancelled by a newer push must not touch
   # the shared comment.
-  semgrep-comment:
-    name: semgrep/comment
+  semgrep-summary:
+    name: semgrep/summary
     needs: semgrep
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -173,137 +167,61 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     permissions:
       contents: read
-      pull-requests: write
+    outputs:
+      body: ${{ steps.build.outputs.body }}
 
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
       - name: Download Semgrep results
         continue-on-error: true
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: semgrep-results
-          path: results
+          path: ${{ runner.temp }}/results
 
+      # The report lies outside the checkout, so no file of the pull request passes for it.
+      # The delimiter is random, so no line of the text can end the output early.
+      - name: Build the summary comment
+        id: build
+        env:
+          SCAN_EXIT: ${{ needs.semgrep.outputs.exit_code }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPORT: ${{ runner.temp }}/results/semgrep-summary.json
+        run: |
+          python3 -I scripts/ci/scan_summary.py --semgrep-report "$REPORT" \
+            --semgrep-exit "$SCAN_EXIT" --run-url "$RUN_URL" --output comment.md
+          delimiter="body-$(openssl rand -hex 16)"
+          {
+            echo "body<<$delimiter"
+            cat comment.md
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+  # The comment is found by its hidden marker and by its author, so a comment quoting the
+  # marker is never overwritten. The condition names the result of the job before, because
+  # the default one skips this job whenever the scan is red.
+  semgrep-comment:
+    name: semgrep/comment
+    needs: semgrep-summary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: "!cancelled() && needs.semgrep-summary.result == 'success'"
+    permissions:
+      pull-requests: write
+
+    steps:
       - name: Post the summary comment
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SCAN_EXIT: ${{ needs.semgrep.outputs.exit_code }}
+          BODY: ${{ needs.semgrep-summary.outputs.body }}
         run: |
           marker='<!-- semgrep-summary -->'
-          platform='https://semgrep.dev/orgs/-/findings'
-          data=''
-          # 1 is a scan that blocks. 0 is one that does not, or that could not run and left no
-          # report. Without either code the scan job stopped early, and a report found then can
-          # be an earlier attempt's, so it is not read.
-          if { [ "$SCAN_EXIT" = 0 ] || [ "$SCAN_EXIT" = 1 ]; } &&
-            [ -f results/semgrep-summary.json ]; then
-            data=$(jq -ce 'select((.results | type) == "array" and (.errors | type) == "array")' \
-              results/semgrep-summary.json 2>/dev/null) || data=''
-          fi
-          if [ -n "$data" ]; then
-            total=$(jq '.results | length' <<< "$data")
-            # A parse error (PartialParsing, a syntax error or an AST builder error) is a file
-            # Semgrep could only partly parse: those are grouped by file with their distinct
-            # line ranges. Every other error counts as an other scan error. One jq call defines
-            # the predicate once, so the two counts cannot drop or double-count an error.
-            split=$(jq -c 'def parse_error: type == "object" and (.path | type) == "string" and (.path | length) > 0 and (.type | IN("PartialParsing", "Syntax error", "Lexical error", "Other syntax error", "AST builder error"));
-              {files: ([.errors[] | select(parse_error)]
-                | group_by(.path)
-                | map({path: .[0].path, lines: ([.[] | (.lines | if type == "array" then .[] else empty end)
-                  | select(type == "array" and length == 2 and all(.[]; type == "number"))] | unique)})),
-               other: ([.errors[] | select(parse_error | not)] | length)}' <<< "$data")
-            files=$(jq -c '.files' <<< "$split")
-            partial=$(jq '.files | length' <<< "$split")
-            other=$(jq '.other' <<< "$split")
-            if [ "$total" -eq 0 ]; then
-              found='no new findings'
-            elif [ "$total" -eq 1 ]; then
-              found='1 new finding'
-            else
-              found="$total new findings"
-            fi
-            if [ "$SCAN_EXIT" = 0 ]; then
-              title="Semgrep: $found"
-            elif [ "$total" -eq 0 ]; then
-              title='Semgrep blocks this pull request'
-            else
-              title="Semgrep blocks this pull request: $found"
-            fi
-            if [ "$partial" -eq 1 ]; then
-              title="$title, 1 file only partly scanned"
-            elif [ "$partial" -gt 1 ]; then
-              title="$title, $partial files only partly scanned"
-            fi
-            if [ "$other" -eq 1 ]; then
-              title="$title, 1 other scan error"
-            elif [ "$other" -gt 1 ]; then
-              title="$title, $other other scan errors"
-            fi
-            {
-              echo "$marker"
-              echo "### $title"
-              if [ "$total" -gt 0 ]; then
-                echo
-                echo '| Severity | Count |'
-                echo '| --- | --- |'
-                jq -r '["CRITICAL", "ERROR", "HIGH", "WARNING", "MEDIUM", "LOW", "INFO"] as $order
-                  | .results | group_by(.extra.severity)
-                  | map({s: .[0].extra.severity, n: length})
-                  | sort_by(.s as $s | [($order | index($s) // 99), ($s | tostring | ascii_downcase)])
-                  | .[] | "| \(.s | tostring | ascii_downcase | .[:1] as $h | ($h | ascii_upcase) + .[1:]) | \(.n) |"' <<< "$data"
-              fi
-              # Files Semgrep only partly parsed get their own table, so a path never sits
-              # under the severity table's Count header.
-              if [ "$partial" -gt 0 ]; then
-                echo
-                echo '| Not fully parsed | Lines |'
-                echo '| --- | --- |'
-                jq -r 'def clean: tostring | gsub("[`\\\\\\x00-\\x1f\\x7f]"; "") | gsub("[|]"; "\\|");
-                  def ranges: map(if .[0] == .[1] then (.[0] | tostring) else "\(.[0])-\(.[1])" end) as $r
-                    | if length == 0 then "-" else ($r | join(", ")) end;
-                  .[:10][] | "| `\(.path | clean)` | \(.lines | ranges) |"' <<< "$files"
-                if [ "$partial" -gt 10 ]; then
-                  echo "| ... and $((partial - 10)) more | |"
-                fi
-                echo
-                echo 'Semgrep could not parse these lines, so no rule looked at them. The base commit is scanned too, so a range can refer to the file before this pull request.'
-              fi
-              if [ "$other" -gt 0 ]; then
-                echo
-                echo "Other scan errors: $other."
-              fi
-              if [ "$total" -gt 0 ]; then
-                echo
-                jq -r '.results[:10][] | "- `\(.path | tostring | gsub("[`\\\\\\x00-\\x1f\\x7f]"; "")):\(.start.line)` \(.check_id | gsub("`"; "")) (\(.extra.severity), confidence \(.extra.confidence // "unknown"))"' <<< "$data"
-                if [ "$total" -gt 10 ]; then
-                  echo "- ... and $((total - 10)) more"
-                fi
-              fi
-              echo
-              echo "[Workflow run]($RUN_URL) | [Findings on the platform]($platform)"
-            } > comment.md
-          elif [ "$SCAN_EXIT" = 1 ]; then
-            {
-              echo "$marker"
-              echo '### Semgrep blocks this pull request'
-              echo
-              echo "See the [workflow run]($RUN_URL) or the [platform]($platform) for the findings."
-            } > comment.md
-          else
-            title='Semgrep: the scan failed'
-            if [ "$SCAN_EXIT" = 0 ]; then
-              title='Semgrep: the scan produced no result'
-            fi
-            {
-              echo "$marker"
-              echo "### $title"
-              echo
-              echo "See the [workflow run]($RUN_URL) for the reason."
-            } > comment.md
-          fi
-
+          printf '%s\n' "$BODY" > comment.md
           comments=$(gh api --paginate "repos/$REPO/issues/$PR_NUMBER/comments" \
             --jq ".[] | select(.user.login == \"github-actions[bot]\" and (.body | contains(\"$marker\"))) | .id")
           existing=$(echo "$comments" | head -n 1)
