@@ -1,8 +1,8 @@
 """Post-generation checks on an assistant answer: its citations and its numbers.
 
-Pure text functions: no model calls and no retries. The only assistant module they import is
-`api.assistant.agent.list_numbering`, which needs markdown-it-py from the `assistant` extra, so
-an offline evaluation script can use them wherever that extra is installed.
+Pure text functions: no model calls and no retries. The only assistant modules they import
+read the markdown of an answer; they need markdown-it-py from the `assistant` extra, so an offline
+evaluation script can use them wherever that extra is installed.
 """
 
 import logging
@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
 from functools import lru_cache
 
+from api.assistant.agent.inline_markup import inline_markup, without_prefixes
 from api.assistant.agent.list_numbering import break_ranges, inline_ranges
 from api.utils.invisible import strip_invisible
 
@@ -507,37 +508,6 @@ def _scan_numbers(text: str) -> list[_Token]:
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
-# What decides whether a mark is emphasis: a backslash and what it escapes, the backticks of a code
-# span, an angle bracket, a square one, or a run.
-_EMPHASIS_TOKEN = re.compile(r"\\.|`+|!?\[|[<\]]|\*+|_+")
-_TICKS = re.compile(r"`+")
-# The quote and list marks that start a block, and a quote mark that starts another line of it.
-_BLOCK_PREFIX = re.compile(r"(?:[ \t]*(?:>|(?:[-+*]|[0-9]{1,9}[.)])[ \t]))+")
-_QUOTE_MARK = re.compile(r"[ \t]*>")
-# An autolink, whose brackets the panel does not show, or a tag, a comment and the like, which it
-# shows as written, by CommonMark's rules.
-_DOMAIN = r"[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?"
-_RAW_INLINE = re.compile(
-    rf"""<(?:([A-Za-z][A-Za-z0-9+.\-]{{1,31}}:[^\s<>]*
-      |[A-Za-z0-9_.!\#$%&'*+/=?^`{{|}}~\-]+@{_DOMAIN}(?:\.{_DOMAIN})*)
-    |[A-Za-z][A-Za-z0-9\-]*
-      (?:\s+[A-Za-z_:][A-Za-z0-9_.:\-]*(?:\s*=\s*(?:[^\s"'=<>`]+|'[^']*'|"[^"]*"))?)*\s*/?
-    |/[A-Za-z][A-Za-z0-9\-]*\s*
-    |!--(?!-?>)(?:(?!-->|<!--).)*--|\?(?:(?!\?>|<\?).)*\?|![A-Za-z][^<>]*)>""",
-    re.VERBOSE | re.DOTALL,
-)
-# The target of a link: an address, in angle brackets or with parentheses nested in it, then a
-# title. The blanks are possessive, so that a long run of them is read once.
-_NESTED = r"\((?:\\.|[^\s()\\])*\)"
-for _ in range(2):
-    _NESTED = rf"\((?:\\.|[^\s()\\]|{_NESTED})*\)"
-_TARGET = re.compile(
-    rf"""\(\s*+
-    (?:(?:<(?:\\.|[^<>\n\\])*>|(?!<)(?:\\.|[^\s()\\]|{_NESTED})+)
-      (?:\s++(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?
-    )?\s*+\)""",
-    re.VERBOSE,
-)
 # An amount that a currency sign after it belongs to: a digit, the ``,-`` of a whole price, what
 # closes around it, a word for thousands, millions or billions, and blanks.
 _CLOSING = "[*_`\"'\u201c\u201d\u00bb)\\]]{0,6}"
@@ -589,7 +559,7 @@ def _flank_class(char: str) -> int:
     return _PUNCTUATION if category[0] in "PS" or category == "Cn" else _OTHER
 
 
-def _flanks(text: str, start: int, end: int, opens_line: bool = False) -> tuple[bool, bool]:
+def _flanks(text: str, start: int, end: int) -> tuple[bool, bool]:
     """Tell whether an emphasis run can open emphasis and whether it can close it.
 
     A star run can open when it is left-flanking (the next character is no whitespace, and is no
@@ -601,10 +571,9 @@ def _flanks(text: str, start: int, end: int, opens_line: bool = False) -> tuple[
     :param text: The text, with the invisible characters already removed.
     :param start: Index of the run's first character, a star or an underscore.
     :param end: Index after the run's last character.
-    :param opens_line: Whether only quote and list marks stand before the run on its line.
     :return: ``(can_open, can_close)``.
     """
-    before = _flank_class(text[start - 1]) if start and not opens_line else _WHITESPACE
+    before = _flank_class(text[start - 1]) if start else _WHITESPACE
     after = _flank_class(text[end]) if end < len(text) else _WHITESPACE
     opens = not after or (after == _PUNCTUATION and before)
     closes = not before or (before == _PUNCTUATION and after)
@@ -700,126 +669,55 @@ def _emphasis_runs(text: str) -> dict[int, tuple[int, bool]]:
         blocks = inline_ranges(text)
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
-    return {end: run for block in blocks for end, run in _BlockReader(text, *block).read()}
+    text = without_prefixes(text, blocks)
+    return {end: run for block in blocks for end, run in _block_runs(text, *block)}
 
 
-class _BlockReader:
-    """Reads the emphasis runs of one paragraph or heading.
+def _block_runs(text: str, start: int, stop: int) -> Iterator[tuple[int, tuple[int, bool]]]:
+    """Read the emphasis runs of one paragraph or heading.
 
-    A code span, a tag, an autolink and the target of a link are passed over. A run in the text of a
-    link pairs inside it only, and the runs around the link pair across it. The target of a link
-    and an image are not shown, so what is before a minus that follows is the end of the link's
-    text, or what stands before the image.
-    """
+    A run in the text of a link pairs inside it only, and the runs around the link pair across it.
+    The target of a link, an image and the brackets of an autolink are not shown, so what is before
+    a minus that follows one is the last character that is.
 
-    def __init__(self, text: str, start: int, stop: int) -> None:
-        """Start before the first character of the block.
-
-        :param text: The text.
-        :param start: Where the block starts.
-        :param stop: Where it ends.
-        """
-        self._text = text
-        self._position = start
-        self._stop = stop
-        self._lines = _line_starts(text, start, stop)
-        self._ticks: dict[int, list[int]] = {}
-        for found in _TICKS.finditer(text, start, stop):
-            self._ticks.setdefault(len(found[0]), []).append(found.start())
-        self._runs: list[tuple[int, int]] = []
-        # Each bracket a link may start at, and how many runs came before it.
-        self._brackets: list[tuple[int, int]] = []
-        self._image = (0, 0)  # The last image, which leaves the text of a link around it empty.
-
-    def read(self) -> Iterator[tuple[int, tuple[int, bool]]]:
-        """Read the block.
-
-        :return: The end of each run, with its start and whether it makes a minus after it a sign. A
-            link's target counts as a run that leaves the sign to what is before it.
-        """
-        while token := _EMPHASIS_TOKEN.search(self._text, self._position, self._stop):
-            at, self._position = token.span()
-            mark = self._text[at]
-            if mark == "`":
-                self._pass_code(self._position - at)
-            elif mark == "<":
-                yield from self._pass_raw(at)
-            elif mark in "![":
-                self._brackets.append((at, len(self._runs)))
-            elif mark == "]" and self._brackets:
-                yield from self._close_link(at)
-            elif mark in "*_":
-                self._runs.append((at, self._position))
-        yield from _paired_runs(self._text, self._runs, self._lines)
-
-    def _pass_code(self, size: int) -> None:
-        """Move past the code span that ``size`` backticks open, if as many close it."""
-        starts = self._ticks.get(size, [])
-        later = bisect_left(starts, self._position)
-        if later < len(starts):
-            self._position = starts[later] + size
-
-    def _pass_raw(self, at: int) -> Iterator[tuple[int, tuple[int, bool]]]:
-        """Move past a tag or an autolink; the closing bracket of an autolink is not shown."""
-        raw = _RAW_INLINE.match(self._text, at, self._stop)
-        if raw:
-            self._position = raw.end()
-            if raw[1]:
-                yield self._position, (self._position - 1, False)
-
-    def _close_link(self, at: int) -> Iterator[tuple[int, tuple[int, bool]]]:
-        """Close the last open bracket, and read the link or the image it ends, if it ends one."""
-        opening, before = self._brackets.pop()
-        target = _TARGET.match(self._text, self._position, self._stop)
-        if target is None:
-            return
-        yield from _paired_runs(self._text, self._runs[before:], self._lines)
-        del self._runs[before:]
-        self._position = target.end()
-        is_image = self._text[opening] == "!"
-        shows_nothing = is_image or opening + 1 == at or self._image == (opening + 1, at)
-        yield self._position, (opening if shows_nothing else at, False)
-        if is_image:
-            self._image = (opening, self._position)
-        else:
-            self._brackets.clear()  # A link holds no other link.
-
-
-def _line_starts(text: str, start: int, stop: int) -> set[int]:
-    """Find where the text of each line of a block starts, behind its quote and list marks.
-
-    :param text: The text.
+    :param text: The text, with blanks for its quote and list marks (see :func:`without_prefixes`).
     :param start: Where the block starts.
     :param stop: Where it ends.
-    :return: The start of each line's text; only the first line can hold list marks.
+    :return: The end of each run, with its start and whether it makes a minus after it a sign. An
+        end that is not shown counts as a run that leaves the sign to what is before it.
     """
-    prefix = _BLOCK_PREFIX.match(text, start, stop)
-    quotes = prefix[0].count(">") if prefix else 0
-    starts = {prefix.end() if prefix else start}
-    while quotes and (start := text.find("\n", start, stop) + 1):
-        at = start
-        for _ in range(quotes):
-            mark = _QUOTE_MARK.match(text, at, stop)
-            at = mark.end() if mark else at
-        starts.add(at)
-    return starts
+    runs: list[tuple[int, int]] = []
+    image = (0, 0)  # The last image, which leaves the text of a link around it empty.
+    for piece in inline_markup(text, start, stop):
+        if piece.kind == "run":
+            runs.append((piece.start, piece.end))
+        elif piece.kind == "autolink":
+            yield piece.end, (piece.end - 1, False)
+        elif piece.kind in ("link", "image"):
+            first = bisect_left(runs, (piece.start, 0))
+            yield from _paired_runs(text, runs[first:])
+            del runs[first:]
+            inside = (piece.start + 1, piece.text_end)
+            is_image = piece.kind == "image"
+            shows_nothing = is_image or inside[0] == inside[1] or inside == image
+            yield piece.end, (piece.start if shows_nothing else piece.text_end, False)
+            if is_image:
+                image = (piece.start, piece.end)
+    yield from _paired_runs(text, runs)
 
 
-def _paired_runs(
-    text: str, runs: list[tuple[int, int]], lines: set[int]
-) -> Iterator[tuple[int, tuple[int, bool]]]:
+def _paired_runs(text: str, runs: list[tuple[int, int]]) -> Iterator[tuple[int, tuple[int, bool]]]:
     """Pair emphasis runs, and tell of each whether a minus right after it is a sign.
 
     :param text: The text.
     :param runs: The start and the end of each run, in order.
-    :param lines: Where the text of each line starts (see :func:`_line_starts`).
     :return: The end of each run, with its start and whether it makes a minus after it a sign.
     """
     opened: list[_OpenRun] = []
     searched: dict[tuple[str, bool, int], int] = {}
     for start, end in runs:
         mark = text[start]
-        can_open, can_close = _flanks(text, start, end, start in lines)
+        can_open, can_close = _flanks(text, start, end)
         left = end - start
         if can_close:
             left = _close_run(opened, searched, mark, left, can_open)
