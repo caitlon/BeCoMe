@@ -136,8 +136,8 @@ class TestCopies:
     def test_many_copies_and_a_long_answer_take_time_in_proportion_to_the_answer(self):
         """
         GIVEN a hundred copies and an answer of a hundred thousand characters, made once at a
-              quarter of its length and once at its full length
-        WHEN it is checked, each answer read three times and the shortest time kept
+              sixteenth of its length and once at its full length
+        WHEN it is checked, each answer read at least three times and the shortest time kept
         THEN the time grows in proportion to the length
         """
         copies = [f"Project number {i} of the long set" for i in range(100)]

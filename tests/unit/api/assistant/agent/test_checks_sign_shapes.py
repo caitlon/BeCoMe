@@ -255,7 +255,7 @@ class TestWhatTheSignRuleLeaves:
     def test_the_time_grows_with_the_length(self, build, size):
         """
         GIVEN a long answer of the characters the sign rule walks over
-        WHEN its numbers are checked at a quarter of the length and at the full one
+        WHEN its numbers are checked at a sixteenth of the length and at the full one
         THEN the time per character stays about the same
         """
 

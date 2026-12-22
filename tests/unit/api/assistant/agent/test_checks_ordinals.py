@@ -209,10 +209,10 @@ class TestOrdinalRunsInLinearTime:
     @pytest.mark.parametrize("unit", _UNITS)
     def test_a_run_takes_time_in_proportion_to_its_length(self, unit):
         """
-        GIVEN one repeated unit of a run of numbers, made once at 25 000 characters and once at
+        GIVEN one repeated unit of a run of numbers, made once at 6 250 characters and once at
               100 000
         WHEN the numbers are checked, and checked again with a copy of a name, each text read
-             three times and the shortest time kept
+             at least three times and the shortest time kept
         THEN the time grows in proportion to the length
         """
 

@@ -1227,9 +1227,9 @@ class TestAdversarialInputs:
     )
     def test_a_text_of_one_shape_takes_time_in_proportion_to_its_length(self, unit: str):
         """
-        GIVEN one repeated unit, made once at 25 000 characters and once at 100 000
-        WHEN the numbers are checked and the citations are read, each text read three times and
-             the shortest time kept
+        GIVEN one repeated unit, made once at 6 250 characters and once at 100 000
+        WHEN the numbers are checked and the citations are read, each text read at least three
+             times and the shortest time kept
         THEN the time grows in proportion to the length
         """
 

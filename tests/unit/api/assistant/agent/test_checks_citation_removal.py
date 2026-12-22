@@ -612,8 +612,9 @@ class TestCitationStreamFilter:
     def test_a_long_run_of_blanks_arriving_in_pieces_costs_no_more_than_its_length(self):
         """
         GIVEN thousands of pieces of blanks, which are all held back until text follows, made
-              once at a quarter of the run and once at its full length
-        WHEN they are fed through the filter, each run fed three times and the shortest time kept
+              once at a sixteenth of the run and once at its full length
+        WHEN they are fed through the filter, each run fed at least three times and the
+             shortest time kept
         THEN the blanks are let out once the text arrives, and the time grows in proportion to
              the length
         """

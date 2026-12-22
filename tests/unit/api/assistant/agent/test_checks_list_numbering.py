@@ -444,8 +444,9 @@ class TestNumberingIsReadInLinearTime:
     def test_a_long_list_takes_time_in_proportion_to_its_length(self, build, size):
         """
         GIVEN a list of about 100 000 characters, with one number or a new indentation per line,
-              made once at a quarter of its size and once at its full size
-        WHEN the numbers are checked, each list read three times and the shortest time kept
+              made once at a sixteenth of its size and once at its full size
+        WHEN the numbers are checked, each list read at least three times and the shortest
+             time kept
         THEN the time grows in proportion to the length
         """
 
