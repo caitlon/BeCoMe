@@ -1,23 +1,29 @@
 #!/usr/bin/env python3
-r"""Build the body of the pull request comment that sums up the Semgrep and CodeQL results.
+r"""Build the body of the pull request comment that sums up the Semgrep, CodeQL and DAST results.
 
 The script writes Markdown to a file and posts nothing. The Semgrep part comes from the reduced
 report of the scan job and the exit code of the scan. The CodeQL part comes from the code
 scanning API through ``gh``, which takes its token from ``GH_TOKEN``. The script asks again
 until all three languages have reported for the head commit or the wait is over. It counts only
-the alerts that the base branch and ``dev`` do not know yet.
+the alerts that the base branch and ``dev`` do not know yet. The DAST part, for a pull request
+into ``dev``, comes from the checks API: the gate of the DAST job (``.github/dast/gate.py``)
+prints its totals as a notice, which GitHub keeps as an annotation of the job. The script asks
+again until that job is over or a wait of its own, started after CodeQL's, is over.
 
-Only paths, line numbers, rule ids, severities and confidence levels reach the comment, never a
-finding message or a line of code. These values come from outside, so a path is stripped of
-what could end its code span, and what is shown outside a code span keeps only the characters
-of a rule id. The workflow finds the comment to update by the hidden marker on its first line.
+Of Semgrep and CodeQL only paths, line numbers, rule ids, severities and confidence levels reach
+the comment, never a finding message or a line of code. These values come from outside, so a
+path is stripped of what could end its code span, and what is shown outside a code span keeps
+only the characters of a rule id. What the checks API says is just as untrusted: of DAST only
+the names of the three scans as this file holds them, their counts and a link rebuilt from the
+digits of the job's address reach the comment. The workflow finds the comment to update by the
+hidden marker on its first line.
 CI runs the script with the runner's own python3 (3.12), so it stays free of newer syntax.
 
 Usage::
 
     python3 scripts/ci/scan_summary.py --semgrep-report REPORT.json --semgrep-exit CODE \
         --repo OWNER/NAME --pr N --head-sha SHA --base-ref BRANCH --run-url URL \
-        --wait-seconds N --output FILE
+        --wait-seconds N --dast-wait-seconds N --output FILE
 
 Exit status: 0 when the comment was written, 1 when it cannot be, 2 on bad arguments.
 """
@@ -67,6 +73,39 @@ CODEQL_SEVERITIES = CODEQL_SECURITY_SEVERITIES + CODEQL_RULE_SEVERITIES
 # has to be added here.
 CODEQL_CATEGORIES = ("/language:python", "/language:javascript-typescript", "/language:actions")
 INTEGRATION_BRANCH = "dev"
+# The check run of the DAST job, and the bare name of its caller job in the CI workflow, which
+# is what a run has when an earlier job of CI did not pass and the call was skipped.
+DAST_JOB_NAMES = ("DAST / DAST (Schemathesis + ZAP)", "DAST")
+# The title and the form of the notice that the gate of the DAST job prints.
+# No `rf` string here or in `_job_link`: Semgrep 1.182 cannot parse a file that has one beside a
+# `type` statement.
+DAST_NOTICE_TITLE = "DAST totals"
+DAST_SCANS = (("schemathesis", "Schemathesis"), ("zap-api", "ZAP API"), ("zap-web", "ZAP web"))
+DAST_TOTALS = re.compile(
+    "; ".join(
+        f"{tool} " + r"([0-9]{1,6}) ([0-9]{1,6}) (finished|incomplete)" for tool, _ in DAST_SCANS
+    )
+)
+# The title part and the sentence of each state without totals.
+DAST_STATES = {
+    "late": (
+        "DAST has not reported yet",
+        "DAST had not finished for this commit when the comment was written.",
+    ),
+    "skipped": (
+        "DAST not run",
+        "DAST did not run, because an earlier job of the CI workflow did not pass.",
+    ),
+    "absent": ("DAST not run", f"DAST runs for pull requests into `{INTEGRATION_BRANCH}` only."),
+    "unjudged": (
+        "DAST produced no result",
+        "The DAST job ended before its scans were judged, so there are no totals.",
+    ),
+    "unavailable": (
+        "DAST results unavailable",
+        "The DAST results could not be read from GitHub, so there are no totals here.",
+    ),
+}
 
 type GhApi = Callable[[list[str]], str]
 
@@ -103,6 +142,43 @@ class CodeQLResult:
     state: str
     findings: list[Finding] = field(default_factory=list)
     reason: str = ""
+
+
+@dataclass(frozen=True)
+class DastScan:
+    """The totals of one dynamic scan."""
+
+    name: str
+    blocking: int
+    warnings: int
+    finished: bool
+
+
+@dataclass(frozen=True)
+class DastResult:
+    """What the checks API said about the DAST job of the head commit.
+
+    ``state`` is ``done``, ``late`` (the job is not over), ``skipped``, ``absent`` (the base
+    branch has no DAST), ``unjudged`` (the job left no totals) or ``unavailable`` (the API did
+    not answer as expected). Only ``done`` has scans, ``succeeded`` says how the job itself
+    ended, ``link`` is empty when there is none to show, and ``reason`` is for the workflow log.
+    """
+
+    state: str
+    scans: list[DastScan] = field(default_factory=list)
+    succeeded: bool = False
+    link: str = ""
+    reason: str = ""
+
+    @property
+    def blocking(self) -> int:
+        """Count the blocking items of all scans."""
+        return sum(scan.blocking for scan in self.scans)
+
+    @property
+    def not_passed_otherwise(self) -> bool:
+        """Say whether the job did not pass although no scan has a blocking item."""
+        return not self.succeeded and not self.blocking
 
 
 def _as_dict(value: object) -> dict[str, Any]:
@@ -330,6 +406,23 @@ def run_gh(args: list[str]) -> str:
     return done.stdout
 
 
+def _pages(gh: GhApi, url: str) -> list[object]:
+    """Return all pages of an API listing.
+
+    :raises ValueError: When the answer has another shape
+    """
+    pages: object = json.loads(gh(["--paginate", "--slurp", url]))
+    if not isinstance(pages, list):
+        raise ValueError("the answer is not a list of pages")
+    return pages
+
+
+def _failure_reason(error: Exception) -> str:
+    """Return what went wrong with an API call, for the workflow log."""
+    said = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
+    return str(said or error)
+
+
 def _codeql_finding(alert: dict[str, Any]) -> Finding:
     """Build a finding from one code scanning alert."""
     rule = _as_dict(alert.get("rule"))
@@ -353,10 +446,7 @@ def _alerts(gh: GhApi, endpoint: str, query: str) -> list[dict[str, Any]]:
     :raises ValueError: When the answer has another shape
     """
     url = f"{endpoint}/alerts?{query}&tool_name=CodeQL&per_page=100"
-    pages: object = json.loads(gh(["--paginate", "--slurp", url]))
-    if not isinstance(pages, list):
-        raise ValueError("the answer is not a list of pages")
-    alerts = [alert for page in pages for alert in _objects(page)]
+    alerts = [alert for page in _pages(gh, url) for alert in _objects(page)]
     if not all(type(alert.get("number")) is int for alert in alerts):
         raise ValueError("an alert has no number")
     return alerts
@@ -391,9 +481,93 @@ def _ask_codeql(gh: GhApi, repo: str, pr: int, head_sha: str, base_ref: str) -> 
         }
         findings = [_codeql_finding(alert) for alert in alerts if alert["number"] not in known]
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        said = error.stderr if isinstance(error, subprocess.CalledProcessError) else None
-        return CodeQLResult("unavailable", reason=said or str(error))
+        return CodeQLResult("unavailable", reason=_failure_reason(error))
     return CodeQLResult("done", findings)
+
+
+def _job_link(url: object, repo: str) -> str:
+    """Rebuild the address of a job from its digits, or return an empty string for any other."""
+    pattern = re.escape(f"https://github.com/{repo}/actions/runs/") + "([0-9]+)/job/([0-9]+)"
+    match = re.fullmatch(pattern, url) if isinstance(url, str) else None
+    return f"https://github.com/{repo}/actions/runs/{match[1]}/job/{match[2]}" if match else ""
+
+
+def _dast_scans(notes: list[dict[str, Any]]) -> list[DastScan]:
+    """Read the totals from the job's notices, none unless there is exactly one of the form."""
+    if len(notes) != 1 or not isinstance(message := notes[0].get("message"), str):
+        return []
+    match = DAST_TOTALS.fullmatch(message)
+    if match is None:
+        return []
+    values = match.groups()
+    return [
+        DastScan(name, int(values[at]), int(values[at + 1]), values[at + 2] == "finished")
+        for at, (_, name) in zip(range(0, len(values), 3), DAST_SCANS, strict=True)
+    ]
+
+
+def _ask_dast(gh: GhApi, repo: str, head_sha: str, base_ref: str) -> DastResult:
+    """Ask the checks API once for the state of the DAST job on ``head_sha``."""
+    # The CI workflow runs the job for pull requests into `dev` only.
+    if base_ref != INTEGRATION_BRANCH:
+        return DastResult("absent")
+    try:
+        url = f"repos/{repo}/commits/{head_sha}/check-runs?filter=latest&per_page=100"
+        runs = [
+            run
+            for page in _pages(gh, url)
+            for run in _objects(_as_dict(page).get("check_runs"))
+            if _as_dict(run.get("app")).get("slug") == "github-actions"
+            and run.get("name") in DAST_JOB_NAMES
+        ]
+        if not all(type(run.get("id")) is int for run in runs):
+            raise ValueError("a check run has no id")
+        if not runs:
+            return DastResult("late")
+        run = max(runs, key=lambda item: item["id"])
+        link = _job_link(run.get("html_url"), repo)
+        if run.get("status") != "completed":
+            return DastResult("late", link=link)
+        if run.get("conclusion") == "skipped":
+            return DastResult("skipped", link=link)
+        url = f"repos/{repo}/check-runs/{run['id']}/annotations?per_page=100"
+        notes = [
+            note
+            for page in _pages(gh, url)
+            for note in _objects(page)
+            if note.get("title") == DAST_NOTICE_TITLE
+        ]
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return DastResult("unavailable", reason=_failure_reason(error))
+    scans = _dast_scans(notes)
+    if not scans:
+        return DastResult("unjudged", link=link)
+    return DastResult("done", scans, run.get("conclusion") == "success", link)
+
+
+def _poll[R: CodeQLResult | DastResult](
+    ask: Callable[[], R],
+    final_states: tuple[str, ...],
+    wait_seconds: int,
+    clock: Callable[[], float],
+    sleep: Callable[[float], None],
+) -> R:
+    """Ask until the state is final or the wait is over, every ``POLL_SECONDS``.
+
+    :param ask: Asks once
+    :param final_states: The states that end the wait at once
+    :param wait_seconds: How long to keep asking, 0 to ask once
+    :param clock: A monotonic clock in seconds
+    :param sleep: Waits the given number of seconds
+    :return: The last answer, at the latest the one given at the deadline
+    """
+    deadline = clock() + wait_seconds
+    while True:
+        result = ask()
+        left = deadline - clock()
+        if result.state in final_states or left <= 0:
+            return result
+        sleep(min(POLL_SECONDS, left))
 
 
 def poll_codeql(
@@ -417,13 +591,13 @@ def poll_codeql(
     :param sleep: Waits the given number of seconds
     :return: The last answer
     """
-    deadline = clock() + wait_seconds
-    while True:
-        result = _ask_codeql(gh, repo, pr, head_sha, base_ref)
-        left = deadline - clock()
-        if result.state in ("done", "errored") or left <= 0:
-            return result
-        sleep(min(POLL_SECONDS, left))
+    return _poll(
+        lambda: _ask_codeql(gh, repo, pr, head_sha, base_ref),
+        ("done", "errored"),
+        wait_seconds,
+        clock,
+        sleep,
+    )
 
 
 def codeql_title(result: CodeQLResult) -> str:
@@ -464,6 +638,41 @@ def codeql_section(result: CodeQLResult, repo: str, pr: int) -> str:
     return "\n\n".join(blocks)
 
 
+def dast_title(result: DastResult) -> str:
+    """Return DAST's part of the title."""
+    if result.state != "done":
+        return DAST_STATES[result.state][0]
+    notes = []
+    if unfinished := sum(not scan.finished for scan in result.scans):
+        notes.append(f"{unfinished} scan{'s' if unfinished > 1 else ''} incomplete")
+    if result.not_passed_otherwise:
+        notes.append("job did not pass")
+    note = f" ({', '.join(notes)})" if notes else ""
+    return f"DAST {result.blocking} blocking{note}"
+
+
+def dast_section(result: DastResult) -> str:
+    """Render the DAST section, without its heading.
+
+    :param result: The state of DAST
+    """
+    if result.state == "done":
+        rows = [f"| {scan.name} | {scan.blocking} | {scan.warnings} |" for scan in result.scans]
+        blocks = ["\n".join(["| Scan | Blocking | Warnings |", "| --- | --- | --- |", *rows])]
+        if unfinished := [scan.name for scan in result.scans if not scan.finished]:
+            names = ", ".join(unfinished)
+            blocks.append(f"Not finished, which adds one blocking item each: {names}.")
+        if result.not_passed_otherwise:
+            blocks.append(
+                "No scan has a blocking item, but the DAST job did not pass. The run shows why."
+            )
+    else:
+        blocks = [DAST_STATES[result.state][1]]
+    if result.link:
+        blocks.append(f"[Workflow run]({result.link})")
+    return "\n\n".join(blocks)
+
+
 def _parse_args(argv: list[str]) -> argparse.Namespace:
     """Parse the command line and reject values that would ask the API something else.
 
@@ -478,6 +687,9 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--head-sha", required=True, help="full sha of the head commit")
     parser.add_argument("--base-ref", required=True, help="name of the base branch")
     parser.add_argument("--wait-seconds", type=int, required=True, help="how long to await CodeQL")
+    parser.add_argument(
+        "--dast-wait-seconds", type=int, required=True, help="how long to await DAST"
+    )
     parser.add_argument("--run-url", required=True, help="URL of the workflow run")
     parser.add_argument("--output", type=Path, required=True, help="Markdown file to write")
     args = parser.parse_args(argv)
@@ -492,6 +704,8 @@ def _parse_args(argv: list[str]) -> argparse.Namespace:
         parser.error("--base-ref must be a branch name")
     if args.wait_seconds < 0:
         parser.error("--wait-seconds must not be negative")
+    if args.dast_wait_seconds < 0:
+        parser.error("--dast-wait-seconds must not be negative")
     return args
 
 
@@ -523,14 +737,28 @@ def main(
         clock=clock,
         sleep=sleep,
     )
-    if codeql.reason:
-        # One line, so that nothing in the reason can start a workflow command of its own.
-        print(f"::warning::CodeQL: {' '.join(codeql.reason.split())}")
-    title = f"{semgrep_title(report, args.semgrep_exit)}, {codeql_title(codeql)}"
+    # A late job or a failed call is asked again, every other answer is final. This wait starts
+    # after CodeQL's.
+    dast = _poll(
+        lambda: _ask_dast(gh, args.repo, args.head_sha, args.base_ref),
+        ("done", "skipped", "absent", "unjudged"),
+        args.dast_wait_seconds,
+        clock=clock,
+        sleep=sleep,
+    )
+    for scanner, reason in (("CodeQL", codeql.reason), ("DAST", dast.reason)):
+        if reason:
+            # One line, so that nothing in the reason can start a workflow command of its own.
+            print(f"::warning::{scanner}: {' '.join(reason.split())}")
+    parts = (semgrep_title(report, args.semgrep_exit), codeql_title(codeql), dast_title(dast))
+    title = ", ".join(parts)
     body = "\n".join(
         [
             MARKER,
             f"### Security scan: {title}",
+            "",
+            # No code span, so that GitHub links the hash.
+            f"Head commit: {args.head_sha[:7]}",
             "",
             "#### Semgrep",
             "",
@@ -539,6 +767,10 @@ def main(
             "#### CodeQL",
             "",
             codeql_section(codeql, args.repo, args.pr),
+            "",
+            "#### DAST",
+            "",
+            dast_section(dast),
             "",
         ]
     )

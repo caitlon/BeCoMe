@@ -1,4 +1,4 @@
-"""Unit tests for the scan summary comment: every state of Semgrep and CodeQL reads correctly."""
+"""Unit tests for the scan summary comment: every state of Semgrep, CodeQL and DAST."""
 
 import importlib.util
 import json
@@ -32,21 +32,50 @@ NOTE = (
     "Semgrep could not parse these lines, so no rule looked at them. The base commit is "
     "scanned too, so a range can refer to the file before this pull request."
 )
+JOB_NAME = "DAST / DAST (Schemathesis + ZAP)"
+JOB_URL = "https://github.com/owner/name/actions/runs/5/job/6"
+JOB_LINK = f"[Workflow run]({JOB_URL})"
+CLEAN = "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 0 0 finished"
+FOUND = "schemathesis 2 25 finished; zap-api 0 12 finished; zap-web 1 3 finished"
+NOT_PASSED = "No scan has a blocking item, but the DAST job did not pass. The run shows why."
+UNJUDGED = "The DAST job ended before its scans were judged, so there are no totals."
 
 
-def _load() -> ModuleType:
-    """Import the script by path, since `scripts/` is not a package."""
-    spec = importlib.util.spec_from_file_location(
-        "scan_summary", ROOT / "scripts" / "ci" / "scan_summary.py"
-    )
+def _load(name: str, path: str) -> ModuleType:
+    """Import a script by path, since its folder is not a package."""
+    spec = importlib.util.spec_from_file_location(name, ROOT / path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
-    sys.modules["scan_summary"] = module
+    sys.modules[name] = module
     spec.loader.exec_module(module)
     return module
 
 
-scan = _load()
+scan = _load("scan_summary", "scripts/ci/scan_summary.py")
+
+
+def _run(**changes: object) -> dict[str, Any]:
+    """Build the check run of a DAST job that passed."""
+    run = {"id": 6, "name": JOB_NAME, "status": "completed", "conclusion": "success"}
+    return run | {"app": {"slug": "github-actions"}, "html_url": JOB_URL} | changes
+
+
+def _runs(*runs: object) -> list[object]:
+    """Build the paginated answer of the check runs, on one page."""
+    return [{"check_runs": list(runs)}]
+
+
+def _note(message: object, title: str = "DAST totals") -> dict[str, Any]:
+    """Build one annotation of a job."""
+    return {"title": title, "message": message}
+
+
+def _table(*rows: tuple[int, int]) -> str:
+    """Render the DAST table for the blocking items and warnings of the three scans."""
+    lines = ["| Scan | Blocking | Warnings |", "| --- | --- | --- |"]
+    names = ("Schemathesis", "ZAP API", "ZAP web")
+    lines += [f"| {n} | {b} | {w} |" for n, (b, w) in zip(names, rows, strict=True)]
+    return "\n".join(lines)
 
 
 def _finding(
@@ -76,7 +105,8 @@ class _Gh:
 
     An answer that is an exception is raised, a string is returned as it is, and anything
     else is returned as JSON. ``alerts`` are those of the pull request's head, ``branches``
-    holds the answer for each branch that has alerts of its own.
+    holds the answer for each branch that has alerts of its own. ``runs`` and ``notes`` are
+    the paginated check runs of the head and annotations of the DAST job, clean by default.
     """
 
     def __init__(
@@ -84,8 +114,11 @@ class _Gh:
         analyses: Sequence[object],
         alerts: Sequence[object] = ([[]],),
         branches: dict[str, object] | None = None,
+        runs: Sequence[object] = (_runs(_run()),),
+        notes: Sequence[object] = ([[_note(CLEAN)]],),
     ) -> None:
         self._queues = {"analyses": list(analyses), "alerts": list(alerts)}
+        self._queues |= {"check-runs": list(runs), "annotations": list(notes)}
         self._branches = branches or {}
         self.calls: list[list[str]] = []
 
@@ -94,11 +127,19 @@ class _Gh:
         if branch := re.search(r"ref=refs/heads/([^&]+)", args[-1]):
             answer = self._branches.get(branch[1], [[]])
         else:
-            queue = self._queues["analyses" if "/analyses?" in args[-1] else "alerts"]
+            kind = re.search(r"(analyses|alerts|check-runs|annotations)\?", args[-1])
+            assert kind
+            queue = self._queues[kind[1]]
             answer = queue.pop(0) if len(queue) > 1 else queue[0]
         if isinstance(answer, BaseException):
             raise answer
         return answer if isinstance(answer, str) else json.dumps(answer)
+
+    def codeql_calls(self) -> list[list[str]]:
+        return [call for call in self.calls if "/code-scanning/" in call[-1]]
+
+    def dast_calls(self) -> list[list[str]]:
+        return [call for call in self.calls if "/check-runs" in call[-1]]
 
 
 class _Clock:
@@ -148,6 +189,7 @@ def _arguments(tmp_path: Path, **changes: str) -> list[str]:
         "head_sha": HEAD,
         "base_ref": "dev",
         "wait_seconds": "0",
+        "dast_wait_seconds": "0",
         "run_url": RUN_URL,
         "output": str(tmp_path / "comment.md"),
     }
@@ -171,11 +213,11 @@ def _comment(
     return (tmp_path / "comment.md").read_text(encoding="utf-8")
 
 
-def _title(comment: str, codeql: str = "CodeQL 0") -> str:
-    """Return Semgrep's part of the title, after checking the prefix and CodeQL's part."""
-    line = comment.splitlines()[1]
-    assert line.startswith("### Security scan: ") and line.endswith(f", {codeql}")
-    return line.removeprefix("### Security scan: ").removesuffix(f", {codeql}")
+def _title(comment: str, codeql: str = "CodeQL 0", dast: str = "DAST 0 blocking") -> str:
+    """Return Semgrep's part of the title, after checking the prefix and the other parts."""
+    line, rest = comment.splitlines()[1], f", {codeql}, {dast}"
+    assert line.startswith("### Security scan: ") and line.endswith(rest), line
+    return line.removeprefix("### Security scan: ").removesuffix(rest)
 
 
 def _section(comment: str, name: str) -> str:
@@ -192,9 +234,11 @@ def test_clean_run_is_written_in_full(tmp_path: Path) -> None:
 
     # THEN
     assert comment == (
-        "<!-- semgrep-summary -->\n### Security scan: Semgrep 0, CodeQL 0\n\n"
+        "<!-- semgrep-summary -->\n### Security scan: Semgrep 0, CodeQL 0, DAST 0 blocking\n\n"
+        "Head commit: aaaaaaa\n\n"
         f"#### Semgrep\n\nNo new findings.\n\n{SEMGREP_LINKS}\n\n"
-        f"#### CodeQL\n\nNo new alerts.\n\n{CODEQL_LINK}\n"
+        f"#### CodeQL\n\nNo new alerts.\n\n{CODEQL_LINK}\n\n"
+        f"#### DAST\n\n{_table((0, 0), (0, 0), (0, 0))}\n\n{JOB_LINK}\n"
     )
 
 
@@ -421,6 +465,7 @@ def test_semgrep_odd_and_hostile_values_stay_inert(tmp_path: Path) -> None:
         "head-sha",
         "base-ref",
         "wait-seconds",
+        "dast-wait-seconds",
     ],
 )
 def test_missing_argument_exits_with_status_2(
@@ -457,7 +502,8 @@ def test_workflow_posts_what_the_script_builds_with_the_least_rights() -> None:
 
     # THEN
     assert re.findall(r"marker='([^']*)'", poster["run"]) == [scan.MARKER]
-    assert build["permissions"] == {"contents": "read", "security-events": "read"}
+    rights = {"contents": "read", "security-events": "read", "checks": "read"}
+    assert build["permissions"] == rights
     assert post["permissions"] == {"pull-requests": "write"}
     assert not any("actions/checkout" in step.get("uses", "") for step in post["steps"])
     assert settings["permissions"] == {"contents": "read"}
@@ -477,7 +523,17 @@ def test_workflow_posts_what_the_script_builds_with_the_least_rights() -> None:
         assert option in script["run"]
     assert '--base-ref "$BASE_REF"' in script["run"]
     [wait] = re.findall(r"--wait-seconds (\d+)", script["run"])
-    assert 120 <= int(wait) < build["timeout-minutes"] * 60 - 120
+    [dast_wait] = re.findall(r"--dast-wait-seconds (\d+)", script["run"])
+    assert int(wait) >= 120
+    assert int(dast_wait) >= 600
+    assert int(wait) + int(dast_wait) <= build["timeout-minutes"] * 60 - 120
+    # The script finds the DAST job by the names the two CI workflows give it.
+    caller, called = (
+        yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text(encoding="utf-8"))
+        for name in ("ci.yml", "dast.yml")
+    )
+    outer, inner = caller["jobs"]["dast"]["name"], called["jobs"]["dast"]["name"]
+    assert (f"{outer} / {inner}", outer) == scan.DAST_JOB_NAMES
 
 
 def test_unwritable_output_exits_with_status_1(
@@ -562,10 +618,13 @@ def test_codeql_alerts_of_all_pages_are_listed_most_severe_first(tmp_path: Path)
     )
     assert "SECRET MESSAGE" not in comment
     api, query = "repos/owner/name/code-scanning", "tool_name=CodeQL&per_page=100"
+    checks = f"commits/{HEAD}/check-runs?filter=latest&per_page=100"
     assert gh.calls == [
         [f"{api}/analyses?ref=refs/pull/7/head&{query}"],
         ["--paginate", "--slurp", f"{api}/alerts?ref=refs/pull/7/head&state=open&{query}"],
         ["--paginate", "--slurp", f"{api}/alerts?ref=refs/heads/dev&{query}"],
+        ["--paginate", "--slurp", f"repos/owner/name/{checks}"],
+        ["--paginate", "--slurp", "repos/owner/name/check-runs/6/annotations?per_page=100"],
     ]
 
 
@@ -583,12 +642,12 @@ def test_codeql_counts_only_the_alerts_the_pull_request_adds(tmp_path: Path, bas
     comment = _comment(tmp_path, _semgrep(), gh=gh, base_ref=base)
 
     # THEN
-    _title(comment, "CodeQL 1 (Low)")
+    _title(comment, "CodeQL 1 (Low)", "DAST 0 blocking" if base == "dev" else "DAST not run")
     assert _section(comment, "CodeQL") == (
         "| Severity | Count |\n| --- | --- |\n| Low | 1 |\n\n"
         f"- `frontend/x.ts:15` js/xss (Low)\n\n{CODEQL_LINK}"
     )
-    asked = [re.findall(r"ref=([^&]+)", call[-1])[0] for call in gh.calls[1:]]
+    asked = [re.findall(r"ref=([^&]+)", call[-1])[0] for call in gh.codeql_calls()[1:]]
     assert asked == ["refs/pull/7/head", f"refs/heads/{base}", "refs/heads/dev"]
 
 
@@ -630,7 +689,7 @@ def test_codeql_not_reported_yet(tmp_path: Path, analyses: list[object]) -> None
     assert _section(comment, "CodeQL") == (
         f"CodeQL had not finished for this commit when the comment was written.\n\n{CODEQL_LINK}"
     )
-    assert (len(gh.calls), clock.sleeps) == (1, [])
+    assert (len(gh.codeql_calls()), clock.sleeps) == (1, [])
 
 
 @pytest.mark.parametrize(
@@ -691,7 +750,7 @@ def test_codeql_unavailable(tmp_path: Path, failing: str, failure: object) -> No
     comment = _comment(tmp_path, _semgrep(), gh=gh, base_ref="prod")
 
     # THEN
-    _title(comment, "CodeQL results unavailable")
+    _title(comment, "CodeQL results unavailable", "DAST not run")
     assert _section(comment, "CodeQL") == (
         "The CodeQL results could not be read from GitHub, so there is no count here.\n\n"
         f"{CODEQL_LINK}"
@@ -713,7 +772,7 @@ def test_codeql_analysis_with_an_error_is_not_a_result(tmp_path: Path) -> None:
         "A CodeQL analysis of this commit ended with an error, so there is no result.\n\n"
         f"{CODEQL_LINK}"
     )
-    assert (len(gh.calls), clock.sleeps) == (1, [])
+    assert (len(gh.codeql_calls()), clock.sleeps) == (1, [])
 
 
 NEWER = "b" * 40
@@ -791,6 +850,7 @@ def test_run_gh_calls_the_cli_with_a_timeout(monkeypatch: pytest.MonkeyPatch) ->
         ("pr", "0"),
         ("head_sha", "abc123"),
         ("wait_seconds", "-1"),
+        ("dast_wait_seconds", "-1"),
         ("base_ref", ""),
         ("base_ref", "-dev"),
         ("base_ref", "/dev"),
@@ -813,3 +873,291 @@ def test_bad_argument_exits_with_status_2(tmp_path: Path, option: str, value: st
     assert stop.value.code == 2
     assert gh.calls == []
     assert not (tmp_path / "comment.md").exists()
+
+
+@pytest.mark.parametrize(
+    ("runs", "title", "blocks", "calls"),
+    [
+        (
+            _runs(),
+            "DAST has not reported yet",
+            ["DAST had not finished for this commit when the comment was written."],
+            1,
+        ),
+        (
+            _runs(_run(status="in_progress", conclusion=None)),
+            "DAST has not reported yet",
+            ["DAST had not finished for this commit when the comment was written.", JOB_LINK],
+            1,
+        ),
+        (
+            _runs(_run(name="DAST", conclusion="skipped")),
+            "DAST not run",
+            ["DAST did not run, because an earlier job of the CI workflow did not pass.", JOB_LINK],
+            1,
+        ),
+        (_runs(_run(conclusion="cancelled")), "DAST produced no result", [UNJUDGED, JOB_LINK], 2),
+        (
+            API_FAILURE,
+            "DAST results unavailable",
+            ["The DAST results could not be read from GitHub, so there are no totals here."],
+            1,
+        ),
+    ],
+)
+def test_dast_without_totals_says_why(
+    tmp_path: Path, runs: object, title: str, blocks: list[str], calls: int
+) -> None:
+    """Every state without totals has its own words in the title and in the section."""
+    # GIVEN a job that left no notice
+    gh = _Gh([_analyses()], runs=[runs], notes=[[[]]])
+
+    # WHEN
+    comment = _comment(tmp_path, _semgrep(), gh=gh)
+
+    # THEN
+    _title(comment, dast=title)
+    assert _section(comment, "DAST") == "\n\n".join(blocks)
+    assert len(gh.dast_calls()) == calls
+
+
+def test_dast_is_not_asked_about_a_pull_request_into_another_branch(tmp_path: Path) -> None:
+    """The job runs for pull requests into ``dev`` only, so there is nothing to wait for."""
+    # GIVEN
+    gh, clock = _Gh([_analyses()]), _Clock()
+
+    # WHEN
+    comment = _comment(
+        tmp_path, _semgrep(), gh=gh, clock=clock, base_ref="prod", dast_wait_seconds="900"
+    )
+
+    # THEN
+    _title(comment, dast="DAST not run")
+    assert _section(comment, "DAST") == "DAST runs for pull requests into `dev` only."
+    assert (gh.dast_calls(), clock.sleeps) == ([], [])
+
+
+@pytest.mark.parametrize(
+    ("message", "conclusion", "title", "after"),
+    [
+        (FOUND, "failure", "3 blocking", []),
+        (
+            "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 1 3 incomplete",
+            "failure",
+            "1 blocking (1 scan incomplete)",
+            ["Not finished, which adds one blocking item each: ZAP web."],
+        ),
+        (
+            "schemathesis 1 0 incomplete; zap-api 1 0 incomplete; zap-web 0 0 finished",
+            "failure",
+            "2 blocking (2 scans incomplete)",
+            ["Not finished, which adds one blocking item each: Schemathesis, ZAP API."],
+        ),
+        (
+            CLEAN,
+            "failure",
+            "0 blocking (job did not pass)",
+            [NOT_PASSED],
+        ),
+        (
+            "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 0 999999 finished",
+            "cancelled",
+            "0 blocking (job did not pass)",
+            [NOT_PASSED],
+        ),
+    ],
+)
+def test_dast_totals_are_listed_per_scan(
+    tmp_path: Path, message: str, conclusion: str, title: str, after: list[str]
+) -> None:
+    """A table of the three scans, then what did not finish and whether the job passed."""
+    # GIVEN
+    gh = _Gh([_analyses()], runs=[_runs(_run(conclusion=conclusion))], notes=[[[_note(message)]]])
+
+    # WHEN
+    comment = _comment(tmp_path, _semgrep(), gh=gh)
+
+    # THEN
+    _title(comment, dast=f"DAST {title}")
+    rows = [(int(b), int(w)) for b, w in re.findall(r" (\d+) (\d+) ", message)]
+    assert _section(comment, "DAST") == "\n\n".join([_table(*rows), *after, JOB_LINK])
+
+
+def test_dast_takes_the_newest_run_of_the_job_on_any_page(tmp_path: Path) -> None:
+    """The highest id wins; runs of other apps and other names are not the job."""
+    # GIVEN the newest run of the job between older and unrelated ones, on two pages
+    skipped = {"conclusion": "skipped"}
+    runs = [
+        *_runs(_run(id=3, name="DAST", **skipped), _run(id=9, app={"slug": "other"}, **skipped)),
+        *_runs(_run(id=8), _run(id=10, name="Check", **skipped), _run(id=11, app=None, **skipped)),
+    ]
+    gh = _Gh([_analyses()], runs=[runs], notes=[[[_note("x", "Other")], [_note(FOUND)]]])
+
+    # WHEN
+    comment = _comment(tmp_path, _semgrep(), gh=gh)
+
+    # THEN
+    _title(comment, dast="DAST 3 blocking")
+    assert gh.dast_calls()[-1][-1] == "repos/owner/name/check-runs/8/annotations?per_page=100"
+
+
+HOSTILE_NOTICE = "<!-- x -->@octocat [a](http://e) **b**"
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        [],
+        [_note(CLEAN), _note(CLEAN)],
+        [_note(FOUND), _note(HOSTILE_NOTICE)],
+        [_note(CLEAN, "DAST totals ")],
+        [_note(CLEAN.replace("zap-api", "zap"))],
+        [_note("; ".join(reversed(CLEAN.split("; "))))],
+        [_note(CLEAN.replace("0 0", "1234567 0", 1))],
+        [_note(CLEAN.replace("0 0", "\u0661 0", 1))],
+        [_note(CLEAN.replace("finished", "done", 1))],
+        [_note(f"{CLEAN}\n")],
+        [_note(f"{CLEAN}; {HOSTILE_NOTICE}")],
+        [_note(HOSTILE_NOTICE)],
+        [_note(None)],
+        [_note([CLEAN])],
+    ],
+)
+def test_dast_notice_of_another_form_is_no_result(tmp_path: Path, notes: list[object]) -> None:
+    """Only exactly one notice in the gate's own form gives totals, and no other text gets out."""
+    # WHEN
+    comment = _comment(tmp_path, _semgrep(), gh=_Gh([_analyses()], notes=[[notes]]))
+
+    # THEN
+    _title(comment, dast="DAST produced no result")
+    assert _section(comment, "DAST") == f"{UNJUDGED}\n\n{JOB_LINK}"
+    assert "octocat" not in comment
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        None,
+        "https://github.com/other/name/actions/runs/5/job/6",
+        "https://evil.example/owner/name/actions/runs/5/job/6",
+        f"{JOB_URL}?x=1",
+        f"{JOB_URL})[a](http://e",
+        f"{JOB_URL}\n",
+        "https://github.com/owner/name/runs/6",
+    ],
+)
+def test_dast_odd_job_address_gives_no_link(tmp_path: Path, url: object) -> None:
+    """The link is built only from the digits of a job of this repository."""
+    # GIVEN
+    gh = _Gh([_analyses()], runs=[_runs(_run(html_url=url))])
+
+    # WHEN
+    comment = _comment(tmp_path, _semgrep(), gh=gh)
+
+    # THEN
+    assert _section(comment, "DAST") == _table((0, 0), (0, 0), (0, 0))
+
+
+@pytest.mark.parametrize(
+    ("call", "failure"),
+    [
+        ("runs", subprocess.TimeoutExpired(["gh"], 30)),
+        ("runs", FileNotFoundError("gh")),
+        ("runs", "not json"),
+        ("runs", {"check_runs": []}),
+        ("runs", [{}]),
+        ("runs", [3]),
+        ("runs", _runs(3)),
+        ("runs", _runs(_run(id="6"))),
+        ("runs", _runs(_run(), _run(id=True))),
+        ("notes", API_FAILURE),
+        ("notes", {"message": "Not Found"}),
+        ("notes", [[3]]),
+    ],
+)
+def test_dast_unavailable(tmp_path: Path, call: str, failure: object) -> None:
+    """A failed or odd API answer is no result and no late job."""
+    # GIVEN
+    gh = _Gh([_analyses()], **{call: [failure]})
+
+    # WHEN
+    comment = _comment(tmp_path, _semgrep(), gh=gh)
+
+    # THEN
+    _title(comment, dast="DAST results unavailable")
+
+
+def test_dast_failure_is_named_in_the_log(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The workflow log gets one warning line with what went wrong."""
+    # WHEN
+    _comment(tmp_path, _semgrep(), gh=_Gh([_analyses()], runs=[API_FAILURE]))
+
+    # THEN
+    reason = "gh: Resource not accessible by integration (HTTP 403)"
+    assert capsys.readouterr().out == f"::warning::DAST: {reason}\n"
+
+
+@pytest.mark.parametrize(
+    ("runs", "wait", "title", "sleeps"),
+    [
+        ([_runs(), _runs(_run())], "900", "DAST 0 blocking", [15]),
+        ([_runs()], "40", "DAST has not reported yet", [15, 15, 10]),
+        ([API_FAILURE, _runs(_run())], "900", "DAST 0 blocking", [15]),
+        ([_runs(), API_FAILURE], "15", "DAST results unavailable", [15]),
+        ([_runs(_run(conclusion="skipped"))], "900", "DAST not run", []),
+        ([_runs(_run(conclusion="failure"))], "900", "DAST produced no result", []),
+    ],
+)
+def test_dast_is_asked_until_final_or_the_deadline(
+    tmp_path: Path, runs: list[object], wait: str, title: str, sleeps: list[float]
+) -> None:
+    """A late job or a failed call is asked again, every other answer ends the wait."""
+    # GIVEN a job that left no notice when it says it has no result
+    notes = [[[]]] if title == "DAST produced no result" else [[[_note(CLEAN)]]]
+    gh, clock = _Gh([_analyses()], runs=runs, notes=notes), _Clock()
+
+    # WHEN
+    comment = _comment(tmp_path, _semgrep(), gh=gh, clock=clock, dast_wait_seconds=wait)
+
+    # THEN
+    _title(comment, dast=title)
+    assert clock.sleeps == sleeps
+
+
+def test_dast_wait_starts_after_the_wait_for_codeql(tmp_path: Path) -> None:
+    """A CodeQL wait that used up its time leaves DAST all of its own."""
+    # GIVEN neither one ever reports
+    gh, clock = _Gh([[]], runs=[_runs()]), _Clock()
+
+    # WHEN
+    _comment(tmp_path, _semgrep(), gh=gh, clock=clock, wait_seconds="30", dast_wait_seconds="45")
+
+    # THEN
+    assert clock.sleeps == [15] * 5
+    asked = ["check-runs" in call[-1] for call in gh.calls]
+    assert asked == sorted(asked)
+
+
+def test_dast_reads_the_notice_the_gate_writes(tmp_path: Path) -> None:
+    """The writer and the reader of the notice agree on its title and form."""
+    # GIVEN the gate's own line for a run with warnings and one unfinished scan
+    gate = _load("dast_gate_writer", ".github/dast/gate.py")
+    command = gate.totals_notice(
+        [
+            gate.ToolResult("schemathesis", 0, errored=25),
+            gate.ToolResult("zap-api", 0, errored=12),
+            gate.ToolResult("zap-web", 3, "unexpected exit code", errored=3),
+        ]
+    )
+    written = re.fullmatch(r"::notice title=([^:]+)::(.+)", command)
+    assert written
+    gh = _Gh([_analyses()], notes=[[[_note(written[2], written[1])]]])
+
+    # WHEN
+    comment = _comment(tmp_path, _semgrep(), gh=gh)
+
+    # THEN
+    assert _section(comment, "DAST").startswith(_table((0, 25), (0, 12), (1, 3)))
+    _title(comment, dast="DAST 1 blocking (1 scan incomplete)")
