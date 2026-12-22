@@ -21,6 +21,10 @@ What blocks:
 - a scan that did not complete (see ``schemathesis_completed`` and ``zap_completed``), or whose
   report the gate could not read or make sense of.
 
+A report may leave a list, an object or a count out, which reads as empty or zero. A value of
+another type in that place, ``null`` included, is a shape the gate cannot make sense of. So is a
+Schemathesis failure without a code, a non-empty string, because the code decides what blocks.
+
 Every blocking finding is dropped when its fingerprint is listed, one per line, in the
 environment variable ``DAST_OPEN_FINGERPRINTS``: a finding already known and tracked
 elsewhere. Everything else (other schema conformance failures, operations Schemathesis could
@@ -73,6 +77,48 @@ WEB_ROUTES = frozenset(
 )  # fmt: skip
 
 
+def read_list(item: dict[str, Any], key: str) -> list[Any]:
+    """Read a JSON array a report may leave out.
+
+    :param item: The object that may hold the array
+    :param key: Its name
+    :return: The array, empty when the key is absent
+    :raises TypeError: When the key holds anything else
+    """
+    value = item.get(key, [])
+    if not isinstance(value, list):
+        raise TypeError("expected a list")
+    return value
+
+
+def read_dict(item: dict[str, Any], key: str) -> dict[str, Any]:
+    """Read a JSON object a report may leave out.
+
+    :param item: The object that may hold the object
+    :param key: Its name
+    :return: The object, empty when the key is absent
+    :raises TypeError: When the key holds anything else
+    """
+    value = item.get(key, {})
+    if not isinstance(value, dict):
+        raise TypeError("expected an object")
+    return value
+
+
+def read_count(item: dict[str, Any], key: str) -> int:
+    """Read an integer a report may leave out.
+
+    :param item: The object that may hold the integer
+    :param key: Its name
+    :return: The integer, 0 when the key is absent
+    :raises TypeError: When the key holds anything else, a boolean included
+    """
+    value = item.get(key, 0)
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError("expected an integer")
+    return value
+
+
 def schemathesis_completed(rc: int | None, report: dict[str, Any]) -> str:
     """Say why a Schemathesis run did not finish, or return an empty string when it did.
 
@@ -89,9 +135,9 @@ def schemathesis_completed(rc: int | None, report: dict[str, Any]) -> str:
     """
     if rc not in (0, 1):
         return "unexpected exit code"
-    operations = report.get("operations") or {}
+    tested = read_count(read_dict(report, "operations"), "tested")
     finished = report.get("complete") is True and report.get("stop_reason") == "completed"
-    return "" if finished and operations.get("tested") else "scan did not finish"
+    return "" if finished and tested else "scan did not finish"
 
 
 def zap_completed(rc: int | None, report: dict[str, Any]) -> str:
@@ -260,15 +306,6 @@ class ToolResult:
         return counts
 
 
-def as_list(value: Any) -> list[Any]:
-    """Read a JSON array a report may leave out: empty for ``None``, ``TypeError`` otherwise."""
-    if value is None:
-        return []
-    if not isinstance(value, list):
-        raise TypeError("expected a list")
-    return value
-
-
 def judge_schemathesis(out: Path, accepted: frozenset[str]) -> ToolResult:
     """Read the Schemathesis report and sort its failures.
 
@@ -290,14 +327,17 @@ def judge_schemathesis(out: Path, accepted: frozenset[str]) -> ToolResult:
         result.incomplete = problem
         return result
     result.incomplete = schemathesis_completed(result.rc, report)
-    operations = report.get("operations") or {}
-    result.errored = max(int(operations.get("errored") or 0), len(as_list(report.get("errors"))))
+    errored = read_count(read_dict(report, "operations"), "errored")
+    result.errored = max(errored, len(read_list(report, "errors")))
     # A fingerprint that blocks once keeps blocking, whatever else shares it.
     blocks: dict[str, bool] = {}
-    for failure in as_list(report.get("failures")):
-        code = str(failure.get("code", "")).upper()
+    for failure in read_list(report, "failures"):
+        code = failure.get("code")
+        if not isinstance(code, str) or not code:
+            raise TypeError("expected a failure code")
+        code = code.upper()
         check = CHECK_BY_CODE.get(code, code.lower())
-        for operation in as_list(failure.get("operations")) or ["<no operation>"]:
+        for operation in read_list(failure, "operations") or ["<no operation>"]:
             fingerprint = f"schemathesis:{check}:{operation}"
             blocks[fingerprint] = blocks.get(fingerprint, False) or code in CHECK_BY_CODE
     for fingerprint, blocking in blocks.items():
@@ -359,8 +399,8 @@ def judge_zap(
             result.incomplete = "spec missing"
     ignored = ignored_plugins(rules)
     risks: dict[str, int] = {}
-    for site in report.get("site") or []:
-        for alert in site.get("alerts") or []:
+    for site in read_list(report, "site"):
+        for alert in read_list(site, "alerts"):
             plugin = str(alert.get("pluginid", ""))
             alert_name = str(alert.get("name") or alert.get("alert") or "")
             needle = BY_DESIGN.get((name, plugin))
@@ -369,8 +409,9 @@ def judge_zap(
             reference = str(alert.get("alertRef") or plugin)
             risk = parse_risk(alert.get("riskcode"))
             # An alert without an instance is still an alert: it keeps its risk.
-            for instance in alert.get("instances") or [None]:
-                if instance is None:
+            instances = read_list(alert, "instances")
+            for instance in instances or [None]:
+                if not instances:
                     method, template = "-", "<no instance>"
                 else:
                     path = urlsplit(str(instance.get("uri", ""))).path
