@@ -1291,7 +1291,8 @@ of each dynamic scan, totals only. The scans run in separate workflows, so the c
 four minutes until CodeQL has reported all three languages for the head commit, and then up to 15
 minutes more for the dynamic scans. A pull request into `prod` has no dynamic scan. If a report or a
 total is missing, a CodeQL analysis failed or GitHub cannot be read, the comment says so instead of
-showing 0.
+showing 0. The comment also names the head commit it was written for, so one left from an earlier
+push can be told apart.
 
 Some things are not covered. `dependabot.yml` has a `docker` entry only for the frontend
 image: the Node build stage, pinned to an exact tag, and the nginx stage, pinned to the digest

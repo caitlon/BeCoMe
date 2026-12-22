@@ -84,20 +84,25 @@ DAST_TOTALS = re.compile(
         rf"{tool} ([0-9]{{1,6}}) ([0-9]{{1,6}}) (finished|incomplete)" for tool, _ in DAST_SCANS
     )
 )
-# The words for each state without totals.
-DAST_TITLES = {
-    "late": "DAST has not reported yet",
-    "skipped": "DAST not run",
-    "absent": "DAST not run",
-    "unjudged": "DAST produced no result",
-    "unavailable": "DAST results unavailable",
-}
-DAST_SENTENCES = {
-    "late": "DAST had not finished for this commit when the comment was written.",
-    "skipped": "DAST did not run, because an earlier job of the CI workflow did not pass.",
-    "absent": f"DAST runs for pull requests into `{INTEGRATION_BRANCH}` only.",
-    "unjudged": "The DAST job ended before its scans were judged, so there are no totals.",
-    "unavailable": "The DAST results could not be read from GitHub, so there are no totals here.",
+# The title part and the sentence of each state without totals.
+DAST_STATES = {
+    "late": (
+        "DAST has not reported yet",
+        "DAST had not finished for this commit when the comment was written.",
+    ),
+    "skipped": (
+        "DAST not run",
+        "DAST did not run, because an earlier job of the CI workflow did not pass.",
+    ),
+    "absent": ("DAST not run", f"DAST runs for pull requests into `{INTEGRATION_BRANCH}` only."),
+    "unjudged": (
+        "DAST produced no result",
+        "The DAST job ended before its scans were judged, so there are no totals.",
+    ),
+    "unavailable": (
+        "DAST results unavailable",
+        "The DAST results could not be read from GitHub, so there are no totals here.",
+    ),
 }
 
 type GhApi = Callable[[list[str]], str]
@@ -169,8 +174,8 @@ class DastResult:
         return sum(scan.blocking for scan in self.scans)
 
     @property
-    def failed_otherwise(self) -> bool:
-        """Say whether the job did not succeed although no scan has a blocking item."""
+    def not_passed_otherwise(self) -> bool:
+        """Say whether the job did not pass although no scan has a blocking item."""
         return not self.succeeded and not self.blocking
 
 
@@ -634,12 +639,12 @@ def codeql_section(result: CodeQLResult, repo: str, pr: int) -> str:
 def dast_title(result: DastResult) -> str:
     """Return DAST's part of the title."""
     if result.state != "done":
-        return DAST_TITLES[result.state]
+        return DAST_STATES[result.state][0]
     notes = []
     if unfinished := sum(not scan.finished for scan in result.scans):
         notes.append(f"{unfinished} scan{'s' if unfinished > 1 else ''} incomplete")
-    if result.failed_otherwise:
-        notes.append("job failed")
+    if result.not_passed_otherwise:
+        notes.append("job did not pass")
     note = f" ({', '.join(notes)})" if notes else ""
     return f"DAST {result.blocking} blocking{note}"
 
@@ -654,11 +659,11 @@ def dast_section(result: DastResult) -> str:
         blocks = ["\n".join(["| Scan | Blocking | Warnings |", "| --- | --- | --- |", *rows])]
         if unfinished := [scan.name for scan in result.scans if not scan.finished]:
             names = ", ".join(unfinished)
-            blocks.append(f"Not finished, and each counted as one blocking item: {names}.")
-        if result.failed_otherwise:
-            blocks.append("The DAST job failed for another reason, which the run shows.")
+            blocks.append(f"Not finished, which adds one blocking item each: {names}.")
+        if result.not_passed_otherwise:
+            blocks.append("Nothing blocks, but the DAST job did not pass. The run shows why.")
     else:
-        blocks = [DAST_SENTENCES[result.state]]
+        blocks = [DAST_STATES[result.state][1]]
     if result.link:
         blocks.append(f"[Workflow run]({result.link})")
     return "\n\n".join(blocks)
@@ -747,6 +752,9 @@ def main(
         [
             MARKER,
             f"### Security scan: {title}",
+            "",
+            # No code span, so that GitHub links the hash.
+            f"Head commit: {args.head_sha[:7]}",
             "",
             "#### Semgrep",
             "",

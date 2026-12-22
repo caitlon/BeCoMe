@@ -234,6 +234,7 @@ def test_clean_run_is_written_in_full(tmp_path: Path) -> None:
     # THEN
     assert comment == (
         "<!-- semgrep-summary -->\n### Security scan: Semgrep 0, CodeQL 0, DAST 0 blocking\n\n"
+        "Head commit: aaaaaaa\n\n"
         f"#### Semgrep\n\nNo new findings.\n\n{SEMGREP_LINKS}\n\n"
         f"#### CodeQL\n\nNo new alerts.\n\n{CODEQL_LINK}\n\n"
         f"#### DAST\n\n{_table((0, 0), (0, 0), (0, 0))}\n\n{JOB_LINK}\n"
@@ -523,6 +524,7 @@ def test_workflow_posts_what_the_script_builds_with_the_least_rights() -> None:
     [wait] = re.findall(r"--wait-seconds (\d+)", script["run"])
     [dast_wait] = re.findall(r"--dast-wait-seconds (\d+)", script["run"])
     assert int(wait) >= 120
+    assert int(dast_wait) >= 600
     assert int(wait) + int(dast_wait) <= build["timeout-minutes"] * 60 - 120
     # The script finds the DAST job by the names the two CI workflows give it.
     caller, called = (
@@ -942,27 +944,27 @@ def test_dast_is_not_asked_about_a_pull_request_into_another_branch(tmp_path: Pa
             "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 1 3 incomplete",
             "failure",
             "1 blocking (1 scan incomplete)",
-            ["Not finished, and each counted as one blocking item: ZAP web."],
+            ["Not finished, which adds one blocking item each: ZAP web."],
         ),
         (
             "schemathesis 1 0 incomplete; zap-api 1 0 incomplete; zap-web 0 0 finished",
             "failure",
             "2 blocking (2 scans incomplete)",
-            ["Not finished, and each counted as one blocking item: Schemathesis, ZAP API."],
+            ["Not finished, which adds one blocking item each: Schemathesis, ZAP API."],
         ),
         (
             CLEAN,
             "failure",
-            "0 blocking (job failed)",
-            ["The DAST job failed for another reason, which the run shows."],
+            "0 blocking (job did not pass)",
+            ["Nothing blocks, but the DAST job did not pass. The run shows why."],
         ),
         (
             "schemathesis 0 0 incomplete; zap-api 0 0 finished; zap-web 0 999999 finished",
             "cancelled",
-            "0 blocking (1 scan incomplete, job failed)",
+            "0 blocking (1 scan incomplete, job did not pass)",
             [
-                "Not finished, and each counted as one blocking item: Schemathesis.",
-                "The DAST job failed for another reason, which the run shows.",
+                "Not finished, which adds one blocking item each: Schemathesis.",
+                "Nothing blocks, but the DAST job did not pass. The run shows why.",
             ],
         ),
     ],
@@ -970,7 +972,7 @@ def test_dast_is_not_asked_about_a_pull_request_into_another_branch(tmp_path: Pa
 def test_dast_totals_are_listed_per_scan(
     tmp_path: Path, message: str, conclusion: str, title: str, after: list[str]
 ) -> None:
-    """A table of the three scans, then what did not finish or why else the job failed."""
+    """A table of the three scans, then what did not finish and whether the job passed."""
     # GIVEN
     gh = _Gh([_analyses()], runs=[_runs(_run(conclusion=conclusion))], notes=[[[_note(message)]]])
 
@@ -1107,14 +1109,16 @@ def test_dast_failure_is_named_in_the_log(
         ([API_FAILURE, _runs(_run())], "900", "DAST 0 blocking", [15]),
         ([_runs(), API_FAILURE], "15", "DAST results unavailable", [15]),
         ([_runs(_run(conclusion="skipped"))], "900", "DAST not run", []),
+        ([_runs(_run(conclusion="failure"))], "900", "DAST produced no result", []),
     ],
 )
 def test_dast_is_asked_until_final_or_the_deadline(
     tmp_path: Path, runs: list[object], wait: str, title: str, sleeps: list[float]
 ) -> None:
     """A late job or a failed call is asked again, every other answer ends the wait."""
-    # GIVEN
-    gh, clock = _Gh([_analyses()], runs=runs), _Clock()
+    # GIVEN a job that left no notice when it says it has no result
+    notes = [[[]]] if title == "DAST produced no result" else [[[_note(CLEAN)]]]
+    gh, clock = _Gh([_analyses()], runs=runs, notes=notes), _Clock()
 
     # WHEN
     comment = _comment(tmp_path, _semgrep(), gh=gh, clock=clock, dast_wait_seconds=wait)
