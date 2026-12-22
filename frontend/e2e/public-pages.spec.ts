@@ -20,6 +20,15 @@ test.describe('Public Pages', () => {
     ).toBeVisible();
   });
 
+  test('the pages come over HTTP/1.1', async ({ page }) => {
+    // Over HTTP/2 the dev server loses a module now and then, and the page stays blank
+    // (vite.config.ts). Nothing else would show that the setting stopped working.
+    await page.goto('/about');
+
+    const protocol = await page.evaluate(() => performance.getEntriesByType('navigation')[0].toJSON().nextHopProtocol);
+    expect(protocol).toBe('http/1.1');
+  });
+
   test('about page loads', async ({ page }) => {
     await page.goto('/about');
 

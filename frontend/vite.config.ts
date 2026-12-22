@@ -14,7 +14,15 @@ const certDir = path.resolve(import.meta.dirname, ".certs");
 const keyFile = path.join(certDir, "localhost-key.pem");
 const certFile = path.join(certDir, "localhost-cert.pem");
 const https = process.env.E2E_HTTPS
-  ? { key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile) }
+  ? {
+      key: fs.readFileSync(keyFile),
+      cert: fs.readFileSync(certFile),
+      // HTTP/1.1 only. Vite offers HTTP/2 first, and over it a browser now and then loses one of
+      // the hundreds of modules of a page, which then stays blank: Firefox on the CI runner in 6
+      // of 3000 page loads and WebKit on macOS in 20 of 242, against none over HTTP/1.1.
+      ALPNCallback: ({ protocols }: { protocols: string[] }) =>
+        protocols.find((name) => name === "http/1.1"),
+    }
   : undefined;
 
 export default defineConfig({
