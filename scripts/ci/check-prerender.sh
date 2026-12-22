@@ -7,7 +7,9 @@ set -euo pipefail
 # and writes dist/spa.html, the empty shell for the routes behind a login, and dist/404.html,
 # the not-found page (see frontend/scripts/prerender.mjs). The route list and the expected
 # titles come from the build's own renderer (frontend/dist-ssr), so a route added to the app
-# is checked without touching this script.
+# is checked without touching this script. The app routes come from the allowlist line of
+# frontend/nginx.conf, and the script stops when that line is missing, doubled, empty or holds
+# a pattern it does not know.
 #
 # Build checks (always):
 #   - every public route has its file, with a non-empty root that names its route (data-route),
@@ -21,13 +23,13 @@ set -euo pipefail
 # Image checks (--docker): builds the frontend image, runs it, and fetches pages over HTTP to
 # prove that nginx answers without a redirect, with the security headers, with no version in the
 # Server header, with no-cache on the HTML, the prerendered page for a public route, the shell
-# for each app route of the nginx allowlist (/login, /register, /forgot-password, /reset-password, /verify-email,
-# /projects, /projects/<id>, /profile, /profile/, /onboarding), a real 404 with the not-found page
-# for an unknown path and an unknown case study, and a plain 404 with the security headers for a
-# missing asset, also one under an allowlisted prefix (/projects/x.js), and a real 404 for an
-# allowlisted route, a project id, a prerendered page and an asset path followed by a newline
-# (/login%0A, /projects%0A, /projects/abc%0A, /privacy%0A, /assets/missing.js%0A). The container
-# and the image are removed afterwards.
+# for each app route of the nginx allowlist (with a number in place of a project id) and for
+# /profile/ with its trailing slash, a real 404 with the not-found page for an unknown path and an
+# unknown case study, and a plain 404 with the security headers for a missing asset, also one
+# under an allowlisted prefix (/projects/x.js), and a real 404 for an allowlisted route, a project
+# id, a prerendered page and an asset path followed by a newline (/login%0A, /projects%0A,
+# /projects/abc%0A, /privacy%0A, /assets/missing.js%0A). The container and the image are removed
+# afterwards.
 #
 # Usage (after `cd frontend && npm run build`):
 #   ./scripts/ci/check-prerender.sh
@@ -93,6 +95,31 @@ if ! node --input-type=module -e '
 fi
 [ "$(grep -c . "$ROUTES")" -gt 0 ] || { echo "error: the renderer listed no public routes" >&2; exit 2; }
 NOT_FOUND_TITLE="$(cat "$NOT_FOUND_TITLE_FILE")"
+
+# The paths of the nginx allowlist, one per line, with a number in place of a project id. Read in
+# every run, so a config this script cannot read fails without building the image.
+APP_ROUTES="$WORK/app-routes.txt"
+node --input-type=module -e '
+  const { readFileSync, writeFileSync } = await import("node:fs");
+  const stop = (reason) => {
+    console.error(`error: ${reason}`);
+    process.exit(2);
+  };
+  const conf = readFileSync(process.argv[1], "utf8");
+  const lines = [...conf.matchAll(/^[ \t]*location[ \t]+~[ \t]+\^\/\((.*)\)\/\?\\z\s*\{/gm)];
+  if (lines.length === 0) stop("frontend/nginx.conf has no allowlist location line");
+  if (lines.length > 1) stop(`frontend/nginx.conf has ${lines.length} allowlist location lines`);
+  const [, allowlist] = lines[0];
+  if (allowlist === "") stop("the allowlist in frontend/nginx.conf is empty");
+  const paths = allowlist.split("|").map((entry) => {
+    const path = entry.replaceAll("[^/\\s]+", "123");
+    if (!/^[A-Za-z0-9_-]+(\/[A-Za-z0-9_-]+)*$/.test(path)) {
+      stop(`the allowlist in frontend/nginx.conf has an entry this script does not know: "${entry}"`);
+    }
+    return `/${path}`;
+  });
+  writeFileSync(process.argv[2], paths.join("\n") + "\n");
+' "$NGINX_CONF" "$APP_ROUTES" || exit 2
 
 page_file() {
   if [ "$1" = "/" ]; then echo "$DIST/index.html"; else echo "$DIST$1/index.html"; fi
@@ -225,8 +252,8 @@ if [ "$DOCKER" = true ]; then
     fi
   done
 
-  for request in /login /register /forgot-password /reset-password /verify-email /projects \
-    /projects/123 /profile /profile/ /onboarding; do
+  # /profile/ is added by hand: the allowlist does not spell out the trailing slash it accepts.
+  while IFS= read -r request; do
     fetch "$request"
     if check_response "GET $request"; then
       if has_empty_root "$WORK/body" && grep -qF '<meta name="robots" content="noindex" />' "$WORK/body"; then
@@ -235,7 +262,7 @@ if [ "$DOCKER" = true ]; then
         fail "GET $request: expected the app shell (empty root, noindex)"
       fi
     fi
-  done
+  done < <(cat "$APP_ROUTES"; echo /profile/)
 
   for request in /no-such-page /case-study/unknown; do
     fetch "$request"
