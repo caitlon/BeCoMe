@@ -1,6 +1,6 @@
 import { test, expect } from './fixtures/base';
 import { test as baseTest, Page } from '@playwright/test';
-import { uniqueId, registerUser } from './helpers';
+import { uniqueId, registerUser, expectDialogOpened } from './helpers';
 
 async function createProjectAndNavigate(page: Page, name: string) {
   await page.getByRole('button', { name: 'Create Your First Project' }).click();
@@ -187,7 +187,7 @@ baseTest.describe('Project Detail: Multi-Context', () => {
 
     // Profile dialog should show member name
     const profileDialog = ownerPage.getByRole('dialog');
-    await expect(profileDialog).toBeVisible({ timeout: 5000 });
+    await expectDialogOpened(profileDialog);
     await expect(profileDialog.getByText('Team Expert')).toBeVisible();
 
     // Escape closes dialog

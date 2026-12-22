@@ -1,4 +1,4 @@
-import { expect, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
@@ -20,6 +20,11 @@ const API_LOG_PATH = process.env.E2E_API_LOG ?? '/tmp/become-e2e-api.log';
 // then pass in this test and fail in that one, with nothing in either report to
 // explain it.
 const EMAIL_TAG_LENGTH = 16;
+
+// The link up to the last character of its token, secrets.token_urlsafe(32). It is not read to
+// the end of the line: print() writes the text and the newline separately, so a log record of
+// another request can land between the two and stick to the token.
+const LINK = /^\S+?\?token=[\w-]{43}/;
 
 const LINK_TIMEOUT_MS = 20_000;
 const LINK_POLL_MS = 200;
@@ -47,8 +52,7 @@ function emailTag(email: string): string {
  * Read the activation link the API printed for an address out of its captured stdout.
  *
  * Polls, because registration answers 202 before the send has necessarily reached the
- * sender, and accepts only a newline-terminated line so a half-written one is never
- * parsed as a truncated token.
+ * sender, and accepts only a whole token, so a half-written line is never parsed as one.
  */
 export async function activationLinkFor(email: string): Promise<string> {
   const marker = `verification link for ${emailTag(email)}: `;
@@ -64,12 +68,8 @@ export async function activationLinkFor(email: string): Promise<string> {
     }
     const at = log.lastIndexOf(marker);
     if (at !== -1) {
-      const rest = log.slice(at + marker.length);
-      const newline = rest.indexOf('\n');
-      if (newline !== -1) {
-        const link = rest.slice(0, newline).trim();
-        if (link) return link;
-      }
+      const link = LINK.exec(log.slice(at + marker.length))?.[0];
+      if (link) return link;
     }
     await new Promise((resolve) => setTimeout(resolve, LINK_POLL_MS));
   }
@@ -166,4 +166,19 @@ export async function registerUser(
   await submitRegistration(page, email, firstName, lastName);
   await activateAccount(page, email);
   await signIn(page, email);
+}
+
+/**
+ * Wait for a dialog to finish opening, so that a key pressed next reaches it.
+ *
+ * A visible dialog may not take Escape yet. A toast is a layer of its own, and while one
+ * is on screen a new dialog starts to listen a few milliseconds after it appears; a press
+ * in between closes the toast and leaves the dialog open. The opening animation (200 ms)
+ * outlasts that gap, and its end is what a person sees too.
+ */
+export async function expectDialogOpened(dialog: Locator) {
+  await expect(dialog).toBeVisible();
+  await dialog.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
 }
