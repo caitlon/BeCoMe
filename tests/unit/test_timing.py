@@ -1,9 +1,9 @@
 """Tests for the growth check.
 
 The tests of the verdict (``TestGrowthLimit``, ``TestFloor``, ``TestBestOfThree``,
-``TestInterleaving`` and ``TestBackstop``) script the thread clock so that each rule is pinned
-alone: the test hands the check the exact times of its six runs (quarter, full, quarter, full,
-quarter, full), and the ``run`` it passes moves the clock on by the time of that run. A reader
+``TestExtraRounds``, ``TestInterleaving`` and ``TestBackstop``) script the thread clock so that
+each rule is pinned alone: the test hands the check the exact times of its rounds (short, full,
+short, full, ...), and the ``run`` it passes moves the clock on by the time of that run. A reader
 that does not run between the two clock reads therefore measures nothing, and the just-over cases
 fail. The tests of the verdict on real readers (``TestRealReaders``), of the clock (``TestClock``),
 of the collector (``TestCollectorState``) and of the size guard (``TestSizeGuard``) use the real
@@ -11,15 +11,18 @@ clock.
 """
 
 import gc
+import re
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 
 import pytest
 
 from tests.shared.timing import assert_linear_time
 
-# The full size of the scripted cases: the quarter text has 100 characters, the full one 400.
-_SIZE = 400
+# The full size of the scripted cases: the short text has 100 characters, the full one 1600.
+_SIZE = 1600
+# The most rounds a check runs before it fails.
+_MAX_ROUNDS = 12
 
 
 def _text(size: int) -> str:
@@ -27,7 +30,7 @@ def _text(size: int) -> str:
 
 
 def _script_clock(
-    monkeypatch: pytest.MonkeyPatch, durations: list[float]
+    monkeypatch: pytest.MonkeyPatch, durations: Sequence[float]
 ) -> tuple[Callable[[str], None], list[int]]:
     """Script the thread clock and return the ``run`` that drives it, with the lengths it saw.
 
@@ -50,62 +53,72 @@ def _script_clock(
 
 def _check(
     monkeypatch: pytest.MonkeyPatch,
-    quarter: tuple[float, float, float],
-    full: tuple[float, float, float],
+    short: Sequence[float],
+    full: Sequence[float],
     build: Callable[[int], str] = _text,
+    lengths: list[int] | None = None,
 ) -> list[int]:
-    """Run the check on scripted times and return the length of the text of each run."""
-    run, lengths = _script_clock(
-        monkeypatch, [t for pair in zip(quarter, full, strict=True) for t in pair]
-    )
-    assert_linear_time(build, _SIZE, run)
-    return lengths
+    """Run the check on scripted times and return the length of the text of each run.
+
+    The last time of each size repeats up to the most rounds a check runs. ``lengths`` receives
+    the same lengths, for a caller whose check raises.
+    """
+    durations = [
+        times[min(i, len(times) - 1)] for i in range(_MAX_ROUNDS) for times in (short, full)
+    ]
+    run, seen = _script_clock(monkeypatch, durations)
+    try:
+        assert_linear_time(build, _SIZE, run)
+    finally:
+        if lengths is not None:
+            lengths.extend(seen)
+    return seen
 
 
 class TestGrowthLimit:
-    """The time per character on the full text may be at most twice that on the quarter."""
+    """The time per character on the full text may be at most four times that on the short one."""
 
     def test_just_under_the_limit_passes(self, monkeypatch):
         """
-        GIVEN a full time just under eight times the quarter time on a text four times as long
+        GIVEN a full time just under 64 times the short time on a text sixteen times as long
         WHEN the growth is checked
         THEN the check passes
         """
-        _check(monkeypatch, (0.1, 0.1, 0.1), (0.79, 0.79, 0.79))
+        _check(monkeypatch, [0.01], [0.63])
 
     def test_exactly_at_the_limit_passes(self, monkeypatch):
         """
-        GIVEN a full time exactly eight times the quarter time on a text four times as long
+        GIVEN a full time exactly 64 times the short time on a text sixteen times as long
         WHEN the growth is checked
         THEN the check passes, because the limit itself is allowed
         """
-        _check(monkeypatch, (0.125, 0.125, 0.125), (1.0, 1.0, 1.0))
+        _check(monkeypatch, [0.015625], [1.0])
 
     def test_just_over_the_limit_fails_and_the_message_names_times_and_lengths(self, monkeypatch):
         """
-        GIVEN a full time just over eight times the quarter time on a text four times as long
+        GIVEN a full time just over 64 times the short time on a text sixteen times as long
         WHEN the growth is checked
         THEN the check fails, and the message names both times and both lengths
         """
         with pytest.raises(
-            AssertionError, match=r"^0\.810 s on 400 characters against 0\.100 s on 100$"
+            AssertionError, match=r"^0\.650 s on 1600 characters against 0\.0100 s on 100$"
         ):
-            _check(monkeypatch, (0.1, 0.1, 0.1), (0.81, 0.81, 0.81))
+            _check(monkeypatch, [0.01], [0.65])
 
     @pytest.mark.parametrize(
         ("offset", "full", "fails"),
         [
-            pytest.param(100, 0.49, False, id="longer-than-size-just-under"),
-            pytest.param(100, 0.51, True, id="longer-than-size-just-over"),
-            pytest.param(-50, 1.39, False, id="shorter-than-size-just-under"),
-            pytest.param(-50, 1.41, True, id="shorter-than-size-just-over"),
+            pytest.param(100, 0.33, False, id="longer-than-size-just-under"),
+            pytest.param(100, 0.35, True, id="longer-than-size-just-over"),
+            pytest.param(-50, 1.23, False, id="shorter-than-size-just-under"),
+            pytest.param(-50, 1.25, True, id="shorter-than-size-just-over"),
         ],
     )
     def test_the_limit_is_per_character_of_the_text_not_per_unit_of_size(
         self, monkeypatch: pytest.MonkeyPatch, offset: int, full: float, fails: bool
     ) -> None:
         """
-        GIVEN a builder whose text is not four times as long at the full size as at the quarter
+        GIVEN a builder whose text is not sixteen times as long at the full size as at the short
         WHEN the growth is checked
         THEN the verdict follows the lengths of the texts, not the sizes
         """
@@ -113,34 +126,32 @@ class TestGrowthLimit:
         def build(size: int) -> str:
             return "a" * (size + offset)
 
-        quarter = (0.1, 0.1, 0.1)
-
         if fails:
             with pytest.raises(AssertionError, match="against"):
-                _check(monkeypatch, quarter, (full, full, full), build)
+                _check(monkeypatch, [0.01], [full], build)
         else:
-            _check(monkeypatch, quarter, (full, full, full), build)
+            _check(monkeypatch, [0.01], [full], build)
 
 
 class TestFloor:
-    """A quarter time under the floor of 5 ms is read as 5 ms: the full time may be 40 ms."""
+    """A short time under the floor of 0.625 ms is read as that: the full time may be 40 ms."""
 
-    def test_a_quarter_under_the_floor_is_read_as_the_floor(self, monkeypatch):
+    def test_a_short_time_under_the_floor_is_read_as_the_floor(self, monkeypatch):
         """
-        GIVEN a quarter time of 1 ms and a full time just under eight times the 5 ms floor
+        GIVEN a short time of 0.1 ms and a full time just under 64 times the floor
         WHEN the growth is checked
         THEN the check passes
         """
-        _check(monkeypatch, (0.001, 0.001, 0.001), (0.039, 0.039, 0.039))
+        _check(monkeypatch, [0.0001], [0.039])
 
-    def test_the_floor_is_no_more_than_five_milliseconds(self, monkeypatch):
+    def test_the_floor_lets_no_more_than_forty_milliseconds_pass(self, monkeypatch):
         """
-        GIVEN a quarter time of 1 ms and a full time just over eight times the 5 ms floor
+        GIVEN a short time of 0.1 ms and a full time just over 64 times the floor
         WHEN the growth is checked
         THEN the check fails
         """
         with pytest.raises(AssertionError, match="against"):
-            _check(monkeypatch, (0.001, 0.001, 0.001), (0.041, 0.041, 0.041))
+            _check(monkeypatch, [0.0001], [0.041])
 
 
 class TestBestOfThree:
@@ -151,39 +162,76 @@ class TestBestOfThree:
         """
         GIVEN three full runs of which one, in any position, is fast and two are far too slow
         WHEN the growth is checked
-        THEN the check passes, because the fastest full time counts
+        THEN the check passes after three rounds, because the fastest full time counts
         """
         full = [2.0, 2.0, 2.0]
-        full[fast] = 0.4
+        full[fast] = 0.16
 
-        _check(monkeypatch, (0.1, 0.1, 0.1), (full[0], full[1], full[2]))
+        assert len(_check(monkeypatch, [0.01], full)) == 6
 
     @pytest.mark.parametrize("fast", [0, 1, 2])
-    def test_two_slow_quarter_runs_do_not_hide_growth(self, monkeypatch, fast):
+    def test_two_slow_short_runs_do_not_hide_growth(self, monkeypatch, fast):
         """
-        GIVEN three quarter runs of which one, in any position, is fast and two are slow
+        GIVEN three short runs of which one, in any position, is fast and two are slow, and slow
+            ones in every later round
         WHEN the growth is checked against full runs that grew too much over the fast one
-        THEN the check fails, because the fastest quarter time counts
+        THEN the check fails, because the fastest short time counts
         """
-        quarter = [0.3, 0.3, 0.3]
-        quarter[fast] = 0.1
+        short = [0.03, 0.03, 0.03, 0.03]
+        short[fast] = 0.01
 
         with pytest.raises(AssertionError, match="against"):
-            _check(monkeypatch, (quarter[0], quarter[1], quarter[2]), (0.9, 0.9, 0.9))
+            _check(monkeypatch, short, [0.9])
+
+
+class TestExtraRounds:
+    """Further rounds run only while the growth is over the limit, up to twelve in all."""
+
+    @pytest.mark.parametrize("fast", [4, 8, 12])
+    def test_the_check_goes_on_until_a_full_run_is_fast_enough(self, monkeypatch, fast):
+        """
+        GIVEN full runs that are far too slow until round 4, 8 or 12
+        WHEN the growth is checked
+        THEN the check passes in that round and runs no further one
+        """
+        assert len(_check(monkeypatch, [0.01], [2.0] * (fast - 1) + [0.16])) == 2 * fast
+
+    def test_growth_in_every_round_fails_after_twelve(self, monkeypatch):
+        """
+        GIVEN full runs that grew too much in every round
+        WHEN the growth is checked
+        THEN the check fails, after twelve rounds
+        """
+        lengths: list[int] = []
+
+        with pytest.raises(AssertionError, match="against"):
+            _check(monkeypatch, [0.01], [0.65], lengths=lengths)
+
+        assert lengths == [100, 1600] * 12
+
+    def test_a_slow_short_run_in_a_later_round_does_not_end_the_check(self, monkeypatch):
+        """
+        GIVEN growth over the limit in the first three rounds, and short runs from the fourth on
+            so slow that a comparison within one round would pass
+        WHEN the growth is checked
+        THEN the check fails, because the fastest time of all rounds counts
+        """
+        with pytest.raises(AssertionError, match="against"):
+            _check(monkeypatch, [0.01, 0.01, 0.01, 0.05], [0.9])
 
 
 class TestInterleaving:
     """The two sizes are run in turn, so a slow spell of the machine hits both."""
 
-    def test_the_runs_alternate_between_the_quarter_and_the_full_text(self, monkeypatch):
+    def test_the_runs_alternate_between_the_short_and_the_full_text(self, monkeypatch):
         """
         GIVEN a check that passes
         WHEN the growth is checked
-        THEN the reader saw the quarter and the full text in turn, three times each
+        THEN the reader saw the short and the full text in turn, three times each
         """
-        lengths = _check(monkeypatch, (0.1, 0.1, 0.1), (0.4, 0.4, 0.4))
+        lengths = _check(monkeypatch, [0.01], [0.16])
 
-        assert lengths == [100, 400, 100, 400, 100, 400]
+        assert lengths == [100, 1600, 100, 1600, 100, 1600]
 
 
 class TestBackstop:
@@ -191,75 +239,84 @@ class TestBackstop:
 
     def test_a_full_run_just_under_the_backstop_passes(self, monkeypatch):
         """
-        GIVEN a full run of 29.9 s with the same time per character as the quarter
+        GIVEN a full run of 29.9 s with the same time per character as the short one
         WHEN the growth is checked
         THEN the check passes
         """
-        _check(monkeypatch, (7.4, 7.4, 7.4), (29.9, 29.9, 29.9))
+        _check(monkeypatch, [1.87], [29.9])
 
     def test_a_full_run_of_exactly_the_backstop_passes(self, monkeypatch):
         """
-        GIVEN a full run of exactly 30 s with the same time per character as the quarter
+        GIVEN a full run of exactly 30 s with the same time per character as the short one
         WHEN the growth is checked
         THEN the check passes, because the backstop itself is allowed
         """
-        _check(monkeypatch, (7.5, 7.5, 7.5), (30.0, 30.0, 30.0))
+        _check(monkeypatch, [1.875], [30.0])
 
     def test_the_backstop_applies_to_the_fastest_full_run(self, monkeypatch):
         """
-        GIVEN full runs of 31 s, 29.9 s and 31 s, with a quarter that keeps the growth in bounds
+        GIVEN full runs of 31 s, 29.9 s and 31 s, with a short time that keeps the growth in
+            bounds
         WHEN the growth is checked
         THEN the check passes, because the backstop is applied to the fastest full run
         """
-        _check(monkeypatch, (7.4, 7.4, 7.4), (31.0, 29.9, 31.0))
+        _check(monkeypatch, [1.87], [31.0, 29.9, 31.0])
 
     def test_a_fastest_full_run_over_the_backstop_fails_whatever_the_others_take(self, monkeypatch):
         """
-        GIVEN full runs of 31 s, 31 s and 30.1 s, with a quarter that keeps the growth in bounds
+        GIVEN full runs of 31 s, 31 s and 30.1 s, with a short time that keeps the growth in
+            bounds
         WHEN the growth is checked
         THEN the check fails on the backstop, naming the fastest full time
         """
-        with pytest.raises(AssertionError, match=r"^30\.1 s on 400 characters$"):
-            _check(monkeypatch, (7.5, 7.5, 7.5), (31.0, 31.0, 30.1))
+        with pytest.raises(AssertionError, match=r"^30\.1 s on 1600 characters$"):
+            _check(monkeypatch, [1.875], [31.0, 31.0, 30.1])
 
-    def test_a_full_run_just_over_the_backstop_fails_without_a_comparison(self, monkeypatch):
+    def test_a_full_run_over_the_backstop_fails_after_three_rounds_without_a_comparison(
+        self, monkeypatch
+    ):
         """
-        GIVEN a full run of 30.1 s with the same time per character as the quarter
+        GIVEN full runs of 30.1 s whose growth is over the limit too
         WHEN the growth is checked
-        THEN the check fails on the backstop, naming the time and the length only
+        THEN the check fails on the backstop after three rounds, naming the time and the length
+            only
         """
-        with pytest.raises(AssertionError, match=r"^30\.1 s on 400 characters$"):
-            _check(monkeypatch, (7.5, 7.5, 7.5), (30.1, 30.1, 30.1))
+        lengths: list[int] = []
+
+        with pytest.raises(AssertionError, match=r"^30\.1 s on 1600 characters$"):
+            _check(monkeypatch, [0.1], [30.1], lengths=lengths)
+
+        assert lengths == [100, 1600] * 3
 
 
 class TestSizeGuard:
-    """A size under 4 leaves an empty quarter text, and the check refuses it."""
+    """A size under 16 leaves an empty short text, and the check refuses it."""
 
-    @pytest.mark.parametrize("size", [-1, 0, 1, 3])
-    def test_a_size_under_four_is_refused(self, size):
+    @pytest.mark.parametrize("size", [-1, 0, 1, 15])
+    def test_a_size_under_sixteen_is_refused(self, size):
         """
-        GIVEN a size under 4
+        GIVEN a size under 16
         WHEN the growth is checked
         THEN the check raises ValueError naming the size, and the reader never runs
         """
         calls: list[str] = []
 
-        with pytest.raises(ValueError, match=rf"at least 4, got {size}$"):
+        with pytest.raises(ValueError, match=rf"at least 16, got {size}$"):
             assert_linear_time(_text, size, calls.append)
 
         assert calls == []
 
     def test_the_smallest_size_runs(self):
         """
-        GIVEN the size 4
+        GIVEN the size 16
         WHEN the growth is checked
-        THEN the reader runs on a text of one character and on one of four
+        THEN the reader runs on a text of one character and on one of sixteen
         """
         lengths = []
 
-        assert_linear_time(_text, 4, lambda text: lengths.append(len(text)))
+        assert_linear_time(_text, 16, lambda text: lengths.append(len(text)))
 
-        assert lengths == [1, 4] * 3
+        assert lengths == [1, 16] * 3
 
 
 def _linear(text: str) -> None:
@@ -268,6 +325,11 @@ def _linear(text: str) -> None:
 
 def _quadratic(text: str) -> None:
     sum(range(len(text) ** 2))
+
+
+def _quadratic_in_the_regex_engine(text: str) -> None:
+    # On a text without a "b", the search tries every start and reads the rest from each.
+    re.search("a*b", text)
 
 
 class TestRealReaders:
@@ -281,17 +343,28 @@ class TestRealReaders:
         """
         assert_linear_time(_text, 4000, _linear)
 
-    def test_a_quadratic_reader_fails_and_the_message_names_both_times_and_lengths(self):
+    @pytest.mark.parametrize(
+        ("run", "size", "short_size"),
+        [
+            pytest.param(_quadratic, 3200, 200, id="in-python"),
+            pytest.param(_quadratic_in_the_regex_engine, 20_000, 1250, id="in-the-regex-engine"),
+        ],
+    )
+    def test_a_quadratic_reader_fails_and_the_message_names_both_times_and_lengths(
+        self, run, size, short_size
+    ):
         """
-        GIVEN a reader whose CPU time grows with the square of the length of its text
+        GIVEN a reader whose CPU time grows with the square of the length of its text, in Python
+            code or inside one call of the regular expression engine
         WHEN its growth is checked on the real clock
         THEN the check fails, and the message names both times and both lengths
         """
         with pytest.raises(
             AssertionError,
-            match=r"^\d+\.\d{3} s on 3600 characters against \d+\.\d{3} s on 900$",
+            match=rf"^\d+\.\d{{3}} s on {size} characters against "
+            rf"\d+\.\d{{4}} s on {short_size}$",
         ):
-            assert_linear_time(_text, 3600, _quadratic)
+            assert_linear_time(_text, size, run)
 
 
 class TestClock:
@@ -351,8 +424,8 @@ class TestCollectorState:
         def raising(text: str) -> None:
             raise ValueError(text)
 
-        with pytest.raises(ValueError, match="aaaaaaaaaa"):
-            assert_linear_time(_text, 40, raising)
+        with pytest.raises(ValueError, match=r"^a{10}$"):
+            assert_linear_time(_text, 160, raising)
 
         assert gc.isenabled()
 
@@ -394,8 +467,8 @@ class TestCollectorState:
         def raising(text: str) -> None:
             raise ValueError(text)
 
-        with pytest.raises(ValueError, match="aaaaaaaaaa"):
-            assert_linear_time(_text, 40, raising)
+        with pytest.raises(ValueError, match=r"^a{10}$"):
+            assert_linear_time(_text, 160, raising)
 
         assert not gc.isenabled()
 

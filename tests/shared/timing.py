@@ -1,9 +1,14 @@
 """Check that the time a reader takes grows with the size of its input (no network, no database).
 
 A wall-clock bound on one long input fails on a slow shared runner and passes on a quadratic
-reader that is fast enough on a fast machine. Growth does not depend on the machine: per
-character, a linear reader takes about as long on the full input as on a quarter of it, a
-quadratic one about four times as long.
+reader that is fast enough on a fast machine. Growth depends far less on the machine: per
+character, a linear reader takes about as long on the full input as on a sixteenth of it, a
+quadratic one about sixteen times as long.
+
+A busy machine still moves the ratio of a linear reader. When other processes fill the shared
+caches, a reader whose data no longer fits takes two to three and a half times as long per
+character on the full input, while the short input stays in the cache and keeps its speed. The
+sizes are therefore far enough apart for the limit to stand above that and well below sixteen.
 
 Each run is timed in the CPU time of the calling thread with the cyclic collector off, so that a
 pause of the machine, another thread's work or a collection that falls in one run does not read
@@ -14,11 +19,17 @@ import gc
 import time
 from collections.abc import Callable
 
-# The shortest time that counts: below it a timer reads noise, not work.
-_FLOOR = 0.005
-# The most the time per character may grow from the quarter to the full input: linear gives
-# about 1, quadratic about 4.
-_MAX_GROWTH = 2
+# How many times shorter the short input is than the full one.
+_RATIO = 16
+# The most the time per character may grow from the short to the full input: linear gives about
+# 1, or up to about 3.5 on contended caches, and quadratic about 16.
+_MAX_GROWTH = 4
+# The shortest time of the short run that counts. A full run under 40 ms (this times the ratio
+# and the limit) therefore passes whatever its growth.
+_FLOOR = 0.000625
+# The rounds every check runs, and the most it runs while the growth is over the limit.
+_ROUNDS = 3
+_MAX_ROUNDS = 12
 # The longest the full-size run may take, whatever the growth, on any machine.
 _BACKSTOP = 30.0
 
@@ -48,30 +59,36 @@ def _timed(run: Callable[[str], object], text: str) -> float:
 def assert_linear_time(
     build: Callable[[int], str], size: int, run: Callable[[str], object]
 ) -> None:
-    """Fail when ``run`` takes much more time per character on ``size`` than on ``size // 4``.
+    """Fail when ``run`` takes much more time per character on ``size`` than on ``size // 16``.
 
-    The two inputs are timed in turn (quarter, full, quarter, full, ...), three times each, and
-    the shortest time of each counts. The comparison is per character of the text ``build``
-    returned, not per unit of ``size``, so a builder whose text is not proportional to its size
-    is still compared fairly. A quarter time under 5 ms is read as 5 ms. The full run must also
-    take at most 30 s, whatever the growth.
+    The two inputs are timed in turn (short, full, short, full, ...), three times each, and the
+    shortest time of each counts. While the growth is over the limit, further rounds follow, up
+    to twelve in all: noise only ever adds time, so more rounds bring both times closer to the
+    true ones, and a reader that really grows too much fails after any number of them. The
+    comparison is per character of the text ``build`` returned, not per unit of ``size``, so a
+    builder whose text is not proportional to its size is still compared fairly. A short time
+    under 0.625 ms is read as 0.625 ms. The full run must also take at most 30 s, whatever the
+    growth.
 
     :param build: makes the input from its size (the units are the caller's)
-    :param size: the full size, at least 4 so that the quarter is not empty
+    :param size: the full size, at least 16 so that the short input is not empty
     :param run: the call to time, given the input
-    :raises ValueError: when ``size`` is under 4
+    :raises ValueError: when ``size`` is under 16
     """
-    if size < 4:
-        raise ValueError(f"size must be at least 4, got {size}")
-    quarter_text = build(size // 4)
+    if size < _RATIO:
+        raise ValueError(f"size must be at least {_RATIO}, got {size}")
+    short_text = build(size // _RATIO)
     full_text = build(size)
-    quarter = full = float("inf")
-    for _ in range(3):
-        quarter = min(quarter, _timed(run, quarter_text))
+    short = full = float("inf")
+    for done in range(1, _MAX_ROUNDS + 1):
+        short = min(short, _timed(run, short_text))
         full = min(full, _timed(run, full_text))
+        if done < _ROUNDS:
+            continue
+        assert full <= _BACKSTOP, f"{full:.1f} s on {len(full_text)} characters"
+        if full / len(full_text) <= _MAX_GROWTH * max(short, _FLOOR) / len(short_text):
+            return
 
-    assert full <= _BACKSTOP, f"{full:.1f} s on {len(full_text)} characters"
-    assert full / len(full_text) <= _MAX_GROWTH * max(quarter, _FLOOR) / len(quarter_text), (
-        f"{full:.3f} s on {len(full_text)} characters against {quarter:.3f} s on "
-        f"{len(quarter_text)}"
+    raise AssertionError(
+        f"{full:.3f} s on {len(full_text)} characters against {short:.4f} s on {len(short_text)}"
     )
