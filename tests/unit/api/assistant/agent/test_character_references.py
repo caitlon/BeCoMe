@@ -77,6 +77,7 @@ def test_a_reference_covers_its_ampersand_and_semicolon():
         '<b title="&#55;">',
         "\\&#55;",
         "1. ```\n   &#55;\n   ```",
+        "x\n> <!a &#55;",
     ],
 )
 def test_a_reference_shown_as_written_is_not_decoded(text):
@@ -86,6 +87,17 @@ def test_a_reference_shown_as_written_is_not_decoded(text):
     THEN none is decoded
     """
     assert find_references(text) == []
+
+
+@pytest.mark.parametrize("code", [0x061C, 0x0600, 0x070F, 0x200E, 0x200F, 0x202E, 0x2066, 0x2069])
+def test_a_character_that_turns_the_text_is_not_decoded(code):
+    """
+    GIVEN a reference to a format character that changes the direction of the text around it
+    WHEN the references are found
+    THEN it is left as it is written, while a soft hyphen and a zero-width space are decoded
+    """
+    assert find_references(f"&#x{code:x};", every=True) == []
+    assert _shown("&shy;&#x200B;") == ["\u00ad", "\u200b"]
 
 
 def test_every_reference_is_given_when_asked_for():

@@ -10,6 +10,7 @@ The entry is :func:`find_references`.
 """
 
 import re
+import unicodedata
 from collections.abc import Iterator
 from html.entities import html5
 from typing import NamedTuple
@@ -23,11 +24,9 @@ _REFERENCE = re.compile(r"&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z0-9]
 # What a number that stands for no character is shown as.
 _REPLACEMENT = "\ufffd"
 _LAST_CODE_POINT = 0x10FFFF
-# The marks and controls that change the direction of the text around them. Decoded, they would make
-# the browser draw a number in another order than the check reads it.
-_DIRECTION_CONTROLS = frozenset(
-    "\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069"
-)
+# A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
+# capital letter there. Where that block ends is not looked for.
+_LOWER_DECLARATION = re.compile(r"^[ \t>*+\-0-9.)]*<![a-z]", re.MULTILINE)
 
 
 class Reference(NamedTuple):
@@ -54,7 +53,7 @@ def find_references(text: str, *, every: bool = False) -> list[Reference]:
     found = [
         Reference(match.start(), match.end(), shown)
         for match in _REFERENCE.finditer(text)
-        if (shown := _decoded(match)) and shown[0] not in _DIRECTION_CONTROLS
+        if (shown := _decoded(match)) and not _turns_text(shown[0])
     ]
     if every or not found:
         return found
@@ -62,6 +61,15 @@ def find_references(text: str, *, every: bool = False) -> list[Reference]:
     for start, end in _literal_ranges(text):
         literal[start:end] = b"\x01" * (end - start)
     return [each for each in found if not literal[each.start]]
+
+
+def _turns_text(char: str) -> bool:
+    """Tell whether a format character changes the direction of the text around it.
+
+    Decoded, it would make the browser draw a number in another order than the check reads it. The
+    format characters that do not (a soft hyphen, a zero-width space) are boundary neutral.
+    """
+    return unicodedata.category(char) == "Cf" and unicodedata.bidirectional(char) != "BN"
 
 
 def _decoded(match: re.Match[str]) -> str | None:
@@ -95,14 +103,17 @@ def _literal_ranges(text: str) -> Iterator[tuple[int, int]]:
     """Find the ranges of a text in which the panel shows a reference as it is written.
 
     :param text: The answer. One the parser cannot read has none.
-    :return: ``(start, end)`` ranges: the blocks of code and HTML, then for each paragraph and
-        heading an escaped ``&``, the code spans, the tags and the autolinks.
+    :return: ``(start, end)`` ranges: all that follows a line that only the panel takes for HTML,
+        the blocks of code and HTML, then for each paragraph and heading an escaped ``&``, the code
+        spans, the tags and the autolinks.
     """
     try:
         blocks = literal_ranges(text)
         paragraphs = inline_ranges(text)
     except ValueError:  # a lone surrogate
         return
+    if lower := _LOWER_DECLARATION.search(text):
+        yield lower.start(), len(text)
     yield from blocks
     unmarked = without_prefixes(text, paragraphs)
     for paragraph in paragraphs:
