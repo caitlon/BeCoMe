@@ -160,6 +160,7 @@ tests/
 │   ├── fake_redis.py         # a fake Redis that several threads can share from the start
 │   ├── helpers.py            # constants and helpers used across tiers
 │   ├── pdf_inspection.py     # reads colours back out of a rendered PDF
+│   ├── pgvector.py           # skips a module that needs pgvector before a server starts
 │   ├── resp_stub.py          # loopback Redis stub that answers like a read-only replica
 │   ├── sentry_capture.py     # starts Sentry against a transport that keeps the envelopes, and reads their spans
 │   └── timing.py             # fails a reader whose time per character grows with the size of its input
