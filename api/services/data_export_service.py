@@ -24,8 +24,10 @@ from api.schemas.data_export import (
     ExportOwnedProject,
     ExportProfile,
     ExportReceivedInvitation,
+    ExportResult,
 )
 from api.services.base import BaseService
+from api.services.likert_verdict import derive_verdict
 
 logger = logging.getLogger("api.service.data_export")
 
@@ -82,7 +84,35 @@ class DataExportService(BaseService):
             .order_by(col(Project.created_at))
         )
         rows = self._session.exec(statement).all()
-        return [ExportOwnedProject.from_model(project, result) for project, result in rows]
+        return [
+            ExportOwnedProject.from_model(
+                project, self._export_result(project, result) if result else None
+            )
+            for project, result in rows
+        ]
+
+    @staticmethod
+    def _export_result(project: Project, result: CalculationResult) -> ExportResult:
+        """Build the result section with the Likert verdict of its best compromise.
+
+        The verdict is read off the project's scale at export time rather than stored, so it
+        cannot disagree with the project it belongs to.
+
+        :param project: Project the result belongs to.
+        :param result: CalculationResult database model.
+        :return: ExportResult, its verdict fields None when the scale carries no verdict.
+        """
+        verdict = derive_verdict(
+            project,
+            result.best_compromise_lower,
+            result.best_compromise_peak,
+            result.best_compromise_upper,
+        )
+        return ExportResult.from_model(
+            result,
+            likert_value=verdict.value if verdict else None,
+            likert_decision=verdict.decision if verdict else None,
+        )
 
     def _memberships(self, user_id: UUID) -> list[ExportMembership]:
         """Load the user's project memberships with their projects.

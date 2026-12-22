@@ -13,22 +13,13 @@ database already holds, computed on read and never stored, because a value compu
 from stored data and written back is a cache without invalidation.
 """
 
-from enum import StrEnum
-
 from api.db.models import Project
+from api.schemas.calculation import AgreementLevel
 
 # Shares of the scale, not of the value. Both bounds are inclusive, which is how the
 # interface has read them since the thresholds were introduced.
 _HIGH_SHARE = 0.20
 _MODERATE_SHARE = 0.40
-
-
-class AgreementLevel(StrEnum):
-    """How closely the mean and the median of a panel landed together."""
-
-    HIGH = "high"
-    MODERATE = "moderate"
-    LOW = "low"
 
 
 def derive_agreement(project: Project, max_error: float) -> AgreementLevel:

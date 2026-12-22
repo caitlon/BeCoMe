@@ -312,9 +312,6 @@ layers = [
 ]
 # Existing upward imports, to be removed over time; not allowed patterns.
 ignore_imports = [
-    "api.schemas.calculation -> api.services.agreement_level",
-    "api.schemas.data_export -> api.services.likert_verdict",
-    "api.utils.streaming -> api.services.storage.stored_object",
     "api.auth.dependencies -> api.services.user_cache",
     "api.auth.dependencies -> api.services.user_service",
     "api.auth.turnstile -> api.dependencies",

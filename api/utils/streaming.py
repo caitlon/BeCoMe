@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from starlette.responses import StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from api.services.storage.stored_object import StoredObject
+from api.utils.stored_object import StoredObject
 
 
 class StoredObjectResponse(StreamingResponse):
