@@ -1,6 +1,6 @@
 name: Semgrep
 
-# Static analysis, supply chain and secrets scanning through the Semgrep AppSec Platform.
+# Static analysis and supply chain scanning through the Semgrep AppSec Platform.
 # On a pull request `semgrep ci` reports only what the diff adds; the weekly and the manual
 # runs scan the whole tree. Findings and triage live on the platform. On a pull request the
 # `semgrep-comment` job posts one summary comment, kept up to date on every push.
@@ -15,9 +15,10 @@ name: Semgrep
 # so the weekly and manual runs do not fail on findings. A promotion pull request is compared
 # with `prod`: it scans everything since the last promotion, the Dependabot changes skipped on
 # `dev` included, and a rule newer than the merged code can match there first. A job skipped by
-# its `if:` reports success, so Dependabot and fork pull requests can still merge. When
-# `semgrep ci` cannot reach the platform, or the token is rejected, it exits 0, so the check
-# passes without a scan rather than holding every merge over an outage.
+# its `if:` reports success, so Dependabot and fork pull requests can still merge.
+# `semgrep ci` turns its own errors into exit code 0, an unreachable platform and a rejected
+# token included, so the check passes without a scan rather than holding every merge over an
+# outage.
 on:
   pull_request:
     branches: [dev, prod]
@@ -69,14 +70,13 @@ jobs:
       # public repository can be downloaded. Only what the comment reads is kept: path, line,
       # rule id, severity and confidence per finding, and per scan error the path, the error type
       # and the line ranges it covers, never its message, which quotes the code. A missing or
-      # unreadable report leaves no new file, so the comment has no findings to show. On a
-      # re-run, though, the summary of an earlier attempt may remain if this one writes none.
+      # unreadable report writes an empty object, which replaces the summary that an earlier
+      # attempt of the run uploaded, so the comment never shows that attempt's findings.
       - name: Reduce the Semgrep report
         if: always() && github.event_name == 'pull_request'
         run: |
           python3 -I - <<'PY'
           import json
-          import sys
 
 
           def is_line(value):
@@ -134,10 +134,12 @@ jobs:
               errors = [reduce_error(e) for e in data.get("errors") or []]
           except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
               print(f"::warning::Semgrep report could not be reduced: {type(exc).__name__}: {exc}")
-              sys.exit(0)
+              summary = {}
+          else:
+              summary = {"results": results, "errors": errors}
 
           with open("semgrep-summary.json", "w", encoding="utf-8") as f:
-              json.dump({"results": results, "errors": errors}, f)
+              json.dump(summary, f)
           PY
 
       - name: Upload Semgrep summary
@@ -192,8 +194,9 @@ jobs:
           marker='<!-- semgrep-summary -->'
           platform='https://semgrep.dev/orgs/-/findings'
           data=''
-          # 0 is a passed scan and 1 a blocked one. Any other code, or none, is a failed scan,
-          # and a report found then can be an earlier attempt's, so it is not read.
+          # 1 is a scan that blocks. 0 is one that does not, or that could not run and left no
+          # report. Without either code the scan job stopped early, and a report found then can
+          # be an earlier attempt's, so it is not read.
           if { [ "$SCAN_EXIT" = 0 ] || [ "$SCAN_EXIT" = 1 ]; } &&
             [ -f results/semgrep-summary.json ]; then
             data=$(jq -ce 'select((.results | type) == "array" and (.errors | type) == "array")' \

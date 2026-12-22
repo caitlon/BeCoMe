@@ -1203,11 +1203,20 @@ Two policies on the Semgrep platform decide which findings fail `semgrep/ci`. On
 request whose diff adds a code finding of high or critical severity with high confidence. The
 other blocks a malicious dependency. The scan only reports every other finding, and policies block
 diff scans only, so the weekly and manual runs do not fail on a finding. The summary comment says
-when the scan blocks and shows the severity and confidence of each listed finding. The check also
-passes without a scan: on the Dependabot and fork pull requests that the workflow skips, because a
-skipped job counts as passed, and when the scan cannot reach the platform. The scan compares a
-promotion pull request with `prod`, so its diff holds everything since the last promotion, and a
-rule newer than the merged code can match there first and stop it.
+when the scan blocks and shows the severity and confidence of each listed finding. The severity
+there is the rule's own label, and `ERROR` is what the platform calls high. Semgrep's GitHub App
+marks a blocking finding with a comment on its line, which quotes the message of the rule. The scan
+compares a promotion pull request with `prod`, so its diff holds everything since the last
+promotion, and a rule newer than the merged code can match there first and stop it.
+
+The check also passes without a scan. The workflow skips Dependabot and fork pull requests, and a
+skipped job counts as passed. `semgrep ci` also turns its own errors into a success, an unreachable
+platform included, and the summary comment then says that the scan produced no result.
+
+To let a false positive through, triage the finding as ignored on the Semgrep platform, with the
+reason, and run the failed workflow again. That needs no push, and the triage also covers the same
+finding on other branches. A reply to the app's comment does not triage anything, because Semgrep
+does not accept that in a public repository. Only the repository owner accepts a real finding.
 
 The ruleset `dev code scanning` covers `dev` and has no bypass actors. It refuses a merge when
 CodeQL reports a security alert of High or above, or an alert at error level. `prod`
