@@ -270,7 +270,10 @@ jobs:
           clone="$RUNNER_TEMP/dast-reports"
           trap 'rm -rf "$clone"' EXIT
           rm -rf "$clone"
-          if ! git clone https://github.com/caitlon/become-dast-reports.git "$clone" > "$log" 2>&1; then
+          # The store grows with every run, so the clone takes only the last commit without file
+          # contents and checks out this run's directory alone.
+          if ! git clone --depth 1 --filter=blob:none --sparse \
+            https://github.com/caitlon/become-dast-reports.git "$clone" > "$log" 2>&1; then
             echo "reports: clone failed"; exit 0
           fi
           # Set in the clone itself: the rebase below needs an identity as much as the commit.
@@ -279,6 +282,8 @@ jobs:
           name="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${EVENT_NAME}"
           if [ -n "$PR_NUMBER" ]; then name="$name-pr$PR_NUMBER"; fi
           target="runs/$(date -u +%F)/$name"
+          git -C "$clone" sparse-checkout set "$target" >> "$log" 2>&1 \
+            || { echo "reports: sparse checkout failed"; exit 0; }
           mkdir -p "$clone/$target"
           cp -R dast-out/. "$clone/$target/"
           rm -f "$clone/$target/auth.json"
@@ -298,7 +303,7 @@ jobs:
               gate: ($gate[0] | {blocking, counts: (.tools | map_values(.counts))})}' \
             > "$clone/$target/meta.json" 2>> "$log" || { echo "reports: meta.json failed"; exit 0; }
           cd "$clone" || exit 0
-          git add runs >> "$log" 2>&1
+          git add "$target" >> "$log" 2>&1
           git commit --quiet -m "DAST run $GITHUB_RUN_ID" >> "$log" 2>&1 \
             || { echo "reports: commit failed"; exit 0; }
           for _ in $(seq 1 10); do

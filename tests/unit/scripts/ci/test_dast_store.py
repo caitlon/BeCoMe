@@ -73,6 +73,9 @@ class Store:
             "GIT_ALLOW_PROTOCOL": "file",
         }
         self.command("init", "--quiet", "--bare", str(self.bare))
+        # Without these a file:// repository ignores the filter of a partial clone.
+        for option in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+            self.command("-C", str(self.bare), "config", option, "true")
         self.command("clone", "--quiet", str(self.bare), str(self.rival))
         self.command("-C", str(self.rival), "config", "user.name", "rival")
         self.command("-C", str(self.rival), "config", "user.email", "rival@example.invalid")
@@ -206,6 +209,38 @@ def test_a_race_lost_three_times_still_ends_stored(store):
     _assert_stored(result)
     assert result.pushes == 4
     assert any(path.endswith("101-1-pull_request-pr7/meta.json") for path in store.files())
+
+
+def test_the_clone_holds_nothing_of_the_other_runs(store):
+    """After a lost race too, another run's file is neither checked out nor downloaded."""
+    older = "runs/2026-01-01/1-1-schedule/report.json"
+    (store.rival / older).parent.mkdir(parents=True)
+    (store.rival / older).write_text("an older report\n")
+    for args in (["add", "."], ["commit", "-qm", "older"], ["push", "-q", "origin", "HEAD:main"]):
+        store.command("-C", str(store.rival), *args)
+    # The first push loses to a rival; before the second one the hook looks at the clone.
+    hook = (
+        'if [ "$(wc -l < "$RUNNER_TEMP/pushes")" -eq 1 ]; then '
+        f"{store.rival_commit('runs/$(date -u +%F)/other-run/report.json')}"
+        "else find . -type f -not -path './.git/*' > \"$RUNNER_TEMP/checked-out\"\n"
+        f'{shlex.quote(store.git)} rev-list --objects --all --missing=print > "$RUNNER_TEMP/held"\n'
+        "fi\n"
+    )
+
+    result = store.run(hook=hook)
+
+    _assert_stored(result)
+    assert result.pushes == 2
+    temp = store.root / "101" / "temp"
+    checked_out = (temp / "checked-out").read_text().splitlines()
+    assert checked_out
+    assert all("/101-1-pull_request-pr7/" in path for path in checked_out)
+    others = [path for path in store.files() if path.endswith("/report.json")]
+    assert older in others
+    assert len(others) == 2
+    blobs = store.command("-C", str(store.bare), "rev-parse", *(f"main:{p}" for p in others))
+    held = (temp / "held").read_text().splitlines()
+    assert {f"?{blob}" for blob in blobs.split()} <= set(held)
 
 
 @pytest.mark.parametrize("sent", [True, False], ids=["a-rival-every-time", "push-sends-nothing"])
