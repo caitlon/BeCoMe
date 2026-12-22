@@ -61,9 +61,13 @@ def loggers() -> Iterator[None]:
     last_resort = logging.lastResort
     assert last_resort is not None
     formatter, filters = last_resort.formatter, last_resort.filters[:]
+    root = logging.getLogger()
+    was_on_root = last_resort in root.handlers
     try:
         yield
     finally:
+        if not was_on_root:
+            root.removeHandler(last_resort)
         for logger, handlers in saved:
             logger.handlers = handlers
         for logger, level, propagate in state:
@@ -253,7 +257,7 @@ class TestRootLogger:
 
     def test_a_logger_with_a_handler_is_not_written_twice(self, capsys):
         """
-        GIVEN a library that gave its own logger a handler, as the rate limiter's does
+        GIVEN a library that gave its own logger a handler
         WHEN a child of that logger logs a warning
         THEN the last-resort handler leaves the record to it
         """
@@ -267,6 +271,26 @@ class TestRootLogger:
             parent.removeHandler(own)
 
         assert capsys.readouterr().err == ""
+
+    def test_a_logger_cut_off_from_its_parent_is_written(self, capsys):
+        """
+        GIVEN a logger without a handler that passes nothing on to a parent that has one
+        WHEN it logs a warning
+        THEN the last-resort handler writes it, because nothing else does
+        """
+        parent = logging.getLogger("library_with_handler")
+        child = logging.getLogger("library_with_handler.cut_off")
+        own = logging.NullHandler()
+        parent.addHandler(own)
+        child.propagate = False
+        try:
+            with _last_resort_in_use():
+                child.warning("left %s", "alone")
+        finally:
+            parent.removeHandler(own)
+            child.propagate = True
+
+        assert "left %s [test_foreign_records:" in capsys.readouterr().err
 
 
 class TestSentry:
@@ -288,7 +312,7 @@ class TestSentry:
         logging.getLogger("some_library").error("lost %s", marker, extra={"target": marker})
 
         (event,) = sentry_events().items("event")
-        assert event["logentry"]["message"] == "lost %s"
+        assert event["logentry"]["message"] == "some_library: lost %s"
         assert event["logentry"]["formatted"].startswith("lost %s [test_foreign_records:")
         assert event["logger"] == "some_library"
         assert marker not in self._sent(sentry_events())

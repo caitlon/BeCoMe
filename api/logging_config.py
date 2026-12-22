@@ -273,11 +273,13 @@ def _attach(logger: logging.Logger, handlers: list[logging.Handler], level: int 
 
 
 def _has_no_handler_of_its_own(record: logging.LogRecord) -> bool:
-    """Tell whether no logger between the record's own and the root one has a handler."""
+    """Tell whether the record met no handler on its way from its logger to the root one."""
     logger: logging.Logger | None = logging.getLogger(record.name)
     while logger is not None and logger is not logging.root:
         if logger.handlers:
             return False
+        if not logger.propagate:
+            break
         logger = logger.parent
     return True
 

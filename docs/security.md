@@ -1130,7 +1130,8 @@ arguments stays, as there. The arguments and the extra fields go, except `reques
 it becomes `Library message withheld [module:line]`. The function is a filter on every handler
 `setup_logging` attaches (the console, the log file and the Better Stack handler) and on the
 last-resort handler, which writes for every logger without one. That handler also sits on the root
-logger, so that `logging.basicConfig` in a library cannot put an unfiltered one there. For Sentry, `before_send` applies it
+logger, so that `logging.basicConfig` in a library puts no unfiltered one there, unless it is called
+with `force=True`, which no library in use does. For Sentry, `before_send` applies it
 to the event of a library's record and `before_breadcrumb` (`filter_breadcrumb`) to its breadcrumb.
 A library nobody has listed is reduced. `READABLE_LOGGERS` in the same module lists the exceptions,
 each with its reason: `uvicorn.error`, whose records explain a service that never came up, except

@@ -399,6 +399,7 @@ class TestProcessHook:
         last_resort = logging.StreamHandler()
         monkeypatch.setattr(logging, "lastResort", last_resort)
         monkeypatch.setattr(sys, "excepthook", sys.__excepthook__)
+        monkeypatch.setattr(logging.getLogger(), "handlers", [])
 
         install_process_hook()
 

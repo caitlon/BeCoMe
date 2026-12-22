@@ -922,3 +922,13 @@ class TestLifespanLogging:
 
         # THEN
         assert "app_shutdown" in self._events(mock_logger)
+
+
+@pytest.fixture(autouse=True)
+def restore_root_logger():
+    """Take the last-resort handler off the root logger when ``setup_logging`` put it there."""
+    root, last_resort = logging.getLogger(), logging.lastResort
+    was_on_root = last_resort in root.handlers
+    yield
+    if last_resort is not None and not was_on_root:
+        root.removeHandler(last_resort)

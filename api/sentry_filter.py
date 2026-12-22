@@ -407,14 +407,15 @@ def _reduce_library_event(event: "Event", hint: "Hint") -> None:
     """Reduce the event of a library's log record as the log handlers reduce the record.
 
     The tracker groups events without a stack trace by ``logentry.message``. So that field is the
-    bare template when there is one: with the line number in it, an update of the library would
-    start a new issue.
+    template after the logger's name when there is one: with the line number in it, an update of
+    the library would start a new issue, and without the name two libraries could share one.
     """
     record = _reduced_record(hint)
     if record is not None:
         text = record.getMessage()
         template = message_template(hint["log_record"])
-        event["logentry"] = {"message": template or text, "formatted": text, "params": []}
+        title = text if template is None else f"{record.name}: {template}"
+        event["logentry"] = {"message": title, "formatted": text, "params": []}
         event["extra"] = _keep_fields_of(record, event.get("extra"))
 
 
