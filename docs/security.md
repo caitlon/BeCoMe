@@ -1292,7 +1292,8 @@ four minutes until CodeQL has reported all three languages for the head commit, 
 minutes more for the dynamic scans. A pull request into `prod` has no dynamic scan. If a report or a
 total is missing, a CodeQL analysis failed or GitHub cannot be read, the comment says so instead of
 showing 0. The comment also names the head commit it was written for, so one left from an earlier
-push can be told apart.
+push can be told apart. It is written once per run of the Semgrep workflow. When only the dynamic
+scan or CodeQL is run again, run that workflow again too to refresh it.
 
 Some things are not covered. `dependabot.yml` has a `docker` entry only for the frontend
 image: the Node build stage, pinned to an exact tag, and the nginx stage, pinned to the digest
