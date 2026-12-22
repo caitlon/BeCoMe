@@ -93,7 +93,7 @@ def _run(tmp_path: Path, program: str, **env: str) -> _Ended:
         env={
             "PATH": os.environ["PATH"],
             "PYTHONPATH": str(_REPO_ROOT),
-            "SECRET_KEY": "a-sufficiently-strong-secret-value",
+            "SECRET_KEY": uuid.uuid4().hex,
             "SENTRY_AGENT_HINTS": "0",
             "SENT": str(sent),
             "TESTING": "1",
@@ -184,6 +184,8 @@ class TestFailureAtImport:
         [
             ("ACCESS_TOKEN_EXPIRE_MINUTES", "access_token_expire_minutes"),
             ("CORS_ORIGINS", 'error parsing value for field "cors_origins"'),
+            ("APP_ENV", "APP_ENV must be one of dev, test, prod"),
+            ("ENVIRONMENT", "Select the profile with APP_ENV, not ENVIRONMENT"),
         ],
     )
     def test_a_refused_setting_is_named_without_its_value(self, tmp_path, variable, named):

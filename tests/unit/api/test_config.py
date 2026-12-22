@@ -4,6 +4,7 @@ from typing import ClassVar
 
 import pytest
 from pydantic import ValidationError
+from pydantic_settings import SettingsError
 
 import api.config as config_module
 from api.config import Environment, Settings
@@ -378,7 +379,7 @@ class TestEnvironmentResolution:
         """
         GIVEN APP_ENV holds a value outside the enum
         WHEN Settings is constructed
-        THEN a ValueError is raised
+        THEN the error names the variable and the profiles
         """
         # GIVEN
         monkeypatch.chdir(tmp_path)
@@ -386,7 +387,7 @@ class TestEnvironmentResolution:
         monkeypatch.setenv("SECRET_KEY", "irrelevant")
 
         # WHEN/THEN
-        with pytest.raises(ValueError):
+        with pytest.raises(SettingsError, match="APP_ENV must be one of dev, test, prod"):
             Settings()
 
     def test_testing_flag_reads_testing_var(self, monkeypatch, tmp_path):
@@ -411,7 +412,7 @@ class TestEnvironmentResolution:
         """
         GIVEN ENVIRONMENT is set but APP_ENV is not
         WHEN Settings is constructed
-        THEN a ValueError points the operator at APP_ENV
+        THEN the error points the operator at APP_ENV
         """
         # GIVEN
         monkeypatch.chdir(tmp_path)
@@ -420,7 +421,7 @@ class TestEnvironmentResolution:
         monkeypatch.setenv("SECRET_KEY", "irrelevant")
 
         # WHEN/THEN
-        with pytest.raises(ValueError):
+        with pytest.raises(SettingsError, match="with APP_ENV, not ENVIRONMENT"):
             Settings()
 
 
@@ -627,6 +628,37 @@ class TestProductionInvariants:
         # WHEN/THEN
         with pytest.raises(ValidationError, match="frontend_base_url"):
             Settings()
+
+    @pytest.mark.parametrize(
+        ("variable", "value"),
+        [
+            ("FRONTEND_BASE_URL", "https://[value-sentinel]/"),
+            ("CORS_ORIGINS", '["https://[value-sentinel]"]'),
+            ("ASSISTANT_ANSWER_LLM_BASE_URL", "https://[value-sentinel]/v1"),
+        ],
+    )
+    def test_a_url_the_parser_refuses_is_named_without_its_value(
+        self, monkeypatch, tmp_path, variable, value
+    ):
+        """
+        GIVEN a production profile with a URL whose host the standard library refuses, quoting it
+        WHEN Settings is constructed
+        THEN the error names the setting and holds no part of the value
+        """
+        # GIVEN
+        _configure_prod(monkeypatch, tmp_path)
+        if variable.startswith("ASSISTANT"):
+            monkeypatch.setenv("ASSISTANT_ANSWER_PROVIDER", "api")
+            monkeypatch.setenv("ASSISTANT_API_KEY_OVH", _FAKE_KEY)
+        monkeypatch.setenv(variable, value)
+
+        # WHEN
+        with pytest.raises(ValidationError) as caught:
+            Settings()
+
+        # THEN
+        assert f"{variable.lower()} must be a valid URL" in str(caught.value)
+        assert "value-sentinel" not in str(caught.value)
 
     def test_rejects_unconfigured_email_in_production(self, monkeypatch, tmp_path):
         """

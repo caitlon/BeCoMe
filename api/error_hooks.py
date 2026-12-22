@@ -30,10 +30,10 @@ Two more paths end in stderr, and neither can use a hook that lives as long as t
 None of the hooks calls the one it replaced. The previous hooks end in the interpreter's
 defaults, which print the message to stderr. Two kinds of exception that end the process still
 print: an error in the settings, which names the field and holds no value, and an interrupt, with
-its traceback reduced. Sentry still gets the failure: each hook logs at
-ERROR and the logging integration turns that record into an event whose values ``before_send``
-blanks. For a thread, and for an exception that ends the process, the SDK's own integration has
-captured the exception before this hook runs, and the dedupe integration drops the repeat.
+its traceback reduced. Once Sentry is set up it still gets the failure: each hook logs at ERROR and
+the logging integration turns that record into an event whose values ``before_send`` blanks. For a
+thread, and for an exception that ends the process, the SDK's own integration has captured the
+exception before this hook runs, and the dedupe integration drops the repeat.
 """
 
 import asyncio

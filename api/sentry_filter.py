@@ -273,7 +273,8 @@ def _reduce_exception_values(event: "Event", hint: "Hint") -> None:
 def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     """Reduce the request data of an event to what the error tracker may receive.
 
-    Called by :func:`filter_event` for every event it keeps, the logging integration's and the SDK's unraisable-exception hook's included (that hook handles unraisable exceptions outside
+    Called by :func:`filter_event` for every event it keeps, the logging integration's and the
+    SDK's unraisable-exception hook's included (that hook handles unraisable exceptions outside
     the app's lifespan; inside it the app's own hook logs them and the logging integration reports
     them). Keeps the request headers named in ``ALLOWED_REQUEST_HEADERS``, drops cookies, body,
     environment and query string, removes the client address from the user, and removes the ``ip``
@@ -326,9 +327,11 @@ def _repeats_a_reported_failure(hint: "Hint") -> bool:
     exiting. That line names no failure and always follows a record that does.
 
     When an exception ends the server, uvicorn logs the traceback of the cancelled lifespan the
-    same way. The exception itself is captured on its way out of the process, so the
-    cancellation is a repeat too, but not in a worker process of a server with several workers:
-    ``multiprocessing`` prints the exception there and nothing captures it.
+    same way. Only a lifespan cancelled while it serves lets the cancellation out: during the
+    start and the stop it is logged as the failure. The exception that ended the server is
+    captured on its way out of the process, so the cancellation is a repeat too, but not in a
+    worker process of a server with several workers: ``multiprocessing`` prints the exception
+    there and nothing captures it.
 
     :param hint: SDK hint for the event.
     :return: ``True`` for one of those events; ``False`` for any other, whatever it holds.

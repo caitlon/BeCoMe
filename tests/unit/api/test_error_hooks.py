@@ -663,18 +663,66 @@ class TestLifespan:
 
         assert _hooks_now() == before
 
+    @pytest.mark.parametrize("step", ["startup", "shutdown"])
+    def test_a_cancellation_of_the_start_or_the_stop_is_logged_as_its_failure(self, step, capture):
+        """
+        GIVEN a start or a stop that is cancelled, which no exception outside the lifespan explains
+        WHEN the lifespan runs
+        THEN the failure is logged with its type and the stand-in reaches the caller
+        """
+        from api.main import create_app, lifespan
+
+        def cancel(*args: Any, **kwargs: Any) -> None:
+            if step == "startup" or kwargs["extra"]["event"] == "app_shutdown":
+                raise asyncio.CancelledError
+
+        target = "create_db_and_tables" if step == "startup" else "logger.info"
+
+        async def run() -> None:
+            async with lifespan(create_app()):
+                pass
+
+        with (
+            _backends_stubbed(),
+            patch(f"api.main.{target}", side_effect=cancel),
+            pytest.raises(LifespanFailedError),
+        ):
+            asyncio.run(run())
+
+        (record,) = capture.events(f"app_{step}_failed")
+        assert record.exception_type == "CancelledError"
+
+    def test_a_lifespan_closed_while_it_serves_reports_nothing(self, capture):
+        """
+        GIVEN a running lifespan
+        WHEN its generator is closed, as the interpreter does with one that is never finished
+        THEN it closes without an error and no failure is logged
+        """
+        from api.main import create_app, lifespan
+
+        async def run() -> None:
+            running = lifespan(create_app())
+            await running.__aenter__()
+            await running.gen.aclose()
+
+        with _backends_stubbed():
+            asyncio.run(run())
+
+        assert capture.records == []
+
     @pytest.mark.parametrize("error", [asyncio.CancelledError, KeyboardInterrupt, SystemExit])
     def test_a_cancellation_or_an_interrupt_passes_without_what_is_behind_it(self, error, capture):
         """
         GIVEN a running lifespan
-        WHEN it is ended by a cancellation or an interrupt raised while an exception was handled
+        WHEN it is ended by a cancellation or an interrupt that has a text of its own and was
+            raised while an exception was handled
         THEN the same object leaves the lifespan and its printed form holds no marker
         AND no failure is logged
         """
         from api.main import create_app, lifespan
 
         text = _sentinel()
-        ending = error()
+        ending = error(text)
 
         async def run() -> None:
             async with lifespan(create_app()):

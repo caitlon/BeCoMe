@@ -1123,9 +1123,11 @@ the lifespan into a string, and uvicorn logs that string as a message, which no 
 reduce. So the lifespan in `api/main.py` logs the failure itself, as `app_startup_failed` or
 `app_shutdown_failed` with the exception type and `exc_info`, and raises `LifespanFailedError` with a
 fixed message in its place. That traceback and message are what uvicorn's record carries, and
-uvicorn exits as it does for any failed start or stop. A cancellation or an interrupt passes through
-as the same exception, without the one it was raised over: when an exception ends the server, the
-lifespan is cancelled while that exception is being handled, and the traceback would print both.
+uvicorn exits as it does for any failed start or stop. An interrupt, and a cancellation that arrives
+while the app serves, pass through as the same exception, without its text and without the one it was
+raised over. When an exception ends the server, the lifespan is cancelled while that exception is
+being handled, and the traceback would print both. A cancellation during the start or the stop is
+logged as the failure.
 
 `sys.excepthook` prints the exception that ends the process. `api/main.py` replaces it through
 `install_process_hook` for the life of the process, before it imports the modules that read the
@@ -1133,7 +1135,9 @@ settings and open the rate limiter's storage. The hook logs `process_exception` 
 type and `exc_info`. Until `setup_logging` has run, the last-resort handler prints that record, with
 the reducing formatter. Two kinds of exception are printed and not logged. An error in the settings
 keeps its message, because an operator needs the name of the setting and the rule it broke;
-`Settings` sets `hide_input_in_errors`, so pydantic leaves the rejected value out. An interrupt
+`Settings` sets `hide_input_in_errors`, so pydantic leaves the rejected value out, and the checks in
+`api/config.py` name the setting only. Sentry is not set up yet at that point, so an exception
+raised while the app is imported reaches stderr only. An interrupt
 prints its traceback with the text of every exception reduced.
 
 The hook covers a server with one worker, which is what every deployed service runs. With
@@ -1141,7 +1145,7 @@ The hook covers a server with one worker, which is what every deployed service r
 exception that ends it by itself.
 
 Before the lifespan starts and after it restores the previous hooks, the interpreter's defaults
-apply again to threads and to unraisable exceptions. The `warnings` module and the `handleError`
+apply again to the server's event loop, to threads and to unraisable exceptions. The `warnings` module and the `handleError`
 method of `logging` still write to stderr, and so does uvicorn's own startup output.
 
 Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration`,

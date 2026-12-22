@@ -43,8 +43,8 @@ from api.startup_checks import run_startup_checks
 logger = logging.getLogger("api.main")
 
 
-# What ends a lifespan without a failure of the application's own.
-_CONTROL_FLOW = (asyncio.CancelledError, KeyboardInterrupt, SystemExit, GeneratorExit)
+# What ends the lifespan from outside, at any point of it.
+_INTERRUPTS = (KeyboardInterrupt, SystemExit, GeneratorExit)
 
 
 @asynccontextmanager
@@ -53,23 +53,30 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 
     Starlette turns the traceback of whatever leaves the lifespan into a string and uvicorn logs
     it. So the failure is logged here, where the formatters reduce it, and
-    :class:`~api.error_hooks.LifespanFailedError` is raised in its place. A cancellation or an
-    interrupt passes through without the exception behind it, which would be printed too: when
-    the server ends on an exception, its lifespan is cancelled while that exception is handled.
+    :class:`~api.error_hooks.LifespanFailedError` is raised in its place.
+
+    An interrupt, and a cancellation while the application serves, are no failure of the start or
+    the stop. They pass through as the same exception, but without its text and without the
+    exception behind it, which would be printed too: when the server ends on an exception, its
+    lifespan is cancelled while that exception is handled.
 
     :param app: The application.
     :raises LifespanFailedError: If the start or the stop fails.
     """
     phase: Literal["startup", "shutdown"] = "startup"
+    serving = False
     try:
         async with _running(app):
             phase = "shutdown"
+            serving = True
             yield
-    except _CONTROL_FLOW as exc:
-        # Setting the cause also suppresses the context.
-        exc.__cause__ = None
-        raise
+            serving = False
     except BaseException as exc:
+        if isinstance(exc, _INTERRUPTS) or (serving and isinstance(exc, asyncio.CancelledError)):
+            exc.args = ()
+            # Setting the cause also suppresses the context.
+            exc.__cause__ = None
+            raise
         log_lifespan_failure(phase, exc)
         raise LifespanFailedError from None
 
@@ -133,8 +140,9 @@ def _init_sentry(settings: Settings) -> None:
 
     What the SDK collects is set by :func:`api.sentry_filter.data_collection`, and two hooks
     apply the allowlist again on the result: :func:`api.sentry_filter.filter_event` for
-    every event, which drops the repeats of a failed start or stop and empties the value of every exception (a database error keeps its
-    reduced text, and an exception of a marked class keeps the first line of its message), and
+    every event, which drops the repeats of a failed start or stop and empties the value of
+    every exception (a database error keeps its reduced text, and an exception of a marked
+    class keeps the first line of its message), and
     :func:`api.sentry_filter.scrub_span` for every span. There are no transactions: a sampled
     request is a segment span. The logging integration turns an ERROR record into an event and
     an INFO record into a breadcrumb, and sends no record as a Sentry log. The SDK attaches no
