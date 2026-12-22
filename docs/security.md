@@ -486,7 +486,14 @@ counts `LIMIT_FALLBACK`, `60/minute` per client address and path in each process
 shared limits. A route with its own limit also keeps counting the two default limits, in the same
 process. The limiter's Redis client times out after 2 seconds on connect and on read, and
 `enforce_default_limits` is a plain function that FastAPI runs in a worker thread, so a slow store
-never holds the event loop. See "Accepted risks" for the reasoning. A JSON body is capped at 2 MiB
+never holds the event loop. slowapi reports its own failures to a logger that writes nowhere, so a
+filter on that logger (`LimiterFailureFilter`) writes them on `api.ratelimit`:
+`rate_limit_store_down`, a warning, when the counting moves into the process;
+`rate_limit_unavailable`, an error, when a request passed without its limit; and
+`rate_limiter_record`, at slowapi's level, for anything else it reports at WARNING or above. None
+holds an address, a user or a limit key. A process writes each kind once a minute at most, and the
+field `unwritten` says how many it held back since the record before. An error among them is one
+Sentry event. See "Accepted risks" for the reasoning. A JSON body is capped at 2 MiB
 and a multipart body at the photo limit plus 64 KiB of framing. A body over its cap, declared in
 `Content-Length` or streamed in chunks, gets a `413` before sign-in or the route runs, and the
 request log records that status. The route still checks the file against its own 5 MB limit, and
@@ -1469,7 +1476,8 @@ normal, nothing would arrive, and nothing would raise an error to alert on. The 
 would prevent stays bounded meanwhile: the per-IP limiter survives a store outage by falling
 back to slowapi's in-memory storage, which caps each source at `LIMIT_FALLBACK`, 60 requests
 a minute per path and instance (looser than the 3 and 5 a minute those routes normally carry, so the
-outage does widen this too). Redis is a hard requirement in every deployed profile, so an
+outage does widen this too), and `rate_limit_store_down` in the log says so. Redis is a hard
+requirement in every deployed profile, so an
 outage here is short and is already paging someone. Handing the fallback to
 `InMemoryEmailSendThrottle` instead came up and lost: it keeps a dict entry per address it
 has seen and never evicts one, which would open a memory-growth path during exactly the

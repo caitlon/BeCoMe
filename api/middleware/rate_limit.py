@@ -2,7 +2,10 @@
 
 import logging
 import math
+import threading
 import time
+from collections.abc import Callable
+from typing import override
 from uuid import UUID
 
 from fastapi import Request
@@ -11,6 +14,7 @@ from slowapi.errors import RateLimitExceeded
 from starlette.responses import Response
 
 from api.config import Settings, get_settings
+from api.foreign_records import reduce_foreign_record
 from api.utils.client_ip import get_client_ip
 
 logger = logging.getLogger("api.ratelimit")
@@ -21,6 +25,103 @@ LIMIT_DEFAULT_BURST = "20/second"
 # Limits used when the Redis store is unreachable: the limiter degrades to
 # per-instance in-memory limiting instead of letting requests through unthrottled.
 LIMIT_FALLBACK = "60/minute"
+
+# One record for each kind of limiter failure in this many seconds, from each process.
+_FAILURE_RECORD_INTERVAL = 60.0
+
+# What slowapi logs when it refuses a request; rate_limit_handler logs the same refusal.
+_SLOWAPI_REFUSAL = "ratelimit %s (%s) exceeded at endpoint: %s"
+
+# What slowapi logs when it cannot count: its message, then the event and the message written here.
+_SLOWAPI_FAILURES = {
+    "Rate limit storage unreachable - falling back to in-memory storage": (
+        "rate_limit_store_down",
+        "Rate limit store unreachable, counting in this process",
+    ),
+    "Failed to rate limit. Swallowing error": (
+        "rate_limit_unavailable",
+        "Rate limit not counted, the request passed without it",
+    ),
+}
+
+
+class LimiterFailureFilter(logging.Filter):
+    """Write what slowapi reports about its own failures as records of ``api.ratelimit``.
+
+    slowapi gives its logger a handler that writes nothing. This filter sits on that logger, so it
+    sees a record before any handler and before the error tracker, and holds back what it has dealt
+    with: a failure is one record and one event. The two failures of ``_SLOWAPI_FAILURES`` get an
+    event name each. Any other record at WARNING or above becomes ``rate_limiter_record`` with
+    slowapi's own template and place, without the values. None holds the limit key, which is a
+    client address or a user id.
+
+    An outage can fail every request, so each kind is written once in ``_FAILURE_RECORD_INTERVAL``
+    seconds. ``unwritten`` on the next record counts the ones in between.
+
+    :param clock: Returns a time in seconds that never goes back.
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        super().__init__()
+        self._clock = clock
+        self._lock = threading.Lock()
+        # Each kind of failure: when it was last written, and how many were held back since.
+        self._written: dict[str, tuple[float, int]] = {}
+
+    def _due(self, kind: str) -> int | None:
+        """Count one failure.
+
+        :param kind: What tells this kind of failure from the others.
+        :return: The number held back since the last record, or ``None`` to hold this one back too.
+        """
+        now = self._clock()
+        with self._lock:
+            last, unwritten = self._written.get(kind, (-math.inf, 0))
+            if now - last < _FAILURE_RECORD_INTERVAL:
+                self._written[kind] = (last, unwritten + 1)
+                return None
+            self._written[kind] = (now, 0)
+            return unwritten
+
+    @override
+    def filter(self, record: logging.LogRecord) -> bool:
+        """Write a record of slowapi's logger as one of the application's.
+
+        :param record: The record slowapi logged.
+        :return: False for a record at WARNING or above, which goes no further.
+        """
+        if record.levelno < logging.WARNING:
+            return True
+        if record.msg == _SLOWAPI_REFUSAL:
+            return False
+        known = _SLOWAPI_FAILURES.get(str(record.msg))
+        if known is not None:
+            event, message = known
+            if (unwritten := self._due(event)) is not None:
+                logger.log(
+                    record.levelno,
+                    message,
+                    # slowapi logs both inside its ``except``, the fallback without the exception.
+                    exc_info=True,
+                    extra={"event": event, "unwritten": unwritten},
+                )
+            return False
+        reported = str(reduce_foreign_record(record).msg)
+        if (unwritten := self._due(reported)) is not None:
+            logger.log(
+                record.levelno,
+                "Rate limiter reported a problem",
+                exc_info=record.exc_info,
+                extra={
+                    "event": "rate_limiter_record",
+                    "reported": reported,
+                    "unwritten": unwritten,
+                },
+            )
+        return False
+
+
+_limiter_failures = LimiterFailureFilter()
 
 
 def build_limiter(settings: Settings) -> Limiter:
@@ -35,11 +136,12 @@ def build_limiter(settings: Settings) -> Limiter:
     ``swallow_errors``, so a store failure degrades to per-instance in-memory limits rather
     than disabling limiting entirely. ``swallow_errors`` remains a last-resort guard so a
     store hiccup cannot turn into a 500. Limiting is disabled only under the TESTING flag.
+    Both failures are logged through :class:`LimiterFailureFilter`.
 
     :param settings: Application settings.
     :return: A configured slowapi Limiter.
     """
-    return Limiter(
+    limiter = Limiter(
         key_func=get_client_ip,
         enabled=not settings.testing,
         storage_uri=settings.redis_url or None,
@@ -50,6 +152,9 @@ def build_limiter(settings: Settings) -> Limiter:
         in_memory_fallback=[LIMIT_FALLBACK],
         swallow_errors=True,
     )
+    # The logger is one for every Limiter, and a second add of the same filter does nothing.
+    limiter.logger.addFilter(_limiter_failures)
+    return limiter
 
 
 def enforce_default_limits(request: Request) -> None:
