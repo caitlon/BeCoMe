@@ -292,14 +292,46 @@ forbidden_modules = ["sqlmodel", "sqlalchemy", "api.db.engine", "api.db.session"
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "Backend layers: routes, services, schemas, db, utils"
+name = "Backend layers"
 type = "layers"
 # Order measured on the import graph: services import schemas, schemas import db models and
 # utils, and db imports neither; utils is lowest so generic helpers stay free of the app.
-layers = ["api.routes", "api.services", "api.schemas", "api.db", "api.utils"]
+# auth is below services because services use its password hashing and its email hash for
+# logs. Two of its modules, the sign-in dependencies and the Turnstile check, use services
+# and api.dependencies the other way; with auth above services the list below would be longer.
+layers = [
+    "api.main",
+    "api.routes",
+    "api.dependencies",
+    "api.middleware",
+    "api.services",
+    "api.auth",
+    "api.schemas",
+    "api.db",
+    "api.utils",
+]
 # Existing upward imports, to be removed over time; not allowed patterns.
 ignore_imports = [
     "api.schemas.calculation -> api.services.agreement_level",
     "api.schemas.data_export -> api.services.likert_verdict",
     "api.utils.streaming -> api.services.storage.stored_object",
+    "api.auth.dependencies -> api.services.user_cache",
+    "api.auth.dependencies -> api.services.user_service",
+    "api.auth.turnstile -> api.dependencies",
+    "api.auth.turnstile -> api.services.turnstile_service",
 ]
+
+[[tool.importlinter.contracts]]
+name = "Services do not use the sign-in dependencies or the Turnstile check"
+type = "forbidden"
+# The layers contract drops the imports it ignores, so it cannot see a cycle that closes
+# through one of them. These two modules import services, so no service may import them.
+source_modules = ["api.services"]
+forbidden_modules = ["api.auth.dependencies", "api.auth.turnstile"]
+
+[[tool.importlinter.contracts]]
+name = "Dependencies and middleware do not use the Turnstile check"
+type = "forbidden"
+# For the same reason: the Turnstile check imports api.dependencies.
+source_modules = ["api.dependencies", "api.middleware"]
+forbidden_modules = ["api.auth.turnstile"]
