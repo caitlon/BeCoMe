@@ -57,6 +57,12 @@ _CASES = [
     _case("after-narrow-no-break-space", "Budget 2027\u202f5 is open.", (_B,), ["2027"], ["5"]),
     _case("after-en-dash", "Budget 2027\u20135 is open.", (_B,), ["2027"], ["5"]),
     _case("after-minus", "Budget 2027\u22125 is open.", (_B,), ["2027"], ["5"]),
+    # An underscore run and a comma after the copy leave the number after them to be read.
+    _case("after-underscore-and-comma", "Alpha 500_,5. (1)", ("Alpha 500",), ["5", "1"]),
+    _case("after-underscore-run-and-comma", "Plan 5___,1 000", ("Plan 5",), ["1 000"]),
+    # A copy may end inside a longer word, whose digit tail the scan drops with or without it.
+    _case("inside-a-word-with-a-tail", "Team A1__b,5 is open.", ("Team A1",), []),
+    _case("inside-a-word-with-an-open-run", "See Team A1_x___,5 now.", ("Team A1_x",), []),
     # A digit and a joiner right before the copy cancel it; so does a letter or a digit.
     _case("before-space", "It costs 7 Budget 2027.", (_B,), ["2027"], ["7"]),
     _case("before-hyphen", "It is 7-Budget 2027.", (_B,), ["2027"], ["7"]),

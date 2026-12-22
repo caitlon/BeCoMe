@@ -137,7 +137,8 @@ _RANGE_FORMS = [
 ]
 # Forms in which only the second number is one: the first is a letter or no number at all.
 _ONE_NUMBER_FORMS = ["a-{m}", "|x|-{m}", "+-{m}", "+/-{m}", "[x]({n})-{m}", "x![{n}](u)-{m}"]
-_SEPARATORS = [" ", ";", ".", ",", "-", ""]
+# An underscore run and a comma may follow a copy too: the number after them is read.
+_SEPARATORS = [" ", ";", ".", ",", "-", "", "_,", "___,"]
 _MINUS_SIGNS = ["\u2212", "\u2212", "\u2212", "-"]
 _GAPS = [" ", "\t", "\n", "   ", " \n "]
 _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 12", "9 17 99"]
@@ -468,6 +469,18 @@ class TestEveryNumberHasOneList:
         for first, each in enumerate(lists):
             assert all(number not in other for other in lists[first + 1 :] for number in each)
 
+    @_SETTINGS
+    @given(_turns())
+    def test_the_copies_add_no_number_the_plain_scan_lacks(self, turn):
+        """
+        GIVEN such an answer
+        WHEN its numbers are checked
+        THEN none of the ungrounded numbers is one the plain scan does not report
+        """
+        ungrounded, _named = _run(turn)
+
+        assert set(ungrounded) <= set(find_ungrounded_numbers(turn.answer, turn.grounds))
+
 
 class TestStatedNumbers:
     """A number the answer states for itself is never explained by a name."""
@@ -560,6 +573,60 @@ class TestCopiesCutFromTheAnswer:
         ungrounded, _named = _run(turn)
 
         assert set(ungrounded) <= set(find_ungrounded_numbers(turn.answer, turn.grounds))
+
+
+# What an answer may write between a copy and the number after it when the copy ends inside a word:
+# an underscore run, alone or with the rest of the word, and what joins a digit tail to a word.
+_WORD_RESTS = ["_", "__", "___", "_b", "__b", "_x___", "_7_", "_b2"]
+_TAIL_JOINS = [",", "."]
+_WORD_NAMES = [
+    "Team A1", "Alpha 500", "Plan 5", "Plan v2", "Jana Novak", "x_Plan 7_y", "COVID19", "Plan 5_",
+    "per 10 m3", "1000 CZK",
+]  # fmt: skip
+_TAIL_NUMBERS = ["9", "42", "1 234", "68,2"]
+
+
+@st.composite
+def _tail_turns(draw: st.DrawFn) -> tuple[str, str]:
+    """Draw an answer that goes on from a copy with an underscore, a comma or a dot, and a number.
+
+    :return: The answer and the name, which holds none of the numbers after it.
+    """
+    name = draw(st.sampled_from(_WORD_NAMES))
+    tails = draw(
+        st.lists(
+            st.tuples(
+                st.sampled_from(_WORD_RESTS),
+                st.sampled_from(_TAIL_JOINS),
+                st.sampled_from(_TAIL_NUMBERS),
+            ),
+            min_size=1,
+            max_size=2,
+        )
+    )
+    answer = " and ".join(name + rest + join + number for rest, join, number in tails)
+    return "The " + answer + draw(st.sampled_from(["", " in all.", ". (1)"])), name
+
+
+class TestACopyThatEndsInsideAWord:
+    """A digit tail belongs to the word before it, whether a copy covers a part of the word."""
+
+    @_SETTINGS
+    @given(_tail_turns(), st.booleans())
+    def test_the_masked_scan_reads_outside_the_copy_what_the_plain_scan_reads(self, drawn, unit):
+        """
+        GIVEN a copy of a name or a unit that an underscore run, or the rest of a word, and a
+              comma or a dot join to a number
+        WHEN the answer is checked with the copy and without it
+        THEN the masked scan reports what the plain scan reports, less the numbers the name holds
+        """
+        answer, name = drawn
+
+        masked = find_ungrounded_numbers(answer, [], copies=[name], units=[name] if unit else [])
+
+        held = numbers_in([name])
+        plain = find_ungrounded_numbers(answer, [])
+        assert masked == [number for number in plain if number not in held], (plain, masked)
 
 
 # The parts of a name that ends in a minus sign, and what an answer puts around such a name and the

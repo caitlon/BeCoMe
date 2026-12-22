@@ -78,7 +78,7 @@ _DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD} ?\d{{4}}(?!\d)")
 _DATE_AT_MARKER = re.compile(rf"{_DOTTED_HEAD}(?: \d{{4}}(?!\d|{_ISO_REST})|\d{{4}}(?!\d))")
 # A word, its hyphen-joined digit run, and its dot- or comma-joined digit tail (v1.2.3,
 # Qwen3,5, COVID-19.5). Whether the word holds a digit and a letter, or is a capitalised
-# name before a hyphen and digits, is decided in _drop_words. A word never starts right
+# name before a hyphen and digits, is decided in _word_drops. A word never starts right
 # after a word character (12.5m2, 84.3W-1), so a number glued to a unit is left to the
 # neighbour rule of _scan_numbers; a name after a dot (docs.GPT-4) is still a name. A
 # hyphen-joined digit run is left out when a word character follows it (870-14cm.104),
@@ -1552,13 +1552,13 @@ def _drop_ordinals(text: str) -> str:
     return _ORDINAL.sub(lambda match: _ORDINAL_NUMBER.sub("", match[0]), text)
 
 
-def _drop_words(text: str) -> str:
-    """Remove the digits of names and identifiers, such as ``v1.2.3`` or ``COVID-19``.
+def _word_drops(text: str) -> list[tuple[int, int]]:
+    """Find the digits of names and identifiers that a scan drops, as in ``v1.2.3``, ``COVID-19``.
 
     A word that holds both a letter and a digit (``v1``, ``Qwen3``, ``doc1``, ``1st``,
     ``H2O``) stays as it is, because the neighbour rule of :func:`_scan_numbers` already
     skips the digits glued to its letters; only its dot- or comma-joined digit tail
-    (``v1.2.3``, ``Qwen3,5``) is replaced by a filler, so that the tail is not read as a
+    (``v1.2.3``, ``Qwen3,5``) is found, so that the tail is not read as a
     number of its own. A hyphen-joined digit run after such a word stays and is checked.
     A word made of letters that starts with a capital, a hyphen and a digit run
     (``COVID-19``, ``GPT-4``, ``ISO-8601``, ``\u010cSN-73``) is a name and goes whole. A
@@ -1566,16 +1566,6 @@ def _drop_words(text: str) -> str:
     A word that starts right after a word character (``84.3W-1``, ``12.5m2``) is left
     alone: the number glued to it is judged by the neighbour rule. A name after a dot
     (``docs.GPT-4``) is a name like any other.
-
-    :param text: The text to clean.
-    :return: The text with each dropped token replaced by a filler.
-    """
-
-    return _replace_ranges(text, _word_drops(text), _DROPPED)
-
-
-def _word_drops(text: str) -> list[tuple[int, int]]:
-    """Find what :func:`_drop_words` replaces: a digit tail, or a name before a hyphen and digits.
 
     :param text: The text to scan.
     :return: A ``(start, end)`` pair per dropped token, in order and apart.
@@ -1593,7 +1583,7 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
 
 def _mask_copies(
     read: _Reading, copies: Iterable[str], kept: Iterable[str], units: Iterable[str]
-) -> tuple[str, list[int]]:
+) -> tuple[str, list[int], list[tuple[int, int]]]:
     """Replace every verbatim copy of a free-text field in a text by a filler.
 
     A copy is a field as the model was shown it, matched case-sensitively and as a whole word
@@ -1642,16 +1632,19 @@ def _mask_copies(
     :param copies: The fields the model was shown, as it was shown them.
     :param kept: Fields to find but not to mask.
     :param units: Those of the fields that are scale units.
-    :return: The shown text with each copy replaced by the filler of a dropped token, and for each
-        of its characters the position it came from in the shown text.
+    :return: The shown text with each copy replaced by the filler of a dropped token, for each of
+        its characters the position it came from in the shown text, and what the plain scan drops
+        as the digits of a name or an identifier, as ranges of the shown text. A word that a copy
+        ends inside (``Team A1__b,5`` with a name ``Team A1``) loses the part that makes it one, so
+        the caller drops these ranges too. There are none when there is no copy to look for.
     """
     held = _copy_prefixes(kept)
     found = sorted(_copy_prefixes(copies) | held, key=len, reverse=True)
     text = read.text
     index = list(range(len(text)))
     if not found:
-        return text, index
-    marks = _drop_marks(read)
+        return text, index, []
+    marks, words = _drop_marks(read)
     ranges: list[tuple[int, int]] = []
     for match in _copy_pattern(found, _copy_prefixes(units)).finditer(text):
         if " ".join(match[0].split()) in held:
@@ -1661,7 +1654,7 @@ def _mask_copies(
             if i % 2 == 0:
                 ranges += _ranges_outside_drops(part, marks, offset)
             offset += len(part)
-    return _replace_mapped(text, index, ranges, _DROPPED)
+    return *_replace_mapped(text, index, ranges, _DROPPED), words
 
 
 def _ranges_outside_drops(part: str, marks: bytearray, start: int) -> list[tuple[int, int]]:
@@ -1682,7 +1675,7 @@ def _ranges_outside_drops(part: str, marks: bytearray, start: int) -> list[tuple
     return ranges
 
 
-def _drop_marks(read: _Reading) -> bytearray:
+def _drop_marks(read: _Reading) -> tuple[bytearray, list[tuple[int, int]]]:
     """Mark the characters of a text that a copy must leave as written.
 
     They are what the plain scan drops as a citation, a date or an ordinal, and the words that
@@ -1714,7 +1707,7 @@ def _drop_marks(read: _Reading) -> bytearray:
     :param read: The text the copies are found in.
     :return: One byte per character of the shown text: 1 where the plain scan drops it as a
         citation, a date or an ordinal, or where it is a word that makes a number an ordinal, else
-        0.
+        0. And the ranges of the shown text it drops as the digits of a name or an identifier.
     """
     text = read.text
     marks = bytearray(len(text))
@@ -1725,9 +1718,11 @@ def _drop_marks(read: _Reading) -> bytearray:
         if step.is_drop:
             _mark_spans(marks, index, ranges)
         text, index = _replace_mapped(text, index, ranges, step.filler)
-    text, index = _replace_mapped(text, index, _word_drops(text), _DROPPED)
+    drops = _word_drops(text)
+    words = [(index[start], index[end - 1] + 1) for start, end in drops]
+    text, index = _replace_mapped(text, index, drops, _DROPPED)
     _mark_spans(marks, index, [found.span() for found in _ORDINAL.finditer(text)])
-    return marks
+    return marks, words
 
 
 def _mark_spans(marks: bytearray, index: list[int], spans: Iterable[tuple[int, int]]) -> None:
@@ -1740,6 +1735,31 @@ def _mark_spans(marks: bytearray, index: list[int], spans: Iterable[tuple[int, i
     for start, end in spans:
         for original in index[start:end]:
             marks[original] = 1
+
+
+def _moved(ranges: Iterable[tuple[int, int]], index: list[int]) -> list[tuple[int, int]]:
+    """Take ranges of the first text to where they are in a later one.
+
+    :param ranges: ``(start, end)`` pairs in the first text.
+    :param index: For each character of the later text, the position it came from in the first.
+    :return: The same ranges in the later text, empty where nothing of one is left.
+    """
+    return [(bisect_left(index, start), bisect_left(index, end)) for start, end in ranges]
+
+
+def _joined(ranges: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Put ranges in order and join those that overlap, without the empty ones.
+
+    :param ranges: ``(start, end)`` pairs in one text.
+    :return: The pairs that cover the same characters, in order and apart.
+    """
+    joined: list[tuple[int, int]] = []
+    for start, end in sorted(each for each in ranges if each[0] < each[1]):
+        if joined and start < joined[-1][1]:
+            joined[-1] = (joined[-1][0], max(end, joined[-1][1]))
+        else:
+            joined.append((start, end))
+    return joined
 
 
 def _replace_ranges(text: str, ranges: list[tuple[int, int]], filler: str) -> str:
@@ -1877,7 +1897,7 @@ def _strip_answer(
     split a number; then the character references are decoded (see :func:`_decode`); then the
     list markers (see :func:`break_ranges`), and with them what the panel hides of links and images
     (see :func:`_link_parts`); then bare URLs, citation-like brackets, dates, the digits of
-    identifiers and names (see :func:`_drop_words`: a word that mixes letters and digits stays, only
+    identifiers and names (see :func:`_word_drops`: a word that mixes letters and digits stays, only
     its digit tail goes, and a capitalised name before a hyphen and digits goes whole), and last
     Czech ordinals (one or two digits and a dot before a Czech word that follows an ordinal, see
     :func:`_drop_ordinals`). Invisible characters go before everything else so that no pattern is
@@ -1909,16 +1929,16 @@ def _strip_answer(
     read = _decode(written, every)
     breaks = [(read.at(start), read.at(end)) for start, end in _list_breaks(listed or written)]
     cuts = _mark_cuts(written, every=every)
-    text, index = _mask_copies(read, copies, kept, units)
+    text, index, words = _mask_copies(read, copies, kept, units)
     # The scan reads the text the panel shows, so the marks are taken out after the copies are
     # masked and before the breaks, which are mapped on the index that is left.
     text, index = _take_out_marks(text, index, cuts)
-    moved = [(bisect_left(index, start), bisect_left(index, end)) for start, end in breaks]
-    text, index = _replace_mapped(text, index, moved, _BREAK)
+    text, index = _replace_mapped(text, index, _moved(breaks, index), _BREAK)
     for step in _DROP_STEPS:
         ranges = _step_ranges(step, read, text, index)
         text, index = _replace_mapped(text, index, ranges, step.filler)
-    return _drop_ordinals(_drop_words(text))
+    drops = _joined([*_word_drops(text), *_moved(words, index)])
+    return _drop_ordinals(_replace_ranges(text, drops, _DROPPED))
 
 
 def _places(number: Decimal) -> int:
