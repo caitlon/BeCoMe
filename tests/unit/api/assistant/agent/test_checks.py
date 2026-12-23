@@ -1747,6 +1747,11 @@ class TestUnitsThatHoldDigits:
             ("zl12 500", "12 500"),
             ("CZK12 500", "12 500"),
             ("czk12 500", "12 500"),
+            ("Eur12 500", "12 500"),
+            ("KC12 500", "12 500"),
+            ("kEur12 500", "12 500"),
+            ("eur5.50", "5.50"),
+            ("7 000Czk", "7 000"),
             ("eur12 500", "12 500"),
             ("usd12 500", "12 500"),
             ("gbp12 500", "12 500"),
@@ -1803,7 +1808,7 @@ class TestUnitsThatHoldDigits:
         """
         assert find_ungrounded_numbers(answer, ["nothing"]) == reported
 
-    @pytest.mark.parametrize("amount", ["EUR_5", "Eur12 500", "KC12 500"])
+    @pytest.mark.parametrize("amount", ["EUR_5", "usd_2024.12.31", "kc_v1.5.2"])
     def test_an_amount_after_a_name_that_is_not_listed_stays_unread(self, amount: str):
         """
         GIVEN a number glued to an underscore, or to a currency in a spelling that is not listed

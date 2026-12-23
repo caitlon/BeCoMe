@@ -345,7 +345,7 @@ numbers (`5 Points-7 Points`).
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
 such a word and a space is checked (`Q3 250 000`). The name of a currency is one exception (the ones
-`_CURRENCY_NAMES` lists, with k, m or t before them): an amount glued to it is checked, so
+`_CURRENCY_NAMES` lists, with k, m or t before them, in any case beside a digit): an amount glued to it is checked, so
 `CZK5 000` is 5 000 and `5000CZK` is 5000, while `CZK5a`, `XCZK5` and `úsek3` stay unread. One kind
 of underscore is the other exception, a run outside a word that could open or close emphasis by
 CommonMark's rules, with a digit right after a run that can open (or a minus sign and then a digit)

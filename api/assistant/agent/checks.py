@@ -267,7 +267,10 @@ _CURRENCY_LETTERS = f"[kmt]?(?:{'|'.join(_CURRENCY_NAMES)})"
 _CURRENCY_NAME = re.compile(
     rf"(?<![^\W\d_])(?:{_CURRENCY_LETTERS}(?![^\W\d_])|(?:US|CA|AU|NZ|HK|A|C|R|S)\\?\$)"
 )
-_CURRENCY_BEHIND = re.compile(rf"{_CURRENCY_LETTERS}(?![^\W_])")
+# The same right before and right after a digit, where no name looks like it: in any case.
+_CURRENCY_BEFORE = re.compile(rf"(?<![^\W\d_])(?i:{_CURRENCY_LETTERS})\Z")
+_CURRENCY_BEHIND = re.compile(rf"(?i:{_CURRENCY_LETTERS})(?![^\W_])")
+_CURRENCY_AND_DIGITS = re.compile(rf"(?i:{_CURRENCY_LETTERS})\d+")
 _CURRENCY_NAME_LENGTH = 4
 # The units with a capital first that stand between a number and a hyphen (``5 MW-7``). A unit that
 # is not here is one when the second number has it too.
@@ -280,7 +283,7 @@ _CAPITAL_UNITS = frozenset(
 _GROUPS_START = (
     rf"(?=\d)(?:(?<![^\W\d])|(?=\d{{1,3}}{_SPACE}0)|"
     + "|".join(
-        rf"(?<=(?<![^\W\d_]){prefix}(?i:{name}))"
+        rf"(?<=(?<![^\W\d_])(?i:{prefix}{name}))"
         for prefix, name in product(("", "[kmt]"), _CURRENCY_NAMES)
     )
     + ")"
@@ -578,8 +581,7 @@ def _is_glued(text: str, start: int) -> bool:
     """
     if not start or not _LETTER_OR_UNDERSCORE.match(text[start - 1]):
         return False
-    name = _CURRENCY_NAME.search(text, max(0, start - _CURRENCY_NAME_LENGTH), start)
-    return name is None or name.end() < start
+    return not _CURRENCY_BEFORE.search(text, max(0, start - _CURRENCY_NAME_LENGTH), start)
 
 
 def _scan_numbers(text: str) -> list[_Token]:
@@ -1818,7 +1820,7 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
     for match in _WORD.finditer(text):
         word, hyphen, tail = match.groups()
         if not word.isdecimal() and any(char.isdecimal() for char in word):
-            if not hyphen and tail and not _CURRENCY_NAME.match(word):
+            if not hyphen and tail and not _CURRENCY_AND_DIGITS.fullmatch(word):
                 drops.append((match.start() + len(word), match.end()))
         elif hyphen and word.isalpha() and word[0].isupper() and not _is_unit(text, match):
             drops.append(match.span())
@@ -1842,7 +1844,7 @@ def _is_unit(text: str, match: re.Match[str]) -> bool:
         return True
     second = match.start(2) + 1
     # The look for the word comes first, because each word needs a pattern of its own.
-    near = word in text[second : second + _AMOUNT_LENGTH]
+    near = word.lower() in text[second : second + _AMOUNT_LENGTH].lower()
     return near and _amount_in(word).match(text, second) is not None
 
 
