@@ -42,6 +42,22 @@ _AMOUNT_ENDS = [
 # fmt: on
 
 
+# Spaces that group thousands as the plain one does, and how LaTeX writes such a space.
+_THIN_SPACES = [
+    "\u2009",
+    "\u2007",
+    "\u2008",
+    "\u200a",
+    "\u205f",
+    "&thinsp;",
+    "\\,",
+    "\\:",
+    "\\;",
+    "\\ ",
+    "{\\,}",
+]
+
+
 def _signed(shape: dict) -> list[str]:
     """Return the numbers of a shape that the file lists with a sign."""
     return [number for number in shape["reported"] if number.startswith(_MINUS_SIGNS)]
@@ -504,3 +520,79 @@ class TestWhatTheSignRuleLeaves:
             find_ungrounded_numbers("x", [text])
 
         assert_linear_time(lambda n: "[](\u20ac-\u20ac5)" * n, 8_000, read)
+
+
+class TestPartedDigits:
+    """A number whose digits are parted by a rare space or by LaTeX is read whole."""
+
+    @pytest.mark.parametrize("space", _THIN_SPACES)
+    def test_thousands_are_grounded_whole_and_not_by_their_pieces(self, space: str):
+        """
+        GIVEN an answer with thousands parted by a space of a fixed width or by LaTeX
+        WHEN it is checked against its pieces, and against the whole number
+        THEN only the whole number supports it, in the answer and in a source written the same way
+        """
+        number = f"40{space}000"
+
+        assert len(find_ungrounded_numbers(f"It is ${number}$.", ["0, 40"])) == 1
+        assert find_ungrounded_numbers(f"It is ${number}$.", ["40000"]) == []
+        assert find_ungrounded_numbers("It is 40 000.", [f"${number}$"]) == []
+
+    @pytest.mark.parametrize("comma", ["{,}", "\\,"])
+    def test_a_latex_comma_is_read_as_a_plain_one(self, comma: str):
+        """
+        GIVEN a number with a comma as LaTeX writes it, or as the panel shows a thin space
+        WHEN it is checked against the decimal and against another number
+        THEN the decimal supports it, and the other number does not
+        """
+        assert find_ungrounded_numbers(f"$6{comma}45$", ["6.45"]) == []
+        assert find_ungrounded_numbers(f"$6{comma}45$", ["6.5"]) == ["6,45"]
+
+    def test_a_thin_space_in_the_second_amount_keeps_a_range(self):
+        """
+        GIVEN a range of two amounts with their currency, the second with a thin space
+        WHEN it is checked against both amounts
+        THEN the hyphen is no sign and nothing is reported
+        """
+        assert find_ungrounded_numbers("5 \u20ac-7\u2009000 \u20ac", ["5, 7000"]) == []
+
+    def test_a_name_ends_in_the_middle_of_no_number(self):
+        """
+        GIVEN a repeated name whose digits run on over a thin space
+        WHEN the numbers are checked
+        THEN the name is no copy there, and its number is reported with the rest
+        """
+        found = find_ungrounded_numbers("Budget 2027\u2009500 CZK", [], copies=["Budget 2027"])
+
+        assert found == ["2027", "500"]
+
+    def test_latex_in_a_bracket_makes_no_citation(self):
+        """
+        GIVEN a bracket whose number is parted by LaTeX, which the citation check does not read
+        WHEN the numbers are checked
+        THEN the number is reported and not dropped as a citation
+        """
+        assert find_ungrounded_numbers("It costs [40\\,000] CZK.", []) == ["40 000"]
+
+    @pytest.mark.parametrize("space", ["\u2009", "\u00a0"])
+    def test_a_date_with_such_a_space_is_a_date(self, space: str):
+        """
+        GIVEN a dotted date with a thin or a no-break space after its dots
+        WHEN the numbers are checked
+        THEN none is reported
+        """
+        assert find_ungrounded_numbers(f"On 12.{space}3.{space}2027 it ends.", []) == []
+
+    @pytest.mark.parametrize("piece", ["1\\,", "1{,}", "\\;", "1\u2009"])
+    def test_a_long_run_is_read_in_linear_time(self, piece: str):
+        """
+        GIVEN a long run of parted digits
+        WHEN the numbers are checked
+        THEN the time grows with the length of the answer
+        """
+
+        def check(text: str) -> list[str]:
+            clear_text_caches()
+            return find_ungrounded_numbers(text, [])
+
+        assert_linear_time(lambda n: piece * (n // len(piece)), 16000, check)

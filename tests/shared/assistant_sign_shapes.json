@@ -1,5 +1,5 @@
 {
- "about": "Shapes of numbers beside a minus sign, or a dash that looks like one, in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_checks_sign_shapes.py checks what the number check reports with no grounding, and frontend/tests/components/assistant/AssistantMarkdown.signShapes.test.tsx renders each shape with the chat panel (react-markdown, so micromark). shown: the whole text the panel renders, trimmed. reported: the numbers the check reports with no grounding, a sign the panel shows before a number as its sign among them, also with a currency sign between the two; in a range or a subtraction both numbers are unsigned.",
+ "about": "Shapes of numbers beside a minus sign, or a dash that looks like one, in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_checks_sign_shapes.py checks what the number check reports with no grounding, and frontend/tests/components/assistant/AssistantMarkdown.signShapes.test.tsx renders each shape with the chat panel (react-markdown, so micromark). shown: the whole text the panel renders, trimmed. reported: the numbers the check reports with no grounding, a sign the panel shows before a number as its sign among them, also with a currency sign between the two; in a range or a subtraction both numbers are unsigned. The rows thousands-* and decimal-* hold numbers whose digits are parted by a space of a fixed width or by LaTeX.",
  "shapes": [
   {"id": "bold", "markdown": "**-5**", "shown": "-5", "reported": ["-5"]},
   {"id": "italic", "markdown": "*-5*", "shown": "-5", "reported": ["-5"]},
@@ -143,6 +143,15 @@
   {"id": "bracketed-en-dash", "markdown": "(\u20135)", "shown": "(\u20135)", "reported": ["\u20135"]},
   {"id": "linked-en-dash", "markdown": "[\u20135](u)", "shown": "\u20135", "reported": ["\u20135"]},
   {"id": "hyphen-before-linked-dollar", "markdown": "-[$5](u)", "shown": "-$5", "reported": ["-5"]},
+  {"id": "thousands-thin-space", "markdown": "It costs -40\u2009000 CZK.", "shown": "It costs -40\u2009000 CZK.", "reported": ["-40\u2009000"]},
+  {"id": "thousands-figure-space", "markdown": "-40\u2007000", "shown": "-40\u2007000", "reported": ["-40\u2007000"]},
+  {"id": "thousands-punctuation-space", "markdown": "-40\u2008000", "shown": "-40\u2008000", "reported": ["-40\u2008000"]},
+  {"id": "thousands-thin-space-reference", "markdown": "-40&thinsp;000 CZK", "shown": "-40\u2009000 CZK", "reported": ["-40\u2009000"]},
+  {"id": "thousands-latex-thin-space", "markdown": "$-40\\,000$", "shown": "$-40,000$", "reported": ["-40 000"]},
+  {"id": "thousands-latex-wide-space", "markdown": "$-40\\;000$", "shown": "$-40;000$", "reported": ["-40 000"]},
+  {"id": "thousands-latex-comma", "markdown": "$-40{,}000$", "shown": "$-40{,}000$", "reported": ["-40,000"]},
+  {"id": "decimal-latex-comma", "markdown": "$-6{,}45$", "shown": "$-6{,}45$", "reported": ["-6,45"]},
+  {"id": "decimal-latex-thin-space", "markdown": "$-6\\,45$", "shown": "$-6,45$", "reported": ["-6,45"]},
   {"id": "dollar-range", "markdown": "$3-$5", "shown": "$3-$5", "reported": ["3", "5"]},
   {"id": "dollar-en-dash-range", "markdown": "$3\u2013$5", "shown": "$3\u2013$5", "reported": ["3", "5"]},
   {"id": "dollar-spaced-range", "markdown": "$3 \u2013 $5", "shown": "$3 \u2013 $5", "reported": ["3", "5"]},
