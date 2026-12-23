@@ -350,7 +350,11 @@ assistant's conversations of every other account from its storage. Leaving or de
 project, or a 404 on its project page, posts the project's id on a second channel of the same
 origin, `become-assistant`, and every open tab then erases its conversation of that project. A
 message without a project's id in the right form is ignored. The id stands in the page address
-and in the storage key already.
+and in the storage key already. A tab that was not open also misses this message. When a session
+starts in it and it holds a project's conversation, it asks for the project list once and erases
+the conversations of projects missing from a complete list. With 100 projects or more, or without
+an answer, it erases nothing, and they stay until the project's page answers 404, the person signs
+out, or a later session start gets a complete list.
 
 Reading the `sid` deliberately skips expiry, revocation, and the per-user cutoff
 (`session_id_from_access_token`). It still verifies the signature, but the rest is the

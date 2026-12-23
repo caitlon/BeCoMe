@@ -1,10 +1,13 @@
-// The sessionStorage key of an assistant conversation, and the removal of one project's
-// conversation, of all of them, or of all but one user's. Kept apart from useAssistantChat.ts
-// on purpose: the main bundle reaches these removals through components/assistant/index.tsx
-// (the project page and the project list through the gated hook useForgetAssistantProject,
-// sign-out and sign-in through the listeners it registers), and useAssistantChat belongs to
-// the lazy assistant chunk, which a build without VITE_ASSISTANT_ENABLED must not contain.
-// Nothing assistant-specific (API paths, locale strings) may be imported here.
+// The sessionStorage key of an assistant conversation, the projects a user has one of, and the
+// removal of one project's conversation, of all of them, or of all but one user's. Kept apart
+// from useAssistantChat.ts on purpose: the main bundle reaches these through
+// components/assistant/index.tsx (the project page and the project list through the gated hook
+// useForgetAssistantProject, sign-out and sign-in through the listeners it registers), and
+// useAssistantChat belongs to the lazy assistant chunk, which a build without
+// VITE_ASSISTANT_ENABLED must not contain. Nothing assistant-specific (API paths, locale
+// strings) may be imported here.
+
+import { isProjectId } from "./project-left-broadcast";
 
 const STORAGE_BASE = "assistant-chat";
 /**
@@ -49,15 +52,35 @@ export function removeAssistantProjectHistory(projectId: string): void {
   removeConversationsExcept((key) => !key.endsWith(`:${projectId}`));
 }
 
+// Every stored conversation, of any user and version. Throws where storage is blocked.
+function conversationKeys(): string[] {
+  const storage = window.sessionStorage;
+  const keys: string[] = [];
+  for (let i = 0; i < storage.length; i += 1) {
+    const key = storage.key(i);
+    if (key?.startsWith(`${STORAGE_BASE}:`)) keys.push(key);
+  }
+  return keys;
+}
+
+/** The projects this user has a conversation of in this tab. */
+export function storedProjectIdsOf(userId: string): string[] {
+  const own = `${STORAGE_PREFIX}:${userId}:`;
+  try {
+    return conversationKeys()
+      .filter((key) => key.startsWith(own))
+      .map((key) => key.slice(own.length))
+      .filter(isProjectId);
+  } catch {
+    return [];
+  }
+}
+
 function removeConversationsExcept(isKept: (key: string) => boolean): void {
   try {
-    const storage = window.sessionStorage;
-    const keys: string[] = [];
-    for (let i = 0; i < storage.length; i += 1) {
-      const key = storage.key(i);
-      if (key?.startsWith(`${STORAGE_BASE}:`) && !isKept(key)) keys.push(key);
-    }
-    keys.forEach((key) => storage.removeItem(key));
+    conversationKeys()
+      .filter((key) => !isKept(key))
+      .forEach((key) => window.sessionStorage.removeItem(key));
   } catch {
     // Nothing was stored that could be cleared.
   }

@@ -10,6 +10,7 @@ import {
   removeAssistantProjectHistory,
 } from "./history-storage";
 import { announceProjectLeft, listenForProjectsLeft } from "./project-left-broadcast";
+import { projectsLeftMeanwhile } from "./projects-left-meanwhile";
 
 /**
  * Build-time kill switch for the whole assistant feature,
@@ -220,12 +221,30 @@ function useLeftElsewhere(): void {
   }, [forgetHere]);
 
   useEffect(() => listenForProjectsLeft((projectId) => forgetHereRef.current(projectId)), []);
+
+  // What no tab could tell this one, because it was not open at the time, is read from the
+  // project list when a session starts. AuthContext runs this module's own sign-in listener
+  // first, so only this user's conversations are stored by now.
+  useEffect(() => {
+    let mounted = true;
+    const unregister = registerSignInListener((userId) => {
+      void projectsLeftMeanwhile(userId).then((projectIds) => {
+        if (mounted) projectIds.forEach((projectId) => forgetHereRef.current(projectId));
+      });
+    });
+    return () => {
+      mounted = false;
+      unregister();
+    };
+  }, []);
 }
 
 /**
  * Listens while mounted for a project that another tab reports as left, deleted or lost, and
- * drops it from this tab the same way, without reporting it again. A build without the flag
- * gets a constant no-op and the hook body is dropped.
+ * drops it from this tab the same way, without reporting it again. When a session starts while
+ * mounted, it also drops the projects left while this tab was closed or discarded
+ * (projects-left-meanwhile.ts). A build without the flag gets a constant no-op and the hook body
+ * is dropped.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- a hook gated by the same build flag as the exports above
 export const useProjectsLeftElsewhere: () => void = enabled ? useLeftElsewhere : () => {};
