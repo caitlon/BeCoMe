@@ -40,6 +40,11 @@ _MARKDOWN = MarkdownIt("commonmark")
 # The same parser without the inline rule, which costs most of the parse and is needed for the few
 # blocks that may carry a title number only (see :func:`_titles`).
 _BLOCKS = MarkdownIt("commonmark").disable("inline")
+# The longest block that is read for a title number, in characters. The inline parse grows with the
+# square of the length on unpaired ``_`` runs and on unclosed ``<!--`` (markdown-it-py 4.0.0). A
+# longer block has no title, so its number is checked, and so are the titles after it, until one
+# numbered 1. The longest one in a stored answer has 685.
+_TITLE_BLOCK_LIMIT = 4000
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
@@ -869,7 +874,7 @@ class _TitleBlock:
     children: list[Token]
 
 
-def _titles(tokens: list[Token], cut: set[int], env: EnvType) -> dict[int, _TitleBlock]:
+def _titles(tokens: list[Token], cut: set[int], env: EnvType) -> dict[int, _TitleBlock | None]:
     """Find the blocks that could start with the number of a title, by the line each starts on.
 
     A title is the first line of a paragraph or a heading (ATX or setext) as the parser reads the
@@ -882,9 +887,10 @@ def _titles(tokens: list[Token], cut: set[int], env: EnvType) -> dict[int, _Titl
     :param env: What the block parse collected, the link reference definitions among it, for the
         inline parse of a block.
     :return: The blocks, with their text. Only a heading and a paragraph that starts with ``*`` or
-        ``_`` are read inline, as no other block can carry a title number.
+        ``_`` are read inline, as no other block can carry a title number. One that is longer than
+        ``_TITLE_BLOCK_LIMIT`` is None, not read.
     """
-    blocks: dict[int, _TitleBlock] = {}
+    blocks: dict[int, _TitleBlock | None] = {}
     for token, inline in pairwise(tokens):
         if token.type not in ("paragraph_open", "heading_open") or not token.map:
             continue
@@ -892,6 +898,9 @@ def _titles(tokens: list[Token], cut: set[int], env: EnvType) -> dict[int, _Titl
             continue
         heading = token.type == "heading_open"
         if not heading and not inline.content.startswith(("*", "_")):
+            continue
+        if len(inline.content) > _TITLE_BLOCK_LIMIT:
+            blocks[token.map[0]] = None
             continue
         parsed = _MARKDOWN.parseInline(inline.content, env)[0].children or []
         children = [c for c in parsed if c.type != "text" or c.content]
@@ -1159,14 +1168,15 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
     A number is numbering where the panel shows list numbering (see :class:`_ListReader`), and a
     title number is numbering by the same kind of rule on a chain of its own: it is 1, or equals
     or is one more than the number of the last title that counted (see :func:`_title_number`).
-    Only a title that counted moves the chain, so a number the check reports (``**7.** Million``)
-    never makes the next one numbering, and neither does a number kept whole because a dotted
-    date starts at it (``## 1. 2. 2027``), which is left for the check like any other. There is
-    one title chain for the whole answer: headings and bold titles share it, whatever they sit
-    in, and the list chains never mix with it. A list chain is keyed by the number of quotes and
-    of items around a list, not by the item it sits in, so lists in two items of the same depth
-    share one. Both are design choices: what a shared chain can wrongly skip is a number equal to
-    the last one or one more.
+    Only a title that counted moves the chain, so a number the check reports
+    (``**7.** Million``) never makes the next one numbering, and neither does a number kept
+    whole because a dotted date starts at it (``## 1. 2. 2027``), which is left for the check
+    like any other. There is one title chain for the whole answer: headings and bold titles
+    share it, whatever they sit in, and the list chains never mix with it. A block too long to
+    be read for a title ends it. A list chain is keyed by the number of quotes and of items
+    around a list, not by the item it sits in, so lists in two items of the same depth share
+    one. Both are design choices: what a shared chain can wrongly skip is a number equal to the
+    last one or one more.
 
     From the first line that may start an HTML block (``<`` and a letter, ``/``, ``!`` or ``?``,
     after the quote and list marks) to the end of the answer, nothing is numbering. The two
@@ -1207,6 +1217,8 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
             break
         if number not in reader.blocked:
             reader.read_line(number, items.get(number, []), titles.get(number))
+        if number in titles and titles[number] is None:
+            reader.last_title = None
     return reader.markers
 
 

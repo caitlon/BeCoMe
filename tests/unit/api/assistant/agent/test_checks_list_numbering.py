@@ -428,6 +428,44 @@ def _indented_lines(characters):
     return "\n".join(lines)
 
 
+class TestALongBlockHasNoTitle:
+    """The number a block starts with is a title's only when the block is of a title's length."""
+
+    @pytest.mark.parametrize("opening", ["**1. Title** ", "## 1. Title "])
+    @pytest.mark.parametrize(("length", "reported"), [(4000, []), (4001, ["1"])])
+    def test_the_number_of_a_block_over_the_limit_is_checked(self, opening, length, reported):
+        """
+        GIVEN a paragraph and a heading that start with a title number, at the limit of 4,000
+              characters (the marks of the heading are no part of its text) and one over it
+        WHEN the numbers are checked
+        THEN the number is a title's at the limit and is checked over it
+        """
+        text = opening.removeprefix("## ")
+
+        answer = opening + "a" * (length - len(text))
+
+        assert find_ungrounded_numbers(answer, []) == reported
+
+    @pytest.mark.parametrize(
+        ("titles", "reported"),
+        [
+            (["**1. A** b", "**2. C** " + "a" * 4000, "**3. D** b"], ["2", "3"]),
+            (["**1. A** b", "**1. C** " + "a" * 4000, "**2. Million** b"], ["1", "2"]),
+            (["**1. A** b", "*c* " + "a" * 4000, "## 2. Million"], ["2"]),
+            (["**1. A** b", "c " + "a" * 4000, "**2. D** b"], []),
+        ],
+        ids=["a-title", "a-title-that-starts-again", "emphasis", "plain-text"],
+    )
+    def test_no_title_goes_on_from_one_before_a_long_block(self, titles, reported):
+        """
+        GIVEN a title, a block over the limit, and a title with the next number
+        WHEN the numbers are checked
+        THEN the number after a block that may have had a title is checked, and one after a
+             paragraph that cannot have one goes on
+        """
+        assert find_ungrounded_numbers("\n\n".join(titles), []) == reported
+
+
 class TestNumberingIsReadInLinearTime:
     """Long lists of one shape are read in time that grows with their length."""
 
