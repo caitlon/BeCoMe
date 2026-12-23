@@ -171,6 +171,7 @@
   {"id": "heading-that-ends-in-a-currency-sign", "markdown": "# Change: -\u20ac\n5 experts", "shown": "Change: -\u20ac\n5 experts", "reported": ["5"]},
   {"id": "en-dash-range-with-one-currency-sign", "markdown": "3 \u20ac\u20135 per month", "shown": "3 \u20ac\u20135 per month", "reported": ["3", "5"]},
   {"id": "bold-currency-signs-before-signed-amounts", "markdown": "3 **\u20ac**-5 **\u20ac**-7", "shown": "3 \u20ac-5 \u20ac-7", "reported": ["3", "-5", "-7"]},
-  {"id": "escaped-dollars-before-signed-amounts", "markdown": "3 \\$-5 \\$**-7**", "shown": "3 $-5 $-7", "reported": ["3", "-5", "-7"]}
+  {"id": "escaped-dollars-before-signed-amounts", "markdown": "3 \\$-5 \\$**-7**", "shown": "3 $-5 $-7", "reported": ["3", "-5", "-7"]},
+  {"id": "escaped-dollar-and-hyphen-before-a-signed-amount", "markdown": "3 \\$-5 \\$\\-7", "shown": "3 $-5 $-7", "reported": ["3", "-5", "-7"]}
  ]
 }

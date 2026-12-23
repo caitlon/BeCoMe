@@ -366,9 +366,9 @@ sign (`+-5`, `+/-5`, `-–5`). The same character twice is a dash (`5--7`, `–�
 before a hyphen leaves the hyphen a sign (`–-5`). Quotes, pipes, tildes, backticks, backslashes,
 currency signs and pictures decide nothing by themselves, so what stands before them does: `"-5"` is
 signed and `"3"-5` is a range. Two amounts that each end in the same currency sign are a range
-(`5 €-7 €`, `5 mil. €-7 mil. €`, `3 €-€5`), while `[1] €-5` is signed. An en or em dash after an amount
-with a currency sign makes a range without a second one (`5 €–7 per month`), except after a
-citation. The dash of a whole price signs nothing: `5,-€ 7` is 5 and 7, while `(3,-$5)` holds -5.
+(`5 €-7 €`, `5 mil. €-7 mil. €`, `3 €-€5`), while `[1] €-5` is signed. An en or em dash, a figure dash
+or a horizontal bar after any number with a currency sign makes a range without a second one
+(`5 €–7 per month`), except after a citation. The dash of a whole price signs nothing: `5,-€ 7` is 5 and 7, while `(3,-$5)` holds -5.
 For the sign alone, the check also pairs runs of stars and of underscores by CommonMark's rules
 inside each paragraph and heading, passing over code spans, tags and link targets. A run right
 before the minus makes it a sign when it opens or could open emphasis (`**-5**`) and when it is a
