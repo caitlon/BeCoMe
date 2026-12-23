@@ -51,8 +51,9 @@ instructions: the model is told to ignore a request that appears inside them.
 
 The model runs at OVHcloud AI Endpoints in the European Union (Gravelines, France). OVHcloud does
 not store questions or answers and does not use them to train models. The conversation stays in
-your browser tab and is erased when you close the tab or sign out, in this tab or in any other tab
-of the same browser.
+your browser tab. Signing out erases it, in this tab or in any other tab of the same browser. Closing
+the tab ends it too, but a browser that reopens the tab or restores its windows may bring it back, so
+sign out on a shared computer.
 
 Turns, the answers included, are also recorded in a trace store in the EU and kept there for 14
 days, with member names and positions replaced by labels. The store is run by a US company
