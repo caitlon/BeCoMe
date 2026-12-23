@@ -16,7 +16,7 @@ dev = [
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
-    "pytest-postgresql==10.0.0",
+    "pytest-postgresql==11.0.0",
     "pytest-xdist==3.9.0",
     "hypothesis==6.177.0",
     "ruff==0.17.7",
@@ -55,7 +55,7 @@ docs = [
     # pulls the per-directory READMEs onto the site instead of copying them, and because
     # `scripts/docs/toc.py` imports its slug function to get the same anchors the site
     # and GitHub use.
-    "pymdown-extensions==13.1.2",
+    "pymdown-extensions==14.0",
     # Arrives with mkdocs anyway. Named because that same script imports it directly,
     # and an undeclared import is one dependency bump away from a puzzling failure.
     "markdown==3.11.4",
