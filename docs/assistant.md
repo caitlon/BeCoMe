@@ -355,29 +355,40 @@ A closing run after a dot stays as well, so `__7.__ listopadu` reports 7: taking
 also turn `3._ kroku`, with a literal underscore, into an ordinal and hide the 3. A closing run
 after a word is no mark either, so `_5. listopadu_` reports 5, as `_Ve 2. kroku_` reports 2. The
 deleted marks of `[_7_]` no longer leave a citation, so that 7 is reported. A repeated name (see
-"Numbers from a name or the unit" above) keeps the minus sign it ends in, a hyphen or the minus
-sign U+2212, so with a name `Alpha −` the answer `Alpha −_5_` reports −5, as it does when no name
-is repeated.
+"Numbers from a name or the unit" above) keeps the minus sign it ends in, a hyphen, the minus sign
+U+2212 or a dash that looks like one (see below), so with a name `Alpha −` the answer `Alpha −_5_`
+reports −5, as it does when no name is repeated.
 The texts the answer is checked against (the passages, the project's values and the user's own
 messages) are read the same way, except that their URLs, link targets and images are read too, so a passage that writes
 `_7000_` states 7000 and a run before a minus inside a URL keeps its sign.
 
+A minus is a hyphen, the minus sign U+2212 or one of the dashes and hyphens that a reader takes for
+it: U+2010 to U+2015 (the en and em dash among them), U+02D7, U+207B, U+2796, U+FE58, U+FE63 and
+U+FF0D. One currency sign, an escaped `\$` included, may stand between it and the number. Blanks may
+follow the currency sign, a line break within one paragraph among them, so `-$5`, `-€ 5` and
+`**-$5**` report -5. A blank right after the minus makes it punctuation, so `x – 5` and `x - $5`
+hold no sign.
+
 Whether a minus before a number is its sign is decided once, on the text as shown. It is a sign at
 the start of the text and after whitespace, an opening bracket, a separator or an operator (`x -5`,
 `a=-5`, `<-5`, `10^-5`). It is not one after a letter, a digit or a closing bracket, after the end
-of a sentence or an ordinal, after a unit such as `%` or `°`, or after another hyphen, plus or minus
-(`5--7`, `+-5`, `+/-5`). Quotes, pipes, tildes, backticks, backslashes, currency signs and pictures
-decide nothing by themselves, so what stands before them does: `"-5"` is signed and `"3"-5` is a
-range. Two amounts that each end in the same currency sign are a range (`5 €-7 €`,
-`5 mil. €-7 mil. €`), while `[1] €-5` is signed. For the sign alone, the check also pairs runs of
-stars and of underscores by CommonMark's rules inside each paragraph and heading, passing over code
-spans, tags and link targets. A run right before the minus makes it a sign when it opens or could open emphasis
-(`**-5**`) and when it is a star the panel shows, as in a product or a power (`2*-5`, `2**-5`). A
-run that closes emphasis is looked through, so `**3**-5` is a range and `**Change:**-5` is -5, and
-so is an underscore that can open nothing (`x_-5`). Runs and backticks between a sign and its digit
-are removed, so `-**5**` and `` -`5` `` are -5 and `[4,-_5]` reads 4 and -5 with no citation formed.
-A run that pairs with nothing there, as in `-*5`, is removed too, so the number is checked with a
-sign, as a number beside a literal underscore is checked.
+of a sentence or an ordinal, after a unit such as `%` or `°`, or after a hyphen, a plus or a minus
+sign (`+-5`, `+/-5`, `-–5`). The same character twice is a dash (`5--7`, `––5`), while an en dash
+before a hyphen leaves the hyphen a sign (`–-5`). Quotes, pipes, tildes, backticks, backslashes,
+currency signs and pictures decide nothing by themselves, so what stands before them does: `"-5"` is
+signed and `"3"-5` is a range. Two amounts that each end in the same currency sign are a range
+(`5 €-7 €`, `5 mil. €-7 mil. €`, `3 €-€5`), while `[1] €-5` is signed. An en or em dash, a figure dash
+or a horizontal bar after any number with a currency sign makes a range without a second one
+(`5 €–7 per month`), except after a citation. The dash of a whole price signs nothing: `5,-€ 7` is 5 and 7, while `(3,-$5)` holds -5.
+For the sign alone, the check also pairs runs of stars and of underscores by CommonMark's rules
+inside each paragraph and heading, passing over code spans, tags and link targets. A run right
+before the minus makes it a sign when it opens or could open emphasis (`**-5**`) and when it is a
+star the panel shows, as in a product or a power (`2*-5`, `2**-5`). A run that closes emphasis is
+looked through, so `**3**-5` is a range and `**Change:**-5` is -5, and so is an underscore that can
+open nothing (`x_-5`). Runs and backticks between a sign and its digit are removed, so `-**5**`,
+`-$**5**` and `` -`5` `` are -5 and `[4,-_5]` reads 4 and -5 with no citation formed. A run that
+pairs with nothing there, as in `-*5`, is removed too, so the number is checked with a sign, as a
+number beside a literal underscore is checked.
 
 A character reference is read as the panel shows it, so `&#55;000` is 7000 and `&minus;5` is a minus
 and a 5, in numbers, signs, names and dates. It stays as written in code, in an HTML block, inside a
