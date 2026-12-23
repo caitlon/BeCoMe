@@ -3,7 +3,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
-import { BrowserRouter, Routes, Route } from "react-router";
+import { BrowserRouter, Routes, Route, useLocation } from "react-router";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { GuestRoute } from "@/components/auth/GuestRoute";
@@ -35,6 +35,19 @@ const Onboarding = lazyPage(() => import("./pages/Onboarding"));
 const NotFound = lazyPage(() => import("./pages/NotFound"));
 
 const queryClient = createQueryClient();
+
+/** The assistant's mount outside the routes. A panel that failed to render is tried again on the next page. */
+function AssistantMount() {
+  const { pathname } = useLocation();
+  if (!AssistantEntry) return null;
+  // A reset touches only a boundary that has caught an error, so a healthy panel keeps its draft
+  // and its running answer.
+  return (
+    <ErrorBoundary fallback={null} resetKey={pathname}>
+      <AssistantEntry />
+    </ErrorBoundary>
+  );
+}
 
 interface AppWithRouterProps {
   /** Wraps the routed tree: the browser router on the client, a static one on the server. */
@@ -106,11 +119,7 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
                     </Routes>
                   </ErrorBoundary>
                 </Suspense>
-                {AssistantEntry && (
-                  <ErrorBoundary fallback={null}>
-                    <AssistantEntry />
-                  </ErrorBoundary>
-                )}
+                <AssistantMount />
               </Router>
             </AssistantProvider>
           </TooltipProvider>
