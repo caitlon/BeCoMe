@@ -6,8 +6,9 @@ number are rendered in the panel too (``tests/shared/assistant_sign_shapes.json`
 
 import pytest
 
-from api.assistant.agent.inline_markup import inline_markup, read_paragraphs, without_prefixes
+from api.assistant.agent.inline_markup import inline_markup, read_paragraphs
 from tests.shared.timing import assert_linear_time
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 
 def _pieces(text, labels=()):
@@ -40,6 +41,10 @@ def _pieces(text, labels=()):
         ("<?*<?> * ?>", [("literal", "<?*<?>"), ("run", "*")]),
         ("<![CDATA[*<]]> *", [("literal", "<![CDATA[*<]]>"), ("run", "*")]),
         ('<!A <b x="*">*', [("literal", '<!A <b x="*">'), ("run", "*")]),
+        ('<!a <b x="*">*', [("literal", '<!a <b x="*">'), ("run", "*")]),
+        ("<a_b@c.d>*", [("autolink", "<a_b@c.d>"), ("run", "*")]),
+        ("<!@z>*", [("run", "*")]),
+        ("<a!b@c.d>*", [("run", "*")]),
         ("<!-- * <? *", [("run", "*"), ("run", "*")]),
     ],
 )  # fmt: skip
@@ -112,26 +117,30 @@ def test_a_defined_label_makes_a_link(text, pieces):
 @pytest.mark.parametrize(
     ("text", "blanked"),
     [
-        ("> a\n> > b\n>c", "  a\n  > b\n c"),
-        ("- > a\n  > b\n c >", "    a\n    b\n c >"),
-        ("2. *a\n> b", "   *a\n> b"),
-        ("> a\n   > b\n    > c\n\t> d", "  a\n     b\n    > c\n\t> d"),
+        ("> a\n> b\n>c", "  a\n  b\n c"),
+        ("> a\n   > b\n    > c\n     > d", "  a\n     b\n    > c\n     > d"),
+        ("  > a\n   > b\n    > c", "    a\n     b\n    > c"),
         ("- > a\n     > b\n      > c", "    a\n       b\n      > c"),
-        ("> > a\n>    > b\n>      > c", "    a\n       b\n       > c"),
+        ("- x\n  > a\n     > b\n      > c", "  x\n    a\n       b\n      > c"),
+        ("- x\n\n    > a\n     > b\n      > c", "  x\n\n      a\n       b\n      > c"),
+        ("> > a\n>    > b\n>     > c", "    a\n       b\n      > c"),
         (">> a\n>    > b\n>     > c", "   a\n       b\n      > c"),
-        ("  > a\n     > b\n      > c", "    a\n       b\n      > c"),
-        (">   > a\n>      > b", "      a\n         b"),
-        ("a > b\n> c", "a > b\n> c"),
+        (">   > a\n>    > b\n>     > c", "      a\n       b\n      > c"),
+        (">- > a\n>      > b\n>       > c", "     a\n         b\n        > c"),
+        ("> - > a\n>      > b\n>       > c", "      a\n         b\n        > c"),
+        ("> a\n> b > c", "  a\n  b > c"),
+        ("a > b", "a > b"),
     ],
 )
 def test_the_marks_of_quotes_and_lists_become_blanks(text, blanked):
     """
-    GIVEN a block whose lines start with quote and list marks
-    WHEN they are replaced
-    THEN the first line loses its marks, a later one as many quote marks as the first has, and the
+    GIVEN a paragraph whose lines start with quote and list marks, some of them indented
+    WHEN its markup is read
+    THEN the first line loses its marks, a later one the quote marks that stand at most three
+         columns past the place that the quotes and the list items around it give them, and the
          positions stay
     """
-    assert without_prefixes(text, [(0, len(text))]) == blanked
+    assert read_paragraphs(text).text == blanked
 
 
 @pytest.mark.parametrize(
@@ -190,6 +199,21 @@ def test_the_time_grows_with_the_length(piece):
     assert_linear_time(
         lambda n: piece * n, 20_000, lambda text: list(inline_markup(text, 0, len(text), {"R"}))
     )
+
+
+@pytest.mark.parametrize("piece", ["0-9.) ", "<!a", "<!a>\n", "<!a>\n\nb\n\n", "<!a@"])
+def test_the_time_grows_with_the_length_of_what_may_be_a_declaration(piece):
+    """
+    GIVEN a long text of what may stand before a declaration, or of declarations in small letters
+    WHEN its paragraphs are read at a sixteenth of the length and at the full one
+    THEN the time per character stays about the same
+    """
+
+    def read(text):
+        clear_text_caches()
+        read_paragraphs(text)
+
+    assert_linear_time(lambda n: piece * (n // len(piece)), 60_000, read)
 
 
 def test_the_time_grows_with_the_depth_of_brackets():

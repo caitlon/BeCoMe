@@ -28,9 +28,6 @@ _REFERENCE = re.compile(r"&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z0-9]
 # What a number that stands for no character is shown as.
 _REPLACEMENT = "\ufffd"
 _LAST_CODE_POINT = 0x10FFFF
-# A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
-# capital letter there. Where that block ends is not looked for.
-_LOWER_DECLARATION = re.compile(r"^[ \t>*+\-0-9.)]*<![a-z]", re.MULTILINE)
 # A reference to a number that is not finished.
 _UNFINISHED_NUMBER = re.compile(r"&#(?:[0-9]{0,7}|[xX][0-9a-fA-F]{0,6})")
 # What may follow "&" in a name whose characters strip_invisible changes, before its ";".
@@ -236,17 +233,14 @@ def _literal_ranges(text: str) -> Iterator[tuple[int, int]]:
     """Find the ranges of a text in which the panel shows a reference as it is written.
 
     :param text: The answer. One the parser cannot read has none.
-    :return: ``(start, end)`` ranges: all that follows a line that only the panel takes for HTML,
-        the blocks of code and HTML, then for each paragraph and heading an escaped ``&``, the code
-        spans, the tags and the autolinks.
+    :return: ``(start, end)`` ranges: the blocks of code and HTML, then for each paragraph and
+        heading an escaped ``&``, the code spans, the tags and the autolinks.
     """
     try:
         blocks = literal_ranges(text)
         paragraphs = read_paragraphs(text).markup
     except ValueError:  # a lone surrogate
         return
-    if lower := _LOWER_DECLARATION.search(text):
-        yield lower.start(), len(text)
     yield from blocks
     for paragraph in paragraphs:
         for piece in paragraph:

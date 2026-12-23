@@ -1421,7 +1421,7 @@ def _paragraph_ranges(text: str) -> tuple[tuple[int, int], ...]:
     :return: The range of each, in order, and none for a text the parser cannot read.
     """
     try:
-        return tuple(inline_ranges(text))
+        return tuple((block.start, block.end) for block in inline_ranges(text))
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return ()
 

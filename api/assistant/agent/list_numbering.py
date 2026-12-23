@@ -28,7 +28,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import accumulate, pairwise
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock, blockquote
@@ -57,7 +57,9 @@ class _TooManyQuotesError(ValueError):
 def _bounded_quote(state: StateBlock, line: int, end: int, silent: bool) -> bool:
     """Read a block quote as markdown-it does, unless the quotes of the text cost too much.
 
-    The parameters and the result are those of a block rule.
+    The parameters and the result are those of a block rule. The token of the quote keeps in its
+    ``meta`` how many columns the list items around it take before its marks, counted from the quote
+    around those items.
 
     :raises _TooManyQuotesError: When this quote takes them over the limit.
     """
@@ -70,7 +72,11 @@ def _bounded_quote(state: StateBlock, line: int, end: int, silent: bool) -> bool
             if seen > _QUOTE_LINES_LIMIT:
                 raise _TooManyQuotesError
         state.env["quote_lines"] = seen
-    return blockquote(state, line, end, silent)
+    place, columns = len(state.tokens), state.blkIndent
+    found = blockquote(state, line, end, silent)
+    if found and not silent:
+        state.tokens[place].meta["columns"] = columns
+    return found
 
 
 _BLOCKS.block.ruler.at(
@@ -141,6 +147,9 @@ _AUTOLINK = (
 # An address that starts with another character is no exception: ``<!a@b.c>`` is a declaration for
 # the panel and a paragraph for markdown-it.
 _HTML_START = re.compile(rf"<(?:[/!?]|(?!{_AUTOLINK})[A-Za-z])")
+# A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
+# capital letter there. Written with one, it is parsed as the panel parses it.
+_LOWER_DECLARATION = re.compile(r"^([ \t>*+\-0-9.)]*<!)([a-z])", re.MULTILINE)
 # What a line starts with when the parsers measure its columns differently: a tab beside a space
 # in the indentation; a quote mark behind four columns; a tab after three quote marks, whatever
 # stands before them, with blanks or tabs between them; a tab after one to three spaces that
@@ -1281,19 +1290,38 @@ def break_ranges(
     return [(a, m.end) for m in markers if (a := m.start if m.numbering else m.stop) < m.end]
 
 
-def inline_ranges(text: str) -> list[tuple[int, int]]:
+class InlineBlock(NamedTuple):
+    """The lines of a paragraph or a heading.
+
+    :ivar start: Where the first starts.
+    :ivar end: Where the last ends.
+    :ivar quotes: For each block quote around it, from the outside in, the columns that the list
+        items between it and the quote before it take.
+    """
+
+    start: int
+    end: int
+    quotes: tuple[int, ...] = ()
+
+
+def inline_ranges(text: str) -> list[InlineBlock]:
     """Find the paragraphs and headings of a text, the blocks in which emphasis can stand.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: The ``(start, end)`` range of the lines of each, in order. A line of code or of an
-        HTML block is in none, and neither is one of a text with too many quotes.
+    :return: The lines of each, in order. A line of code or of an HTML block is in none, and neither
+        is one of a text with too many quotes.
     """
     starts, tokens = _parsed_blocks(text)
-    return [
-        (starts[token.map[0]], starts[token.map[1]])
-        for token in tokens or ()
-        if token.type == "inline" and token.map
-    ]
+    blocks: list[InlineBlock] = []
+    quotes: list[int] = []
+    for token in tokens or ():
+        if token.type == "blockquote_open":
+            quotes.append(token.meta["columns"])
+        elif token.type == "blockquote_close":
+            quotes.pop()
+        elif token.type == "inline" and token.map:
+            blocks.append(InlineBlock(starts[token.map[0]], starts[token.map[1]], tuple(quotes)))
+    return blocks
 
 
 def without_numeric_definitions(text: str) -> str:
@@ -1320,10 +1348,10 @@ def may_read_otherwise(text: str) -> bool:
     )
 
 
-def line_ranges(text: str) -> list[tuple[int, int]]:
-    """Give the ``(start, end)`` range of each line of a text that cannot be a definition."""
+def line_ranges(text: str) -> list[InlineBlock]:
+    """Give each line of a text that cannot be a definition, as a block of its own."""
     ends = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    return [line for line in pairwise(ends) if not _DEFINITION.match(text, line[0])]
+    return [InlineBlock(*line) for line in pairwise(ends) if not _DEFINITION.match(text, line[0])]
 
 
 @lru_cache(maxsize=8)
@@ -1403,7 +1431,9 @@ def _parsed_blocks(text: str) -> tuple[list[int], list[Token] | None]:
     neutral = _neutralise_definitions(text)
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
+    # A small letter is parsed as its capital, see ``_LOWER_DECLARATION``.
+    capital = _LOWER_DECLARATION.sub(lambda found: found[1] + found[2].upper(), neutral)
     try:
-        return starts, _BLOCKS.parse(neutral)
+        return starts, _BLOCKS.parse(capital)
     except _TooManyQuotesError:
         return starts, None

@@ -17,6 +17,7 @@ from functools import lru_cache
 from typing import Literal, NamedTuple
 
 from api.assistant.agent.list_numbering import (
+    InlineBlock,
     as_label,
     definition_labels,
     inline_ranges,
@@ -32,11 +33,12 @@ _QUOTE_MARK = re.compile(r"([ \t]*)>")
 _TOKEN = re.compile(r"\\[!-/:-@\[-`{-~]|`+|!?\[|[<\]]|\*+|_+")
 _TICKS = re.compile(r"`+")
 # An autolink, whose brackets the panel does not show, or a tag, which it shows as written. The
-# blanks are those of CommonMark, where a no-break space is none.
+# blanks are those of CommonMark, where a no-break space is none. An address holds no ``!``: the
+# panel's parser takes none, though CommonMark allows it.
 _DOMAIN = r"[A-Za-z0-9](?:[A-Za-z0-9\-]{0,61}[A-Za-z0-9])?"
 _TAG = re.compile(
     rf"""<(?:([A-Za-z][A-Za-z0-9+.\-]{{1,31}}:[^\x00-\x20\x7f<>]*
-      |[A-Za-z0-9_.!\#$%&'*+/=?^`{{|}}~\-]+@{_DOMAIN}(?:\.{_DOMAIN})*)
+      |[A-Za-z0-9_.\#$%&'*+/=?^`{{|}}~\-]+@{_DOMAIN}(?:\.{_DOMAIN})*)
     |[A-Za-z][A-Za-z0-9\-]*
       (?:[ \t\n]+[A-Za-z_:][A-Za-z0-9_.:\-]*
         (?:[ \t\n]*=[ \t\n]*(?:[^ \t\n"'=<>`][^ \t\n"'=<>`/]*+|'[^']*'|"[^"]*"))?)*[ \t\n]*/?
@@ -115,32 +117,32 @@ def read_paragraphs(text: str, by_line: bool = False) -> Paragraphs:
     labels = definition_labels(text)
     unmarked = without_prefixes(without_numeric_definitions(text), blocks)
     return Paragraphs(
-        unmarked, tuple(tuple(inline_markup(unmarked, *block, labels)) for block in blocks)
+        unmarked,
+        tuple(tuple(inline_markup(unmarked, each.start, each.end, labels)) for each in blocks),
     )
 
 
-def without_prefixes(text: str, blocks: Iterable[tuple[int, int]]) -> str:
+def without_prefixes(text: str, blocks: Iterable[InlineBlock]) -> str:
     """Put blanks in place of the quote and list marks before the lines of paragraphs.
 
     The panel's parser takes those marks away before it reads a paragraph, so a ``>`` that starts
     a line of a quote ends no tag, and a star after it stands at the start of its line. Only the
-    first line of a block can hold list marks. A later one holds no more quote marks than it, and
-    one that is indented four columns or more past its place is text.
+    first line of a block can hold list marks. A later one holds no more quote marks than there are
+    quotes around the block, and one that is indented four columns or more past its place is text.
 
     :param text: The text.
-    :param blocks: The range of the lines of each paragraph and heading.
+    :param blocks: The paragraphs and headings.
     :return: A text of the same length.
     """
     chars = list(text)
-    for start, stop in blocks:
+    for start, stop, quotes in blocks:
         prefix = _BLOCK_PREFIX.match(text, start, stop)
         if prefix is None:
             continue
         chars[start : prefix.end()] = " " * (prefix.end() - start)
-        # The columns before each quote mark of the first line, of which one more may be the blank
-        # that belongs to the mark before it, and the three that a mark may be indented by.
-        gaps = [len(gap) for gap in prefix[0].expandtabs(4).split(">")[:-1]]
-        rooms = [max(gap, min(place, 1)) + 3 for place, gap in enumerate(gaps)]
+        # The columns that may stand before each quote mark: the blank that belongs to the mark on
+        # its left, the list items it stands in, and three more.
+        rooms = [min(place, 1) + columns + 3 for place, columns in enumerate(quotes)]
         while rooms and (start := text.find("\n", start, stop) + 1):
             at = start
             for room in rooms:
