@@ -67,7 +67,8 @@ def upgrade() -> None:
     session's TimeZone is. The change rewrites each table under an ACCESS EXCLUSIVE lock,
     which takes milliseconds at this size. While it waits for a table that a long transaction
     holds, requests queue behind it, so it waits at most the lock timeout for each table.
-    Then the whole transaction rolls back and the deploy stops with the old version serving.
+    If a lock is not granted in that time, the whole transaction rolls back and the deploy
+    stops with the old version serving.
     """
     _alter_columns(with_time_zone=True)
 
