@@ -66,4 +66,6 @@ def test_required_check_belongs_to_exactly_one_job(required: str) -> None:
 
     assert len(triggers) == 1
     assert REQUIRED[required] <= set(triggers[0].get("branches", REQUIRED[required]))
-    assert not {"paths", "paths-ignore"} & set(triggers[0])
+    assert not {"branches-ignore", "paths", "paths-ignore"} & set(triggers[0])
+    default_types = {"opened", "synchronize", "reopened"}
+    assert default_types <= set(triggers[0].get("types", default_types))
