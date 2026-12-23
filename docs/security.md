@@ -353,8 +353,8 @@ message without a project's id in the right form is ignored. The id stands in th
 and in the storage key already. A tab that was not open also misses this message. When a session
 starts in it and it holds a project's conversation, it asks for the project list once and erases
 the conversations of projects missing from a complete list. With 100 projects or more, or without
-an answer, it erases nothing, and they stay until the project's page answers 404, the person signs
-out, or a later session start gets a complete list.
+an answer, it erases nothing, and they stay until the project's page or the assistant answers 404
+for the project, the person signs out, or a later session start gets a complete list.
 
 Reading the `sid` deliberately skips expiry, revocation, and the per-user cutoff
 (`session_id_from_access_token`). It still verifies the signature, but the rest is the

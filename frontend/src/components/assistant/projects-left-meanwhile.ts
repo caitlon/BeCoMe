@@ -5,6 +5,7 @@
 // strings) may be imported here.
 
 import { api } from "@/lib/api";
+import { logger } from "@/lib/logger";
 import { currentHistoryEpoch, storedProjectIdsOf } from "./history-storage";
 
 // Must not exceed the API's MAX_PAGE_SIZE (api/pagination.py): the API shortens a larger page,
@@ -24,8 +25,10 @@ export async function projectsLeftMeanwhile(userId: string): Promise<string[]> {
   let projects;
   try {
     projects = await api.getProjects({ limit: PROJECT_LIST_LIMIT });
-  } catch {
-    // The API client has logged it.
+  } catch (err) {
+    logger.debug("Project list for the stored conversations unavailable", {
+      error: err instanceof Error ? err.message : String(err),
+    });
     return [];
   }
   if (epoch !== currentHistoryEpoch() || projects.length >= PROJECT_LIST_LIMIT) return [];

@@ -223,8 +223,7 @@ function useLeftElsewhere(): void {
   useEffect(() => listenForProjectsLeft((projectId) => forgetHereRef.current(projectId)), []);
 
   // What no tab could tell this one, because it was not open at the time, is read from the
-  // project list when a session starts. AuthContext runs this module's own sign-in listener
-  // first, so only this user's conversations are stored by now.
+  // project list when a session starts.
   useEffect(() => {
     let mounted = true;
     const unregister = registerSignInListener((userId) => {
