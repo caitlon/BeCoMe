@@ -31,6 +31,7 @@ from api.assistant.views import FuzzyView, ResultView
 from api.db.models import Project
 from api.services.agreement_level import derive_agreement
 from src.calculators.become_calculator import BeCoMeCalculator
+from src.interpreters.agreement_level import AgreementLevel
 from src.models.expert_opinion import ExpertOpinion
 from src.models.fuzzy_number import FuzzyTriangleNumber
 
@@ -187,6 +188,26 @@ class TestPinnedThresholds:
         just_above = derive_agreement(project, float(number) + 0.01)
 
         assert at_threshold != just_above
+
+    def test_the_split_the_pinned_facts_describe_reads_high(self):
+        """
+        GIVEN two equal camps that mirror each other, the case the pinned facts describe
+        WHEN their compromise is calculated and read by the agreement rule
+        THEN the mean and the median coincide and the level is high, as the prompt says
+        """
+        camps = [10.0, 10.0, 15.0, 85.0, 90.0, 90.0]
+        opinions = [
+            ExpertOpinion(str(i), FuzzyTriangleNumber(lower_bound=x, peak=x, upper_bound=x))
+            for i, x in enumerate(camps)
+        ]
+        project = Project(name="P", scale_min=0.0, scale_max=100.0, scale_unit="%")
+
+        max_error = BeCoMeCalculator().calculate_compromise(opinions).max_error
+
+        assert "two equal camps that mirror each other" in PINNED_FACTS
+        assert "the maximum error is near zero and the agreement level is high" in PINNED_FACTS
+        assert max_error == pytest.approx(0.0)
+        assert derive_agreement(project, max_error) is AgreementLevel.HIGH
 
     def test_the_pinned_facts_state_no_other_number(self):
         """
