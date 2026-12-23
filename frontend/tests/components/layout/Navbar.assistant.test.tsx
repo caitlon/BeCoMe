@@ -11,7 +11,7 @@ vi.mock('@/contexts/AuthContext', () => ({
   registerSignOutListener: () => () => {},
   registerSignInListener: () => () => {},
   useAuth: () => ({
-    user: { id: 'u1', email: 'a@b.com', first_name: 'A', last_name: 'B', photo_url: null, created_at: '' },
+    user: { id: 'u1', email: 'a@b.com', first_name: 'A', last_name: 'B', photo_url: null, created_at: '2025-01-01T00:00:00Z' },
     isAuthenticated: true,
     logout: vi.fn(),
   }),

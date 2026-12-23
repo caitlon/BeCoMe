@@ -14,7 +14,7 @@ vi.mock('react-router', async () => {
 
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: '1', email: 'test@test.com', first_name: 'Test', last_name: 'User', photo_url: null, created_at: '2025-01-01' },
+    user: { id: '1', email: 'test@test.com', first_name: 'Test', last_name: 'User', photo_url: null, created_at: '2025-01-01T00:00:00Z' },
     isLoading: false,
     isAuthenticated: true,
     login: vi.fn(),

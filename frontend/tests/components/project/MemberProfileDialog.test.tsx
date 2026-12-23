@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { MemberProfileDialog } from '@/components/project';
 import { createMember, createOpinion } from '@tests/factories/project';
+import { setLanguage, setTimeZone } from '@tests/support/reader-settings';
 import type { Member } from '@/types/api';
 
 describe('MemberProfileDialog - No Member', () => {
@@ -78,6 +79,19 @@ describe('MemberProfileDialog - Basic Rendering', () => {
     // regardless of DD/MM vs MM/DD locale conventions.
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Mar 15, 2024')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'Jul 19, 2026'],
+    ['cs', '19. 7. 2026'],
+  ] as const)('shows the joined date of the reader\'s time zone in %s', async (language, shown) => {
+    setTimeZone('Europe/Prague');
+    await setLanguage(language);
+    const member = createMember({ joined_at: '2026-07-18T22:30:00.123456Z' });
+
+    render(<MemberProfileDialog member={member} opinion={null} onOpenChange={vi.fn()} />);
+
+    expect(within(screen.getByRole('dialog')).getByText(shown)).toBeInTheDocument();
   });
 });
 

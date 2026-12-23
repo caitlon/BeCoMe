@@ -8,7 +8,7 @@ vi.hoisted(() => vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true'));
 afterAll(() => {
   vi.unstubAllEnvs();
 });
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
@@ -19,6 +19,7 @@ import { listenForProjectsLeft } from '@/components/assistant/project-left-broad
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import { createProjectWithRole, createInvitation } from '@tests/factories/project';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
+import { setLanguage, setTimeZone } from '@tests/support/reader-settings';
 
 // Mock api
 const mockApi = {
@@ -346,6 +347,22 @@ describe('Projects', () => {
       await waitFor(() => {
         expect(screen.getByText(/Mar 15, 2024/)).toBeInTheDocument();
       });
+    });
+
+    it.each([
+      ['en', /Jul 19, 2026/],
+      ['cs', /19\. 7\. 2026/],
+    ] as const)('shows the invited date of the reader\'s time zone in %s', async (language, shown) => {
+      setTimeZone('Europe/Prague');
+      mockApi.getInvitations.mockResolvedValue([
+        createInvitation({ invited_at: '2026-07-18T22:30:00.123456Z' }),
+      ]);
+
+      await openInvitationsTab();
+      // Switched once the tab is open, because the tab is found by its English name.
+      await act(() => setLanguage(language));
+
+      expect(await screen.findByText(shown)).toBeInTheDocument();
     });
 
     it('accept invitation calls API and refreshes', async () => {

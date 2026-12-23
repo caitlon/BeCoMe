@@ -5,7 +5,8 @@
  * for cs) so the result is never a bare numeric date that reads as DD/MM in
  * one place and MM/DD in another depending on how the locale was passed.
  *
- * @param value - ISO date string or Date instance.
+ * @param value - ISO 8601 date-time with an offset, or a Date instance. The date shown is
+ *   the one in the reader's own time zone.
  * @param locale - BCP 47 locale tag, typically `i18n.language`.
  */
 export function formatDate(value: string | Date, locale: string): string {

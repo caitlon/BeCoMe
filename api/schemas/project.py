@@ -1,10 +1,9 @@
 """Project management schemas."""
 
-from datetime import datetime
 from typing import TYPE_CHECKING, Any, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from api.schemas.validators import MAX_ABS_FUZZY_VALUE
 from api.utils.photo_links import build_photo_url
@@ -178,7 +177,7 @@ class ProjectResponse(BaseModel):
     scale_max: float
     scale_unit: str
     admin_id: str
-    created_at: datetime
+    created_at: AwareDatetime
     member_count: int
     is_example: bool = False
 
@@ -238,7 +237,7 @@ class MemberResponse(BaseModel):
     last_name: str | None = None
     photo_url: str | None = None
     role: str
-    joined_at: datetime
+    joined_at: AwareDatetime
 
     @classmethod
     def from_model(

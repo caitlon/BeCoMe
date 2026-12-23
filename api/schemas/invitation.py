@@ -1,9 +1,8 @@
 """Invitation management schemas for email-based invitations."""
 
-from datetime import datetime
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, EmailStr, Field
 
 if TYPE_CHECKING:
     from api.db.models import Invitation, Project, User
@@ -23,7 +22,7 @@ class InvitationResponse(BaseModel):
     id: str
     project_id: str
     invitee_email: str
-    invited_at: datetime
+    invited_at: AwareDatetime
 
     @classmethod
     def from_model(cls, invitation: "Invitation", invitee: "User") -> "InvitationResponse":
@@ -54,7 +53,7 @@ class InvitationListItemResponse(BaseModel):
     inviter_email: str
     inviter_first_name: str
     current_experts_count: int
-    invited_at: datetime
+    invited_at: AwareDatetime
 
     @classmethod
     def from_model(
@@ -94,7 +93,7 @@ class ProjectInvitationResponse(BaseModel):
     invitee_email: str
     invitee_first_name: str
     invitee_last_name: str | None = None
-    invited_at: datetime
+    invited_at: AwareDatetime
 
     @classmethod
     def from_model(cls, invitation: "Invitation", invitee: "User") -> "ProjectInvitationResponse":
