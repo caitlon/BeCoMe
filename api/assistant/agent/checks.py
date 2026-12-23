@@ -348,7 +348,7 @@ _SEEN_THROUGH_CATEGORIES = frozenset({"Pi", "Pf", "So", "Sk", "Mn", "Mc", "Me"})
 # What a number can run on through: the spaces, dots, commas, slashes, colons and dashes that
 # join the parts of a longer number, a date or a range. A copy never starts or ends in the
 # middle of such a run, so ``7 500 CZK`` is not a copy of ``500 CZK``.
-_NUMBER_JOINERS = "[ \u00a0\u202f.,/:\\-\u2013\u2212]"
+_NUMBER_JOINERS = f"[{_HYPHENS} \u00a0\u202f.,/:\u2013\u2212]"
 # A copy is a whole word sequence: no letter or digit right before or after it (an underscore
 # counts as a boundary, so ``_Budget 2027_`` is a copy), no digit and joiner before it, no
 # joiner and digit after it, and no percent or per-mille sign after it (``Budget 2027%``).
@@ -357,7 +357,7 @@ _COPY_BEFORE = rf"(?<!\d{_NUMBER_JOINERS})"
 # A scale unit is written right after a value (``14.19 per 1000 people``, ``14.19 1000 CZK``), so a
 # copy of one may follow a digit and a space, unless one number runs over the space (see
 # ``_find_copies``).
-_UNIT_BEFORE = r"(?<!\d[.,/:\-\u2013\u2212])"
+_UNIT_BEFORE = rf"(?<!\d[{_HYPHENS}.,/:\u2013\u2212])"
 _COPY_AFTER = rf"(?![^\W_{_NOTE_MARKS}])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 # A field is a name, and its digits part of the name, only when it has this many characters
 # and a letter: ``Budget 2027``, ``7351 CZK``. A bare number (``2027``, ``12.5``) is never a copy.
@@ -851,10 +851,8 @@ _LARGE = (
     r"(?:tis|tis[i\u00ed]c\w{0,3}|ml[nd]|mrd|mio|mil|m?bn|[km]|thousands?"
     r"|(?:mil|bil)l?i[o\u00f3]n\w{0,3}|miliard\w{0,3})\.?"
 )
-_AMOUNT_END = rf"(?:,[-\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
-_AMOUNT_BEFORE = re.compile(
-    rf"[\d{_FRACTIONS}]{_AMOUNT_END}[^\S\n]{{1,8}}[\"'\u201c\u201e\u00ab]?\Z", re.IGNORECASE
-)
+_AMOUNT_END = rf"(?:,[{_HYPHENS}\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
+_AMOUNT_BEFORE = re.compile(rf"[\d{_FRACTIONS}]{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
 _AMOUNT_LENGTH = 48
 _MINUS = re.compile(rf"[{_MINUS_SIGNS}]")
 # What may stand between a minus and its digit, besides the hidden parts of a link.
@@ -1239,6 +1237,7 @@ def _parts_amounts(read: _Reading, at: int, currency: str, number: _Signed) -> b
         and (
             number.currency
             or (number.minus in _RANGE_DASHES and not amount.rstrip().endswith("]"))
+            or _amount_in(currency).match(read.text, number.digit)
             or _amount_in(currency).match(number.shown)
         )
     )
@@ -1660,7 +1659,7 @@ _INTERNAL_NAMES = frozenset(
         "zdroje",
     }
 )
-_NAME_SEPARATORS = str.maketrans("_-", "  ")
+_NAME_SEPARATORS = str.maketrans(dict.fromkeys(f"_{_HYPHENS}", " "))
 
 # Spaces and tabs, not line breaks: what is dropped along with a citation.
 _BLANKS = " \t\u00a0\u202f"
