@@ -241,16 +241,18 @@ def read_as_shown(text: str) -> str:
 
 
 # Marks for the places where a name may end or begin although a letter stands there. They are
-# noncharacters, which neither ``\w`` nor ``\s`` matches. A sign that folds into letters or digits,
-# and an underscore at the edge of a word, stands between two ``_SIGN``, what draws nothing is ``_INVISIBLE``, and what any other reference
-# decodes to stands between two ``_EDGE``.
+# noncharacters, which neither ``\w`` nor ``\s`` matches. A sign that folds into letters or digits
+# stands between two ``_SIGN``, what draws nothing is ``_INVISIBLE``, what any other reference
+# decodes to stands between two ``_EDGE``, and underscores at the edge of a word between two
+# ``_EMPHASIS``.
 _SIGN = "\ufdd0"
 _INVISIBLE = "\ufdd1"
 _EDGE = "\ufdd2"
-_MARK = re.compile(f"[{_SIGN}{_INVISIBLE}{_EDGE}]")
-# Underscores at the edge of a word, where markdown reads them as emphasis. Inside a word, as in
-# ``assistant_turn``, they join it.
-_OUTER_UNDERSCORES = re.compile(r"(?<![^\W_])_+|_+(?![^\W_])")
+_EMPHASIS = "\ufdd3"
+_MARKS = (_SIGN, _INVISIBLE, _EDGE, _EMPHASIS)
+_MARK = re.compile(f"[{''.join(_MARKS)}]")
+# Inside a word, as in ``assistant_turn``, markdown reads no emphasis.
+_OUTER_UNDERSCORES = re.compile(r"(?<!\w)_+|_+(?!\w)")
 # What :func:`_comparable` drops. It stays until then, so that it keeps an accent from composing.
 _DROPPED = "".join(chr(code) for code, folded in _FOLDED.items() if folded is None)
 _UNSEEN = re.compile(f"[{_INVISIBLE}{_DROPPED}]")
@@ -259,7 +261,11 @@ _MARKED_REFERENCE = re.compile(f"&{_UNSEEN.pattern}*(?:[#0-9A-Za-z]{_UNSEEN.patt
 # The readings of a marked text, each the marks that stay in it. ``_AS_WRITTEN`` is how a text is
 # read with each reference left as it is, and the only one that keeps an accent that follows a mark.
 _AS_WRITTEN = _INVISIBLE + _EDGE
-_READINGS = ("", _SIGN, _SIGN + _INVISIBLE, _AS_WRITTEN, _SIGN + _INVISIBLE + _EDGE)
+_READINGS = (
+    *("", _SIGN, _SIGN + _INVISIBLE, _AS_WRITTEN, _SIGN + _INVISIBLE + _EDGE),
+    # Emphasis is parted from a word only here: a position may hold underscores of its own.
+    *(_SIGN + _EMPHASIS, "".join(_MARKS)),
+)
 
 
 def _as_drawn(char: str) -> str:
@@ -298,7 +304,7 @@ def _marked(text: str) -> str:
     drawn = {ord(char): _as_drawn(char) for char in set(unified)}
     decoded = _MARKED_REFERENCE.sub(_decoded_between_edges, unified.translate(drawn))
     signs = {ord(char): _set_apart(char) for char in set(decoded)}
-    apart = _OUTER_UNDERSCORES.sub(rf"{_SIGN}\g<0>{_SIGN}", decoded.translate(signs))
+    apart = _OUTER_UNDERSCORES.sub(rf"{_EMPHASIS}\g<0>{_EMPHASIS}", decoded.translate(signs))
     return _comparable(apart)
 
 
@@ -864,7 +870,7 @@ def _reading(marked: str, kept: str) -> tuple[str, list[int]]:
     :param kept: The marks that stay.
     :return: The reading, and for each character taken out the index in it before which it stood.
     """
-    taken = [f"[{mark}]" for mark in (_SIGN, _INVISIBLE, _EDGE) if mark not in kept]
+    taken = [f"[{mark}]" for mark in _MARKS if mark not in kept]
     accents = "".join(c for c in set(marked) if unicodedata.category(c).startswith("M"))
     if accents and kept != _AS_WRITTEN:
         taken.append(f"(?<={_MARK.pattern})[{re.escape(accents)}]")

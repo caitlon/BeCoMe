@@ -1322,6 +1322,14 @@ class TestShownText:
                 id="bold",
             ),
             pytest.param([_ZDENKA], "_&#90;denka_", "_Expert 1_", id="italic with a reference"),
+            pytest.param([_ZDENKA], "_Zdenka\u2122_", "_Expert 1TM_", id="italic with a sign"),
+            pytest.param([_ZDENKA], "_Zdenka&#115;_", "_Expert 1s_", id="italic, letter after"),
+            pytest.param(
+                [("Zdenka Vymyslena", "Head of _QA_ team")],
+                "Head of _QA_ team\u2122",
+                "[position of Expert 1]TM",
+                id="underscores of a position",
+            ),
             pytest.param([("Jan Novak", "")], "Jan Novak&sup1;", "Expert 1 1", id="note after"),
             pytest.param(
                 [_ZDENKA, ("Jan Novak", "")],
@@ -1474,7 +1482,7 @@ class TestShownText:
             "Č 5&nbsp;%\u2026",
             "Č &amp;\u2026",
             "&amp;#90;denka",
-            "zdenka_vymyslena chief_tester",
+            "zdenka_vymyslena chief_tester assistant__Zdenka",
             "\u010c a\ufdd0b &shy; 5\u2122",
         ],
     )
