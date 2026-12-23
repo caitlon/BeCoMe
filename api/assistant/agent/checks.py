@@ -700,6 +700,9 @@ def _decode(text: str, every: bool = False) -> _Reading:
 
 _UNDERSCORE_RUN = re.compile(r"_+")
 _EMPHASIS_MARKS = re.compile(r"[*_]+")
+# The end of the label of a definition, and what stands for it when the text is read as if it defined
+# nothing.
+_COLONS = ("]:", "];")
 # An amount that a currency sign after it belongs to: a digit, the ``,-`` of a whole price, what
 # closes around it, a word for thousands, millions or billions, and blanks.
 _CLOSERS = "*_`\"'\u201c\u201d\u00bb)]"
@@ -2245,14 +2248,17 @@ def _every_number(text: str) -> tuple[str, ...]:
     that each is logged once.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: Each number, as it is written and as it is with every reference decoded, once.
+    :return: Each number once, as it is written, with its references decoded, and with the bare
+        addresses taken out, which end a number before them.
     """
     logger.warning(
         "assistant answer has too many quotes to read, all its numbers are reported",
         extra={"event": "assistant_list_numbering_unread", "reason": "too_many_quotes"},
     )
+    decoded = (_decode(text, every).text for every in (False, True))
+    readings = (text, *decoded, _BARE_URL.sub(_DROPPED, text))
     numbers: dict[str, None] = {}
-    for shown, filler in product((text, _decode(text, True).text), (_DROPPED, "")):
+    for shown, filler in product(readings, (_DROPPED, "")):
         for token in _scan_numbers(_EMPHASIS_MARKS.sub(filler, shown)):
             numbers[token.written] = None
     return tuple(numbers)
@@ -2378,13 +2384,15 @@ def find_ungrounded_numbers(
     """
     copies, kept, units = list(copies), list(kept), list(units)
     written = strip_invisible(answer)
-    if has_too_many_quotes(written):
+    # The loop below reads the answer with its definitions and as if it had none, and the quotes that
+    # one of them has may stand in a block of HTML in the other.
+    if any(has_too_many_quotes(written.replace("]:", colon)) for colon in _COLONS):
         return list(_every_number(written))
     first, second = _decode(written), _decode(written, True)
     defines = bool(definition_labels(written))
     differ = first.text != second.text or first.links != second.links
     ungrounded: dict[str, None] = {}
-    for every, colon in product((False, True)[: 1 + differ], ("]:", "];")[: 1 + defines]):
+    for every, colon in product((False, True)[: 1 + differ], _COLONS[: 1 + defines]):
         # With another mark for its colon a definition is text. The lists stay as they were.
         text = written.replace("]:", colon)
         masked, found, of_scale = (
