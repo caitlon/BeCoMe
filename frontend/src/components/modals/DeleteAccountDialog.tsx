@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { PasswordInput, SubmitButton } from "@/components/forms";
+import { readAllProjects } from "@/lib/all-projects";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
 import { logger } from "@/lib/logger";
@@ -64,7 +65,7 @@ export function DeleteAccountDialog({
     // A choice made earlier can name a member who has since left, so each opening starts clean.
     setChoices({});
     try {
-      const projects = await api.getProjects();
+      const projects = await readAllProjects();
       const owned = projects.filter((p) => p.role === "admin");
       const entries = await Promise.all(
         owned.map(async (p) => {

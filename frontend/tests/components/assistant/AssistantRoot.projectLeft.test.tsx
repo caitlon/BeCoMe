@@ -89,6 +89,7 @@ describe('AssistantRoot and a project that is left', () => {
 
   afterEach(() => {
     otherTab.close();
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
@@ -106,6 +107,17 @@ describe('AssistantRoot and a project that is left', () => {
         mockGetProjects.mockReturnValue(list.promise);
         window.sessionStorage.setItem(STORED, '[]');
         return () => list.resolve([]);
+      },
+    },
+    {
+      news: 'the project list read on a return to the tab no longer holds it',
+      arrange: () => {
+        mockGetProjects.mockResolvedValueOnce([{ id: PROJECT }]).mockResolvedValue([]);
+        window.sessionStorage.setItem(STORED, '[]');
+        return () => {
+          vi.setSystemTime(Date.now() + 5 * 60_000);
+          window.dispatchEvent(new Event('focus'));
+        };
       },
     },
   ])('erases the conversation under a running answer when $news', async ({ arrange }) => {

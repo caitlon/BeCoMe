@@ -10,7 +10,7 @@ import {
   removeAssistantProjectHistory,
 } from "./history-storage";
 import { announceProjectLeft, listenForProjectsLeft } from "./project-left-broadcast";
-import { projectsLeftMeanwhile } from "./projects-left-meanwhile";
+import { projectsLeftMeanwhile, RETURN_LOOK_INTERVAL_MS } from "./projects-left-meanwhile";
 
 /**
  * Build-time kill switch for the whole assistant feature,
@@ -222,18 +222,38 @@ function useLeftElsewhere(): void {
 
   useEffect(() => listenForProjectsLeft((projectId) => forgetHereRef.current(projectId)), []);
 
-  // What no tab could tell this one, because it was not open at the time, is read from the
-  // project list when a session starts.
+  // What no message tells this tab, because it was not open at the time or because a project's
+  // admin removed the user, is read from the project list: when a session starts and when the
+  // person comes back to the tab.
   useEffect(() => {
     let mounted = true;
-    const unregister = registerSignInListener((userId) => {
-      void projectsLeftMeanwhile(userId).then((projectIds) => {
+    let signedInUserId: string | null = null;
+    const look = (userId: string, minAgeMs?: number) => {
+      void projectsLeftMeanwhile(userId, minAgeMs).then((projectIds) => {
         if (mounted) projectIds.forEach((projectId) => forgetHereRef.current(projectId));
       });
+    };
+    // `focus` as well: a window left visible on a second screen never changes its visibility.
+    const lookOnReturn = () => {
+      if (signedInUserId !== null && document.visibilityState === "visible") {
+        look(signedInUserId, RETURN_LOOK_INTERVAL_MS);
+      }
+    };
+    const unregisterSignIn = registerSignInListener((userId) => {
+      signedInUserId = userId;
+      look(userId);
     });
+    const unregisterSignOut = registerSignOutListener(() => {
+      signedInUserId = null;
+    });
+    document.addEventListener("visibilitychange", lookOnReturn);
+    window.addEventListener("focus", lookOnReturn);
     return () => {
       mounted = false;
-      unregister();
+      unregisterSignIn();
+      unregisterSignOut();
+      document.removeEventListener("visibilitychange", lookOnReturn);
+      window.removeEventListener("focus", lookOnReturn);
     };
   }, []);
 }
@@ -241,9 +261,9 @@ function useLeftElsewhere(): void {
 /**
  * Listens while mounted for a project that another tab reports as left, deleted or lost, and
  * drops it from this tab the same way, without reporting it again. When a session starts while
- * mounted, it also drops the projects left while this tab was closed or discarded
- * (projects-left-meanwhile.ts). A build without the flag gets a constant no-op and the hook body
- * is dropped.
+ * mounted, and when the person comes back to the tab, it also drops the projects the user no
+ * longer belongs to that no message told it about (projects-left-meanwhile.ts). A build without
+ * the flag gets a constant no-op and the hook body is dropped.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- a hook gated by the same build flag as the exports above
 export const useProjectsLeftElsewhere: () => void = enabled ? useLeftElsewhere : () => {};

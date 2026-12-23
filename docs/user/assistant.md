@@ -84,7 +84,8 @@ from the 14-day trace record that [What the assistant sends](security.md#what-th
 describes. Signing out erases it, in this tab or in any other tab of the same browser, and leaving or
 deleting a project erases that project's conversation. Reloading the tab keeps it. Closing the tab
 ends it, but a browser that reopens the tab or restores its windows may bring it back, so sign out on
-a shared computer.
+a shared computer. If an admin removes you from a project, the tab erases that project's
+conversation when you come back to it. It checks at most once in five minutes.
 
 Each project has its own conversation, and the **Method and app** panel has a separate one.
 **Clear conversation** erases only the one that is open. A confirmation appears first, because this
