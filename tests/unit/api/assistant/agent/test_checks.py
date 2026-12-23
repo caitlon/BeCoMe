@@ -647,7 +647,7 @@ class TestFindUngroundedNumbers:
             # An amount cannot begin with the letter of a zone, and an emphasis mark ends a time.
             "2027-05-17T10:30:00Z %",
             "_2027-05-17T10:30:00Z_",
-            "__2027-05-17T10:30__",
+            "__2027-05-17T10:30:00Z__",
         ],
     )
     def test_a_date_is_not_a_number(self, date: str):
@@ -709,11 +709,12 @@ class TestFindUngroundedNumbers:
             ("T10:50 %", ["50"]),
             ("T12:50\u202f000", ["50\u202f000"]),
             ("T10:50\u00a0%", ["50"]),
+            ("T10:50\u202f%", ["50"]),
             ("T10:50\u2030", ["50"]),
             ("T10:30-12\u2030", ["30", "12"]),
             ("T10:30,5", ["30,5"]),
             ("T10:30 2027", ["2027"]),
-            ("T10:30Z 100", ["100"]),
+            ("T10:30:00Z 100", ["100"]),
             (" 10:30", ["10", "30"]),
         ],
     )
