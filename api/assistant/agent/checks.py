@@ -1676,7 +1676,9 @@ class _PlainScan(NamedTuple):
     :ivar marks: One byte per character: 1 where the scan drops it as a citation, a date or an
         ordinal, or where it is a word that makes a number an ordinal, else 0.
     :ivar words: The ranges it drops as the digits of a name or an identifier.
-    :ivar numbers: The numbers that are left to read, in order and apart.
+    :ivar numbers: The numbers that are left, in order and apart, without a digit glued to the
+        word before it (``Q3``). One glued to a word after it stays, though the scan skips it: a
+        unit that starts inside ``7 500CZK`` is no copy.
     """
 
     marks: bytearray
@@ -1865,7 +1867,7 @@ def _find_copies(
     :param text: The shown text.
     :param prefixes: Reduced fields, longest first (see :func:`_copy_prefixes`).
     :param units: Those of them that are scale units.
-    :param numbers: The numbers the plain scan reads in the text (see :func:`_drop_marks`), so that
+    :param numbers: The numbers the plain scan leaves in the text (see :func:`_drop_marks`), so that
         the digits of a date or a name before a unit (``COVID-19 500 CZK``) do not count.
     :return: The matches.
     """
