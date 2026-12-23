@@ -208,6 +208,7 @@ class TestConfidenceBar:
         [
             (5.0, AgreementLevel.HIGH, "(5% of the scale)"),
             (5.4, AgreementLevel.MODERATE, "(5.4% of the scale)"),
+            (5.9744, AgreementLevel.MODERATE, "(5.97% of the scale)"),
             (10.4, AgreementLevel.LOW, "(10.4% of the scale)"),
             (20.0, AgreementLevel.LOW, "(20% of the scale)"),
         ],
@@ -215,7 +216,7 @@ class TestConfidenceBar:
     def test_the_caption_states_the_share_as_a_percentage(
         self, max_error: float, agreement: AgreementLevel, caption: str
     ):
-        """The share is not rounded onto a bound, where it would contradict the badge."""
+        """The share carries two decimals, as the other numbers of the report do."""
         # GIVEN an error with the level it reads as on a 0-100 scale
         data = replace(_data(agreement), max_error=max_error)
 

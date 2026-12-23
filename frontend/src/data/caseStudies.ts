@@ -172,7 +172,7 @@ export const caseStudies: CaseStudy[] = [
     result: {
       bestCompromise: 14.31,
       maxError: 5.97,
-      interpretation: "The best compromise recommends converting approximately 14.31% of arable land in flood areas to retention zones. This reflects a moderate approach that addresses flood risk while limiting impact on agricultural production. The error of ±5.97% describes the distance between the mean (20.28) and the median (8.33), which land about 12 percentage points apart, not agreement among the stakeholders. The panel splits into two camps about 40 percentage points apart.",
+      interpretation: "The best compromise recommends converting approximately 14.31% of arable land in flood areas to retention zones. This reflects a moderate approach that addresses flood risk while limiting impact on agricultural production. The error of ±5.97% is half the distance between the mean (20.28) and the median (8.33), which land about 12 percentage points apart. It does not measure agreement among the stakeholders. The panel splits into two camps about 40 percentage points apart.",
     },
   },
 ];
