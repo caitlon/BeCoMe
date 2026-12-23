@@ -16,7 +16,7 @@ import pytest
 import redis
 from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
-from slowapi import Limiter
+from slowapi import Limiter, extension
 
 from api.logging_config import JsonLogFormatter, SafeTextFormatter
 from api.middleware import rate_limit
@@ -88,6 +88,14 @@ def client(limiter: Limiter) -> TestClient:
         return {}
 
     return TestClient(app, client=(ADDRESS, 50000))
+
+
+def _count_here(client: TestClient, path: str = "/ping") -> None:
+    """Count a request to a route in the thread of the test, where a client would use another."""
+    (route,) = [route for route in client.app.routes if route.path == path]
+    scope = {"type": "http", "method": "GET", "path": path, "headers": []}
+    scope |= {"client": (ADDRESS, 50000), "app": client.app, "endpoint": route.endpoint}
+    enforce_default_limits(Request(scope))
 
 
 def _events(records: list[logging.LogRecord]) -> list[str]:
@@ -237,7 +245,7 @@ class TestTheEndOfAnOutage:
         count = (lambda *_args, **_kwargs: 1) if up else _raise(redis.ConnectionError, MARKER)
         monkeypatch.setattr(limiter._storage, "incr", count)
         monkeypatch.setattr(limiter._storage, "check", lambda: up)
-        later = time.time() + 3600
+        later = extension.time.time() + 3600
         monkeypatch.setattr("slowapi.extension.time", SimpleNamespace(time=lambda: later))
 
     def test_an_outage_leaves_a_record_for_its_start_and_one_for_its_end(
@@ -268,22 +276,54 @@ class TestTheEndOfAnOutage:
         THEN that request is counted in the store
         """
 
-        def count() -> None:
-            scope = {"type": "http", "method": "GET", "path": "/ping", "headers": []}
-            scope |= {"client": (ADDRESS, 50000), "app": client.app, "endpoint": count}
-            enforce_default_limits(Request(scope))
-
-        count()
+        _count_here(client)
         self._switch(limiter, monkeypatch, up=True)
         writes: list[str] = []
         monkeypatch.setattr(
             limiter._storage, "incr", lambda key, *_a, **_k: writes.append(key) or 1
         )
 
-        count()
+        _count_here(client)
 
         assert len(writes) == 2
         assert _events(records) == ["rate_limit_store_down", "rate_limit_store_recovered"]
+
+    def test_a_request_without_a_limit_says_nothing_about_the_store(
+        self, client, limiter, records, monkeypatch
+    ):
+        """
+        GIVEN a thread whose last count was in the store
+        WHEN the store fails for another thread and the first one serves a route without a limit
+        THEN the log has the start of the outage and no end
+        """
+        self._switch(limiter, monkeypatch, up=True)
+        _count_here(client)
+        self._switch(limiter, monkeypatch, up=False)
+        client.get("/ping")
+
+        _count_here(client, "/exempt")
+
+        assert _events(records) == ["rate_limit_store_down"]
+
+    def test_an_end_that_was_held_back_is_written_by_a_later_count(
+        self, client, limiter, records, monkeypatch, clock
+    ):
+        """
+        GIVEN a second outage that ends less than a minute after the end of the first was written
+        WHEN a request is counted in the store once that minute is over
+        THEN that request writes the end of the second outage
+        """
+        for second, up in [(0.0, False), (50.0, True), (60.0, False), (61.0, True)]:
+            clock[0] = second
+            self._switch(limiter, monkeypatch, up=up)
+            client.get("/ping")
+        start_and_end = ["rate_limit_store_down", "rate_limit_store_recovered"]
+        assert _events(records) == [*start_and_end, "rate_limit_store_down"]
+
+        clock[0] = 110.0
+        client.get("/ping")
+
+        assert _events(records) == start_and_end * 2
 
     def test_a_second_outage_within_the_minute_is_written_later_if_it_lasts(
         self, client, limiter, records, monkeypatch, clock

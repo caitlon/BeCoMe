@@ -485,9 +485,9 @@ Redis outage from refusing traffic, at the cost of the shared counters. A reques
 is counted again in the memory of the process, those in flight when Redis drops included. One that
 cannot be counted there either passes. During an outage every route counts `LIMIT_FALLBACK`,
 `60/minute` per client address and path in each process, in place of its shared limits. When Redis
-answers a PING but takes more than a second to fail a write, the usual limits are counted in memory
-instead. A route with its own limit also keeps counting the two default limits, in the same process.
-The limiter's Redis client times out after 2 seconds on connect and on read, and
+refuses a write and answers the PING that slowapi sends at most once a second, the usual limits are
+counted in memory instead. A route with its own limit also keeps counting the two default limits, in
+the same process. The limiter's Redis client times out after 2 seconds on connect and on read, and
 `enforce_default_limits` is a plain function that FastAPI runs in a worker thread, so a slow store
 never holds the event loop. slowapi reports its own failures to a logger that writes nowhere, so a
 filter on that logger (`LimiterLog`) writes them on `api.ratelimit`:
