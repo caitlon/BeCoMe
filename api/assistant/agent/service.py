@@ -113,7 +113,9 @@ _ROSTER_FETCH_SECONDS = 5.0
 _CHECK_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="answer-check")
 
 
-def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> NumberCheck:
+def _check_numbers(
+    text: str, grounds: list[str], ctx: AssistantContext, *, cites: bool = True
+) -> NumberCheck:
     """Find the numbers of a text that its grounds do not support, and sort out the copies.
 
     A number is ungrounded when it is unsupported even with every name and unit this turn
@@ -128,13 +130,15 @@ def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> Numb
     :param text: The answer, as written or as shown.
     :param grounds: The texts that support a number.
     :param ctx: The turn's context, with the names and units the model was shown.
+    :param cites: Whether a bracket of numbers in the text is a citation.
     :return: The four lists, which share no number. Each is in order of first appearance,
         except that an ungrounded number the plain scan did not read comes last.
     """
     kinds = [ctx.project_name_copies, ctx.expert_name_copies, ctx.scale_unit_copies]
     shown = [each for kind in kinds for each in kind]
-    unsupported = find_ungrounded_numbers(text, grounds)
-    explained = find_ungrounded_numbers(text, grounds, copies=shown, units=ctx.scale_unit_copies)
+    find = partial(find_ungrounded_numbers, text, grounds, cites=cites)
+    unsupported = find()
+    explained = find(copies=shown, units=ctx.scale_unit_copies)
     left = [number for number in unsupported if number not in explained]
     if not left:
         return NumberCheck(explained, [], [], [])
@@ -150,13 +154,9 @@ def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> Numb
         later = [each for other in kinds[place + 1 :] for each in other]
         here = [each for other in kinds[: place + 1] for each in other]
         covered = (
-            find_ungrounded_numbers(
-                text, grounds, copies=later, kept=here, units=ctx.scale_unit_copies
-            )
-            if later
-            else unsupported
+            find(copies=later, kept=here, units=ctx.scale_unit_copies) if later else unsupported
         )
-        held = numbers_in(each for each in kind if each in repeated)
+        held = numbers_in((each for each in kind if each in repeated), cites)
         placed.append([number for number in left if number in covered and number in held])
         left = [number for number in left if number not in covered]
     named = {number for numbers in placed for number in numbers}
@@ -234,11 +234,16 @@ def _check_answer(
     citations_valid = check_citations(text, source_numbers)
     unknown = unknown_citations(text, source_numbers)
     shown = _shown_text(generated_text, hidden)
-    numbers = _check_numbers(unlink_citations(text, hidden or ()), grounds, ctx)
-    if shown != text:
-        # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
-        # check also reads the text as shown.
-        numbers = numbers.merge(_check_numbers(shown, grounds, ctx))
+    if hidden is None:
+        numbers = _check_numbers(text, grounds, ctx)
+    else:
+        # A bracket that is still shown is no citation for the reader, so its numbers count.
+        numbers = _check_numbers(shown, grounds, ctx, cites=False)
+        if shown != text:
+            # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
+            # check also reads the text as written.
+            written = _check_numbers(unlink_citations(text, hidden), grounds, ctx)
+            numbers = written.merge(numbers)
     return _CheckedAnswer(shown, cited, citations_valid, unknown, numbers)
 
 

@@ -348,6 +348,20 @@ class TestNamesInTheNumberCheck:
 
         assert (checked.ungrounded, checked.project_name) == ([], ["2028"])
 
+    async def test_a_number_in_a_bracket_of_a_name_is_from_the_name_with_hidden_sources(self):
+        """
+        GIVEN a turn with sources hidden and a project name with a number in brackets
+        WHEN an answer repeats the name, whose bracket names no source and stays
+        THEN the number is listed as from the project name
+        """
+        ctx = _ctx()
+        ctx.project_name_copies = ["Plan [250]"]
+
+        checked = service_module._check_answer("The Plan [250] is open.", {1}, {1}, [], ctx)
+
+        assert checked.shown == "The Plan [250] is open."
+        assert (checked.numbers.ungrounded, checked.numbers.project_name) == ([], ["250"])
+
     async def test_the_log_record_counts_the_three_copy_lines(self):
         """
         GIVEN a turn whose answer repeats a project name, an expert name and the unit
