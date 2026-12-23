@@ -9,6 +9,7 @@ from functools import lru_cache
 from typing import Any
 
 import pytest
+from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
 
 from api.dependencies import ADMIN_REFUSALS, MEMBER_REFUSALS
@@ -28,7 +29,6 @@ from api.services.storage.exceptions import (
     StorageDeleteError,
     StorageError,
 )
-from tests import api_answer_guard
 from tests.unit.api.route_table import (
     api_routes,
     declares_authentication,
@@ -51,7 +51,7 @@ _SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 @lru_cache(maxsize=1)
 def _document() -> dict[str, Any]:
-    return api_answer_guard.document_of(real_app())
+    return get_openapi(title="t", version="1", routes=real_app().routes)
 
 
 def _operations() -> list[tuple[str, str, APIRoute]]:

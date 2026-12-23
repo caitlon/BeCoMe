@@ -6,13 +6,13 @@ A test takes the violation it provokes, so the fixture that would fail it finds 
 from uuid import uuid4
 
 import pytest
-from fastapi import FastAPI, HTTPException, Response
+from fastapi import APIRouter, FastAPI, HTTPException, Response
 from fastapi.testclient import TestClient
 
 from api.dependencies import require_project_member
 from api.exceptions import InvitationNotFoundError
 from api.openapi_responses import APP_RESPONSES
-from api.routes import health
+from api.routes import calculate, health
 from tests import api_answer_guard
 from tests.integration.api.conftest import auth_header, register_and_login
 from tests.unit.api.route_table import iter_api_routes
@@ -83,21 +83,26 @@ def test_an_answer_the_document_does_not_describe_is_a_violation(client, answer,
 
 def test_apps_of_the_same_routes_share_one_document():
     """
-    GIVEN two apps with the same router and shared answers, and one without those answers
+    GIVEN two apps with the same router and shared answers, one without those answers, and one
+    with another router
     WHEN their documents are read
-    THEN the two share one document, and the third has its own
+    THEN the first two share one document, and each of the others has its own
     """
 
     # GIVEN
-    def build(responses: dict | None) -> FastAPI:
+    def build(responses: dict | None, router: APIRouter = health.router) -> FastAPI:
         app = FastAPI(responses=responses)
-        app.include_router(health.router)
+        app.include_router(router)
         return app
 
     # WHEN
-    first, second, bare = (
-        api_answer_guard.document_of(build(r)) for r in (APP_RESPONSES, APP_RESPONSES, None)
+    apps = (
+        build(APP_RESPONSES),
+        build(APP_RESPONSES),
+        build(None),
+        build(APP_RESPONSES, calculate.router),
     )
+    first, second, bare, other = map(api_answer_guard.document_of, apps)
 
     # THEN
     assert second is first
@@ -106,6 +111,7 @@ def test_apps_of_the_same_routes_share_one_document():
     ]
     assert "413" in declared
     assert "413" not in undeclared
+    assert list(other["paths"]) == ["/api/v1/calculate"]
 
 
 def test_a_route_of_a_test_is_not_checked():

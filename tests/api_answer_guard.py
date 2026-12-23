@@ -40,11 +40,11 @@ class _ValidationList(BaseModel):
 
 
 def document_of(app: FastAPI) -> dict[str, Any]:
-    """Return the OpenAPI document of an app, built once for all apps of the same routes.
+    """Return the OpenAPI document of an app, shared by apps of the same routes and ``responses``.
 
     Nearly every API test makes an app of its own from the same route objects, and building the
     document takes longer than most requests. A test that changes a declaration empties
-    ``_documents`` first.
+    ``_documents`` first. Arguments of ``include_router`` are not told apart: no app passes any.
     """
     from tests.unit.api.route_table import iter_api_routes
 
