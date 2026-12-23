@@ -51,6 +51,11 @@ _SIGNED = [shape for shape in _SHAPES if _signed(shape)]
 _UNSIGNED = [shape for shape in _SHAPES if not _signed(shape)]
 
 
+def _letters(number: int) -> str:
+    """Return a number as four letters, so that no such word is a part of another."""
+    return "".join(chr(ord("a") + (number >> shift) % 16) for shift in (12, 8, 4, 0))
+
+
 def _ids(shapes: list[dict]) -> list[str]:
     """Return the ids of the shapes, for the names of the parametrized tests."""
     return [shape["id"] for shape in shapes]
@@ -427,6 +432,11 @@ class TestWhatTheSignRuleLeaves:
             (lambda n: "x-\u20ac " * n + "5", 25_000),
             (lambda n: "https://a.b/" + "-" * n + "\u20ac 5", 100_000),
             (lambda n: "-$\n5\n\n" * n, 6_400),
+            (lambda n: "K\u010d-" * n + "5", 40_000),
+            (lambda n: "5 K\u010d-" * n + "5", 20_000),
+            (lambda n: "5 Points-" * n + "5", 10_000),
+            (lambda n: "CZK" * n + "5", 40_000),
+            (lambda n: " ".join(f"5 W{_letters(i)}-5" for i in range(n)), 8_000),
         ],
         ids=[
             "stars-digits-minuses",
@@ -454,6 +464,11 @@ class TestWhatTheSignRuleLeaves:
             "letters-and-currencies",
             "minuses-in-an-address",
             "paragraphs-with-a-line-break",
+            "currency-names",
+            "amounts-with-currency-names",
+            "numbers-with-a-capital-unit",
+            "letters-before-a-digit",
+            "a-word-per-number",
         ],
     )
     def test_the_time_grows_with_the_length(self, build, size):

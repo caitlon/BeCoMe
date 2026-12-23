@@ -115,7 +115,7 @@ _AFTER_A_NUMBER = [
     pytest.param("x_3 500 CZK per 1000", "500 CZK per 1000", [], id="after-a-digit-glued-to-a-mark"),
     pytest.param("Q3 500 CZK", _UNIT_500, [], id="after-a-word-with-a-digit"),
     pytest.param("Q3 250 500 CZK", _UNIT_500, ["250 500"], id="a-group-after-a-word-with-a-digit"),
-    pytest.param("7 500CZK", "500CZK", [], id="a-thousands-group-glued-to-a-word"),
+    pytest.param("7 500CZK", "500CZK", ["7 500"], id="a-thousands-group-glued-to-a-word"),
     pytest.param("v2.1.1 500 CZK", _UNIT_500, [], id="after-an-identifier"),
     pytest.param("See https://x.y/7 500 CZK.", _UNIT_500, [], id="after-an-address"),
     pytest.param("1,5,7 500 CZK", _UNIT_500, ["1,5,7"], id="a-list-takes-no-group"),
@@ -138,6 +138,16 @@ class TestAUnitThatFollowsANumber:
              and the unit's number as well, or the group it forms, where it is not
         """
         assert find_ungrounded_numbers(answer, [], copies=[unit], units=[unit]) == expected
+
+    def test_a_group_glued_to_its_currency_takes_no_unit_from_it(self):
+        """
+        GIVEN an amount glued to its currency, whose last group and the currency spell the unit
+        WHEN it is checked with the unit as a unit copy, against the whole amount
+        THEN nothing is reported, as the whole is one number
+        """
+        answer, unit = "Total CZK12 500 CZK", "500 CZK"
+
+        assert find_ungrounded_numbers(answer, ["12500"], copies=[unit], units=[unit]) == []
 
     def test_a_unit_inside_a_refused_one_is_still_found(self):
         """

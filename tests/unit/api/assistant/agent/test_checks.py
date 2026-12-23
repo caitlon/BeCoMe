@@ -425,14 +425,18 @@ class TestFindUngroundedNumbers:
         assert find_ungrounded_numbers("It is 250 000", ["Q3 250 000"]) == []
         assert find_ungrounded_numbers("It is 3250000", ["Q3 250 000"]) == ["3250000"]
 
-    def test_an_amount_glued_to_its_currency_grounds_no_part_of_itself(self):
+    def test_a_glued_amount_grounds_its_whole_and_no_part_beside_a_zero_led_group(self):
         """
-        GIVEN a grounding that writes an amount right after its currency
-        WHEN the answer states the last group of that amount
-        THEN it is flagged, as the group is no number of its own
+        GIVEN a grounding that writes an amount right after its currency, with a last group that
+              starts with zero
+        WHEN the answer states a part of that amount, and then the whole
+        THEN the part is flagged, as no list of two numbers can be read there, and the whole is
+             supported
         """
         assert find_ungrounded_numbers("It is 0", ["CZK5 000"]) == ["0"]
-        assert find_ungrounded_numbers("It is 500", ["K\u010d12 500"]) == ["500"]
+        assert find_ungrounded_numbers("It is 5", ["CZK5 000"]) == ["5"]
+        assert find_ungrounded_numbers("It is 12", ["K\u010d12 000"]) == ["12"]
+        assert find_ungrounded_numbers("It is 5 000", ["CZK5 000"]) == []
 
     def test_comma_thousands_with_a_dot_decimal_are_one_number(self):
         """
@@ -949,7 +953,10 @@ class TestOrdinalsStayOnOneLine:
 class TestCompoundNames:
     """A digit run after letters and a hyphen belongs to a name."""
 
-    @pytest.mark.parametrize("name", ["COVID-19", "GPT-4", "ISO-8601", "SARS-2.1"])
+    @pytest.mark.parametrize(
+        "name",
+        ["COVID-19", "GPT-4", "ISO-8601", "SARS-2.1", "N-95", "Euro-6", "RON-95", "MW-7", "KC-135"],
+    )
     def test_a_name_with_a_hyphenated_number_is_not_a_number(self, name: str):
         """
         GIVEN a name such as COVID-19
@@ -957,6 +964,57 @@ class TestCompoundNames:
         THEN nothing is flagged
         """
         assert find_ungrounded_numbers(f"Data on {name} cases", ["nothing"]) == []
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "5 COVID-19",
+            "5 GPT-4 runs",
+            "5 ISO-8601",
+            "5 \u010cSN-73",
+            "5 SARS-2.1",
+            "5 N-95 masks",
+            "5 A-4 a day",
+            "5 Euro-6",
+            "5 RON-95",
+            "5 Points-7",
+            "5 Points-7 Pointsman",
+        ],
+        ids=ascii,
+    )
+    def test_a_name_after_a_number_is_not_its_unit(self, answer: str):
+        """
+        GIVEN a number, a space and a name with a hyphenated number
+        WHEN the grounding has nothing
+        THEN only the first number is flagged
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == ["5"]
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [("5 Points-7 Points", ["5", "7"]), ("3 COVID-19 waves", ["3"])],
+    )
+    def test_only_a_word_that_follows_both_numbers_is_the_unit_of_the_first(
+        self, answer: str, reported: list[str]
+    ):
+        """
+        GIVEN a number, a word before a hyphen and a second number, then the word or another one
+        WHEN the grounding has nothing
+        THEN the second number is flagged only when the same word follows it
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    def test_no_pattern_is_built_for_a_word_that_does_not_come_again(self):
+        """
+        GIVEN words before a hyphen and a number, each written once, after a number
+        WHEN the numbers are checked
+        THEN no pattern is built for any of them, as the word is looked for first
+        """
+        clear_text_caches()
+
+        find_ungrounded_numbers("5 Alpha-5 5 Beta-5", [])
+
+        assert checks._amount_in.cache_info().misses == 0
 
     def test_a_range_of_numbers_is_still_a_range(self):
         """
@@ -975,6 +1033,57 @@ class TestCompoundNames:
         """
         assert find_ungrounded_numbers("x = -3", ["3"]) == ["-3"]
         assert find_ungrounded_numbers("(-5)", ["5"]) == ["-5"]
+
+
+class TestCurrencyNamesBesideAMinus:
+    """The name of a currency beside a minus: a rate, or an amount with its sign."""
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("The EUR-CZK 25.3 rate", ["25.3"]),
+            ("USD-EUR 0.92", ["0.92"]),
+            ("CZK\u2013EUR 25.3", ["25.3"]),
+            ("+EUR-5", ["5"]),
+        ],
+        ids=ascii,
+    )
+    def test_two_names_or_a_plus_leave_no_sign(self, answer: str, reported: list[str]):
+        """
+        GIVEN two currency names with a hyphen or a dash between them, or a plus before a name
+        WHEN the grounding has nothing
+        THEN the number after them has no sign
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    def test_a_grounding_with_a_pair_of_names_states_an_unsigned_number(self):
+        """
+        GIVEN a grounding that names a rate by two currencies with a hyphen
+        WHEN the answer writes the two names another way, with the same number
+        THEN nothing is flagged
+        """
+        grounding = "Use the EUR-CZK 25.3 rate"
+
+        assert find_ungrounded_numbers("EUR/CZK is 25.3", [grounding]) == []
+
+    @pytest.mark.parametrize("letters", ["US", "CA", "AU", "NZ", "HK", "A", "C", "R", "S"])
+    def test_a_dollar_with_its_letters_is_read_as_a_sign_is(self, letters: str):
+        """
+        GIVEN a dollar with the letters of its country, a hyphen and a number
+        WHEN the grounding has nothing
+        THEN the number is flagged with the hyphen as its sign
+        """
+        assert find_ungrounded_numbers(f"{letters}$-5", ["nothing"]) == ["-5"]
+
+    def test_a_word_in_a_later_sentence_makes_no_amount_of_a_name(self):
+        """
+        GIVEN a number before a name with a hyphenated number, then the name's word after a dot
+        WHEN the grounding has nothing
+        THEN only the first number is flagged, as the number of the name ends at its last digit
+        """
+        answer = "We saw 3 COVID-19. COVID remains"
+
+        assert find_ungrounded_numbers(answer, ["nothing"]) == ["3"]
 
 
 class TestNegativePrecision:
@@ -1620,11 +1729,7 @@ class TestUnitsThatHoldDigits:
         "glued",
         [
             *("5,737bc", "5 000km", "12 250m2", "1\u00a0000kg", "Qwen3,5", "v1,2,3", "3,5x2"),
-            *("CZK5 000", "CZK1 250 000", "x10 000", "A1 050"),
-            *("K\u010d12 500", "k\u010d12 500", "Kc12 500", "z\u014212 500", "zl12 500"),
-            *("CZK12 500", "czk12 500", "EUR12 500", "USD12 500", "GBP12 500", "PLN12 500"),
-            *("HUF12 500", "CHF12 500", "SEK12 500", "NOK12 500", "DKK12 500", "UAH12 500"),
-            *("RUB12 500", "JPY12 500", "CNY12 500"),
+            *("x10 000", "A1 050", "CZK5a", "5CZKx", "XCZK5", "30sek", "5msek"),
         ],
     )
     def test_a_grouped_or_comma_number_glued_to_letters_is_not_cut_in_pieces(self, glued: str):
@@ -1634,6 +1739,92 @@ class TestUnitsThatHoldDigits:
         THEN nothing is flagged, because the whole token is glued
         """
         assert find_ungrounded_numbers(f"It is {glued} here", ["nothing"]) == []
+
+    @pytest.mark.parametrize(
+        ("amount", "written"),
+        [
+            ("CZK5 000", "5 000"),
+            ("CZK1 250 000", "1 250 000"),
+            ("K\u010d12 500", "12 500"),
+            ("k\u010d12 500", "12 500"),
+            ("K\u010c12 500", "12 500"),
+            ("Kc12 500", "12 500"),
+            ("kc12 500", "12 500"),
+            ("z\u014212 500", "12 500"),
+            ("zl12 500", "12 500"),
+            ("CZK12 500", "12 500"),
+            ("czk12 500", "12 500"),
+            ("Eur12 500", "12 500"),
+            ("KC12 500", "12 500"),
+            ("kEur12 500", "12 500"),
+            ("mUSD12 500", "12 500"),
+            ("tCZK12 500", "12 500"),
+            ("eur5.50", "5.50"),
+            ("7 000Czk", "7 000"),
+            ("eur12 500", "12 500"),
+            ("usd12 500", "12 500"),
+            ("gbp12 500", "12 500"),
+            ("pln12 500", "12 500"),
+            ("huf12 500", "12 500"),
+            ("chf12 500", "12 500"),
+            ("EUR12 500", "12 500"),
+            ("USD12 500", "12 500"),
+            ("GBP12 500", "12 500"),
+            ("PLN12 500", "12 500"),
+            ("HUF12 500", "12 500"),
+            ("CHF12 500", "12 500"),
+            ("SEK12 500", "12 500"),
+            ("NOK12 500", "12 500"),
+            ("DKK12 500", "12 500"),
+            ("UAH12 500", "12 500"),
+            ("RUB12 500", "12 500"),
+            ("JPY12 500", "12 500"),
+            ("CNY12 500", "12 500"),
+            ("kEUR12 500", "12 500"),
+            ("5000CZK", "5000"),
+            ("7 000K\u010d", "7 000"),
+            ("EUR5.50", "5.50"),
+        ],
+        ids=ascii,
+    )
+    def test_an_amount_glued_to_its_currency_is_read_whole(self, amount: str, written: str):
+        """
+        GIVEN an amount written directly against the name of a currency
+        WHEN the grounding has nothing
+        THEN the whole amount is flagged as written
+        """
+        assert find_ungrounded_numbers(f"It is {amount} here", ["nothing"]) == [written]
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("Budget: _kEUR5 250_", ["5 250"]),
+            ("It is _CZK5 000_", ["5 000"]),
+            ("It is _5 000CZK_", ["5 000"]),
+            ("x -_CZK 5_", ["-5"]),
+            ("x -__K\u010d__ 5", ["-5"]),
+            ("It is 5EUR-7EUR", ["5", "7"]),
+        ],
+        ids=ascii,
+    )
+    def test_a_currency_name_may_stand_beside_an_underscore_or_a_digit(
+        self, answer: str, reported: list[str]
+    ):
+        """
+        GIVEN the name of a currency beside an underscore mark or a digit
+        WHEN the grounding has nothing
+        THEN its amount is flagged as written
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize("amount", ["EUR_5", "usd_2024.12.31", "kc_v1.5.2"])
+    def test_the_digits_of_an_identifier_that_starts_like_a_currency_stay_unread(self, amount: str):
+        """
+        GIVEN an identifier that joins the name of a currency and digits with an underscore
+        WHEN the grounding has nothing
+        THEN nothing is flagged, and no part of the number is read
+        """
+        assert find_ungrounded_numbers(f"It is {amount} here", ["nothing"]) == []
 
     def test_the_digits_after_a_spaced_glued_unit_are_still_checked(self):
         """

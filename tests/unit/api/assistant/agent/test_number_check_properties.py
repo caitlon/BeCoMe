@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from api.assistant.agent import list_numbering
@@ -76,13 +76,15 @@ _NAME_POOL = [
     # Units with numbers in them, which may follow a number.
     "per 1000 people", "1000 CZK", "500 CZK", "m3 per 10 km", "100 000 CZK", "per 100...",
     "1000 \u20ac", "$1000",
+    # Names with the name of a currency: before a minus, and after a number.
+    "Alpha K\u010d -", "Budget 5 K\u010d",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
     "Plan", "Pilot", "Source", "doc", "Budget", "x.y", "http", "https:", "//", "/", ":", "[", "]",
     "(", ")", " ", " ", " ", "1", "2", "3", "5", "7", "2027", ".", ",", "-", "\t", "\n",
     "\u3010", "\u3011", ">", "#", "*", "_", "kroku", "hodnota", "a", "12.", "kv\u011btna", "\u2013",
-    "st.", "COVID-19", "\u2212", "**", '"', "$", "\u20ac",
+    "st.", "COVID-19", "\u2212", "**", '"', "$", "\u20ac", "K\u010d", "CZK",
 ]
 _NUMBERS = ["1", "2", "3", "5", "7", "9", "12", "17", "42", "99", "2027", "1999", "7351", "100", "3.14"]
 # Words that end in a digit, and the numbers written right after them. ``250 000`` holds a space, so
@@ -146,6 +148,7 @@ _SIGNED_FORMS = [
     "{s}[{n}](u)", "[{s}{n}](u)", "{s}[**{n}**](u)", "**[{s}{n}](u)**", "{s}![7](u){n}",
     "[=](u){s}{n}", "]({s}{n})",
     "{s}${n}", "{s}\u20ac {n}", "**{s}${n}**", "{s}**${n}**", "{s}[${n}](u)",
+    "K\u010d{s}{n}", "{s}CZK {n}", "US${s}{n}",
 ]
 _RANGE_FORMS = [
     "{n}-{m}", "**{n}**-**{m}**", "**{n}**-{m}", "{n}-**{m}**", "*{n}*-*{m}*", '"{n}"-"{m}"',
@@ -153,7 +156,8 @@ _RANGE_FORMS = [
     "{n}\u20ac-{m}\u20ac", "{n} \u20ac-{m} \u20ac", "{n}--{m}", "{n}.-{m}. x", "[{n}](u)-{m}",
     "{n}-[{m}](u)", "{n}[-{m}](u)", "[{n}](u)-[{m}](u)", "{n}![x](u)-{m}", "[{n}-{m}](u)",
     "${n}-${m}", "{n}\u2013{m}", "${n}\u2013${m}", "{n} \u20ac\u2013{m} \u20ac",
-    "{n} \u20ac-\u20ac{m}",
+    "{n} \u20ac-\u20ac{m}", "{n} K\u010d-{m} K\u010d", "{n} MW-{m} MW", "{n} EUR\u2013{m} EUR",
+    "{n}CZK-{m}CZK",
 ]
 # Forms in which only the second number is one: the first is a letter or no number at all.
 _ONE_NUMBER_FORMS = ["a-{m}", "|x|-{m}", "+-{m}", "+/-{m}", "[x]({n})-{m}", "x![{n}](u)-{m}"]
@@ -743,6 +747,9 @@ class TestACopyEndingInAMinusSign:
         }, named
 
 
+_AMOUNT_THEN_DASH = re.compile(r"\d\S{0,6} (?:\u20ac|K\u010d|US\$)[\u2012-\u2015]")
+
+
 @st.composite
 def _signed_answers(draw: st.DrawFn) -> tuple[str, list[str]]:
     """Draw an answer of signed numbers in ``_SIGNED_FORMS``, and those numbers with their signs.
@@ -766,6 +773,8 @@ def _signed_answers(draw: st.DrawFn) -> tuple[str, list[str]]:
     answer = draw(st.sampled_from(["", "Total ", "So: "])) + between.join(
         form.format(s=sign, n=number) for form, sign, number in stated
     )
+    # A range dash after a number with its currency makes a range (``5 K\u010d\u20137``).
+    assume(not _AMOUNT_THEN_DASH.search(answer))
     return answer + draw(st.sampled_from(["", " CZK", " in all."])), [
         sign + number for _form, sign, number in stated
     ]
