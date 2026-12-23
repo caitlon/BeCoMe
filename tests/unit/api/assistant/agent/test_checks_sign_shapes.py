@@ -263,6 +263,24 @@ class TestACurrencySignBeforeTheNumber:
         assert find_ungrounded_numbers("x -5", [grounding]) == []
         assert find_ungrounded_numbers("x 5", [grounding]) == ["5"]
 
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("Change: -\u20ac\n*\t5 experts", ["5"]),
+            ("- x -$\n  5", ["-5"]),
+            ("[1] \u20ac\u20135", ["\u20135"]),
+        ],
+        ids=ascii,
+    )
+    def test_a_paragraph_and_a_citation_bound_what_the_sign_reaches(self, answer, reported):
+        """
+        GIVEN a line break after a currency sign, before a list item or inside one, or an en
+              dash after a citation and a currency sign
+        WHEN the numbers are checked
+        THEN the number has a sign inside one paragraph only, and after a citation
+        """
+        assert find_ungrounded_numbers(answer, []) == reported
+
     def test_brackets_with_a_signed_amount_are_no_citation(self):
         """
         GIVEN brackets that hold a number and a signed amount
@@ -408,6 +426,7 @@ class TestWhatTheSignRuleLeaves:
             (lambda n: "a," * n + "-\u20ac 5", 50_000),
             (lambda n: "x-\u20ac " * n + "5", 25_000),
             (lambda n: "https://a.b/" + "-" * n + "\u20ac 5", 100_000),
+            (lambda n: "-$\n5\n\n" * n, 6_400),
         ],
         ids=[
             "stars-digits-minuses",
@@ -434,6 +453,7 @@ class TestWhatTheSignRuleLeaves:
             "commas-before-a-price",
             "letters-and-currencies",
             "minuses-in-an-address",
+            "paragraphs-with-a-line-break",
         ],
     )
     def test_the_time_grows_with_the_length(self, build, size):
@@ -448,3 +468,16 @@ class TestWhatTheSignRuleLeaves:
             find_ungrounded_numbers(text, [])
 
         assert_linear_time(build, size, read)
+
+    def test_the_time_grows_with_the_length_of_a_grounding(self):
+        """
+        GIVEN a long grounding of links whose targets hold a signed amount, which it is read with
+        WHEN an answer is checked against a sixteenth of it and against all of it
+        THEN the time per character stays about the same
+        """
+
+        def read(text):
+            clear_text_caches()
+            find_ungrounded_numbers("x", [text])
+
+        assert_linear_time(lambda n: "[](\u20ac-\u20ac5)" * n, 8_000, read)
