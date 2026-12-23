@@ -135,7 +135,7 @@ class TestRemoveCitations:
             "A value between [1, 3] is low.",
             "**Values:** [1, 2, 3]",
             "x = [1, 2]",
-            "x \u2208 [1, 3] and $x \\in [1, 3]$",
+            "x \u2208 [1, 3] and $x \\in [1, 3]$ and $x\\in[1, 3]$",
             "The interval\n[1, 3]",
             "\u0160k\u00e1la je [1-3].",
             "pokud by byly hodnoty [1, 2, 3], pak",
@@ -159,6 +159,10 @@ class TestRemoveCitations:
             ("on a five-point scale [3]", "on a five-point scale"),
             ("within a given range [1][3].", "within a given range."),
             ("The values are low [1, 2].", "The values are low."),
+            (
+                "It works with triangular fuzzy numbers [1, 2].",
+                "It works with triangular fuzzy numbers.",
+            ),
             ("The analysis [1, 2] and the upscale [1, 2].", "The analysis and the upscale."),
             ("The scale [Source 1, Source 1] is wide.", "The scale is wide."),
         ],
@@ -182,6 +186,13 @@ class TestRemoveCitations:
             ("Open:\n```\na[1]\n\nb[2]", "Open:\n```\na[1]\n\nb[2]"),
             ("A stray ` sign [1].\n\nThen ` again [2].", "A stray ` sign.\n\nThen ` again."),
             ("A stray `` sign [1] and ` one [2].", "A stray `` sign and ` one."),
+            (
+                "A stray ` sign [1].\n \t\r\nThen ` again [2].",
+                "A stray ` sign.\n \t\r\nThen ` again.",
+            ),
+            ("Use ``` to fence [1].\n\nThen [2].", "Use ``` to fence.\n\nThen."),
+            ("```\na[1]\n````\nThen [1].", "```\na[1]\n````\nThen."),
+            ("- ```\n  a[1]\n\n  b[2]\n  ```\n- c [1]", "- ```\n  a[1]\n\n  b[2]\n  ```\n- c"),
             ("[1]`[2]`", "`[2]`"),
         ],
     )

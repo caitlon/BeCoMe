@@ -302,13 +302,13 @@ it were a source, is removed the same way. Such names are `[project_data]`, `[pr
 `[get_project_result]`, and bare words such as `[source]`, `[docs]`, `[data]` or `[zdroj]`, in any
 case and with `_`, `-` or blanks between words. The list is fixed, so other bracketed words such as
 `[a_ij]` or `[TODO]` stay, and so does a name written as the text of a markdown link,
-`[docs](https://...)`, with its link. Nothing between backticks is removed, in a span or in a fenced
-block. A bracket inside a bracket is taken first, so `[[1]2]` goes whole. Numbered
+`[docs](https://...)`, with its link. No marker and no such name is removed between backticks, in a
+span or in a fenced block. A bracket inside a bracket is taken first, so `[[1]2]` goes whole. Numbered
 citations are read as the citation check reads them, so a form that check does not recognise, such
 as the full-width dagger form `【1†source】`, stays in the text; the internal names are known only to
 the removal, not to the citation check or the history clean-up. The stream holds a piece back while
 a marker may still be forming in it. A backtick holds the text until the code it opens ends or its
-paragraph does, and a bracket or three backticks that never close hold the rest of the answer until
+paragraph does, and a bracket or a fenced block that never closes holds the rest of the answer until
 the end, so a marker is never sent in part. The checks still run on the text the model wrote,
 and the system prompt is the same in both states.
 

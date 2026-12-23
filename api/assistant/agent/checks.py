@@ -1717,20 +1717,22 @@ _OPENERS = {"]": "[", "\u3011": "\u3010"}
 # words that a value follows, in English and Czech, or an equals or element sign. One number after
 # such a word is a citation still, as in ``how close the mean and the median are [1]``.
 _VALUE_WORDS = (
-    *("is", "are", "was", "were", "equals?", "of", "between", r"\\in"),
-    *("scales?", "ranges?", "intervals?", "values?", "numbers?", "opinions?"),
+    *("is", "are", "was", "were", "equals?", "of", "between"),
+    *("scales?", "ranges?", "intervals?", "values?", "number"),
     *("je", "jsou", "byl[aoiy]?", "mezi"),
     *("\u0161k\u00e1l(?:a|y|e|u|ou)", "stupnic(?:e|i|\u00ed)", "interval(?:u|em|y)"),
     *("rozsah(?:u|em)?", "rozmez\u00ed", "hodnot(?:a|y|\u011b|u|ou|\u00e1ch|ami)?"),
-    *("\u010d\u00edsl(?:o|a|u|em|y)", "n\u00e1zor(?:u|y|\u016f)?"),
+    "\u010d\u00edslo",
 )
 _VALUE_BEFORE = re.compile(
-    rf"(?:(?<![^\W_])(?:{'|'.join(_VALUE_WORDS)})[*_]*:?|[=\u2208])[\s*_]*\Z", re.IGNORECASE
+    rf"(?:(?<![^\W_])(?:{'|'.join(_VALUE_WORDS)})[*_]*:?|[=\u2208]|\\in)[\s*_]*\Z", re.IGNORECASE
 )
 _VALUE_BEFORE_LENGTH = 24
 # A run of backticks, or a line break with the blanks after it and, in group 1, the next one.
 _CODE_MARK = re.compile(r"`+|\n[ \t\r]*(\n)?")
 _FENCE_LENGTH = 3
+# What may stand on a line before the backticks that fence a block: blanks, quote and list marks.
+_FENCE_BEFORE = re.compile(r"(?:\A|\n)[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\Z")
 # What a link target is read in: not yet started, waiting for its parenthesis, inside it.
 # ``_NAME_AHEAD``: an internal name has just closed, and a ``(`` right after it keeps it as the
 # text of a markdown link.
@@ -1766,8 +1768,7 @@ def remove_citations(text: str, source_numbers: Collection[int]) -> str:
     whitespace are alike) goes the same way as a citation, except that a name followed at once by
     ``(`` is the text of a markdown link and stays with it. A bracket that is neither, such as
     ``[11.54, 14.19]``, ``[a_ij]`` or ``[TODO]``, stays. Unlike :func:`strip_citations`, which
-    leaves a space, this returns text meant to be shown. The result has none of them left, so
-    removing again changes nothing.
+    leaves a space, this returns text meant to be shown. The result has none of them left.
 
     :param text: The text to clean.
     :param source_numbers: The source numbers handed out this turn, one-based.
@@ -1788,8 +1789,8 @@ class CitationStreamFilter:
     would take, a link target that has not closed, and a closed internal name until the next
     character shows whether it is the text of a link. A backtick holds the text after it until the
     code it opens ends, or until the paragraph does. A bracket that never closes holds the
-    rest of the answer until :meth:`finish`, and so do three backticks. Each character is read a
-    bounded number of times, so the work grows with the length of the text.
+    rest of the answer until :meth:`finish`, and so does a fenced block. Outside code each character
+    is read a bounded number of times, so the work grows with the length of the text.
     """
 
     def __init__(self, source_numbers: Collection[int]) -> None:
@@ -1868,20 +1869,23 @@ class CitationStreamFilter:
             self._read(deque(self._raw[:start]))
             self._raw = self._raw[start:]
             ticks = len(self._raw) - len(self._raw.lstrip("`"))
-            end = self._code_end(ticks, final)
+            before = self._last + "".join(self._out[-_VALUE_BEFORE_LENGTH:])
+            fence = ticks >= _FENCE_LENGTH and _FENCE_BEFORE.search(before) is not None
+            end = self._code_end(ticks, fence, final)
             if end is None:
                 return
             self._place_code(self._raw[: end or ticks])
             self._raw, self._searched = self._raw[end or ticks :], 0
 
-    def _code_end(self, ticks: int, final: bool) -> int | None:
+    def _code_end(self, ticks: int, fence: bool, final: bool) -> int | None:
         """Find where the code that starts the unread text ends.
 
-        A run of as many backticks ends it. A span of one or two does not go on past its paragraph;
-        three or more may fence a block, which holds blank lines and goes on to the end of the
-        answer when nothing closes it.
+        A run of as many backticks ends a span, which does not go on past its paragraph. A fenced
+        block ends at as many or more, holds blank lines, and goes on to the end of the answer when
+        nothing closes it.
 
         :param ticks: How many backticks open it.
+        :param fence: Whether they fence a block.
         :param final: Whether nothing more arrives.
         :return: The index after it, 0 when the backticks open no code, None while it is not known.
         """
@@ -1889,14 +1893,15 @@ class CitationStreamFilter:
             if mark.end() == len(self._raw) and not final:
                 self._searched = mark.start()
                 return None
-            if mark[1] and ticks < _FENCE_LENGTH:
+            if mark[1] and not fence:
                 return 0
-            if mark[0] == "`" * ticks:
+            run = mark[0].count("`")
+            if run == ticks or (fence and run > ticks):
                 return mark.end()
         self._searched = len(self._raw)
         if not final:
             return None
-        return len(self._raw) if ticks >= _FENCE_LENGTH else 0
+        return len(self._raw) if fence else 0
 
     def _place_code(self, code: str) -> None:
         """Keep code as it is written, whatever brackets it holds."""
