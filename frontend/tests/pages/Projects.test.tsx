@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 
 // The assistant hooks are chosen when components/assistant is first imported, so the
 // flag is set before any import below runs.
@@ -15,8 +15,10 @@ import i18n from '@/i18n';
 import { HttpError } from '@/lib/errors';
 import Projects from '@/pages/Projects';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
+import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import { createProjectWithRole, createInvitation } from '@tests/factories/project';
+import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 
 // Mock api
 const mockApi = {
@@ -903,12 +905,23 @@ describe('Projects - assistant history of a deleted project', () => {
     await user.click(within(dialog).getByRole('button', { name: /delete project/i }));
   };
 
+  let stopListening: () => void;
+
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
     ALL_KEYS.forEach((key) => window.sessionStorage.setItem(key, '[]'));
     mockApi.getProjects.mockResolvedValue([]);
     mockApi.getInvitations.mockResolvedValue([]);
+    // The tab's channel, which App.tsx keeps open.
+    FakeBroadcastChannel.reset();
+    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+    stopListening = listenForProjectsLeft(() => {});
+  });
+
+  afterEach(() => {
+    stopListening();
+    vi.unstubAllGlobals();
   });
 
   it('removes that project\'s history for the current user and keeps every other one', async () => {
@@ -918,6 +931,7 @@ describe('Projects - assistant history of a deleted project', () => {
 
     await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Project deleted' })));
     expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]);
+    expect(FakeBroadcastChannel.posted).toEqual([{ type: 'project-left', projectId: 'proj-del' }]);
   });
 
   it('keeps the history when deleting fails', async () => {
@@ -928,6 +942,7 @@ describe('Projects - assistant history of a deleted project', () => {
     await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
     expect(storedKeys()).toEqual(ALL_KEYS);
     expect(screen.getByLabelText('panel project')).toHaveTextContent('proj-del');
+    expect(FakeBroadcastChannel.posted).toEqual([]);
   });
 
   it('makes the panel forget the deleted project', async () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 
 // The assistant hooks are chosen when components/assistant is first imported, so the
 // flag is set before any import below runs.
@@ -16,6 +16,8 @@ import ProjectDetail from '@/pages/ProjectDetail';
 import { HttpError } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
+import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
+import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import {
   createProject,
@@ -1505,11 +1507,23 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
     await user.click(within(dialog).getByRole('button', { name: /delete/i }));
   };
 
+  const LEFT = { type: 'project-left', projectId: 'project-1' };
+  let stopListening: () => void;
+
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
     seedHistory();
     defaultSetup();
+    // The tab's channel, which App.tsx keeps open.
+    FakeBroadcastChannel.reset();
+    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+    stopListening = listenForProjectsLeft(() => {});
+  });
+
+  afterEach(() => {
+    stopListening();
+    vi.unstubAllGlobals();
   });
 
   describe('leaving', () => {
@@ -1527,6 +1541,7 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
 
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects'));
       expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]);
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     });
 
     it('keeps the history when leaving fails', async () => {
@@ -1537,6 +1552,7 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
 
       await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
       expect(storedKeys()).toEqual(ALL_KEYS);
+      expect(FakeBroadcastChannel.posted).toEqual([]);
     });
 
     it('makes the panel forget the project it was opened for', async () => {
@@ -1573,6 +1589,7 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
 
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects'));
       expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]);
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     });
 
     it('keeps the history when deleting fails', async () => {
@@ -1583,6 +1600,7 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
 
       await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
       expect(storedKeys()).toEqual(ALL_KEYS);
+      expect(FakeBroadcastChannel.posted).toEqual([]);
     });
 
     it('makes the panel forget the project it was opened for', async () => {
@@ -1609,6 +1627,7 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
       await mount();
 
       await waitFor(() => expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]));
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     });
 
     it('makes the panel forget the project it was opened for', async () => {

@@ -25,6 +25,12 @@ const keyGenerations = new Map<string, number>();
 // undone by a hook that is still mounted when it happens.
 let historyEpoch = 0;
 
+// The user of this tab's last sign-in, until a sign-out. The listener for a project left in
+// another tab reads it from here, not through useAuth: a consumer of the session outside the
+// page's Suspense boundary makes React discard the server HTML of a prerendered page whose
+// chunk has not loaded when the session arrives.
+let signedInUser: string | undefined;
+
 export function storageKeyFor(userId: string, projectId: string | null): string {
   return `${STORAGE_PREFIX}:${userId}:${projectId ?? "general"}`;
 }
@@ -35,6 +41,10 @@ export function generationOf(key: string): number {
 
 export function currentHistoryEpoch(): number {
   return historyEpoch;
+}
+
+export function signedInUserId(): string | undefined {
+  return signedInUser;
 }
 
 /**
@@ -67,6 +77,7 @@ function removeConversationsExcept(isKept: (key: string) => boolean): void {
 
 /** Removes the conversations of every user and project, for sign-out. */
 export function clearAssistantHistory(): void {
+  signedInUser = undefined;
   historyEpoch += 1;
   removeConversationsExcept(() => false);
 }
@@ -77,6 +88,7 @@ export function clearAssistantHistory(): void {
  * account's. The history epoch stays, so the user's own mounted thread goes on writing.
  */
 export function keepAssistantHistoryOf(userId: string): void {
+  signedInUser = userId;
   const own = `${STORAGE_PREFIX}:${userId}:`;
   removeConversationsExcept((key) => key.startsWith(own));
 }

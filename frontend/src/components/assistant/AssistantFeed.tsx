@@ -5,6 +5,7 @@ import type { AssistantConfigResponse } from "@/types/api";
 import { AssistantMessage, type NotFoundActions } from "./AssistantMessage";
 import { AssistantPending, AssistantPendingStatus } from "./AssistantPending";
 import { removeAssistantProjectHistory } from "./history-storage";
+import { announceProjectLeft } from "./project-left-broadcast";
 import type { AssistantMessage as AssistantMessageData } from "./useAssistantChat";
 
 // How far from the bottom the user may be and still count as following the answer.
@@ -121,10 +122,13 @@ export function AssistantFeed({
   const retryWaited = useRetryAfterElapsed(failed ? last : undefined);
 
   // The project is gone for this user (removed from it, or it was deleted), so its stored
-  // conversation goes with it. Only the storage: the feed keeps showing the not-found
-  // message, and the removal stops the mounted thread from writing the key back.
+  // conversation goes with it, here and in the other tabs. Only the storage here: the feed
+  // keeps showing the not-found message, and the removal stops the mounted thread from
+  // writing the key back.
   useEffect(() => {
-    if (projectGone && projectId) removeAssistantProjectHistory(userId, projectId);
+    if (!projectGone || !projectId) return;
+    removeAssistantProjectHistory(userId, projectId);
+    announceProjectLeft(projectId);
   }, [projectGone, projectId, userId]);
 
   // Only the last answer can be tried again, and only with its own question. These
