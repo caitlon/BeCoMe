@@ -22,6 +22,7 @@ from api.logging_config import JsonLogFormatter, SafeTextFormatter
 from api.middleware import rate_limit
 from api.middleware.rate_limit import LimiterLog, build_limiter, enforce_default_limits
 from tests.shared.helpers import captured_log_records
+from tests.shared.limiter_log import own_limiter_log
 
 ADDRESS = "203.0.113.5"
 MARKER = f"sentinel-{uuid.uuid4().hex}"
@@ -47,15 +48,11 @@ def records() -> Iterator[list[logging.LogRecord]]:
 
 
 @pytest.fixture
-def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[float]]:
+def clock() -> Iterator[list[float]]:
     """The time of a log that has written nothing yet, in the place of the one for the process."""
-    slowapi_logger = logging.getLogger("slowapi")
-    before = slowapi_logger.filters[:]
     now = [0.0]
-    slowapi_logger.filters.clear()
-    monkeypatch.setattr(rate_limit, "_limiter_log", LimiterLog(lambda: now[0]))
-    yield now
-    slowapi_logger.filters[:] = before
+    with own_limiter_log(lambda: now[0]):
+        yield now
 
 
 @pytest.fixture
