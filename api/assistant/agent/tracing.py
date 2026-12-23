@@ -68,10 +68,8 @@ from api.assistant.agent.character_references import as_shown
 from api.assistant.agent.masking import (
     TurnRoster,
     holds_other_script,
-    mask_participants,
-    names_found,
+    mask_as_shown,
     read_as_shown,
-    shows_more,
 )
 from api.assistant.agent.tools import mask_opinion_names, mask_opinion_rows
 from api.config import Settings
@@ -171,33 +169,17 @@ def _mask_text(text: str, roster: TurnRoster) -> str:
     of the block's layout, such as ``lower``, would otherwise break the layout before the
     shape mask could read it.
 
-    The string is then read as the panel shows it. The rows are read as written first,
+    The string is then masked as it is written and as the panel shows it (see
+    :func:`~api.assistant.agent.masking.mask_as_shown`). The rows are read as written first,
     because a reference to a line break inside a position would break a block apart once
     decoded and leave the rows below it unread.
 
     :param text: Any string of a run.
     :param roster: The turn's participants.
-    :return: The masked string: decoded when the shown form holds something to hide,
-        otherwise as written. Names are hidden before decoding when decoding first would
-        leave a word of one readable.
+    :return: The masked string: decoded when it holds something to hide, otherwise as written.
     """
     written = mask_opinion_rows(text, roster)
-    # The written form may hold a name that is the name of an entity, such as Eta.
-    plain = mask_participants(written, roster)
-    shown = read_as_shown(written)
-    if shown == written:
-        return plain
-    masked = mask_participants(mask_opinion_rows(shown, roster), roster)
-    if masked == shown:
-        return plain
-    # A decoded character can join a name to a letter beside it, and it is a whole word only as
-    # written. So the names are hidden as written first where that shows less of them.
-    found = names_found(written, roster)
-    if found:
-        second = mask_participants(mask_opinion_rows(read_as_shown(plain), roster), roster)
-        if shows_more(masked, second, found):
-            return second
-    return masked
+    return mask_as_shown(written, roster, functools.partial(mask_opinion_rows, roster=roster))
 
 
 def _map_strings(value: Any, change: Callable[[str], str]) -> Any:

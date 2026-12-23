@@ -8,10 +8,16 @@ from unittest.mock import patch
 import pytest
 
 from api.assistant.agent import masking
-from api.assistant.agent.masking import TurnRoster, holds_other_script, mask_participants
+from api.assistant.agent.masking import (
+    TurnRoster,
+    holds_other_script,
+    mask_as_shown,
+    mask_participants,
+)
 from api.assistant.agent.prompt import clean_text
 from api.assistant.agent.tools import mask_opinion_names, mask_opinion_rows, render_opinions
 from api.assistant.views import OpinionView
+from tests.shared.timing import assert_linear_time
 
 
 def _opinion(name: str, position: str = "Hydrologist") -> OpinionView:
@@ -827,3 +833,26 @@ def test_a_position_of_one_shown_character_is_not_searched_for():
     THEN it stays
     """
     assert mask_participants("n = 5", _roster(("Alice Moore", "n&nbsp;"))) == "n = 5"
+
+
+@pytest.mark.parametrize(
+    ("unit", "size"),
+    [
+        ("&#90;", 100_000),
+        ("&", 200_000),
+        ("\u200b", 200_000),
+        ("\u2122", 100_000),
+        ("Jan&trade; ", 40_000),
+    ],
+)
+def test_masking_a_text_as_shown_takes_linear_time(unit, size):
+    """
+    GIVEN a text of many references, ampersands, invisible characters, signs or glued names
+    WHEN it grows sixteen times
+    THEN the time per character stays about the same
+    """
+    roster = _roster("Jan Novak")
+
+    assert_linear_time(
+        lambda n: unit * n, size, lambda text: mask_as_shown(text, roster, lambda same: same)
+    )
