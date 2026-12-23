@@ -201,9 +201,11 @@ _LONG_HTML = tuple(
         (r"<(?:script|pre|style|textarea)\b", "</(?:script|pre|style|textarea)>"),
     )
 )
-# A quote mark four columns in: code for the panel after a line of an empty quote, and the quote
-# again for markdown-it.
-_FAR_QUOTE = re.compile(r"(?: {0,3}>)*(?: {4}| {0,3}\t)[ \t]*>")
+# A line with a quote mark four columns in, after a line that only quotes nothing: code for the
+# panel, and the quote again for markdown-it.
+_FAR_QUOTE = re.compile(
+    r"^[ \t>*+\-0-9.)]*>[ \t]*(?:\r\n|\r|\n)((?: {0,3}>)*(?: {4}| {0,3}\t)[ \t]*>)", re.MULTILINE
+)
 # A declaration four columns in, and a quote in a quote, see ``_has_misread_prefix``.
 _FAR_DECLARATION = re.compile(r"(?:[ \t]*>)*(?: {4}| {0,3}\t)[ \t]*<!")
 _NESTED_QUOTE = re.compile(r"[ \t*+\-0-9.)]*>[ \t*+\-0-9.)]*>")
@@ -1565,7 +1567,8 @@ def open_html_start(text: str) -> int:
             break
     if _has_misread_prefix(text) and (declaration := _LOWER_DECLARATION_LINE.search(text)):
         places.append(declaration.start())
-    places += [starts[n] for n, line in enumerate(lines) if _FAR_QUOTE.match(line)][:1]
+    if quote := _FAR_QUOTE.search(text):
+        places.append(quote.start(1))
     return min(places)
 
 

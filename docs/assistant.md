@@ -463,7 +463,7 @@ own and may go on further for the panel (`<!--` in a list item or in a quote ins
 references are read as written too. The same holds for a CDATA section closed after an odd number of
 brackets (`]]]>`), which the panel reads as still open, for a tag or a declaration in nested
 quotes and lists that the two parsers may end in different places, and after a quote mark four
-columns in, which the panel may read as code. The cost is a warning about a number that is shown as
+columns in under an empty quote, which the panel reads as code. The cost is a warning about a number that is shown as
 a reference, in code for example. A reference to a character that changes the direction of text is
 read both ways too, because the browser may draw the digits around it as one number or in another
 order.
