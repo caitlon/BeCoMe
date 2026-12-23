@@ -23,8 +23,8 @@ from api.assistant.agent.inline_markup import Markup, read_paragraphs
 from api.assistant.agent.list_numbering import (
     break_ranges,
     definition_labels,
+    flowing_ranges,
     has_too_many_quotes,
-    inline_ranges,
     may_read_otherwise,
 )
 from api.utils.invisible import strip_invisible
@@ -1415,19 +1415,19 @@ def _signs(
 
 @lru_cache(maxsize=32)
 def _paragraph_ranges(text: str) -> tuple[tuple[int, int], ...]:
-    """Find the paragraphs and headings of a text once, for all its minuses.
+    """Find the blocks of a text whose line breaks the panel shows as spaces, for all its minuses.
 
     :param text: The text, with the invisible characters already removed.
     :return: The range of each, in order, and none for a text the parser cannot read.
     """
     try:
-        return tuple((block.start, block.end) for block in inline_ranges(text))
+        return tuple(flowing_ranges(text))
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return ()
 
 
 def _in_one_paragraph(read: _Reading, minus: int, digit: int) -> bool:
-    """Tell whether a minus and the number after it stand in one paragraph or heading.
+    """Tell whether a minus and the number after it stand in one paragraph, heading or HTML block.
 
     :param read: The text (see :func:`_decode`).
     :param minus: Index of the minus in the shown text.

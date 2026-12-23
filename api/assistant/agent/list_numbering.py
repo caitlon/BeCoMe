@@ -1345,6 +1345,21 @@ def inline_ranges(text: str) -> list[InlineBlock]:
     return blocks
 
 
+def flowing_ranges(text: str) -> list[tuple[int, int]]:
+    """Find the blocks of a text in which the panel shows a line break as a space.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The ``(start, end)`` range of the lines of each paragraph, heading and block of HTML,
+        whose tags the panel shows as text, in order; none in a text with too many quotes.
+    """
+    starts, tokens = _parsed_blocks(text)
+    return [
+        (starts[token.map[0]], starts[token.map[1]])
+        for token in tokens or ()
+        if token.type in ("inline", "html_block") and token.map
+    ]
+
+
 def without_numeric_definitions(text: str) -> str:
     """Write a comma for each bracket that the panel escapes, so that no link starts or ends there.
 
