@@ -423,9 +423,9 @@ checked, and the check logs `assistant_list_numbering_unread` once for that text
 stays in the small cache of recent texts.
 
 The check reads the blocks of a text only while its quotes stay under a limit (`_QUOTE_LINES_LIMIT`
-in `list_numbering.py`), far above what an answer holds. A text over it is read twice, once as if all
-of it were code and once line by line, and what either reading finds is reported. The same event is
-logged. As grounding, such a text supports no number.
+in `list_numbering.py`), far above what an answer holds. In an answer over it every number is
+reported, a date, a citation and one that the data holds among them, and the same event is logged. As
+grounding, such a text supports no number.
 
 The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
 than 1, or nothing after the marker) does so when it is nested in the first item of its line, comes

@@ -470,29 +470,46 @@ class TestTooManyQuotes:
     """A text whose quotes cost too much to read has every number of it checked."""
 
     @pytest.mark.parametrize(
-        ("line", "reported"),
+        ("text", "number"),
         [
-            ("2. Million", ["1", "2"]),
-            ("*3*-5", ["1", "3", "-5", "5"]),
-            ("[see](7000)", ["1", "7000"]),
-            ("[5](u)", ["1", "5"]),
-            ("&#55;000", ["1", "55", "000", "7000"]),
-            ("-$\n5", ["1", "5", "-5"]),
-            ("-![x](u)5", ["1", "5", "-5"]),
-            ("[1]: *3*-5", ["1", "3", "5", "-5"]),
-            ("9. 11. 1989", ["1"]),
+            ("1. A\n2. Million", "2"),
+            ("The budget is [700](\nu).", "700"),
+            ("The budget is [700][\na].", "700"),
+            ("The range is [20-30](\nu).", "30"),
+            ("The total is [see](7000).", "7000"),
+            ("Paid on 9. 11. 1989.", "1989"),
+            ("Paid on 2027-05-17.", "2027"),
+            ("Ve 2. kroku", "2"),
+            ("42. - 1. kroku", "42"),
+            ("COVID-19", "19"),
+            ("&#55;000", "7000"),
+            ("`&#55;000`", "55"),
+            ("_7000_", "7000"),
+            ("7**0**0", "700"),
+            ("5*6", "6"),
+            ("**-5**", "-5"),
         ],
     )
-    def test_its_numbers_are_read_both_as_code_and_as_text(self, line, reported):
+    def test_each_of_its_numbers_is_reported(self, text, number):
         """
-        GIVEN an answer with a list, a line, and many short quotes with no blank line between them
-        WHEN the numbers are checked
-        THEN no number is taken for numbering or for the target of a link, and a sign and a
-             reference are read as code shows them and as a paragraph does
+        GIVEN an answer with many short quotes, and a number that the check leaves out elsewhere, as
+              the text of a link, a citation, a date or numbering, or that marks stand in
+        WHEN the numbers are checked against a source that holds it
+        THEN the number is reported
         """
-        answer = f"1. A\n{line}\n\n" + "> #\na\n" * 100
+        answer = f"{text}\n\n" + "> #\na\n" * 100
 
-        assert set(find_ungrounded_numbers(answer, [])) == set(reported)
+        assert number in find_ungrounded_numbers(answer, [f"values: {number}"])
+
+    def test_a_copy_of_a_name_hides_none_of_them(self):
+        """
+        GIVEN an answer with many short quotes that repeats a name with a number
+        WHEN the numbers are checked with the name as a copy
+        THEN the number is reported
+        """
+        answer = "Plan 7\n\n" + "> #\na\n" * 100
+
+        assert find_ungrounded_numbers(answer, [], copies=["Plan 7"]) == ["7"]
 
     def test_as_grounding_it_supports_no_number(self):
         """
@@ -515,19 +532,20 @@ class TestTooManyQuotes:
 
         assert find_ungrounded_numbers(f"{quotes}\n1. A\n2. B", []) == []
 
-    def test_it_is_logged(self):
+    def test_it_is_logged_once(self):
         """
         GIVEN an answer with many short quotes
-        WHEN the numbers are checked
+        WHEN the numbers are checked three times, as the service does
         THEN one warning names the event and the reason
         """
         clear_text_caches()
         with captured_log_records("api.assistant.agent.checks") as records:
-            find_ungrounded_numbers("> #\na\n" * 101, [])
+            for _ in range(3):
+                find_ungrounded_numbers("> #\na\n" * 101, [])
 
         (record,) = records
         assert vars(record)["event"] == "assistant_list_numbering_unread"
-        assert vars(record)["reason"] == "_TooManyQuotesError"
+        assert vars(record)["reason"] == "too_many_quotes"
 
 
 class TestNumberingIsReadInLinearTime:

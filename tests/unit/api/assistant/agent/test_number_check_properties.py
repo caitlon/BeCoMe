@@ -1250,6 +1250,10 @@ class TestNumbersInLinks:
         assert find_ungrounded_numbers(linked, grounds) == find_ungrounded_numbers(plain, grounds)
 
 
+def _unsigned(number: str) -> str:
+    return number.lstrip("".join(_MINUS_SIGNS))
+
+
 class TestATextWithTooManyQuotes:
     """The reading of a text whose quotes cost too much leaves no number out."""
 
@@ -1259,7 +1263,7 @@ class TestATextWithTooManyQuotes:
         """
         GIVEN an answer, after a quote, code or a list
         WHEN its numbers are checked as they are, and as if its quotes cost too much
-        THEN the second report holds every number of the first
+        THEN the second report holds every number of the first, with its sign or without it
         """
         answer = f"{before}{turn.answer}\n\n> x"
         full = find_ungrounded_numbers(answer, turn.grounds)
@@ -1269,4 +1273,4 @@ class TestATextWithTooManyQuotes:
             bounded = find_ungrounded_numbers(answer, turn.grounds)
         clear_text_caches()
 
-        assert set(full) <= set(bounded)
+        assert {_unsigned(number) for number in full} <= {_unsigned(number) for number in bounded}

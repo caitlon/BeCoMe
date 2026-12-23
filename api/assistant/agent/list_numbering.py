@@ -45,7 +45,7 @@ _BLOCKS = MarkdownIt("commonmark").disable("inline")
 # The most lines that the quotes of a text may look through, all together. markdown-it-py looks from
 # a quote to the next blank line before it knows where the quote ends, so many short quotes with no
 # blank line between them take time that grows with the square of their number. The most in a stored
-# answer is 323.
+# answer is 14.
 _QUOTE_LINES_LIMIT = 8_000
 
 
@@ -1322,8 +1322,7 @@ def may_read_otherwise(text: str) -> bool:
 def line_ranges(text: str) -> list[tuple[int, int]]:
     """Give the ``(start, end)`` range of each line of a text that cannot be a definition."""
     ends = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    read = without_numeric_definitions(text)
-    return [line for line in pairwise(ends) if not _DEFINITION.match(read, line[0])]
+    return [line for line in pairwise(ends) if not _DEFINITION.match(text, line[0])]
 
 
 @lru_cache(maxsize=8)
@@ -1356,6 +1355,8 @@ def has_too_many_quotes(text: str) -> bool:
     :param text: The text, with the invisible characters already removed.
     :return: Whether they look through more than ``_QUOTE_LINES_LIMIT`` lines.
     """
+    if ">" not in text:
+        return False
     try:
         return _parsed_blocks(text)[1] is None
     except ValueError:  # a lone surrogate
@@ -1379,16 +1380,13 @@ def literal_ranges(text: str) -> list[tuple[int, int]]:
     """Find the blocks of code and HTML of a text, whose text is shown as it is written.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: The ``(start, end)`` range of the lines of each, in order. A text with too many quotes
-        is one such block, because any of its lines may be code. The caller reads it line by line as
-        well (see :func:`may_read_otherwise`).
+    :return: The ``(start, end)`` range of the lines of each, in order; none in a text with too many
+        quotes.
     """
     starts, tokens = _parsed_blocks(text)
-    if tokens is None:
-        return [(0, len(text))]
     return [
         (starts[token.map[0]], starts[token.map[1]])
-        for token in tokens
+        for token in tokens or ()
         if token.type in ("fence", "code_block", "html_block") and token.map
     ]
 

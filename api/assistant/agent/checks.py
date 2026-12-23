@@ -570,9 +570,7 @@ def _scan_numbers(text: str) -> list[_Token]:
 _FROM_REFERENCE = "\ufffc"
 
 
-_Links = Literal["none", "hidden", "doubted", "lines"]
-# The readings that take each line for a paragraph of its own.
-_BY_LINE = ("doubted", "lines")
+_Links = Literal["none", "hidden", "doubted"]
 
 
 @dataclass(frozen=True)
@@ -665,12 +663,8 @@ def _how_links_read(text: str, second: bool) -> _Links:
 
     :param text: The text, with the invisible characters already removed.
     :param second: Whether this is the second reading.
-    :return: ``none`` for a text without a target and without a definition. One with too many quotes
-        is read as code first, where nothing is a link, and then by ``lines``, with its links hidden
-        whole.
+    :return: ``none`` for a text without a target and without a definition.
     """
-    if has_too_many_quotes(text):
-        return "lines" if second else "none"
     if "](" not in text and "]:" not in text:
         return "none"
     return "doubted" if second and may_read_otherwise(text) else "hidden"
@@ -705,6 +699,7 @@ def _decode(text: str, every: bool = False) -> _Reading:
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
+_EMPHASIS_MARKS = re.compile(r"[*_]+")
 # An amount that a currency sign after it belongs to: a digit, the ``,-`` of a whole price, what
 # closes around it, a word for thousands, millions or billions, and blanks.
 _CLOSERS = "*_`\"'\u201c\u201d\u00bb)]"
@@ -837,14 +832,14 @@ def _link_parts(read: _Reading) -> dict[int, tuple[int, bool]]:
     if read.links == "none":
         return {}
     try:
-        paragraphs = read_paragraphs(read.written, read.links in _BY_LINE).markup
+        paragraphs = read_paragraphs(read.written, read.links == "doubted").markup
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
     spans: list[tuple[int, int, bool]] = []
     for kind, start, end, text_end in (piece for markup in paragraphs for piece in markup):
         if kind == "link":
             spans.append((start, start + 1, True))
-        if kind in ("link", "image") and read.links != "doubted":
+        if kind in ("link", "image") and read.links == "hidden":
             spans.append((start if kind == "image" else text_end, end, False))
     parts: dict[int, tuple[int, bool]] = {}
     position = 0
@@ -914,7 +909,7 @@ def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
     """
     read = _decode(text, every)
     try:
-        unmarked, paragraphs = read_paragraphs(text, read.links in _BY_LINE)
+        unmarked, paragraphs = read_paragraphs(text, read.links == "doubted")
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
     return {
@@ -1153,7 +1148,7 @@ def _shown_before(read: _Reading, end: int, *, all_runs: bool = False) -> Iterat
         every run and link passed over gives nothing in its place, so that a caller can count steps.
     """
     # In a doubtful text the bracket before a minus may be shown, and the minus is a sign after it.
-    marks = {"none": "*_>", "doubted": "*_>)]"}.get(read.links, "*_>)[]")
+    marks = {"none": "*_>", "hidden": "*_>)[]", "doubted": "*_>)]"}[read.links]
     at = end
     while at:
         char = read.text[at - 1]
@@ -1282,10 +1277,9 @@ def _in_one_paragraph(read: _Reading, minus: int, digit: int) -> bool:
     :param read: The text (see :func:`_decode`).
     :param minus: Index of the minus in the shown text.
     :param digit: Index of the first digit of the number.
-    :return: True on one line, and across a line break that the panel shows as a space, which any may
-        be in a text read by ``lines``.
+    :return: True on one line, and across a line break that the panel shows as a space.
     """
-    if "\n" not in read.text[minus:digit] or read.links == "lines":
+    if "\n" not in read.text[minus:digit]:
         return True
     blocks = _paragraph_ranges(read.written)
     at = bisect_left(blocks, (read.index[minus] + 1,)) - 1
@@ -2241,6 +2235,29 @@ class _Grounding:
         return number in self._by_places[places]
 
 
+@lru_cache(maxsize=8)
+def _every_number(text: str) -> tuple[str, ...]:
+    """List every number of an answer whose quotes cost too much to read its blocks.
+
+    What is a link, a list, a citation or code there is not known, so nothing is left out for being
+    one, and no source is asked. The stars and underscores are taken out in two ways, so that they
+    neither join two numbers (``5*6``) nor part one (``7**0**0``). The last few answers are kept, so
+    that each is logged once.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: Each number, as it is written and as it is with every reference decoded, once.
+    """
+    logger.warning(
+        "assistant answer has too many quotes to read, all its numbers are reported",
+        extra={"event": "assistant_list_numbering_unread", "reason": "too_many_quotes"},
+    )
+    numbers: dict[str, None] = {}
+    for shown, filler in product((text, _decode(text, True).text), (_DROPPED, "")):
+        for token in _scan_numbers(_EMPHASIS_MARKS.sub(filler, shown)):
+            numbers[token.written] = None
+    return tuple(numbers)
+
+
 def find_ungrounded_numbers(
     answer: str,
     grounding_texts: list[str],
@@ -2361,6 +2378,8 @@ def find_ungrounded_numbers(
     """
     copies, kept, units = list(copies), list(kept), list(units)
     written = strip_invisible(answer)
+    if has_too_many_quotes(written):
+        return list(_every_number(written))
     first, second = _decode(written), _decode(written, True)
     defines = bool(definition_labels(written))
     differ = first.text != second.text or first.links != second.links
