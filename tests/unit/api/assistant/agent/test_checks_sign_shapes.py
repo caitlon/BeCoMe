@@ -19,8 +19,14 @@ from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 _FIXTURE = Path(__file__).resolve().parents[4] / "shared" / "assistant_sign_shapes.json"
 _SHAPES = json.loads(_FIXTURE.read_text(encoding="utf-8"))["shapes"]
-_MINUS_SIGNS = ("-", "\u2212")
 # fmt: off
+# The hyphen-minus, the minus sign, and the dashes and hyphens a reader takes for one.
+_MINUS_SIGNS = (
+    "-", "\u2212", "\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015", "\u02d7",
+    "\u207b", "\u2796", "\ufe58", "\ufe63", "\uff0d",
+)
+# Dollar, euro, pound, yen, rouble and hryvnia.
+_CURRENCIES = ["$", "\u20ac", "\u00a3", "\u00a5", "\u20bd", "\u20b4"]
 # What ends a number, a word or a sentence.
 _WORD_ENDS = [
     *".!?%+-a7)]", "\u2026", "\u2030", "\u2031", "\u00b0", "\u2032", "\u2033", "\u2212",
@@ -108,6 +114,125 @@ class TestGroundingOfSignedShapes:
         THEN nothing is reported
         """
         assert find_ungrounded_numbers(shape["markdown"], ["3", "5", "7"]) == []
+
+
+@pytest.mark.parametrize("dash", _MINUS_SIGNS, ids=ascii)
+class TestEachDash:
+    """Every character a reader takes for a minus is read by the same rule."""
+
+    def test_it_is_a_sign_after_a_blank(self, dash):
+        """
+        GIVEN the character right before a number, after a blank
+        WHEN the numbers are checked
+        THEN the number is reported with the character as its sign
+        """
+        assert find_ungrounded_numbers(f"x {dash}5", []) == [f"{dash}5"]
+
+    def test_it_is_no_sign_after_a_digit_or_a_letter(self, dash):
+        """
+        GIVEN the character between two numbers, or right after a letter
+        WHEN the numbers are checked
+        THEN no number has a sign
+        """
+        assert find_ungrounded_numbers(f"3{dash}5", []) == ["3", "5"]
+        assert find_ungrounded_numbers(f"x{dash}5", []) == ["5"]
+
+    def test_it_is_no_sign_when_doubled(self, dash):
+        """
+        GIVEN the character twice in a row before a number
+        WHEN the numbers are checked
+        THEN the number has no sign, as the two are a dash
+        """
+        assert find_ungrounded_numbers(f"x {dash}{dash}5", []) == ["5"]
+
+    def test_a_name_that_ends_in_it_leaves_the_sign_of_the_number_after(self, dash):
+        """
+        GIVEN a repeated name that ends in the character, right before an underscored number
+        WHEN the numbers are checked with the name as a copy
+        THEN the number keeps its sign
+        """
+        name = f"Alpha {dash}"
+
+        assert find_ungrounded_numbers(f"{name}_5_", [], copies=[name]) == [f"{dash}5"]
+
+
+class TestACurrencySignBeforeTheNumber:
+    """One currency sign may stand between a minus and its number."""
+
+    @pytest.mark.parametrize("blank", ["", " ", "\t", "\u00a0", "\u202f"], ids=ascii)
+    @pytest.mark.parametrize("currency", _CURRENCIES, ids=ascii)
+    def test_the_number_keeps_the_sign(self, currency, blank):
+        """
+        GIVEN a minus, a currency sign, blanks or none, and a number
+        WHEN the numbers are checked
+        THEN the number is reported with the sign
+        """
+        assert find_ungrounded_numbers(f"x -{currency}{blank}5", []) == ["-5"]
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "x - $5",
+            "x \u2013 $5",
+            "x -$\u20ac5",
+            "x -$$5",
+            "x -$\n5",
+            "x -$\n\n5",
+        ],
+        ids=ascii,
+    )
+    def test_a_blank_before_it_two_of_them_or_a_line_break_leave_no_sign(self, answer):
+        """
+        GIVEN a blank between the minus and the currency sign, two currency signs, or a line
+              break before the number
+        WHEN the numbers are checked
+        THEN the number has no sign
+        """
+        assert find_ungrounded_numbers(answer, []) == ["5"]
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("5,-\u20ac 7", ["5", "7"]),
+            ("5,\u2013\u00a0$7", ["5", "7"]),
+            ("(3,-$5)", ["3", "-5"]),
+            ("x,-\u20ac 7", ["-7"]),
+        ],
+        ids=ascii,
+    )
+    def test_the_dash_of_a_whole_price_is_no_sign_of_the_next_number(self, answer, reported):
+        """
+        GIVEN a number, a comma and a dash, with a currency sign and a second number after them
+        WHEN the numbers are checked
+        THEN the dash of a whole price signs nothing, and one with no blank or no price does
+        """
+        assert find_ungrounded_numbers(answer, []) == reported
+
+    @pytest.mark.parametrize(
+        ("answer", "grounding", "reported"),
+        [
+            ("-$5", "5", ["-5"]),
+            ("-$5", "-5", []),
+            ("-5", "\u20135", []),
+            ("-5", "-$5", []),
+        ],
+        ids=ascii,
+    )
+    def test_a_grounding_states_the_sign_in_any_of_these_forms(self, answer, grounding, reported):
+        """
+        GIVEN a signed answer and a grounding that states the number with a sign or without
+        WHEN the numbers are checked
+        THEN only a grounding with the sign supports it, whatever character states it
+        """
+        assert find_ungrounded_numbers(answer, [grounding]) == reported
+
+    def test_brackets_with_a_signed_amount_are_no_citation(self):
+        """
+        GIVEN brackets that hold a number and a signed amount
+        WHEN the numbers are checked
+        THEN both numbers are read, the second with its sign
+        """
+        assert find_ungrounded_numbers("[4,-$5]", []) == ["4", "-5"]
 
 
 class TestWhatTheSignRuleLeaves:
@@ -234,6 +359,12 @@ class TestWhatTheSignRuleLeaves:
             (lambda n: '[a](b "' * n + "3*-5", 10_000),
             (lambda n: "[a](" + " " * n + "x y 3*-5", 20_000),
             (lambda n: '<a b="' * n + "3*-5", 10_000),
+            (lambda n: "-$" * n + "5", 50_000),
+            (lambda n: "-$" + " " * n + "5", 100_000),
+            (lambda n: "-$ " * n + "5", 40_000),
+            (lambda n: "\u2013" * n + "5", 100_000),
+            (lambda n: "1,-\u20ac " * n + "1", 20_000),
+            (lambda n: "1 \u20ac-\u20ac" * n + "1", 20_000),
         ],
         ids=[
             "stars-digits-minuses",
@@ -250,6 +381,12 @@ class TestWhatTheSignRuleLeaves:
             "open-link-targets",
             "blanks-in-a-link-target",
             "open-tags",
+            "minus-and-currency",
+            "blanks-after-a-currency",
+            "minus-currency-and-blanks",
+            "dashes",
+            "whole-prices",
+            "currency-on-both-sides",
         ],
     )
     def test_the_time_grows_with_the_length(self, build, size):

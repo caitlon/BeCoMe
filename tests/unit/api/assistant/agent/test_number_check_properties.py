@@ -63,10 +63,11 @@ _NAME_POOL = [
     # underscore glued to the number or to a letter.
     "Plan _7_ beta", "__Plan 7__", "Budget _2027_", "_Plan_ 5", "Plan 5_", "x_Plan 7_y", "_Plan 7",
     "Plan __12__ x", "a _Source 1_, 3",
-    # Names that end in a minus sign (U+2212, ASCII ``-`` too), with a number of their own or not,
-    # and one that starts with it: before an underscore run around a number, the sign is the sign
-    # of that number.
+    # Names that end in a minus sign (U+2212, ASCII ``-`` and an en dash too), with a number of
+    # their own or not, and one that starts with it: before an underscore run around a number, the
+    # sign is the sign of that number. A currency sign may follow the minus.
     "Alpha \u2212", "Plan 7 \u2212", "\u2212Alpha \u2212", "Budget 2027 \u2212", "Alpha -",
+    "Alpha \u2013", "Plan 7 \u2013", "Alpha -$", "Budget 2027 -$",
     # Names that end in stars, which may pair with the runs of the number after them.
     "Alpha *", "Plan 7*", "**Budget 2027**", "Beta **",
     # Units with numbers in them, which may follow a number.
@@ -77,7 +78,7 @@ _NAME_TOKENS = [
     "Plan", "Pilot", "Source", "doc", "Budget", "x.y", "http", "https:", "//", "/", ":", "[", "]",
     "(", ")", " ", " ", " ", "1", "2", "3", "5", "7", "2027", ".", ",", "-", "\t", "\n",
     "\u3010", "\u3011", ">", "#", "*", "_", "kroku", "hodnota", "a", "12.", "kv\u011btna", "\u2013",
-    "st.", "COVID-19", "\u2212", "**", '"',
+    "st.", "COVID-19", "\u2212", "**", '"', "$", "\u20ac",
 ]
 _NUMBERS = ["1", "2", "3", "5", "7", "9", "12", "17", "42", "99", "2027", "1999", "7351", "100", "3.14"]
 _URLS = [
@@ -129,18 +130,23 @@ _SIGNED_FORMS = [
     '"_{s}{n}_"', "|{s}{n}|", ">{s}{n}", "\u201c{s}{n}\u201d", "~{s}{n}", "\u20ac{s}{n}",
     "{s}[{n}](u)", "[{s}{n}](u)", "{s}[**{n}**](u)", "**[{s}{n}](u)**", "{s}![7](u){n}",
     "[=](u){s}{n}", "]({s}{n})",
+    "{s}${n}", "{s}\u20ac {n}", "**{s}${n}**", "{s}**${n}**", "{s}[${n}](u)",
 ]
 _RANGE_FORMS = [
     "{n}-{m}", "**{n}**-**{m}**", "**{n}**-{m}", "{n}-**{m}**", "*{n}*-*{m}*", '"{n}"-"{m}"',
     '"{n}"-{m}', "({n})-{m}", "~~{n}~~-{m}", "{n}\\-{m}", "*({n})*-{m}", "{n}%-{m}%",
     "{n}\u20ac-{m}\u20ac", "{n} \u20ac-{m} \u20ac", "{n}--{m}", "{n}.-{m}. x", "[{n}](u)-{m}",
     "{n}-[{m}](u)", "{n}[-{m}](u)", "[{n}](u)-[{m}](u)", "{n}![x](u)-{m}", "[{n}-{m}](u)",
+    "${n}-${m}", "{n}\u2013{m}", "${n}\u2013${m}", "{n} \u20ac\u2013{m} \u20ac",
+    "{n} \u20ac-\u20ac{m}",
 ]
 # Forms in which only the second number is one: the first is a letter or no number at all.
 _ONE_NUMBER_FORMS = ["a-{m}", "|x|-{m}", "+-{m}", "+/-{m}", "[x]({n})-{m}", "x![{n}](u)-{m}"]
 # An underscore run and a comma may follow a copy too: the number after them is read.
 _SEPARATORS = [" ", ";", ".", ",", "-", "", "_,", "___,"]
-_MINUS_SIGNS = ["\u2212", "\u2212", "\u2212", "-"]
+_MINUS_SIGNS = [
+    "\u2212", "\u2212", "\u2212", "\u2212", "\u2212", "-", "\u2011", "\u2013", "\u2014", "\uff0d",
+]
 _GAPS = [" ", "\t", "\n", "   ", " \n "]
 _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 12", "9 17 99"]
 # fmt: on
@@ -643,9 +649,10 @@ _MINUS_AFTER = ["", " in all.", ", ok", " CZK"]
 def _minus_turns(draw: st.DrawFn, *, signed: bool) -> tuple[_Turn, str, str, str]:
     """Draw a turn whose answer repeats a name that ends in a minus sign before a marked number.
 
-    The name is a word, a number of its own or none, and a minus sign (U+2212 in most draws,
-    ASCII ``-`` in some), after a space. The answer is optional words, the name, an underscore
-    run, the stated number and the same run, and optional words.
+    The name is a word, a number of its own or none, and a minus sign (U+2212 in half of the
+    draws, ASCII ``-`` or a dash that looks like a minus in the rest), after a space. The answer
+    is optional words, the name, an underscore run, the stated number and the same run, and
+    optional words.
 
     :param signed: True also draws a stated number that carries a sign of its own inside the run,
         and a name whose sign is glued to its last word.
@@ -680,9 +687,9 @@ class TestACopyEndingInAMinusSign:
     @given(_minus_turns(signed=True))
     def test_the_masked_scan_reads_outside_the_copy_what_the_plain_scan_reads(self, drawn):
         """
-        GIVEN an answer that repeats a name ending in a minus sign (U+2212 or ASCII ``-``), with a
-              number of its own or none, right before an underscore run around a number that
-              may carry a sign of its own, with a grounding or none
+        GIVEN an answer that repeats a name ending in a minus sign or a dash that looks like one,
+              with a number of its own or none, right before an underscore run around a number
+              that may carry a sign of its own, with a grounding or none
         WHEN it is checked with the name as a copy and without it
         THEN the masked scan reports what the plain scan reports, less the numbers the name holds
         """
