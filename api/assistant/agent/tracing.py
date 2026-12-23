@@ -50,6 +50,7 @@ import contextlib
 import functools
 import json
 import logging
+import re
 import threading
 import uuid
 from collections import OrderedDict
@@ -98,6 +99,9 @@ _MASKED_FIELDS = (
     *("name", "inputs", "outputs", "error", "extra"),
     *("events", "tags", "serialized", "attachments"),
 )
+
+# A control character as JSON writes it, except the whitespace ones.
+_ESCAPED_CONTROL = re.compile(r"\\(?:u00[01][0-9a-f]|b)")
 
 # The one client of the process. It batches traces on a background thread, so building
 # one per turn would start a thread per turn and lose the batching.
@@ -229,9 +233,14 @@ def _masked(op: _Op, roster: TurnRoster) -> _Op:
     return _Op(op.kind, kwargs)
 
 
-def _reads_other_script(text: str) -> bool:
-    """Whether a text holds another script, as written or as the panel shows it."""
-    return holds_other_script(text) or holds_other_script(as_shown(text))
+def _reads_other_script(dumped: str) -> bool:
+    """Whether a JSON text holds another script, as written or as the panel shows it.
+
+    JSON escapes a control character, which the panel does not show and which may stand inside
+    a reference, so the escapes are taken out before the references are decoded.
+    """
+    shown = as_shown(_ESCAPED_CONTROL.sub("", dumped))
+    return holds_other_script(dumped) or holds_other_script(shown)
 
 
 def _holds_other_script(ops: Sequence[_Op], roster: TurnRoster) -> bool:

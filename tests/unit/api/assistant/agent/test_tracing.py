@@ -1018,6 +1018,9 @@ class TestOtherScript:
                 id="numbered references",
             ),
             pytest.param("Karel Beneš", "q", "q", "&ZHcy;", "&ZHcy;", id="named reference"),
+            pytest.param(
+                "Karel Beneš", "q", "q", "&#10\x0144;", "&#10", id="control inside a reference"
+            ),
         ],
     )
     def test_another_script_anywhere_drops_the_trace_with_one_info_record(
@@ -1278,6 +1281,12 @@ class TestShownText:
             ),
             pytest.param(
                 [("Zdenka Vymyslena", "R&amp;D")],
+                "Zdenka of the r&amp;d unit",
+                "Expert 1 of the [position of Expert 1] unit",
+                id="stored reference in another case",
+            ),
+            pytest.param(
+                [("Zdenka Vymyslena", "R&amp;D")],
                 "R&amp;D",
                 "[position of Expert 1]",
                 id="stored reference alone",
@@ -1289,8 +1298,11 @@ class TestShownText:
                 id="one of two surnames",
             ),
             pytest.param([("Eta", "")], "&Eta;", "&Expert 1;", id="name of an entity"),
+            pytest.param(
+                [("Jan Müller", "")], "Mu&#776;ller", "Expert 1", id="accent of a letter not Czech"
+            ),
             pytest.param([_ZDENKA], "Zdenka Vymyslena&trade;", "Expert 1TM", id="trade mark after"),
-            pytest.param([("Jan Novak", "")], "Jan Novak&sup1;", "Expert 11", id="note after"),
+            pytest.param([("Jan Novak", "")], "Jan Novak&sup1;", "Expert 1 1", id="note after"),
             pytest.param(
                 [_ZDENKA, ("Jan Novak", "")],
                 "Zdenka&#8203;Vymyslena and Jan Novak",
@@ -1354,7 +1366,7 @@ class TestShownText:
             pytest.param([_ZDENKA], "Zd&#101;nka&trade;", "Expert 1TM", id="broken and glued"),
             pytest.param([_ZDENKA], "Vymyslena\u2122", "Expert 1TM", id="raw trade mark"),
             pytest.param(
-                [("Jan Novak", "")], "Novak\u00b9", "Expert 11", id="raw superscript digit"
+                [("Jan Novak", "")], "Novak\u00b9", "Expert 1 1", id="raw superscript digit"
             ),
             pytest.param([_ZDENKA], "Zdenka\ufdd1Vymyslena", "Expert 1Expert 1", id="noncharacter"),
             pytest.param(
@@ -1537,6 +1549,21 @@ class TestShownText:
         masked = tracing._mask_text(text, _experts(_ZDENKA))
 
         assert masked == _rows("Expert 2", "Expert 3") + "\nExpert 1"
+
+    def test_a_name_between_two_blocks_on_one_escaped_line_is_masked(self):
+        """
+        GIVEN two blocks that are blocks only once decoded, with escaped line breaks, and
+            between them a name that a reference to a sign touches
+        WHEN the string is masked
+        THEN the rows and the name have labels
+        """
+        block = _rows("Stranger Unknown", count_line="Number of opinions:&#32;")
+        text = f"{block}\nask Zdenka&trade; now\n{block}".replace("\n", "\\n")
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        rows = _rows("Expert 2")
+        assert masked == f"{rows}\nask Expert 1TM now\n{rows}".replace("\n", "\\n")
 
     @pytest.mark.parametrize(
         "block",

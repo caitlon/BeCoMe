@@ -660,13 +660,14 @@ position the model translates or paraphrases; a few words of a long position quo
 position is found only as a whole phrase); of a stranger's name that a block shows cut, a last word
 of fewer than four letters and whatever the cut hid (the rest of a word, or the words after it); a
 name split between two strings of a run; a name behind a reference that is encoded twice
-(`&amp;#90;`); a name inside an e-mail address, where a lower-case word of fewer than five letters
-stays (a name stored as `Jana` is matched only with its capital, so `jana.novakova@example.com`
-becomes `jana.Expert 1@example.com`); a name in the history that belongs to a project the turn did
-not fetch, unless it sits in an opinions block; and, in a project of more than 100 experts, the
-names of the rest outside an opinions block (their rows are still masked). A run that ends after its
-turn, for example when the client disconnects, is masked with the roster the turn had and sent
-behind that turn's runs; past the last 256 turns it is dropped.
+(`&amp;#90;`); a name or a position that the panel shows joined to a letter or a digit, as in
+`Novakx`; a name inside an e-mail address, where a lower-case word of fewer than five letters stays
+(a name stored as `Jana` is matched only with its capital, so `jana.novakova@example.com` becomes
+`jana.Expert 1@example.com`); a name in the history that belongs to a project the turn did not
+fetch, unless it sits in an opinions block; and, in a project of more than 100 experts, the names of
+the rest outside an opinions block (their rows are still masked). A run that ends after its turn,
+for example when the client disconnects, is masked with the roster the turn had and sent behind that
+turn's runs; past the last 256 turns it is dropped.
 
 ## Private corpus layer
 
