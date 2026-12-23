@@ -141,7 +141,7 @@ _QUANTITY_WORDS = (
 )
 _SECTION_TEXT = re.compile(
     r"[ \t*_\"'(\u201c\u201e\u00ab]*"
-    rf"(?!(?:{'|'.join(_QUANTITY_WORDS)})(?!\w))[^\W\d_]"
+    rf"(?!(?i:{'|'.join(_QUANTITY_WORDS)})(?!\w))[^\W\d_]"
 )
 _MARK_OR_INDENT = re.compile(
     rf" {{4}}| *(?:\t|>|{_BULLET_MARKER.pattern}|{_ORDERED_MARKER.pattern})"
