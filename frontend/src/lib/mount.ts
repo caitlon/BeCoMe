@@ -10,8 +10,8 @@ import { logger } from "@/lib/logger";
  * English visitor on the route it was rendered for and renders a fresh tree
  * otherwise (see shouldHydrate).
  *
- * The hydrating flag is set before hydrateRoot so that ThemeProvider, which reads
- * it once at mount, starts from what the server rendered.
+ * The hydrating flag is set before hydrateRoot because ThemeProvider, which starts from
+ * what the server rendered, and the assistant's mount in App.tsx read it once, at mount.
  */
 export function mountApp(rootElement: HTMLElement, tree: ReactNode, language: SupportedLanguage): void {
   if (shouldHydrate(rootElement, language, window.location.pathname)) {

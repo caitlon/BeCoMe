@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
 import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 
@@ -109,6 +110,20 @@ describe('components/assistant build gate', () => {
       const { AssistantEntry } = await import('@/components/assistant');
 
       expect(AssistantEntry).toBeNull();
+    });
+
+    it('loads its chunk at once and renders the panel only when the page is ready', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      const rootChunk = new LazyChunk();
+      vi.doMock('@/components/assistant/AssistantRoot', rootChunk.track(() => ({ default: () => <p>panel</p> })));
+      const Entry = (await import('@/components/assistant')).AssistantEntry!;
+
+      const { rerender } = render(<Entry pageReady={false} />, { wrapper: MemoryRouter });
+      await rootChunk.settle();
+      expect(screen.queryByText('panel')).not.toBeInTheDocument();
+      rerender(<Entry pageReady />);
+
+      expect(screen.getByText('panel')).toBeInTheDocument();
     });
   });
 
