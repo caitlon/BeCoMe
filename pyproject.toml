@@ -84,10 +84,11 @@ api = [
     "dnspython==2.9.2",
 ]
 assistant = [
-    # langgraph is intentionally absent: langchain allows only one minor version of it, so an exact
-    # pin of each would stop Dependabot, which moves one package at a time, from moving either.
-    # langchain pulls it in, uv.lock pins it, and our code never imports it directly.
-    # pgvector is intentionally absent: langchain-postgres 0.0.18 requires pgvector<0.4 and pulls it
+    # langgraph is intentionally absent: langchain allows only one minor version of it, so with an
+    # exact pin of each Dependabot, which moves one package at a time, cannot take the next minor.
+    # langchain pulls it in, uv.lock pins it, and our code never imports it directly. It moves with
+    # langchain, to the newest version langchain allows.
+    # pgvector is intentionally absent: langchain-postgres requires pgvector<0.4 and pulls it
     # in transitively; our code never imports it directly.
     # Keep this order: each package comes after the packages it depends on. Dependabot
     # bumps a group one package at a time in the order listed here, so a package listed
