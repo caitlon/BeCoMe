@@ -59,6 +59,7 @@
     "numbersFromExpertName": "From an expert's name, not the data: {{numbers}}",
     "numbersFromScaleUnit": "From the scale unit, not the data: {{numbers}}",
     "citationInvalid": "A citation points to no source.",
+    "citationInvalidNamed": "A citation points to no source: {{citations}}",
     "read": "Read: {{tools}}",
     "tools": {
       "search_docs": "documentation",

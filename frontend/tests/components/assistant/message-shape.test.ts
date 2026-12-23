@@ -145,6 +145,26 @@ describe('cleanChecks', () => {
     ).toEqual({ citations_valid: true, numbers_grounded: true, ungrounded_numbers: [] });
   });
 
+  it('keeps the brackets with no source, string entries only', () => {
+    const checks = { citations_valid: false, numbers_grounded: true, ungrounded_numbers: [] };
+
+    expect(cleanChecks({ ...checks, unknown_citations: ['[9]', 9, null, '[1, 9]'] })).toEqual({
+      ...checks,
+      unknown_citations: ['[9]', '[1, 9]'],
+    });
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['a string', '[9]'],
+    ['null', null],
+    ['an object', { 0: '[9]' }],
+  ])('leaves out the list of brackets that is %s', (_label, bad) => {
+    const checks = { citations_valid: false, numbers_grounded: true, ungrounded_numbers: [] };
+
+    expect(cleanChecks({ ...checks, unknown_citations: bad })).toStrictEqual(checks);
+  });
+
   it.each([
     ['undefined', undefined],
     ['an array', []],

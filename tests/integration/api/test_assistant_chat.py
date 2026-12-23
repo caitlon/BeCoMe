@@ -567,6 +567,7 @@ class TestModes:
                 "project_name_numbers": [],
                 "expert_name_numbers": [],
                 "scale_unit_numbers": [],
+                "unknown_citations": [],
             },
             "usage": {
                 "input_tokens": 10,

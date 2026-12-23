@@ -132,6 +132,11 @@ class AnswerChecks(BaseModel):
     the data, and the client shows them on a line of their own. A number is listed in one of
     these lists only when a text of that kind that the answer repeats holds it. The four lists
     share no number.
+
+    ``unknown_citations`` are the citations that name a source the answer does not have, each as
+    written, such as ``[1, 9]``, once. It is filled when ``citations_valid`` is false, so that the
+    client can say which bracket the warning means: the panel draws a marker only for a plain
+    ``[n]``.
     """
 
     citations_valid: bool
@@ -140,6 +145,7 @@ class AnswerChecks(BaseModel):
     project_name_numbers: list[str] = Field(default_factory=list)
     expert_name_numbers: list[str] = Field(default_factory=list)
     scale_unit_numbers: list[str] = Field(default_factory=list)
+    unknown_citations: list[str] = Field(default_factory=list)
 
 
 class TurnUsage(BaseModel):

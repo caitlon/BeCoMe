@@ -3,7 +3,13 @@
 import pytest
 
 from api.assistant.agent import checks
-from api.assistant.agent.checks import check_citations, find_ungrounded_numbers, strip_citations
+from api.assistant.agent.checks import (
+    check_citations,
+    find_ungrounded_numbers,
+    remove_citations,
+    strip_citations,
+    unknown_citations,
+)
 from tests.shared.timing import assert_linear_time
 from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
@@ -2072,3 +2078,72 @@ class TestUnderscoreEmphasis:
         """
         assert find_ungrounded_numbers("[4,-5]", []) == []
         assert find_ungrounded_numbers("[4,-_5]", []) == ["4", "-5"]
+
+
+class TestSquareBracketsInsideFullWidthOnes:
+    """A square bracket inside full-width ones is read on its own, as the panel draws it."""
+
+    def test_the_check_reads_it(self):
+        """
+        GIVEN an answer citing source 9, which was never given, inside full-width brackets
+        WHEN the citations are checked
+        THEN the answer fails and the square bracket is named
+        """
+        answer = "Claim \u3010see [9]\u3011."
+
+        assert check_citations(answer, {1}) is False
+        assert unknown_citations(answer, {1}) == ["[9]"]
+
+    def test_the_history_clean_up_removes_it(self):
+        """
+        GIVEN an earlier answer with a citation inside full-width brackets
+        WHEN its citations are stripped
+        THEN only the square bracket goes
+        """
+        assert strip_citations("\u3010see [9]\u3011") == "\u3010see  \u3011"
+
+    def test_the_number_check_does_not_read_its_number(self):
+        """
+        GIVEN an answer whose only digit is a citation inside full-width brackets
+        WHEN its numbers are checked against nothing
+        THEN none is reported
+        """
+        assert find_ungrounded_numbers("Claim \u3010see [9]\u3011.", []) == []
+
+    def test_the_removal_takes_what_the_check_reads(self):
+        """
+        GIVEN a source cited inside full-width brackets
+        WHEN the citations of the answer are removed, sources being hidden
+        THEN the square bracket goes, with the blank before it
+        """
+        assert remove_citations("\u3010see [1]\u3011", {1}) == "\u3010see\u3011"
+
+
+class TestUnknownCitations:
+    """The brackets that name a number with no source, as the answer writes them."""
+
+    def test_is_empty_when_every_number_is_a_source(self):
+        """
+        GIVEN an answer whose citations all name a source
+        WHEN the unknown citations are listed
+        THEN there is none
+        """
+        assert unknown_citations("See [1], [1-2] and [Source 2].", {1, 2}) == []
+
+    def test_lists_each_spelling_once_in_order_of_appearance(self):
+        """
+        GIVEN an answer that repeats brackets with no source, in two spellings of one number
+        WHEN the unknown citations are listed
+        THEN each spelling is there once, in the order of its first appearance
+        """
+        answer = "a [Source 9], b [1] c [4, 5] d [Source 9] e [9] f [4, 5]"
+
+        assert unknown_citations(answer, {1}) == ["[Source 9]", "[4, 5]", "[9]"]
+
+    def test_names_a_bracket_without_the_link_target_after_it(self):
+        """
+        GIVEN a citation with no source that is the text of a markdown link
+        WHEN the unknown citations are listed
+        THEN only the bracket is named
+        """
+        assert unknown_citations("See [9](https://example.org/a).", {1}) == ["[9]"]

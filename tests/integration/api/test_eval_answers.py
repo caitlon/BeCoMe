@@ -227,6 +227,7 @@ class TestRunEval:
             "project_name_numbers",
             "expert_name_numbers",
             "scale_unit_numbers",
+            "unknown_citations",
         }
         assert [(s["n"], s["has_url"]) for s in first["sources"]] == [(1, True), (2, False)]
         assert set(first["sources"][0]) == {"n", "title", "section", "layer", "has_url"}

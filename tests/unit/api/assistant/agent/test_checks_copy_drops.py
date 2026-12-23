@@ -51,10 +51,10 @@ _AS_PLAIN = [
     # The plain scan drops a link's target first: `9)1. 2. 2027` is no date there, and the copy
     # reaches from the target into the text after it, so it must read what the plain scan reads.
     _case("copy-reaches-out-of-a-link-target", "[x](https://x.y/z?9)1. 2. 2027", "/x.y/z?9)1. 2", []),
-    # A full-width bracket pairs with another as it stands, so a copy keeps it: masked, it would
-    # break the pair that hides the citation inside.
+    # A full-width bracket pairs with another as it stands, so a copy keeps it. A square bracket
+    # inside full-width ones is a citation, as the panel draws it, so its number is not reported.
     _case("copy-ends-in-a-fullwidth-bracket", "\u3010[1] Plan\u3010 x\u3011", "Plan\u3010", []),
-    _case("copy-ends-in-a-closing-fullwidth-bracket", "\u3010doc[1] Plan\u3011 x", "Plan\u3011", ["1"]),
+    _case("copy-ends-in-a-closing-fullwidth-bracket", "\u3010doc[1] Plan\u3011 x", "Plan\u3011", []),
     _case("copy-starts-in-a-citation-and-ends-in-a-fullwidth-bracket",
           "\u3010[Source 1, 3]ref\u3010 ; 4242 ; \u3011](. http:2027", "3]ref\u3010", ["4242", "2027"]),
     # The decoration characters that can stand before a number (a hyphen is its minus sign) are
@@ -135,7 +135,7 @@ _BESIDE = [
     _case("number-after-the-date-in-the-copy", "1. 2. 2027 Plan 5", "2027 Plan 5", ([], ["5"])),
     _case("iso-date-and-a-number-in-the-copy", "x 2027-05-17 Plan 5 y", "2027-05-17 Plan 5", ([], ["5"])),
     _case("copy-holds-the-closing-bracket", "[2, 3] Report 5", "3] Report 5", ([], ["5"])),
-    _case("copy-starts-with-a-closing-fullwidth-bracket", "\u3010doc[1]\u3011 Plan 5", "\u3011 Plan 5", (["1"], ["5"])),
+    _case("copy-starts-with-a-closing-fullwidth-bracket", "\u3010doc[1]\u3011 Plan 5", "\u3011 Plan 5", ([], ["5"])),
     _case("date-outside-a-url-that-holds-another", "see https://x.y/2027-05-17 and 1. 2. 2027 Plan 5", "2027 Plan 5", ([], ["5"])),
     _case("date-outside-a-url-before-it", "see 1. 2. 2027 Plan 5 at https://x.y/z", "2027 Plan 5", ([], ["5"])),
     _case("drop-in-the-middle-of-the-copy", "Plan 1. 2. 2027 x 5", "Plan 1. 2. 2027 x 5", ([], ["5"])),
@@ -238,7 +238,7 @@ _MASKED = [
         id="a-copy-in-a-citation-covers-the-kept-one-after-it",
     ),
     pytest.param(
-        "\u3010doc[1]\u3011 Plan 5", ["\u3011 Plan 5"], [], ["1"],
+        "\u3010doc[1]\u3011 Plan 5", ["\u3011 Plan 5"], [], [],
         id="copy-starts-with-a-closing-fullwidth-bracket",
     ),
 ]

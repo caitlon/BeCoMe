@@ -438,6 +438,19 @@ class TestAnswerChecks:
         assert dumped["expert_name_numbers"] == []
         assert dumped["scale_unit_numbers"] == []
 
+    def test_the_unknown_citations_default_to_empty_and_are_not_shared(self):
+        """
+        GIVEN checks built with the three original fields
+        WHEN they are read and dumped
+        THEN the list of unknown citations is empty, own to each check, and in the dump
+        """
+        first = AnswerChecks(citations_valid=True, numbers_grounded=True, ungrounded_numbers=[])
+        second = AnswerChecks(citations_valid=True, numbers_grounded=True, ungrounded_numbers=[])
+
+        first.unknown_citations.append("[9]")
+
+        assert second.model_dump()["unknown_citations"] == []
+
 
 class TestTurnTiming:
     """A turn's timing says how long it took, and when the first token came."""
