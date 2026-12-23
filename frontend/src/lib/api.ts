@@ -3,6 +3,7 @@ import {
   AuthResponse,
   Project,
   ProjectWithRole,
+  ProjectListItem,
   Opinion,
   CalculationResult,
   Invitation,
@@ -607,12 +608,12 @@ class ApiClient {
   }
 
   // Projects
-  async getProjects(params?: { limit?: number; offset?: number }): Promise<ProjectWithRole[]> {
+  async getProjects(params?: { limit?: number; cursor?: string }): Promise<ProjectListItem[]> {
     const query = new URLSearchParams();
     if (params?.limit !== undefined) query.set('limit', String(params.limit));
-    if (params?.offset !== undefined) query.set('offset', String(params.offset));
+    if (params?.cursor !== undefined) query.set('cursor', params.cursor);
     const suffix = query.size > 0 ? `?${query.toString()}` : '';
-    return this.request<ProjectWithRole[]>(`/projects${suffix}`);
+    return this.request<ProjectListItem[]>(`/projects${suffix}`);
   }
 
   async getProject(id: string): Promise<ProjectWithRole> {

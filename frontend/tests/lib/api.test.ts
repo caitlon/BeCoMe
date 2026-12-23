@@ -1861,11 +1861,11 @@ describe('ApiClient', () => {
       expect(url).toMatch(/\/projects$/);
     });
 
-    it('appends limit and offset when provided', async () => {
-      await api.getProjects({ limit: 24, offset: 48 });
+    it('appends limit and the url-encoded cursor when provided', async () => {
+      await api.getProjects({ limit: 24, cursor: 'a+b/c&d=e' });
 
       expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('/projects?limit=24&offset=48'),
+        expect.stringContaining('/projects?limit=24&cursor=a%2Bb%2Fc%26d%3De'),
         expect.anything()
       );
     });

@@ -101,6 +101,10 @@ export interface ProjectWithRole extends Project {
   role: 'admin' | 'expert';
 }
 
+export interface ProjectListItem extends ProjectWithRole {
+  cursor: string;
+}
+
 export interface ProjectDisposition {
   project_id: string;
   action: 'transfer' | 'delete';
