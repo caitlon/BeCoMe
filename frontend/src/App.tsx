@@ -13,7 +13,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageLoader } from "@/components/PageLoader";
 import { lazyPage } from "@/lib/lazy-page";
 import { createQueryClient } from "@/lib/queryClient";
-import { AssistantProvider, AssistantEntry } from "@/components/assistant";
+import { AssistantProvider, AssistantEntry, useProjectsLeftElsewhere } from "@/components/assistant";
 
 const Landing = lazyPage(() => import("./pages/Landing"));
 const Login = lazyPage(() => import("./pages/Login"));
@@ -39,6 +39,9 @@ const queryClient = createQueryClient();
 /** The assistant's mount outside the routes. A panel that failed to render is tried again on the next page. */
 function AssistantMount() {
   const { pathname } = useLocation();
+  // Outside the boundary: a project left in another tab is also erased here when the panel has
+  // crashed or did not load.
+  useProjectsLeftElsewhere();
   if (!AssistantEntry) return null;
   // A reset touches only a boundary that has caught an error, so a healthy panel keeps its draft
   // and its running answer.

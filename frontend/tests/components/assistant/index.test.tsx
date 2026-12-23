@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, renderHook, screen } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
+import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 
 // Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
@@ -549,6 +550,120 @@ describe('components/assistant build gate', () => {
       result.current('project-9');
 
       expect(window.sessionStorage.getItem(KEY)).not.toBeNull();
+    });
+  });
+
+  describe('a project left, told between tabs', () => {
+    const PROJECT = '3f2a9c1e-7b4d-4e8a-9c2f-1a5b6d7e8f90';
+    const CHANNEL = 'become-assistant';
+    const LEFT = { type: 'project-left', projectId: PROJECT };
+
+    async function importHarness() {
+      const { AssistantProvider, useForgetAssistantProject, useProjectsLeftElsewhere } = await import(
+        '@/components/assistant'
+      );
+      const { useAssistantUI } = await import('@/contexts/AssistantUIContext');
+
+      function Harness() {
+        useProjectsLeftElsewhere();
+        const { projectId, openAssistant } = useAssistantUI();
+        const forget = useForgetAssistantProject();
+        return (
+          <>
+            <span data-testid="panel-project">{projectId ?? 'none'}</span>
+            <button onClick={() => openAssistant(PROJECT)}>open</button>
+            <button onClick={() => forget(PROJECT)}>forget</button>
+          </>
+        );
+      }
+      return () => (
+        <AssistantProvider>
+          <Harness />
+        </AssistantProvider>
+      );
+    }
+
+    beforeEach(() => {
+      FakeBroadcastChannel.reset();
+      vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('is heard by the listener of another tab', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      const Harness = await importHarness();
+      render(<Harness />);
+      // Another copy of the module, as another tab has one.
+      vi.resetModules();
+      const otherTab = await import('@/components/assistant/project-left-broadcast');
+      const heard = vi.fn();
+      const stopListening = otherTab.listenForProjectsLeft(heard);
+
+      await userEvent.click(screen.getByText('forget'));
+
+      expect(heard).toHaveBeenCalledExactlyOnceWith(PROJECT);
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
+      stopListening();
+    });
+
+    it('is not heard by the tab that announced it', async () => {
+      const { announceProjectLeft, listenForProjectsLeft } = await import(
+        '@/components/assistant/project-left-broadcast'
+      );
+      const heard = vi.fn();
+      const stopListening = listenForProjectsLeft(heard);
+
+      announceProjectLeft(PROJECT);
+
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
+      expect(heard).not.toHaveBeenCalled();
+      stopListening();
+    });
+
+    it('keeps one channel while the panel changes its project, and closes it with the listener', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      const Harness = await importHarness();
+      const { unmount } = render(<Harness />);
+      const channel = FakeBroadcastChannel.firstOpen(CHANNEL);
+      expect(channel).toBeDefined();
+      const otherTab = new FakeBroadcastChannel(CHANNEL);
+
+      await userEvent.click(screen.getByText('open'));
+      expect(FakeBroadcastChannel.firstOpen(CHANNEL)).toBe(channel);
+      expect(FakeBroadcastChannel.openCount(CHANNEL)).toBe(2);
+      // The listener knows the project the panel has now, not the one it was mounted with.
+      act(() => otherTab.postMessage(LEFT));
+      expect(screen.getByTestId('panel-project')).toHaveTextContent('none');
+
+      unmount();
+      expect(FakeBroadcastChannel.openCount(CHANNEL)).toBe(1);
+      otherTab.close();
+    });
+
+    it('is not posted by a tab that has no channel open', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      const Harness = await importHarness();
+      const { announceProjectLeft } = await import('@/components/assistant/project-left-broadcast');
+      const { unmount } = render(<Harness />);
+      unmount();
+
+      announceProjectLeft(PROJECT);
+
+      expect(FakeBroadcastChannel.posted).toEqual([]);
+    });
+
+    it('opens no channel and posts nothing in a build without the flag', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', '');
+      const Harness = await importHarness();
+      render(<Harness />);
+
+      await userEvent.click(screen.getByText('forget'));
+
+      expect(FakeBroadcastChannel.openCount(CHANNEL)).toBe(0);
+      expect(FakeBroadcastChannel.posted).toEqual([]);
     });
   });
 });

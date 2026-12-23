@@ -14,11 +14,11 @@ const STORAGE_BASE = "assistant-chat";
  */
 export const STORAGE_PREFIX = `${STORAGE_BASE}:v1`;
 
-// Bumped per key by removeAssistantProjectHistory(). A thread remembers the value of its
-// key it was loaded under and stops writing once that value is out of date, so a removal
-// cannot be undone by a thread that is still mounted for that project (the panel keeps the
-// project it was opened for while the page navigates away).
-const keyGenerations = new Map<string, number>();
+// Bumped per project by removeAssistantProjectHistory(). A thread remembers the value for
+// its key's project it was loaded under and stops writing once that value is out of date, so
+// a removal cannot be undone by a thread that is still mounted for that project (the panel
+// keeps the project it was opened for while the page navigates away).
+const projectGenerations = new Map<string, number>();
 
 // Bumped by clearAssistantHistory(). A thread remembers the value it was loaded
 // under and stops writing once that value is out of date, so a sign-out cannot be
@@ -30,7 +30,8 @@ export function storageKeyFor(userId: string, projectId: string | null): string 
 }
 
 export function generationOf(key: string): number {
-  return keyGenerations.get(key) ?? 0;
+  // The last part of a key is its project id, a UUID, which holds no colon.
+  return projectGenerations.get(key.slice(key.lastIndexOf(":") + 1)) ?? 0;
 }
 
 export function currentHistoryEpoch(): number {
@@ -38,17 +39,14 @@ export function currentHistoryEpoch(): number {
 }
 
 /**
- * Removes one project's conversation of one user, for leaving, deleting or losing access to
- * the project (a 404 from the project page or the assistant feed).
+ * Removes one project's conversations, for leaving, deleting or losing access to the project
+ * (a 404 from the project page or the assistant feed). It goes by the project alone, so it
+ * also works before the session is known: a tab holds only its own user's conversations,
+ * since sign-in removes the others.
  */
-export function removeAssistantProjectHistory(userId: string, projectId: string): void {
-  const key = storageKeyFor(userId, projectId);
-  keyGenerations.set(key, generationOf(key) + 1);
-  try {
-    window.sessionStorage.removeItem(key);
-  } catch {
-    // Nothing was stored that could be removed.
-  }
+export function removeAssistantProjectHistory(projectId: string): void {
+  projectGenerations.set(projectId, (projectGenerations.get(projectId) ?? 0) + 1);
+  removeConversationsExcept((key) => !key.endsWith(`:${projectId}`));
 }
 
 function removeConversationsExcept(isKept: (key: string) => boolean): void {

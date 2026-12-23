@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { useState } from 'react';
 
 // The assistant hooks are chosen when components/assistant is first imported, so the
 // flag is set before any import below runs.
@@ -9,13 +10,15 @@ afterAll(() => {
   vi.unstubAllEnvs();
 });
 import { QueryClient } from '@tanstack/react-query';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import ProjectDetail from '@/pages/ProjectDetail';
 import { HttpError } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
+import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
+import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import {
   createProject,
@@ -57,11 +60,12 @@ const { mockApi, mockToast, mockUser, mockNavigate, mockDownloadBlob } = vi.hois
 }));
 
 // Mock useParams
+const address = vi.hoisted(() => ({ id: 'project-1' }));
 vi.mock('react-router', async () => {
   const actual = await vi.importActual('react-router');
   return {
     ...actual,
-    useParams: () => ({ id: 'project-1' }),
+    useParams: () => address,
     useNavigate: () => mockNavigate,
   };
 });
@@ -1505,11 +1509,24 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
     await user.click(within(dialog).getByRole('button', { name: /delete/i }));
   };
 
+  const LEFT = { type: 'project-left', projectId: 'project-1' };
+  let stopListening: () => void;
+
   beforeEach(() => {
     vi.clearAllMocks();
     window.sessionStorage.clear();
     seedHistory();
     defaultSetup();
+    // The tab's channel, which App.tsx keeps open.
+    FakeBroadcastChannel.reset();
+    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+    stopListening = listenForProjectsLeft(() => {});
+  });
+
+  afterEach(() => {
+    stopListening();
+    vi.unstubAllGlobals();
+    address.id = 'project-1';
   });
 
   describe('leaving', () => {
@@ -1526,7 +1543,8 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
       await leave(userEvent.setup());
 
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects'));
-      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]);
+      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]);
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     });
 
     it('keeps the history when leaving fails', async () => {
@@ -1537,9 +1555,11 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
 
       await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
       expect(storedKeys()).toEqual(ALL_KEYS);
+      expect(FakeBroadcastChannel.posted).toEqual([]);
     });
 
-    it('makes the panel forget the project it was opened for', async () => {
+    it.each(['project-1', 'PROJECT-1'])('forgets a project whose address is %s', async (id) => {
+      address.id = id;
       const user = userEvent.setup();
       mockApi.leaveProject.mockResolvedValue(undefined);
 
@@ -1549,6 +1569,8 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
       await leave(user);
 
       await waitFor(() => expect(screen.getByLabelText('panel project')).toHaveTextContent('none'));
+      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]);
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     });
 
     it('leaves a panel that was opened for another project alone', async () => {
@@ -1572,7 +1594,8 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
       await deleteProject(userEvent.setup());
 
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/projects'));
-      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]);
+      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]);
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     });
 
     it('keeps the history when deleting fails', async () => {
@@ -1583,6 +1606,7 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
 
       await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' })));
       expect(storedKeys()).toEqual(ALL_KEYS);
+      expect(FakeBroadcastChannel.posted).toEqual([]);
     });
 
     it('makes the panel forget the project it was opened for', async () => {
@@ -1608,7 +1632,8 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
 
       await mount();
 
-      await waitFor(() => expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]));
+      await waitFor(() => expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]));
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     });
 
     it('makes the panel forget the project it was opened for', async () => {
@@ -1633,13 +1658,50 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
       mockApi.getProject.mockRejectedValue(new HttpError('Not found', 404));
 
       renderWithPanel();
-      await waitFor(() => expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]));
+      await waitFor(() => expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]));
       window.sessionStorage.setItem(OWN, '[]');
       // Opening the panel changes the forget callback the page holds.
       await user.click(await screen.findByRole('button', { name: /open panel/i }));
 
       expect(screen.getByLabelText('panel project')).toHaveTextContent('project-1');
       expect(storedKeys()).toContain(OWN);
+    });
+
+    it('does not forget again, when the page is opened anew, a 404 that a refetch had met', async () => {
+      const user = userEvent.setup();
+      mockApi.getProject
+        .mockResolvedValueOnce(createProjectWithRole({ id: 'project-1', name: 'Test Project', role: 'expert' }))
+        .mockRejectedValue(new HttpError('Not found', 404));
+      // A failed leave refetches the project, which is how the page learns the access is gone.
+      mockApi.leaveProject.mockRejectedValue(new HttpError('Bad request', 400));
+      // Stands for going to another page and back: the query cache, with its 404, stays. Clicked
+      // through fireEvent, since the leave dialog is still open after the refused leave.
+      const Page = () => {
+        const [open, setOpen] = useState(true);
+        return (
+          <>
+            <button onClick={() => setOpen((shown) => !shown)}>toggle page</button>
+            {open && <ProjectDetail />}
+          </>
+        );
+      };
+      render(
+        <AssistantUIProvider>
+          <Page />
+        </AssistantUIProvider>
+      );
+      await leave(user);
+      await waitFor(() => expect(storedKeys()).not.toContain(OWN));
+      const requests = mockApi.getProject.mock.calls.length;
+      fireEvent.click(screen.getByText('toggle page'));
+      window.sessionStorage.setItem(OWN, '[]');
+      mockApi.getProject.mockReturnValue(new Promise(() => {}));
+
+      fireEvent.click(screen.getByText('toggle page'));
+
+      await waitFor(() => expect(mockApi.getProject.mock.calls.length).toBeGreaterThan(requests));
+      expect(storedKeys()).toContain(OWN);
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     });
 
     it.each([500, 401, 403])('keeps the history when the project answers %i', async (status) => {
@@ -1681,7 +1743,7 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
       renderWithPanel();
       await leave(userEvent.setup());
 
-      await waitFor(() => expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]));
+      await waitFor(() => expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]));
       expect(mockNavigate).not.toHaveBeenCalled();
     });
   });

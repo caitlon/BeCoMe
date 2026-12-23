@@ -346,7 +346,11 @@ without a request. A sign-in posts `signed-in`, and the other tabs re-read the s
 carries its type and nothing else, never a user id, email or token. A browser without
 `BroadcastChannel` falls back to each tab noticing at its own next request. A tab that was not open
 hears nothing. When it is opened again and finds another account signed in, it removes the
-assistant's conversations of every other account from its storage.
+assistant's conversations of every other account from its storage. Leaving or deleting a
+project, or a 404 on its project page, posts the project's id on a second channel of the same
+origin, `become-assistant`, and every open tab then erases its conversation of that project. A
+message without a project's id in the right form is ignored. The id stands in the page address
+and in the storage key already.
 
 Reading the `sid` deliberately skips expiry, revocation, and the per-user cutoff
 (`session_id_from_access_token`). It still verifies the signature, but the rest is the

@@ -1,14 +1,15 @@
-import { useCallback, useEffect, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AssistantUIProvider, useAssistantUI } from "@/contexts/AssistantUIContext";
-import { registerSignInListener, registerSignOutListener, useAuth } from "@/contexts/AuthContext";
+import { registerSignInListener, registerSignOutListener } from "@/contexts/AuthContext";
 import { retriedChunk } from "@/lib/retried-chunk";
 import {
   clearAssistantHistory,
   keepAssistantHistoryOf,
   removeAssistantProjectHistory,
 } from "./history-storage";
+import { announceProjectLeft, listenForProjectsLeft } from "./project-left-broadcast";
 
 /**
  * Build-time kill switch for the whole assistant feature,
@@ -164,17 +165,28 @@ export const useAssistantProjectScope: (projectId: string | undefined) => void =
   ? useProjectScope
   : () => {};
 
-function useForgetProject(): (projectId: string) => void {
-  const { user } = useAuth();
-  const userId = user?.id;
+/** This tab's own part of forgetting a project. */
+function useForgetProjectHere(): (projectId: string) => void {
   const { projectId: panelProjectId, forgetProject } = useAssistantUI();
 
   return useCallback(
     (projectId: string) => {
-      if (userId) removeAssistantProjectHistory(userId, projectId);
+      removeAssistantProjectHistory(projectId);
       if (panelProjectId === projectId) forgetProject();
     },
-    [userId, panelProjectId, forgetProject]
+    [panelProjectId, forgetProject]
+  );
+}
+
+function useForgetProject(): (projectId: string) => void {
+  const forgetHere = useForgetProjectHere();
+
+  return useCallback(
+    (projectId: string) => {
+      forgetHere(projectId);
+      announceProjectLeft(projectId);
+    },
+    [forgetHere]
   );
 }
 
@@ -184,10 +196,31 @@ const noopForget = (): void => {};
  * For a project the user no longer belongs to (left, deleted, or access lost): drops its
  * conversation from this tab and, when the panel was opened for it, makes the panel
  * forget the project. A conversation still mounted for it cannot write the key
- * back (history-storage.ts). Chosen at module load like everything above: a build
- * without the flag gets a constant no-op and the hook body is dropped.
+ * back (history-storage.ts). The other tabs are told to do the same. Chosen at module
+ * load like everything above: a build without the flag gets a constant no-op and the
+ * hook body is dropped.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- a hook gated by the same build flag as the exports above
 export const useForgetAssistantProject: () => (projectId: string) => void = enabled
   ? useForgetProject
   : () => noopForget;
+
+function useLeftElsewhere(): void {
+  const forgetHere = useForgetProjectHere();
+  // Read through a ref: the callback changes with the panel's project, which is no reason to
+  // close the channel and open another.
+  const forgetHereRef = useRef(forgetHere);
+  useEffect(() => {
+    forgetHereRef.current = forgetHere;
+  }, [forgetHere]);
+
+  useEffect(() => listenForProjectsLeft((projectId) => forgetHereRef.current(projectId)), []);
+}
+
+/**
+ * Listens while mounted for a project that another tab reports as left, deleted or lost, and
+ * drops it from this tab the same way, without reporting it again. A build without the flag
+ * gets a constant no-op and the hook body is dropped.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- a hook gated by the same build flag as the exports above
+export const useProjectsLeftElsewhere: () => void = enabled ? useLeftElsewhere : () => {};
