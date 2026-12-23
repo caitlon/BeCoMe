@@ -90,13 +90,16 @@ _YEAR = rf"(?:{_digit(1, 1)}\d|{_digit(2, 2)}{_digit(0, 1)})\d{{2}}"
 _MONTH = rf"(?:{_digit(0, 0)}{_digit(1, 9)}|{_digit(1, 1)}{_digit(0, 2)})"
 _DAY = rf"(?:{_digit(0, 0)}{_digit(1, 9)}|{_digit(1, 2)}\d|{_digit(3, 3)}{_digit(0, 1)})"
 _ISO_REST = rf"-{_MONTH}-{_DAY}(?!\d)"
-# The time of an ISO date goes with it: hours and minutes, then seconds and a zone or neither. Any
+# The time of an ISO date goes with it: hours and minutes, with or without seconds and a zone. Any
 # other text joined to the date (``T10:30.7001``, ``T10:30-5``) is read as if the date stood alone,
 # and so is a time whose last digits belong to an amount (``T12:50 000``, ``T10:50 %``).
 _HOUR = rf"(?:{_digit(0, 1)}\d|{_digit(2, 2)}{_digit(0, 3)})"
 _SIXTY = rf"{_digit(0, 5)}\d"
 _ZONE = rf"(?:Z|[+-](?:{_digit(0, 0)}\d|{_digit(1, 1)}{_digit(0, 4)})(?::?{_SIXTY})?)"
-_TIME_END = r"(?!\w|[.,:+\-]\d|[ \u00a0\u202f]?%|[ \u00a0\u202f]\d{3}(?!\d))"
+_TIME_END = (
+    r"(?!_*[^\W_]|[.,:+\-]\d"
+    r"|(?<=\d)(?:[ \u00a0\u202f]?[%\u2030]|[ \u00a0\u202f]\d{3}(?!\d)))"
+)
 _ISO_TIME = rf"T{_HOUR}:{_SIXTY}(?::{_SIXTY})?{_ZONE}?{_TIME_END}"
 # A dotted date may hold a space after a dot, a no-break one included.
 _DATE_SPACE = "[ \u00a0\u202f]"

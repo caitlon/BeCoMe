@@ -250,8 +250,9 @@ without calling any model.
   7001, and so does `on 1. 1. 7001`, along with the 1. Within those bounds nothing tells a date from
   such a list, so `1. 1. 2000` is always a date, also where the panel shows a list whose text is
   2000. The space after a dot may be a no-break one. The time joined to an ISO date goes with it:
-  hours and minutes, then seconds and a zone or neither (`2027-05-17T10:30:00+02:00`). Anything else
-  after the date is checked, a fraction of a second included.
+  hours and minutes, with or without seconds and a zone (`2027-05-17T10:30:00+02:00`). Anything else
+  after the date is checked: a fraction of a second, and a time whose last digits belong to an
+  amount (`2027-05-17T12:50 000`, `2027-05-17T10:50 %`).
 
   The check reads as text, and so checks, whatever the panel shows as text: a line that joins the
   paragraph above it (`The total is`, then `3. Million` on the next line, because a number other
