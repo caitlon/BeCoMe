@@ -383,6 +383,51 @@ class TestFindUngroundedNumbers:
         """
         assert find_ungrounded_numbers("It is 1 0000", ["1 and 0000"]) == []
 
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            ("In Q3 250 000 CZK was spent.", ["250 000"]),
+            ("For A1 120 units.", ["120"]),
+            ("Option B2 100 %.", ["100"]),
+            ("Q12\u00a0345 678", ["345 678"]),
+            ("**Q3** 250 000", ["250 000"]),
+            ("Q3 250,5", ["250,5"]),
+            ("A1 120 A2 130", ["120", "130"]),
+            ("m2 500", ["500"]),
+            ("Q3 250 000km", []),
+            ("x_1 200", ["200"]),
+            ("\u00fasek3 250 000", ["250 000"]),
+        ],
+    )
+    def test_the_digits_that_end_a_word_open_no_thousands_group(
+        self, answer: str, expected: list[str]
+    ):
+        """
+        GIVEN a word that ends in a digit, a space and a number
+        WHEN the grounding has nothing
+        THEN the number after the word is reported as it is written, unless a letter is glued
+             to it
+        """
+        assert find_ungrounded_numbers(answer, []) == expected
+
+    def test_a_grounding_number_after_a_word_with_a_digit_is_read_without_that_digit(self):
+        """
+        GIVEN a grounding that writes Q3 250 000
+        WHEN the answer says 250 000, and then 3250000
+        THEN the first is grounded and the second is flagged
+        """
+        assert find_ungrounded_numbers("It is 250 000", ["Q3 250 000"]) == []
+        assert find_ungrounded_numbers("It is 3250000", ["Q3 250 000"]) == ["3250000"]
+
+    def test_an_amount_glued_to_its_currency_grounds_no_part_of_itself(self):
+        """
+        GIVEN a grounding that writes an amount right after its currency
+        WHEN the answer states the last group of that amount
+        THEN it is flagged, as the group is no number of its own
+        """
+        assert find_ungrounded_numbers("It is 0", ["CZK5 000"]) == ["0"]
+        assert find_ungrounded_numbers("It is 500", ["K\u010d12 500"]) == ["500"]
+
     def test_comma_thousands_with_a_dot_decimal_are_one_number(self):
         """
         GIVEN 1,234.56
@@ -1567,7 +1612,14 @@ class TestUnitsThatHoldDigits:
 
     @pytest.mark.parametrize(
         "glued",
-        ["5,737bc", "5 000km", "12 250m2", "1\u00a0000kg", "Qwen3,5", "v1,2,3", "3,5x2"],
+        [
+            *("5,737bc", "5 000km", "12 250m2", "1\u00a0000kg", "Qwen3,5", "v1,2,3", "3,5x2"),
+            *("CZK5 000", "CZK1 250 000", "x10 000", "A1 050"),
+            *("K\u010d12 500", "k\u010d12 500", "Kc12 500", "z\u014212 500", "zl12 500"),
+            *("CZK12 500", "czk12 500", "EUR12 500", "USD12 500", "GBP12 500", "PLN12 500"),
+            *("HUF12 500", "CHF12 500", "SEK12 500", "NOK12 500", "DKK12 500", "UAH12 500"),
+            *("RUB12 500", "JPY12 500", "CNY12 500"),
+        ],
     )
     def test_a_grouped_or_comma_number_glued_to_letters_is_not_cut_in_pieces(self, glued: str):
         """

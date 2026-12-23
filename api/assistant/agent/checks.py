@@ -251,6 +251,20 @@ _LINK_AFTER = re.compile(r"\([^()\[\]\s]*\)")
 # The spaces that may group thousands: a space, a no-break space, a narrow no-break space.
 _SPACE = "[ \u00a0\u202f]"
 _ZERO_LED_GROUP = re.compile(r"0\d\d")
+# The currencies that are written with letters, a closed list, read in any case. ``Euro`` is left
+# out, as ``Euro 6`` is a name.
+_CURRENCY_NAMES = (
+    *("K\u010d", "Kc", "z\u0142", "zl", "CZK", "EUR", "USD", "GBP", "PLN", "HUF", "CHF"),
+    *("SEK", "NOK", "DKK", "UAH", "RUB", "JPY", "CNY"),
+)
+# Where a number with groups of thousands may start. The digits that end a word (``Q3 250 000``)
+# are no part of the number after it, unless the word is a currency (``CZK5 000``) or the next group
+# starts with 0, as no number does (``x10 000``): the whole is then one number glued to a word.
+_GROUPS_START = (
+    rf"(?=\d)(?:(?<![^\W\d])|(?=\d{{1,3}}{_SPACE}0)|"
+    + "|".join(rf"(?<=(?<![^\W\d_])(?i:{name}))" for name in _CURRENCY_NAMES)
+    + ")"
+)
 _LETTER_OR_UNDERSCORE = re.compile(r"[^\W\d]")
 # What a reader takes for a minus right before a number: the hyphen-minus, the minus sign, and the
 # dashes and hyphens that look like one (U+2010 to U+2015, the small, full-width, raised, modifier
@@ -474,7 +488,7 @@ def _read_plain(text: str) -> list[list[Decimal]]:
 # wins): the pattern of each, and the function that reads what it matched.
 _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
     "spaced": (
-        rf"\d{{1,3}}(?:{_SPACE}\d{{3}})+(?!\d)(?:[.,]\d+)?",
+        rf"{_GROUPS_START}\d{{1,3}}(?:{_SPACE}\d{{3}})+(?!\d)(?:[.,]\d+)?",
         _read_spaced,
     ),
     "grouped": (
@@ -541,7 +555,9 @@ def _scan_numbers(text: str) -> list[_Token]:
     A token next to a letter or an underscore (``Qwen3``, ``1st``, ``H2O``) is not a
     number. The answer reaches this scan with the underscores that the chat panel takes for
     emphasis marks already taken out (see :func:`_underscore_marks`), so the underscore that is
-    left next to a number is one that cannot be one: ``a_1``, ``x_2027``, ``foo_7000_bar``.
+    left next to a number is one that cannot be one: ``a_1``, ``x_2027``, ``foo_7000_bar``. The
+    number after such a word and a space is one of its own (``Q3 250 000``, see
+    ``_GROUPS_START``).
 
     :param text: The text to scan.
     :return: The number tokens, in reading order.

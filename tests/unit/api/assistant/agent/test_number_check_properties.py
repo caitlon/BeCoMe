@@ -82,6 +82,10 @@ _NAME_TOKENS = [
     "st.", "COVID-19", "\u2212", "**", '"', "$", "\u20ac",
 ]
 _NUMBERS = ["1", "2", "3", "5", "7", "9", "12", "17", "42", "99", "2027", "1999", "7351", "100", "3.14"]
+# Words that end in a digit, and the numbers written right after them. ``250 000`` holds a space, so
+# it is kept out of ``_NUMBERS``: a link target with a space makes no link, and its number is read.
+_DIGIT_WORDS = ["Q3", "A1"]
+_LONG_NUMBERS = ["100", "250", "250 000"]
 _URLS = [
     "http://x.y/page?id=5", "https://x.y/a?7", "https://x.y/z(77)", "https://x.y/z[ 7]",
     "http://x.y", "https://x.y/Budget 2027", "https://x.y/2027-05-17", "https://x.y/1.2.2027",
@@ -126,6 +130,7 @@ _ORDINAL_PIECES = [
 ]
 _WORDS = [
     "and", "gave", "Pilot", "v2", "is", "total", "COVID-19", "Qwen3", "a.b", "\u3010", "\u3011",
+    "Q3", "A1",
 ]
 # The underscore runs that wrap a stated number: the panel shows it in italic, in bold or in both.
 _MARKS = ["_", "__", "___"]
@@ -274,6 +279,7 @@ def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
         st.sampled_from(_MARKERS),
         st.sampled_from(_ORDINAL_PIECES),
         st.sampled_from(_WORDS),
+        st.builds("{} {}".format, st.sampled_from(_DIGIT_WORDS), st.sampled_from(_LONG_NUMBERS)),
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
         st.tuples(st.sampled_from(_MARKS), st.sampled_from(_NUMBERS)).map(
