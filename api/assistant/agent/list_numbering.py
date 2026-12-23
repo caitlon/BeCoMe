@@ -27,6 +27,7 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
+from html import unescape
 from itertools import accumulate, pairwise
 from typing import Literal, NamedTuple
 
@@ -34,6 +35,8 @@ from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock, blockquote
 from markdown_it.token import Token
 from markdown_it.utils import EnvType
+
+from api.utils.invisible import strip_invisible
 
 # The block structure of an answer, read as the chat panel reads it: CommonMark, as micromark
 # (react-markdown) parses it, so that a number is list numbering exactly where the panel shows a
@@ -163,6 +166,9 @@ _MISREAD_PREFIX = re.compile(
 # (nothing yet, an address in angle brackets, an address and the start of a title).
 _WHOLE_TARGET = re.compile(r"[ \t]*[^ \t<][^ \t]*[ \t]*\Z")
 _OPEN_TARGET = re.compile(r"[ \t]*(?:\Z|<|[^ \t]+[ \t]+[\"'(])")
+# A character reference, and the most characters of a line that a date with such parts may take.
+_REFERENCE = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z0-9]{1,31});")
+_DATE_LENGTH = 200
 # A bracket that may open or close a label, once the escaped characters are read past.
 _LABEL_BRACKET = re.compile(r"\\.|[\[\]]")
 # A line that may close the label of a definition: what is left of the label, then the rest.
@@ -788,7 +794,7 @@ class _ListReader:
             found = _match_item(text, position, previous)
             if found:
                 start, position = found.start(), _skip(_BEFORE_MARKER, text, found.end())
-        return bool(self.date.match(text, start))
+        return _starts_date(self.date, text, start)
 
     def _refuse(self, current: _OpenList, token: Token, line: int, empty: bool) -> bool:
         """Tell whether the panel shows an item as text, and count it when it does."""
@@ -1109,7 +1115,7 @@ class _MarkerReader:
         :param numbering: Whether it is numbering.
         """
         line, base = self.lines[number], self.starts[number]
-        if self.date.match(line, start):
+        if _starts_date(self.date, line, start):
             marker = _Marker(base + start, base + stop, base + stop, False)
         else:
             end = _skip(_BLANKS_AFTER_MARKER, line, stop)
@@ -1134,7 +1140,7 @@ class _MarkerReader:
                 return None
             if item.ordered:
                 self._add(number, found.start(), found.end(), item.numbering)
-                if self.date.match(line, found.start()):
+                if _starts_date(self.date, line, found.start()):
                     return None
             position = _skip(_BEFORE_MARKER, line, found.end())
             if line[: found.start()].strip() and "\t" in line[found.end() : position]:
@@ -1155,9 +1161,24 @@ class _MarkerReader:
         last = self.last_title
         counted = value == 1 or (last is not None and value in (last, last + 1))
         start = position + offset
-        if counted and not self.date.match(line, start):
+        if counted and not _starts_date(self.date, line, start):
             self.last_title = value
         self._add(number, start, start + len(digits) + 1, counted)
+
+
+def _starts_date(date: re.Pattern[str], line: str, start: int) -> bool:
+    """Tell whether a dotted date starts at a number, as the panel shows the line.
+
+    :param date: The pattern of a dotted date.
+    :param line: The line, as it is written.
+    :param start: Where the number starts. What stands before it (a blank, a mark of a quote, of
+        emphasis or of a heading) is no part of a date.
+    :return: Whether the pattern matches there once the character references are decoded.
+    """
+    piece = line[start : start + _DATE_LENGTH]
+    if "&" in piece:
+        piece = strip_invisible(_REFERENCE.sub(lambda found: unescape(found[0]), piece))
+    return bool(date.match(piece))
 
 
 def _match_item(line: str, position: int, item: _ListItem) -> re.Match[str] | None:

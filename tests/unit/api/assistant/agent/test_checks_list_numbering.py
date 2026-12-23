@@ -319,6 +319,16 @@ _DATA = [
     _case("a-date-with-a-no-break-space-before-its-year", "17. 5.\u00a02027 Kickoff", []),
     _case("a-date-with-a-no-break-space-before-its-month", "1.\u00a05. 2027 Kickoff", []),
     _case("a-no-break-space-before-a-year-that-an-iso-date-takes", "3. 1.\u00a02027-05-17", ["3", "1"]),
+    # A part of the date may be a character reference, and the date may open emphasis.
+    _case("a-date-with-a-reference-to-a-space", "17. 5.&nbsp;2027 Kickoff", []),
+    _case("a-date-with-a-reference-to-a-digit", "17. 5. &#50;027 x", []),
+    _case("a-date-with-a-reference-to-nothing", "17. 5.&shy; 2027 x", []),
+    _case("a-date-of-references-after-numbering", "1. 5.&#160;2027 x", []),
+    _case("an-amount-after-a-reference-to-a-space", "1. 1.&nbsp;7001", ["1", "7001"]),
+    _case("a-reference-that-is-not-finished", "17. 5.&nbsp2027 x", ["17", "5"]),
+    _case("a-date-that-opens-an-underscore-emphasis", "_4. 11. 1989 a_", []),
+    _case("a-date-in-a-bold-underscore-title", "__12. 3. 2027__ Kickoff", []),
+    _case("an-amount-in-an-underscore-emphasis", "_1. 1. 7001 a_", ["1", "7001"]),
     # A year behind a blank is eaten by an ISO date that starts there, and a year joined to its dot
     # is not.
     _case("an-iso-date-eats-the-year-of-a-dotted-one", "1. 3. 2027-05-17 Plan", ["3"]),
