@@ -1,7 +1,6 @@
 """Integration tests for retrieval.py against real PostgreSQL+pgvector."""
 
 import json
-import shutil
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
@@ -13,19 +12,9 @@ from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
 from api.assistant.rag.store import create_collection, make_engine, open_store
 from api.config import Settings
+from tests.shared.pgvector import needs_pgvector
 
-pytestmark = pytest.mark.skipif(
-    not shutil.which("pg_ctl"), reason="PostgreSQL not installed (pg_ctl not found in PATH)"
-)
-
-try:
-    from pytest_postgresql import factories
-
-    postgresql_proc = factories.postgresql_proc()
-    postgresql = factories.postgresql("postgresql_proc")
-except ImportError:
-    postgresql_proc = None
-    postgresql = None
+pytestmark = needs_pgvector
 
 
 class _FakeEmbeddingHandler(BaseHTTPRequestHandler):
@@ -80,30 +69,6 @@ def _connection_url(postgresql) -> str:
     """Build a postgresql+psycopg:// URL from pytest-postgresql's connection info."""
     info = postgresql.info
     return f"postgresql+psycopg://{info.user}:@{info.host}:{info.port}/{info.dbname}"
-
-
-@pytest.fixture(autouse=True)
-def _require_pgvector(postgresql):
-    """Skip with a clear reason when this PostgreSQL has no pgvector extension.
-
-    Checked through pg_available_extensions before anything calls CREATE EXTENSION, so
-    a developer machine with PostgreSQL but no pgvector next to it (Homebrew's
-    postgresql@16 formula does not carry it - see api/assistant/README.md) gets a clear
-    skip instead of create_collection's own CREATE EXTENSION IF NOT EXISTS failing with
-    sqlalchemy.exc.NotSupportedError. CI is not exposed to this path: Task 124.3's
-    "Verify the pgvector extension is installed" step already fails the job before
-    pytest runs if the apt install is broken, so a CI run either has pgvector for real
-    or never reaches this fixture at all. Duplicated from Task 124.12/124.14 rather than
-    imported, for the same reason fake_embedding_server/_connection_url are duplicated
-    above: a pytest fixture imported by parameter name is not something ruff/pyflakes
-    reliably recognizes as used.
-    """
-    with postgresql.cursor() as cursor:
-        cursor.execute("SELECT 1 FROM pg_available_extensions WHERE name = 'vector'")
-        if cursor.fetchone() is None:
-            pytest.skip(
-                "pgvector is not installed next to this PostgreSQL (see api/assistant/README.md)"
-            )
 
 
 class TestDocsRetrieverAgainstRealPgvector:

@@ -2,6 +2,10 @@
 
 import importlib.util
 import json
+import os
+import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -37,6 +41,14 @@ ZERO = {"blocking": 0, "warnings": 0, "low": 0, "info": 0}
 BLOCKED = {**ZERO, "blocking": 1}
 LOW_ONLY = {**ZERO, "warnings": 1, "low": 1}
 MISSING = object()
+FAULT_ROUTE = "/api/v1/dast-control/fault"
+FAULT = f"GET {FAULT_ROUTE}"
+MISSED = "::error::control run: a scanner did not finish or missed the planted fault"
+NOT_STORED = "::warning::DAST reports were not stored, only the totals of this run are left"
+WEEKLY_NOT_STORED = (
+    "::error::the weekly run could not store its DAST reports, "
+    "check the Store step and DAST_REPORTS_TOKEN"
+)
 
 
 def _schemathesis_report(failures: list[Any], **overrides: Any) -> dict[str, Any]:
@@ -225,6 +237,53 @@ def test_ignore_rule_of_the_web_scan_drops_the_style_src_alert_only(run, tool, a
     assert detail["blocking"] == len(blocking)
 
 
+def _with(key: str, value: Any, base: dict[str, Any]) -> dict[str, Any]:
+    """Put a value under a key of a report object, or leave the key out for ``MISSING``."""
+    if value is MISSING:
+        return {name: item for name, item in base.items() if name != key}
+    return base | {key: value}
+
+
+# Every value of the reports that may be left out, each as the overrides of a run that holds it.
+# fmt: off
+PLACES = {
+    "errors": lambda v: {"schemathesis": _with("errors", v, _schemathesis_report([]))},
+    "failures": lambda v: {"schemathesis": _with("failures", v, _schemathesis_report([]))},
+    "failure-operations": lambda v: {
+        "schemathesis": _schemathesis_report([_with("operations", v, {"code": "ST101"})])
+    },
+    "operations": lambda v: {"schemathesis": _with("operations", v, _schemathesis_report([]))},
+    "tested": lambda v: {
+        "schemathesis": _schemathesis_report([], operations=_with("tested", v, {}))
+    },
+    "errored": lambda v: {
+        "schemathesis": _schemathesis_report([], operations=_with("errored", v, {"tested": 3}))
+    },
+    "site": lambda v: {"zap_api": _with("site", v, {})},
+    "alerts": lambda v: {"zap_api": {"site": [_with("alerts", v, {})]}},
+    "instances": lambda v: {
+        "zap_api": {"site": [{"alerts": [_with("instances", v, {"riskcode": "2"})]}]}
+    },
+}
+# fmt: on
+FALSY = ("", 0, False, None)
+NOT_A_LIST = (*FALSY, {})
+# No None: see ``read_operations`` in the gate.
+NOT_A_DICT = ("", 0, False, [])
+NOT_A_COUNT = ("", False, None, [], {}, "3", True, 2.5)
+WRONG_VALUES = {
+    "errors": NOT_A_LIST,
+    "failures": NOT_A_LIST,
+    "failure-operations": NOT_A_LIST,
+    "operations": NOT_A_DICT,
+    "tested": NOT_A_COUNT,
+    "errored": NOT_A_COUNT,
+    "site": NOT_A_LIST,
+    "alerts": NOT_A_LIST,
+    "instances": NOT_A_LIST,
+}
+
+
 def _unjudgeable_cases():
     """List the runs the gate cannot judge, each with the one fixed reason it must give."""
     shape, no_finish = "report has an unexpected shape", "scan did not finish"
@@ -253,6 +312,20 @@ def _unjudgeable_cases():
         ({"schemathesis": report([], operations={"tested": 3, "errored": "x"})}, shape),
     ]
     # fmt: on
+    cases += [(PLACES[place](v), shape) for place, values in WRONG_VALUES.items() for v in values]
+    # An instance is an object: nothing else in its place reads as an alert without one.
+    cases += [(PLACES["instances"]([v]), shape) for v in (None, "", 0, [])]
+    # A failure states its code, which decides whether it blocks.
+    cases += [
+        ({"schemathesis": report([_with("code", v, {"operations": ["GET /x"]})])}, shape)
+        for v in (MISSING, "", 0, 5, False, None, [], {})
+    ]
+    # A broken report is the reason even when the exit code is bad too.
+    cases += [
+        (PLACES[place](v) | {"rcs": rcs}, shape)
+        for place, rcs in (("operations", (2, 0, 0)), ("site", (0, 3, 0)))
+        for v in WRONG_VALUES[place]
+    ]
     cases += [({tool: None}, "report missing") for tool in tools]
     for bad_rc in (None, "x"):
         cases += [
@@ -276,6 +349,59 @@ def test_a_scan_that_cannot_be_judged_blocks_alone(run, tmp_path, overrides, rea
     assert sorted(t["incomplete"] for t in detail["tools"].values()) == ["", "", reason]
     assert detail["blocking"] == 1
     assert (tmp_path / "github_output").read_text() == "blocking=1\n"
+
+
+# The empty value of each place, with the reason and the blocking count it gives.
+EMPTY_VERDICTS = [
+    ("errors", [], "", 0),
+    ("failures", [], "", 0),
+    ("failure-operations", [], "", 1),
+    ("operations", {}, "scan did not finish", 1),
+    ("tested", 0, "scan did not finish", 1),
+    ("errored", 0, "", 0),
+    ("site", [], "target not reached", 1),
+    ("alerts", [], "", 0),
+    ("instances", [], "", 1),
+]
+
+
+EMPTY_CASES = [
+    (place, value, reason, blocking)
+    for place, empty, reason, blocking in EMPTY_VERDICTS
+    for value in (MISSING, empty)
+]
+EMPTY_CASES.append(("operations", None, "scan did not finish", 1))
+
+
+@pytest.mark.parametrize(
+    ("place", "value", "reason", "blocking"),
+    EMPTY_CASES,
+    ids=[f"{c[0]}-{'absent' if c[1] is MISSING else repr(c[1])}" for c in EMPTY_CASES],
+)
+def test_an_absent_key_reads_like_the_empty_value(run, place, value, reason, blocking):
+    """A report may leave a key out; the empty value of the right type means the same."""
+    detail = run(**PLACES[place](value))
+
+    assert sorted(t["incomplete"] for t in detail["tools"].values()) == ["", "", reason]
+    assert detail["tools"]["schemathesis"]["errored"] == 0
+    assert detail["blocking"] == blocking
+
+
+def test_a_run_that_never_loaded_the_schema_keeps_its_reason_and_its_error(run):
+    """Schemathesis then writes ``null`` operations, which is not an odd shape."""
+    report = _schemathesis_report(
+        [],
+        complete=False,
+        stop_reason="error",
+        operations=None,
+        errors=[{"title": "Schema Loading Error", "count": 1}],
+    )
+
+    detail = run(schemathesis=report, rcs=(2, 0, 0))
+
+    tool = detail["tools"]["schemathesis"]
+    assert (tool["incomplete"], tool["errored"]) == ("unexpected exit code", 1)
+    assert detail["blocking"] == 1
 
 
 @pytest.mark.parametrize("rcs", [(1, 0, 0), (0, 1, 0), (0, 0, 1), (0, 2, 0), (0, 0, 2)])
@@ -360,6 +486,40 @@ def test_public_output_holds_totals_and_fixed_reasons_only(run, tmp_path, capsys
         assert f"zap-web: blocking 1, warnings 0, low 0, info 0 {incomplete}" in text
         for secret in ("/api/", "90022", "ST101", "secret-looking-text"):
             assert secret not in text
+
+
+@pytest.mark.parametrize(
+    ("overrides", "totals"),
+    [
+        ({}, "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 0 0 finished"),
+        (
+            {
+                "schemathesis": _schemathesis_report(
+                    [_failure("ST101", HEALTH_PRINT), _failure("ST108", HEALTH_PRINT)]
+                ),
+                "zap_api": _zap_report(_alert("90022", 2)),
+                "zap_web": _zap_report(_alert("100001", 1, WEB_ROOT)),
+            },
+            "schemathesis 1 1 finished; zap-api 1 0 finished; zap-web 0 1 finished",
+        ),
+        (
+            {"zap_web": {"site": []}},
+            "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 1 0 incomplete",
+        ),
+    ],
+    ids=["clean", "findings", "incomplete"],
+)
+def test_totals_go_into_one_notice_and_not_into_the_step_summary(
+    run, tmp_path, capsys, overrides, totals
+):
+    """The log gets one annotation with counts and states, no route, code or reason."""
+    run(**overrides)
+
+    lines = capsys.readouterr().out.splitlines()
+    assert [line for line in lines if line.startswith("::")] == [
+        f"::notice title=DAST totals::{totals}"
+    ]
+    assert "::notice" not in (tmp_path / "github_summary").read_text()
 
 
 def test_parsers_and_shipped_rules(tmp_path):
@@ -483,3 +643,207 @@ def test_two_sites_in_one_report_are_both_read(run):
         "zap-web:10038:GET /{x}",
         "zap-web:10096:GET /{x}",
     ]
+
+
+def _dast_job() -> dict[str, Any]:
+    """Read the job of the DAST workflow."""
+    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
+    workflow = (ROOT / ".github" / "workflows" / "dast.yml").read_text(encoding="utf-8")
+    return yaml.safe_load(workflow)["jobs"]["dast"]
+
+
+@pytest.fixture
+def last_step(tmp_path, tmp_path_factory):
+    """Return a function that runs the last step of dast.yml on what the gate left behind.
+
+    It gives the exit code of the step and its ``::error::`` and ``::warning::`` lines.
+    """
+    bash = shutil.which("bash")
+    if not bash or not shutil.which("jq"):
+        pytest.skip("the step runs in `bash` and reads gate.json with `jq`")
+    job_dir = tmp_path_factory.mktemp("job")
+    (job_dir / "dast-out").symlink_to(tmp_path)
+
+    def run_step(
+        *, control: bool, pushed: str = "ok", event: str = "pull_request"
+    ) -> tuple[int, list[str]]:
+        step = _dast_job()["steps"][-1]
+        (job_dir / "step.sh").write_text(step["run"])
+        output = tmp_path / "github_output"
+        blocking = output.read_text().strip() if output.exists() else ""
+        env = {name: value for name, value in step["env"].items() if "${{" not in value} | {
+            "PATH": os.environ["PATH"],
+            "CONTROL": "true" if control else "false",
+            "BLOCKING": blocking.removeprefix("blocking="),
+            "PUSHED": pushed,
+            "EVENT_NAME": event,
+        }
+        done = subprocess.run(  # noqa: S603 - fixed argv, no shell; the workflow's own step
+            [bash, "-e", "step.sh"],
+            cwd=job_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=30,
+        )
+        lines = done.stdout.splitlines()
+        return done.returncode, [x for x in lines if x.startswith(("::error::", "::warning::"))]
+
+    return run_step
+
+
+def _findings(schemathesis: str = FAULT, zap: str = FAULT) -> dict[str, Any]:
+    """Overrides of a run where each API scan blocks on one operation, none when it is empty."""
+    failures = [_failure("ST101", schemathesis)] if schemathesis else []
+    alerts = []
+    if zap:
+        method, path = zap.split()
+        alerts = [_alert("10098", 2, f"http://127.0.0.1:8000{path}", method)]
+    paths = (FAULT_ROUTE, f"{FAULT_ROUTE}/x", "/api/v1/health")
+    return {
+        "schemathesis": _schemathesis_report(failures),
+        "zap_api": _zap_report(*alerts),
+        "spec": {"paths": {path: {} for path in paths}},
+    }
+
+
+UNFINISHED = _schemathesis_report([_failure("ST101", FAULT)], complete=False)
+WEB_FINDING = _zap_report(_alert("10038", 2, WEB_ROOT))
+# fmt: off
+CONTROL_CASES = {
+    "both-on-the-route": (_findings(), []),
+    "web-finding-besides": (_findings() | {"zap_web": WEB_FINDING}, []),
+    "schemathesis-missed": (_findings(schemathesis=""), [MISSED]),
+    "zap-api-missed": (_findings(zap=""), [MISSED]),
+    "other-routes-only": (_findings(HEALTH_PRINT, HEALTH_PRINT), [MISSED]),
+    "only-schemathesis-on-the-route": (_findings(FAULT, HEALTH_PRINT), [MISSED]),
+    "only-zap-api-on-the-route": (_findings(HEALTH_PRINT, FAULT), [MISSED]),
+    "longer-route": (_findings(f"{FAULT}/x", f"{FAULT}/x"), [MISSED]),
+    "other-method": (_findings(f"POST {FAULT_ROUTE}", f"POST {FAULT_ROUTE}"), [MISSED]),
+    "schemathesis-unfinished": (_findings() | {"schemathesis": UNFINISHED}, [MISSED]),
+    "zap-api-unfinished": (_findings() | {"rcs": (0, 3, 0)}, [MISSED]),
+}
+NORMAL_CASES = {
+    "clean": ({}, "ok", []),
+    "findings": (_findings(HEALTH_PRINT, HEALTH_PRINT), "ok", ["::error::DAST blocking items: 2"]),
+    "planted-route": (_findings(), "ok", ["::error::DAST blocking items: 2"]),
+    "not-stored": ({}, "failed", [NOT_STORED]),
+    "findings-not-stored": (
+        _findings(HEALTH_PRINT, HEALTH_PRINT),
+        "failed",
+        ["::error::DAST blocking items: 2", NOT_STORED],
+    ),
+}
+# fmt: on
+
+
+@pytest.mark.parametrize(("overrides", "errors"), CONTROL_CASES.values(), ids=CONTROL_CASES)
+def test_control_run_passes_only_when_both_api_scans_report_the_planted_fault(
+    run, last_step, overrides, errors
+):
+    """Each API scan has to finish and to block on the planted route."""
+    run(**overrides)
+
+    assert last_step(control=True) == (int(bool(errors)), errors)
+
+
+@pytest.mark.parametrize(
+    "detail", [None, '{"blocking": null, "tools": {}}'], ids=["no-gate-file", "placeholder"]
+)
+def test_control_run_without_a_judged_detail_fails(last_step, tmp_path, detail):
+    """No gate.json, or the stand-in the store step writes, is not a catch."""
+    if detail:
+        (tmp_path / "gate.json").write_text(detail)
+
+    assert last_step(control=True) == (1, [MISSED])
+
+
+@pytest.mark.parametrize("pushed", ["failed", ""])
+@pytest.mark.parametrize(
+    ("overrides", "code", "lines"),
+    [(_findings(), 0, [NOT_STORED]), (_findings(zap=""), 1, [MISSED, NOT_STORED])],
+    ids=["caught", "missed"],
+)
+def test_control_run_with_unstored_reports_is_judged_by_the_scans(
+    run, last_step, overrides, code, lines, pushed
+):
+    """A lost store gives a warning and changes no verdict."""
+    run(**overrides)
+
+    assert last_step(control=True, pushed=pushed) == (code, lines)
+
+
+@pytest.mark.parametrize(("overrides", "pushed", "errors"), NORMAL_CASES.values(), ids=NORMAL_CASES)
+def test_normal_run_fails_on_blocking_items_only(run, last_step, overrides, pushed, errors):
+    """On a pull request any blocking item fails, and a lost store only warns."""
+    run(**overrides)
+
+    code = int(any(line.startswith("::error::") for line in errors))
+    assert last_step(control=False, pushed=pushed) == (code, errors)
+
+
+SCANS = {
+    "clean": ({}, []),
+    "findings": (_findings(HEALTH_PRINT, HEALTH_PRINT), ["::error::DAST blocking items: 2"]),
+}
+
+
+@pytest.mark.parametrize("pushed", ["failed", ""])
+@pytest.mark.parametrize(("overrides", "verdict"), SCANS.values(), ids=SCANS)
+def test_weekly_run_with_unstored_reports_fails_after_the_verdict(
+    run, last_step, overrides, verdict, pushed
+):
+    """Nobody reads a green weekly run, so a lost store fails it."""
+    run(**overrides)
+
+    done = last_step(control=False, pushed=pushed, event="schedule")
+
+    assert done == (1, [*verdict, WEEKLY_NOT_STORED])
+
+
+@pytest.mark.parametrize(("overrides", "verdict"), SCANS.values(), ids=SCANS)
+def test_weekly_run_with_stored_reports_is_judged_by_the_scans(run, last_step, overrides, verdict):
+    """A weekly run that stored its reports keeps the verdict of its scans."""
+    run(**overrides)
+
+    done = last_step(control=False, event="schedule")
+
+    assert done == (int(bool(verdict)), verdict)
+
+
+@pytest.mark.parametrize("event", ["workflow_dispatch", "pull_request"])
+def test_other_runs_with_unstored_reports_only_warn(run, last_step, event):
+    """A run started by hand or by a pull request is read by whoever started it."""
+    run()
+
+    assert last_step(control=False, pushed="failed", event=event) == (0, [NOT_STORED])
+
+
+def test_normal_run_without_a_gate_verdict_fails(last_step):
+    """A gate that wrote no number counts as unknown, never as zero."""
+    assert last_step(control=False) == (1, ["::error::DAST blocking items: unknown"])
+
+
+def test_last_step_reads_the_gate_and_the_store_step():
+    """The verdict comes from the outputs of the two earlier steps and always runs."""
+    job = _dast_job()
+    steps = job["steps"]
+    by_id = {step["id"]: step for step in steps[:-1] if "id" in step}
+
+    assert steps[-1]["env"]["BLOCKING"] == "${{ steps.gate.outputs.blocking }}"
+    assert steps[-1]["env"]["PUSHED"] == "${{ steps.reports.outputs.push }}"
+    assert steps[-1]["env"]["EVENT_NAME"] == "${{ github.event_name }}"
+    assert steps[-1]["if"] == "always()"
+    assert ".github/dast/gate.py" in by_id["gate"]["run"]
+    assert 'echo "push=ok" >> "$GITHUB_OUTPUT"' in by_id["reports"]["run"]
+    assert job["env"]["CONTROL"] == "${{ inputs.control == true }}"
+
+
+def test_control_run_looks_for_the_route_the_control_app_plants():
+    """The route is read from the source, since importing it changes the shared application."""
+    source = (ROOT / ".github" / "dast" / "control_app.py").read_text()
+
+    routes = re.findall(r'@app\.(\w+)\("([^"]+)"', source)
+
+    assert routes == [("get", _dast_job()["steps"][-1]["env"]["FAULT_ROUTE"])]

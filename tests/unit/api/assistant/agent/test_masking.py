@@ -1,16 +1,23 @@
 """Tests for the turn's roster and the mask that hides its participants in a trace."""
 
 import re
+import unicodedata
 from typing import Any
 from unittest.mock import patch
 
 import pytest
 
 from api.assistant.agent import masking
-from api.assistant.agent.masking import TurnRoster, mask_participants
+from api.assistant.agent.masking import (
+    TurnRoster,
+    holds_other_script,
+    mask_as_shown,
+    mask_participants,
+)
 from api.assistant.agent.prompt import clean_text
 from api.assistant.agent.tools import mask_opinion_names, mask_opinion_rows, render_opinions
 from api.assistant.views import OpinionView
+from tests.shared.timing import assert_linear_time
 
 
 def _opinion(name: str, position: str = "Hydrologist") -> OpinionView:
@@ -378,6 +385,25 @@ class TestBlockRows:
         assert "Unknown" not in masked
         assert masked.count("37.00") == 2
 
+    @pytest.mark.parametrize("deep_first", [False, True], ids=["shallow first", "deep first"])
+    def test_the_words_between_blocks_of_two_depths_stay(self, deep_first):
+        """
+        GIVEN a block in the repr of an error and one in the repr of that, in both orders,
+            with words around and between them that name a known expert
+        WHEN the string is masked by shape
+        THEN only the two names and positions give way, to the next free labels
+        """
+        shallow = repr(ValueError(render_opinions([_opinion("Other Person")])))
+        deep = repr(repr(ValueError(render_opinions([_opinion("Stranger Unknown")]))))
+        first, second = (deep, shallow) if deep_first else (shallow, deep)
+        text = f"Zdenka asked: {first} and Zdenka got {second}, said Zdenka."
+
+        masked = mask_opinion_rows(text, _roster("Zdenka Vymyslena"))
+
+        assert masked == text.replace("Other Person (Hydrologist)", "Expert 2").replace(
+            "Stranger Unknown (Hydrologist)", "Expert 3"
+        )
+
     def test_a_known_row_is_labelled_from_the_roster(self):
         """
         GIVEN a block of two opinions, and a roster that met them in the other order
@@ -557,6 +583,19 @@ class TestBlockRows:
 
         assert masked == "Expert 1 and Expert 2"
 
+    def test_a_row_head_with_a_stored_reference_finds_its_own_expert(self):
+        """
+        GIVEN two experts whose long names are cut alike, the second with a reference in the
+            stored position
+        WHEN the head of the second's row is looked up
+        THEN it has the second's label
+        """
+        stem = "Bartholomew Alexander Montgomery Featherstonehaugh Horvat"
+        second = _opinion(f"{stem} Novotny", "R&amp;D")
+        roster = _roster(f"{stem} Svobodova", second)
+
+        assert roster.label_for(masking.opinion_head(second)) == "Expert 2"
+
     def test_a_cut_row_gives_its_label_to_one_of_two_fetched_experts_with_alike_cut_names(self):
         """
         GIVEN a stranger met as a row with a long name cut with dots, and then two experts
@@ -719,3 +758,136 @@ def test_a_text_ending_in_dots_looks_cut_only_past_half_of_the_limit(length, exp
     assert len(text) == length
 
     assert masking._looks_cut(text, masking.EXPERT_LIMIT) is expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Кто дальше всех?", id="russian"),
+        pytest.param("Νικόλαος συμφωνεί", id="greek"),
+        pytest.param("αβγδε", id="greek of five letters"),
+        pytest.param("Άννα", id="short greek with an accent"),
+        pytest.param("水库安全", id="chinese"),
+        pytest.param("The expert 王 agrees", id="one chinese character"),
+        pytest.param("Хорáкова", id="russian with a latin a-acute"),
+        pytest.param("Nov\u0430k", id="one cyrillic letter in a latin word"),
+        pytest.param("مرحبا", id="arabic"),
+        pytest.param("שלום", id="hebrew"),
+    ],
+)
+def test_writing_of_another_script_is_found(text):
+    """
+    GIVEN a text with a letter outside the Latin script, or a Greek word
+    WHEN it is asked whether it holds another script
+    THEN it does
+    """
+    assert holds_other_script(text) is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param("Příliš žluťoučký kůň úpěl ďábelské ódy, ŘEŽ a Ňoumo.", id="czech"),
+        pytest.param("Kŕdeľ šťastných ďatľov učí pri ústí Váhu môjho koňa žrať.", id="slovak"),
+        pytest.param("Zażółć gęślą jaźń, ŁÓDŹ i Śnieżka.", id="polish"),
+        pytest.param("Über die Straße fährt der Öltanker, ẞ.", id="german"),
+        pytest.param("Δmax is 4", id="delta max"),
+        pytest.param("5 \u00b5s", id="micro sign"),
+        pytest.param("ΓΩMean", id="gamma omega mean"),
+        pytest.param("ρωσ", id="three greek letters"),
+        pytest.param("αγβ", id="other three greek letters"),
+        pytest.param("μμμμ", id="four greek letters"),
+        pytest.param("\uff2e\uff4f\uff56\uff41\uff4b", id="full-width latin"),
+        pytest.param("\U0001d465 + 1", id="mathematical italic"),
+        pytest.param(unicodedata.normalize("NFD", "Dvořák 42"), id="combining marks"),
+        pytest.param("a \u02c7 b", id="caron on its own"),
+        pytest.param("Who is farthest?", id="ascii"),
+        pytest.param("", id="empty"),
+    ],
+)
+def test_latin_writing_and_greek_symbols_are_not_another_script(text):
+    """
+    GIVEN Latin writing in any of its forms, digits, marks, or Greek letters used as symbols
+    WHEN it is asked whether it holds another script
+    THEN it does not
+    """
+    assert holds_other_script(text) is False
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        pytest.param("Karel Beneš", False, id="latin with diacritics"),
+        pytest.param("Łukasz Müller", False, id="latin of other languages"),
+        pytest.param("Карел Бенеш", True, id="cyrillic"),
+        pytest.param("Ξη", True, id="two unaccented greek letters"),
+    ],
+)
+def test_a_roster_knows_whether_a_name_is_written_in_another_script(name, expected):
+    """
+    GIVEN a roster with one participant
+    WHEN it is asked whether a name of its holds another script
+    THEN any letter that is not Latin counts, however short the name
+    """
+    assert _roster(name).has_other_script_name() is expected
+
+
+def test_a_roster_has_participants_once_it_met_one_in_either_way():
+    """
+    GIVEN an empty roster, one that took an opinion and one that met a stranger's row
+    WHEN each is asked whether it has participants
+    THEN the empty one does not and the other two do
+    """
+    met = TurnRoster()
+    met.label_for("Stranger Unknown")
+
+    assert TurnRoster().has_participants is False
+    assert _roster("Karel Beneš").has_participants is True
+    assert met.has_participants is True
+
+
+def test_a_text_that_names_nobody_comes_back_as_it_was_given():
+    """
+    GIVEN a roster with a participant, and a text with a full-width letter and an ellipsis
+        that names nobody
+    WHEN the participants are masked
+    THEN the text is not rewritten into the form names are compared in
+    """
+    text = "Wait\u2026 \uff38"
+
+    assert mask_participants(text, _roster("Alice Moore")) == text
+
+
+def test_a_position_of_one_shown_character_is_not_searched_for():
+    """
+    GIVEN a position that is one letter and a space written as a reference
+    WHEN a text holds that letter alone
+    THEN it stays
+    """
+    assert mask_participants("n = 5", _roster(("Alice Moore", "n&nbsp;"))) == "n = 5"
+
+
+@pytest.mark.parametrize(
+    ("unit", "size"),
+    [
+        ("&#90;", 100_000),
+        ("&", 200_000),
+        ("\u200b", 200_000),
+        ("\u2122", 100_000),
+        ("Jan&trade; ", 40_000),
+        ("\\", 100_000),
+        ("\\nJan ", 30_000),
+    ],
+)
+def test_masking_a_text_as_shown_takes_linear_time(unit, size):
+    """
+    GIVEN a text of many references, ampersands, invisible characters, signs, glued names,
+        backslashes or escaped line breaks
+    WHEN it grows sixteen times
+    THEN the time per character stays about the same
+    """
+    roster = _roster("Jan Novak")
+
+    assert_linear_time(
+        lambda n: unit * n, size, lambda text: mask_as_shown(text, roster, lambda same, _: same)
+    )

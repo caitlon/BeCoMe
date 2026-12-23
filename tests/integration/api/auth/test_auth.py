@@ -274,7 +274,7 @@ class TestMe:
 
     def test_me_returns_profile(self, client):
         """Authenticated request returns user profile."""
-        # GIVEN: register and login
+        # GIVEN
         register_verified(client, "me@example.com", password=PASSWORD, first_name="Me")
         login_response = client.post(
             "/api/v1/auth/login",
@@ -687,7 +687,7 @@ class TestRefreshToken:
 
     def test_refresh_returns_new_access_token(self, client):
         """Refresh with valid refresh token returns new access token."""
-        # GIVEN: register and login
+        # GIVEN
         register_verified(client, "refresh@example.com", password=PASSWORD)
         login_response = client.post(
             "/api/v1/auth/login",
@@ -710,7 +710,7 @@ class TestRefreshToken:
 
     def test_refresh_rotates_and_reuse_revokes_the_family(self, client):
         """Refresh rotates the pair; reusing the old token revokes the whole family."""
-        # GIVEN: register and login
+        # GIVEN
         register_verified(client, "rotate@example.com", password=PASSWORD)
         login = client.post(
             "/api/v1/auth/login",
@@ -745,7 +745,7 @@ class TestRefreshToken:
 
     def test_refresh_with_access_token_fails(self, client):
         """Refresh with access token (wrong type) returns 401."""
-        # GIVEN: register and login
+        # GIVEN
         register_verified(client, "wrongtype@example.com", password=PASSWORD)
         login_response = client.post(
             "/api/v1/auth/login",
@@ -822,7 +822,7 @@ class TestLogout:
 
     def test_logout_revokes_token(self, client):
         """Logout revokes the current token."""
-        # GIVEN: register and login
+        # GIVEN
         register_verified(client, "logout@example.com", password=PASSWORD)
         login_response = client.post(
             "/api/v1/auth/login",
@@ -831,7 +831,7 @@ class TestLogout:
         access_token = login_response.json()["access_token"]
         headers = {"Authorization": f"Bearer {access_token}"}
 
-        # WHEN: logout
+        # WHEN
         response = client.post("/api/v1/auth/logout", headers=headers)
 
         # THEN
@@ -851,7 +851,7 @@ class TestLogout:
 
     def test_refresh_after_logout_fails(self, client):
         """Refresh token cannot be used after logout."""
-        # GIVEN: register and login
+        # GIVEN
         register_verified(client, "logoutrefresh@example.com", password=PASSWORD)
         login_response = client.post(
             "/api/v1/auth/login",
@@ -862,7 +862,7 @@ class TestLogout:
         refresh_token = tokens["refresh_token"]
         headers = {"Authorization": f"Bearer {access_token}"}
 
-        # WHEN: logout
+        # WHEN
         client.post("/api/v1/auth/logout", headers=headers)
 
         # THEN: refresh token should no longer work

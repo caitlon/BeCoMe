@@ -323,8 +323,9 @@ class TestWrapperTagStreamFilter:
     def test_a_long_run_of_blanks_after_an_angle_bracket_costs_no_more_than_its_length(self):
         """
         GIVEN a less-than sign and name, then thousands of pieces of blanks, made once at a
-              quarter of the run and once at its full length
-        WHEN they are fed through the filter, each run fed three times and the shortest time kept
+              sixteenth of the run and once at its full length
+        WHEN they are fed through the filter, each run fed at least three times and the
+             shortest time kept
         THEN the closing sign still removes the tag, and the time grows in proportion to the
              length
         """
@@ -342,8 +343,9 @@ class TestWrapperTagStreamFilter:
     def test_deeply_nested_angle_brackets_cost_no_more_than_their_length(self):
         """
         GIVEN tens of thousands of opening signs followed by as many closing ones, made once at
-              a quarter of the depth and once at its full depth
-        WHEN they are removed, each text read three times and the shortest time kept
+              a sixteenth of the depth and once at its full depth
+        WHEN they are removed, each text read at least three times and the shortest time
+             kept
         THEN the time grows in proportion to the length
         """
 

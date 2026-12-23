@@ -38,7 +38,6 @@ api/
 │   ├── jwt.py              # Token creation/validation (rotation family / sid)
 │   ├── password.py         # Password hashing (bcrypt)
 │   ├── cookies.py          # HttpOnly session cookies + CSRF token helpers
-│   ├── dependencies.py     # CurrentUser dependency (cookie or Bearer)
 │   ├── revocation_store.py # Token revocation store (in-memory / Redis)
 │   ├── login_throttle.py   # Lockouts: failed logins, activation guesses, current-password checks
 │   ├── email_throttle.py   # Per-address cooldown for reset and activation emails
@@ -88,12 +87,16 @@ api/
 │   ├── invisible.py        # Removal of characters that render as nothing
 │   ├── client_ip.py        # Real client IP behind trusted proxies
 │   ├── upload.py           # Size-capped streaming reads
-│   └── photo_links.py      # Photo proxy URL builder
+│   ├── photo_links.py      # Photo proxy URL builder
+│   ├── stored_object.py    # Chunked read handle over a stored object
+│   └── streaming.py        # Streaming response that releases a stored object
 ├── config.py           # Settings (Pydantic Settings) + deploy invariants
 ├── pagination.py       # Shared limit/offset params (cap 100)
 ├── logging_config.py   # Centralized logging + JSON formatter (test/prod)
 ├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
+├── current_user.py     # CurrentUser dependency (cookie or Bearer)
+├── human_check.py      # Turnstile check of a route
 ├── exceptions.py       # API exception hierarchy
 ├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
 ├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
@@ -394,7 +397,8 @@ JSON on every deployed service, the Railway `dev` service included, since it is 
 a laptop. A drain can then index `event`, `request_id`, `status_code`, and `duration_ms`.
 
 Seven third-party loggers share those handlers at pinned levels (`_EXTERNAL_LOG_LEVELS` in
-`api/logging_config.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
+`api/logging_config.py`). A library's record is written as its message template without the values,
+apart from `uvicorn.error` and `sqlalchemy.engine` (`api/foreign_records.py`). `uvicorn.error` sits at INFO, so a boot that never finished is visible
 in the drain. `httpx` and `botocore` sit at WARNING, since `email_sent` and `s3_upload` already
 cover their successful calls. `httpx2` and `urllib3`, the transports under the model, trace and
 storage clients, sit at WARNING too, because their INFO records carry a request's full URL with its
@@ -431,9 +435,13 @@ The test suite includes:
 # Run all API tests (needs `uv sync --extra dev --extra api --extra assistant`)
 uv run pytest tests/unit/api/ tests/integration/api/ -v
 
-# Run with coverage
-uv run pytest tests/unit/api/ tests/integration/api/ --cov=api --cov-report=term-missing
+# Run with coverage, then report on api/ alone
+uv run pytest tests/unit/api/ tests/integration/api/ --cov-report=
+uv run coverage report -m --include='api/*'
 ```
+
+By default a test run measures `api/` and `src/` together. The empty `--cov-report=` saves the data
+without printing that joint table, and `coverage report` reads the saved data for one package.
 
 ## Related documentation
 

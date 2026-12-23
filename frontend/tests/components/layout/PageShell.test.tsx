@@ -1,17 +1,6 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, framerMotionMock } from '@tests/utils';
+import { describe, it, expect } from 'vitest';
+import { render } from '@tests/utils';
 import { PageShell } from '@/components/layout/PageShell';
-
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: null,
-    isLoading: false,
-    isAuthenticated: false,
-    logout: vi.fn(),
-  }),
-}));
-
-vi.mock('framer-motion', () => framerMotionMock);
 
 describe('PageShell', () => {
   // The skip link is a fragment link: the browser moves focus to its target only

@@ -35,6 +35,7 @@ from tests.integration.api.conftest import (
     register_and_login,
     register_verified,
 )
+from tests.shared.fake_redis import shared_fake_redis
 
 LOGIN_URL = "/api/v1/auth/login"
 VERIFY_URL = "/api/v1/auth/verify-email"
@@ -48,7 +49,7 @@ BARRIER_TIMEOUT = 15
 @pytest.fixture
 def store(client: TestClient) -> fakeredis.FakeStrictRedis:
     """A fake Redis behind all three throttles, each under its own prefix."""
-    fake = fakeredis.FakeStrictRedis(server=fakeredis.FakeServer())
+    fake = shared_fake_redis()
     overrides = client.app.dependency_overrides
     for factory, prefix in (
         (get_login_throttle, LOGIN_KEY_PREFIX),

@@ -153,9 +153,11 @@ instructions. The full list of what is sent is in
 
 Your earlier messages go along with the question, up to the last 20 and about 6,000 characters in
 total. The server keeps no conversation history to answer from. The conversation lives in your
-browser tab, and a sign-out in any tab of the browser erases it in all of them. Each turn is also
-kept in a trace record for 14 days, as
-[What the assistant sends](user/security.md#what-the-assistant-sends) explains.
+browser tab, and a sign-out in any tab of the browser erases it in every open one. A tab opened
+again later under another account removes what the earlier account left in it. Turns, the answers
+included, are also recorded in a trace store in the EU and kept there for 14 days, with member names
+and positions replaced by labels. Some turns are not recorded:
+[Assistant traces and the name mask](data-location.md#assistant-traces-and-the-name-mask) says which.
 
 ## Why the code fetches the data instead of the model
 
@@ -210,18 +212,24 @@ The model cites a passage as `[n]`. After the answer is written, the server runs
 without calling any model.
 
 - **Citations.** Every `[n]` must point at a passage the model was given. A citation to a passage
-  that does not exist fails the check.
+  that does not exist fails the check. The check reads more brackets than the panel draws as
+  markers, such as `[1, 9]`, `[1-3]`, `[09]`, `[Source 9]` or a `[9]` in code, so the response
+  also carries `checks.unknown_citations`: each bracket that names a number with no source, as
+  written, once. Wherever the checks read a hyphen (a citation, an ISO date, a name, a unit range, a
+  whole price, a run of ordinals, the end of a repeated name), it may also be U+2010 or the
+  non-breaking U+2011.
 - **Numbers.** Every number in the answer must appear in the passages, in your own messages, or
   among the few constants the instructions pin (the 20% and 40% thresholds and the divisors of the
   formulas). A project number counts only when it is one of the project's calculated or entered
   values: the result, the opinions' values, the scale bounds and the counts the assistant is
   shown. A number that appears only in the project's name, description or unit, or in an
-  expert's name or position, does not count (the next point covers a name the answer repeats). A
-  rounded or shortened value counts as found: if the data says 14.19, an answer that says 14.2
-  passes. A list item's own number is not checked. The check reads the answer the way the chat panel
-  shows it, and the panel numbers an ordered list itself, from the number its first item is written
-  with. An item after the first is numbering when it is written with 1, with the number the panel
-  shows there (the first number plus the item's place) or with the number of the item before it, so
+  expert's name or position, does not count (the next point covers a name or a unit the answer
+  repeats). A rounded or shortened value counts as found: if the data says 14.19, an answer that
+  says 14.2 passes. A list item's own number is not checked. The check reads the answer the way the
+  chat panel shows it, and the panel numbers an ordered list itself, from the number its first item
+  is written with. An item after the first is numbering when it is written with 1, with the number
+  the panel shows there (the first number plus the item's place) or with the number of the item
+  before it, so
   `1. a`, `2. b` and `2. c` pass. A list that opens at 5 and goes on with 6 and 7 reports the 5,
   which is its opening number, and not the 6 and the 7, which are where the panel shows them. Any
   other number in a later item is checked: in `1. a`, `2. b` and `42. c` the 42 is reported, because
@@ -241,10 +249,19 @@ without calling any model.
   one more, and text follows the number. Emphasis counts only when it opens and closes around the
   number: `**1. Million` and `*1. Million` never close, so the number is checked, and a lone
   `**1.**`, or one that runs into punctuation (`**1.**-5`), has no title text. Any other number,
-  such as a lone `**7.** Million`, is checked. A dotted date that starts at a list marker or at a
-  number the check reads is kept whole, so `9. 11. 1989 padla zeď`, `1. 2. 2027 Kickoff`,
+  such as a lone `**7.** Million`, is checked, and so is one that starts a paragraph or a heading
+  of more than 4,000 characters. Such a heading, or such a paragraph when it starts with emphasis,
+  also ends the chain of titles. A dotted date that starts at a list marker or at a number the
+  check reads is kept whole, so `9. 11. 1989 padla zeď`, `1. 2. 2027 Kickoff`,
   `## 12. 3. 2027 Kickoff` and `**12. 3. 2027** zahájení` report nothing, as the date does in a
-  sentence.
+  sentence. A date, dotted or ISO, has a day up to 31, a month up to 12 and a year from 1000 to
+  2199. Digits outside that are numbers to check: `1. 1. 7001` is a list inside a list and reports
+  7001, and so does `on 1. 1. 7001`, along with the 1. Within those bounds nothing tells a date
+  from such a list, so `1. 1. 2000` is always a date, also where the panel shows a list whose text
+  is 2000. The space after a dot may be a no-break one. The time joined to an ISO date goes with
+  it: hours and minutes, with or without seconds and a zone (`2027-05-17T10:30:00+02:00`).
+  Anything else after the date is checked: a fraction of a second, and a time whose last digits
+  belong to an amount (`2027-05-17T12:50 000`, `2027-05-17T10:50 %`).
 
   The check reads as text, and so checks, whatever the panel shows as text: a line that joins the
   paragraph above it (`The total is`, then `3. Million` on the next line, because a number other
@@ -260,30 +277,36 @@ without calling any model.
   května 2027" at the start of a line reports only 2027, and "5. Million" reports 5. The limit: a
   one- or two-digit number written right before one of those Czech words is not checked, in an
   answer in any language.
-- **Numbers from a name.** The digits of a project name or an expert name that this turn's data
-  showed are part of the name, and the answer may repeat the name. When it repeats a name exactly as
-  shown, a number that appears only inside such a repeat is not reported as unconfirmed. The repeat
-  has the same case and is a whole word sequence. It is not counted when a digit runs into it (a
-  digit right before or after it, or across a space, dot, comma, slash, colon or dash) or when a
-  percent sign follows, while trailing punctuation such as "Budget 2027." is fine. A name cut to its
-  limit is matched without its dots, and a name needs at least 4 characters and a letter. The panel
-  shows such a number on a neutral line of its own instead, "From the project name, not the data:
-  2027" or "From an expert's name, not the data: 41", and nothing is hidden: a project named "is
-  7351" gives that line when the answer says "The best compromise is 7351." A number is shown as
-  from a name only when a name the answer repeats holds it, so a number next to a name stays among
-  the unconfirmed ones, as does a number that is also written anywhere else in the answer. A number
-  from both kinds of name is listed as from the project name. A name that starts at a list marker
-  ("1. Alpha 500" at the start of a line) is still a repeat: the check reads the marker first, as
-  numbering, and then hides the rest of the name. A number that another rule already drops from
-  the check (a date, a name such as "COVID-19", list numbering, a Czech ordinal) gets no
-  line. The response's `checks` carries the two lists as `project_name_numbers` and
-  `expert_name_numbers`, empty by default, and `numbers_grounded` stays true while only they are
-  filled. A client that does not read them shows no line for such a number, so the panel that reads
-  them ships before the server that fills them.
+- **Numbers from a name or the unit.** The digits of a project name, an expert name or a scale unit
+  that this turn's data showed are part of that text, and the answer may repeat it. When it repeats
+  one exactly as shown, a number that appears only inside such a repeat is not reported as
+  unconfirmed. The repeat has the same case and is a whole word sequence. It is not counted when a
+  digit runs into it (a digit right before or after it, or across a space, dot, comma, slash, colon
+  or dash) or when a percent sign follows, while trailing punctuation such as "Budget 2027." is
+  fine. A unit may also stand right after a value and a space ("14.19 per 1000 people"), except
+  where it opens with three digits that the value could take as its thousands ("7 500 CZK" is not a
+  repeat of the unit "500 CZK"). A text cut to its limit is matched without its dots, and it needs
+  at least 4 characters and a letter; in a unit a currency sign does for the letter ("1000 €"). The
+  panel shows such a number on a neutral line of its own instead, "From the project name, not the
+  data: 2027", "From an expert's name, not the data: 41" or "From the scale unit, not the data:
+  1000", and nothing is hidden: a project named "is 7351" gives the first line when the answer says
+  "The best compromise is 7351." A number is shown on such a line only when a text of that kind that
+  the answer repeats holds it, so a number next to a name or a unit stays among the unconfirmed
+  ones, as does a number that is also written anywhere else in the answer. A number that several
+  kinds hold is listed under the first of project name, expert name and unit. A name that starts at
+  a list marker ("1. Alpha 500" at the start of a line) is still a repeat: the check reads the
+  marker first, as numbering, and then hides the rest of the name. A number that another rule
+  already drops from the check (a date, a name such as "COVID-19", list numbering, a Czech ordinal)
+  gets no line. The response's `checks` carries the three lists as `project_name_numbers`,
+  `expert_name_numbers` and `scale_unit_numbers`, empty by default, and `numbers_grounded` stays
+  true while only they are filled. A client that does not read them shows no line for such a number,
+  so the panel that reads them ships before the server that fills them.
 
 Invisible formatting characters, such as zero-width spaces and text-direction overrides, are
 removed from the answer before the checks and before it is shown, and from the passages and the
-project data the model reads, so that they cannot hide a number or split one in two.
+project data the model reads, so that they cannot hide a number or split one in two. The answer
+loses them also when it writes them as HTML character references, such as `&#8203;` or `&#x202E;`,
+both in the panel and for a client of the API.
 
 The tags that mark reference text for the model (`<docs>`, `<project_data>`, `<earlier_answer>`)
 are removed from the answer as well, wherever the model wrote them, and the text between them
@@ -291,8 +314,10 @@ stays.
 
 A failed check does not block the answer and does not regenerate it. The answer arrives with a flag,
 and the panel shows an orange warning under it: numbers not confirmed, or a citation that is
-invalid. The numbers from a name are not a failed check: they come on their own neutral line and do
-not raise the warning. With sources hidden, as on production, only the number warning can appear.
+invalid. The citation warning quotes the brackets it means ("A citation points to no source:
+[1, 9]"); the answer and its markers stay as they are. The numbers from a name or the unit are not a
+failed check: they come on their own neutral line and do not raise the warning. With sources hidden,
+as on production, only the number warning can appear.
 Answering again would cost another model call and could fail the same way, while the warning tells
 you what to verify. On the sealed set, 3% of the answers had a number the check could not confirm,
 and 1% cited a passage that did not exist. That figure was measured before numbers from names got
@@ -300,31 +325,126 @@ their own lines, so later runs are not comparable with it.
 
 The number check has limits. It sees the numbers but not what they belong to, so a real number
 attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
-number written inside a URL or a link's target.
+number written inside a bare URL.
+
+The panel shows only the text of a link and nothing of an image, and the check reads them the same
+way. The brackets and the target of a link are taken out, with a title if it has one, and so is a
+whole image: `[see](9999)` reports nothing, `[5](https://a.example)` is the number 5 and `-[5](u)`
+is -5. The number of such a link names a source as well, so `[7](https://a.example)` fails the
+citation check when the turn has no source 7. A link that takes its target from a definition
+(`[5][r]` with a line `[r]: url`) is read the same way, and `[1][2]` stays two citations. A target
+that belongs to no link is text for the panel, so its number is checked: `total](7000)`,
+`\[see](9999)` and `` `[x](7000)` `` report it. The check finds the paragraphs with markdown-it, and
+the panel's parser may find others around a list, a quote, a line that may start HTML, a line that
+holds only a no-break space, or one indented by a tab or four spaces. What is a link for one may
+then be text for the other, so an answer with both such a line and a link is read a second time with
+the targets and the images as text. The two do not agree on every link definition either. An answer
+with a line that may be one is read both ways too, and once more as if it had none. A number that
+any reading finds unsupported is reported. The cost is a warning about a number that the panel may
+hide. The line of a definition itself is always read as text, though the panel hides it. A number
+that a link splits is read in pieces, as one split by emphasis is.
+
+A word of letters that starts with a capital, a hyphen and digits is a name (`COVID-19`, `GPT-4`,
+`Euro-6`) and is not checked. It is not a name when the word is a listed currency (`EUR-5`), or the
+unit of the number before it: one that `_CAPITAL_UNITS` lists, such as MW, GWh or MB (`5 MW-7`), or
+a word that follows both numbers (`5 Points-7 Points`). The end of a word that a raised or lowered
+character joins is no name either, so `W/m²K-0.30` reports 0.30. Nor is it a name when a space and a
+group that starts with 0 follow the digits, as such a group is no number of its own: `Change-5 000`
+is read as 5 000.
+
+After a word, a hyphen and digits, two or more groups of thousands may be one number with those
+digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, in the answer
+and in a source, and when only 128 000 is supported, the report names the 4 alone. The number is
+only read whole with one group (`peak-3 500`), before a group that starts with 0 (`peak-3 000 000`),
+after the name of a currency, and after a word that follows a number (`5 mil-7 500 000`).
 
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
-identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. One kind of
-underscore is the exception, a run outside a word that could open or close emphasis by CommonMark's
-rules, with a digit right after a run that can open (or a minus sign and then a digit) or right
-before a run that can close. The panel shows `__7000__` as bold 7000 and `_7000_` as italic 7000,
-so the check takes the whole run out before it reads the numbers, and the number is checked, with
-its sign: `_-5_` reports -5. It does not pair runs or parse the text for this, and it takes out a
-run the panel prints as a literal underscore as well (`_7000`, `7000_`, `` `_7000_` ``,
-`x\_7000\_`, `see _1.txt`). The reading never leaves a number glued to an underscore that the
-panel hides, and taking a run out never joins text or makes a sign: a filler stands where the run
-stood (and a break in front of a minus that the run separates from its digit, so `[4,-_5]` reads 4
-and -5 and no citation forms), so `1._7x`, `[4, 12_ 48]`, `5 _000` and `_20_-40` read as they did
-with the run in, or with more numbers, and a URL or a link target that holds a run stays whole and
-unread. A number the
-panel shows across a mark is read in pieces: `x 3._93_` shows 3.93 and reads 3 and 93. A run
-inside a word (`a_1`, `foo_7000_bar`, the closing run of `__7000__CZK`) can do neither and stays.
-A closing run after a dot stays as well, so `__7.__ listopadu` reports 7: taking the run out would
-also turn `3._ kroku`, with a literal underscore, into an ordinal and hide the 3. A closing run
-after a word is no mark either, so `_5. listopadu_` reports 5, as `_Ve 2. kroku_` reports 2. The
-deleted marks of `[_7_]` no longer leave a citation, so that 7 is reported. The texts the answer is
-checked against (the passages, the project's values and the user's own messages) are read the same
-way, except that their URLs are read too, so a passage that writes `_7000_` states 7000 and a run
-before a minus inside a URL keeps its sign.
+identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
+such a word and a space is checked (`Q3 250 000`). The name of a currency is one exception (the ones
+`_CURRENCY_NAMES` lists, with k, m or t before them, in any case beside a digit, except `sek` in
+small letters, which stands for seconds): an amount glued to it is checked, so `CZK5 000` is 5 000 and `5000CZK` is 5000, while `CZK5a`, `XCZK5` and `úsek3` stay unread. One kind
+of underscore is the other exception, a run outside a word that could open or close emphasis by
+CommonMark's rules, with a digit right after a run that can open (or a minus sign and then a digit)
+or right before a run that can close. The panel shows `__7000__` as bold 7000 and `_7000_` as italic
+7000, so the check takes the whole run out before it reads the numbers, and the number is checked,
+with its sign: `_-5_` reports -5. It does not pair runs or parse the text for this, and it takes out
+a run the panel prints as a literal underscore as well (`_7000`, `7000_`, `` `_7000_` ``,
+`x\_7000\_`, `see _1.txt`). The reading never leaves a number glued to an underscore that the panel
+hides, and taking a run out never joins text or makes a sign: a filler stands where the run stood
+(and a break in front of a minus that the run separates from its digit, so `[4,-_5]` reads 4 and -5
+and no citation forms), so `1._7x`, `[4, 12_ 48]`, `5 _000` and `_20_-40` read as they did with the
+run in, or with more numbers, and a URL that holds a run stays whole and unread. A number the panel
+shows across a mark is read in pieces: `x 3._93_` shows 3.93 and reads 3 and 93. A run inside a word
+(`a_1`, `foo_7000_bar`, the closing run of `__7000__CZK`) can do neither and stays. A closing run
+after a dot stays as well, so `__7.__ listopadu` reports 7: taking the run out would also turn
+`3._ kroku`, with a literal underscore, into an ordinal and hide the 3. A closing run after a word
+is no mark either, so `_5. listopadu_` reports 5, as `_Ve 2. kroku_` reports 2. The deleted marks of
+`[_7_]` no longer leave a citation, so that 7 is reported. A repeated name (see "Numbers from a name
+or the unit" above) keeps the minus sign it ends in, a hyphen, the minus sign U+2212 or a dash that
+looks like one (see below), so with a name `Alpha −` the answer `Alpha −_5_` reports −5, as it does
+when no name is repeated. The texts the answer is checked against (the passages, the project's
+values and the user's own messages) are read the same way, except that their URLs, link targets and
+images are read too, so a passage that writes `_7000_` states 7000 and a run before a minus inside a
+URL keeps its sign.
+
+A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered letter
+are no letters for this rule, on either side of a number: `100²` is 100, `7000¹ CZK` is 7000 and
+`10⁻⁵` reads 10, while `m²`, `H₂O` and `CO₂` hold no number. A raised ordinal ending is part of the
+word, so `5ᵗʰ` is not checked, as `5th` is not, and a name or a date stays one beside these marks
+(`COVID-19²`, `¹2027-05-17`, a repeated name with `¹` after it). A fraction right after a whole
+number belongs to it: `5½` is 5.5 and `1 000½` is 1000.5, and a third, a sixth, a seventh or a
+ninth is read with two decimals. A fraction that stands alone is no number, because in the text of
+some PDF files the quarter sign is a damaged equals sign: `x ¼ 0.26` reads 0.26, and `5 ½` reads 5.
+
+A minus is a hyphen, the minus sign U+2212 or one of the dashes and hyphens that a reader takes for
+it: U+2010 to U+2015 (the en and em dash among them), U+02D7, U+207B, U+2796, U+FE58, U+FE63 and
+U+FF0D. One currency may stand between it and the number: a sign (an escaped `\$` included), a
+listed name, or a dollar with its letters (`US$`, and the same with CA, AU, NZ, HK, A, C, R and S).
+Blanks may follow it, a line break within one paragraph or HTML block among them, so `-$5`, `-€ 5`,
+`-Kč 5`, `-US$5` and `**-$5**` report -5. A blank right after the minus makes it punctuation, so
+`x – 5` and `x - $5` hold no sign.
+
+The name of a currency is read as a currency sign is: `Kč-5`, `EUR-5`, `[1] EUR-5` and `US$-5` are
+-5; `5 Kč-7 Kč`, `5 Kč–7`, `3 Kč-Kč 5` and `US$3-US$5` are ranges; `5 Kč-7` reads -7, as `5 €-7`
+does. Two names with a hyphen or a dash between them are a pair and hold no sign (`EUR-CZK 25.3`).
+
+Whether a minus before a number is its sign is decided once, on the text as shown. It is a sign at
+the start of the text and after whitespace, an opening bracket, a separator or an operator (`x -5`,
+`a=-5`, `<-5`, `10^-5`). It is not one after a letter, a digit or a closing bracket, after the end
+of a sentence or an ordinal, after a unit such as `%` or `°`, or after a hyphen, a plus or a minus
+sign (`+-5`, `+/-5`, `-–5`). The same character twice is a dash (`5--7`, `––5`), while an en dash
+before a hyphen leaves the hyphen a sign (`–-5`). Quotes, pipes, tildes, backticks, backslashes,
+currencies and pictures decide nothing by themselves, so what stands before them does: `"-5"` is
+signed and `"3"-5` is a range. Two amounts that each end in the same currency sign are a range
+(`5 €-7 €`, `5 mil. €-7 mil. €`, `3 €-€5`), while `[1] €-5` is signed. The second amount is
+read without its markup, so `3 €-**5** **€**` is a range. An en or em dash, a figure
+dash or a horizontal bar after any number with a currency sign makes a range without a second one
+(`5 €–7 per month`), except after a citation. The dash of a whole price signs nothing: `5,-€ 7` is 5
+and 7, while `(3,-$5)` holds -5. For the sign alone, the check also pairs runs of stars and of
+underscores by CommonMark's rules inside each paragraph and heading, passing over code spans, tags
+and link targets. A run right before the minus makes it a sign when it opens or could open emphasis
+(`**-5**`) and when it is a star the panel shows, as in a product or a power (`2*-5`, `2**-5`). A
+run that closes emphasis is looked through, so `**3**-5` is a range and `**Change:**-5` is -5, and
+so is an underscore that can open nothing (`x_-5`). Runs and backticks between a sign and its digit
+are removed, so `-**5**`, `-$**5**` and `` -`5` `` are -5 and `[4,-_5]` reads 4 and -5 with no
+citation formed. A run that pairs with nothing there, as in `-*5`, is removed too, so the number is
+checked with a sign, as a number beside a literal underscore is checked.
+
+A character reference is read as the panel shows it, so `&#55;000` is 7000 and `&minus;5` is a minus
+and a 5, in numbers, signs, names and dates. It stays as written in code, in an HTML block, inside a
+tag or an autolink and after a backslash. A decoded character is text for the check, never markup:
+`&#42;` is no emphasis mark, `&#49;.` opens no list, and the 42 of `&#91;42&#93;` is a number to
+check, not a citation, so the panel draws no marker for it. An answer that shows a reference as
+written is also read with every reference decoded, and a number that either reading finds
+unsupported is reported. markdown-it and the panel read a few odd shapes differently, and this way a
+reference that only the panel decodes is still checked. After an HTML block that has no end of its
+own and may go on further for the panel (`<!--` in a list item or in a quote inside a quote), the
+references are read as written too. The same holds for a CDATA section closed after an odd number of
+brackets (`]]]>`), which the panel reads as still open, and for a tag or a declaration in nested
+quotes and lists that the two parsers may end in different places. The cost is a warning about a
+number that is shown as a reference, in code for example. A reference to a character that changes
+the direction of text is read both ways too, because the browser may draw the digits around it as
+one number or in another order.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
@@ -337,30 +457,36 @@ its number is 1 or goes on from the last list at the same place. So the only num
 skipped wrongly are 1, a number that continues a chain, a repeat, and a number equal to its place
 counted from the first number of its list. That first number is checked unless it is 1 or continues
 a chain, so where the parsers differ a checked 2024 lets the 2025 and 2026 after it be skipped. A
-known remainder is rare: where the two parsers end an earlier list in different places, a first item
-written with 2, 3 or 5 can be read as going on from it, and so skipped, while the panel shows it as
-text. Another rare remainder: markdown-it does not see an indented code block that micromark sees
-after a list item that the panel reads as text, and the panel then also refuses the list that
-follows the code when it opens at a number other than 1 or has nothing after its marker. The same
-bound holds: only 1, a number that continues a chain, a repeat or a number equal to its place can
-be skipped. An answer the parser cannot read at all (a lone surrogate) has every number at the
-start of a line checked, and the check logs `assistant_list_numbering_unread` once for that text
-while its reading stays in the small cache of recent texts.
+list goes on from an earlier one only when no line in that list or after it is in doubt, because the
+two parsers may end the earlier list in different places around such a line. In doubt are a line of
+a link definition that may go on over the next lines and what follows it up to a blank line. An
+answer the parser cannot read at all (a lone surrogate) has every number at the start of a line
+checked, and the check logs `assistant_list_numbering_unread` once for that text while its reading
+stays in the small cache of recent texts.
+
+The check reads the blocks of a text only while its quotes stay under a limit (`_QUOTE_LINES_LIMIT`
+in `list_numbering.py`), far above what an answer holds. In an answer over it every number is
+reported, a date, a citation and one that the data holds among them, and the same event is logged.
+The numbers are read from the text as it stands and once more with dates, names and ordinals taken
+out, so a number that runs into one of them is reported on its own as well. As grounding, such a
+text supports no number, and the event says that it is a source.
 
 The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
-than 1, or nothing after the marker) does so when it is nested in the first item of its line,
-comes after indented code, or follows a link reference definition. The lines under such an item
-read as text up to the next blank line. So does a quote marker after four columns of indentation
-or a tab, indentation that mixes tabs and spaces, and a tab after a marker that is not the first
-on its line. A link reference definition may run over several lines, and an item that cannot
-interrupt a paragraph cannot interrupt it after the last of them either. A title whose emphasis
-the parsers split differently (`**1. a* x**t`) is text. The last rules are the widest. From the
-first line that may start an HTML block (`<` and a letter, `/`, `!` or `?`, after any quote and
-list marks), or that holds only a space that is neither a blank nor a tab (a no-break space), to
-the end of the answer, nothing counts as numbering, because the two parsers disagree on where such
-a block ends and what it swallows under a list item, and one counts that line as blank and the
-other as text. Lists nested deeper than 20 levels (an item and its list count one each) are text to
-markdown-it, so their numbers are checked while the panel shows list numbers.
+than 1, or nothing after the marker) does so when it is nested in the first item of its line, comes
+after indented code, or follows a link reference definition. So does such an item at the start of
+the next list, when the refused item's list holds a line four columns in, or when the text just
+before it ends in one, because the panel may read that line as code. The lines under such an item
+read as text up to the next blank line. So does a quote marker after four columns of indentation or
+a tab, indentation that mixes tabs and spaces, and a tab after a marker that is not the first on its
+line. A link reference definition may run over several lines, and an item that cannot interrupt a
+paragraph cannot interrupt it after the last of them either. A title whose emphasis the parsers
+split differently (`**1. a* x**t`) is text. The last rules are the widest. From the first line that
+may start an HTML block (`<` and a letter, `/`, `!` or `?`, after any quote and list marks), or that
+holds only a space that is neither a blank nor a tab (a no-break space), to the end of the answer,
+nothing counts as numbering, because the two parsers disagree on where such a block ends and what it
+swallows under a list item, and one counts that line as blank and the other as text. Lists nested
+deeper than 20 levels (an item and its list count one each) are text to markdown-it, so their
+numbers are checked while the panel shows list numbers.
 
 ## How the answer streams
 
@@ -380,16 +506,20 @@ On the development environment, the answer shows its sources. With sources on, e
 becomes a link to a list under the answer, where every source shows its document title and section
 and opens a short excerpt. A source from the local layer is marked as a local copy. No source links
 to its original document yet. When the answer has sources, a `[n]` that points at none of them is
-shown struck through; an answer without sources shows every `[n]` as plain text.
+shown struck through; an answer without sources shows every `[n]` as plain text. A marker is one to
+three digits, the first of them not a zero, between brackets as the answer writes them, so `[2027]`
+and `[1\]` stay plain text. A bracket that the citation check reads and the panel draws no marker
+for, such as `[1, 9]`, is named by the warning under the answer when one of its numbers is no
+source.
 
 Production does not show sources for now. The setting `ASSISTANT_SHOW_SOURCES` is off there, and it
 works on the server, not only in the panel. The server removes the `[n]` markers that name a source
 of the turn from the answer, also while it streams, and sends an empty list of sources, so no title
 or excerpt reaches the browser at all. A bracket with a number that is no source of the turn, such
 as a range of values, stays as written, and the panel shows it as plain text. The search, the
-instructions and both checks stay the same. The citation flag is always reported as valid there,
-because a warning about a link you cannot see would only confuse. The server log still records
-which sources each answer used.
+instructions and both checks stay the same. The citation flag is always reported as valid there, and
+`unknown_citations` is empty, because a warning about a link you cannot see would only confuse. The
+server log still records which sources each answer used.
 
 ## How the panel displays an answer
 

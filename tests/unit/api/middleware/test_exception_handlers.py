@@ -9,6 +9,7 @@ import pytest
 from fastapi import FastAPI, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
+from fastapi.testclient import TestClient
 
 from api.exceptions import (
     AccountHasOwnedProjectsError,
@@ -42,6 +43,7 @@ from api.exceptions import (
 )
 from api.middleware.exception_handlers import (
     CURRENT_PASSWORD_INCORRECT_CODE,
+    EXCEPTION_MAP,
     SCALE_EXCLUDES_OPINIONS_CODE,
     TURNSTILE_REFUSED_CODE,
     _get_status_and_detail,
@@ -50,6 +52,7 @@ from api.middleware.exception_handlers import (
     request_validation_error_handler,
     unhandled_exception_handler,
 )
+from api.services.email.exceptions import EmailError, EmailSendError
 from api.services.storage.exceptions import StorageUploadError
 
 
@@ -163,6 +166,46 @@ class TestGetStatusAndDetail:
         # THEN
         assert status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
         assert detail == "Values 1, 5, 10 are outside range [0, 7]"
+
+
+class TestEmailFailureMapping:
+    """A failed send that no route catches answers with a fixed text."""
+
+    def test_an_uncaught_send_error_answers_503_without_its_text(self):
+        """
+        GIVEN an app whose route lets an EmailSendError through
+        WHEN the route is called
+        THEN the answer is a 503 with a fixed detail and nothing of the error's text
+        """
+        # GIVEN
+        app = FastAPI()
+        register_exception_handlers(app)
+
+        @app.get("/send")
+        def send() -> None:
+            raise EmailSendError("marker: https://mail.example")
+
+        # WHEN
+        response = TestClient(app).get("/send")
+
+        # THEN
+        assert response.status_code == status.HTTP_503_SERVICE_UNAVAILABLE
+        assert response.json() == {"detail": "Email temporarily unavailable"}
+
+    def test_every_email_error_has_an_entry_of_its_own(self):
+        """
+        GIVEN the email exceptions
+        WHEN the map is searched by exact type, as the handler does
+        THEN each is there with a fixed detail, so none falls back to its own text
+        """
+        # GIVEN
+        errors = [EmailError]
+        for error in errors:
+            errors.extend(error.__subclasses__())
+
+        # WHEN/THEN
+        assert EmailSendError in errors
+        assert [error for error in errors if not EXCEPTION_MAP.get(error, (0, None))[1]] == []
 
 
 class TestEmailPolicyExceptionMapping:
@@ -911,8 +954,6 @@ class TestUnhandledExceptionHandler:
         THEN the catch-all returns a 500 JSON response
         """
         # GIVEN
-        from fastapi.testclient import TestClient
-
         app = FastAPI()
         register_exception_handlers(app)
 

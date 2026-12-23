@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { User } from '@/types/api';
 import { api } from '@/lib/api';
 import { logger } from '@/lib/logger';
+import { finishBeforeReload } from '@/lib/reload-hold';
 import { openAuthBroadcast, type AuthBroadcast } from '@/lib/auth-broadcast';
 import { isUnauthorized, ForbiddenError } from '@/lib/errors';
 import { useToast } from '@/hooks/use-toast';
@@ -43,12 +44,14 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const signOutListeners = new Set<() => void>();
+const signInListeners = new Set<(userId: string) => void>();
 
 /**
- * Subscribes to every transition into the unauthenticated state: an explicit
- * sign-out, an expired session, and a session probe refused with 401/403. Lets
- * a feature that holds per-user state outside this context drop it without
- * this file knowing the feature exists. Returns the unsubscribe function.
+ * Subscribes to every transition that ends an account's session in this tab: an
+ * explicit sign-out, here or in another tab, an expired session, a session probe
+ * refused with 401/403, and a probe that finds another account. Lets a feature
+ * that holds per-user state outside this context drop it without this file
+ * knowing the feature exists. Returns the unsubscribe function.
  */
 export function registerSignOutListener(listener: () => void): () => void {
   signOutListeners.add(listener);
@@ -57,18 +60,40 @@ export function registerSignOutListener(listener: () => void): () => void {
   };
 }
 
+/**
+ * Subscribes to every session probe that finds a user this tab did not hold: the
+ * first probe of a signed-in tab, a sign-in, and a probe that finds another
+ * account. A tab that was not open when an account's session ended heard no
+ * sign-out, so this is where a feature drops what that account left behind.
+ * Returns the unsubscribe function.
+ */
+export function registerSignInListener(listener: (userId: string) => void): () => void {
+  signInListeners.add(listener);
+  return () => {
+    signInListeners.delete(listener);
+  };
+}
+
 // A throwing listener must not keep the rest from running, nor the caller from
-// finishing its sign-out.
-function notifySignOutListeners() {
-  signOutListeners.forEach((listener) => {
+// finishing its sign-in or sign-out.
+function notifyListeners<Args extends unknown[]>(
+  listeners: Set<(...args: Args) => void>,
+  failureMessage: string,
+  ...args: Args
+) {
+  listeners.forEach((listener) => {
     try {
-      listener();
+      listener(...args);
     } catch (err) {
-      logger.error('Sign-out listener failed', {
+      logger.error(failureMessage, {
         error: err instanceof Error ? err.message : String(err),
       });
     }
   });
+}
+
+function notifySignOutListeners() {
+  notifyListeners(signOutListeners, 'Sign-out listener failed');
 }
 
 export function AuthProvider({ children }: { readonly children: React.ReactNode }) {
@@ -103,12 +128,18 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   }, []);
 
   // The probe found a signed-in session. Query keys are not scoped to a user, so another
-  // account's cached data must go before this tab shows the new one; the same user keeps the
-  // cache. writeSeq is the profile-write count when the probe started.
+  // account's cached data must go before this tab shows the new one, and the account held so
+  // far has signed out for the listeners; the same user keeps the cache. A user the tab did
+  // not hold is then announced to the sign-in listeners. writeSeq is the profile-write count
+  // when the probe started.
   const settleSignedIn = useCallback((userData: User, writeSeq: number) => {
     const held = userRef.current;
-    if (held !== null && held.id !== userData.id) {
-      queryClient.clear();
+    if (held?.id !== userData.id) {
+      if (held !== null) {
+        queryClient.clear();
+        notifySignOutListeners();
+      }
+      notifyListeners(signInListeners, 'Sign-in listener failed', userData.id);
     }
     // The probe settles at an arbitrary moment, possibly while a prerendered page
     // is still hydrating. A transition keeps React from answering a plain update
@@ -196,7 +227,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // A sign-out in another tab ends this session too, with no request: the server session is
   // already gone, and a tab that still showed the account would keep its cached queries and
   // the assistant's conversation. A sign-in in another tab replaces the session cookie, so
-  // this tab re-reads it; the assistant's user-switch reset then drops another user's history.
+  // this tab re-reads it; finding another account notifies the sign-out listeners.
   useEffect(() => {
     const channel = openAuthBroadcast((type) => {
       if (type === 'signed-out') {
@@ -230,7 +261,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // check: the tab signs out, and says so, when the session itself is refused.
   useEffect(() => {
     api.setOnSessionExpired(() => {
-      void probeSession(true, {
+      const check = probeSession(true, {
         quiet: true,
         onRefused: () =>
           toast({
@@ -239,6 +270,8 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
             variant: 'destructive',
           }),
       });
+      // Until the toast is up, which then holds the reload itself.
+      void finishBeforeReload(check);
     });
     return () => api.setOnSessionExpired(null);
   }, [toast, tCommon, probeSession]);
@@ -263,7 +296,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
       // event during the request (a logout, an expiry, another login) has settled the tab
       // already, and a probe now would overwrite what it decided.
       if (probeInvalidated && epochRef.current === loginEpoch) {
-        await probeSession(false);
+        await finishBeforeReload(probeSession(false));
       }
       throw err;
     }

@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from starlette.types import Message, Receive, Scope, Send
 
-from api.auth.dependencies import get_current_user_fresh
+from api.current_user import get_current_user_fresh
 from api.db.models import User
 from api.dependencies import get_storage_service, get_user_service
 from api.main import create_app

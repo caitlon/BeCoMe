@@ -10,7 +10,9 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
+
+from api.assistant.errors import MissingFileError, SetupError
 
 Layer = Literal["public", "local"]
 Kind = Literal["markdown", "i18n_json", "text", "pdf", "latex"]
@@ -130,7 +132,7 @@ def _walk_docs(repo_root: Path, wave: int) -> list[CorpusSource]:
     :param repo_root: Repository root.
     :param wave: Wave number stamped on every source this call produces.
     :return: One CorpusSource per markdown file under docs/, EXCLUDED_PUBLIC omitted.
-    :raises ValueError: If a walked file's resolved path is outside repo_root - a
+    :raises SetupError: If a walked file's resolved path is outside repo_root - a
         symlink pointing out of the repository would otherwise pull an arbitrary file
         into the public layer.
     """
@@ -145,7 +147,7 @@ def _walk_docs(repo_root: Path, wave: int) -> list[CorpusSource]:
         # does: Path.is_relative_to only compares path parts, so a symlink climbing
         # out of the repository would otherwise pass as being inside repo_root.
         if not resolved.is_relative_to(resolved_root):
-            raise ValueError(
+            raise SetupError(
                 f"{md_file}: resolves to {resolved}, which is outside the repository root"
             )
         if is_excluded_public(resolved, resolved_root):
@@ -272,33 +274,31 @@ def _walk_local(
         entry must resolve, symlinks and ".." included, to one of these or below it.
     :param local_manifest: Path to the manifest JSON file, or None for no local layer.
     :return: One CorpusSource per manifest entry.
-    :raises FileNotFoundError: If local_manifest is given but does not exist.
-    :raises ValueError: If an entry resolves outside every allowed root, or its
-        suffix maps to no known Kind.
+    :raises MissingFileError: If local_manifest is given but does not exist.
+    :raises SetupError: If the manifest is a folder or is not valid JSON, an entry resolves
+        outside every allowed root, or its suffix maps to no known Kind.
     """
     if local_manifest is None:
         return []
     manifest_path = _resolve(repo_root, str(local_manifest))
-    if not manifest_path.is_file():
-        raise FileNotFoundError(f"local corpus manifest not found: {manifest_path}")
+    entries = read_json_file("local corpus manifest", manifest_path)
     # Compared after resolve(): Path.is_relative_to only compares path parts, so
     # "wave-1/../../../.ssh/config" would otherwise pass as being under the corpus.
     allowed_roots = [_resolve(repo_root, str(root)).resolve() for root in private_dirs]
-    entries = json.loads(manifest_path.read_text(encoding="utf-8"))
     sources = []
-    for entry in entries:
+    for number, entry in enumerate(entries, start=1):
         path = _resolve(manifest_path.parent, entry["path"])
         real_path = path.resolve()
         if not any(real_path.is_relative_to(root) for root in allowed_roots):
-            raise ValueError(
-                f"local corpus manifest entry {entry['path']!r} resolves to {real_path}, "
-                "which is outside every root in assistant_private_corpus_dirs"
+            raise SetupError(
+                f"entry {number} of the local corpus manifest resolves to a path outside "
+                "every root in assistant_private_corpus_dirs"
             )
         kind = _KIND_BY_SUFFIX.get(path.suffix.lower())
         if kind is None:
-            raise ValueError(
-                f"local corpus manifest entry {entry['path']!r} has an unsupported "
-                f"suffix {path.suffix!r}"
+            raise SetupError(
+                f"entry {number} of the local corpus manifest names a file with an "
+                "unsupported suffix"
             )
         sources.append(
             CorpusSource(
@@ -314,6 +314,25 @@ def _walk_local(
             )
         )
     return sources
+
+
+def read_json_file(what: str, path: Path) -> Any:
+    """Read a JSON file that a setting names, and say which one is missing or broken.
+
+    :param what: What the file is, for the error message.
+    :param path: Where the setting puts it.
+    :return: The parsed document.
+    :raises MissingFileError: If there is no file at that path.
+    :raises SetupError: If the path is a folder, or the file is not valid JSON.
+    """
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        raise MissingFileError(f"{what} not found: {path}") from None
+    except IsADirectoryError:
+        raise SetupError(f"{what} is a folder, not a file: {path}") from None
+    except json.JSONDecodeError:
+        raise SetupError(f"{what} is not valid JSON: {path}") from None
 
 
 def build_manifest(

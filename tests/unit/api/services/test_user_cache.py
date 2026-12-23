@@ -87,6 +87,29 @@ def test_from_json_missing_email_verified_at_key_raises_value_error():
         CachedUserData.from_json(payload)
 
 
+def test_from_json_error_does_not_repeat_the_text_of_its_cause(monkeypatch):
+    """
+    GIVEN a cached record whose parsing fails with an error that quotes a value
+    WHEN it is read
+    THEN the ValueError has a fixed message and keeps the error as its cause
+    """
+    # GIVEN
+    raw = CachedUserData.from_user(_sample_user()).to_json()
+
+    def refuse(value: str) -> None:
+        raise TypeError(f"marker {value}")
+
+    monkeypatch.setattr("api.services.user_cache.UUID", refuse)
+
+    # WHEN
+    with pytest.raises(ValueError, match="invalid cached user data") as raised:
+        CachedUserData.from_json(raw)
+
+    # THEN
+    assert str(raised.value) == "invalid cached user data"
+    assert isinstance(raised.value.__cause__, TypeError)
+
+
 def test_to_user_rebuilds_user_with_empty_hash():
     user = _sample_user()
     restored = CachedUserData.from_user(user).to_user()

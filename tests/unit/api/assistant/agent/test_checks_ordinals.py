@@ -10,7 +10,6 @@ import re
 
 import pytest
 
-from api.assistant.agent import checks
 from api.assistant.agent.checks import (
     _ORDINAL_ABBREVIATIONS,
     _ORDINAL_WORDS,
@@ -18,6 +17,7 @@ from api.assistant.agent.checks import (
     numbers_in,
 )
 from tests.shared.timing import assert_linear_time
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 
 def _case(name, answer, expected):
@@ -46,6 +46,7 @@ _ORDINALS = [
     _case("a-run-joined-by-a-comma-without-a-blank", "1.,2. a 3. krok", []),
     _case("a-run-joined-by-an-en-dash", "na 3.\u20135. místě", []),
     _case("a-run-joined-by-a-spaced-hyphen", "3. - 5. místo", []),
+    _case("a-run-joined-by-a-non-breaking-hyphen", "3.\u20115. krok", []),
     _case("a-decade-and-a-century", "v 70. letech 20. století", []),
     _case("a-quarter", "ve 3. čtvrtletí", []),
     _case("a-run-before-a-phrase", "11. a 12. v pořadí", []),
@@ -209,15 +210,15 @@ class TestOrdinalRunsInLinearTime:
     @pytest.mark.parametrize("unit", _UNITS)
     def test_a_run_takes_time_in_proportion_to_its_length(self, unit):
         """
-        GIVEN one repeated unit of a run of numbers, made once at 25 000 characters and once at
+        GIVEN one repeated unit of a run of numbers, made once at 6 250 characters and once at
               100 000
         WHEN the numbers are checked, and checked again with a copy of a name, each text read
-             three times and the shortest time kept
+             at least three times and the shortest time kept
         THEN the time grows in proportion to the length
         """
 
         def read(text):
-            checks._list_breaks.cache_clear()  # a cached reading would time nothing
+            clear_text_caches()
             find_ungrounded_numbers(text, [text])
             find_ungrounded_numbers(text, [text], copies=("Plan 1 x",))
 

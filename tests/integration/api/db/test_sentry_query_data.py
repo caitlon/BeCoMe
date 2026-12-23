@@ -32,7 +32,7 @@ def _sentry_without_hooks(
 
     ``collect`` replaces the app's ``data_collection`` option.
     """
-    monkeypatch.setattr("api.main.scrub_request_data", _pass_through)
+    monkeypatch.setattr("api.main.filter_event", _pass_through)
     monkeypatch.setattr("api.main.scrub_span", _pass_through)
     if collect is not None:
         monkeypatch.setattr("api.main.data_collection", lambda: dict(collect))

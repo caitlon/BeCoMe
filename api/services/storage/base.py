@@ -2,7 +2,7 @@
 
 from abc import ABC, abstractmethod
 
-from api.services.storage.stored_object import StoredObject
+from api.utils.stored_object import StoredObject
 
 
 class StorageService(ABC):

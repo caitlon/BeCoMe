@@ -4,6 +4,7 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager, suppress
+from typing import Literal
 
 import sentry_sdk
 from fastapi import Depends, FastAPI
@@ -13,9 +14,19 @@ from sentry_sdk.integrations.logging import LoggingIntegration
 from sentry_sdk.integrations.redis import RedisIntegration
 from slowapi.errors import RateLimitExceeded
 
+from api.error_hooks import (
+    LifespanFailedError,
+    install_loop_handler,
+    install_process_hooks,
+    log_lifespan_failure,
+)
+
+# Before the imports below: api.middleware.rate_limit reads the settings and opens the limiter's
+# storage when it is imported, and an exception there ends the process.
+install_process_hooks()
+
 from api.config import Environment, Settings, get_settings
 from api.db.engine import create_db_and_tables, warm_up_connection_pool
-from api.error_hooks import install_error_hooks
 from api.logging_config import setup_logging
 from api.middleware.body_size import BodySizeLimitMiddleware
 from api.middleware.csrf import CSRFMiddleware
@@ -26,14 +37,56 @@ from api.middleware.request_logging import RequestLoggingMiddleware
 from api.middleware.security_headers import SecurityHeadersMiddleware
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from api.routes import auth, calculate, health, invitations, opinions, projects, users
-from api.sentry_filter import data_collection, scrub_request_data, scrub_span
+from api.sentry_filter import data_collection, filter_breadcrumb, filter_event, scrub_span
 from api.startup_checks import run_startup_checks
 
 logger = logging.getLogger("api.main")
 
 
+# What ends the lifespan from outside, at any point of it.
+_INTERRUPTS = (KeyboardInterrupt, SystemExit, GeneratorExit)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
+    """Run the application, and let no exception text out when its start or stop fails.
+
+    Starlette turns the traceback of whatever leaves the lifespan into a string and uvicorn logs
+    it. So the failure is logged here, where the formatters reduce it, and
+    :class:`~api.error_hooks.LifespanFailedError` is raised in its place.
+
+    An interrupt, and a cancellation while the application serves, are no failure of the start or
+    the stop. They pass through as the same exception, but without the exception behind it, which
+    would be printed too: when the server ends on an exception, its lifespan is cancelled while
+    that exception is handled. An interrupt also loses its text.
+
+    :param app: The application.
+    :raises LifespanFailedError: If the start or the stop fails.
+    """
+    phase: Literal["startup", "shutdown"] = "startup"
+    serving = False
+    try:
+        async with _running(app):
+            phase = "shutdown"
+            serving = True
+            yield
+            serving = False
+    except _INTERRUPTS as exc:
+        exc.args = ()
+        # Setting the cause also suppresses the context.
+        exc.__cause__ = None
+        raise
+    except BaseException as exc:
+        if serving and isinstance(exc, asyncio.CancelledError):
+            # Its text stays: a cancel scope recognises its own cancellation by it.
+            exc.__cause__ = None
+            raise
+        log_lifespan_failure(phase, exc)
+        raise LifespanFailedError from None
+
+
+@asynccontextmanager
+async def _running(app: FastAPI) -> AsyncGenerator[None]:
     """Initialize database tables and log the application lifecycle.
 
     The startup and shutdown records carry the running version and active
@@ -41,8 +94,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     The backends are checked in a background task once the app has started, so
     the app serves at once, and the task is cancelled if it is still running at
     shutdown, including when the app exits on an exception. Test runs skip the
-    checks, which would reach the network. It also installs the loop handler and the thread and
-    unraisable hooks of ``api/error_hooks.py`` and puts the previous ones back at shutdown.
+    checks, which would reach the network. It also installs the loop handler of
+    ``api/error_hooks.py`` and puts the previous one back at shutdown.
     """
     settings = get_settings()
     lifecycle = {"api_version": settings.api_version, "environment": settings.environment.value}
@@ -52,9 +105,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     # instead of paying the TCP + TLS + auth cost (a no-op for SQLite/test runs).
     warm_up_connection_pool()
     logger.info("Application started", extra={"event": "app_startup", **lifecycle})
-    # Before the checks task exists, so its failures and those of every task and thread the
-    # app starts reach handlers that keep the message of an exception out of stderr.
-    restore_error_hooks = install_error_hooks(asyncio.get_running_loop())
+    # Before the checks task exists, so its failures and those of every task the app starts
+    # reach a handler that keeps the message of an exception out of stderr.
+    restore_loop_handler = install_loop_handler(asyncio.get_running_loop())
     try:
         checks = None if settings.testing else asyncio.create_task(run_startup_checks(settings))
         try:
@@ -76,8 +129,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
                     await close_assistant_resources()
             logger.info("Application stopped", extra={"event": "app_shutdown", **lifecycle})
     finally:
-        # Outermost, so the interpreter's own hooks come back even when the cleanup above raises.
-        restore_error_hooks()
+        # Outermost, so the loop's own handler comes back even when the cleanup above raises.
+        restore_loop_handler()
 
 
 def _init_sentry(settings: Settings) -> None:
@@ -89,11 +142,13 @@ def _init_sentry(settings: Settings) -> None:
     integration. A no-op when the DSN is unset, which keeps development and
     tests offline.
 
-    What the SDK collects is set by :func:`api.sentry_filter.data_collection`, and two hooks
-    apply the allowlist again on the result: :func:`api.sentry_filter.scrub_request_data` for
-    every event, which also empties the value of every exception (a database error keeps its
-    reduced text, and an exception of a marked class keeps the first line of its message), and
-    :func:`api.sentry_filter.scrub_span` for every span. There are no transactions: a sampled
+    What the SDK collects is set by :func:`api.sentry_filter.data_collection`, and three hooks
+    apply the allowlist again on the result: :func:`api.sentry_filter.filter_event` for
+    every event, which drops the repeats of a failed start or stop and empties the value of
+    every exception (a database error keeps its reduced text, and an exception of a marked
+    class keeps the first line of its message), :func:`api.sentry_filter.filter_breadcrumb` for
+    every breadcrumb and :func:`api.sentry_filter.scrub_span` for every span. The first two also
+    reduce the log record of a library, as the log handlers do. There are no transactions: a sampled
     request is a segment span. The logging integration turns an ERROR record into an event and
     an INFO record into a breadcrumb, and sends no record as a Sentry log. The SDK attaches no
     stack trace to an event that has no exception, so such an ERROR record stays grouped by its
@@ -130,6 +185,9 @@ def _init_sentry(settings: Settings) -> None:
             dsn=settings.sentry_dsn,
             traces_sample_rate=0.1,
             environment=settings.environment.value,
+            # Left out, it follows SENTRY_DEBUG, and then the SDK prints the text of every
+            # exception it drops as a repeat to stderr.
+            debug=False,
             # What the SDK collects, key by key (api/sentry_filter.py). This replaces the
             # 2.x switches send_default_pii and include_local_variables; the SDK's defaults
             # for it collect the user, the query string, bodies and frame locals.
@@ -149,7 +207,8 @@ def _init_sentry(settings: Settings) -> None:
             attach_stacktrace=False,
             # A second layer behind data_collection, whose http_bodies is empty.
             max_request_body_size="never",
-            before_send=scrub_request_data,
+            before_send=filter_event,
+            before_breadcrumb=filter_breadcrumb,
             before_send_span=scrub_span,
         )
 

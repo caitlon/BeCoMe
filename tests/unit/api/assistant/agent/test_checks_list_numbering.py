@@ -17,12 +17,13 @@ import logging
 
 import pytest
 
-from api.assistant.agent import checks
+from api.assistant.agent import checks, list_numbering
 from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in, repeated_names
 from tests.shared.emitted_records import _STANDARD_ATTRIBUTES
 from tests.shared.helpers import captured_log_records
 from tests.shared.timing import assert_linear_time
 from tests.unit.api.assistant.agent.test_checks_copy_drops import _DECORATION, _sorted_out
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 _COUNTING = "Plan:\n1. First\n2. Second\n3. Third"
 _TEN = "\n".join(f"{n}. Item" for n in range(1, 11))
@@ -303,9 +304,40 @@ _DATA = [
     _case("a-date-after-a-heading-number", "## 12. 3. 2027 Kickoff", []),
     _case("a-date-in-a-bold-title", "**12. 3. 2027** zah\u00e1jen\u00ed", []),
     _case("a-dotted-date-at-the-start-of-a-line-is-the-date", "3. 5. 2027", []),
+    # A date has a year from 1000 to 2199, a day up to 31 and a month up to 12. Outside them the line
+    # is a list inside a list, whose text is a number to check.
+    _case("a-nested-list-before-an-amount", "1. 1. 7001", ["7001"]),
+    _case("a-nested-list-that-opens-at-two-before-an-amount", "1. 2. 7001", ["2", "7001"]),
+    _case("a-nested-list-that-opens-at-nine-before-an-amount", "9. 9. 7001", ["9", "7001"]),
+    _case("a-nested-list-in-a-later-item-before-an-amount", "1. a\n2. 3. 7001", ["3", "7001"]),
+    _case("a-nested-list-before-an-amount-with-zeros", "1. 1. 0001", ["0001"]),
+    _case("a-nested-list-in-a-heading-before-an-amount", "## 1. 1. 7001", ["1", "7001"]),
+    _case("a-nested-list-that-opens-past-the-months", "1. 13. 2027", ["13", "2027"]),
+    _case("a-list-that-opens-past-the-days", "32. 1. 2027", ["32", "2027"]),
+    # A date keeps its no-break spaces at the start of a line, where a dot before one opens no list.
+    _case("a-date-with-no-break-spaces", "17.\u00a05.\u00a02027 Kickoff", []),
+    _case("a-date-with-a-no-break-space-before-its-year", "17. 5.\u00a02027 Kickoff", []),
+    _case("a-date-with-a-no-break-space-before-its-month", "1.\u00a05. 2027 Kickoff", []),
+    _case("a-no-break-space-before-a-year-that-an-iso-date-takes", "3. 1.\u00a02027-05-17", ["3", "1"]),
+    # A part of the date may be a character reference, and the date may open emphasis.
+    _case("a-date-with-a-reference-to-a-space", "17. 5.&nbsp;2027 Kickoff", []),
+    _case("a-date-with-a-reference-to-a-digit", "17. 5. &#50;027 x", []),
+    _case("a-date-with-a-reference-to-nothing", "17. 5.&shy; 2027 x", []),
+    _case("a-date-of-references-after-numbering", "1. 5.&#160;2027 x", []),
+    _case("an-amount-after-a-reference-to-a-space", "1. 1.&nbsp;7001", ["1", "7001"]),
+    _case("a-reference-that-is-not-finished", "17. 5.&nbsp2027 x", ["17", "5"]),
+    _case("numbering-before-a-reference-that-is-not-finished", "1. 5.&nbsp2027 x", ["5"]),
+    _case("a-name-that-ends-late-is-no-reference", "1. 5.&nbsp2027; x", ["5"]),
+    _case("a-reference-to-a-control-is-no-space", "1. 5.&#1;2027 x", ["5", "2027"]),
+    _case("a-list-after-a-date-with-a-reference", "1. 5.&nbsp;2027\n\np\n\n2. x", ["2"]),
+    _case("a-title-after-a-date-in-emphasis", "_1. 2. 2027_ a\n\n**2. X** b", ["2"]),
+    _case("a-date-that-opens-an-underscore-emphasis", "_4. 11. 1989 a_", []),
+    _case("a-date-in-a-bold-underscore-title", "__12. 3. 2027__ Kickoff", []),
+    _case("an-amount-in-an-underscore-emphasis", "_1. 1. 7001 a_", ["1", "7001"]),
     # A year behind a blank is eaten by an ISO date that starts there, and a year joined to its dot
     # is not.
     _case("an-iso-date-eats-the-year-of-a-dotted-one", "1. 3. 2027-05-17 Plan", ["3"]),
+    _case("an-iso-form-outside-the-calendar-eats-no-year", "1. 3. 2027-13-17 Plan", ["13", "17"]),
     _case("a-year-joined-to-its-dot-is-no-iso-date", "1. 1.2027-05-17", ["05", "17"]),
     _case("a-year-joined-to-its-dot-after-an-opening", "3. 5.2027-05-17", ["05", "17"]),
     # A fifth digit makes the year no year, joined to its dot or after a blank.
@@ -411,6 +443,192 @@ def _indented_lines(characters):
     return "\n".join(lines)
 
 
+class TestALongBlockHasNoTitle:
+    """The number a block starts with is a title's only when the block is of a title's length."""
+
+    @pytest.mark.parametrize("opening", ["**1. Title** ", "## 1. Title "])
+    @pytest.mark.parametrize(("length", "reported"), [(4000, []), (4001, ["1"])])
+    def test_the_number_of_a_block_over_the_limit_is_checked(self, opening, length, reported):
+        """
+        GIVEN a paragraph and a heading that start with a title number, at the limit of 4,000
+              characters (the marks of the heading are no part of its text) and one over it
+        WHEN the numbers are checked
+        THEN the number is a title's at the limit and is checked over it
+        """
+        text = opening.removeprefix("## ")
+
+        answer = opening + "a" * (length - len(text))
+
+        assert find_ungrounded_numbers(answer, []) == reported
+
+    @pytest.mark.parametrize(
+        ("titles", "reported"),
+        [
+            (["**1. A** b", "**2. C** " + "a" * 4000, "**3. D** b"], ["2", "3"]),
+            (["**1. A** b", "**1. C** " + "a" * 4000, "**2. Million** b"], ["1", "2"]),
+            (["**1. A** b", "*c* " + "a" * 4000, "## 2. Million"], ["2"]),
+            (["**1. A** b", "c " + "a" * 4000, "**2. D** b"], []),
+        ],
+        ids=["a-title", "a-title-that-starts-again", "emphasis", "plain-text"],
+    )
+    def test_no_title_goes_on_from_one_before_a_long_block(self, titles, reported):
+        """
+        GIVEN a title, a block over the limit, and a title with the next number
+        WHEN the numbers are checked
+        THEN the number after a block that may have had a title is checked, and one after a
+             paragraph that cannot have one goes on
+        """
+        assert find_ungrounded_numbers("\n\n".join(titles), []) == reported
+
+
+class TestTooManyQuotes:
+    """A text whose quotes cost too much to read has every number of it checked."""
+
+    @pytest.mark.parametrize(
+        ("text", "number"),
+        [
+            ("1. A\n2. Million", "2"),
+            ("The budget is [700](\nu).", "700"),
+            ("The budget is [700][\na].", "700"),
+            ("The range is [20-30](\nu).", "30"),
+            ("The total is [see](7000).", "7000"),
+            ("Paid on 9. 11. 1989.", "1989"),
+            ("Paid on 2027-05-17.", "2027"),
+            ("Ve 2. kroku", "2"),
+            ("42. - 1. kroku", "42"),
+            ("COVID-19", "19"),
+            ("&#55;000", "7000"),
+            ("`&#55;000`", "55"),
+            ("_7000_", "7000"),
+            ("7**0**0", "700"),
+            ("5*6", "6"),
+            ("**-5**", "-5"),
+            ("7000http://a.b/", "7000"),
+            ("&#55;000http://a.b/", "7000"),
+            ("&#55;000&#8238;x", "7000"),
+            ("1. 2. 2027.12. 11. 2026", "12"),
+            ("GPT-4 128 000", "128 000"),
+            ("v1.2.35 000", "000"),
+            ("gpt-4 128 000", "4"),
+        ],
+    )
+    def test_each_of_its_numbers_is_reported(self, text, number):
+        """
+        GIVEN an answer with many short quotes, and a number that the check leaves out elsewhere, as
+              the text of a link, a citation, a date or numbering, or that marks, a date or a name
+              stand beside or around
+        WHEN the numbers are checked against a source that holds it
+        THEN the number is reported
+        """
+        answer = f"{text}\n\n" + "> #\na\n" * 100
+
+        assert number in find_ungrounded_numbers(answer, [f"values: {number}"])
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "[a]: b\n<a>\nThe budget is [700](\nu).\n",
+            "- [a]: b\n<a>\nThe budget is [700](\nu).\n",
+        ],
+    )
+    def test_quotes_that_only_one_reading_of_a_definition_has_count_too(self, text):
+        """
+        GIVEN an answer whose definition, read as one, puts the quotes after it in a block of HTML,
+              and read as text does not
+        WHEN the numbers are checked
+        THEN the number in it is reported
+        """
+        assert "700" in find_ungrounded_numbers(text + "> #\n#\n" * 100, [])
+
+    def test_a_copy_of_a_name_hides_none_of_them(self):
+        """
+        GIVEN an answer with many short quotes that repeats a name with a number
+        WHEN the numbers are checked with the name as a copy
+        THEN the number is reported
+        """
+        answer = "Plan 7\n\n" + "> #\na\n" * 100
+
+        assert find_ungrounded_numbers(answer, [], copies=["Plan 7"]) == ["7"]
+
+    @pytest.mark.parametrize(
+        ("quotes", "too_many"),
+        [
+            ("> a\n" * 6, False),
+            ("> a\n" * 7, True),
+            ("> #\na\n> #\na\n", False),
+            ("> #\na\n> #\na\n> #\n", True),
+            ("> a\n\n" * 6, False),
+            ("> a\n\n" * 7, True),
+            ("- a > b\n" * 9, False),
+        ],
+    )
+    def test_the_lines_that_its_quotes_look_through_are_counted(
+        self, quotes, too_many, monkeypatch
+    ):
+        """
+        GIVEN a limit of six lines, and quotes that look through as many or through more, each up to
+              the next blank line
+        WHEN the text is asked about
+        THEN it has too many quotes only over the limit, and a mark inside a line opens none
+        """
+        monkeypatch.setattr(list_numbering, "_QUOTE_LINES_LIMIT", 6)
+        clear_text_caches()
+
+        assert list_numbering.has_too_many_quotes(quotes) is too_many
+        clear_text_caches()
+
+    def test_as_grounding_it_supports_no_number(self):
+        """
+        GIVEN a source text that holds 7000, alone and with many short quotes under it
+        WHEN an answer with 7000 is checked against it
+        THEN the first supports the number and the second does not
+        """
+        source = "The total is 7000.\n\n"
+
+        assert find_ungrounded_numbers("7000", [source + "> #\na\n"]) == []
+        assert find_ungrounded_numbers("7000", [source + "> #\na\n" * 100]) == ["7000"]
+
+    def test_a_source_with_them_is_logged_once(self):
+        """
+        GIVEN a source text with many short quotes
+        WHEN an answer is checked against it twice
+        THEN one warning names the event and says that it is a source
+        """
+        clear_text_caches()
+        with captured_log_records("api.assistant.agent.checks") as records:
+            for _ in range(2):
+                find_ungrounded_numbers("7000", ["7000\n\n" + "> #\na\n" * 102])
+
+        (record,) = records
+        assert vars(record)["event"] == "assistant_list_numbering_unread"
+        assert vars(record)["reason"] == "too_many_quotes_in_source"
+
+    def test_long_quotes_are_no_such_text(self):
+        """
+        GIVEN an answer with long quotes, some of them nested or with lines that lack the mark
+        WHEN the numbers are checked
+        THEN the list in it is read as numbering
+        """
+        quotes = "> a\n> b\nc\n>> d\n\n" * 300 + "> a\n" * 2000
+
+        assert find_ungrounded_numbers(f"{quotes}\n1. A\n2. B", []) == []
+
+    def test_it_is_logged_once(self):
+        """
+        GIVEN an answer with many short quotes
+        WHEN the numbers are checked three times, as the service does
+        THEN one warning names the event and the reason
+        """
+        clear_text_caches()
+        with captured_log_records("api.assistant.agent.checks") as records:
+            for _ in range(3):
+                find_ungrounded_numbers("> #\na\n" * 101, [])
+
+        (record,) = records
+        assert vars(record)["event"] == "assistant_list_numbering_unread"
+        assert vars(record)["reason"] == "too_many_quotes"
+
+
 class TestNumberingIsReadInLinearTime:
     """Long lists of one shape are read in time that grows with their length."""
 
@@ -438,18 +656,26 @@ class TestNumberingIsReadInLinearTime:
             pytest.param(
                 lambda n: "1. " * n + ">>", 33_000, id="a-long-run-of-markers-before-quote-marks"
             ),
+            pytest.param(lambda n: "> #\na\n" * n, 2_000, id="short-quotes-of-a-heading"),
+            pytest.param(lambda n: "> - ***\na\n" * n, 1_500, id="short-quotes-of-a-list"),
+            pytest.param(lambda n: "[a]: b\n    a\n" * n, 4_000, id="definitions-before-code"),
+            pytest.param(lambda n: "1. [a]: b\n[a]: b\n" * n, 3_000, id="definitions-in-lists"),
+            pytest.param(
+                lambda n: "- x\n" + "\n" * n + "[a]: b\n- x\n" * n, 6_000, id="lists-after-blanks"
+            ),
         ],
     )
     def test_a_long_list_takes_time_in_proportion_to_its_length(self, build, size):
         """
         GIVEN a list of about 100 000 characters, with one number or a new indentation per line,
-              made once at a quarter of its size and once at its full size
-        WHEN the numbers are checked, each list read three times and the shortest time kept
+              made once at a sixteenth of its size and once at its full size
+        WHEN the numbers are checked, each list read at least three times and the shortest
+             time kept
         THEN the time grows in proportion to the length
         """
 
         def read(text):
-            checks._list_breaks.cache_clear()  # a cached reading would time nothing
+            clear_text_caches()
             find_ungrounded_numbers(text, [text])
 
         assert_linear_time(build, size, read)

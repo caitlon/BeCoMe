@@ -1,7 +1,6 @@
 """Unit tests for the public-layer corpus manifest (fakes only, no network)."""
 
 import json
-import re
 from pathlib import Path
 
 import pytest
@@ -394,7 +393,7 @@ class TestLocalLayer:
         )
 
         # WHEN/THEN
-        with pytest.raises(ValueError, match=re.escape(str(outside))):
+        with pytest.raises(ValueError, match="entry 1 of the local corpus manifest"):
             build_manifest(repo_root=tmp_path, private_dirs=[corpus], local_manifest=manifest_file)
 
     def test_rejects_a_dotdot_escape_from_the_allowed_root(self, tmp_path):

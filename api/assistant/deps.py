@@ -58,9 +58,9 @@ from api.assistant.rate_limit import (
     get_assistant_throttle,
 )
 from api.assistant.upstream import UNAVAILABLE_ERRORS, role_of
-from api.auth.dependencies import AccessToken, get_current_user
 from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import Settings, get_settings
+from api.current_user import AccessToken, get_current_user
 from api.db.models import User
 from api.db.session import get_session
 from api.exceptions import ValidationError
@@ -417,7 +417,7 @@ async def get_assistant_user(
 ) -> User:
     """Return the authenticated caller of a chat route, without holding a database session.
 
-    The same lookup as :func:`~api.auth.dependencies.get_current_user`, called as a function,
+    The same lookup as :func:`~api.current_user.get_current_user`, called as a function,
     and the session is closed as soon as the user is loaded, so no connection stays checked out
     and no transaction stays open while the turn runs. That holds for the streamed route and for
     the one that answers in a single response. ``get_current_user``'s own session lasts until the

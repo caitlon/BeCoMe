@@ -87,3 +87,18 @@ class AssistantTurnFailedError(AssistantError):
         super().__init__(f"a chat turn failed on {failed_type} raised at {where}")
         self.failed_type = failed_type
         self.where = where
+
+
+@keeps_its_message
+class SetupError(ValueError):
+    """Raised when a run cannot start or go on because of how it was set up.
+
+    The message is for the operator who has to put it right, so it stays in a traceback and in
+    an error report. It names settings, files, modes, counts and the arguments of the command,
+    never what a file or a row holds and never the text of a caught exception.
+    """
+
+
+@keeps_its_message
+class MissingFileError(SetupError, FileNotFoundError):
+    """Raised when a file that a setting or an argument names does not exist."""

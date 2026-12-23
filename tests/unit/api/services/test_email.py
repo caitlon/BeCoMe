@@ -808,6 +808,31 @@ class TestResendEmailSender:
         assert {login_url, reset_url} <= set(payload["text"].splitlines())
         assert "<" not in payload["text"]
 
+    def test_send_error_does_not_repeat_the_text_of_its_cause(self):
+        """
+        GIVEN a Resend sender whose client fails with an error that names the API URL
+        WHEN a verification email is sent
+        THEN the EmailSendError names the kind of email only, and the error is its cause
+        """
+        # GIVEN
+        client = MagicMock()
+        client.post = AsyncMock(side_effect=httpx.ConnectError("https://mail.example/marker"))
+        sender = ResendEmailSender(_settings(), client=client)
+
+        # WHEN
+        with pytest.raises(EmailSendError) as raised:
+            asyncio.run(
+                sender.send_email_verification(
+                    to_email="user@example.com",
+                    verify_url="https://app.example/verify-email?token=abc",
+                    language="en",
+                )
+            )
+
+        # THEN
+        assert str(raised.value) == "Failed to send verification email"
+        assert isinstance(raised.value.__cause__, httpx.ConnectError)
+
     def test_registration_attempt_notice_raises_send_error_on_transport_error(self):
         """
         GIVEN a Resend sender whose client fails to connect

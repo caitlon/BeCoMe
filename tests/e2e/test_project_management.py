@@ -95,7 +95,7 @@ class TestStandaloneCalculation:
         # WHEN: call standalone calculate
         response = http_client.post("/calculate", json=payload)
 
-        # THEN: refused
+        # THEN
         assert response.status_code == 401
 
 
@@ -250,7 +250,7 @@ class TestScaleBoundaryOpinion:
             headers=auth_headers(token),
         )
 
-        # THEN: accepted and persisted
+        # THEN the opinion is accepted and persisted
         assert response.status_code == 201
 
         # Verify persisted values via GET
@@ -397,7 +397,7 @@ class TestRemoveMemberThenSubmit:
 
     def test_removed_member_cannot_submit(self, http_client):
         """Owner removes expert → expert POST opinion → 403 or 404."""
-        # GIVEN: owner + expert in project
+        # GIVEN an owner and an expert in one project
         owner_email = unique_email("rmown")
         expert_email = unique_email("rmexp")
         owner_token = register_user(http_client, owner_email)

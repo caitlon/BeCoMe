@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 import { framerMotionMock } from '@tests/utils';
 
 vi.mock('react-router', async () => {
@@ -9,6 +10,8 @@ vi.mock('react-router', async () => {
 });
 
 vi.mock('@/contexts/AuthContext', () => ({
+  registerSignOutListener: () => () => {},
+  registerSignInListener: () => () => {},
   useAuth: () => ({
     user: {
       id: 'user-1',
@@ -26,29 +29,28 @@ vi.mock('@/contexts/AuthContext', () => ({
 
 vi.mock('framer-motion', () => framerMotionMock);
 
-// Counts how often the guide module is evaluated, can make that import fail the
-// way a stale hashed chunk does after a deploy, and can hold it back until released.
-const guide = vi.hoisted(() => ({
-  loads: 0,
+// `fails` makes the import of the guide module fail the way a stale hashed chunk does after a
+// deploy, and `gate` holds it back until released.
+const guide = {
   fails: false,
   stepThrows: false,
   release: null as (() => void) | null,
   gate: null as Promise<void> | null,
-}));
+};
 
 describe('Onboarding assistant step', () => {
+  let guideChunk: LazyChunk;
+
   beforeEach(() => {
     // The assistant module computes its build flag once at module scope, so the
     // page and the helpers that share its i18n instance are re-imported per test.
     vi.resetModules();
-    guide.loads = 0;
     guide.fails = false;
     guide.stepThrows = false;
     guide.release = null;
     guide.gate = null;
-    // Registered per test, not hoisted: a hoisted factory runs once per file.
-    vi.doMock('@/components/assistant/AssistantGuide', async (importOriginal) => {
-      guide.loads += 1;
+    guideChunk = new LazyChunk();
+    vi.doMock('@/components/assistant/AssistantGuide', guideChunk.track(async (importOriginal) => {
       if (guide.fails) throw new Error('chunk failed');
       if (guide.gate) await guide.gate;
       const original = await importOriginal<typeof import('@/components/assistant/AssistantGuide')>();
@@ -59,7 +61,7 @@ describe('Onboarding assistant step', () => {
           throw new Error('step failed');
         },
       };
-    });
+    }));
   });
 
   afterEach(() => {
@@ -79,12 +81,6 @@ describe('Onboarding assistant step', () => {
     }
   }
 
-  async function settle() {
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50));
-    });
-  }
-
   describe('in a build without the flag', () => {
     it('keeps six steps, goes from "view results" straight to "complete" and never imports the guide', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', '');
@@ -94,11 +90,11 @@ describe('Onboarding assistant step', () => {
       expect(screen.getAllByRole('button', { name: /go to step/i })).toHaveLength(6);
 
       await next(user, 5);
-      await settle();
+      await settleImports();
 
       expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
       expect(screen.queryByText('Ask the assistant')).not.toBeInTheDocument();
-      expect(guide.loads).toBe(0);
+      expect(guideChunk.loads).toBe(0);
     });
   });
 
@@ -108,19 +104,20 @@ describe('Onboarding assistant step', () => {
       await renderOnboarding();
 
       expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
-      expect(await screen.findByText('Step 1 of 7')).toBeInTheDocument();
+      await guideChunk.settle();
+      expect(screen.getByText('Step 1 of 7')).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: /go to step/i })).toHaveLength(7);
-      expect(guide.loads).toBe(1);
+      expect(guideChunk.loads).toBe(1);
     });
 
     it('puts the assistant step right before "complete"', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       const user = await renderOnboarding();
-      await screen.findByText('Step 1 of 7');
+      await guideChunk.settle();
 
       await next(user, 5);
       expect(screen.getByText('Step 6 of 7')).toBeInTheDocument();
-      expect(await screen.findByRole('heading', { name: 'Ask the assistant' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Ask the assistant' })).toBeInTheDocument();
       expect(screen.getByRole('link', { name: /documentation/i })).toHaveAttribute('href', '/docs');
       expect(screen.getByRole('link', { name: /documentation/i })).toHaveAttribute('target', '_blank');
       expect(screen.getByText(/opens in new tab/)).toHaveClass('sr-only');
@@ -134,10 +131,10 @@ describe('Onboarding assistant step', () => {
     it('points to the header button with its icon instead of a label', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       const user = await renderOnboarding();
-      await screen.findByText('Step 1 of 7');
+      await guideChunk.settle();
       await next(user, 5);
 
-      const body = await screen.findByText(/Click the assistant button/);
+      const body = screen.getByText(/Click the assistant button/);
       expect(body.textContent).toBe(
         'Not sure what a result or a term means? Click the assistant button  in the top bar and ask in your own words. It knows the BeCoMe method and the projects you are a member of. It is an AI and can be wrong, so check what matters on the result page.',
       );
@@ -149,10 +146,11 @@ describe('Onboarding assistant step', () => {
       const { default: i18n } = await import('@/i18n');
       await i18n.changeLanguage('cs');
       const user = await renderOnboarding();
-      await screen.findByText('Krok 1 z 7');
+      await guideChunk.settle();
+      expect(screen.getByText('Krok 1 z 7')).toBeInTheDocument();
       await next(user, 5);
 
-      expect(await screen.findByRole('heading', { name: 'Zeptejte se asistenta' })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Zeptejte se asistenta' })).toBeInTheDocument();
       expect(screen.getByText(/Klikněte v horní liště na tlačítko asistenta/).querySelector('svg')).toBeInTheDocument();
       expect(screen.getByRole('link', { name: /dokumentaci/ })).toHaveAttribute('href', '/docs');
       await i18n.changeLanguage('en');
@@ -169,11 +167,10 @@ describe('Onboarding assistant step', () => {
       expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /go to projects/i })).toBeInTheDocument();
 
-      await act(async () => {
-        guide.release?.();
-      });
+      guide.release?.();
+      await guideChunk.settle();
 
-      expect(await screen.findByText('Step 7 of 7')).toBeInTheDocument();
+      expect(screen.getByText('Step 7 of 7')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /go to projects/i })).toBeInTheDocument();
       expect(screen.queryByText('Ask the assistant')).not.toBeInTheDocument();
     });
@@ -188,11 +185,10 @@ describe('Onboarding assistant step', () => {
       await next(user, 2);
       expect(screen.getByText('Step 3 of 6')).toBeInTheDocument();
 
-      await act(async () => {
-        guide.release?.();
-      });
+      guide.release?.();
+      await guideChunk.settle();
 
-      expect(await screen.findByText('Step 3 of 7')).toBeInTheDocument();
+      expect(screen.getByText('Step 3 of 7')).toBeInTheDocument();
     });
 
     it('keeps six steps when the module fails to load', async () => {
@@ -200,13 +196,13 @@ describe('Onboarding assistant step', () => {
       guide.fails = true;
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       const user = await renderOnboarding();
-      await settle();
+      await guideChunk.settle();
 
       expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: /go to step/i })).toHaveLength(6);
       await next(user, 5);
       expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
-      expect(guide.loads).toBe(1);
+      expect(guideChunk.loads).toBe(1);
       consoleError.mockRestore();
     });
 
@@ -215,11 +211,12 @@ describe('Onboarding assistant step', () => {
       guide.stepThrows = true;
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
       const user = await renderOnboarding();
-      await screen.findByText('Step 1 of 7');
+      await guideChunk.settle();
 
       await next(user, 5);
-      await settle();
 
+      // The step was reached and threw, so the six steps below are what is left after the drop.
+      expect(consoleError).toHaveBeenCalledWith('[ERROR] React rendering error', expect.objectContaining({ error: 'step failed' }));
       expect(screen.getByText('Step 6 of 6')).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: /go to step/i })).toHaveLength(6);
       expect(screen.getByRole('button', { name: /go to projects/i })).toBeInTheDocument();

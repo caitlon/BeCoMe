@@ -3,8 +3,8 @@
 # detect-secrets blocks commits that introduce a secret not already recorded in
 # .secrets.baseline. After an intentional change to a flagged line, refresh it with:
 #   uv run detect-secrets scan --baseline .secrets.baseline
-# CI runs the same hook on every push/PR, so the check holds for manual and
-# non-owner commits that the Claude-harness check-secrets.sh hook never sees.
+# CI runs the same hook on every pull request into dev and prod and on every push to
+# them, so the check also holds for a commit made without this hook installed.
 repos:
   - repo: https://github.com/Yelp/detect-secrets
     rev: v1.5.0

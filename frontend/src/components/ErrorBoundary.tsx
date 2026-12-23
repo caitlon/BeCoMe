@@ -7,12 +7,15 @@ interface ErrorBoundaryProps {
   readonly children: ReactNode;
   /** Rendered instead of the default full-page recovery screen when the boundary catches. */
   readonly fallback?: ReactNode;
-  /** Called after the error is logged, so the owner of a silent fallback can drop what pointed at it. */
+  /** A change of this value drops the caught error and renders the children again. */
+  readonly resetKey?: string;
+  /** Called on every catch, so the owner of a silent fallback can drop what pointed at it. */
   readonly onError?: () => void;
 }
 
 interface ErrorBoundaryState {
   readonly hasError: boolean;
+  readonly resetKey?: string;
 }
 
 /**
@@ -24,22 +27,38 @@ interface ErrorBoundaryState {
  * still renders correctly even if a context provider is what failed.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { hasError: false };
+  state: ErrorBoundaryState = { hasError: false, resetKey: this.props.resetKey };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
+  // Never cleared by a commit that succeeds: children can render empty first and fail only after.
+  private readonly reported = new Set<string>();
+
+  static getDerivedStateFromError(): Partial<ErrorBoundaryState> {
     return { hasError: true };
   }
 
+  static getDerivedStateFromProps(
+    { resetKey }: ErrorBoundaryProps,
+    state: ErrorBoundaryState,
+  ): ErrorBoundaryState | null {
+    return resetKey === state.resetKey ? null : { hasError: false, resetKey };
+  }
+
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    logger.error('React rendering error', {
-      error: error.message,
-      componentStack: info.componentStack,
-    });
-    // Forward to Sentry: a caught render error never reaches the global handler,
-    // so without this the most catastrophic frontend failures stay invisible.
-    Sentry.captureException(error, {
-      contexts: { react: { componentStack: info.componentStack } },
-    });
+    // Children that fail the same way after every reset are one event, not one per reset. The stack
+    // keeps apart two components that throw the same text.
+    const failure = `${String(error)}\n${info.componentStack}`;
+    if (!this.reported.has(failure)) {
+      this.reported.add(failure);
+      logger.error('React rendering error', {
+        error: error.message,
+        componentStack: info.componentStack,
+      });
+      // Forward to Sentry: a caught render error never reaches the global handler,
+      // so without this the most catastrophic frontend failures stay invisible.
+      Sentry.captureException(error, {
+        contexts: { react: { componentStack: info.componentStack } },
+      });
+    }
     this.props.onError?.();
   }
 

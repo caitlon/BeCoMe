@@ -11,8 +11,9 @@ import hashlib
 import importlib.util
 import json
 import sys
-import time
-from datetime import timedelta
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, datetime, timedelta, tzinfo
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -22,6 +23,7 @@ import httpx
 import langsmith as ls
 import psycopg
 import pytest
+from jwt import ExpiredSignatureError
 from langchain_core.messages import AIMessage
 from langsmith import run_helpers
 
@@ -34,6 +36,8 @@ from api.assistant.rate_limit import (
     get_assistant_global_throttle,
     get_assistant_throttle,
 )
+from api.auth.jwt import TokenError, decode_token
+from api.auth.revocation_store import get_revocation_store
 from api.config import get_settings
 from tests.integration.api.conftest import create_project, register_and_login, stored_accounts
 from tests.shared.assistant_fakes import (
@@ -222,6 +226,8 @@ class TestRunEval:
             "ungrounded_numbers",
             "project_name_numbers",
             "expert_name_numbers",
+            "scale_unit_numbers",
+            "unknown_citations",
         }
         assert [(s["n"], s["has_url"]) for s in first["sources"]] == [(1, True), (2, False)]
         assert set(first["sources"][0]) == {"n", "title", "section", "layer", "has_url"}
@@ -387,12 +393,56 @@ class TestRunEval:
         assert get_settings not in client.app.dependency_overrides
 
 
-class _SlowFirstTurn(ScriptedToolCallingModel):
-    """A scripted model whose first answer takes 2.5 seconds."""
+class _TokenClock:
+    """The time that issues and expires tokens, frozen until the test moves it.
+
+    :meth:`installed` puts one ``datetime`` subclass in place of the class in
+    ``api.auth.jwt``, which stamps a token's ``iat`` and ``exp``, and in ``jwt.api_jwt``,
+    which compares ``exp`` with the current time while decoding. Both read :attr:`at`, so a
+    token expires when the test advances the clock past its lifetime and never because the
+    machine ran slowly. ``time.monotonic``, which the pacer and the rate limiter read, is
+    left alone. While it is installed, PyJWT converts only this subclass in ``exp`` and
+    ``iat``, so a token minted inside the block from a plain ``datetime`` fails to encode.
+
+    :ivar at: The current moment, starting at the real time.
+    """
+
+    def __init__(self) -> None:
+        self.at = datetime.now(UTC)
+        clock = self
+
+        class _Frozen(datetime):
+            @classmethod
+            def now(cls, tz: tzinfo | None = None) -> "_Frozen":
+                return cls.fromtimestamp(clock.at.timestamp(), tz)
+
+        self._frozen = _Frozen
+
+    def advance(self, delta: timedelta) -> None:
+        self.at += delta
+
+    @contextmanager
+    def installed(self) -> Iterator[None]:
+        with (
+            patch("api.auth.jwt.datetime", self._frozen),
+            patch("jwt.api_jwt.datetime", self._frozen),
+        ):
+            yield
+
+
+class _ClockedFirstTurn(ScriptedToolCallingModel):
+    """A scripted model whose first answer moves the token clock past an access token's life.
+
+    The route has decoded the first question's token before the model runs, so the move
+    expires that token after its request was let in and before the second question is asked.
+    """
+
+    clock: _TokenClock
 
     def _generate(self, messages, *args, **kwargs):
         if not self.seen:
-            time.sleep(2.5)
+            lifetime = timedelta(minutes=get_settings().access_token_expire_minutes)
+            self.clock.advance(lifetime + timedelta(seconds=1))
         return super()._generate(messages, *args, **kwargs)
 
 
@@ -413,21 +463,35 @@ class TestRunScope:
 
     def test_each_question_gets_a_fresh_token(self, assistant_settings, client, tmp_path):
         """
-        GIVEN access tokens that live two seconds and a first turn that takes longer
+        GIVEN a token clock that the first turn moves past an access token's lifetime
         WHEN the runner asks two questions
-        THEN the second is still answered, since its token was minted for it
+        THEN both are answered, each with a token of its own, and the first token is expired
         """
         # GIVEN
-        fixtures = _setup(client, _SlowFirstTurn(responses=_scripted("A.", "B.").responses))
+        clock = _TokenClock()
+        model = _ClockedFirstTurn(responses=_scripted("A.", "B.").responses, clock=clock)
+        fixtures = _setup(client, model)
         questions = [{"id": "q1", "question": "One?"}, {"id": "q2", "question": "Two?"}]
         output = tmp_path / "out.jsonl"
+        tokens: list[str] = []
+        mint = ea.create_access_token
+
+        def recorded_mint(*args, **kwargs):
+            tokens.append(mint(*args, **kwargs))
+            return tokens[-1]
 
         # WHEN
-        with patch("api.auth.jwt.timedelta", lambda **_: timedelta(seconds=2)):
+        with clock.installed(), patch.object(ea, "create_access_token", recorded_mint):
             _run(client, fixtures, questions, output)
 
-        # THEN
-        assert [row["status"] for row in _rows(output)] == ["ok", "ok"]
+            # THEN
+            assert [row["status"] for row in _rows(output)] == ["ok", "ok"]
+            assert len(tokens) == 2
+            store = get_revocation_store()
+            decode_token(tokens[1], "access", store)
+            with pytest.raises(TokenError) as rejected:
+                decode_token(tokens[0], "access", store)
+        assert isinstance(rejected.value.__cause__, ExpiredSignatureError)
 
     def test_tracing_is_off_while_the_documents_are_searched(
         self, assistant_settings, client, tmp_path, monkeypatch, tracing_setting_on

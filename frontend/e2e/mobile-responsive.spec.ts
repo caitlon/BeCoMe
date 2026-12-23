@@ -83,4 +83,24 @@ test.describe('Mobile Responsive', () => {
     await page.close();
     await context.close();
   });
+
+  test('mobile menu closes when Back brings the previous page', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
+    await page.goto('/about');
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    const menu = page.getByRole('region', { name: 'Mobile navigation' });
+    await menu.getByRole('link', { name: 'FAQ' }).click();
+    await expect(
+      page.getByRole('heading', { name: 'Frequently Asked Questions', level: 1 })
+    ).toBeVisible();
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await expect(menu).toBeVisible();
+
+    await page.goBack();
+
+    await expect(page.getByRole('heading', { name: 'About BeCoMe', level: 1 })).toBeVisible();
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Open menu' })).toBeVisible();
+  });
 });

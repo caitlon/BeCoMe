@@ -891,6 +891,15 @@ class TestTheReaderIsReadInLinearTime:
             ),
             pytest.param(lambda n: "1. a\n" * n, 20_000, id="the-first-number-on-every-line"),
             pytest.param(
+                lambda n: "1. a\n\n" + "p\n\n7. x\n\n" * n, 6000, id="lists-that-go-on-from-none"
+            ),
+            pytest.param(
+                lambda n: "x\n" + " \t\n\n" * n, 12_000, id="blank-lines-between-tabs-in-doubt"
+            ),
+            pytest.param(
+                lambda n: "[r]: u\n5. a\n\n      c\n\n\n" * n, 3000, id="refused-items-with-code"
+            ),
+            pytest.param(
                 lambda n: " " * n + ">>>\tx", 100_000, id="a-long-indentation-before-quote-marks"
             ),
             pytest.param(
@@ -902,13 +911,22 @@ class TestTheReaderIsReadInLinearTime:
                 lambda n: "> \t" * n + "7. a", 33_000, id="a-long-run-of-tabbed-quote-marks"
             ),
             pytest.param(lambda n: "> " * n + "1. a", 50_000, id="a-long-run-of-quote-marks"),
+            pytest.param(
+                lambda n: "- [a]: b\nx\n" * n, 20_000, id="text-after-definitions-in-items"
+            ),
+            pytest.param(lambda n: "_x " * n, 200_000, id="unpaired-underscores-between-words"),
+            pytest.param(lambda n: "_1" * n, 300_000, id="unpaired-underscores-between-digits"),
+            pytest.param(lambda n: "_" + "<!--" * n, 8_000, id="open-comments-in-a-paragraph"),
+            pytest.param(lambda n: "_" + "<?" * n, 16_000, id="open-instructions-in-a-paragraph"),
+            pytest.param(lambda n: "## " + "<!--" * n, 8_000, id="open-comments-in-a-heading"),
         ],
     )
     def test_a_long_answer_takes_time_in_proportion_to_its_length(self, build, size):
         """
         GIVEN an answer of one repeated shape that makes a quadratic reader slow, made once at a
-              quarter of its size and once at its full size
-        WHEN the reader says what to break, each answer read three times and the shortest time kept
+              sixteenth of its size and once at its full size
+        WHEN the reader says what to break, each answer read at least three times and
+             the shortest time kept
         THEN the time grows in proportion to the length
         """
         assert_linear_time(

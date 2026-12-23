@@ -20,6 +20,15 @@ test.describe('Public Pages', () => {
     ).toBeVisible();
   });
 
+  test('the pages come over HTTP/1.1', async ({ page }) => {
+    // Over HTTP/2 the dev server loses a module now and then, and the page stays blank
+    // (vite.config.ts). Nothing else would show that the setting stopped working.
+    await page.goto('/about');
+
+    const protocol = await page.evaluate(() => performance.getEntriesByType('navigation')[0].toJSON().nextHopProtocol);
+    expect(protocol).toBe('http/1.1');
+  });
+
   test('about page loads', async ({ page }) => {
     await page.goto('/about');
 
@@ -71,6 +80,9 @@ test.describe('Public Pages', () => {
       .locator('section', { has: page.getByRole('heading', { level: 1 }) })
       .getByRole('link', { name: 'Create Account' });
     await expect(cta).toBeVisible({ timeout: 10000 });
+    // The button waits its turn 20 px lower and then slides in. A click aimed at it before that
+    // lands at the very edge of its final place.
+    await expect(cta.locator('..')).toHaveCSS('transform', 'none', { timeout: 10000 });
     await cta.click();
 
     await expect(page).toHaveURL('/register', { timeout: 10000 });

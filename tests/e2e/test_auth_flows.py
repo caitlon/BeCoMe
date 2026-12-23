@@ -72,7 +72,7 @@ class TestLogout:
         # WHEN: user logs out
         logout_resp = http_client.post("/auth/logout", headers=auth_headers(token))
 
-        # THEN: token is revoked
+        # THEN the token is revoked
         assert logout_resp.status_code == 204
 
         me_after = http_client.get("/users/me", headers=auth_headers(token))

@@ -6,8 +6,8 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
 
-from api.auth.dependencies import CurrentUser
 from api.auth.logging import hash_email
+from api.current_user import CurrentUser
 from api.dependencies import ProjectAdmin, get_invitation_service
 from api.exceptions import (
     AlreadyInvitedError,

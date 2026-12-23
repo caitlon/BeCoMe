@@ -1,12 +1,14 @@
 """Tests for AssistantService: one chat turn in each of the three modes."""
 
 import asyncio
+import json
 import logging
 import random
 import re
 import unicodedata
 from contextlib import contextmanager
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any, Literal
 from unittest.mock import AsyncMock, patch
 
@@ -19,6 +21,7 @@ from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from api.assistant.agent import service as service_module
+from api.assistant.agent.character_references import find_references, remove_invisible_references
 from api.assistant.agent.checks import (
     CitationStreamFilter,
     find_ungrounded_numbers,
@@ -2772,6 +2775,25 @@ class TestShowSourcesSetting:
         assert response.sources == []
         assert response.checks.citations_valid is True
 
+    @pytest.mark.parametrize("target", ["(https://a.b/x)", "(https://a.b/x_(y))", "(u 't')", "[r]"])
+    @pytest.mark.parametrize(("show_sources", "reported"), [(False, ["9"]), (True, ["1", "9"])])
+    async def test_a_linked_citation_is_a_number_only_where_it_is_shown(
+        self, show_sources: bool, reported: list[str], target: str
+    ):
+        """
+        GIVEN an answer with a citation written as a link, whatever its target is, and a number written as a link
+        WHEN the turn is answered with the sources hidden, and with the sources shown
+        THEN the citation, which only the second answer still shows, is reported there only
+        """
+        service = AssistantService(
+            _settings(assistant_show_sources=show_sources),
+            _model(_say(f"The midpoint [1]{target} is [9](u).\n\n[r]: u")),
+        )
+
+        response = await service.answer(_request(), _ctx(chunks=[_chunk("None.")]))
+
+        assert response.checks.ungrounded_numbers == reported
+
     async def test_answer_with_the_setting_on_keeps_sources_and_markers(self):
         """
         GIVEN the setting on
@@ -2872,6 +2894,32 @@ class TestShowSourcesSetting:
         assert response.answer == "It is the midpoint [4]."
         assert response.checks.citations_valid is True
         assert record.citations_valid is False
+
+    @pytest.mark.parametrize("streamed", [False, True])
+    @pytest.mark.parametrize(("show_sources", "unknown"), [(True, ["[9]", "[1, 9]"]), (False, [])])
+    async def test_the_checks_name_the_brackets_with_no_source_only_when_sources_are_shown(
+        self, streamed: bool, show_sources: bool, unknown: list[str]
+    ):
+        """
+        GIVEN one source and an answer with brackets that name a number with no source, with
+              sources shown or hidden
+        WHEN it is answered whole or streamed
+        THEN the checks name those brackets as written, and none where the client sees no
+             citation
+        """
+        text = "A [1], b [9], c [1, 9], d [9]."
+        service = AssistantService(
+            _settings(assistant_show_sources=show_sources), _model(_say(text))
+        )
+        ctx = _ctx(chunks=[_chunk()])
+
+        if streamed:
+            _pieces, response = await _drain(service, _request(), ctx)
+        else:
+            response = await service.answer(_request(), ctx)
+
+        assert response.checks.unknown_citations == unknown
+        assert response.checks.citations_valid is (not unknown)
 
     async def test_stream_with_the_setting_off_sends_no_marker_in_any_piece(self):
         """
@@ -3141,10 +3189,10 @@ class TestInvisibleCharacters:
 
 def _cleaned(text: str, with_citations: bool) -> str:
     """Clean a whole answer the way the stream text does, in the same order."""
-    tagless = remove_wrapper_tags(strip_invisible(text))
-    if not with_citations:
-        return tagless
-    return remove_wrapper_tags(remove_citations(tagless, {1, 2}))
+    tagless = remove_wrapper_tags(remove_invisible_references(strip_invisible(text)))
+    if with_citations:
+        tagless = remove_wrapper_tags(remove_citations(tagless, {1, 2}))
+    return remove_invisible_references(tagless, keeps_apart=True)
 
 
 class TestStreamTextTags:
@@ -3200,6 +3248,182 @@ class TestStreamTextTags:
             shown = "".join(stream.feed(piece) for piece in pieces) + stream.finish()
             assert shown == expected, (text, pieces)
             assert not WRAPPER_TAG_PATTERN.search(shown), (text, pieces)
+
+
+_SHAPES = json.loads(
+    (
+        Path(__file__).resolve().parents[4] / "shared" / "assistant_invisible_references.json"
+    ).read_text(encoding="utf-8")
+)["shapes"]
+
+_REFERENCE_TEXTS = [
+    "a & b, R&D is here &",
+    "x &amp; y &#9; z &nbsp; &#",
+    "[&#8203;1] and [1&#8203;] and [&shy;2]",
+    "&#8<docs>203;",
+    "&#8[1]203;",
+    "[1&#8<docs>203;] and <&#8<docs>203;docs>",
+    "&#8<d[1]ocs>203; [2]",
+    "<d&#8203;ocs>a</d&#8203;ocs> b",
+    "[<docs>1]&#x202E;&#x&shy;202E;",
+    "&#8&#8&#8203;203;203;\r\n&#13;\r&sh&ZeroWidthSpace;y;",
+    "&caps;&vsubne;[1]&am&shy;p;",
+]
+_PIECES_OF_REFERENCES = [
+    "&", "#", "x", "0", "8", "2", "3", ";", "&#8203;", "&shy;", "[1]", "<docs>", "</docs>",
+    "\r", "\u200b",
+]  # fmt: skip
+
+
+def _shown_in_stream(pieces: list[str], hidden: set[int] | None) -> str:
+    """Feed pieces to a stream text and join what it lets out."""
+    stream = service_module._StreamText(None if hidden is None else CitationStreamFilter(hidden))
+    return "".join(stream.feed(piece) for piece in pieces) + stream.finish()
+
+
+def _holds_an_invisible_reference(text: str) -> bool:
+    """Tell whether a reference of a text decodes to characters that strip_invisible changes."""
+    return any(
+        strip_invisible(reference.shown) != reference.shown
+        for reference in find_references(text, every=True)
+    )
+
+
+class TestInvisibleReferences:
+    """References to invisible characters are taken out, whole answer or piece by piece."""
+
+    @pytest.mark.parametrize("hidden", [None, {1, 2}])
+    @pytest.mark.parametrize("text", _REFERENCE_TEXTS)
+    def test_every_cut_gives_the_text_of_the_whole_answer(self, text: str, hidden: set[int] | None):
+        """
+        GIVEN an answer with partial references, references, tags and citations
+        WHEN it is cut in two at every index, and into single characters, with sources shown
+             and hidden
+        THEN the pieces join to the whole answer as shown, which holds no invisible reference, no
+             wrapper tag and, with sources hidden, no citation
+        """
+        expected = service_module._shown_text(text, hidden)
+        assert not _holds_an_invisible_reference(expected)
+        assert not WRAPPER_TAG_PATTERN.search(expected)
+        assert hidden is None or remove_citations(expected, hidden) == expected
+        cuts = [[text[:index], text[index:]] for index in range(len(text) + 1)]
+        for pieces in [*cuts, list(text)]:
+            assert _shown_in_stream(pieces, hidden) == expected, pieces
+
+    @pytest.mark.parametrize("hidden", [None, {1, 2}])
+    def test_random_answers_hold_no_invisible_reference(self, hidden: set[int] | None):
+        """
+        GIVEN random answers built from the pieces of references, tags and citations
+        WHEN they are shown whole, and cut in random places
+        THEN no reference left decodes to an invisible character, and the pieces join to the
+             whole
+        """
+        rng = random.Random(7)
+        for _ in range(4000):
+            text = "".join(rng.choice(_PIECES_OF_REFERENCES) for _ in range(rng.randint(0, 25)))
+            cuts = sorted(rng.randint(0, len(text)) for _ in range(rng.randint(0, 5)))
+            pieces = [text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)], strict=True)]
+            expected = service_module._shown_text(text, hidden)
+            assert not _holds_an_invisible_reference(expected), text
+            assert _shown_in_stream(pieces, hidden) == expected, (text, pieces)
+
+    @pytest.mark.parametrize(
+        ("pieces", "returned"),
+        [
+            (["a &", " b"], ["a ", "& b"]),
+            (["R&D", " is"], ["R&D", " is"]),
+            (["x &amp", "; y"], ["x &amp", "; y"]),
+            (["&nb", "sp; y"], ["&nb", "sp; y"]),
+        ],
+    )
+    def test_text_comes_out_as_soon_as_its_end_cannot_matter(
+        self, pieces: list[str], returned: list[str]
+    ):
+        """
+        GIVEN pieces that end in an ampersand or a partial name that changes nothing
+        WHEN they are fed to the stream text
+        THEN each feed returns all it may
+        """
+        stream = service_module._StreamText(None)
+
+        assert [stream.feed(piece) for piece in pieces] == returned
+        assert stream.finish() == ""
+
+    @pytest.mark.parametrize("shape", _SHAPES, ids=[shape["id"] for shape in _SHAPES])
+    def test_a_shared_shape_is_shown_as_the_file_says(self, shape: dict[str, str]):
+        """
+        GIVEN an answer of the file shared with the panel's test
+        WHEN it is shown with its sources
+        THEN it reads as the file says
+        """
+        assert service_module._shown_text(shape["answer"], None) == shape["shown"]
+
+
+@pytest.mark.asyncio
+class TestInvisibleReferencesInATurn:
+    """The checks and the response of a turn read the answer without those references."""
+
+    @staticmethod
+    async def _turn(text: str, streamed: bool, ctx: AssistantContext, *cuts: int):
+        """Answer a text in workflow mode, whole or streamed in pieces cut at ``cuts``."""
+        model = _model(_say(text))
+        model.stream_chunks = [
+            text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)], strict=True)
+        ]
+        service = AssistantService(_settings(), model)
+        if not streamed:
+            return await service.answer(_request(), ctx)
+        pieces, response = await _drain(service, _request(), ctx)
+        assert "".join(pieces) == response.answer
+        return response
+
+    @pytest.mark.parametrize("streamed", [False, True])
+    @pytest.mark.parametrize(("number", "valid"), [(1, True), (99, False)])
+    async def test_a_citation_written_around_a_reference_is_read_as_a_citation(
+        self, streamed: bool, number: int, valid: bool
+    ):
+        """
+        GIVEN an answer whose citation holds a zero-width space written as a reference, with one
+              source
+        WHEN it is answered whole or streamed
+        THEN the answer reads the citation, the source counts as cited when it is number 1 and
+             the citation check says whether the number exists
+        """
+        ctx = _ctx(chunks=[_chunk()])
+
+        with captured_log_records(SERVICE_LOGGER) as records:
+            response = await self._turn(f"Claim [&#8203;{number}].", streamed, ctx, 9)
+
+        assert response.answer == f"Claim [{number}]."
+        assert response.checks.citations_valid is valid
+        assert [source["cited"] for source in records[-1].sources] == [valid]
+
+    @pytest.mark.parametrize("streamed", [False, True])
+    async def test_an_answer_of_only_a_reference_is_refused_as_empty(self, streamed: bool):
+        """
+        GIVEN an answer that is only a reference to a zero-width space
+        WHEN it is answered whole or streamed
+        THEN it is refused as empty
+        """
+        with pytest.raises(AssistantUnavailableError):
+            await self._turn("&#8203;", streamed, _ctx(), 3)
+
+    @pytest.mark.parametrize("streamed", [False, True])
+    async def test_a_number_between_override_references_is_checked_as_it_reads(
+        self, streamed: bool
+    ):
+        """
+        GIVEN an answer that writes a number of the data between references to a bidi override
+        WHEN it is answered whole or streamed
+        THEN the answer is the number and the number check reports nothing
+        """
+        ctx = _ctx(chunks=[_chunk("The compromise is 91.41.")])
+
+        response = await self._turn("&#x202E;91.41&#x202C;", streamed, ctx, 4, 11)
+
+        assert response.answer == "91.41"
+        assert response.checks.ungrounded_numbers == []
+        assert response.checks.numbers_grounded
 
 
 @pytest.mark.asyncio

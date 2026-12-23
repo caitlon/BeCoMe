@@ -34,11 +34,11 @@ checked, is in [`data-location.md`](data-location.md).
 
 | Area | Status | Where |
 |------|--------|-------|
-| Authentication: JWT, refresh rotation, lockout | Implemented | `api/auth/` |
+| Authentication: JWT, refresh rotation, lockout | Implemented | `api/auth/`, `api/current_user.py` |
 | Session transport: HttpOnly cookies + CSRF | Implemented | `api/auth/cookies.py`, `api/middleware/csrf.py` |
 | Authorization and tenant isolation | Implemented | `api/dependencies.py` |
 | Rate limiting and abuse control | Implemented | `api/middleware/rate_limit.py` |
-| Bot check on the unauthenticated auth endpoints | Implemented | `api/auth/turnstile.py`, `api/services/turnstile_service.py` |
+| Bot check on the unauthenticated auth endpoints | Implemented | `api/human_check.py`, `api/services/turnstile_service.py` |
 | Input validation | Implemented | `api/schemas/` |
 | Configuration invariants per profile | Implemented | `api/config.py` |
 | Network and edge: Cloudflare, Access on dev, CORS, headers | Implemented | `api/main.py`, `api/middleware/origin_lock.py`, Cloudflare |
@@ -342,10 +342,19 @@ Tabs of one browser also follow each other's sign-out. A sign-out, a refused ses
 an expired session once a probe has confirmed that the session ended, posts a `signed-out`
 message in one tab on a same-origin `BroadcastChannel` (`frontend/src/lib/auth-broadcast.ts`),
 and every other open tab drops its user, clears its query cache and the assistant's conversation
-without a request. A sign-in posts
-`signed-in`, and the other tabs re-read the session. A message carries its type and nothing
-else, never a user id, email or token. A browser without `BroadcastChannel` falls back to each
-tab noticing at its own next request.
+without a request. A sign-in posts `signed-in`, and the other tabs re-read the session. A message
+carries its type and nothing else, never a user id, email or token. A browser without
+`BroadcastChannel` falls back to each tab noticing at its own next request. A tab that was not open
+hears nothing. When it is opened again and finds another account signed in, it removes the
+assistant's conversations of every other account from its storage. Leaving or deleting a
+project, or a 404 on its project page, posts the project's id on a second channel of the same
+origin, `become-assistant`, and every open tab then erases its conversation of that project. A
+message without a project's id in the right form is ignored. The id stands in the page address
+and in the storage key already. A tab that was not open also misses this message. When a session
+starts in it and it holds a project's conversation, it asks for the project list once and erases
+the conversations of projects missing from a complete list. With 100 projects or more, or without
+an answer, it erases nothing, and they stay until the project's page or the assistant answers 404
+for the project, the person signs out, or a later session start gets a complete list.
 
 Reading the `sid` deliberately skips expiry, revocation, and the per-user cutoff
 (`session_id_from_access_token`). It still verifies the signature, but the rest is the
@@ -392,8 +401,8 @@ BeCoMe is multi-tenant: every project-scoped route runs through `RequireProjectA
 the project gets `404 Not Found`, the same answer as a project that does not exist, so the
 API never confirms the existence of a project to someone with no business knowing about it.
 A member who lacks the required role (an expert attempting an admin action) gets `403`,
-since they already know the project is there. The API logs each denial with the project and
-user id for audit.
+since they already know the project is there. For audit, the API logs a denial as
+`access_denied` and a missing project as `project_not_found`, both with the project and user id.
 
 Row-level security is deliberately off (migration `c83186b79ad7`): the tables arrived from
 Supabase with RLS enabled and forced but no policies, which is a no-op for a superuser and a
@@ -480,14 +489,27 @@ deployed service with no secret configured, keys under one constant. It never re
 `X-Forwarded-For`, so a client cannot spoof its way around the per-IP limits. The assistant's
 in-process API client (`UserApiClient`) runs through the same limiter, so when the secret is set it
 sends `X-Origin-Verify`, and the transport's peer address is the caller's key; the header never
-leaves the process. Rate limiting fails **open**: `swallow_errors` and an in-memory fallback keep a
-Redis outage from refusing traffic, at the cost of the shared counters. During an outage every route
-counts `LIMIT_FALLBACK`, `60/minute` per client address and path in each process, in place of its
-shared limits. A route with its own limit also keeps counting the two default limits, in the same
-process. The limiter's Redis client times out after 2 seconds on connect and on read, and
+leaves the process. Rate limiting fails **open**: `FallbackLimiter` and an in-memory fallback keep a
+Redis outage from refusing traffic, at the cost of the shared counters. A request whose count fails
+is counted again in the memory of the process, those in flight when Redis drops included. One that
+cannot be counted there either passes. During an outage every route counts `LIMIT_FALLBACK`,
+`60/minute` per client address and path in each process, in place of its shared limits. When Redis
+refuses a write and answers the PING that slowapi sends at most once a second, the usual limits are
+counted in memory instead. A route with its own limit also keeps counting the two default limits, in
+the same process. The limiter's Redis client times out after 2 seconds on connect and on read, and
 `enforce_default_limits` is a plain function that FastAPI runs in a worker thread, so a slow store
-never holds the event loop. See "Accepted risks" for the reasoning. A JSON body is capped at 2 MiB
-and a multipart body at the photo limit plus 64 KiB of framing. A body over its cap, declared in
+never holds the event loop. slowapi reports its own failures to a logger that writes nowhere, so a
+filter on that logger (`LimiterLog`) writes them on `api.ratelimit`:
+`rate_limit_store_down`, a warning, when the counting moves into the process;
+`rate_limit_store_recovered`, at INFO, once a request is counted in Redis again; and
+`rate_limiter_record`, at slowapi's level, for anything else it reports at WARNING or above.
+`FallbackLimiter` adds
+`rate_limit_unavailable`, an error, when a limit could not be counted at all. None holds the key of
+a limit. A process writes each kind once a minute at most, and the field `unwritten` says how many
+it held back since the record before. When Redis drops or returns within that minute, the change is
+written after it if it still holds. An error among them is one Sentry event. See "Accepted risks"
+for the reasoning. A JSON body is capped at 2 MiB and a multipart body at the photo limit plus 64
+KiB of framing. A body over its cap, declared in
 `Content-Length` or streamed in chunks, gets a `413` before sign-in or the route runs, and the
 request log records that status. The route still checks the file against its own 5 MB limit, and
 reads the upload in bounded chunks rather than whole into memory.
@@ -505,7 +527,7 @@ Rate limiting bounds how fast one caller can drive an endpoint. It does nothing 
 caller with a thousand addresses, and the four endpoints that take a request from nobody
 in particular are exactly the ones worth driving: `POST /api/v1/auth/register`, `/login`,
 `/forgot-password`, and `/resend-verification`. Each of those also requires a Cloudflare
-Turnstile token, sent as the `X-Turnstile-Token` request header (`api/auth/turnstile.py`).
+Turnstile token, sent as the `X-Turnstile-Token` request header (`api/human_check.py`).
 A header rather than a body field because login takes an OAuth2 form while the other three
 take JSON: one mechanism covers all four and no request schema changes.
 
@@ -583,7 +605,8 @@ Text a model writes reaches the browser only through the optional assistant pane
 renders answers with react-markdown limited to an element allowlist (`p`, `strong`, `em`,
 `ul`, `ol`, `li`, `code`, `br`, and `h1` to `h6` re-rendered as semibold paragraphs, with
 `unwrapDisallowed`), loads no raw-HTML plugin, and turns a source into a link only when its URL
-is `https://`.
+is `https://`. The server removes invisible formatting characters from an answer, also those
+written as HTML character references, before the panel or an API client gets it.
 
 ## Configuration and profiles
 
@@ -624,9 +647,12 @@ aggregates and the visible rows; the prompt forbids the model to compute them. T
 shows other members who objected. Tracing sends the text of questions, history, tool replies and
 answers to LangSmith, but the names and positions of the turn's participants are replaced before
 anything leaves the process, and a trace is dropped rather than sent unmasked when the roster of the
-turn's project cannot be read. The mask misses typos, diminutives, forms that change a word's stem,
-a position the model translates or paraphrases and names inside e-mail addresses, and the drop does
-not cover a project of more than 100 experts, nor a turn with no current project whose text names
+turn's project cannot be read. A turn that has participants and holds writing in a script other than
+Latin is not sent either. The mask does not find a stored name in another alphabet. It also reads
+text with its character references decoded, as the chat panel shows it. The mask misses
+typos, diminutives, forms that change a word's stem, a position the model translates or paraphrases
+and names inside e-mail addresses, and the drop for an unread roster does not cover a project of more
+than 100 experts, nor a turn with no current project whose text names
 another project's experts. The full list is in
 [`api/assistant/README.md`](../api/assistant/README.md#tracing). With `assistant_langsmith_enabled`
 on, a deployed service must use the EU endpoint and a named project other than the local default,
@@ -863,8 +889,8 @@ account. That covers the traceback too: redis-py writes the text of a failed pip
 included, into the error's message. A log traceback prints only the class of the error, and the
 error tracker's event holds no message of a Redis error, so for both the cut is a second layer.
 `api/redis_error_text.py` still cuts the error back to the server's reason before the three
-throttles and the revocation store log it, and the cut still decides the message the revocation
-store copies into the `RevocationStoreError` it raises. A connection error keeps the address of
+throttles and the revocation store log it. The `RevocationStoreError` the store raises has a fixed
+message and keeps the Redis error as its cause. A connection error keeps the address of
 the store. The two in `api/auth/` name the flow (`key_prefix`, `op`), and the assistant's names
 only its event. The address-scoped event belongs at the call site in `api/routes/auth.py`, which
 has the keyed tag. Second, `api/logging_config.py` pins `sqlalchemy.engine` at WARNING, and that
@@ -910,6 +936,19 @@ way. The store's own record, `revocation_store_unavailable`, is at WARNING, beca
 request already fails and the caller already knows. A request that ends in the 503 also gets the
 handler's `revocation_store_request_failed` record at ERROR.
 
+Every 401 for a request's access token writes a `token_rejected` record that names the reason. A
+request with no token (`missing_token`), an expired token (`expired`) and one that is no token or
+has unusable claims (`malformed`) stay at DEBUG: visitors and active sessions cause the first two
+all day, and a string that is no token says nothing about the application. A signed token with
+unusable claims, such as one issued in the future, lands under `malformed` too. A token that is not
+signed with the application's key and algorithm (`bad_signature`) is a WARNING. After a change of
+`SECRET_KEY` every open session that sends a request causes at least one; otherwise the token was
+made elsewhere. Anyone can send such a token without signing in, and the request limits count per
+address and path, so they do not cap these records: one record alone is no alarm. The caller gets
+the same answer in each case. A refresh token that fails these checks writes the same record. A
+token that validates for a user who no longer exists (`user_not_found`) is a WARNING with the user
+id, because deleting an account invalidates its tokens.
+
 Unhandled errors hit a catch-all `500` handler and, when `SENTRY_DSN` carries a value,
 Sentry. The handler's `unhandled_exception` record carries `exception_type`, the class of the
 exception, and `root_cause_type`, the class of the first exception its traceback prints.
@@ -946,6 +985,7 @@ them. The abuse, 5xx and latency rules exist on prod only and notify the team by
 
 Two rules watch for abuse and errors. The first counts `login_failure` and `access_denied` events
 apart and opens an incident of its own for either one that reaches 10 within five minutes.
+It does not count `project_not_found`, because a stale link to a deleted project is ordinary traffic.
 The logs of the three sources then in service for 7 to 10 November 2026 held no `login_failure` or
 `access_denied` at all. The login lockout trips at 10 failures per account in 15 minutes, so ten
 in five minutes is one account running into its lockout, or several accounts at once. The second
@@ -989,10 +1029,11 @@ this, because it matches local *names* against a denylist and the leaking local 
 hook looks into frame variables, so frame locals are the one kind of request data that only the SDK
 setting keeps out. As a second line of defence, the credential fields in `api/schemas/auth.py` carry
 `repr=False`, so those values stay out of any `repr()` regardless of who calls it. The second layer
-is two hooks in `api/sentry_filter.py`. `before_send` runs `scrub_request_data` on every event,
-which includes the events of the logging integration and, outside the app's lifespan, of the SDK's
-unraisable-exception hook (inside it the app's own hook logs the exception and the logging
-integration reports it). It
+is three hooks in `api/sentry_filter.py`: one for events, one for spans and one for the breadcrumbs
+of library log records. `before_send` is `filter_event`. It drops the repeats of a
+failed start or stop, described below, and runs `scrub_request_data` on every other event, which
+includes the events of the logging integration and of the SDK's unraisable-exception hook. That
+function
 keeps the headers `host`, `accept`, `content-type` and `content-length` only, and removes the
 cookies, the request body, the environment block, the query string, and the client address on the
 user. It also removes the `ip` field from the data of log breadcrumbs and from the extras of an
@@ -1029,7 +1070,8 @@ at INFO with its full URL and `urllib3` a redirect with its target and the new l
 WARNING records of `urllib3.connectionpool` and `urllib3.connection` carry a request target too,
 and the SDK's logging integration ignores both loggers by default. A test notices if it stops.
 No record is sent as a Sentry log, because such a log would carry the message and the extra fields
-of the record past both hooks. `attach_stacktrace` is off, as it was by default in sentry-sdk 2.
+of the record past both hooks. Turning the logs on would need the reduction below in
+`before_send_log` too. `attach_stacktrace` is off, as it was by default in sentry-sdk 2.
 Version 3 would attach the current stack to a message without an exception, and the issue of such an
 ERROR record, which is grouped by its message, would change. The SDK's dedupe integration drops the
 ERROR record of the handler for an exception that `UnhandledErrorMiddleware` has already reported,
@@ -1046,10 +1088,11 @@ traceback of a log record. A traceback in a log record prints every other except
 name alone, because the message of any exception can hold what a user wrote. The frames and the
 chain of causes and contexts stay. `SafeTextFormatter` and the JSON formatter rebuild the traceback
 each time they format a record, so a handler that ran earlier with a plain formatter cannot leave
-the standard library's text for them to reuse. A class whose message is built from a type name and a
-code place can mark itself with `keeps_its_message` and then prints the first line of that message.
-Only `AssistantTurnFailedError` does, so a stream that fails after it started still shows the failed
-type and place. The error tracker's event carries no exception message other than two kinds. One is
+the standard library's text for them to reuse. A class whose message is built from type names, code
+places, counts and the names an operator chose can mark itself with `keeps_its_message` and then
+prints the first line of that message. `AssistantTurnFailedError` does, so a stream that fails after
+it started still shows the failed type and place. So do `SetupError`, `MissingFileError` and
+`CollectionUnavailableError`, which tell an operator what to put right. The error tracker's event carries no exception message other than two kinds. One is
 a database error's reduced text, which an unpaired entry from a SQLAlchemy or driver module also
 keeps. The other is the first line of a marked class. The Sentry filter sets the `value` of every
 entry of `exception.values` to an empty string, and the `type`, `module`, `mechanism` and frames
@@ -1080,20 +1123,25 @@ its constructor or by `from_exception`, and on `sys.exc_info()`,
 except `exc_info=sys.exc_info()` and `exc_info=sys.exception()` on a logger call. A plain
 assignment to or a delete of `sys.last_value` and `sys.last_exc` is not a read, while `+=` is, and a
 parameter hides a name imported from `sys` or `traceback` but never a module or a sink. `exc_info`
-is allowed on logger calls only. The rule does not follow a value derived from an exception, such as
-`message = str(error)`, an exception kept in a container or an attribute, or text put into the
-message of a new exception. The docstring of the test module lists everything else it does not
+is allowed on logger calls only. A call that builds another exception from the text of a caught one
+fails too, because that message can reach a caller; the one intended case, the calculation route
+that returns the core's own sentence, is listed in the test with its reason. The rule does not
+follow a value derived from an exception, such as `message = str(error)`, or an exception kept in a
+container or an attribute. The docstring of the test module lists everything else it does not
 follow.
 
-Three hooks of the interpreter and the event loop print the message on their own, past the
+Four hooks of the interpreter and the event loop print the message on their own, past the
 formatters, to stderr, which Railway keeps: the loop's default handler, which puts the `repr()` of
 its context into a log message (for a task nobody awaited, that `repr()` holds
-`exception=<Type('message')>`), `threading.excepthook` and `sys.unraisablehook`. The lifespan
-installs `api/error_hooks.py` in their place at startup and puts the previous server-loop handler
-and the two hooks back at shutdown, even if another step of the shutdown raises. While the app runs,
-the handlers cover the server's event loop, the background loop that the vector store's connection
-pool runs its queries on (`make_engine` in `api/assistant/rag/store.py` sets it), every thread, and
-every unraisable exception. The loop handler logs the exception type and `exc_info` when the context
+`exception=<Type('message')>`), `threading.excepthook`, `sys.unraisablehook` and `sys.excepthook`.
+`api/error_hooks.py` takes their place. `api/main.py` calls `install_process_hooks` once, before it
+imports the modules that read the settings and open the rate limiter's storage, so the three hooks
+of the interpreter cover every thread and every unraisable exception from the import to the exit of
+the process. The lifespan sets the handler of the server's event loop at startup and puts the
+previous one back at shutdown, even if another step of the shutdown raises. The background loop that
+the vector store's connection pool runs its queries on gets the same handler from `make_engine` in
+`api/assistant/rag/store.py`. The loop handler logs the exception type and `exc_info` when the
+context
 holds an exception, and otherwise a warning with only the context's key names (`context_keys`). The
 thread and unraisable hooks log a literal message with the exception type and `exc_info`. All log on
 the `api.runtime` logger. None logs the asyncio context's message, task or future, or the unraisable
@@ -1102,29 +1150,87 @@ message. The thread hook never reads the thread, but the record is created in th
 the drain's standard thread-name field (Better Stack's `runtime.thread_name`) carries that thread's
 name, as it does for every other record from that thread. Thread names are set by code.
 
+The interpreter empties every module before it deletes the last objects. By then logging and Sentry
+have shut down, so a finaliser that raises that late gets a hook of its own, `exit_unraisable_hook`,
+which prints one line with the exception type, the file and the line. Sentry does not receive it.
+
 The vector store's shared loop keeps its handler for the life of the process: the lifespan
-restores only the server loop and the two hooks. A process that never calls `setup_logging`, such
-as the ingest script (`scripts/assistant/ingest.py`), has no handler on the `api` loggers, so the
-standard library's last-resort handler prints these records with the standard formatter, which
-writes the exception's message in the traceback.
+restores only the server loop. Four operator scripts in `scripts/assistant/`,
+`ingest.py`, `eval_retrieval.py`, `captions.py` and `seed_eval_fixtures.py`, do not call
+`setup_logging`, which would ship an operator's run to the drain. They call `install_process_hooks`
+alone, once their imports are done. A record then goes through the last-resort handler with its reducing formatter and filter, and an
+exception that ends the script, a thread or a finaliser of it is printed as a record too. The
+operator sees the type, the frames
+with their source lines and the masked first line of a database error. A
+`SetupError`, which most checks of a setting, a file or an argument raise, keeps its message: it
+names settings, files, modes, counts and arguments, and no content of a file. What the scripts print
+on success goes to stdout and
+does not change.
 
-`sys.excepthook` is not replaced. An exception that ends the process, and a traceback printed while
-the lifespan starts or stops, still go through the interpreter's and uvicorn's own output, which
-prints the message. Under uvicorn the lifespan has already restored the previous hooks when an
-exception escapes `asyncio.run`, so a replacement would never run.
+A library's own log call follows none of the rules for `api.*`. It can format the exception it caught,
+a request target or the `repr()` of a task into the message, and then no formatter finds an
+exception to reduce. So `reduce_foreign_record` (`api/foreign_records.py`) rewrites the record of
+every logger outside `api`. The level, the logger, the traceback of `exc_info` and the first line of
+the message template stay, followed by the module and line that logged it, as in
+`error connecting in %r: %s [pool:680] (OperationalError)`. The type of an exception among the
+arguments stays, as there. The arguments and the extra fields go, except `request_id` and `user_id`. A message without arguments may be built text and cannot be told from a constant, so
+it becomes `Library message withheld [module:line]`. The function is a filter on every handler
+`setup_logging` attaches (the console, the log file and the Better Stack handler) and on the
+last-resort handler, which writes for every logger without one. That handler also sits on the root
+logger, so that `logging.basicConfig` in a library puts no unfiltered one there, unless it is called
+with `force=True`, which no library in use does. For Sentry, `before_send` applies it
+to the event of a library's record and `before_breadcrumb` (`filter_breadcrumb`) to its breadcrumb.
+A library nobody has listed is reduced. `READABLE_LOGGERS` in the same module lists the exceptions,
+each with its reason: `uvicorn.error`, whose records explain a service that never came up, except
+those about a client's connection, which hold the target of the request, and
+`sqlalchemy.engine`, the SQL echo of a local debug run. asyncio reports a lost task through the
+logger `asyncio`, so this also covers an event loop that a library creates with the default handler.
 
-Before the lifespan starts and after it restores the previous hooks, the interpreter's defaults
-apply again. The `warnings` module and the `handleError` method of `logging` still write to
-stderr, and so does uvicorn's own startup output.
+A start or a stop that fails takes another path. Starlette formats the traceback of whatever leaves
+the lifespan into a string, and uvicorn logs that string as a message, which no formatter can
+reduce. So the lifespan in `api/main.py` logs the failure itself, as `app_startup_failed` or
+`app_shutdown_failed` with the exception type and `exc_info`, and raises `LifespanFailedError` with a
+fixed message in its place. That traceback and message are what uvicorn's record carries, and
+uvicorn exits as it does for any failed start or stop. An interrupt, and a cancellation that arrives
+while the app serves, pass through as the same exception, without the one it was raised over. When
+an exception ends the server, the lifespan is cancelled while that exception is being handled, and
+the traceback would print both. An interrupt also loses its text. A cancellation that ends the start
+or the stop is logged as the failure.
+
+The hook in the place of `sys.excepthook` logs the exception that ends the process, as
+`process_exception` with the exception type and `exc_info`. Until `setup_logging` has run, the
+last-resort handler prints the record of each hook, with the reducing formatter. Two kinds of
+exception are printed and not logged. An error in the settings
+keeps its message, because an operator needs the name of the setting and the rule it broke;
+`Settings` sets `hide_input_in_errors`, so pydantic leaves the rejected value out, and the checks in
+`api/config.py` quote no value but the profile and the name of the Railway environment. The settings
+are read before Sentry is set up, so such an error reaches stderr only. An interrupt
+prints its traceback with the text of every exception reduced.
+
+The hook covers a server with one worker, which is what every deployed service runs. With
+`UVICORN_WORKERS` above one, each worker is a child process of `multiprocessing`, which prints the
+exception that ends it by itself.
+
+Before the lifespan starts and after it ends, the server's event loop has its default handler. That
+one writes a record of the logger `asyncio`, reduced like any library's. The `warnings` module and
+the `handleError` method of `logging` still write to stderr, and so does uvicorn's own
+startup output.
 
 Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration`,
 `ThreadingIntegration` and `UnraisablehookIntegration` are on, and `AsyncioIntegration` is not.
-For an unraisable exception, the hook above replaces the integration's own, so the event now comes
-through the logging integration (mechanism `logging`, marked handled) with an exception value that
-the filter empties. A thread still comes through the threading integration, which captures the
-exception before the hook runs, and the dedupe integration drops the event of the log record.
+Each captures the exception before the hook above runs, and the dedupe integration drops the event
+of the log record, so a lost thread, an unraisable exception and the end of the process are one
+event each, with an exception value that the filter empties. Before Sentry is set up, while the
+application is imported, such a failure reaches stderr only. The SDK's debug output is off whatever
+`SENTRY_DEBUG` says, because it prints the text of an exception it drops as a repeat. For a
+failed start or stop the event is that of the lifespan's own record. `filter_event` drops the three
+that repeat it (the stand-in exception, uvicorn's record of its traceback and uvicorn's line that it
+is exiting) and the traceback of a lifespan cancelled because an exception ended the server.
 `tests/unit/api/test_error_hooks.py` runs the loop, thread and unraisable paths with a marker text
 and looks for it in the output of both formatters, in the serialized envelopes and on stderr.
+`tests/unit/api/test_process_end.py` does the same for the start, the stop and the end of the
+process, and for a thread and a finaliser before, inside and after the lifespan, with the
+application under uvicorn in a process of its own.
 
 The browser SDK needs its own guard, since the reset link carries its token in the query
 string: `frontend/src/main.tsx` installs `beforeSend` and `beforeBreadcrumb` hooks
@@ -1167,8 +1273,9 @@ rotation steps, is in [`secrets.md`](secrets.md).
 ## Dependencies and code scanning
 
 What watches the dependencies and the code, as read from `.github/` and the GitHub API on 11
-November 2026, with the exact-pins row added on 23 November 2026 and the pip-audit row updated on
-24 November 2026. Some of it blocks a merge and some only reports, so the last column says which.
+November 2026, with the exact-pins row added on 23 November 2026, the pip-audit row updated on
+24 November 2026 and the CodeQL and Semgrep rows updated on 22 December 2026. Some of it blocks a
+merge and some only reports, so the last column says which.
 
 | Check | What it covers | Where it runs | Blocks a merge |
 |-------|----------------|---------------|----------------|
@@ -1178,25 +1285,61 @@ November 2026, with the exact-pins row added on 23 November 2026 and the pip-aud
 | pip-audit | An export of every locked extra, which includes the notebook and viz extras that CI does not install | `Dependency Audit` in `ci.yml` | Yes |
 | npm audit | The production dependencies of `frontend`, moderate severity and above | `Dependency Audit` in `ci.yml` | Yes |
 | Trivy | Fixable high and critical vulnerabilities in the operating system and language packages of the built API and web images, reported to code scanning | `image-scan.yml`, on pull requests into `dev` that change a Dockerfile, a lock file or the workflow, and weekly | No. A pull request shows the alerts it adds, and the weekly run fails while any is open |
-| CodeQL | Python, JavaScript/TypeScript and Actions, default query suite | GitHub default setup, on pull requests and weekly | On `dev` only |
+| CodeQL | Python, JavaScript/TypeScript and Actions, extended query suite | GitHub default setup, on pull requests and weekly | On `dev` only |
 | SonarCloud | Code quality and security issues | `SonarCloud Analysis` in `ci.yml`, on pull requests and pushes to `prod` | Not on the quality gate |
-| Semgrep | The diff on a pull request, the whole tree on the weekly and manual runs | `semgrep.yml`, on pull requests into `dev` and `prod` | Yes |
+| Semgrep | The diff on a pull request, the whole tree on the weekly and manual runs | `semgrep.yml`, on pull requests into `dev` and `prod` | On a new code finding of high or critical severity with high confidence, or a malicious dependency. Other findings only report |
 | Dependabot version updates | uv (the application and the scanner tooling in `scripts/dast`), npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the Node and nginx images of the frontend, weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
 | Dependabot alerts and security updates | Known advisories in the dependency graph | GitHub repository settings | No |
 | Secret scanning with push protection | Provider credential patterns | GitHub repository settings | Refuses the push instead |
+
+pip-audit can skip an advisory that does not reach the code here and has no fixed release yet. An
+exception names that one advisory by its id with `--ignore-vuln` in the audit step, a comment above
+the step gives the reason, and the task tracker holds an item for its removal.
+`tests/unit/scripts/ci/test_audit_exceptions.py` ties each exception to the pinned version it was
+accepted for, so an update of the package fails the test until someone reviews the exception.
 
 `ci.yml` runs on every pull request into `dev` and `prod` and on every push to them. On
 `dev` the required check `Check` demands that every job pass or skip, the SonarCloud job
 included. On `prod`, `Code Quality Checks` and `Dependency Audit` are among the
 checks required by name. `semgrep/ci` is required by name on both branches; on a promotion
-it covers the Dependabot changes that Semgrep skips on `dev`. A skipped job counts as passed, so
-the Dependabot and fork pull requests Semgrep skips still merge. The check fails only on
-findings the Semgrep policy marks as blocking, and passes when the scan cannot reach the
-platform. No branch requires the SonarCloud quality gate.
+it covers the Dependabot changes that Semgrep skips on `dev`. No branch requires the SonarCloud
+quality gate.
+
+Two policies on the Semgrep platform decide which findings fail `semgrep/ci`. One blocks a pull
+request whose diff adds a code finding of high or critical severity with high confidence. The
+other blocks a malicious dependency. The scan only reports every other finding, and policies block
+diff scans only, so the weekly and manual runs do not fail on a finding. The summary comment says
+when the scan blocks and shows the severity and confidence of each listed finding. The severity
+there is the rule's own label, and `ERROR` is what the platform calls high. Semgrep's GitHub App
+marks a blocking finding with a comment on its line, which quotes the message of the rule. The scan
+compares a promotion pull request with `prod`, so its diff holds everything since the last
+promotion, and a rule newer than the merged code can match there first and stop it.
+
+The check also passes without a scan. The workflow skips Dependabot and fork pull requests, and a
+skipped job counts as passed. `semgrep ci` also turns its own errors into a success. An error that
+stops the run before the report is written, an unreachable platform or a rejected token among them,
+makes the summary comment say that the scan produced no result. An error that the report records
+shows in the comment, as a partly scanned file or as another scan error.
+
+To let a false positive through, triage the finding as ignored on the Semgrep platform, with the
+reason, and run the failed workflow again. That needs no push, and the triage also covers the same
+finding on other branches. A reply to the app's comment does not triage anything, because Semgrep
+does not accept that in a public repository. Only the repository owner accepts a real finding.
 
 The ruleset `dev code scanning` covers `dev` and has no bypass actors. It refuses a merge when
 CodeQL reports a security alert of High or above, or an alert at error level. `prod`
 carries no such rule, and code reaches it only through `dev`.
+
+The summary comment on a pull request counts Semgrep's findings and CodeQL's alerts apart, each by
+severity. For CodeQL it counts the alerts that the pull request adds, not the ones already known on
+its base branch or on `dev`, fixed ones included. It also gives the blocking items and the warnings
+of each dynamic scan, totals only. The scans run in separate workflows, so the comment waits up to
+four minutes until CodeQL has reported all three languages for the head commit, and then up to 15
+minutes more for the dynamic scans. A pull request into `prod` has no dynamic scan. If a report or a
+total is missing, a CodeQL analysis failed or GitHub cannot be read, the comment says so instead of
+showing 0. The comment also names the head commit it was written for, so one left from an earlier
+push can be told apart. It is written once per run of the Semgrep workflow. When only the dynamic
+scan or CodeQL is run again, run that workflow again too to refresh it.
 
 Some things are not covered. `dependabot.yml` has a `docker` entry only for the frontend
 image: the Node build stage, pinned to an exact tag, and the nginx stage, pinned to the digest
@@ -1217,19 +1360,32 @@ the comments beside those entries. Dependabot and fork pull requests get no repo
 and a read-only token, so Semgrep skips them, SonarCloud has no token for them, and the image
 scan runs on them without uploading to code scanning.
 
-Dynamic scanning runs as `dast.yml`: on pull requests into `dev` from this repository, weekly,
-and by hand. The job starts the API and the frontend image on the runner and never touches a
-deployed host. Schemathesis and the ZAP API scan test the API; the ZAP baseline scan tests the
-frontend image. A run fails on a server error (the Content-Type variant included), on
-authentication that is not enforced, on one user's object returned to another user, on a ZAP
-alert of Medium risk or higher, on a scan that did not finish, and when the reports could not be
-stored. The API runs in the test profile, with the rate limiter off and the schema made by
-`create_all`, so rate limits are out of its reach. The API scan ignores ZAP's card-number rule
-(10062): random UUIDs trip it and the API holds no payment data. The public log and step summary
-carry totals per tool only, and the full reports go to a private repository with
-`DAST_REPORTS_TOKEN`. That token exists as an Actions secret and as a Dependabot secret, and
-losing the Dependabot copy turns Dependabot pull requests red. A manual run with `control` set
-starts an app with one planted fault and passes only when both API scanners report it.
+Dynamic scanning runs as `dast.yml`: on pull requests into `dev` from this repository, weekly, and
+by hand. The job starts the API and the frontend image on the runner and never touches a deployed
+host. Schemathesis and the ZAP API scan test the API; the ZAP baseline scan tests the frontend
+image. A run fails on a server error (the Content-Type variant included), on authentication that is
+not enforced, on one user's object returned to another user, on a ZAP alert of Medium risk or
+higher, and on a scan that did not finish. The API runs in the test profile, with the rate limiter
+off and the schema made by `create_all`, so rate limits are out of its reach. The API scan ignores
+ZAP's card-number rule (10062): random UUIDs trip it and the API holds no payment data. The public
+log, the step summary and the summary comment carry totals per tool only, and the full reports go to
+a private repository with `DAST_REPORTS_TOKEN`. That token exists as an Actions secret and as a
+Dependabot secret. Without the Dependabot copy, a Dependabot pull request gets a warning that its
+reports were not stored. Several runs can end at the same time, so a run tries up to ten times to
+store its reports. A pull request or a manual run that could not store them says so in a warning and
+keeps the verdict of its scans. The weekly run fails, because nobody reads a green one and a broken
+token would go unnoticed.
+
+A manual run with `control` set starts an app with one planted fault,
+`GET /api/v1/dast-control/fault`. It passes only when Schemathesis and the ZAP API scan both
+finished and each reports a blocking finding on that route. A finding on another route does not
+count.
+
+A finding that is already known and tracked can be let through by its fingerprint, which
+`gate.json` in the private report gives. The secret `DAST_OPEN_FINGERPRINTS` lists them, one per
+line, and a line that begins with `#` is a comment. Dependabot pull requests read only Dependabot
+secrets, so the list has to exist twice, as an Actions secret and as a Dependabot secret. A listed
+finding no longer blocks. A scan that did not finish blocks whatever the list says.
 
 GitHub private vulnerability reporting is on. `.github/SECURITY.md` describes how to report.
 
@@ -1338,7 +1494,8 @@ normal, nothing would arrive, and nothing would raise an error to alert on. The 
 would prevent stays bounded meanwhile: the per-IP limiter survives a store outage by falling
 back to slowapi's in-memory storage, which caps each source at `LIMIT_FALLBACK`, 60 requests
 a minute per path and instance (looser than the 3 and 5 a minute those routes normally carry, so the
-outage does widen this too). Redis is a hard requirement in every deployed profile, so an
+outage does widen this too), and `rate_limit_store_down` in the log says so. Redis is a hard
+requirement in every deployed profile, so an
 outage here is short and is already paging someone. Handing the fallback to
 `InMemoryEmailSendThrottle` instead came up and lost: it keeps a dict entry per address it
 has seen and never evicts one, which would open a memory-growth path during exactly the

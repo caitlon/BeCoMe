@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from api.auth.dependencies import CurrentUser
+from api.current_user import CurrentUser
 from api.dependencies import get_calculator
 from api.middleware.rate_limit import (
     LIMIT_STANDARD,

@@ -96,7 +96,7 @@ def insert_demo_experts(session: Session) -> None:
 
 @contextmanager
 def captured_log_records(name: str) -> Iterator[list[logging.LogRecord]]:
-    """Collect the records one logger emits, whatever the global logging state is.
+    """Collect the records one logger emits, whatever level and propagation are set.
 
     ``pytest``'s ``caplog`` captures through the root logger, and
     :func:`api.logging_config.setup_logging` sets ``propagate = False`` on the ``api``
@@ -104,11 +104,7 @@ def captured_log_records(name: str) -> Iterator[list[logging.LogRecord]]:
     attaches a handler to the named logger itself instead, and pins its level so an
     earlier ``LOG_LEVEL`` cannot filter the record out before the handler sees it.
 
-    A logger can also be switched off outright. ``migrations/env.py`` calls
-    ``fileConfig``, which disables every logger that exists when a migration test runs
-    Alembic in process, and that lasts for the rest of the worker's session. So the
-    disabled loggers under ``name`` are switched back on for the capture. The handler,
-    the level and those switches are all restored on the way out.
+    The handler and the level are restored on the way out.
 
     :param name: Dotted logger name, e.g. ``api.security``.
     :return: The list the handler appends to, filled as records are emitted.
@@ -127,15 +123,6 @@ def captured_log_records(name: str) -> Iterator[list[logging.LogRecord]]:
     logger = logging.getLogger(name)
     handler = _Collector(level=logging.NOTSET)
     saved_level = logger.level
-    silenced = [
-        existing
-        for key, existing in logging.Logger.manager.loggerDict.items()
-        if isinstance(existing, logging.Logger)
-        and existing.disabled
-        and (key == name or key.startswith(f"{name}."))
-    ]
-    for existing in silenced:
-        existing.disabled = False
     logger.setLevel(logging.DEBUG)
     logger.addHandler(handler)
     try:
@@ -143,8 +130,6 @@ def captured_log_records(name: str) -> Iterator[list[logging.LogRecord]]:
     finally:
         logger.removeHandler(handler)
         logger.setLevel(saved_level)
-        for existing in silenced:
-            existing.disabled = True
 
 
 def postgres_settings(

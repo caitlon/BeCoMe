@@ -38,7 +38,7 @@ cleanup() {
     echo "  API server stopped"
   fi
   if docker ps -aq -f name="$CONTAINER_NAME" 2>/dev/null | grep -q .; then
-    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    docker rm -f -v "$CONTAINER_NAME" >/dev/null 2>&1 || true # -v: its data volume too
     echo "  PostgreSQL container removed"
   fi
   echo "Done."
@@ -52,7 +52,7 @@ echo ""
 # 1. Start PostgreSQL
 echo "[1/3] Starting PostgreSQL..."
 if docker ps -aq -f name="$CONTAINER_NAME" 2>/dev/null | grep -q .; then
-  docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+  docker rm -f -v "$CONTAINER_NAME" >/dev/null 2>&1 || true
 fi
 
 # Loopback only: the login is a known one, so on a shared network a port published on
@@ -158,11 +158,11 @@ DOCS_EXIT=0
 
 # Backend E2E (pytest + httpx)
 if [ "$MODE" = "all" ] || [ "$MODE" = "backend" ]; then
-  echo "--- Backend E2E (pytest + httpx) ---"
+  echo "--- Backend E2E (httpx) ---"
   cd "$PROJECT_ROOT"
   # -n 0 opts out of the shared -n logical: the workers would share one uvicorn and
   # one Postgres, and the client's 10s timeout in tests/e2e/conftest.py is exceeded.
-  uv run pytest tests/e2e/ -v -m e2e -n 0 || BACKEND_EXIT=$?
+  uv run pytest tests/e2e/ -v -m e2e --no-cov -n 0 || BACKEND_EXIT=$?
   echo ""
 fi
 

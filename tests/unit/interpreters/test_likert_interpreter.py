@@ -48,7 +48,7 @@ class TestLikertDecision:
 
         # WHEN/THEN
         with pytest.raises(AttributeError):
-            decision.likert_value = 75  # type: ignore
+            decision.likert_value = 75  # type: ignore[misc]
 
     @pytest.mark.parametrize("value", [0, 25, 50, 75, 100])
     def test_different_likert_values(self, value):

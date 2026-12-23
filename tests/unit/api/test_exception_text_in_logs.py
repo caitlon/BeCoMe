@@ -1,4 +1,4 @@
-"""Static rule: a caught exception reaches a log call only in a few allowed forms.
+"""Static rule: a caught exception reaches a log call or a new message only in allowed forms.
 
 The message of an exception can quote anything its raiser saw: a bucket host, an object key, a
 database row, a user's text. A record, a Sentry context or a printed line that carries that
@@ -22,16 +22,20 @@ variable may appear inside a call that writes text somewhere only as
   function never lets the text out; ``sanitizer(str(e))`` is still a violation, and a
   function that is not listed is flagged.
 
-Anything else is a violation, wherever it sits in the call's arguments: a positional message
-or %-argument, a keyword value, ``extra={...}``, ``stack_info``, inside an f-string, ``str(e)``,
+Anything else is a violation, wherever it sits in the call's arguments: a positional message or
+%-argument, a keyword value, ``extra={...}``, ``stack_info``, inside an f-string, ``str(e)``,
 ``repr(e)``, ``e.args``, ``{**e.__dict__}`` or a dict value. The calls it covers are the logger
 calls of ``api/``, ``print``, ``warnings.warn`` (also as ``import warnings as w`` or ``from
 warnings import warn``) and these Sentry calls: ``capture_message``, ``capture_event``,
 ``set_context``, ``set_extra``, ``set_tag``, ``set_tags``, ``set_user`` and ``add_breadcrumb``,
-matched by method name on any receiver and as a name imported from ``sentry_sdk``. An
-unrelated method of one of those names, ``self.set_user(e)``, is flagged too: the rule errs
-on the strict side. ``capture_exception(e)`` is not covered, because the event it builds goes
-through ``before_send``.
+matched by method name on any receiver and as a name imported from ``sentry_sdk``. An unrelated
+method of one of those names, ``self.set_user(e)``, is flagged too: the rule errs on the strict
+side. A call that builds another exception is covered as well, because its message can reach a
+caller through an exception handler: ``raise SendError(f"failed: {e}") from e``. It is known by
+its name, which ends in ``Error`` or ``Exception`` or is an exception class defined in ``api/``,
+and as ``type(e)(...)`` and ``e.__class__(...)``. ``MESSAGE_FOR_THE_CALLER`` lists the calls whose
+text is meant to be read. ``capture_exception(e)`` is not covered, because the event it builds
+goes through ``before_send``.
 
 Some calls turn the exception being handled into text with no variable to see, so they are
 flagged wherever they stand in ``api/``, called or only referenced (``fmt =
@@ -81,17 +85,21 @@ logger.error``), a sink bound to another name by assignment (``send = capture_me
 ``span.set_attribute``, ``scope.set_transaction_name``, the ``scope.fingerprint`` attribute
 and ``sys.stderr.write``.
 
-Text put into the message of a new exception, ``raise Error(f"... {value}")``, is outside this
-rule, and ``tests/unit/api/assistant/test_logger_calls.py`` does not cover it either: its
-literal-message rule reads logger calls only. The formatters print a logged exception by its
-type and frames, and by its message only for a database error (the first line, masked) and a
-class marked ``keeps_its_message`` (the first line).
+A value of another kind put into the message of a new exception, ``raise Error(f"... {value}")``,
+is outside this rule, and so is text given to an exception in another way: ``e.add_note(...)``,
+``cls(...)`` or a factory such as ``SendError.of(e)``. ``test_logger_calls.py`` in
+``tests/unit/api/assistant/`` does not cover them either: its literal-message rule reads logger
+calls only. The formatters print a logged exception by its type and frames, and by its message
+only for a database error (the first line, masked) and a class marked ``keeps_its_message`` (the
+first line).
 
 The reach tests at the end pin that the scan sees the real handlers of ``api/``, so the
 parametrised test over every module cannot pass on an empty scan.
 """
 
 import ast
+import functools
+from collections import Counter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -149,6 +157,19 @@ SANITIZERS: dict[str, str] = {
 }
 
 
+# Calls that build an exception from the text of the one they caught, on purpose. The key is
+# ``(module under api/, class, what the handler catches)``, the value how many uses of the caught
+# exception the module puts into such calls and why their text is safe. One use more or fewer
+# fails a test, so an entry never covers a new call, and a handler that catches another type is
+# not covered at all.
+MESSAGE_FOR_THE_CALLER: dict[tuple[str, str, str], tuple[int, str]] = {
+    ("routes/calculate.py", "HTTPException", "BeCoMeError"): (
+        1,
+        "a BeCoMeError of the core: a fixed sentence about the submitted opinions, for the client",
+    ),
+}
+
+
 class ExceptionUse(NamedTuple):
     """One occurrence of an exception variable inside a call that writes text.
 
@@ -158,17 +179,48 @@ class ExceptionUse(NamedTuple):
     :param sink: The call that writes the text, as written in the source; empty for a read of
         the current exception.
     :param allowed: True for one of the allowed forms.
+    :param caught: What the ``except`` that bound the variable catches, as written in the source;
+        empty for a variable no handler bound.
     """
 
     line: int
     variable: str
     sink: str
     allowed: bool
+    caught: str = ""
 
 
 def _is_exception_name(identifier: str) -> bool:
     """Say whether a name written in an annotation is an exception class by its spelling."""
     return identifier in EXCEPTION_NAMES or identifier.endswith(EXCEPTION_SUFFIXES)
+
+
+@functools.cache
+def _exception_classes() -> frozenset[str]:
+    """Return the exception classes defined in ``api/``, whatever their name.
+
+    A class is one when a base is an exception by its name or is itself in the result, so a
+    subclass of ``UploadTooLarge`` counts too.
+    """
+    bases: dict[str, set[str]] = {}
+    for module in _api_modules():
+        for node in ast.walk(ast.parse(module.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.ClassDef):
+                names = {ast.unparse(base).rpartition(".")[2] for base in node.bases}
+                bases.setdefault(node.name, set()).update(names)
+    return _exception_subclasses(bases)
+
+
+def _exception_subclasses(bases: dict[str, set[str]]) -> frozenset[str]:
+    """Return the classes that derive from an exception, given the base names of each class."""
+    found: set[str] = set()
+    while grown := {
+        name
+        for name, parents in bases.items()
+        if name not in found and any(_is_exception_name(p) or p in found for p in parents)
+    }:
+        found |= grown
+    return frozenset(found)
 
 
 def _is_exception_annotation(node: ast.expr) -> bool:
@@ -440,17 +492,26 @@ class _ExceptionUseScanner(ast.NodeVisitor):
     def _sink(self, node: ast.Call) -> str | None:
         """Say which kind of text-writing call this is, or None when it is another call."""
         func = node.func
+        name = func.id if isinstance(func, ast.Name) else getattr(func, "attr", "")
         if isinstance(func, ast.Name):
-            if func.id == "print":
+            if name == "print":
                 return "print"
-            if func.id in self._sentry_names:
+            if name in self._sentry_names:
                 return "sentry"
         elif isinstance(func, ast.Attribute):
-            if func.attr in LOG_METHODS and _receiver_is_a_logger(func.value):
+            if name in LOG_METHODS and _receiver_is_a_logger(func.value):
                 return "log"
-            if func.attr in SENTRY_SINKS:
+            if name in SENTRY_SINKS:
                 return "sentry"
-        return "warnings" if self._resolve(func) == ("warnings", "warn") else None
+        if self._resolve(func) == ("warnings", "warn"):
+            return "warnings"
+        same_class = name == "__class__" or (
+            isinstance(func, ast.Call) and ast.unparse(func.func) == "type"
+        )
+        by_name = _is_exception_name(name) or name in _exception_classes()
+        if same_class or (by_name and not self._builds_a_traceback_exception(node)):
+            return "exception"
+        return None
 
     def _inspect(self, node: ast.Call, kind: str) -> None:
         finder = _UseFinder(self._names, ast.unparse(node.func))
@@ -577,11 +638,20 @@ class _ExceptionUseScanner(ast.NodeVisitor):
         if node.type is not None:
             self.visit(node.type)
         outer = self._names
+        before = len(self.uses)
+        bound: frozenset[str] = frozenset()
         if node.name is not None:
+            bound = _with_aliases(node.body, frozenset({node.name}))
             self._names = _with_aliases(node.body, outer | {node.name})
         for statement in node.body:
             self.visit(statement)
         self._names = outer
+        # An inner handler has named its own uses by now, so the innermost binding wins.
+        caught = "" if node.type is None else ast.unparse(node.type)
+        self.uses[before:] = [
+            use._replace(caught=caught) if use.variable in bound and not use.caught else use
+            for use in self.uses[before:]
+        ]
 
 
 def exception_uses(path: Path) -> list[ExceptionUse]:
@@ -618,23 +688,26 @@ def _module_id(path: Path) -> str:
 def test_no_exception_text_reaches_a_log_call_outside_the_allowed_forms(module):
     """
     GIVEN a module under api/
-    WHEN every use of an exception variable inside a logger call, a print, a warnings.warn or
-        a Sentry call that writes text is read
+    WHEN every use of an exception variable inside a logger call, a print, a warnings.warn, a
+        Sentry call that writes text or a call that builds another exception is read
     THEN each is inside exc_info=, type(<var>).__name__, <var>.__class__.__name__,
         raised_at(<var>) or a listed sanitizer, so the message of an exception never reaches
-        a record
+        a record or the message of another exception, or the call is in MESSAGE_FOR_THE_CALLER
     """
     # GIVEN/WHEN
     source = module.read_text(encoding="utf-8").splitlines()
     offenders = []
     for use in exception_text_violations(module):
+        if (_module_id(module), use.sink, use.caught) in MESSAGE_FOR_THE_CALLER:
+            continue
         where = f"in {use.sink}(...)" if use.sink else "reads the current exception"
         offenders.append(f"line {use.line}: {use.variable} {where}: {source[use.line - 1].strip()}")
 
     # THEN
     assert not offenders, (
         f"{_module_id(module)} writes the text of an exception: {offenders}. Pass "
-        "exc_info=<var> or log type(<var>).__name__ or raised_at(<var>); the message of an "
+        "exc_info=<var> or log type(<var>).__name__ or raised_at(<var>), and give a new "
+        "exception a fixed message with the old one as its cause; the message of an "
         "exception can quote a host, a key or a user's text. See the rule in the docstring of "
         "tests/unit/api/test_exception_text_in_logs.py."
     )
@@ -679,6 +752,12 @@ def _write(tmp_path: Path, source: str) -> Path:
 @pytest.mark.parametrize(
     "body",
     [
+        pytest.param('raise RuntimeError(f"failed: {e}") from e', id="message-of-a-new-exception"),
+        pytest.param("raise errors.SendError(str(e)) from e", id="message-of-an-attribute-class"),
+        pytest.param("return StoreError(e.args[0])", id="exception-built-and-returned"),
+        pytest.param("raise UploadTooLarge(str(e)) from e", id="exception-class-of-the-package"),
+        pytest.param("raise type(e)(str(e)) from e", id="exception-of-the-same-type"),
+        pytest.param("raise e.__class__(str(e)) from e", id="exception-of-the-same-class"),
         'logger.warning("failed: %s", e)',
         'logger.warning("failed: %s", str(e))',
         'logger.warning("failed: %s", repr(e))',
@@ -738,9 +817,10 @@ def _write(tmp_path: Path, source: str) -> Path:
 )
 def test_a_handler_that_writes_the_exception_text_is_found(tmp_path, body):
     """
-    GIVEN an except handler that puts its exception into a log call, a print, a warning or a
-        Sentry call in a form that is not allowed: bare, through str, repr, args or type, in
-        an f-string, an extra value, a spread, stack_info or an alias
+    GIVEN an except handler that puts its exception into a log call, a print, a warning, a
+        Sentry call or the message of a new exception in a form that is not allowed: bare,
+        through str, repr, args or type, in an f-string, an extra value, a spread, stack_info
+        or an alias
     WHEN the rule reads the module
     THEN it reports the last line of the handler body, the line that writes the text
     """
@@ -1387,6 +1467,105 @@ def test_the_class_name_of_any_expression_is_allowed(tmp_path):
         (first + 1, True),
         (first + 2, False),
     ]
+
+
+def test_a_new_exception_may_name_the_class_and_the_cause_of_the_old_one(tmp_path):
+    """
+    GIVEN a handler that raises a new exception with a fixed text, the class name of the caught
+        one and the caught one as its cause
+    WHEN the rule reads the module
+    THEN nothing is reported
+    """
+    # GIVEN
+    module = _write(tmp_path, _in_handler('raise SendError("failed", type(e).__name__) from e'))
+
+    # WHEN/THEN
+    assert exception_text_violations(module) == []
+
+
+def test_an_exception_class_is_known_by_its_bases_at_any_distance():
+    """
+    GIVEN classes that derive from an exception directly, through another one and not at all
+    WHEN the exception classes are collected
+    THEN the first two are found
+    """
+    # GIVEN
+    bases = {"Child": {"TooLarge"}, "TooLarge": {"ValueError"}, "Plain": {"object"}, "Bare": set()}
+
+    # WHEN/THEN
+    assert _exception_subclasses(bases) == {"Child", "TooLarge"}
+    assert {"UploadTooLarge", "EmailSendError"} <= _exception_classes()
+
+
+def test_every_message_for_the_caller_is_still_built():
+    """
+    GIVEN the MESSAGE_FOR_THE_CALLER entries
+    WHEN the modules they name are read
+    THEN each builds that exception from the text of one of the type the entry names, as often as
+        the entry says, and the entry carries a reason
+    """
+    # GIVEN/WHEN
+    built = Counter(
+        (_module_id(module), use.sink, use.caught)
+        for module in _api_modules()
+        for use in exception_text_violations(module)
+    )
+
+    # THEN
+    assert {key: places for key, (places, _) in MESSAGE_FOR_THE_CALLER.items()} == built
+    assert all(reason.strip() for _, reason in MESSAGE_FOR_THE_CALLER.values())
+
+
+def test_a_wider_handler_is_not_covered_by_the_entry_of_a_narrow_one(tmp_path):
+    """
+    GIVEN a copy of the calculation route, and one whose handler catches every exception
+    WHEN the rule reads them
+    THEN the entry covers the first and not the second
+    """
+    # GIVEN
+    source = (API_ROOT / "routes/calculate.py").read_text(encoding="utf-8")
+    narrow = "except BeCoMeError as e:"
+    assert source.count(narrow) == 1
+    path = tmp_path / "calculate.py"
+
+    # WHEN
+    found = []
+    for handler in (narrow, "except Exception as e:"):
+        path.write_text(source.replace(narrow, handler), encoding="utf-8")
+        (use,) = exception_text_violations(path)
+        found.append(("routes/calculate.py", use.sink, use.caught))
+
+    # THEN
+    assert [key in MESSAGE_FOR_THE_CALLER for key in found] == [True, False]
+
+
+@pytest.mark.parametrize(
+    ("body", "caught"),
+    [
+        ("alias = e\nraise SendError(str(alias))", ["ValueError"]),
+        ("try:\n    work()\nexcept KeyError:\n    raise SendError(str(e))", ["ValueError"]),
+        ("try:\n    work()\nexcept KeyError as e:\n    raise SendError(str(e))", ["KeyError"]),
+        (
+            "try:\n    work()\nexcept KeyError as other:\n    raise SendError(str(e), str(other))",
+            ["ValueError", "KeyError"],
+        ),
+    ],
+)
+def test_a_use_names_what_its_own_handler_catches(tmp_path, body, caught):
+    """
+    GIVEN a handler of ValueError that puts an alias, its own variable or that of an inner handler
+        into a new exception
+    WHEN the rule reads the module
+    THEN each use names the type of the handler that bound its variable
+    """
+    lines = "".join(f"        {line}\n" for line in body.splitlines())
+    path = tmp_path / "module.py"
+    path.write_text(
+        f"def f():\n    try:\n        work()\n    except ValueError as e:\n{lines}",
+        encoding="utf-8",
+    )
+
+    assert [use.caught for use in exception_text_violations(path)] == caught
 
 
 def test_every_sanitizer_is_still_defined_in_api():

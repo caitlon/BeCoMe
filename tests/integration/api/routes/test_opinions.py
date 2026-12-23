@@ -418,7 +418,7 @@ class TestSubmitOpinion:
         token = register_and_login(client)
         project = create_project(client, token)
 
-        # WHEN: lower > peak
+        # WHEN the lower bound is above the peak
         response = client.post(
             f"/api/v1/projects/{project['id']}/opinions",
             json={
@@ -439,7 +439,7 @@ class TestSubmitOpinion:
         token = register_and_login(client)
         project = create_project(client, token)
 
-        # WHEN: upper_bound > scale_max (100)
+        # WHEN the upper bound is above the scale maximum of 100
         response = client.post(
             f"/api/v1/projects/{project['id']}/opinions",
             json={

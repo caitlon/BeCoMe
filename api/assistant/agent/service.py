@@ -14,9 +14,12 @@ language (see :func:`~api.assistant.agent.generation.user_message`).
 """
 
 import asyncio
+import contextvars
 import logging
 from collections.abc import AsyncGenerator, Collection
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from typing import Literal
 
 import langsmith as ls
@@ -24,6 +27,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 from langsmith.run_trees import RunTree
 
+from api.assistant.agent.character_references import (
+    InvisibleReferenceFilter,
+    remove_invisible_references,
+)
 from api.assistant.agent.checks import (
     CitationStreamFilter,
     NumberCheck,
@@ -34,6 +41,8 @@ from api.assistant.agent.checks import (
     remove_citations,
     repeated_names,
     strip_citations,
+    unknown_citations,
+    unlink_citations,
 )
 from api.assistant.agent.context import AssistantContext
 from api.assistant.agent.generation import (
@@ -42,6 +51,7 @@ from api.assistant.agent.generation import (
     CutOffAnswerError,
     DirectGenerator,
     Generated,
+    raised_at,
     user_message,
 )
 from api.assistant.agent.prompt import (
@@ -59,6 +69,7 @@ from api.assistant.agent.tools import (
     project_values,
     render_opinions,
     render_project,
+    scale_unit_copies,
 )
 from api.assistant.agent.tracing import (
     end_turn,
@@ -76,6 +87,7 @@ from api.schemas.assistant import (
     AssistantChatRequest,
     AssistantChatResponse,
     ChatTurn,
+    SourceRef,
     TurnTiming,
 )
 from api.utils.invisible import strip_invisible
@@ -94,46 +106,63 @@ TimeoutLimit = Literal["first_byte", "turn"]
 # The most seconds the fetch of the opinions for the trace mask may take, in every mode.
 _ROSTER_FETCH_SECONDS = 5.0
 
+# Runs the check of every finished answer, off the event loop. It has one worker: Python runs
+# one thread at a time, so more add no speed and hold the event loop longer, and markdown-it-py
+# and mdurl, which only the check uses, fill caches on first use in a way another thread could
+# see half done.
+_CHECK_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="answer-check")
+
 
 def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> NumberCheck:
-    """Find the numbers of a text that its grounds do not support, and sort out the names.
+    """Find the numbers of a text that its grounds do not support, and sort out the copies.
 
-    A number is ungrounded when it is unsupported even with every name this turn showed read
-    as a copy. A number that is unsupported only because of a copy is from a name: from a
-    project's when at least one occurrence needs a project name to be explained (also when an
-    expert has the same name), otherwise from an expert's. It is shown as from a name only
-    when a name of that kind that the text repeats holds it (see
+    A number is ungrounded when it is unsupported even with every name and unit this turn
+    showed read as a copy. A number that is unsupported only because of a copy is from a name or
+    a unit: from the first kind (a project's name, an expert's name, a scale unit) that at least
+    one occurrence needs to be explained, also when a later kind has the same text. It is shown
+    as from a kind only when a text of that kind that the answer repeats holds it (see
     :func:`~api.assistant.agent.checks.numbers_in` and
     :func:`~api.assistant.agent.checks.repeated_names`); a number that a copy only changed the
-    reading of stays ungrounded. Nothing is hidden: a name number goes to a line of its own.
+    reading of stays ungrounded. Nothing is hidden: such a number goes to a line of its own.
 
     :param text: The answer, as written or as shown.
     :param grounds: The texts that support a number.
-    :param ctx: The turn's context, with the names the model was shown.
-    :return: The three lists, which share no number. Each is in order of first appearance,
+    :param ctx: The turn's context, with the names and units the model was shown.
+    :return: The four lists, which share no number. Each is in order of first appearance,
         except that an ungrounded number the plain scan did not read comes last.
     """
+    kinds = [ctx.project_name_copies, ctx.expert_name_copies, ctx.scale_unit_copies]
+    shown = [each for kind in kinds for each in kind]
     unsupported = find_ungrounded_numbers(text, grounds)
-    explained = find_ungrounded_numbers(
-        text, grounds, copies=[*ctx.project_name_copies, *ctx.expert_name_copies]
-    )
-    named = [number for number in unsupported if number not in explained]
-    if not named:
-        return NumberCheck(explained, [], [])
-    # The experts' names mask, the projects' only take their place in the longest-first match, so
-    # a number that is still there sits in an occurrence a project name covers.
-    needs_project = find_ungrounded_numbers(
-        text, grounds, copies=ctx.expert_name_copies, kept=ctx.project_name_copies
-    )
-    repeated = set(repeated_names(text, [*ctx.project_name_copies, *ctx.expert_name_copies]))
-    held_by_projects = numbers_in(n for n in ctx.project_name_copies if n in repeated)
-    held_by_experts = numbers_in(n for n in ctx.expert_name_copies if n in repeated)
-    project = [n for n in named if n in needs_project and n in held_by_projects]
-    expert = [n for n in named if n not in needs_project and n in held_by_experts]
-    placed = {*project, *expert}
-    ungrounded = [n for n in unsupported if n not in placed]
+    explained = find_ungrounded_numbers(text, grounds, copies=shown, units=ctx.scale_unit_copies)
+    left = [number for number in unsupported if number not in explained]
+    if not left:
+        return NumberCheck(explained, [], [], [])
+    repeated = set(repeated_names(text, shown, ctx.scale_unit_copies))
+    placed: list[list[str]] = []
+    for place, kind in enumerate(kinds):
+        if not kind:
+            placed.append([])
+            continue
+        # The later kinds mask, this one and the earlier ones only take their place in the
+        # longest-first match, so a number that is still there and that no earlier kind took
+        # sits in an occurrence a text of this kind covers.
+        later = [each for other in kinds[place + 1 :] for each in other]
+        here = [each for other in kinds[: place + 1] for each in other]
+        covered = (
+            find_ungrounded_numbers(
+                text, grounds, copies=later, kept=here, units=ctx.scale_unit_copies
+            )
+            if later
+            else unsupported
+        )
+        held = numbers_in(each for each in kind if each in repeated)
+        placed.append([number for number in left if number in covered and number in held])
+        left = [number for number in left if number not in covered]
+    named = {number for numbers in placed for number in numbers}
+    ungrounded = [number for number in unsupported if number not in named]
     return NumberCheck(
-        [*ungrounded, *(n for n in explained if n not in unsupported)], project, expert
+        [*ungrounded, *(number for number in explained if number not in unsupported)], *placed
     )
 
 
@@ -142,13 +171,14 @@ def _shown_text(text: str, source_numbers: Collection[int] | None) -> str:
 
     :param text: The answer as the generator wrote it.
     :param source_numbers: The source numbers of the turn when sources are hidden, else None.
-    :return: The text without invisible characters and wrapper tags and, when sources are
-        hidden, without citations, and without the tags that removing them joined.
+    :return: The text without invisible characters, references to them and wrapper tags and,
+        when sources are hidden, without citations, and without the tags and references that
+        removing them joined. Such a joined reference leaves U+FFFD.
     """
-    tagless = remove_wrapper_tags(strip_invisible(text))
-    if source_numbers is None:
-        return tagless
-    return remove_wrapper_tags(remove_citations(tagless, source_numbers))
+    tagless = remove_wrapper_tags(remove_invisible_references(strip_invisible(text)))
+    if source_numbers is not None:
+        tagless = remove_wrapper_tags(remove_citations(tagless, source_numbers))
+    return remove_invisible_references(tagless, keeps_apart=True)
 
 
 def _is_blank_answer(text: str, source_numbers: Collection[int] | None = None) -> bool:
@@ -159,6 +189,57 @@ def _is_blank_answer(text: str, source_numbers: Collection[int] | None = None) -
     :return: True when what is shown is empty or only blanks.
     """
     return not _shown_text(text, source_numbers).strip()
+
+
+@dataclass(frozen=True)
+class _CheckedAnswer:
+    """What the check of an answer found.
+
+    :ivar shown: The answer as the client is shown it.
+    :ivar cited: The source numbers the answer cites.
+    :ivar citations_valid: Whether every citation names a source of the turn.
+    :ivar unknown: The citations that name no source.
+    :ivar numbers: What the number check found.
+    """
+
+    shown: str
+    cited: set[int]
+    citations_valid: bool
+    unknown: list[str]
+    numbers: NumberCheck
+
+
+def _check_answer(
+    generated_text: str,
+    hidden: set[int] | None,
+    source_numbers: set[int],
+    grounds: list[str],
+    ctx: AssistantContext,
+) -> _CheckedAnswer:
+    """Do all the text work on a finished answer: what is shown, its citations and its numbers.
+
+    It runs in the thread of :data:`_CHECK_EXECUTOR` (see :meth:`AssistantService._finish`), so
+    it writes nothing that the event loop reads.
+
+    :param generated_text: The answer as the generator wrote it.
+    :param hidden: The source numbers of the turn when sources are hidden, else None.
+    :param source_numbers: The source numbers handed out this turn.
+    :param grounds: The texts that support a number.
+    :param ctx: The turn's context, with the names and units the model was shown.
+    :return: What was found.
+    """
+    # The tags go first, so that the checks read what the user reads: ``2<docs>3`` is 23.
+    text = _shown_text(generated_text, None)
+    cited = cited_numbers(text)
+    citations_valid = check_citations(text, source_numbers)
+    unknown = unknown_citations(text, source_numbers)
+    shown = _shown_text(generated_text, hidden)
+    numbers = _check_numbers(unlink_citations(text, hidden or ()), grounds, ctx)
+    if shown != text:
+        # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
+        # check also reads the text as shown.
+        numbers = numbers.merge(_check_numbers(shown, grounds, ctx))
+    return _CheckedAnswer(shown, cited, citations_valid, unknown, numbers)
 
 
 def _earlier_answer(content: str) -> str:
@@ -235,8 +316,11 @@ class _StreamText:
     Each piece loses its invisible characters. A carriage return that ends a piece is held
     back and put before the next one, so that a ``\\r\\n`` cut in two still gives one line
     break, exactly as for the whole answer. The text then goes through the filter that removes
-    the wrapper tags, then the citation filter, when there is one, and then, because removing
-    a citation can join the two halves of a tag (``<d[1]ocs>``), the tag filter again.
+    the references to invisible characters, the filter that removes the wrapper tags, then the
+    citation filter, when there is one, and then, because removing a citation can join the two
+    halves of a tag (``<d[1]ocs>``), the tag filter again. Last comes a second reference filter,
+    because removing a tag or a citation can join the two halves of a reference
+    (``&#8[1]203;``). It leaves U+FFFD, which cannot complete a tag or a citation in turn.
 
     :param citation_filter: The filter that removes citations, or None when sources are shown.
     """
@@ -244,6 +328,8 @@ class _StreamText:
     def __init__(self, citation_filter: CitationStreamFilter | None) -> None:
         """Start with no text read."""
         self._filter = citation_filter
+        self._references = InvisibleReferenceFilter()
+        self._references_again = InvisibleReferenceFilter(keeps_apart=True)
         self._tags = WrapperTagStreamFilter()
         self._tags_again = WrapperTagStreamFilter()  # Used only after the citation filter.
         self._held_return = ""  # A raw carriage return that ended the last piece.
@@ -266,19 +352,25 @@ class _StreamText:
             nothing, so it releases nothing here.
         """
         text = self._pass("\n") if self._held_return else ""
-        if self._filter is None:
-            return text + self._tags.finish()
-        text += self._again(self._filter.feed(self._tags.finish()))
-        return text + self._again(self._filter.finish()) + self._tags_again.finish()
+        text += self._after_references(self._references.finish())
+        rest = self._tags.finish()
+        if self._filter is not None:
+            rest = self._again(self._filter.feed(rest))
+            rest += self._again(self._filter.finish()) + self._tags_again.finish()
+        return text + self._references_again.feed(rest) + self._references_again.finish()
 
     def _pass(self, text: str) -> str:
-        """Run text through the tag filter, then the citation filter and the tag filter again."""
+        """Run text through every filter, in order."""
+        return self._after_references(self._references.feed(text)) if text else text
+
+    def _after_references(self, text: str) -> str:
+        """Run text that left the first reference filter through the filters after it."""
         if not text:
             return text
         text = self._tags.feed(text)
-        if self._filter is None:
-            return text
-        return self._again(self._filter.feed(text))
+        if self._filter is not None:
+            text = self._again(self._filter.feed(text))
+        return self._references_again.feed(text)
 
     def _again(self, text: str) -> str:
         """Run text that left the citation filter through the second tag filter."""
@@ -408,7 +500,7 @@ class AssistantService:
                 raise self._timed_out(mode, turn.started, limit) from None
             except UNAVAILABLE_ERRORS as exc:
                 raise self._unavailable(exc, mode) from None
-            response = self._finish(
+            response = await self._finish(
                 turn, Generated(text, tools_used, usage), ttft_ms=None, streamed=False
             )
             end_turn(turn.trace, outputs={"answer": response.answer})
@@ -420,9 +512,9 @@ class AssistantService:
         The `hybrid` and `agent` modes yield no text, only the final response. The time of the first
         piece is the turn's time to first token. The deadline bounds each wait for the model's
         next piece, and the turn as a whole, because it is one point in time. Every piece goes
-        through :class:`_StreamText` before it is shown: it loses its invisible characters, a
-        carriage return that ends it waits for the next piece, and the citation filter and the
-        wrapper tag filter read it.
+        through :class:`_StreamText` before it is shown: it loses its invisible characters and
+        the references to them, a carriage return that ends it waits for the next piece, and the
+        citation filter and the wrapper tag filter read it.
 
         :param turn: What :meth:`prepare` built.
         :return: Pieces of answer text, then the response as the last item.
@@ -464,7 +556,7 @@ class AssistantService:
             generated = self._complete(generated, mode, empty_reason, turn.ctx)
             if rest := text.finish():
                 yield rest
-            response = self._finish(turn, generated, ttft_ms=ttft_ms, streamed=True)
+            response = await self._finish(turn, generated, ttft_ms=ttft_ms, streamed=True)
             # Closed before the yield: the consumer may stop reading once it holds the
             # response, and the turn has succeeded by then.
             end_turn(turn.trace, outputs={"answer": response.answer})
@@ -513,10 +605,18 @@ class AssistantService:
             raise self._empty_answer(mode, empty_reason)
         return generated
 
-    def _finish(
+    async def _finish(
         self, turn: TurnDraft, generated: Generated, *, ttft_ms: int | None, streamed: bool
     ) -> AssistantChatResponse:
         """Check the answer, record the turn and build the response.
+
+        The check is pure Python and can take more than a second, so it runs in the thread of
+        :data:`_CHECK_EXECUTOR`, after the checks ahead of it, and does not block the event loop.
+        It has no deadline: a turn whose deadline passes during the check is still answered. A
+        cancellation during the check, as when the client leaves the stream, is raised at once:
+        the turn's trace is closed with the error and no response is built. The check runs on,
+        and the turn's record, which holds what the turn cost, is written when it ends. A check
+        that fails then is logged instead, and a process that stops first writes neither.
 
         :param turn: What :meth:`prepare` built.
         :param generated: What the generator produced.
@@ -524,13 +624,8 @@ class AssistantService:
         :param streamed: Whether the answer was delivered piece by piece.
         :return: The response.
         """
-        ctx, usage = turn.ctx, generated.usage
-        # The tags go first, so that the checks read what the user reads: ``2<docs>3`` is 23.
-        text = remove_wrapper_tags(strip_invisible(generated.text))
+        ctx = turn.ctx
         sources = ctx.sources.refs()
-        cited = cited_numbers(text)
-        source_numbers = {source.n for source in sources}
-        citations_valid = check_citations(text, source_numbers)
         grounds = [
             *ctx.sources.texts(),
             *ctx.data_values,
@@ -539,13 +634,115 @@ class AssistantService:
             *PINNED_NUMBERS,
             *FORMULA_NUMBERS,
         ]
-        numbers = _check_numbers(text, grounds, ctx)
-        shown = _shown_text(generated.text, self._hidden_numbers(ctx))
-        if shown != text:
-            # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
-            # check also reads the text as shown.
-            numbers = numbers.merge(_check_numbers(shown, grounds, ctx))
-        ungrounded = numbers.ungrounded
+        loop = asyncio.get_running_loop()
+        check = loop.run_in_executor(
+            _CHECK_EXECUTOR,
+            partial(
+                contextvars.copy_context().run,
+                _check_answer,
+                generated.text,
+                self._hidden_numbers(ctx),
+                {source.n for source in sources},
+                grounds,
+                ctx,
+            ),
+        )
+        try:
+            # A cancelled wait leaves the check to end and be recorded; awaiting it would cancel it.
+            await asyncio.wait({check})
+        except asyncio.CancelledError:
+            check.add_done_callback(
+                partial(
+                    self._record_abandoned,
+                    turn,
+                    generated,
+                    sources,
+                    ttft_ms=ttft_ms,
+                    streamed=streamed,
+                )
+            )
+            raise
+        checked = check.result()
+        duration_ms = self._record_turn(
+            turn, generated, sources, checked, ttft_ms=ttft_ms, streamed=streamed
+        )
+        numbers = checked.numbers
+        citations_valid, unknown = checked.citations_valid, checked.unknown
+        if not self._settings.assistant_show_sources:
+            # The client sees no citation, so a warning about one would mean nothing to it;
+            # the turn record above keeps the real value.
+            sources, citations_valid, unknown = [], True, []
+        return AssistantChatResponse(
+            answer=checked.shown,
+            sources=sources,
+            tools_used=generated.tools_used,
+            checks=AnswerChecks(
+                citations_valid=citations_valid,
+                numbers_grounded=not numbers.ungrounded,
+                ungrounded_numbers=numbers.ungrounded,
+                project_name_numbers=numbers.project_name,
+                expert_name_numbers=numbers.expert_name,
+                scale_unit_numbers=numbers.scale_unit,
+                unknown_citations=unknown,
+            ),
+            usage=generated.usage,
+            timing=TurnTiming(ttft_ms=ttft_ms, total_ms=duration_ms),
+        )
+
+    def _record_abandoned(
+        self,
+        turn: TurnDraft,
+        generated: Generated,
+        sources: list[SourceRef],
+        check: asyncio.Future[_CheckedAnswer],
+        *,
+        ttft_ms: int | None,
+        streamed: bool,
+    ) -> None:
+        """Write the record of a turn that was cancelled while its answer was checked.
+
+        The event loop calls it, in the turn's context, when the check ends. Nobody waits for a
+        check that failed then, so its failure is logged here, by its type and where it was
+        raised, never its text.
+        """
+        if check.cancelled():
+            return
+        if (exc := check.exception()) is not None:
+            logger.error(
+                "assistant check failed after the client left: %s",
+                type(exc).__name__,
+                extra={
+                    "event": "assistant_abandoned_check_failed",
+                    "reason": type(exc).__name__,
+                    "where": raised_at(exc),
+                },
+            )
+            return
+        self._record_turn(
+            turn, generated, sources, check.result(), ttft_ms=ttft_ms, streamed=streamed
+        )
+
+    def _record_turn(
+        self,
+        turn: TurnDraft,
+        generated: Generated,
+        sources: list[SourceRef],
+        checked: _CheckedAnswer,
+        *,
+        ttft_ms: int | None,
+        streamed: bool,
+    ) -> int:
+        """Write the ``assistant_turn`` record of an answer whose check has just ended.
+
+        :param turn: What :meth:`prepare` built.
+        :param generated: What the generator produced.
+        :param sources: The sources of the turn.
+        :param checked: What the check of the answer found.
+        :param ttft_ms: Milliseconds from the model call to the first piece, when streamed.
+        :param streamed: Whether the answer was delivered piece by piece.
+        :return: Milliseconds from the start of the turn until now, as recorded.
+        """
+        usage, numbers = generated.usage, checked.numbers
         duration_ms = round((asyncio.get_running_loop().time() - turn.started) * 1000)
         logger.info(
             "Assistant turn answered",
@@ -562,15 +759,16 @@ class AssistantService:
                         "title": chunk.title,
                         "section": chunk.section,
                         "layer": chunk.layer,
-                        "cited": number in cited,
+                        "cited": number in checked.cited,
                     }
-                    for number, chunk in ctx.sources.numbered()
+                    for number, chunk in turn.ctx.sources.numbered()
                 ],
-                "citations_valid": citations_valid,
-                "numbers_grounded": not ungrounded,
-                "ungrounded_number_count": len(ungrounded),
+                "citations_valid": checked.citations_valid,
+                "numbers_grounded": not numbers.ungrounded,
+                "ungrounded_number_count": len(numbers.ungrounded),
                 "project_name_number_count": len(numbers.project_name),
                 "expert_name_number_count": len(numbers.expert_name),
+                "scale_unit_number_count": len(numbers.scale_unit),
                 "input_tokens": usage.input_tokens,
                 "output_tokens": usage.output_tokens,
                 "total_tokens": usage.total_tokens,
@@ -581,24 +779,7 @@ class AssistantService:
                 "streamed": streamed,
             },
         )
-        if not self._settings.assistant_show_sources:
-            # The client sees no citation, so a warning about one would mean nothing to it;
-            # the turn record above keeps the real value.
-            sources, citations_valid = [], True
-        return AssistantChatResponse(
-            answer=shown,
-            sources=sources,
-            tools_used=generated.tools_used,
-            checks=AnswerChecks(
-                citations_valid=citations_valid,
-                numbers_grounded=not ungrounded,
-                ungrounded_numbers=ungrounded,
-                project_name_numbers=numbers.project_name,
-                expert_name_numbers=numbers.expert_name,
-            ),
-            usage=usage,
-            timing=TurnTiming(ttft_ms=ttft_ms, total_ms=duration_ms),
-        )
+        return duration_ms
 
     def _first_byte_bound(self, started: float, deadline_at: float) -> tuple[float, TimeoutLimit]:
         """Return the time the work before a response's first byte must be done by.
@@ -696,8 +877,9 @@ class AssistantService:
         no opinions, simply has no such block. The project blocks are written by the same
         functions the tools use. They are kept in ``ctx.tool_outputs``, which the fallback call
         shows the model again, their structured values in ``ctx.data_values``, which ground
-        the numbers check, and the names they show in ``ctx.project_name_copies`` and
-        ``ctx.expert_name_copies``, whose digits an answer may repeat.
+        the numbers check, and the names and the unit they show in ``ctx.project_name_copies``,
+        ``ctx.expert_name_copies`` and ``ctx.scale_unit_copies``, whose digits an answer may
+        repeat.
 
         :param request: The chat request; its message is the search query.
         :param ctx: The turn's context.
@@ -720,6 +902,7 @@ class AssistantService:
             project_blocks.append(render_project(project))
             ctx.data_values.extend(project_values(project))
             ctx.project_name_copies.extend(project_copies(project))
+            ctx.scale_unit_copies.extend(scale_unit_copies(project))
             if result is not None:
                 project_blocks.append(render_context_block([], result))
                 ctx.data_values.extend(result_values(result))

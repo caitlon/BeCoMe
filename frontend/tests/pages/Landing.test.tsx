@@ -28,9 +28,9 @@ describe('Landing', () => {
   it('labels every sign-up link "Create Account" for unauthenticated users', () => {
     render(<Landing />);
 
-    // Navigation bar, hero, call to action and footer all lead to the same page
+    // Hero, call to action and footer all lead to the same page
     const signUpLinks = screen.getAllByRole('link', { name: 'Create Account' });
-    expect(signUpLinks).toHaveLength(4);
+    expect(signUpLinks).toHaveLength(3);
     signUpLinks.forEach((link) => expect(link).toHaveAttribute('href', '/register'));
   });
 
@@ -52,7 +52,7 @@ describe('Landing', () => {
   it('renders "Case Studies" section', () => {
     render(<Landing />);
 
-    // "Case Studies" appears multiple times (heading and navbar link)
+    // "Case Studies" appears multiple times (heading and footer link)
     const caseStudiesElements = screen.getAllByText('Case Studies');
     expect(caseStudiesElements.length).toBeGreaterThan(0);
   });
@@ -141,7 +141,7 @@ describe('Landing - Czech', () => {
     render(<Landing />);
 
     const signUpLinks = screen.getAllByRole('link', { name: 'Vytvořit účet' });
-    expect(signUpLinks).toHaveLength(4);
+    expect(signUpLinks).toHaveLength(3);
     signUpLinks.forEach((link) => expect(link).toHaveAttribute('href', '/register'));
     expect(
       screen.getByText(

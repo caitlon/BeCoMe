@@ -13,6 +13,8 @@ from langchain_postgres import PGEngine, PGVectorStore
 from langchain_postgres.v2.hybrid_search_config import HybridSearchConfig
 from psycopg import sql
 
+from api.assistant.errors import SetupError
+from api.db.error_text import keeps_its_message
 from api.error_hooks import loop_exception_handler
 
 # PostgreSQL's own identifier limit is 63 bytes. langchain-postgres 0.0.18 escapes
@@ -32,18 +34,19 @@ def _validate_collection_name(name: str) -> None:
 
     :param name: The proposed collection/table name.
     :return: None.
-    :raises ValueError: If name does not match _COLLECTION_NAME_PATTERN: lowercase
+    :raises SetupError: If name does not match _COLLECTION_NAME_PATTERN: lowercase
         letters, digits and underscores, not starting with a digit, at most 63
         characters. Never includes the database URL - only the name and the rule.
     """
     if not _COLLECTION_NAME_PATTERN.fullmatch(name):
-        raise ValueError(
+        raise SetupError(
             f"collection name {name!r} is not a plain identifier: it must match "
             f"{_COLLECTION_NAME_PATTERN.pattern!r} (lowercase letters, digits and "
             "underscores, not starting with a digit, at most 63 characters)"
         )
 
 
+@keeps_its_message
 class CollectionUnavailableError(RuntimeError):
     """The collection's table cannot be opened: it is missing, unreadable or of the wrong shape.
 
@@ -69,11 +72,11 @@ def make_engine(url: str, *, statement_timeout_ms: int | None = None) -> PGEngin
         and end a transaction left idle for a minute. The request path sets it; ingestion
         leaves it unset.
     :return: A PGEngine wrapping an async connection pool.
-    :raises ValueError: If url is empty; the setting has no default, so an unset
+    :raises SetupError: If url is empty; the setting has no default, so an unset
         ASSISTANT_VECTOR_DB_URL arrives here as the empty string.
     """
     if not url:
-        raise ValueError(
+        raise SetupError(
             "ASSISTANT_VECTOR_DB_URL is not set; the assistant's vector database has no "
             "default URL (see env/.env.example)"
         )
@@ -110,14 +113,14 @@ def staging_table(table: str) -> str:
 
     :param table: The collection's table name.
     :return: table followed by "_staging".
-    :raises ValueError: If table is not a plain identifier (see _validate_collection_name),
+    :raises SetupError: If table is not a plain identifier (see _validate_collection_name),
         or is longer than 55 characters, so that its staging name would pass PostgreSQL's
         63-character identifier limit.
     """
     _validate_collection_name(table)
     staging = f"{table}{_STAGING_SUFFIX}"
     if len(staging) > 63:
-        raise ValueError(
+        raise SetupError(
             f"collection name {table!r} is too long to rebuild: its staging table "
             f"{staging!r} would pass PostgreSQL's 63-character identifier limit, so keep "
             f"collection names to {63 - len(_STAGING_SUFFIX)} characters"

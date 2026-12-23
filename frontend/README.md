@@ -12,6 +12,7 @@ React frontend for BeCoMe (Best Compromise Mean), the system that aggregates exp
 - [Internationalisation](#internationalisation)
 - [Accessibility](#accessibility)
 - [Layout](#layout)
+- [Open tabs and deploys](#open-tabs-and-deploys)
 - [Assistant](#assistant)
 - [Server rendering](#server-rendering)
 - [Testing](#testing)
@@ -174,6 +175,53 @@ The three calls that send a localised email, `register`, `resendVerification` an
 The navigation bar shows its full row from the `xl` breakpoint (1280 px) and a menu button
 below it, and a long signed-in name is truncated.
 
+`AppLayout` (`src/components/layout/AppLayout.tsx`) draws the bar once and the current page below it.
+Every route in `src/App.tsx` sits in one of three groups of that component, so the bar stays in the
+DOM while the pages change. A click on a link that stays in its place still counts when a page
+arrives between the press and the release. The `guard` prop names the wrapper the pages of the group
+use, `ProtectedRoute` or `GuestRoute`: while the wrapper holds a page back, the bar is absent too.
+On a change of pathname `Navbar` closes the mobile menu and the profile menu, drops the scrolled
+look and gives an assistant button that failed to load or to render a new try.
+`PageShell` draws the rest of a page's frame: the background, `main` and the footer.
+
+## Open tabs and deploys
+
+Every page is a chunk of its own with a hash in its name. A deploy removes the old files, and nginx
+answers 404 for them, so a tab that was open before the deploy cannot load its next page.
+
+`lazyPage` (`src/lib/lazy-page.ts`), which `src/App.tsx` uses for every page in place of `React.lazy`,
+turns that failure into `MissingPage`. It shows the loading placeholder, asks the server for the
+current address with a `HEAD` request and, when the server answers, reloads. The address is already
+the one the person asked for, and its HTML names the new chunks. The person sees the page after one
+full load.
+
+The error screen with its reload button appears instead in these cases:
+
+- The page fails again after that load. The first page of a document is never reloaded, because the
+  document is fresh and would ask for the same file. This is what rules out a loop, and it needs no
+  record in the browser's storage.
+- The server does not answer within ten seconds, or answers with a 5xx status. A reload would replace
+  the app with the browser's own offline page or a proxy's error page.
+- Something that a reload would lose holds it for more than ten seconds. `MissingPage` waits that long
+  for it to end. It can be a mutation, a download or a session refresh that is still running
+  (`finishBeforeReload` in `src/lib/api.ts`), the check of a session that seems to have ended
+  (`AuthContext`), an error message on screen (`Toaster`), or the assistant, when it is answering or
+  its open panel holds a typed question. The last two stay on
+  screen through a navigation and use `useReloadHold` (`src/lib/reload-hold.ts`). Any other part that
+  outlives a page and holds unsaved input should do the same.
+
+For a page, Sentry gets an event only when the error screen appears.
+
+Only pages reload the document. A chunk that belongs to no navigation must not, because the person is
+still on the page and may be typing. The assistant's chunks use `retriedChunk`
+(`src/lib/retried-chunk.ts`) instead. A chunk that failed to load leaves its button, card or section
+out and is tried again on the next page. `React.lazy` would keep the failure until a reload.
+Chromium, Firefox and WebKit ask the server again for the chunk that the assistant imports (the
+browser tests show it). A module that this chunk imports itself, such as its texts, is different:
+once the server has answered it with an error, WebKit does not ask again, and the button stays absent
+until a reload. After a deploy the old name stays gone in every browser, so the button stays absent
+until the next page chunk that fails brings a fresh document. Attempts that fail in a row are one event in Sentry.
+
 ## Assistant
 
 The assistant panel is behind the build flag `VITE_ASSISTANT_ENABLED`. It is off by default,
@@ -188,6 +236,9 @@ VITE_ASSISTANT_ENABLED=true npm run build
 
 The feature lives in `src/components/assistant/`. Its backend half needs `ASSISTANT_ENABLED`
 on the API and runs on a developer machine and on the dev and prod services (`api/assistant/README.md`).
+
+A panel that failed to render is tried again on the next page, and a healthy one keeps its typed
+question and running answer across pages.
 
 `e2e/assistant-panel.spec.ts` and `e2e/assistant-outbound.spec.ts` need no backend: they answer every
 API request with a route, and the outbound spec aborts and records any request to another origin.
@@ -251,8 +302,10 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   match the server's HTML: `ThemeProvider` starts from its default theme
   and applies the stored one afterwards, inside `startTransition`. Updates that can arrive while a lazy
   page is still hydrating, such as the session probe in `AuthContext`, are transitions too, because a
-  plain update makes React discard the server HTML of that page. The copyright year in the footer is
-  the one text allowed to differ (`suppressHydrationWarning`).
+  plain update makes React discard the server HTML of that page. A component outside the page's
+  Suspense boundary must not read the session while the page hydrates, or React can discard that HTML
+  anyway, so the assistant's panel mounts only after the page has hydrated. The copyright year in the
+  footer is the one text allowed to differ (`suppressHydrationWarning`).
 - A small inline script in `index.html` runs before first paint. It adds the stored (or system) theme
   class to `<html>` and, for Czech visitors, a `lang-pending` class that `index.css` uses to hide `#root`
   until React has committed its first render (`RevealOnCommit` removes it; a CSS animation reveals the
@@ -269,9 +322,9 @@ of the nginx allowlist (`/projects/123` for the project page, `/profile/` for th
 expecting status 200 with no redirect, the security headers, `no-cache` and the right page (the shell
 for the app routes). It then fetches `/no-such-page` and `/case-study/unknown`, expecting status 404
 with the not-found page and the security headers, and `/assets/missing.js` and `/projects/x.js`,
-expecting 404 with the security headers and no app shell. The list of app routes it fetches is written
-out in the script, so a route added to the allowlist has to be added there too. CI runs both after
-the frontend build.
+expecting 404 with the security headers and no app shell. The script reads the app routes from the
+allowlist line in `nginx.conf`, so a route added there is fetched too, and stops with an error when it
+cannot read that line. CI runs both after the frontend build.
 
 ## Testing
 
@@ -319,6 +372,21 @@ The projects in `playwright.config.ts`:
 - `docs-screenshots`: illustrations for the documentation site, not a check. It overwrites
   the tracked images in `docs/user/img/`, so name the project with `--project=` and do not
   rely on a bare `npm run test:e2e`.
+
+`e2e/page-chunk.spec.ts` is the one spec that does not use the dev server, which has no chunks. It
+builds the app into a temporary folder, once per browser, and serves that build (`e2e/built-app.ts`).
+It needs no API:
+```bash
+npx playwright test page-chunk
+```
+
+CI repeats a failed test up to two times. A functional or `wcag-audit` test that passes only on a
+retry leaves its shard green: the run shows a warning with the test, the browser and the first line
+of the error, the job's summary lists all of them, and the shard uploads its HTML report as
+`playwright-flaky-<shard>`. In Firefox and WebKit the report holds the trace of the attempt that
+failed; in Chromium, where tracing every attempt is slow, it holds that attempt's screenshot and
+the trace of the retry. Treat the warning as a bug in the test or in the app.
+`scripts/ci/check_e2e_report.py` prints it.
 
 The visual baselines live in `e2e/visual-regression.spec.ts-snapshots/`. The committed ones are
 Linux renders (`*-linux.png`), and git ignores `*-darwin.png` (`frontend/.gitignore`). A render from a

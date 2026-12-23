@@ -51,22 +51,34 @@ privacy notice says the same.
 
 ## Assistant traces and the name mask
 
-Each assistant turn is recorded as a trace in LangSmith. Before a trace leaves the backend, a mask
-replaces the names and positions of the project's experts with labels such as `Expert 1`. The
-mask knows the names and positions as they are stored in the project. Its roster includes every
-expert of the project the turn is about, also members who objected to the assistant.
+Assistant turns are recorded as traces in LangSmith. A turn that involves a project's experts is
+not sent when its text or an expert's name holds writing in a script other than Latin, because the
+mask looks for a name as it is stored and does not find it in another alphabet. A Greek
+symbol such as `Δmax` does not count. The turn is not sent either when the list of the project's
+experts could not be read.
+
+Before a trace leaves the backend, a mask replaces the names and positions of the project's experts
+with labels such as `Expert 1`. The mask knows the names and positions as they are stored in the
+project. Its roster includes every expert of the project the turn is about, also members who
+objected to the assistant.
 
 A name is replaced as the whole name and as each of its words, in the Czech case forms and without
-diacritics. A position is replaced only as the whole phrase.
+diacritics. A position is replaced only as the whole phrase. A name or a position written with
+HTML character references, which the chat panel shows decoded, is replaced too.
 
 These pass unmasked:
 
 - typos, diminutives and nicknames
+- a name respelled in Latin letters, such as Benesh
 - forms that change the stem of the word, such as Kupka and Kupce
+- a name or a position that the text itself joins to other letters, digits or an
+  underscore (`Novakx`, `jan_novak`)
 - a position that the model translates into the question's language or paraphrases
 - a few words of a long position, quoted alone
 - names of people who are not experts of that project
 - a name inside an e-mail address, where a short lower-case part stays
+- a name behind an HTML character reference that is encoded twice
+- a name split between two separate pieces of text in a trace
 - in a project of more than 100 experts, the names of the rest outside the opinions block
 - everything that is not an expert's name or position: the question's own text, the project
   description and the documents

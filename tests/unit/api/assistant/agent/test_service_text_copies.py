@@ -1,4 +1,4 @@
-"""Tests for the number check's treatment of verbatim copies of a project's names, per turn."""
+"""Tests for the number check's treatment of verbatim copies of names and the unit, per turn."""
 
 import pytest
 
@@ -30,6 +30,11 @@ OWN = _project().name
 _CUT = clean_text(f"{NAME} " + "flood works " * 20, 120)
 assert _CUT.endswith("...")
 _NAMES = [f"Alpha project {index}" for index in range(1, 51)] + ["Overflow 2027"]
+# The unit the block of the unchanged fixture project shows; a turn that reads it keeps it.
+_SHOWN_UNIT = [_project().scale_unit]
+_PEOPLE = "per 1000 people"
+_LONG_UNIT = "deaths per 1000 people a year"
+assert 20 < len(_LONG_UNIT) < 50
 
 
 def _briefs(names: list[str]) -> list[ProjectBrief]:
@@ -77,27 +82,49 @@ async def _answer(mode: str, answer: str, **given):
 
 
 _FLOOD = {"name": "Flood plan"}
+_PER_PEOPLE = {**_FLOOD, "scale_unit": _PEOPLE}
+_DEATHS = {**_FLOOD, "scale_unit": _LONG_UNIT}
+_COST = {"name": f"Cost {_PEOPLE}", "scale_unit": _PEOPLE}
+_MODES = (("workflow", ()), ("hybrid", ()), ("agent", ("get_project", "get_project_result")))
 _LONG = {"name": f"{NAME} " + "flood works " * 20}
 _PAST_50 = [_expert(f"Expert {n}") for n in range(10, 60)] + [_expert("Late Y 4")]
 _KEPT_50 = [f"Expert {n}" for n in range(10, 60)]
 
 
-def _row(name, mode, answer, *, bad=(), project=(), expert=(), kept=([], []), **given):
-    """Build a row: what the turn reports as ungrounded, as from the project's name and as
-    from an expert's name, and the project and expert names the context keeps."""
-    return pytest.param(mode, answer, list(bad), list(project), list(expert), kept, given, id=name)
+def _row(
+    name,
+    mode,
+    answer,
+    *,
+    bad=(),
+    project=(),
+    expert=(),
+    unit=(),
+    kept=([], []),
+    units=None,
+    **given,
+):
+    """Build a row: what the turn reports as ungrounded, as from the project's name, from an
+    expert's name and from the unit, and the project names, expert names and units the context
+    keeps. ``units`` left out means the fixture's unit for a turn that reads the project."""
+    if units is None:
+        reads = mode != "agent" or "get_project" in given.get("tools", ())
+        units = _SHOWN_UNIT if reads else []
+    reported = list(bad), list(project), list(expert), list(unit)
+    return pytest.param(mode, answer, *reported, (*kept, units), given, id=name)
 
 
 # fmt: off
 _CASES = [
-    # Prefetched in workflow and hybrid mode: a name, never a unit or a description.
+    # Prefetched in workflow and hybrid mode: a name and the unit, never a description.
     *[case for mode in ("workflow", "hybrid") for case in (
         _row(f"{mode}-name", mode, f"The project {NAME} has a peak of 14.19.",
              project=["2027"], kept=([NAME], []), project_fields={"name": NAME}),
         _row(f"{mode}-number-outside", mode, f"The project {NAME} closes in 2027.",
              bad=["2027"], kept=([NAME], []), project_fields={"name": NAME}),
-        _row(f"{mode}-unit-flagged", mode, "The scale unit is 9999.", bad=["9999"],
-             kept=(["Flood plan"], []), project_fields={**_FLOOD, "scale_unit": "is 9999"}),
+        _row(f"{mode}-unit", mode, "The scale unit is 9999.", unit=["9999"],
+             kept=(["Flood plan"], []), units=["is 9999"],
+             project_fields={**_FLOOD, "scale_unit": "is 9999"}),
         _row(f"{mode}-description-flagged", mode, f"The budget limit is {PLANTED}.",
              bad=[PLANTED], kept=(["Flood plan"], []),
              project_fields={**_FLOOD, "description": f"The budget limit is {PLANTED}"}),
@@ -111,6 +138,56 @@ _CASES = [
              f"The best compromise is {PLANTED}. It costs {PLANTED} CZK.", bad=[PLANTED],
              kept=([f"is {PLANTED}"], []), project_fields={"name": f"is {PLANTED}"}),
     )],
+    # A unit is a copy right after a value; an agent reads the project and its result first.
+    *[case for mode, tools in _MODES for case in (
+        _row(f"{mode}-unit-after-a-value", mode, f"The best compromise is 14.19 {_PEOPLE}.",
+             unit=["1000"], kept=(["Flood plan"], []), units=[_PEOPLE],
+             project_fields=_PER_PEOPLE, tools=tools),
+        _row(f"{mode}-unit-number-also-outside", mode, f"It is 14.19 {_PEOPLE}, so 1000 cases.",
+             bad=["1000"], kept=(["Flood plan"], []), units=[_PEOPLE],
+             project_fields=_PER_PEOPLE, tools=tools),
+    )],
+    _row("workflow-currency-unit-after-a-value", "workflow",
+         "The best compromise is 14.19 1000 CZK.", unit=["1000"], kept=(["Flood plan"], []),
+         units=["1000 CZK"], project_fields={**_FLOOD, "scale_unit": "1000 CZK"}),
+    _row("workflow-unit-number-grounded-by-the-scale", "workflow",
+         "The best compromise is 14.19 1000 CZK.", kept=(["Flood plan"], []), units=["1000 CZK"],
+         project_fields={**_FLOOD, "scale_unit": "1000 CZK", "scale_max": 1000.0}),
+    _row("workflow-unit-a-number-can-take-as-thousands", "workflow", "It costs 7 500 CZK.",
+         bad=["7 500"], kept=(["Flood plan"], []), units=["500 CZK"],
+         project_fields={**_FLOOD, "scale_unit": "500 CZK"}),
+    _row("workflow-unit-in-the-name-said-as-the-name", "workflow", f"Cost {_PEOPLE} is open.",
+         project=["1000"], kept=([f"Cost {_PEOPLE}"], []), units=[_PEOPLE], project_fields=_COST),
+    _row("workflow-unit-in-the-name-said-both-ways", "workflow",
+         f"Cost {_PEOPLE} gave 14.19 {_PEOPLE}.", project=["1000"],
+         kept=([f"Cost {_PEOPLE}"], []), units=[_PEOPLE], project_fields=_COST),
+    _row("workflow-unit-in-the-name-said-as-the-unit", "workflow", f"It is 14.19 {_PEOPLE}.",
+         unit=["1000"], kept=([f"Cost {_PEOPLE}"], []), units=[_PEOPLE], project_fields=_COST),
+    _row("workflow-name-inside-the-unit", "workflow", f"It is 14.19 {_PEOPLE}.", unit=["1000"],
+         kept=(["1000 people"], []), units=[_PEOPLE],
+         project_fields={"name": "1000 people", "scale_unit": _PEOPLE}),
+    _row("workflow-expert-name-equal-to-the-unit", "workflow", f"It is 14.19 {_PEOPLE}.",
+         expert=["1000"], kept=(["Flood plan"], [_PEOPLE]), units=[_PEOPLE],
+         project_fields=_PER_PEOPLE, opinions=[_expert(_PEOPLE)]),
+    _row("workflow-long-unit", "workflow", f"It is 14.19 {_LONG_UNIT}.", unit=["1000"],
+         kept=(["Flood plan"], []), units=[_LONG_UNIT], project_fields=_DEATHS),
+    _row("workflow-long-unit-said-in-part-is-checked", "workflow", "It is 14.19 deaths per 1000.",
+         bad=["1000"], kept=(["Flood plan"], []), units=[_LONG_UNIT], project_fields=_DEATHS),
+    _row("workflow-no-unit", "workflow", "The best compromise is 14.19.",
+         kept=(["Flood plan"], []), units=[], project_fields={**_FLOOD, "scale_unit": ""}),
+    # A currency sign makes a unit of a number, as a letter does; a bare number is no unit.
+    *[_row(f"workflow-unit-{name}", "workflow", f"It is 14.19 {said}.", kept=(["Flood plan"], []),
+           units=[said], project_fields={**_FLOOD, "scale_unit": said}, **{kind: [number]})
+      for name, said, number, kind in (
+          ("sign-first", "$1000", "1000", "unit"),
+          ("sign-last", "1000 \u20ac", "1000", "unit"),
+          ("sign-and-no-space", "1000\u20ac", "1000", "unit"),
+          ("sign-too-short", "41\u20ac", "41", "bad"),
+          ("number-alone", "1000", "1000", "bad"),
+          ("number-and-degrees", "1000 \u00b0", "1000", "bad"),
+      )],
+    _row("workflow-sign-in-a-name-is-no-letter", "workflow", "The $1000 plan is open.",
+         bad=["1000"], kept=(["$1000"], []), project_fields={"name": "$1000"}),
     _row("workflow-expert-name", "workflow", f"{EXPERT} gave 42.00.", expert=["41"],
          kept=([OWN], [EXPERT]), opinions=[_expert(EXPERT)]),
     _row("workflow-project-and-expert", "workflow", f"{NAME} and {EXPERT} gave 42.00.",
@@ -198,11 +275,11 @@ _CASES = [
     _row("workflow-opinion-past-fiftieth", "workflow", "Late Y 4 came in last.", bad=["4"],
          kept=([OWN], _KEPT_50), opinions=_PAST_50),
     # Read by an agent's tools.
-    _row("agent-get-project", "agent", f"{NAME} uses the unit is 9999.", bad=["9999"],
-         project=["2027"], kept=([NAME], []), tools=("get_project",),
+    _row("agent-get-project", "agent", f"{NAME} uses the unit is 9999.", project=["2027"],
+         unit=["9999"], kept=([NAME], []), units=["is 9999"], tools=("get_project",),
          project_fields={"name": NAME, "scale_unit": "is 9999"}),
     _row("agent-get-project-twice", "agent", f"The project is {NAME}.", project=["2027"],
-         kept=([NAME, NAME], []), tools=("get_project", "get_project"),
+         kept=([NAME, NAME], []), units=_SHOWN_UNIT * 2, tools=("get_project", "get_project"),
          project_fields={"name": NAME}),
     _row("agent-list-my-projects", "agent", f"You have {NAME} and Roads 2028.",
          project=["2027", "2028"], kept=([NAME, "Roads 2028"], []),
@@ -212,7 +289,7 @@ _CASES = [
     _row("agent-opinions", "agent", f"{EXPERT} gave 42.00 and is a Hydrologist {PLANTED}.",
          bad=[PLANTED], expert=["41"], kept=([], [EXPERT]),
          opinions=[_expert(EXPERT, f"Hydrologist {PLANTED}")], tools=("get_project_opinions",)),
-    _row("agent-refused-tool", "agent", "It is not there.", project_fields=None,
+    _row("agent-refused-tool", "agent", "It is not there.", units=[], project_fields=None,
          tools=("get_project",)),
 ]
 # fmt: on
@@ -220,25 +297,26 @@ _CASES = [
 
 @pytest.mark.asyncio
 class TestNamesInTheNumberCheck:
-    """The names a turn shows the model explain their digits, on a line of their own."""
+    """The names and the unit a turn shows the model explain their digits, on their own lines."""
 
     @pytest.mark.parametrize(
-        ("mode", "answer", "bad", "project", "expert", "kept", "given"), _CASES
+        ("mode", "answer", "bad", "project", "expert", "unit", "kept", "given"), _CASES
     )
     async def test_a_turn_reports_and_keeps_what_the_table_says(
-        self, mode, answer, bad, project, expert, kept, given
+        self, mode, answer, bad, project, expert, unit, kept, given
     ):
         """
         GIVEN a turn in workflow, hybrid or agent mode (the table above: a project name, a
-              name that reads as a claim, a unit, a description, expert names, positions, a
-              cut name, a tool called twice, a list or opinions past the fiftieth, a refused
-              tool) whose answer repeats it
+              name that reads as a claim, a unit (after a value, also in a name or an expert's
+              name, long, empty, with a currency sign and no letter), a description, expert
+              names, positions, a cut name, a tool called twice, a list or opinions past the
+              fiftieth, a refused tool) whose answer repeats it
         WHEN the turn is answered
         THEN the response lists exactly the ungrounded numbers, the numbers from the project
-             name and the numbers from an expert's name that the table lists, the three
+             name, from an expert's name and from the unit that the table lists, the four
              lists share no number, the warning flag follows the ungrounded list alone, the
-             context keeps exactly the names the table lists, and an agent's tools used are
-             the ones called
+             context keeps exactly the names and units the table lists, and an agent's tools
+             used are the ones called
         """
         response, ctx = await _answer(mode, answer, **given)
 
@@ -246,9 +324,12 @@ class TestNamesInTheNumberCheck:
         assert checks.ungrounded_numbers == bad
         assert checks.project_name_numbers == project
         assert checks.expert_name_numbers == expert
+        assert checks.scale_unit_numbers == unit
         assert checks.numbers_grounded is (not bad)
-        assert not set(bad) & set(project) | set(bad) & set(expert) | set(project) & set(expert)
-        assert (ctx.project_name_copies, ctx.expert_name_copies) == kept
+        listed = [*bad, *project, *expert, *unit]
+        assert len(listed) == len(set(listed))
+        shown = (ctx.project_name_copies, ctx.expert_name_copies, ctx.scale_unit_copies)
+        assert shown == kept
         if mode == "agent":
             assert response.tools_used == list(dict.fromkeys(given["tools"]))
         if mode == "hybrid":
@@ -267,27 +348,28 @@ class TestNamesInTheNumberCheck:
 
         assert (checked.ungrounded, checked.project_name) == ([], ["2028"])
 
-    async def test_the_log_record_counts_the_two_name_lines(self):
+    async def test_the_log_record_counts_the_three_copy_lines(self):
         """
-        GIVEN a turn whose answer repeats a project name and an expert name
+        GIVEN a turn whose answer repeats a project name, an expert name and the unit
         WHEN it is answered
-        THEN the record carries the two counts, the numbers_grounded flag stays True, and no
-             field holds a number or a name
+        THEN the record carries the three counts, the numbers_grounded flag stays True, and no
+             field holds a number, a name or the unit
         """
         with captured_log_records(SERVICE_LOGGER) as records:
             await _answer(
                 "workflow",
-                f"{NAME} and {EXPERT} gave 42.00.",
-                project_fields={"name": NAME},
+                f"{NAME} and {EXPERT} gave 42.00 {_PEOPLE}.",
+                project_fields={"name": NAME, "scale_unit": _PEOPLE},
                 opinions=[_expert(EXPERT)],
             )
 
         (record,) = records
         assert (record.project_name_number_count, record.expert_name_number_count) == (1, 1)
+        assert record.scale_unit_number_count == 1
         assert record.numbers_grounded is True
         assert record.ungrounded_number_count == 0
         texts = [str(value) for value in vars(record).values()]
-        assert not any("Budget" in text or "Expert" in text for text in texts)
+        assert not any(word in text for text in texts for word in ("Budget", "Expert", "people"))
 
     @pytest.mark.parametrize(
         ("answer", "ungrounded", "project"),
@@ -325,15 +407,17 @@ class TestNamesInTheNumberCheck:
     async def test_the_streamed_turn_lists_the_name_numbers_as_well(self):
         """
         GIVEN a workflow turn that is prepared and then streamed
-        WHEN the answer repeats the project name and an expert name
-        THEN the response lists no ungrounded number and the two name numbers
+        WHEN the answer repeats the project name, an expert name and the unit
+        THEN the response lists no ungrounded number and the three numbers, each in its list
         """
         ctx = _ctx(project_id=PROJECT_ID, result=_result(), opinions=[_expert(EXPERT)])
-        ctx.client.get_project.return_value = _project().model_copy(update={"name": NAME})
-        model = _model(_say(f"The project {NAME} and {EXPERT} are open."))
+        project = _project().model_copy(update={"name": NAME, "scale_unit": _PEOPLE})
+        ctx.client.get_project.return_value = project
+        model = _model(_say(f"The project {NAME} and {EXPERT} gave 14.19 {_PEOPLE}."))
 
         _pieces, response = await _drain(AssistantService(_settings(), model), _request(), ctx)
 
         assert response.checks.ungrounded_numbers == []
         assert response.checks.project_name_numbers == ["2027"]
         assert response.checks.expert_name_numbers == ["41"]
+        assert response.checks.scale_unit_numbers == ["1000"]

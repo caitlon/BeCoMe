@@ -47,7 +47,7 @@ describe('About', () => {
     render(<About />);
 
     expect(screen.getByText('Authors of the method')).toBeInTheDocument();
-    // Authors appear in multiple places (navbar and content), use getAllByText
+    // Authors appear in multiple places (content and footer), use getAllByText
     const vranaNames = screen.getAllByText('Prof. Ing. Ivan Vrana, DrSc.');
     expect(vranaNames.length).toBeGreaterThan(0);
     const tyrychtrNames = screen.getAllByText('doc. Ing. Jan Tyrychtr, Ph.D.');

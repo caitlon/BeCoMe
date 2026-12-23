@@ -141,6 +141,10 @@ select = [
     "RUF",    # ruff-specific rules
     "TID251", # banned APIs (see banned-api below)
     "TID252", # relative imports
+    "ERA001", # commented-out code
+    "PGH003", # type: ignore without an error code
+    "PGH004", # noqa without a rule code
+    "FIX",    # TODO, FIXME, XXX and HACK comments
 ]
 ignore = [
     "E501",     # line too long (handled by formatter)
@@ -164,6 +168,7 @@ ban-relative-imports = "all"
 "os.getenvb".msg = "Read the environment through Settings in api/config.py."
 "os.putenv".msg = "Do not change the process environment; Settings in api/config.py reads it."
 "os.unsetenv".msg = "Do not change the process environment; Settings in api/config.py reads it."
+"PIL.ImageMath".msg = "The dependency audit in ci.yml skips an advisory about ImageMath because nothing uses it."
 
 [tool.ruff.lint.per-file-ignores]
 "api/config.py" = ["TID251"]
@@ -220,7 +225,10 @@ testpaths = ["tests/unit", "tests/integration"]
 # SMT, where the two counts agree, so the switch changes nothing locally and
 # doubles the workers in CI. To pick a different number on one machine, set
 # PYTEST_XDIST_AUTO_NUM_WORKERS: xdist reads it before it ever reaches psutil.
-addopts = ["-v", "-n", "logical", "--cov=src", "--cov=api"]
+# `--cov` stands before `-n logical` on purpose: its value is optional, so a bare
+# `--cov` that came last in addopts would take the first test path of the command
+# line as its value (`pytest tests/unit/ tests/integration/` would run only the second).
+addopts = ["-v", "--cov", "-n", "logical"]
 asyncio_mode = "strict"
 markers = [
     "e2e: end-to-end tests requiring running server and PostgreSQL",
@@ -236,6 +244,12 @@ filterwarnings = [
 # machine-written data file competes there with the files that actually explain the
 # project. coverage.py creates the parent directory itself, verified 02.09.
 data_file = ".cache/coverage/.coverage"
+# The two packages are named here and not with `--cov=<dir>` or `source`: a `--cov` or
+# `source` root makes the XML report name each file by its path under that root, so
+# `api/exceptions.py` and `src/exceptions.py` both become `exceptions.py` and one row
+# overwrites the other. `source_dirs` names them from the repository root, so the report
+# keeps the `api/` and `src/` prefix and still lists files that no test imports.
+source_dirs = ["api", "src"]
 
 [tool.mutmut]
 source_paths = ["src/"]
@@ -253,10 +267,9 @@ pytest_add_cli_args_test_selection = [
 # collects, and coverage would only slow every mutant run down.
 pytest_add_cli_args = ["-o", "addopts=", "-p", "tests.mutmut_support"]
 
-# Layer boundaries of the backend, checked by `uv run lint-imports` in CI. The
-# ignore_imports list is the violations that exist today: a baseline to shrink over
-# time, not patterns to copy. A new violation fails the check, and so does a listed one
-# that has been fixed but not deleted from the list (unmatched ignores are errors).
+# Layer boundaries of the backend, checked by `uv run lint-imports` in CI. No import is
+# exempt: import-linter leaves an ignored import out of its graph, so a cycle that closes
+# through one would pass.
 [tool.importlinter]
 root_packages = ["src", "api"]
 # Needed so a contract can name sqlmodel and sqlalchemy.
@@ -278,14 +291,23 @@ forbidden_modules = ["sqlmodel", "sqlalchemy", "api.db.engine", "api.db.session"
 allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
-name = "Backend layers: routes, services, schemas, db, utils"
+name = "Backend layers"
 type = "layers"
 # Order measured on the import graph: services import schemas, schemas import db models and
 # utils, and db imports neither; utils is lowest so generic helpers stay free of the app.
-layers = ["api.routes", "api.services", "api.schemas", "api.db", "api.utils"]
-# Existing upward imports, to be removed over time; not allowed patterns.
-ignore_imports = [
-    "api.schemas.calculation -> api.services.agreement_level",
-    "api.schemas.data_export -> api.services.likert_verdict",
-    "api.utils.streaming -> api.services.storage.stored_object",
+# auth is below services because services use its password hashing and its email hash for
+# logs. The sign-in dependencies (current_user) and the Turnstile check (human_check) use
+# services, so they are layers of their own above them.
+layers = [
+    "api.main",
+    "api.routes",
+    "api.human_check",
+    "api.dependencies",
+    "api.current_user",
+    "api.middleware",
+    "api.services",
+    "api.auth",
+    "api.schemas",
+    "api.db",
+    "api.utils",
 ]

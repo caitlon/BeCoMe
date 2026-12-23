@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures/base';
-import { uniqueId, registerUser } from './helpers';
+import { uniqueId, registerUser, expectDialogOpened } from './helpers';
 
 async function countTabbableElements(page: import('@playwright/test').Page): Promise<number> {
   return page.evaluate(() =>
@@ -129,7 +129,7 @@ test.describe('Accessibility: Dialog Focus', () => {
     await createBtn.click();
 
     const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
+    await expectDialogOpened(dialog);
 
     // Escape closes dialog
     await page.keyboard.press('Escape');

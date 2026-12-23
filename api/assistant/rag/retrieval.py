@@ -18,6 +18,7 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.vectorstores import VectorStore
 from rank_bm25 import BM25Okapi
 
+from api.assistant.errors import SetupError
 from api.assistant.rag.corpus import Layer
 from api.assistant.rag.models import LlamaServerReranker, strip_think_block
 
@@ -424,7 +425,7 @@ class DocsRetriever:
         one collection would otherwise rescan the whole collection once per query.
 
         :return: None.
-        :raises ValueError: If the store's collection is empty. rank_bm25 divides
+        :raises SetupError: If the store's collection is empty. rank_bm25 divides
             by the document count while building the index, so an empty corpus
             would otherwise raise ZeroDivisionError with no indication of the
             real cause. Also if one fetch comes back full, because a collection
@@ -444,9 +445,9 @@ class DocsRetriever:
             )
             documents = [doc for doc, _ in results]
             if not documents:
-                raise ValueError("cannot build a bm25 index: the store's collection is empty")
+                raise SetupError("cannot build a bm25 index: the store's collection is empty")
             if len(documents) >= _BM25_FETCH_LIMIT:
-                raise ValueError(
+                raise SetupError(
                     f"cannot build a complete bm25 index: the collection fills the fetch limit "
                     f"of {_BM25_FETCH_LIMIT} chunks, so some chunks may be missing; raise "
                     "_BM25_FETCH_LIMIT"

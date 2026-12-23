@@ -1,6 +1,5 @@
 import { cn } from "@/lib/utils";
 import { Footer } from "@/components/layout/Footer";
-import { Navbar } from "@/components/layout/Navbar";
 
 /**
  * "app" hangs the shared container and the offset that clears the fixed navbar
@@ -22,7 +21,7 @@ interface PageShellProps {
   /** Appended to the variant's own classes, not a replacement for them. */
   readonly mainClassName?: string;
   /**
-   * Rendered between the navbar and <main>. For fixed page chrome that sits
+   * Rendered before <main>. For fixed page chrome that sits
    * outside the content landmark. Onboarding's progress bar is the one case.
    */
   readonly beforeMain?: React.ReactNode;
@@ -32,8 +31,8 @@ interface PageShellProps {
 }
 
 /**
- * The page frame every route shares: the background, the navbar, the
- * `#main-content` landmark that RouteAnnouncer moves focus to, and optionally
+ * The page frame every route shares below the navbar of AppLayout: the background,
+ * the `#main-content` landmark that RouteAnnouncer moves focus to, and optionally
  * the footer. Loading and error branches go through it too, since building them by
  * hand is how they ended up on a different background than the loaded page.
  */
@@ -47,7 +46,6 @@ export function PageShell({
 }: PageShellProps) {
   return (
     <div className={cn("min-h-screen bg-background", variant === "content" && "flex flex-col")}>
-      <Navbar />
       {beforeMain}
       <main
         id="main-content"

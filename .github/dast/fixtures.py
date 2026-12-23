@@ -18,6 +18,7 @@ The only output on stdout is one status line.
 """
 
 import json
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -36,19 +37,23 @@ BASE_URL = "http://127.0.0.1:8000/api/v1"
 USERS = {"A": "dast-a@e2e-test.com", "B": "dast-b@e2e-test.com"}
 TIMEOUT_SECONDS = 15
 LOCAL_DATABASE_HOSTS = frozenset({"localhost", "127.0.0.1"})
+LIBPQ_REDIRECT_VARIABLES = frozenset({"PGHOSTADDR", "PGPORT", "PGSERVICE"})
 
 
 def require_local_database() -> None:
     """Stop the script unless the configured database is on this machine.
 
     The script verifies accounts straight in the database, so a local run with a real
-    ``.env`` must never reach another one. The URL is not printed, it holds a password. A
-    ``host``, ``hostaddr`` or ``service`` entry in the query string can override the URL's
-    host in libpq, so any of them also counts as not local.
+    ``.env`` must never reach another one. The URL is not printed, it holds a password.
+    libpq takes connection settings from the query string, so any query also counts as not
+    local. It reads ``PGHOSTADDR``, ``PGPORT`` and ``PGSERVICE`` from the environment beside
+    the URL's host, so any of them being set, even empty, stops the script too.
     """
     url = make_url(get_settings().database_url)
-    if url.host not in LOCAL_DATABASE_HOSTS or {"host", "hostaddr", "service"} & set(url.query):
-        sys.exit("fixtures: refusing to run, DATABASE_URL does not point at localhost")
+    if url.host not in LOCAL_DATABASE_HOSTS or url.query:
+        sys.exit("fixtures: refusing to run, DATABASE_URL must name localhost and have no query")
+    if LIBPQ_REDIRECT_VARIABLES & os.environ.keys():
+        sys.exit("fixtures: refusing to run, unset PGHOSTADDR, PGPORT and PGSERVICE first")
 
 
 def make_password() -> str:

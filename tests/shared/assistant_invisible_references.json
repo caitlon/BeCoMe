@@ -1,0 +1,22 @@
+{
+ "about": "Answers with character references to invisible characters, read by two tests: TestInvisibleReferences in tests/unit/api/assistant/agent/test_service.py asserts that the server writes each `answer` as `shown`, and frontend/tests/components/assistant/AssistantMarkdown.invisibleReferences.test.tsx renders `shown` with the chat panel (react-markdown, so micromark). rendered: the whole text the panel renders, trimmed.",
+ "shapes": [
+  {"id": "override", "answer": "Total &#x202E;91.41&#x202C;", "shown": "Total 91.41", "rendered": "Total 91.41"},
+  {"id": "isolate", "answer": "a&#8294;b&#8297;c", "shown": "abc", "rendered": "abc"},
+  {"id": "zero-width-space", "answer": "7&#8203;000 7&#x200B;000 7&ZeroWidthSpace;000", "shown": "7000 7000 7000", "rendered": "7000 7000 7000"},
+  {"id": "soft-hyphen", "answer": "7&shy;000 7&#173;000 7&#xAD;000", "shown": "7000 7000 7000", "rendered": "7000 7000 7000"},
+  {"id": "direction-marks", "answer": "a&lrm;b&rlm;c", "shown": "abc", "rendered": "abc"},
+  {"id": "inside-emphasis", "answer": "**&#x202E;91.41&#x202C;**", "shown": "**91.41**", "rendered": "91.41"},
+  {"id": "inside-a-code-span", "answer": "`x&#x200B;y`", "shown": "`xy`", "rendered": "xy"},
+  {"id": "after-a-backslash", "answer": "a \\&shy;b", "shown": "a \\b", "rendered": "a \\b"},
+  {"id": "form-feed", "answer": "a&#12;b", "shown": "a b", "rendered": "a b"},
+  {"id": "carriage-return", "answer": "a&#13;b", "shown": "a b", "rendered": "a b"},
+  {"id": "name-with-a-variation-selector", "answer": "A &caps; B", "shown": "A \u2229 B", "rendered": "A \u2229 B"},
+  {"id": "completes-another", "answer": "&#8&#8203;203;", "shown": "&#8 203;", "rendered": "&#8 203;"},
+  {"id": "nested-two-deep", "answer": "&#8&#8&#8203;203;203;", "shown": "&#8&#8 203;203;", "rendered": "&#8&#8 203;203;"},
+  {"id": "joined-by-a-wrapper-tag", "answer": "a&#8<docs>203;b", "shown": "a\ufffdb", "rendered": "a\ufffdb"},
+  {"id": "cannot-complete-a-wrapper-tag", "answer": "<&#8<docs>203;docs> x", "shown": "<\ufffddocs> x", "rendered": "<\ufffddocs> x"},
+  {"id": "inside-a-tag-name", "answer": "x<d&#8203;ocs>y", "shown": "xy", "rendered": "xy"},
+  {"id": "kept-ampersand", "answer": "x &amp; &#8203;y", "shown": "x &amp; y", "rendered": "x & y"}
+ ]
+}

@@ -21,7 +21,6 @@ from api.auth.cookies import (
     set_auth_cookies,
     set_csrf_header,
 )
-from api.auth.dependencies import CurrentUser, get_current_token_payload
 from api.auth.email_throttle import (
     EmailSendThrottle,
     get_reset_email_throttle,
@@ -54,8 +53,8 @@ from api.auth.login_throttle import (
 )
 from api.auth.password import hash_password
 from api.auth.revocation_store import RevocationStore, get_revocation_store
-from api.auth.turnstile import require_human
 from api.config import get_settings
+from api.current_user import CurrentUser, get_current_token_payload
 from api.dependencies import (
     PreferredEmailLanguage,
     get_email_address_policy,
@@ -72,6 +71,7 @@ from api.exceptions import (
     LoginThrottledError,
     VerificationPasswordMismatchError,
 )
+from api.human_check import require_human
 from api.middleware.rate_limit import LIMIT_AUTH_ENDPOINTS, LIMIT_PWD_RESET, limiter
 from api.schemas.auth import (
     ForgotPasswordRequest,

@@ -21,7 +21,7 @@ from sentry_sdk.utils import event_from_exception
 from sqlalchemy import create_engine, delete, event, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import scoped_session, sessionmaker
-from sqlmodel import Session, SQLModel, select
+from sqlmodel import Session, select
 
 from api.db.error_text import format_exception_safely
 from api.db.models import (
@@ -49,6 +49,12 @@ from api.services.project_service import ProjectService
 from api.services.user_service import UserService
 from tests.shared.database_errors import SENTINEL
 from tests.shared.helpers import add_project
+from tests.shared.postgres_servers import (
+    OWNER_LOCK,
+    folder_of_runs,
+    running_servers,
+    stop_servers_of_dead_runs,
+)
 from tests.shared.sentry_capture import event_builder_client
 
 # Skip all tests in this module if PostgreSQL is not installed
@@ -58,36 +64,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def load_schema(**kwargs):
-    """Initialize database with SQLModel schema."""
-    connection = (
-        f"postgresql+psycopg2://{kwargs['user']}:"
-        f"@{kwargs['host']}:{kwargs['port']}/{kwargs['dbname']}"
-    )
-    engine = create_engine(connection)
-    SQLModel.metadata.create_all(engine)
-    engine.dispose()
-
-
-# Import factories only if PostgreSQL is available
-try:
-    from pytest_postgresql import factories
-
-    postgresql_proc = factories.postgresql_proc(load=[load_schema])
-    postgresql = factories.postgresql("postgresql_proc")
-except ImportError:
-    postgresql_proc = None
-    postgresql = None
-
-
 @pytest.fixture
-def pg_engine(postgresql):
+def pg_engine(postgresql_with_schema):
     """Create PostgreSQL engine for testing."""
-    connection = (
-        f"postgresql+psycopg2://{postgresql.info.user}:"
-        f"@{postgresql.info.host}:{postgresql.info.port}/"
-        f"{postgresql.info.dbname}"
-    )
+    info = postgresql_with_schema.info
+    connection = f"postgresql+psycopg2://{info.user}:@{info.host}:{info.port}/{info.dbname}"
     engine = create_engine(connection)
     yield engine
     engine.dispose()
@@ -100,6 +81,52 @@ def pg_session(pg_engine):
     yield session
     session.rollback()
     session.close()
+
+
+def _tables(connection) -> set[str]:
+    """Return the names of the tables in the public schema of a database."""
+    rows = connection.execute("SELECT tablename FROM pg_tables WHERE schemaname = 'public'")
+    return {name for (name,) in rows}
+
+
+def _data_folder(connection) -> str:
+    """Return the data folder of the server behind a connection."""
+    return connection.execute("SHOW data_directory").fetchone()[0]
+
+
+class TestServerOfTheProcess:
+    """Every PostgreSQL test of a process uses the one server of ``postgresql_proc``."""
+
+    def test_both_kinds_of_database_are_on_one_server(self, postgresql, postgresql_with_schema):
+        """
+        GIVEN an empty database and a database with the schema
+        WHEN their tables and their servers are read
+        THEN only the second has the tables of the models, and both are on the same server
+        """
+        assert _tables(postgresql) == set()
+        assert {"users", "projects"} <= _tables(postgresql_with_schema)
+        assert _data_folder(postgresql) == _data_folder(postgresql_with_schema)
+
+    def test_a_running_process_keeps_its_server(
+        self, postgresql, postgresql_proc, tmp_path_factory
+    ):
+        """
+        GIVEN the server of this process, the only one in its base temp folder
+        WHEN the servers of dead runs are stopped, as another run does before it starts one
+        THEN the server is still there and answers
+        """
+        # GIVEN
+        base_temp = tmp_path_factory.getbasetemp()
+        servers = running_servers(base_temp)
+        assert [str(data) for data in servers.values()] == [postgresql_proc.datadir]
+        assert (base_temp / OWNER_LOCK).is_file()
+
+        # WHEN
+        stop_servers_of_dead_runs(folder_of_runs(base_temp))
+
+        # THEN
+        assert running_servers(base_temp) == servers
+        assert _data_folder(postgresql) == postgresql_proc.datadir
 
 
 class TestForeignKeyEnforcement:

@@ -60,7 +60,7 @@ class TestAssistantObjection:
         token = register_and_login(client, "toggle-objection@example.com")
         client.get("/api/v1/users/me", headers=auth_header(token))
 
-        # WHEN: set
+        # WHEN
         put = client.put(
             "/api/v1/users/me", json={"assistant_objection": True}, headers=auth_header(token)
         )
@@ -75,7 +75,7 @@ class TestAssistantObjection:
             "assistant_objection"
         ]
 
-        # WHEN: cleared
+        # WHEN
         cleared = client.put(
             "/api/v1/users/me", json={"assistant_objection": False}, headers=auth_header(token)
         )

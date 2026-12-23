@@ -1,15 +1,18 @@
 """Property-based tests for the number check of an assistant turn (no network, no database).
 
-``_check_numbers`` sorts the numbers of an answer into three lists: the ones no ground
-supports, the ones a copy of a project name explains and the ones a copy of an expert name
-explains. The example tests in ``test_checks_copy_boundaries.py`` and
-``test_checks_copy_drops.py`` pin single shapes; these draw answers that mix URLs, link
-targets, brackets, URL schemes (whole and cut), dates, citations, list markers (numbering and
-numbers that are data), Czech ordinals (alone, in runs, glued to a name) and numbers before other
-words, copies of names and stated numbers, and check what must hold for every one of them. The
-last two classes draw lists built from CommonMark containers (ordered and bullet lists, quotes,
-blank lines, lazy lines, titles), and sentences with ordinals and with data numbers, with copies
-of names that may cover a marker or cut an ordinal.
+``_check_numbers`` sorts the numbers of an answer into four lists: the ones no ground
+supports, and the ones a copy of a project name, of an expert name or of a scale unit
+explains (a unit is read as a name is, except that it may follow a number). The example tests in
+``test_checks_copy_boundaries.py`` and ``test_checks_copy_drops.py`` pin single shapes; these draw
+answers that mix URLs, link targets, brackets, URL schemes (whole and cut), dates, citations, list
+markers (numbering and numbers that are data), Czech ordinals (alone, in runs, glued to a name) and
+numbers before other words, copies of names and units, and stated numbers, and check what must hold
+for every one of them. Three further classes draw lists built from CommonMark containers (ordered
+and bullet lists, quotes, blank lines, lazy lines, titles), sentences with ordinals and with data
+numbers, with copies of names that may cover a marker or cut an ordinal, and a number right before
+a unit.
+Signed numbers and ranges come in the shapes of ``test_checks_sign_shapes.py``, mixed into the
+answers and alone, where their signs are checked.
 
 The name lists of a turn are named in ``_LISTS`` and the names the answers repeat come from
 ``_NAME_POOL``, so a further list or a further shape of a name is a line there.
@@ -18,18 +21,23 @@ The name lists of a turn are named in ``_LISTS`` and the names the answers repea
 import re
 from dataclasses import dataclass
 
-from hypothesis import given, settings
+import pytest
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
+from api.assistant.agent import list_numbering
 from api.assistant.agent import service as service_module
-from api.assistant.agent.checks import find_ungrounded_numbers
+from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in
 from tests.unit.api.assistant.agent.test_service import _ctx
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
-# Each list of names the number check knows: the context field that holds the names the model
-# was shown, and the field of the check that holds the numbers those names explain.
+# Each list of copies the number check knows: the context field that holds the names or units the
+# model was shown, and the field of the check that holds the numbers those copies explain. The
+# order is the priority: a number that several kinds hold goes to the first of them.
 _LISTS = {
     "project": ("project_name_copies", "project_name"),
     "expert": ("expert_name_copies", "expert_name"),
+    "unit": ("scale_unit_copies", "scale_unit"),
 }
 
 # Names as the data blocks may show them: digits, spaces, tabs and newlines, brackets, whole
@@ -58,15 +66,31 @@ _NAME_POOL = [
     # underscore glued to the number or to a letter.
     "Plan _7_ beta", "__Plan 7__", "Budget _2027_", "_Plan_ 5", "Plan 5_", "x_Plan 7_y", "_Plan 7",
     "Plan __12__ x", "a _Source 1_, 3",
+    # Names that end in a minus sign (U+2212, ASCII ``-`` and an en dash too), with a number of
+    # their own or not, and one that starts with it: before an underscore run around a number, the
+    # sign is the sign of that number. A currency sign may follow the minus.
+    "Alpha \u2212", "Plan 7 \u2212", "\u2212Alpha \u2212", "Budget 2027 \u2212", "Alpha -",
+    "Alpha \u2013", "Plan 7 \u2013", "Alpha -$", "Budget 2027 -$",
+    # Names that end in stars, which may pair with the runs of the number after them.
+    "Alpha *", "Plan 7*", "**Budget 2027**", "Beta **",
+    # Units with numbers in them, which may follow a number.
+    "per 1000 people", "1000 CZK", "500 CZK", "m3 per 10 km", "100 000 CZK", "per 100...",
+    "1000 \u20ac", "$1000",
+    # Names with the name of a currency: before a minus, and after a number.
+    "Alpha K\u010d -", "Budget 5 K\u010d",
 ]
 # Pieces a name can be made of, so that names no one listed are tried as well.
 _NAME_TOKENS = [
     "Plan", "Pilot", "Source", "doc", "Budget", "x.y", "http", "https:", "//", "/", ":", "[", "]",
     "(", ")", " ", " ", " ", "1", "2", "3", "5", "7", "2027", ".", ",", "-", "\t", "\n",
     "\u3010", "\u3011", ">", "#", "*", "_", "kroku", "hodnota", "a", "12.", "kv\u011btna", "\u2013",
-    "st.", "COVID-19",
+    "st.", "COVID-19", "\u2212", "**", '"', "$", "\u20ac", "K\u010d", "CZK",
 ]
 _NUMBERS = ["1", "2", "3", "5", "7", "9", "12", "17", "42", "99", "2027", "1999", "7351", "100", "3.14"]
+# Words that end in a digit, and the numbers written right after them. ``250 000`` holds a space, so
+# it is kept out of ``_NUMBERS``: a link target with a space makes no link, and its number is read.
+_DIGIT_WORDS = ["Q3", "A1"]
+_LONG_NUMBERS = ["100", "250", "250 000"]
 _URLS = [
     "http://x.y/page?id=5", "https://x.y/a?7", "https://x.y/z(77)", "https://x.y/z[ 7]",
     "http://x.y", "https://x.y/Budget 2027", "https://x.y/2027-05-17", "https://x.y/1.2.2027",
@@ -74,12 +98,21 @@ _URLS = [
 _LINKS = [
     "[x](https://x.y/z?9)", "[x](Budget 7)", "[Source 1](https://x.y/z)", "[Plan 7](p)",
     "[x](Plan(2027);2027)", "[x](https://x.y/2027-05-17)", "[x](Plan/2027-05-17)",
+    "[Plan 7](p)[1]", "[5](u)", "-[7](u)", "[-3](u)", "![Plan 7](u)", "![x](7)5", "-![x](u)9",
+    # Brackets and targets that make no link.
+    "](7)", "](-9)", "\\[x](42)", "[x]](7)", "[x](a](99)", "`](7)`", "](https://x.y/7)", "[", "](",
 ]
 _CITATIONS = [
     "[1]", "[2, 3]", "[Source 1, 3]", "[doc 2, 5]", "[1-3]", "\u30102\u3011", "[ref 3]",
     "[Source 1]", "[2, 3](https://x.y/z?9)",
 ]
-_DATES = ["1. 2. 2027", "12. 11. 2026", "1.2.2027", "2027-05-17", "2027-5-1", "1. 2.", "3. 4. 2028"]
+_DATES = [
+    "1. 2. 2027", "12. 11. 2026", "1.2.2027", "2027-05-17", "2027-5-1", "1. 2.", "3. 4. 2028",
+    # Digits laid out as a date that no calendar holds.
+    "1. 1. 7001", "1. 13. 2027", "32. 1. 2027", "7001-01-01", "2027-13-01",
+    # No-break spaces in a date, and a time after one.
+    "1.\u00a02.\u00a02027", "1. 2.\u202f2027", "2027-05-17T10:30:05+02:00", "2027-05-17T10:30-5",
+]
 _MARKERS = [
     # Shapes that may be a list marker, a title's number or text, as the parser reads the lines
     # around them (the pieces come in any order, so which of these a draw accepts is not fixed).
@@ -102,12 +135,45 @@ _ORDINAL_PIECES = [
 ]
 _WORDS = [
     "and", "gave", "Pilot", "v2", "is", "total", "COVID-19", "Qwen3", "a.b", "\u3010", "\u3011",
+    "Q3", "A1",
 ]
 # The underscore runs that wrap a stated number: the panel shows it in italic, in bold or in both.
 _MARKS = ["_", "__", "___"]
-_SEPARATORS = [" ", ";", ".", ",", "-", ""]
+# A signed number (``{s}`` is its minus sign) in each way a minus before it stays its sign, and
+# ranges and subtractions of two numbers, which hold no sign.
+_SIGNED_FORMS = [
+    "**{s}{n}**", "*{s}{n}*", "***{s}{n}***", "{s}**{n}**", "{s}***{n}***", "_**{s}{n}**_",
+    "**_{s}{n}_**", "*_{s}{n}_*", "_*{s}{n}*_", "{s}**_{n}_**", "{s}`{n}`", '"{s}{n}"',
+    '"_{s}{n}_"', "|{s}{n}|", ">{s}{n}", "\u201c{s}{n}\u201d", "~{s}{n}", "\u20ac{s}{n}",
+    "{s}[{n}](u)", "[{s}{n}](u)", "{s}[**{n}**](u)", "**[{s}{n}](u)**", "{s}![7](u){n}",
+    "[=](u){s}{n}", "]({s}{n})",
+    "{s}${n}", "{s}\u20ac {n}", "**{s}${n}**", "{s}**${n}**", "{s}[${n}](u)",
+    "K\u010d{s}{n}", "{s}CZK {n}", "US${s}{n}",
+]
+_RANGE_FORMS = [
+    "{n}-{m}", "**{n}**-**{m}**", "**{n}**-{m}", "{n}-**{m}**", "*{n}*-*{m}*", '"{n}"-"{m}"',
+    '"{n}"-{m}', "({n})-{m}", "~~{n}~~-{m}", "{n}\\-{m}", "*({n})*-{m}", "{n}%-{m}%",
+    "{n}\u20ac-{m}\u20ac", "{n} \u20ac-{m} \u20ac", "{n}--{m}", "{n}.-{m}. x", "[{n}](u)-{m}",
+    "{n}-[{m}](u)", "{n}[-{m}](u)", "[{n}](u)-[{m}](u)", "{n}![x](u)-{m}", "[{n}-{m}](u)",
+    "${n}-${m}", "{n}\u2013{m}", "${n}\u2013${m}", "{n} \u20ac\u2013{m} \u20ac",
+    "{n} \u20ac-\u20ac{m}", "{n} K\u010d-{m} K\u010d", "{n} MW-{m} MW", "{n} EUR\u2013{m} EUR",
+    "{n}CZK-{m}CZK",
+]
+# Forms in which only the second number is one: the first is a letter or no number at all.
+_ONE_NUMBER_FORMS = ["a-{m}", "|x|-{m}", "+-{m}", "+/-{m}", "[x]({n})-{m}", "x![{n}](u)-{m}"]
+# An underscore run and a comma may follow a copy too: the number after them is read.
+_SEPARATORS = [" ", ";", ".", ",", "-", "", "_,", "___,"]
+_MINUS_SIGNS = [
+    "\u2212", "\u2212", "\u2212", "\u2212", "\u2212", "-", "\u2011", "\u2013", "\u2014", "\uff0d",
+]
 _GAPS = [" ", "\t", "\n", "   ", " \n "]
 _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 12", "9 17 99"]
+# Pieces written one right after another, so that dates, names and numbers run into each other.
+_JOINED_PIECES = [
+    "1. 2. 2027", "12. 11. 2026", "2027-05-17", "GPT-4", "gpt-4", "Q3", "v1.2.3", "COVID-19",
+    "128 000", "5 000", "3,5", "2. kroku", ".", " ", ",", "-", "Change-5 000",
+]
+_JOINED_GROUNDS = [[], ["128000"], ["5000 and 128000"]]
 # fmt: on
 
 _MAX_EXAMPLES = 300
@@ -226,18 +292,40 @@ def _turns(draw: st.DrawFn, *, copies: bool = True) -> _Turn:
         st.sampled_from(_MARKERS),
         st.sampled_from(_ORDINAL_PIECES),
         st.sampled_from(_WORDS),
+        st.builds("{} {}".format, st.sampled_from(_DIGIT_WORDS), st.sampled_from(_LONG_NUMBERS)),
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
         st.sampled_from(_NUMBERS).map(" ; {} ; ".format),
         st.tuples(st.sampled_from(_MARKS), st.sampled_from(_NUMBERS)).map(
             lambda pair: f" ; {pair[0]}{pair[1]}{pair[0]} ; "
         ),
+        st.builds(
+            lambda form, sign, number: f" {form.format(s=sign, n=number)} ",
+            st.sampled_from(_SIGNED_FORMS),
+            st.sampled_from(_MINUS_SIGNS),
+            st.sampled_from(_NUMBERS),
+        ),
+        st.builds(
+            lambda form, n, m: f" {form.format(n=n, m=m)} ",
+            st.sampled_from(_RANGE_FORMS + _ONE_NUMBER_FORMS),
+            st.sampled_from(_NUMBERS),
+            st.sampled_from(_NUMBERS),
+        ),
     ]
     copy_piece = st.tuples(st.sampled_from(shown), st.sampled_from(_GAPS)).map(
         lambda pair: pair[0].replace(" ", pair[1])
     )
+    # A number right before a copy, as a unit follows a value.
+    after_a_number = st.builds(
+        "{}{}{}".format,
+        st.sampled_from(_NUMBERS),
+        st.sampled_from([" ", "\u00a0"]),
+        st.sampled_from(shown),
+    )
     pieces = draw(
         st.lists(
-            st.one_of(copy_piece, *plain_pieces) if copies else st.one_of(*plain_pieces),
+            st.one_of(copy_piece, after_a_number, *plain_pieces)
+            if copies
+            else st.one_of(*plain_pieces),
             min_size=2,
             max_size=8,
         )
@@ -327,7 +415,7 @@ def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, tuple[str, ...]]:
             f"http://x.y/p?id={n}Dr.;1. {a}. 2027.{m}, http://x.y/p?id={n}",
         )
     elif family == "fullwidth-bracket":
-        # A full-width bracket pairs as it stands: masked, it would free the citation inside.
+        # The citation inside the full-width brackets is read whether the name hides one of them or not.
         name, core = f"{word}\u3010", f"\u3010[{a}] {word}\u3010 x\u3011"
     elif family == "fullwidth-citation":
         name = f"{m}]ref\u3010"
@@ -413,6 +501,18 @@ class TestEveryNumberHasOneList:
             assert sum(number in each for each in lists) == 1, (number, lists)
         for first, each in enumerate(lists):
             assert all(number not in other for other in lists[first + 1 :] for number in each)
+
+    @_SETTINGS
+    @given(_turns())
+    def test_the_copies_add_no_number_the_plain_scan_lacks(self, turn):
+        """
+        GIVEN such an answer
+        WHEN its numbers are checked
+        THEN none of the ungrounded numbers is one the plain scan does not report
+        """
+        ungrounded, _named = _run(turn)
+
+        assert set(ungrounded) <= set(find_ungrounded_numbers(turn.answer, turn.grounds))
 
 
 class TestStatedNumbers:
@@ -506,6 +606,287 @@ class TestCopiesCutFromTheAnswer:
         ungrounded, _named = _run(turn)
 
         assert set(ungrounded) <= set(find_ungrounded_numbers(turn.answer, turn.grounds))
+
+
+# What an answer may write between a copy and the number after it when the copy ends inside a word:
+# an underscore run, alone or with the rest of the word, and what joins a digit tail to a word.
+_WORD_RESTS = ["_", "__", "___", "_b", "__b", "_x___", "_7_", "_b2"]
+_TAIL_JOINS = [",", "."]
+_WORD_NAMES = [
+    "Team A1", "Alpha 500", "Plan 5", "Plan v2", "Jana Novak", "x_Plan 7_y", "COVID19", "Plan 5_",
+    "per 10 m3", "1000 CZK",
+]  # fmt: skip
+_TAIL_NUMBERS = ["9", "42", "1 234", "68,2"]
+
+
+@st.composite
+def _tail_turns(draw: st.DrawFn) -> tuple[str, str]:
+    """Draw an answer that goes on from a copy with an underscore, a comma or a dot, and a number.
+
+    :return: The answer and the name, which holds none of the numbers after it.
+    """
+    name = draw(st.sampled_from(_WORD_NAMES))
+    tails = draw(
+        st.lists(
+            st.tuples(
+                st.sampled_from(_WORD_RESTS),
+                st.sampled_from(_TAIL_JOINS),
+                st.sampled_from(_TAIL_NUMBERS),
+            ),
+            min_size=1,
+            max_size=2,
+        )
+    )
+    answer = " and ".join(name + rest + join + number for rest, join, number in tails)
+    return "The " + answer + draw(st.sampled_from(["", " in all.", ". (1)"])), name
+
+
+class TestACopyThatEndsInsideAWord:
+    """A digit tail belongs to the word before it, whether a copy covers a part of the word."""
+
+    @_SETTINGS
+    @given(_tail_turns(), st.booleans())
+    def test_the_masked_scan_reads_outside_the_copy_what_the_plain_scan_reads(self, drawn, unit):
+        """
+        GIVEN a copy of a name or a unit that an underscore run, or the rest of a word, and a
+              comma or a dot join to a number
+        WHEN the answer is checked with the copy and without it
+        THEN the masked scan reports what the plain scan reports, less the numbers the name holds
+        """
+        answer, name = drawn
+
+        masked = find_ungrounded_numbers(answer, [], copies=[name], units=[name] if unit else [])
+
+        held = numbers_in([name])
+        plain = find_ungrounded_numbers(answer, [])
+        assert masked == [number for number in plain if number not in held], (plain, masked)
+
+
+# What may be glued behind a number (superscripts, raised letters, fractions, a circled digit), and
+# the names and units drawn with such numbers. No number here is one that a name holds, so a number
+# the answer states is never one a copy explains.
+_GLUED_BEHIND = [
+    "", "\u00b9", "\u00b2", "\u207b\u2075", "\u207f", "\u1d43", "\u1d57\u02b0", "\u00bd", "\u2153",
+    "\u00bc", "\u2460",
+]  # fmt: skip
+_GLUED_NUMBERS = ["3", "5", "9", "42", "100", "250 000"]
+_GLUED_NAMES = ["Budget 2027", "Plan 7", "Team A1", "Jana Novak"]
+_GLUED_UNITS = ["per 1000 people", "1000 CZK"]
+_GLUED_WORDS = ["and", "total", "CZK", "m", "COVID-19", "Q3"]
+# A footnote mark may stand between two pieces too.
+_GLUED_SEPARATORS = [" ", "; ", ", ", "-", "", "\u00b9", "\u00b9 "]
+
+
+@st.composite
+def _glued_turns(draw: st.DrawFn) -> tuple[str, list[str], list[str]]:
+    """Draw an answer of numbers with marks glued behind them, before names and words.
+
+    :return: The answer, the names shown to the model and, among them, the units.
+    """
+    names = draw(st.lists(st.sampled_from(_GLUED_NAMES + _GLUED_UNITS), min_size=1, unique=True))
+    number = st.builds(
+        "{}{}".format, st.sampled_from(_GLUED_NUMBERS), st.sampled_from(_GLUED_BEHIND)
+    )
+    before = st.builds(
+        "{}{}{}".format,
+        number,
+        st.sampled_from([" ", "\u00a0", ""]),
+        st.sampled_from(names + _GLUED_WORDS),
+    )
+    pieces = draw(
+        st.lists(st.one_of(number, before, st.sampled_from(names)), min_size=1, max_size=6)
+    )
+    answer = pieces[0]
+    for piece in pieces[1:]:
+        answer += draw(st.sampled_from(_GLUED_SEPARATORS)) + piece
+    return answer, names, [name for name in names if name in _GLUED_UNITS]
+
+
+class TestNumbersWithAGluedMark:
+    """A mark glued behind a number changes nothing in how copies explain numbers."""
+
+    @_SETTINGS
+    @given(_glued_turns())
+    def test_the_masked_scan_reads_outside_the_copies_what_the_plain_scan_reads(self, drawn):
+        """
+        GIVEN numbers with superscripts, raised letters or fractions behind them, before names,
+              units and words
+        WHEN the answer is checked with the names as copies and without them
+        THEN the masked scan reports nothing the plain scan does not, and every number of it that no
+             name holds, signed or not (a name after a number is no copy, so the number of a name
+             may stay)
+        """
+        answer, names, units = drawn
+
+        masked = find_ungrounded_numbers(answer, [], copies=names, units=units)
+
+        plain = find_ungrounded_numbers(answer, [])
+        assert set(masked) <= set(plain), (plain, masked)
+        held = numbers_in(names)
+        # The plain scan signs a number of a name after a hyphen outside a copy (``CZK-1000 CZK``).
+        held |= {f"-{number}" for number in held}
+        assert set(plain) - held <= set(masked), (plain, masked)
+
+
+# The parts of a name that ends in a minus sign, and what an answer puts around such a name and the
+# number after it. The words hold no digit, so that the only numbers are the name's own and the
+# stated one.
+_MINUS_WORDS = ["Alpha", "Plan", "Budget", "Pilot", "Jana Novak"]
+_MINUS_OWN_NUMBERS = ["", "", "5", "7", "12", "2027"]
+_MINUS_BEFORE = ["", "So ", "Total ", "\n"]
+_MINUS_AFTER = ["", " in all.", ", ok", " CZK"]
+
+
+@st.composite
+def _minus_turns(draw: st.DrawFn, *, signed: bool) -> tuple[_Turn, str, str, str]:
+    """Draw a turn whose answer repeats a name that ends in a minus sign before a marked number.
+
+    The name is a word, a number of its own or none, and a minus sign (U+2212 in half of the
+    draws, ASCII ``-`` or a dash that looks like a minus in the rest), after a space. The answer
+    is optional words, the name, an underscore run, the stated number and the same run, and
+    optional words.
+
+    :param signed: True also draws a stated number that carries a sign of its own inside the run,
+        and a name whose sign is glued to its last word.
+    :return: The turn, the name, the sign that ends it and the stated number as written.
+    """
+    word = draw(st.sampled_from(_MINUS_WORDS))
+    own = draw(st.sampled_from(_MINUS_OWN_NUMBERS))
+    sign = draw(st.sampled_from(_MINUS_SIGNS))
+    # A sign glued to a word is a hyphen, not a sign, so only the equivalence draws that shape.
+    gap = draw(st.sampled_from([" ", ""])) if signed else " "
+    name = " ".join(part for part in (word, own) if part) + gap + sign
+    # The stated number differs from the name's own, which the name explains wherever it stands.
+    number = draw(st.sampled_from([each for each in _NUMBERS if each != own]))
+    if signed:
+        number = draw(st.sampled_from(["", "\u2212", "-"])) + number
+    mark = draw(st.sampled_from(_MARKS))
+    answer = (
+        draw(st.sampled_from(_MINUS_BEFORE))
+        + name
+        + f"{mark}{number}{mark}"
+        + draw(st.sampled_from(_MINUS_AFTER))
+    )
+    shown = draw(st.sets(st.sampled_from(sorted(_LISTS)), min_size=1))
+    names = {kind: ([name] if kind in shown else []) for kind in _LISTS}
+    return _Turn(answer, names, draw(_grounds())), name, sign, number
+
+
+class TestACopyEndingInAMinusSign:
+    """A minus sign that ends a copy is the sign of the number after it, in both scans."""
+
+    @_SETTINGS
+    @given(_minus_turns(signed=True))
+    def test_the_masked_scan_reads_outside_the_copy_what_the_plain_scan_reads(self, drawn):
+        """
+        GIVEN an answer that repeats a name ending in a minus sign or a dash that looks like one,
+              with a number of its own or none, right before an underscore run around a number
+              that may carry a sign of its own, with a grounding or none
+        WHEN it is checked with the name as a copy and without it
+        THEN the masked scan reports what the plain scan reports, less the numbers the name holds
+        """
+        turn, name, _sign, _number = drawn
+
+        masked = find_ungrounded_numbers(
+            turn.answer, turn.grounds, copies=[name], units=turn.names["unit"]
+        )
+
+        held = numbers_in([name])
+        plain = find_ungrounded_numbers(turn.answer, turn.grounds)
+        assert masked == [number for number in plain if number not in held], (plain, masked)
+
+    @_SETTINGS
+    @given(_minus_turns(signed=False))
+    def test_a_grounded_signed_number_after_the_name_stays_grounded_in_the_service(self, drawn):
+        """
+        GIVEN such an answer, with the name shown to the model as a project's name, an expert's, a
+              unit or several of them, and the stated number with the name's sign as the only
+              grounding
+        WHEN the turn's numbers are checked
+        THEN nothing is ungrounded, and no list of names holds the signed number, the number the
+             name holds itself being in one list of the name's kinds
+        """
+        turn, name, sign, number = drawn
+        turn = _Turn(turn.answer, turn.names, [sign + number])
+
+        ungrounded, named = _run(turn)
+
+        assert ungrounded == [], (ungrounded, named)
+        # A number that several kinds hold is listed with the first of them.
+        listed = next(kind for kind in _LISTS if turn.names[kind])
+        assert named == {
+            kind: (sorted(numbers_in([name])) if kind == listed else []) for kind in _LISTS
+        }, named
+
+
+_AMOUNT_THEN_DASH = re.compile(r"\d\S{0,6} (?:\u20ac|K\u010d|US\$)[\u2012-\u2015]")
+
+
+@st.composite
+def _signed_answers(draw: st.DrawFn) -> tuple[str, list[str]]:
+    """Draw an answer of signed numbers in ``_SIGNED_FORMS``, and those numbers with their signs.
+
+    The forms stand in one sentence or in paragraphs of their own, between words that hold no digit.
+    No number comes twice, so that one that keeps its sign hides none that loses it.
+    """
+    stated = draw(
+        st.lists(
+            st.tuples(
+                st.sampled_from(_SIGNED_FORMS),
+                st.sampled_from(_MINUS_SIGNS),
+                st.sampled_from(_NUMBERS),
+            ),
+            min_size=1,
+            max_size=3,
+            unique_by=lambda item: item[2],
+        )
+    )
+    between = draw(st.sampled_from([" and ", " ", "\n\n", ", then "]))
+    answer = draw(st.sampled_from(["", "Total ", "So: "])) + between.join(
+        form.format(s=sign, n=number) for form, sign, number in stated
+    )
+    # A range dash after a number with its currency makes a range (``5 K\u010d\u20137``).
+    assume(not _AMOUNT_THEN_DASH.search(answer))
+    return answer + draw(st.sampled_from(["", " CZK", " in all."])), [
+        sign + number for _form, sign, number in stated
+    ]
+
+
+class TestSignedNumbersAndRanges:
+    """A minus keeps to the number it signs in every shape, and signs no end of a range."""
+
+    @_SETTINGS
+    @given(_signed_answers())
+    def test_a_signed_number_is_reported_with_its_sign(self, drawn):
+        """
+        GIVEN signed numbers in the shapes the panel shows with their minus, and the same numbers
+              without a sign as the only grounding
+        WHEN the numbers are checked
+        THEN each is reported with its sign
+        """
+        answer, signed = drawn
+
+        reported = find_ungrounded_numbers(answer, [" ; ".join(number[1:] for number in signed)])
+
+        assert [number for number in signed if number not in reported] == [], reported
+
+    @_SETTINGS
+    @given(
+        st.sampled_from(_RANGE_FORMS + _ONE_NUMBER_FORMS),
+        st.lists(st.sampled_from(_NUMBERS), min_size=2, max_size=2, unique=True),
+        st.sampled_from(["", "Total "]),
+    )
+    def test_a_range_reports_its_numbers_without_a_sign(self, form, numbers, before):
+        """
+        GIVEN a range or a subtraction of two numbers, with no grounding
+        WHEN the numbers are checked
+        THEN both are reported as they are written, or the second alone where the first is no
+             number, and neither has a sign
+        """
+        n, m = numbers
+        expected = [m] if form in _ONE_NUMBER_FORMS else [n, m]
+
+        assert find_ungrounded_numbers(before + form.format(n=n, m=m), []) == expected
 
 
 @dataclass(frozen=True)
@@ -690,7 +1071,10 @@ class TestListShapedAnswers:
         ungrounded, _named = _run(turn)
 
         plain = set(find_ungrounded_numbers(turn.answer, turn.grounds))
-        assert set(find_ungrounded_numbers(turn.answer, turn.grounds, copies=names)) <= plain
+        masked = find_ungrounded_numbers(
+            turn.answer, turn.grounds, copies=names, units=turn.names["unit"]
+        )
+        assert set(masked) <= plain
         assert set(ungrounded) <= plain
 
 
@@ -795,5 +1179,208 @@ class TestOrdinalShapedAnswers:
         names = [name for each in turn.names.values() for name in each]
 
         plain = set(find_ungrounded_numbers(turn.answer, turn.grounds))
+        masked = find_ungrounded_numbers(
+            turn.answer, turn.grounds, copies=names, units=turn.names["unit"]
+        )
 
-        assert set(find_ungrounded_numbers(turn.answer, turn.grounds, copies=names)) <= plain
+        assert set(masked) <= plain
+
+
+# Numbers that stand before a unit, and units that open with a letter or with one to four digits.
+_VALUES = [
+    "7", "14", "250", "1400", "14.19", "14,19", "3.5", "1,234", "1.000.000", "1 000", "3.5.1",
+    "No.3.2", "1,5,7",
+]  # fmt: skip
+_VALUE_GAPS = [" ", "\u00a0", "\u202f"]
+_UNITS_WITH_NUMBERS = [
+    "per 1000 people", "m3 per 10 km", "CZK per 5 m", "5 year plan", "12 months", "250 litres",
+    "500 CZK", "1000 CZK", "100 000 CZK", "1000 \u20ac", "$500", "500 \u20ac",
+]  # fmt: skip
+_VALUE_BEFORE = ["", "The value is ", "It is "]
+_VALUE_AFTER = ["", ".", " in all.", ", then more"]
+
+
+@st.composite
+def _unit_turns(draw: st.DrawFn) -> tuple[str, str]:
+    """Draw an answer that writes a number, one space and a unit, and the unit.
+
+    The number is one the unit does not hold.
+    """
+    unit = draw(st.sampled_from(_UNITS_WITH_NUMBERS))
+    held = numbers_in([unit])
+    number = draw(st.sampled_from([each for each in _VALUES if each not in held]))
+    answer = (
+        draw(st.sampled_from(_VALUE_BEFORE))
+        + number
+        + draw(st.sampled_from(_VALUE_GAPS))
+        + unit
+        + draw(st.sampled_from(_VALUE_AFTER))
+    )
+    return answer, unit
+
+
+class TestAUnitAfterANumber:
+    """A unit written right after a number is a copy where the plain scan reads them apart."""
+
+    @_SETTINGS
+    @given(_unit_turns())
+    def test_the_masked_scan_reads_the_plain_scan_less_the_units_numbers(self, drawn):
+        """
+        GIVEN a number, one space and a unit, with no grounding
+        WHEN it is checked with the unit as a unit copy
+        THEN it reports what the plain scan reports, less the numbers the unit holds
+        """
+        answer, unit = drawn
+
+        masked = find_ungrounded_numbers(answer, [], copies=[unit], units=[unit])
+
+        held = numbers_in([unit])
+        plain = find_ungrounded_numbers(answer, [])
+        assert masked == [number for number in plain if number not in held], (answer, plain)
+
+    @_SETTINGS
+    @given(_unit_turns())
+    def test_the_service_lists_cover_the_plain_scan(self, drawn):
+        """
+        GIVEN such an answer, the unit shown to the model as a unit
+        WHEN the turn's numbers are checked
+        THEN the plain numbers the unit holds are on the unit line, the rest ungrounded
+        """
+        answer, unit = drawn
+
+        ungrounded, named = _run(_Turn(answer, {"unit": [unit]}, []))
+
+        held = numbers_in([unit])
+        plain = find_ungrounded_numbers(answer, [])
+        assert sorted(ungrounded + named["unit"]) == sorted(plain), (answer, ungrounded, named)
+        assert named["unit"] == [number for number in plain if number in held], (answer, named)
+        assert named["project"] == named["expert"] == []
+
+
+# No line starts with a number, so that a reference cannot change what is a list marker.
+_REFERABLE = [
+    "5", "7000", "7 000", "12\u00a0000", "7,5", "3.14", "-5", "\u22125", "3-5", "3\u22125",
+    "1. 2. 2027", "**-5**", "__7000__",
+]  # fmt: skip
+_BETWEEN = [" ", " and ", " CZK, then ", ".\n\nTotal ", " ve 2. kroku "]
+_NAMED = {"\u2212": "&minus;", "\u00a0": "&nbsp;"}
+
+
+@st.composite
+def _referenced_answers(draw: st.DrawFn) -> tuple[str, str]:
+    """Draw an answer, and the same one with some characters of its numbers as references.
+
+    A digit, a minus sign or a blank of a number stays as it is or is written as a decimal, a
+    hexadecimal or, where HTML has one, a named reference.
+    """
+    plain = written = "Total "
+    for index in range(draw(st.integers(1, 4))):
+        between = draw(st.sampled_from(_BETWEEN)) if index else ""
+        number = draw(st.sampled_from(_REFERABLE))
+        plain += between + number
+        written += between
+        for char in number:
+            forms = [char]
+            if char.isdecimal() or char in "-\u2212 \u00a0":
+                forms += [f"&#{ord(char)};", f"&#x{ord(char):x};", _NAMED.get(char, char)]
+            written += draw(st.sampled_from(forms))
+    return plain, written
+
+
+class TestNumbersWrittenAsReferences:
+    """The check reads a number written with references as the panel shows it."""
+
+    @_SETTINGS
+    @given(_referenced_answers(), _grounds())
+    def test_references_change_no_reported_number(self, drawn, grounds):
+        """
+        GIVEN an answer whose digits, minus signs and blanks are written with references
+        WHEN its numbers are checked
+        THEN they are the numbers of the same answer in plain characters
+        """
+        plain, written = drawn
+
+        assert find_ungrounded_numbers(written, grounds) == find_ungrounded_numbers(plain, grounds)
+
+
+# What a number of an answer may be written as when it is a link, and what the panel shows nothing of.
+_LINKED = ["{}", "[{}](u)", "[{}](7351 '42')", "[{}](<9 9>)"]
+_UNSEEN = ["", "![7351](42)", "![a [42](u)](v)"]
+
+
+@st.composite
+def _linked_answers(draw: st.DrawFn) -> tuple[str, str]:
+    """Draw an answer, and the same one with some of its numbers in links and with images."""
+    plain = linked = "Total "
+    for index in range(draw(st.integers(1, 4))):
+        between = draw(st.sampled_from(_BETWEEN)) if index else ""
+        number = draw(st.sampled_from(_REFERABLE))
+        plain += between + number
+        linked += between + draw(st.sampled_from(_LINKED)).format(number)
+        linked += draw(st.sampled_from(_UNSEEN))
+    return plain, linked
+
+
+class TestNumbersInLinks:
+    """The check reads the text of a link and nothing else of it, and nothing of an image."""
+
+    @_SETTINGS
+    @given(_linked_answers(), _grounds())
+    def test_links_and_images_change_no_reported_number(self, drawn, grounds):
+        """
+        GIVEN an answer whose numbers are the text of links, with images between them
+        WHEN its numbers are checked
+        THEN they are the numbers of the same answer without the links and the images
+        """
+        plain, linked = drawn
+
+        assert find_ungrounded_numbers(linked, grounds) == find_ungrounded_numbers(plain, grounds)
+
+
+def _unsigned(number: str) -> str:
+    return number.lstrip("".join(_MINUS_SIGNS))
+
+
+def _assert_the_bounded_reading_holds_the_full_one(answer: str, grounds: list[str]) -> None:
+    """Check an answer as it is, and as if its quotes cost too much, and compare the reports.
+
+    :param answer: The answer, with a quote.
+    :param grounds: The grounding texts.
+    """
+    full = find_ungrounded_numbers(answer, grounds)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(list_numbering, "_QUOTE_LINES_LIMIT", 0)
+        clear_text_caches()
+        bounded = find_ungrounded_numbers(answer, grounds)
+    clear_text_caches()
+
+    assert {_unsigned(number) for number in full} <= {_unsigned(number) for number in bounded}
+
+
+class TestATextWithTooManyQuotes:
+    """The reading of a text whose quotes cost too much leaves no number out."""
+
+    @_SETTINGS
+    @given(_turns(), st.sampled_from(["> ", ">", "\n\n    ", "1. ", "```\n"]))
+    def test_it_reports_every_number_that_the_full_reading_reports(self, turn, before):
+        """
+        GIVEN an answer, after a quote, code or a list
+        WHEN its numbers are checked as they are, and as if its quotes cost too much
+        THEN the second report holds every number of the first, with its sign or without it
+        """
+        _assert_the_bounded_reading_holds_the_full_one(
+            f"{before}{turn.answer}\n\n> x", turn.grounds
+        )
+
+    @_SETTINGS
+    @given(
+        st.lists(st.sampled_from(_JOINED_PIECES), min_size=2, max_size=7).map("".join),
+        st.sampled_from(_JOINED_GROUNDS),
+    )
+    def test_it_reports_every_number_of_joined_pieces(self, joined, grounds):
+        """
+        GIVEN a quote of dates, names and numbers written one right after another
+        WHEN its numbers are checked as they are, and as if its quotes cost too much
+        THEN the second report holds every number of the first, with its sign or without it
+        """
+        _assert_the_bounded_reading_holds_the_full_one(f"> {joined}\n\n> x", grounds)

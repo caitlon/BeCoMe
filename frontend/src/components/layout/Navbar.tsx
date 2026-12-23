@@ -27,8 +27,17 @@ export function Navbar() {
   const { toast } = useToast();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isScrolled, setIsScrolled] = useState(false);
-  const location = useLocation();
+  const { pathname } = useLocation();
   const menuButtonRef = useRef<HTMLButtonElement>(null);
+
+  // The navbar outlives the page. A new page starts at the top (RouteAnnouncer scrolls there)
+  // with the menu closed, whatever the navigation was: a link, Back or a redirect.
+  const [shownPathname, setShownPathname] = useState(pathname);
+  if (shownPathname !== pathname) {
+    setShownPathname(pathname);
+    setIsMenuOpen(false);
+    setIsScrolled(false);
+  }
 
   useEffect(() => {
     const handleScroll = () => {
@@ -73,11 +82,11 @@ export function Navbar() {
     return () => document.removeEventListener("keydown", closeMenuOnEscape);
   }, [closeMenuOnEscape]);
 
-  const isAuthPage = ['/login', '/register'].includes(location.pathname);
+  const isAuthPage = ['/login', '/register'].includes(pathname);
   const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ");
 
   const isActive = (path: string) =>
-    location.pathname === path || location.pathname.startsWith(path + "/");
+    pathname === path || pathname.startsWith(path + "/");
 
   const navItems = [
     { to: "/about", label: t("nav.about") },
@@ -126,7 +135,8 @@ export function Navbar() {
                 </Button>
               ))}
 
-              <DropdownMenu>
+              {/* A new page gets a new menu, so an open one closes at once and moves no focus. */}
+              <DropdownMenu key={pathname}>
                 <DropdownMenuTrigger asChild>
                   <Button variant="ghost" className="gap-2">
                     <Avatar className="h-7 w-7" aria-hidden="true">
@@ -175,14 +185,14 @@ export function Navbar() {
             </>
           )}
 
-          <AssistantHeaderSlot />
+          <AssistantHeaderSlot resetKey={pathname} />
           <LanguageSwitcher />
           <ThemeToggle />
         </div>
 
         {/* Mobile Menu Button */}
         <div className="xl:hidden flex items-center gap-2">
-          <AssistantHeaderSlot />
+          <AssistantHeaderSlot resetKey={pathname} />
           <LanguageSwitcher />
           <ThemeToggle />
           {!isAuthPage && (

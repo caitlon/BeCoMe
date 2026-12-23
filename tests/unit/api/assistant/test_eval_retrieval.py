@@ -247,7 +247,7 @@ class TestTitleToPath:
         """
         GIVEN two public markdown files under docs/ that share the same H1 title
         WHEN _title_to_path builds its title -> path mapping
-        THEN it raises ValueError naming the duplicated title, rather than silently
+        THEN it raises ValueError naming both files, rather than silently
              letting the second source's path overwrite the first's
         """
         # GIVEN
@@ -257,7 +257,7 @@ class TestTitleToPath:
         (docs_dir / "two.md").write_text("# Same Title\n\nSecond file.\n", encoding="utf-8")
 
         # WHEN / THEN
-        with pytest.raises(ValueError, match="Same Title"):
+        with pytest.raises(ValueError, match=r"share a title \(docs/.+\.md and docs/.+\.md\)"):
             ev._title_to_path(tmp_path)
 
 

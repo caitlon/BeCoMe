@@ -19,7 +19,7 @@ description](method-description.md). For the deployed profiles, read
 
 - Python 3.13 or higher
 - `uv` for dependency management (or `pip`)
-- Node 22 for the frontend
+- Node 22.22 or later for the frontend
 
 ## Install
 

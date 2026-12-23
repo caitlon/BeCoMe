@@ -14,7 +14,6 @@ import shutil
 
 import pytest
 from sqlalchemy import create_engine
-from sqlmodel import SQLModel
 
 from tests.integration.api.conftest import create_project, register_and_login
 from tests.shared.helpers import auth_header
@@ -25,34 +24,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def load_schema(**kwargs):
-    """Initialize the throwaway database with the SQLModel schema."""
-    connection = (
-        f"postgresql+psycopg2://{kwargs['user']}:"
-        f"@{kwargs['host']}:{kwargs['port']}/{kwargs['dbname']}"
-    )
-    engine = create_engine(connection)
-    SQLModel.metadata.create_all(engine)
-    engine.dispose()
-
-
-try:
-    from pytest_postgresql import factories
-
-    postgresql_proc = factories.postgresql_proc(load=[load_schema])
-    postgresql = factories.postgresql("postgresql_proc")
-except ImportError:
-    postgresql_proc = None
-    postgresql = None
-
-
 @pytest.fixture
-def test_engine(postgresql):
+def test_engine(postgresql_with_schema):
     """Point the shared ``client`` fixture at PostgreSQL instead of in-memory SQLite."""
-    connection = (
-        f"postgresql+psycopg2://{postgresql.info.user}:"
-        f"@{postgresql.info.host}:{postgresql.info.port}/{postgresql.info.dbname}"
-    )
+    info = postgresql_with_schema.info
+    connection = f"postgresql+psycopg2://{info.user}:@{info.host}:{info.port}/{info.dbname}"
     engine = create_engine(connection)
     yield engine
     engine.dispose()

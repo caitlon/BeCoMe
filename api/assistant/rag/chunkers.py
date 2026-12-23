@@ -13,6 +13,8 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
+from api.assistant.errors import SetupError
+
 Strategy = Literal[
     "fixed", "recursive", "markdown_headers", "sentences", "semantic", "parent_child"
 ]
@@ -32,6 +34,19 @@ class ChunkerConfig:
     strategy: Strategy
     size: int = 500
     overlap_pct: int = 10
+
+
+def _check_sizes(config: ChunkerConfig) -> None:
+    """Refuse a size or an overlap that gives no chunks or that a splitter would refuse.
+
+    :param config: size and overlap_pct.
+    :raises SetupError: If the size is under 1 or the overlap is not from 0 to 100 percent.
+    """
+    if config.size < 1 or not 0 <= config.overlap_pct <= 100:
+        raise SetupError(
+            f"no chunk of {config.size} characters with an overlap of {config.overlap_pct} "
+            "percent: the size must be at least 1 and the overlap 0 to 100"
+        )
 
 
 def _heading_path(metadata: dict[str, str]) -> str:
@@ -271,9 +286,12 @@ def split(
     :param config: Which strategy to apply, and its size/overlap.
     :param embeddings: Used by strategy="semantic".
     :return: The resulting chunks.
+    :raises SetupError: For a size or an overlap out of range; strategy="semantic" reads neither.
     :raises ValueError: For strategy="semantic" with no embeddings client, and for a
         config.strategy value none of the branches above recognize.
     """
+    if config.strategy != "semantic":
+        _check_sizes(config)
     if config.strategy == "markdown_headers":
         return _split_markdown_headers(docs, config)
     if config.strategy == "fixed":

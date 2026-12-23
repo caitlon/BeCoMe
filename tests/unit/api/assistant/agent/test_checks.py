@@ -3,8 +3,15 @@
 import pytest
 
 from api.assistant.agent import checks
-from api.assistant.agent.checks import check_citations, find_ungrounded_numbers, strip_citations
+from api.assistant.agent.checks import (
+    check_citations,
+    find_ungrounded_numbers,
+    remove_citations,
+    strip_citations,
+    unknown_citations,
+)
 from tests.shared.timing import assert_linear_time
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 # Every citation-like form, with the numbers it names.
 _CITATION_FORMS = [
@@ -253,7 +260,7 @@ class TestFindUngroundedNumbers:
         [
             "See [see the formula](method.md#step-3).",
             "See [the guide](guide2.md).",
-            "See [1](doc1).",
+            "See [a](doc1).",
         ],
     )
     def test_a_bare_relative_link_target_is_not_read(self, answer: str):
@@ -264,15 +271,15 @@ class TestFindUngroundedNumbers:
         """
         assert find_ungrounded_numbers(answer, ["nothing"]) == []
 
-    def test_a_markdown_citation_link_is_not_read(self):
+    def test_a_number_that_is_a_link_is_read_without_its_target(self):
         """
-        GIVEN a citation written as a markdown link
+        GIVEN a number written as a markdown link
         WHEN the numbers are checked
-        THEN neither the citation nor the target is flagged
+        THEN it is flagged, as the panel shows it bare, and the target is not
         """
         answer = "See [1](https://becomify.app/docs/v12/page5)."
 
-        assert find_ungrounded_numbers(answer, ["nothing"]) == []
+        assert find_ungrounded_numbers(answer, ["nothing"]) == ["1"]
 
     def test_a_bare_url_is_not_read(self):
         """
@@ -381,6 +388,96 @@ class TestFindUngroundedNumbers:
         THEN nothing is flagged, because it is two numbers
         """
         assert find_ungrounded_numbers("It is 1 0000", ["1 and 0000"]) == []
+
+    @pytest.mark.parametrize(
+        ("answer", "expected"),
+        [
+            ("In Q3 250 000 CZK was spent.", ["250 000"]),
+            ("For A1 120 units.", ["120"]),
+            ("Option B2 100 %.", ["100"]),
+            ("Q12\u00a0345 678", ["345 678"]),
+            ("**Q3** 250 000", ["250 000"]),
+            ("Q3 250,5", ["250,5"]),
+            ("A1 120 A2 130", ["120", "130"]),
+            ("m2 500", ["500"]),
+            ("Q3 250 000km", []),
+            ("x_1 200", ["200"]),
+            ("\u00fasek3 250 000", ["250 000"]),
+        ],
+    )
+    def test_the_digits_that_end_a_word_open_no_thousands_group(
+        self, answer: str, expected: list[str]
+    ):
+        """
+        GIVEN a word that ends in a digit, a space and a number
+        WHEN the grounding has nothing
+        THEN the number after the word is reported as it is written, unless a letter is glued
+             to it
+        """
+        assert find_ungrounded_numbers(answer, []) == expected
+
+    def test_a_grounding_number_after_a_word_with_a_digit_is_read_without_that_digit(self):
+        """
+        GIVEN a grounding that writes Q3 250 000
+        WHEN the answer says 250 000, and then 3250000
+        THEN the first is grounded and the second is flagged
+        """
+        assert find_ungrounded_numbers("It is 250 000", ["Q3 250 000"]) == []
+        assert find_ungrounded_numbers("It is 3250000", ["Q3 250 000"]) == ["3250000"]
+
+    @pytest.mark.parametrize(
+        ("answer", "grounding", "reported"),
+        [
+            ("gpt-4 128 000 tokens", ["128000"], ["4"]),
+            ("gpt-4 128 000 tokens", [], ["4 128 000"]),
+            ("gpt-4 128 000 tokens", ["4 and 128000"], []),
+            ("gpt-4 128 000 tokens", ["gpt-4 128 000 tokens"], []),
+            ("It takes 128000", ["gpt-4 128 000 tokens"], []),
+            ("Q3-4 250 000 CZK", ["250000"], ["4"]),
+            ("peak-3 500", ["3500"], []),
+            ("peak-3 500", ["500"], ["3 500"]),
+            ("peak-3 500 000", ["3500000"], []),
+            ("peak-3 000 000", ["3 and 0"], ["3 000 000"]),
+            ("phase-4 000 500", ["4 and 500"], ["4 000 500"]),
+            ("Change-5 000 000", ["5 and 0"], ["5 000 000"]),
+            ("EUR-4 128 000", ["128000"], ["-4 128 000"]),
+            ("EUR-CZK-4 128 000", ["128000"], ["4 128 000"]),
+            ("5 mil-7 500 000", ["5, 7, 500000"], ["7 500 000"]),
+            ("20-4 128 000", ["20 and 128000"], ["4 128 000"]),
+        ],
+    )
+    def test_a_digit_after_a_word_and_a_hyphen_may_be_a_number_of_its_own(
+        self, answer: str, grounding: list[str], reported: list[str]
+    ):
+        """
+        GIVEN a word, a hyphen, a digit and groups of thousands, and a grounding
+        WHEN the numbers are checked
+        THEN the number is supported as a whole or as two, when two or more groups follow the
+             digit, the first of them does not start with 0, the word is no currency and no number
+             stands before it
+        """
+        assert find_ungrounded_numbers(answer, grounding) == reported
+
+    def test_the_numbers_of_a_name_hold_the_whole_and_both_parts(self):
+        """
+        GIVEN a name that holds a word, a hyphen, a digit and a group of thousands
+        WHEN the numbers the name holds are read
+        THEN the whole and both numbers that it may be are listed
+        """
+        assert checks.numbers_in(["gpt-4 128 000"]) == {"4 128 000", "4", "128 000"}
+
+    def test_a_glued_amount_grounds_its_whole_and_no_part_beside_a_zero_led_group(self):
+        """
+        GIVEN a grounding that writes an amount right after its currency, with a last group that
+              starts with zero
+        WHEN the answer states a part of that amount, and then the whole
+        THEN the part is flagged, as no list of two numbers can be read there, and the whole is
+             supported
+        """
+        assert find_ungrounded_numbers("It is 0", ["CZK5 000"]) == ["0"]
+        assert find_ungrounded_numbers("It is 5", ["CZK5 000"]) == ["5"]
+        assert find_ungrounded_numbers("It is 12", ["K\u010d12 000"]) == ["12"]
+        assert find_ungrounded_numbers("It is 5 000", ["CZK5 000"]) == []
 
     def test_comma_thousands_with_a_dot_decimal_are_one_number(self):
         """
@@ -614,7 +711,45 @@ class TestFindUngroundedNumbers:
 
     @pytest.mark.parametrize(
         "date",
-        ["2026-09-29", "29.09.2026", "29. 9. 2026", "1.10.2025"],
+        [
+            "2026-09-29",
+            # The two other hyphens a model writes.
+            "2027\u201105\u201117",
+            "2027-05-17T10:30:00\u201105:00",
+            "2027-05-17T10:30\u221205:00",
+            "2027\u201005\u201017",
+            "29.09.2026",
+            "29. 9. 2026",
+            "1.10.2025",
+            # The first and the last day of the years, months and days a date can hold.
+            "1. 1. 1000",
+            "31. 12. 2199",
+            "01.01.1000",
+            "1000-01-01",
+            "2199-12-31",
+            # The digits of other scripts: full-width, then Arabic-Indic.
+            "\uff11\uff17. \uff15. \uff12\uff10\uff12\uff17",
+            "\uff12\uff10\uff12\uff17-\uff10\uff15-\uff11\uff17",
+            "\u0663\u0661.\u0661\u0662.\u0662\u0660\u0662\u0666",
+            # A no-break space, or a narrow one, after a dot.
+            "17.\u00a05.\u00a02027",
+            "17.\u202f5.\u202f2027",
+            "17. 5.\u00a02027",
+            "17.\u00a05. 2027",
+            # An ISO date with its time.
+            "2027-05-17T10:30",
+            "2027-05-17T00:00:00",
+            "2027-05-17T23:59:59Z",
+            "2027-05-17T10:30Z",
+            "2027-05-17T10:30+02:00",
+            "2027-05-17T10:30:00-0530",
+            "2027-05-17T10:30:00+02",
+            "2027-05-17T10:30/2027-05-18T11:45",
+            # An amount cannot begin with the letter of a zone, and an emphasis mark ends a time.
+            "2027-05-17T10:30:00Z %",
+            "_2027-05-17T10:30:00Z_",
+            "__2027-05-17T10:30:00Z__",
+        ],
     )
     def test_a_date_is_not_a_number(self, date: str):
         """
@@ -623,6 +758,76 @@ class TestFindUngroundedNumbers:
         THEN no part of the date is flagged
         """
         assert find_ungrounded_numbers(f"Calculated on {date} by the panel.", ["nothing"]) == []
+
+    @pytest.mark.parametrize(
+        ("written", "reported"),
+        [
+            ("1. 1. 7001", ["1", "7001"]),
+            ("1. 1. 0999", ["1", "0999"]),
+            ("1. 1. 2200", ["1", "2200"]),
+            ("0. 1. 2027", ["0", "1", "2027"]),
+            ("32. 1. 2027", ["32", "1", "2027"]),
+            ("1. 0. 2027", ["1", "0", "2027"]),
+            ("1. 13. 2027", ["1", "13", "2027"]),
+            ("7001-01-01", ["7001", "01"]),
+            ("0999-01-02", ["0999", "01", "02"]),
+            ("2200-01-02", ["2200", "01", "02"]),
+            ("2027-00-02", ["2027", "00", "02"]),
+            ("2027-13-02", ["2027", "13", "02"]),
+            ("2027-01-00", ["2027", "01", "00"]),
+            ("2027-01-32", ["2027", "01", "32"]),
+            ("1.\u00a01.\u00a07001", ["1", "7001"]),
+            ("7001-01-01T10:30", ["7001", "01", "30"]),
+            ("\uff11. \uff11. \uff17\uff10\uff10\uff11", ["\uff11", "\uff17\uff10\uff10\uff11"]),
+        ],
+    )
+    def test_digits_outside_the_calendar_are_no_date(self, written: str, reported: list[str]):
+        """
+        GIVEN digits laid out as a date whose year, month or day no date in an answer holds
+        WHEN the numbers are checked against a grounding with no digits
+        THEN each of them is reported
+        """
+        answer = f"Calculated on {written} by the panel."
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize(
+        ("after", "reported"),
+        [
+            ("T24:30", ["30"]),
+            ("T10:60", ["60"]),
+            ("T10:30:61", ["30", "61"]),
+            ("T10:305", ["305"]),
+            ("T10:30:7001", ["30", "7001"]),
+            ("T10:30.7001", ["30.7001"]),
+            ("T10:30-5", ["30", "5"]),
+            ("T10:30\u20115", ["30", "5"]),
+            ("T10:30\u22125", ["30", "5"]),
+            ("T10:30+7001", ["30", "7001"]),
+            ("T10:30+15:00", ["30", "15", "00"]),
+            ("T10:30+02:60", ["30", "02", "60"]),
+            ("T10:30Z7001", []),
+            ("T12:50 000", ["50 000"]),
+            ("T12:50\u00a0000", ["50\u00a0000"]),
+            ("T10:50%", ["50"]),
+            ("T10:50 %", ["50"]),
+            ("T12:50\u202f000", ["50\u202f000"]),
+            ("T10:50\u00a0%", ["50"]),
+            ("T10:50\u202f%", ["50"]),
+            ("T10:50\u2030", ["50"]),
+            ("T10:30-12\u2030", ["30", "12"]),
+            ("T10:30,5", ["30,5"]),
+            ("T10:30 2027", ["2027"]),
+            ("T10:30:00Z 100", ["100"]),
+            (" 10:30", ["10", "30"]),
+        ],
+    )
+    def test_what_is_no_time_after_a_date_is_checked(self, after: str, reported: list[str]):
+        """
+        GIVEN an ISO date with digits after it that are no ISO time
+        WHEN the numbers are checked against a grounding with no digits
+        THEN the digits are read as if the date alone were dropped
+        """
+        assert find_ungrounded_numbers(f"on 2027-05-17{after} x", ["nothing"]) == reported
 
     def test_a_minus_after_an_equals_sign_is_a_sign(self):
         """
@@ -796,7 +1001,13 @@ class TestOrdinalsStayOnOneLine:
 class TestCompoundNames:
     """A digit run after letters and a hyphen belongs to a name."""
 
-    @pytest.mark.parametrize("name", ["COVID-19", "GPT-4", "ISO-8601", "SARS-2.1"])
+    @pytest.mark.parametrize(
+        "name",
+        [
+            *("COVID-19", "GPT-4", "ISO-8601", "SARS-2.1", "N-95", "Euro-6", "RON-95"),
+            *("MW-7", "KC-135", "COVID\u201119", "GPT\u20114"),
+        ],
+    )
     def test_a_name_with_a_hyphenated_number_is_not_a_number(self, name: str):
         """
         GIVEN a name such as COVID-19
@@ -804,6 +1015,84 @@ class TestCompoundNames:
         THEN nothing is flagged
         """
         assert find_ungrounded_numbers(f"Data on {name} cases", ["nothing"]) == []
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "5 COVID-19",
+            "5 GPT-4 runs",
+            "5 ISO-8601",
+            "5 \u010cSN-73",
+            "5 SARS-2.1",
+            "5 N-95 masks",
+            "5 A-4 a day",
+            "5 A-4 a jedna A-3",
+            "5 Euro-6",
+            "5 RON-95",
+            "5 Points-7",
+            "5 Points-7 Pointsman",
+        ],
+        ids=ascii,
+    )
+    def test_a_name_after_a_number_is_not_its_unit(self, answer: str):
+        """
+        GIVEN a number, a space and a name with a hyphenated number
+        WHEN the grounding has nothing
+        THEN only the first number is flagged
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == ["5"]
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("5 Points-7 Points", ["5", "7"]),
+            ("5 MW\u20117 MW", ["5", "7"]),
+            ("3 COVID-19 waves", ["3"]),
+        ],
+    )
+    def test_only_a_word_that_follows_both_numbers_is_the_unit_of_the_first(
+        self, answer: str, reported: list[str]
+    ):
+        """
+        GIVEN a number, a word before a hyphen and a second number, then the word or another one
+        WHEN the grounding has nothing
+        THEN the second number is flagged only when the same word follows it
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize(
+        ("answer", "grounding", "reported"),
+        [
+            ("Change-5 000 CZK", ["5000"], []),
+            ("Change-5 000 CZK", [], ["5 000"]),
+            ("GPT-4 128 000 tokens", ["128000"], []),
+            ("GPT-4 128 000", [], ["128 000"]),
+            ("ISO-8601 000", ["0"], []),
+            ("GPT-4.5 000 tokens", ["0"], []),
+        ],
+    )
+    def test_no_name_stands_before_a_group_that_starts_with_zero(
+        self, answer: str, grounding: list[str], reported: list[str]
+    ):
+        """
+        GIVEN a capital word, a hyphen, a digit and a group of thousands
+        WHEN the numbers are checked
+        THEN a group that starts with zero keeps the word from being a name, so the digit is
+             read with it, while GPT-4 before 128 000 stays a name
+        """
+        assert find_ungrounded_numbers(answer, grounding) == reported
+
+    def test_no_pattern_is_built_for_a_word_that_does_not_come_again(self):
+        """
+        GIVEN words before a hyphen and a number, each written once, after a number
+        WHEN the numbers are checked
+        THEN no pattern is built for any of them, as the word is looked for first
+        """
+        clear_text_caches()
+
+        find_ungrounded_numbers("5 Alpha-5 5 Beta-5", [])
+
+        assert checks._amount_in.cache_info().misses == 0
 
     def test_a_range_of_numbers_is_still_a_range(self):
         """
@@ -822,6 +1111,57 @@ class TestCompoundNames:
         """
         assert find_ungrounded_numbers("x = -3", ["3"]) == ["-3"]
         assert find_ungrounded_numbers("(-5)", ["5"]) == ["-5"]
+
+
+class TestCurrencyNamesBesideAMinus:
+    """The name of a currency beside a minus: a rate, or an amount with its sign."""
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("The EUR-CZK 25.3 rate", ["25.3"]),
+            ("USD-EUR 0.92", ["0.92"]),
+            ("CZK\u2013EUR 25.3", ["25.3"]),
+            ("+EUR-5", ["5"]),
+        ],
+        ids=ascii,
+    )
+    def test_two_names_or_a_plus_leave_no_sign(self, answer: str, reported: list[str]):
+        """
+        GIVEN two currency names with a hyphen or a dash between them, or a plus before a name
+        WHEN the grounding has nothing
+        THEN the number after them has no sign
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    def test_a_grounding_with_a_pair_of_names_states_an_unsigned_number(self):
+        """
+        GIVEN a grounding that names a rate by two currencies with a hyphen
+        WHEN the answer writes the two names another way, with the same number
+        THEN nothing is flagged
+        """
+        grounding = "Use the EUR-CZK 25.3 rate"
+
+        assert find_ungrounded_numbers("EUR/CZK is 25.3", [grounding]) == []
+
+    @pytest.mark.parametrize("letters", ["US", "CA", "AU", "NZ", "HK", "A", "C", "R", "S"])
+    def test_a_dollar_with_its_letters_is_read_as_a_sign_is(self, letters: str):
+        """
+        GIVEN a dollar with the letters of its country, a hyphen and a number
+        WHEN the grounding has nothing
+        THEN the number is flagged with the hyphen as its sign
+        """
+        assert find_ungrounded_numbers(f"{letters}$-5", ["nothing"]) == ["-5"]
+
+    def test_a_word_in_a_later_sentence_makes_no_amount_of_a_name(self):
+        """
+        GIVEN a number before a name with a hyphenated number, then the name's word after a dot
+        WHEN the grounding has nothing
+        THEN only the first number is flagged, as the number of the name ends at its last digit
+        """
+        answer = "We saw 3 COVID-19. COVID remains"
+
+        assert find_ungrounded_numbers(answer, ["nothing"]) == ["3"]
 
 
 class TestNegativePrecision:
@@ -1222,18 +1562,21 @@ class TestAdversarialInputs:
             "[_1_](",
             "1_a_",
             "1_ 1",
+            "1. 1. 7001\n",
+            "1. 1. 700 ",
+            "7001-01-0 ",
         ],
     )
     def test_a_text_of_one_shape_takes_time_in_proportion_to_its_length(self, unit: str):
         """
-        GIVEN one repeated unit, made once at 25 000 characters and once at 100 000
-        WHEN the numbers are checked and the citations are read, each text read three times and
-             the shortest time kept
+        GIVEN one repeated unit, made once at 6 250 characters and once at 100 000
+        WHEN the numbers are checked and the citations are read, each text read at least three
+             times and the shortest time kept
         THEN the time grows in proportion to the length
         """
 
         def read(text: str) -> None:
-            checks._list_breaks.cache_clear()  # a cached reading would time nothing
+            clear_text_caches()
             find_ungrounded_numbers(text, [text])
             check_citations(text, set())
             strip_citations(text)
@@ -1462,7 +1805,10 @@ class TestUnitsThatHoldDigits:
 
     @pytest.mark.parametrize(
         "glued",
-        ["5,737bc", "5 000km", "12 250m2", "1\u00a0000kg", "Qwen3,5", "v1,2,3", "3,5x2"],
+        [
+            *("5,737bc", "5 000km", "12 250m2", "1\u00a0000kg", "Qwen3,5", "v1,2,3", "3,5x2"),
+            *("x10 000", "A1 050", "CZK5a", "5CZKx", "XCZK5", "30sek", "5msek"),
+        ],
     )
     def test_a_grouped_or_comma_number_glued_to_letters_is_not_cut_in_pieces(self, glued: str):
         """
@@ -1471,6 +1817,92 @@ class TestUnitsThatHoldDigits:
         THEN nothing is flagged, because the whole token is glued
         """
         assert find_ungrounded_numbers(f"It is {glued} here", ["nothing"]) == []
+
+    @pytest.mark.parametrize(
+        ("amount", "written"),
+        [
+            ("CZK5 000", "5 000"),
+            ("CZK1 250 000", "1 250 000"),
+            ("K\u010d12 500", "12 500"),
+            ("k\u010d12 500", "12 500"),
+            ("K\u010c12 500", "12 500"),
+            ("Kc12 500", "12 500"),
+            ("kc12 500", "12 500"),
+            ("z\u014212 500", "12 500"),
+            ("zl12 500", "12 500"),
+            ("CZK12 500", "12 500"),
+            ("czk12 500", "12 500"),
+            ("Eur12 500", "12 500"),
+            ("KC12 500", "12 500"),
+            ("kEur12 500", "12 500"),
+            ("mUSD12 500", "12 500"),
+            ("tCZK12 500", "12 500"),
+            ("eur5.50", "5.50"),
+            ("7 000Czk", "7 000"),
+            ("eur12 500", "12 500"),
+            ("usd12 500", "12 500"),
+            ("gbp12 500", "12 500"),
+            ("pln12 500", "12 500"),
+            ("huf12 500", "12 500"),
+            ("chf12 500", "12 500"),
+            ("EUR12 500", "12 500"),
+            ("USD12 500", "12 500"),
+            ("GBP12 500", "12 500"),
+            ("PLN12 500", "12 500"),
+            ("HUF12 500", "12 500"),
+            ("CHF12 500", "12 500"),
+            ("SEK12 500", "12 500"),
+            ("NOK12 500", "12 500"),
+            ("DKK12 500", "12 500"),
+            ("UAH12 500", "12 500"),
+            ("RUB12 500", "12 500"),
+            ("JPY12 500", "12 500"),
+            ("CNY12 500", "12 500"),
+            ("kEUR12 500", "12 500"),
+            ("5000CZK", "5000"),
+            ("7 000K\u010d", "7 000"),
+            ("EUR5.50", "5.50"),
+        ],
+        ids=ascii,
+    )
+    def test_an_amount_glued_to_its_currency_is_read_whole(self, amount: str, written: str):
+        """
+        GIVEN an amount written directly against the name of a currency
+        WHEN the grounding has nothing
+        THEN the whole amount is flagged as written
+        """
+        assert find_ungrounded_numbers(f"It is {amount} here", ["nothing"]) == [written]
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("Budget: _kEUR5 250_", ["5 250"]),
+            ("It is _CZK5 000_", ["5 000"]),
+            ("It is _5 000CZK_", ["5 000"]),
+            ("x -_CZK 5_", ["-5"]),
+            ("x -__K\u010d__ 5", ["-5"]),
+            ("It is 5EUR-7EUR", ["5", "7"]),
+        ],
+        ids=ascii,
+    )
+    def test_a_currency_name_may_stand_beside_an_underscore_or_a_digit(
+        self, answer: str, reported: list[str]
+    ):
+        """
+        GIVEN the name of a currency beside an underscore mark or a digit
+        WHEN the grounding has nothing
+        THEN its amount is flagged as written
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize("amount", ["EUR_5", "usd_2024.12.31", "kc_v1.5.2"])
+    def test_the_digits_of_an_identifier_that_starts_like_a_currency_stay_unread(self, amount: str):
+        """
+        GIVEN an identifier that joins the name of a currency and digits with an underscore
+        WHEN the grounding has nothing
+        THEN nothing is flagged, and no part of the number is read
+        """
+        assert find_ungrounded_numbers(f"It is {amount} here", ["nothing"]) == []
 
     def test_the_digits_after_a_spaced_glued_unit_are_still_checked(self):
         """
@@ -1547,6 +1979,166 @@ class TestUnitsThatHoldDigits:
         THEN 5.5 is not reported, because it is glued to its unit
         """
         assert find_ungrounded_numbers("It is 12-5.5mm", ["12"]) == []
+
+
+class TestCharactersBesideANumber:
+    """Raised and lowered characters, fractions and circled digits are no letters beside a number."""
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("It is 100\u00b2 in all", ["100"]),
+            ("It costs 7000\u00b9 CZK", ["7000"]),
+            ("It is \u00b27000 in all", ["7000"]),
+            ("It is 10\u207b\u2075 in all", ["10"]),
+            ("It is 2\u207f in all", ["2"]),
+            ("It is 7000\u1d43 in all", ["7000"]),
+            ("It is 7000\u2090 in all", ["7000"]),
+            ("It is 7000\u2460 in all", ["7000"]),
+            ("It is \u00bd7000 in all", ["7000"]),
+            ("Points (3\u00b2,4\u00b2) here", ["3", "4"]),
+            ("It is \u00b9250 000 in all", ["250 000"]),
+            ("It costs 5000CZK\u00b9", ["5000"]),
+            ("It is 100\u2082 in all", ["100"]),
+            ("It is 100\U0001f10b in all", ["100"]),
+            ("U is 0.15 W/m\u00b2K-0.30 W/m\u00b2K", ["0.15", "0.30"]),
+            ("U is 0.15 W\u00b7m\u207b\u00b2K-0.30 W\u00b7m\u207b\u00b2K", ["0.15", "0.30"]),
+            ("The H\u2082O-2030 plan", ["2030"]),
+            ("Note\u00b9Total-7000 CZK", ["7000"]),
+        ],
+        ids=ascii,
+    )
+    def test_a_number_beside_one_is_read(self, answer: str, reported: list[str]):
+        """
+        GIVEN a number beside a superscript or subscript digit, a fraction, a digit in a circle or
+              a raised or lowered letter, on either side
+        WHEN the grounding has nothing
+        THEN the number is flagged without the mark
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            *("m\u00b2", "H\u2082O", "CO\u2082", "CN\u2085", "8mm\u00b2"),
+            *("5\u1d57\u02b0", "1\u02e2\u1d57", "2\u207f\u1d48", "3\u02b3\u1d48", "5th", "1st"),
+            *("COVID-19\u00b2", "\u00b92027-05-17", "2027-05-17T10:30\u00b2"),
+        ],
+        ids=ascii,
+    )
+    def test_a_mark_a_unit_an_ordinal_a_name_or_a_date_holds_no_number(self, text: str):
+        """
+        GIVEN a formula, a unit, an ordinal, or a name or a date beside a raised digit
+        WHEN the grounding has nothing
+        THEN nothing is flagged
+        """
+        assert find_ungrounded_numbers(f"It is {text} here", ["nothing"]) == []
+
+    def test_a_grounding_number_with_a_footnote_mark_supports_it(self):
+        """
+        GIVEN a grounding that writes 7000 with a footnote mark
+        WHEN an answer states 7000
+        THEN nothing is flagged
+        """
+        assert find_ungrounded_numbers("It is 7000 here", ["total 7000\u00b9"]) == []
+
+
+class TestFractions:
+    """A fraction right after a whole number belongs to it, and one alone is no number."""
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("It is 5\u00bd in all", ["5\u00bd"]),
+            ("It is 1 000\u00bd in all", ["1 000\u00bd"]),
+            ("It costs 5\u00bd CZK", ["5\u00bd"]),
+            ("It is -5\u00bd in all", ["-5\u00bd"]),
+            ("It is _5\u00bd_ in all", ["5\u00bd"]),
+            ("From 5\u00bd \u20ac-7\u00bd \u20ac", ["5\u00bd", "7\u00bd"]),
+            ("It is 5\u00bd MW-7", ["5\u00bd", "7"]),
+        ],
+        ids=ascii,
+    )
+    def test_the_whole_number_and_the_fraction_are_one(self, answer: str, reported: list[str]):
+        """
+        GIVEN a fraction right after a whole number, alone, signed, emphasised or in a range
+        WHEN the grounding has nothing
+        THEN the two are flagged as one number, as written
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize(
+        ("answer", "grounding"),
+        [
+            ("5\u00bd", "5.5"),
+            ("5.5", "5\u00bd"),
+            ("1 000\u00bd", "1000.5"),
+            ("-5\u00bd", "-5.5"),
+            ("3\u2153", "3.3333"),
+            ("3\u2153", "3.33"),
+            ("1\u2154", "1.6667"),
+            ("5\u2159", "5.17"),
+            ("5\u2150", "5.14"),
+            ("5\u2151", "5.11"),
+            ("5\u215b", "5.125"),
+            ("1" + "0" * 39 + "\u00bd", "1" + "0" * 39 + ".5"),
+        ],
+        ids=ascii,
+    )
+    def test_its_decimal_supports_it(self, answer: str, grounding: str):
+        """
+        GIVEN a number with a fraction on one side and its decimal form on the other
+        WHEN the numbers are checked
+        THEN nothing is flagged; a third or a sixth is read with two decimals
+        """
+        assert find_ungrounded_numbers(answer, [grounding]) == []
+
+    def test_the_whole_number_alone_does_not_support_it(self):
+        """
+        GIVEN an answer that states five and a half, and a grounding that holds 5
+        WHEN the numbers are checked
+        THEN the number with its fraction is flagged
+        """
+        assert find_ungrounded_numbers("5\u00bd", ["5"]) == ["5\u00bd"]
+
+    def test_a_long_one_in_a_grounding_does_not_break_the_check(self):
+        """
+        GIVEN a grounding with a whole number of 40 digits and a fraction
+        WHEN an answer is checked against it
+        THEN its own number is supported
+        """
+        long_number = "1" + "0" * 39 + "\u00bd"
+
+        assert find_ungrounded_numbers("It is 5", [f"5 and {long_number}"]) == []
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("\u00bd", []),
+            ("5 \u00bd", ["5"]),
+            ("x \u00bc 0.26", ["0.26"]),
+            ("j\u00bc1", ["1"]),
+            ("2\u00bc1", ["2", "1"]),
+        ],
+        ids=ascii,
+    )
+    def test_a_fraction_that_joins_no_whole_number_is_no_number(
+        self, answer: str, reported: list[str]
+    ):
+        """
+        GIVEN a fraction that stands alone, or between two digits, as a damaged equals sign does
+        WHEN the grounding has nothing
+        THEN no number is read from the fraction
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    def test_a_damaged_equals_sign_in_a_grounding_supports_no_quarter(self):
+        """
+        GIVEN a grounding whose text writes the quarter sign where an equals sign was
+        WHEN an answer states 0.25
+        THEN it is flagged
+        """
+        assert find_ungrounded_numbers("It is 0.25", ["MaxAgM \u00bc 0.26"]) == ["0.25"]
 
 
 class TestCitationLabelSet:
@@ -1873,12 +2465,12 @@ class TestUnderscoreEmphasis:
         """
         dropped, breaks = checks._DROPPED, checks._BREAK
 
-        assert checks._underscore_cuts("x -_5_") == ((2, 2, breaks), (3, 4, ""), (5, 6, dropped))
-        assert checks._underscore_cuts("[4,-_5]") == ((3, 3, breaks), (4, 5, ""))
-        assert checks._underscore_cuts("_-5_") == ((0, 1, breaks), (3, 4, dropped))
-        assert checks._underscore_cuts("3-_5_") == ((2, 3, dropped), (4, 5, dropped))
-        assert checks._underscore_cuts("_20_-40") == ((0, 1, dropped), (3, 4, dropped))
-        assert checks._underscore_cuts("__-_5_ x__") == (
+        assert checks._mark_cuts("x -_5_") == ((2, 2, breaks), (3, 4, ""), (5, 6, dropped))
+        assert checks._mark_cuts("[4,-_5]") == ((3, 3, breaks), (4, 5, ""))
+        assert checks._mark_cuts("_-5_") == ((0, 1, breaks), (3, 4, dropped))
+        assert checks._mark_cuts("3-_5_") == ((2, 3, dropped), (4, 5, dropped))
+        assert checks._mark_cuts("_20_-40") == ((0, 1, dropped), (3, 4, dropped))
+        assert checks._mark_cuts("__-_5_ x__") == (
             (0, 2, breaks),
             (3, 4, ""),
             (5, 6, dropped),
@@ -1923,14 +2515,14 @@ class TestUnderscoreEmphasis:
         """
         dropped, breaks = checks._DROPPED, checks._BREAK
 
-        assert checks._underscore_cuts("see https://a.b/x?id=_-5_") == (
+        assert checks._mark_cuts("see https://a.b/x?id=_-5_") == (
             (21, 22, dropped),
             (24, 25, dropped),
         )
-        assert checks._underscore_cuts("[4,_-5]") == ((3, 4, breaks),)
+        assert checks._mark_cuts("[4,_-5]") == ((3, 4, breaks),)
         assert find_ungrounded_numbers("[4,-5]", []) == []
         assert find_ungrounded_numbers("[4,_-5]", []) == ["4", "-5"]
-        assert find_ungrounded_numbers("1.](__-100)2027", []) == ["1", "2027"]
+        assert find_ungrounded_numbers("1.](__-100)2027", []) == ["1", "-100", "2027"]
 
     @pytest.mark.parametrize("after", [",", ";", "(", "="])
     def test_a_run_after_a_link_target_that_holds_a_scheme_keeps_its_sign(self, after: str):
@@ -1956,8 +2548,8 @@ class TestUnderscoreEmphasis:
 
         assert find_ungrounded_numbers("-5", [grounding]) == []
         assert find_ungrounded_numbers("-5", ["see https://a.b/x?id=-5"]) == []
-        assert checks._underscore_cuts(grounding)[0][2] == checks._DROPPED
-        assert checks._underscore_cuts(grounding, address_rule=False)[0][2] == checks._BREAK
+        assert checks._mark_cuts(grounding)[0][2] == checks._DROPPED
+        assert checks._mark_cuts(grounding, address_rule=False)[0][2] == checks._BREAK
 
     def test_a_minus_that_a_run_separates_from_its_digit_does_not_make_a_citation(self):
         """
@@ -1967,3 +2559,72 @@ class TestUnderscoreEmphasis:
         """
         assert find_ungrounded_numbers("[4,-5]", []) == []
         assert find_ungrounded_numbers("[4,-_5]", []) == ["4", "-5"]
+
+
+class TestSquareBracketsInsideFullWidthOnes:
+    """A square bracket inside full-width ones is read on its own, as the panel draws it."""
+
+    def test_the_check_reads_it(self):
+        """
+        GIVEN an answer citing source 9, which was never given, inside full-width brackets
+        WHEN the citations are checked
+        THEN the answer fails and the square bracket is named
+        """
+        answer = "Claim \u3010see [9]\u3011."
+
+        assert check_citations(answer, {1}) is False
+        assert unknown_citations(answer, {1}) == ["[9]"]
+
+    def test_the_history_clean_up_removes_it(self):
+        """
+        GIVEN an earlier answer with a citation inside full-width brackets
+        WHEN its citations are stripped
+        THEN only the square bracket goes
+        """
+        assert strip_citations("\u3010see [9]\u3011") == "\u3010see  \u3011"
+
+    def test_the_number_check_does_not_read_its_number(self):
+        """
+        GIVEN an answer whose only digit is a citation inside full-width brackets
+        WHEN its numbers are checked against nothing
+        THEN none is reported
+        """
+        assert find_ungrounded_numbers("Claim \u3010see [9]\u3011.", []) == []
+
+    def test_the_removal_takes_what_the_check_reads(self):
+        """
+        GIVEN a source cited inside full-width brackets
+        WHEN the citations of the answer are removed, sources being hidden
+        THEN the square bracket goes, with the blank before it
+        """
+        assert remove_citations("\u3010see [1]\u3011", {1}) == "\u3010see\u3011"
+
+
+class TestUnknownCitations:
+    """The brackets that name a number with no source, as the answer writes them."""
+
+    def test_is_empty_when_every_number_is_a_source(self):
+        """
+        GIVEN an answer whose citations all name a source
+        WHEN the unknown citations are listed
+        THEN there is none
+        """
+        assert unknown_citations("See [1], [1-2] and [Source 2].", {1, 2}) == []
+
+    def test_lists_each_spelling_once_in_order_of_appearance(self):
+        """
+        GIVEN an answer that repeats brackets with no source, in two spellings of one number
+        WHEN the unknown citations are listed
+        THEN each spelling is there once, in the order of its first appearance
+        """
+        answer = "a [Source 9], b [1] c [4, 5] d [Source 9] e [9] f [4, 5]"
+
+        assert unknown_citations(answer, {1}) == ["[Source 9]", "[4, 5]", "[9]"]
+
+    def test_names_a_bracket_without_the_link_target_after_it(self):
+        """
+        GIVEN a citation with no source that is the text of a markdown link
+        WHEN the unknown citations are listed
+        THEN only the bracket is named
+        """
+        assert unknown_citations("See [9](https://example.org/a).", {1}) == ["[9]"]

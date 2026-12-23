@@ -1,58 +1,78 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { act, render, renderHook, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router';
+import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
+import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 
 // Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
 const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock('@sentry/react', () => sentry);
 
 // The slots import ./triggers lazily; a stand-in with a real button makes
-// "the slot rendered its lazy child" observable instead of "did not throw".
-const triggers = vi.hoisted(() => ({ throws: false, guideLoads: 0, guideFails: false }));
+// "the slot rendered what its chunk holds" observable instead of "did not throw".
+// `threw` names the ones that reached a render that throws.
+const triggers = vi.hoisted(() => ({
+  throws: false,
+  threw: new Set<string>(),
+  failIfAsked(name: string) {
+    if (!this.throws) return;
+    this.threw.add(name);
+    throw new Error('chunk failed');
+  },
+}));
 vi.mock('@/components/assistant/triggers', () => ({
   HeaderTrigger: () => {
-    if (triggers.throws) throw new Error('chunk failed');
+    triggers.failIfAsked('header');
     return <button type="button">header trigger</button>;
   },
   ResultTrigger: ({ projectId }: { projectId: string }) => {
-    if (triggers.throws) throw new Error('chunk failed');
+    triggers.failIfAsked('result');
     return <button type="button">result trigger {projectId}</button>;
   },
 }));
 
 vi.mock('@/components/assistant/AssistantPrivacyCard', () => ({
   AssistantPrivacyCard: () => {
-    if (triggers.throws) throw new Error('chunk failed');
+    triggers.failIfAsked('profile');
     return <p>privacy card</p>;
   },
 }));
 
+// Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
+const signOut = vi.hoisted(() => ({ register: vi.fn() }));
+const signIn = vi.hoisted(() => ({ register: vi.fn(() => () => {}) }));
 // The panel's own user: the forget-project hook reads it through useAuth.
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'u1' } }),
+  registerSignOutListener: signOut.register,
+  registerSignInListener: signIn.register,
 }));
 
 describe('components/assistant build gate', () => {
+  let guideChunk: LazyChunk;
+  let guideFails: boolean;
+
   beforeEach(() => {
     triggers.throws = false;
-    triggers.guideLoads = 0;
-    triggers.guideFails = false;
+    triggers.threw.clear();
+    guideFails = false;
     sentry.captureException.mockClear();
+    signOut.register.mockClear();
+    signIn.register.mockClear();
     // A fresh module instance per test: every export below is computed once
     // from `enabled` at module scope, so re-reading any of them after
     // vi.stubEnv requires re-evaluating the module, exactly like
     // frontend/tests/lib/turnstile.test.ts does for VITE_TURNSTILE_SITE_KEY.
     vi.resetModules();
-    // Registered per test, not hoisted: a hoisted factory runs once per file,
-    // and these tests count and fail the import of the guide.
-    vi.doMock('@/components/assistant/AssistantGuide', () => {
-      triggers.guideLoads += 1;
-      if (triggers.guideFails) throw new Error('chunk failed');
+    guideChunk = new LazyChunk();
+    vi.doMock('@/components/assistant/AssistantGuide', guideChunk.track(() => {
+      if (guideFails) throw new Error('chunk failed');
       return {
         AssistantDocsSection: () => <p>docs section</p>,
         AssistantDocsNavLabel: () => <>docs nav label</>,
       };
-    });
+    }));
   });
 
   afterEach(() => {
@@ -76,7 +96,7 @@ describe('components/assistant build gate', () => {
       expect(AssistantEntry).toBeNull();
     });
 
-    it('is a lazy component when VITE_ASSISTANT_ENABLED is exactly "true"', async () => {
+    it('is a component when VITE_ASSISTANT_ENABLED is exactly "true"', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       const { AssistantEntry } = await import('@/components/assistant');
@@ -90,6 +110,58 @@ describe('components/assistant build gate', () => {
       const { AssistantEntry } = await import('@/components/assistant');
 
       expect(AssistantEntry).toBeNull();
+    });
+
+    it('loads its chunk at once and renders the panel only when the page is ready', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      const rootChunk = new LazyChunk();
+      vi.doMock('@/components/assistant/AssistantRoot', rootChunk.track(() => ({ default: () => <p>panel</p> })));
+      const Entry = (await import('@/components/assistant')).AssistantEntry!;
+
+      const { rerender } = render(<Entry pageReady={false} />, { wrapper: MemoryRouter });
+      await rootChunk.settle();
+      expect(screen.queryByText('panel')).not.toBeInTheDocument();
+      rerender(<Entry pageReady />);
+
+      expect(screen.getByText('panel')).toBeInTheDocument();
+    });
+  });
+
+  describe('the sign-out listener', () => {
+    it.each(['', 'TRUE', undefined])('is not registered when VITE_ASSISTANT_ENABLED is "%s"', async (value) => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', value);
+
+      await import('@/components/assistant');
+
+      expect(signOut.register).not.toHaveBeenCalled();
+    });
+
+    it('clears the stored conversations, registered as the module loads when enabled', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+
+      await import('@/components/assistant');
+      const { clearAssistantHistory } = await import('@/components/assistant/history-storage');
+
+      expect(signOut.register).toHaveBeenCalledExactlyOnceWith(clearAssistantHistory);
+    });
+  });
+
+  describe('the sign-in listener', () => {
+    it.each(['', 'TRUE', undefined])('is not registered when VITE_ASSISTANT_ENABLED is "%s"', async (value) => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', value);
+
+      await import('@/components/assistant');
+
+      expect(signIn.register).not.toHaveBeenCalled();
+    });
+
+    it("drops other accounts' conversations, registered as the module loads when enabled", async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+
+      await import('@/components/assistant');
+      const { keepAssistantHistoryOf } = await import('@/components/assistant/history-storage');
+
+      expect(signIn.register).toHaveBeenCalledExactlyOnceWith(keepAssistantHistoryOf);
     });
   });
 
@@ -149,17 +221,17 @@ describe('components/assistant build gate', () => {
       expect(result).toBeEmptyDOMElement();
     });
 
-    it('mount the lazy trigger inside a Suspense boundary when enabled', async () => {
+    it('show their buttons once the chunk has loaded when enabled', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       const { AssistantHeaderSlot, AssistantResultSlot } = await import('@/components/assistant');
-      // One at a time: React Testing Library drops the retry of a second root
-      // that suspends while the first one is still pending.
       render(<AssistantHeaderSlot />);
-      expect(await screen.findByRole('button', { name: 'header trigger' })).toBeInTheDocument();
-
       render(<AssistantResultSlot projectId="p1" />);
-      expect(await screen.findByRole('button', { name: 'result trigger p1' })).toBeInTheDocument();
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      await settleImports();
+
+      expect(screen.getByRole('button', { name: 'header trigger' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'result trigger p1' })).toBeInTheDocument();
     });
   });
 
@@ -182,13 +254,14 @@ describe('components/assistant build gate', () => {
       expect(container).toBeEmptyDOMElement();
     });
 
-    it('mounts the lazy privacy card inside a Suspense boundary when enabled', async () => {
+    it('shows the privacy card once its chunk has loaded when enabled', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       const { AssistantProfileSlot } = await import('@/components/assistant');
       render(<AssistantProfileSlot />);
+      await settleImports();
 
-      expect(await screen.findByText('privacy card')).toBeInTheDocument();
+      expect(screen.getByText('privacy card')).toBeInTheDocument();
     });
   });
 
@@ -198,12 +271,10 @@ describe('components/assistant build gate', () => {
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const { result } = renderHook(() => useAssistantGuide());
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await settleImports();
 
       expect(result.current).toBeNull();
-      expect(triggers.guideLoads).toBe(0);
+      expect(guideChunk.loads).toBe(0);
     });
 
     it('returns null while the chunk loads, then the guide module', async () => {
@@ -213,7 +284,7 @@ describe('components/assistant build gate', () => {
       const { result } = renderHook(() => useAssistantGuide());
 
       expect(result.current).toBeNull();
-      await waitFor(() => expect(result.current).not.toBeNull());
+      await guideChunk.settle();
       expect(result.current).toHaveProperty('AssistantDocsSection');
       expect(result.current).toHaveProperty('AssistantDocsNavLabel');
     });
@@ -225,22 +296,22 @@ describe('components/assistant build gate', () => {
       const first = renderHook(() => useAssistantGuide());
       const second = renderHook(() => useAssistantGuide());
 
-      await waitFor(() => expect(first.result.current).not.toBeNull());
-      await waitFor(() => expect(second.result.current).toBe(first.result.current));
-      expect(triggers.guideLoads).toBe(1);
+      await guideChunk.settle();
+
+      expect(first.result.current).not.toBeNull();
+      expect(second.result.current).toBe(first.result.current);
+      expect(guideChunk.loads).toBe(1);
     });
 
     it('stays null when the chunk fails to load, and reports it once', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-      triggers.guideFails = true;
+      guideFails = true;
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const first = renderHook(() => useAssistantGuide());
       const second = renderHook(() => useAssistantGuide());
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await guideChunk.settle();
 
       expect(first.result.current).toBeNull();
       expect(second.result.current).toBeNull();
@@ -255,15 +326,13 @@ describe('components/assistant build gate', () => {
 
     it('reports a failure that lands after the hook unmounted', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-      triggers.guideFails = true;
+      guideFails = true;
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const { unmount } = renderHook(() => useAssistantGuide());
       unmount();
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await guideChunk.settle();
 
       expect(sentry.captureException).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
@@ -271,22 +340,21 @@ describe('components/assistant build gate', () => {
 
     it('tries the import again on the next mount after a failed load', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-      triggers.guideFails = true;
+      guideFails = true;
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const failed = renderHook(() => useAssistantGuide());
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await guideChunk.settle();
       expect(failed.result.current).toBeNull();
       failed.unmount();
 
-      triggers.guideFails = false;
+      guideFails = false;
       const retried = renderHook(() => useAssistantGuide());
-      await waitFor(() => expect(retried.result.current).not.toBeNull());
+      await guideChunk.settle();
 
-      expect(triggers.guideLoads).toBe(2);
+      expect(retried.result.current).not.toBeNull();
+      expect(guideChunk.loads).toBe(2);
       expect(sentry.captureException).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
     });
@@ -296,7 +364,8 @@ describe('components/assistant build gate', () => {
 
       const { useAssistantGuide } = await import('@/components/assistant');
       const first = renderHook(() => useAssistantGuide());
-      await waitFor(() => expect(first.result.current).not.toBeNull());
+      await guideChunk.settle();
+      expect(first.result.current).not.toBeNull();
       first.unmount();
 
       const seen: unknown[] = [];
@@ -328,13 +397,33 @@ describe('components/assistant build gate', () => {
           <AssistantProfileSlot />
         </>
       );
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      });
+      await settleImports();
 
+      // All three reached the render that throws, so what follows is not the page before they loaded.
+      expect([...triggers.threw].sort()).toEqual(['header', 'profile', 'result']);
       expect(screen.getByText('page content')).toBeInTheDocument();
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      consoleError.mockRestore();
+    });
+  });
+
+  describe('a header slot whose button threw on one page', () => {
+    it('is tried again on the next page', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      triggers.throws = true;
+      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const { AssistantHeaderSlot } = await import('@/components/assistant');
+      const { rerender } = render(<AssistantHeaderSlot resetKey="/about" />);
+      await settleImports();
+      expect([...triggers.threw]).toEqual(['header']);
+
+      triggers.throws = false;
+      rerender(<AssistantHeaderSlot resetKey="/about" />);
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
+      rerender(<AssistantHeaderSlot resetKey="/faq" />);
+
+      expect(screen.getByRole('button', { name: 'header trigger' })).toBeInTheDocument();
       consoleError.mockRestore();
     });
   });
@@ -476,6 +565,120 @@ describe('components/assistant build gate', () => {
       result.current('project-9');
 
       expect(window.sessionStorage.getItem(KEY)).not.toBeNull();
+    });
+  });
+
+  describe('a project left, told between tabs', () => {
+    const PROJECT = '3f2a9c1e-7b4d-4e8a-9c2f-1a5b6d7e8f90';
+    const CHANNEL = 'become-assistant';
+    const LEFT = { type: 'project-left', projectId: PROJECT };
+
+    async function importHarness() {
+      const { AssistantProvider, useForgetAssistantProject, useProjectsLeftElsewhere } = await import(
+        '@/components/assistant'
+      );
+      const { useAssistantUI } = await import('@/contexts/AssistantUIContext');
+
+      function Harness() {
+        useProjectsLeftElsewhere();
+        const { projectId, openAssistant } = useAssistantUI();
+        const forget = useForgetAssistantProject();
+        return (
+          <>
+            <span data-testid="panel-project">{projectId ?? 'none'}</span>
+            <button onClick={() => openAssistant(PROJECT)}>open</button>
+            <button onClick={() => forget(PROJECT)}>forget</button>
+          </>
+        );
+      }
+      return () => (
+        <AssistantProvider>
+          <Harness />
+        </AssistantProvider>
+      );
+    }
+
+    beforeEach(() => {
+      FakeBroadcastChannel.reset();
+      vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('is heard by the listener of another tab', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      const Harness = await importHarness();
+      render(<Harness />);
+      // Another copy of the module, as another tab has one.
+      vi.resetModules();
+      const otherTab = await import('@/components/assistant/project-left-broadcast');
+      const heard = vi.fn();
+      const stopListening = otherTab.listenForProjectsLeft(heard);
+
+      await userEvent.click(screen.getByText('forget'));
+
+      expect(heard).toHaveBeenCalledExactlyOnceWith(PROJECT);
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
+      stopListening();
+    });
+
+    it('is not heard by the tab that announced it', async () => {
+      const { announceProjectLeft, listenForProjectsLeft } = await import(
+        '@/components/assistant/project-left-broadcast'
+      );
+      const heard = vi.fn();
+      const stopListening = listenForProjectsLeft(heard);
+
+      announceProjectLeft(PROJECT);
+
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
+      expect(heard).not.toHaveBeenCalled();
+      stopListening();
+    });
+
+    it('keeps one channel while the panel changes its project, and closes it with the listener', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      const Harness = await importHarness();
+      const { unmount } = render(<Harness />);
+      const channel = FakeBroadcastChannel.firstOpen(CHANNEL);
+      expect(channel).toBeDefined();
+      const otherTab = new FakeBroadcastChannel(CHANNEL);
+
+      await userEvent.click(screen.getByText('open'));
+      expect(FakeBroadcastChannel.firstOpen(CHANNEL)).toBe(channel);
+      expect(FakeBroadcastChannel.openCount(CHANNEL)).toBe(2);
+      // The listener knows the project the panel has now, not the one it was mounted with.
+      act(() => otherTab.postMessage(LEFT));
+      expect(screen.getByTestId('panel-project')).toHaveTextContent('none');
+
+      unmount();
+      expect(FakeBroadcastChannel.openCount(CHANNEL)).toBe(1);
+      otherTab.close();
+    });
+
+    it('is not posted by a tab that has no channel open', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      const Harness = await importHarness();
+      const { announceProjectLeft } = await import('@/components/assistant/project-left-broadcast');
+      const { unmount } = render(<Harness />);
+      unmount();
+
+      announceProjectLeft(PROJECT);
+
+      expect(FakeBroadcastChannel.posted).toEqual([]);
+    });
+
+    it('opens no channel and posts nothing in a build without the flag', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', '');
+      const Harness = await importHarness();
+      render(<Harness />);
+
+      await userEvent.click(screen.getByText('forget'));
+
+      expect(FakeBroadcastChannel.openCount(CHANNEL)).toBe(0);
+      expect(FakeBroadcastChannel.posted).toEqual([]);
     });
   });
 });

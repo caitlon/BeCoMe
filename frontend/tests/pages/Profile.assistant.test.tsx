@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen } from '@testing-library/react';
+import { settleImports } from '@tests/support/lazy-chunk';
 import { createUser } from '@tests/factories/user';
 
 vi.mock('react-router', async () => {
@@ -24,6 +25,8 @@ vi.mock('@/hooks/use-toast', () => ({
 
 const mockUser = createUser({ first_name: 'John', last_name: 'Doe' });
 vi.mock('@/contexts/AuthContext', () => ({
+  registerSignOutListener: () => () => {},
+  registerSignInListener: () => () => {},
   useAuth: () => ({
     user: mockUser,
     isLoading: false,
@@ -51,9 +54,10 @@ describe('Profile assistant privacy card', () => {
     const { render } = await import('@tests/utils');
 
     render(<Profile />);
+    await settleImports();
 
     expect(
-      await screen.findByRole('checkbox', {
+      screen.getByRole('checkbox', {
         name: "Hide my opinions from other members' assistant",
       })
     ).toBeInTheDocument();

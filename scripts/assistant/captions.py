@@ -24,11 +24,13 @@ from typing import Any
 from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 
+from api.assistant.errors import MissingFileError, SetupError
 from api.assistant.rag.chunkers import ChunkerConfig, split
 from api.assistant.rag.enrich import chunk_key
 from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.pipeline import load_captions, load_corpus
 from api.config import Settings, get_settings
+from api.error_hooks import install_process_hooks
 
 
 def _read_captions_or_empty(settings: Settings, repo_root: Path) -> dict[str, str]:
@@ -240,6 +242,8 @@ def _run_missing(args: argparse.Namespace, settings: Settings, repo_root: Path) 
     :param args: Parsed CLI arguments (strategy, size, overlap_pct, wave, out).
     :param settings: Application settings.
     :param repo_root: Repository root.
+    :raises MissingFileError: If the folder of args.out does not exist.
+    :raises SetupError: If args.out is a folder.
     """
     config = ChunkerConfig(strategy=args.strategy, size=args.size, overlap_pct=args.overlap_pct)
     documents = load_corpus(settings, repo_root, args.wave)
@@ -249,7 +253,13 @@ def _run_missing(args: argparse.Namespace, settings: Settings, repo_root: Path) 
     stale = len(captions.keys() - keys)
     print(f"{missing} of {total} chunks have no caption; {stale} captions match no chunk")
     if args.out:
-        Path(args.out).write_text(json.dumps(batch, ensure_ascii=False, indent=2), encoding="utf-8")
+        document = json.dumps(batch, ensure_ascii=False, indent=2)
+        try:
+            Path(args.out).write_text(document, encoding="utf-8")
+        except FileNotFoundError:
+            raise MissingFileError(f"the folder of --out does not exist: {args.out}") from None
+        except IsADirectoryError:
+            raise SetupError(f"--out is a folder, not a file: {args.out}") from None
 
 
 def _run_merge(new_captions: dict[str, str], settings: Settings, repo_root: Path) -> None:
@@ -312,4 +322,5 @@ def _main() -> None:
 
 
 if __name__ == "__main__":
+    install_process_hooks()
     _main()

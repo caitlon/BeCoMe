@@ -12,7 +12,6 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 
 from api.schemas.calculation import FuzzyNumberOutput
-from api.services.likert_verdict import derive_verdict
 from api.utils.photo_links import build_photo_url
 from src.models.fuzzy_number import triangular_centroid
 
@@ -87,25 +86,25 @@ class ExportResult(BaseModel):
     calculated_at: datetime
 
     @classmethod
-    def from_model(cls, project: "Project", result: "CalculationResult") -> "ExportResult":
+    def from_model(
+        cls,
+        result: "CalculationResult",
+        *,
+        likert_value: int | None,
+        likert_decision: str | None,
+    ) -> "ExportResult":
         """Build the result section from a calculation result model.
 
-        Takes the project as well because the Likert verdict is read off the scale at
-        export time rather than stored, so it cannot disagree with the project it belongs
-        to. That is the five-point reading of the compromise itself, and not the same
-        thing as :class:`~api.services.agreement_level.AgreementLevel`, which reads Δmax
-        against the width of the scale. This export deliberately carries only the former.
+        The Likert verdict is the five-point reading of the compromise itself, and not the
+        same thing as :class:`~api.schemas.calculation.AgreementLevel`, which reads the
+        maximum error against the width of the scale. This export deliberately carries only
+        the former.
 
-        :param project: Project the result belongs to.
         :param result: CalculationResult database model.
+        :param likert_value: Likert point of the best compromise, or None off that scale.
+        :param likert_decision: Text for that point, or None off that scale.
         :return: ExportResult with grouped fuzzy components.
         """
-        verdict = derive_verdict(
-            project,
-            result.best_compromise_lower,
-            result.best_compromise_peak,
-            result.best_compromise_upper,
-        )
         return cls(
             best_compromise=FuzzyNumberOutput.from_bounds(
                 result.best_compromise_lower,
@@ -124,8 +123,8 @@ class ExportResult(BaseModel):
             ),
             max_error=result.max_error,
             num_experts=result.num_experts,
-            likert_value=verdict.value if verdict else None,
-            likert_decision=verdict.decision if verdict else None,
+            likert_value=likert_value,
+            likert_decision=likert_decision,
             calculated_at=result.calculated_at,
         )
 
@@ -143,18 +142,16 @@ class ExportOwnedProject(BaseModel):
     result: ExportResult | None = None
 
     @classmethod
-    def from_model(
-        cls, project: "Project", result: "CalculationResult | None"
-    ) -> "ExportOwnedProject":
+    def from_model(cls, project: "Project", result: ExportResult | None) -> "ExportOwnedProject":
         """Build an owned-project section from a project model.
 
-        The cached result is passed explicitly (loaded via an outer join) so the
-        export assembles in a fixed number of queries instead of lazy-loading per
-        project.
+        The result section is passed explicitly (its cached row is loaded via an outer
+        join) so the export assembles in a fixed number of queries instead of lazy-loading
+        per project.
 
         :param project: Project database model.
-        :param result: Cached calculation result, or None when not computed yet.
-        :return: ExportOwnedProject including the cached result when present.
+        :param result: Result section, or None when not computed yet.
+        :return: ExportOwnedProject including the result section when present.
         """
         return cls(
             id=str(project.id),
@@ -164,7 +161,7 @@ class ExportOwnedProject(BaseModel):
             scale_max=project.scale_max,
             scale_unit=project.scale_unit,
             created_at=project.created_at,
-            result=ExportResult.from_model(project, result) if result else None,
+            result=result,
         )
 
 

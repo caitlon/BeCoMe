@@ -3,8 +3,12 @@
 Two layers keep request data out of the error tracker. :func:`data_collection` is the SDK's own
 setting for what it collects at all, and every key in it is set on purpose, because the SDK's
 defaults collect widely. Two hooks apply the exact allowlist again on what the SDK produced:
-:func:`scrub_request_data` for error events and :func:`scrub_span` for spans, so a setting that
+:func:`filter_event` for error events and :func:`scrub_span` for spans, so a setting that
 is dropped or a SDK default that moves does not let request data through unnoticed.
+
+A log record of a library keeps the words of its author and loses the values put into them
+(:mod:`api.foreign_records`): :func:`filter_event` does that for the event of such a record and
+:func:`filter_breadcrumb` for its breadcrumb.
 
 Only the request data listed here reaches the error tracker. Log records the SDK turns into
 breadcrumbs or event extras lose their ``ip`` field, which the access, auth, CSRF and
@@ -19,6 +23,7 @@ connection also gets the tag ``db.connection_failure``, a fixed reason label, an
 names.
 """
 
+import multiprocessing
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit, urlunsplit
 
@@ -31,9 +36,20 @@ from api.db.error_text import (
     safe_error_text,
     safe_message_text,
 )
+from api.error_hooks import LifespanFailedError
+from api.foreign_records import message_template, reduce_foreign_record
 
 if TYPE_CHECKING:
-    from sentry_sdk._types import DataCollectionUserOptions, Event, Hint, SpanJSON
+    from logging import LogRecord
+
+    from sentry_sdk._types import (
+        Breadcrumb,
+        BreadcrumbHint,
+        DataCollectionUserOptions,
+        Event,
+        Hint,
+        SpanJSON,
+    )
 
 # Compared in lower case. Any other header can carry credentials, client addresses or tokens.
 ALLOWED_REQUEST_HEADERS = frozenset({"host", "accept", "content-type", "content-length"})
@@ -77,6 +93,19 @@ _DROPPED_SPAN_ATTRIBUTES = frozenset(
 _SPAN_USER_PREFIX = "user."
 # The address of the request or of an outgoing call; the query and fragment are cut off.
 _SPAN_URL_ATTRIBUTE = "url.full"
+
+
+# The logger uvicorn writes the traceback text of a failed or cancelled lifespan to, the last
+# lines of that text, and what uvicorn says after it.
+_SERVER_LOGGER = "uvicorn.error"
+_STAND_IN_LINE = (
+    f"{LifespanFailedError.__module__}.{LifespanFailedError.__qualname__}: "
+    f"{LifespanFailedError.MESSAGE}"
+)
+_CANCELLED_LINE = "asyncio.exceptions.CancelledError"
+_SERVER_EXIT_LINES = frozenset(
+    {"Application startup failed. Exiting.", "Application shutdown failed. Exiting."}
+)
 
 
 def data_collection() -> "DataCollectionUserOptions":
@@ -258,22 +287,21 @@ def _reduce_exception_values(event: "Event", hint: "Hint") -> None:
 def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     """Reduce the request data of an event to what the error tracker may receive.
 
-    Used as ``before_send``, the hook every event of the SDK passes, the logging integration's and
-    the SDK's unraisable-exception hook's included (that hook handles unraisable exceptions outside
-    the app's lifespan; inside it the app's own hook logs them and the logging integration reports
-    them). Keeps the request headers named in ``ALLOWED_REQUEST_HEADERS``, drops cookies, body,
-    environment and query string, removes the client address from the user, and removes the ``ip``
-    field from the data of log breadcrumbs and from the event extras. In the breadcrumb of an
-    outgoing request it cuts the credentials, the query and the fragment off ``url`` and
-    ``url.full``, drops such an address when it cannot be parsed, and drops ``http.query``,
-    ``http.fragment``, ``url.query`` and ``url.fragment``. It also sets the ``value`` of every
-    exception in the event to the empty string, except two kinds. A database error keeps the first
-    line of the message cut at the first quote mark, plus the SQLSTATE and the constraint, table and
-    column names; the ``DETAIL`` line and the SQL statement are dropped. An exception of a class
-    marked with :func:`api.db.error_text.keeps_its_message` keeps the first line of its message. A
-    failed connection also sets the tag ``db.connection_failure`` to a fixed reason label. An event
-    without a request, or with fields of an unexpected type, is passed through otherwise unchanged,
-    so the filter never raises and never drops an event.
+    Called by :func:`filter_event` for every event it keeps, the logging integration's and the SDK's
+    unraisable-exception hook's included. Keeps the request headers named in
+    ``ALLOWED_REQUEST_HEADERS``, drops cookies, body, environment and query string, removes the
+    client address from the user, and removes the ``ip`` field from the data of log breadcrumbs and
+    from the event extras. In the breadcrumb of an outgoing request it cuts the credentials, the
+    query and the fragment off ``url`` and ``url.full``, drops such an address when it cannot be
+    parsed, and drops ``http.query``, ``http.fragment``, ``url.query`` and ``url.fragment``. It also
+    sets the ``value`` of every exception in the event to the empty string, except two kinds. A
+    database error keeps the first line of the message cut at the first quote mark, plus the
+    SQLSTATE and the constraint, table and column names; the ``DETAIL`` line and the SQL statement
+    are dropped. An exception of a class marked with :func:`api.db.error_text.keeps_its_message`
+    keeps the first line of its message. A failed connection also sets the tag
+    ``db.connection_failure`` to a fixed reason label. An event without a request, or with fields of
+    an unexpected type, is passed through otherwise unchanged, so the filter never raises and never
+    drops an event.
 
     :param event: The event the SDK is about to send, modified in place.
     :param hint: SDK hint for the event; its ``exc_info`` is used to find the database errors and
@@ -301,6 +329,110 @@ def scrub_request_data(event: "Event", hint: "Hint") -> "Event":
     _drop_log_address(event.get("extra"))
     _reduce_exception_values(event, hint)
     return event
+
+
+def _repeats_a_reported_failure(hint: "Hint") -> bool:
+    """Tell whether an event repeats a failed start or stop that has an event of its own.
+
+    The lifespan logs such a failure with its original exception, and that record is the event
+    to keep. Three more would follow it: the SDK's middleware captures the exception raised in
+    its place, uvicorn logs that exception's traceback as text, and then a line that it is
+    exiting. That line names no failure and always follows a record that does.
+
+    When an exception ends the server, uvicorn logs the traceback of the cancelled lifespan the
+    same way. Only a lifespan cancelled while it serves lets the cancellation out: during the
+    start and the stop it is logged as the failure. The exception that ended the server is
+    captured on its way out of the process, so the cancellation is a repeat too, but not in a
+    worker process of a server with several workers: ``multiprocessing`` prints the exception
+    there and nothing captures it.
+
+    :param hint: SDK hint for the event.
+    :return: ``True`` for one of those events; ``False`` for any other, whatever it holds.
+    """
+    exc_info = hint.get("exc_info")
+    if exc_info and isinstance(exc_info[1], LifespanFailedError):
+        return True
+    record = hint.get("log_record")
+    if record is None or record.name != _SERVER_LOGGER or record.exc_info:
+        return False
+    text = record.getMessage().rstrip()
+    if text in _SERVER_EXIT_LINES:
+        return True
+    last_line = text.rpartition("\n")[2]
+    if last_line == _STAND_IN_LINE:
+        return True
+    cancelled = last_line.partition(": ")[0] == _CANCELLED_LINE
+    return cancelled and multiprocessing.parent_process() is None
+
+
+def _reduced_record(hint: "Hint | BreadcrumbHint") -> "LogRecord | None":
+    """Return the reduced copy of the library record behind an event or a breadcrumb.
+
+    :param hint: SDK hint, which names the record the logging integration read.
+    :return: The copy, or ``None`` for a record that is sent as it is and when there is none.
+    """
+    record = hint.get("log_record")
+    if record is None:
+        return None
+    reduced = reduce_foreign_record(record)
+    return None if reduced is record else reduced
+
+
+def _keep_fields_of(record: "LogRecord", fields: object) -> dict[str, object]:
+    """Return the entries of ``fields`` that ``record`` still has as attributes."""
+    if not isinstance(fields, dict):
+        return {}
+    return {name: value for name, value in fields.items() if name in vars(record)}
+
+
+def filter_breadcrumb(crumb: "Breadcrumb", hint: "BreadcrumbHint") -> "Breadcrumb":
+    """Reduce the breadcrumb of a library's log record as the log handlers reduce the record.
+
+    Used as ``before_breadcrumb``, because only here is the record at hand: an event holds the
+    finished text of its breadcrumbs.
+
+    :param crumb: The breadcrumb the SDK is about to keep, modified in place.
+    :param hint: SDK hint for the breadcrumb.
+    :return: The same breadcrumb.
+    """
+    record = _reduced_record(hint)
+    if record is not None:
+        crumb["message"] = record.getMessage()
+        crumb["data"] = _keep_fields_of(record, crumb.get("data"))
+    return crumb
+
+
+def _reduce_library_event(event: "Event", hint: "Hint") -> None:
+    """Reduce the event of a library's log record as the log handlers reduce the record.
+
+    The tracker groups events without a stack trace by ``logentry.message``. So that field is the
+    template after the logger's name when there is one: with the line number in it, an update of
+    the library would start a new issue, and without the name two libraries could share one.
+    """
+    record = _reduced_record(hint)
+    if record is not None:
+        text = record.getMessage()
+        template = message_template(hint["log_record"])
+        title = text if template is None else f"{record.name}: {template}"
+        event["logentry"] = {"message": title, "formatted": text, "params": []}
+        event["extra"] = _keep_fields_of(record, event.get("extra"))
+
+
+def filter_event(event: "Event", hint: "Hint") -> "Event | None":
+    """Reduce an event to what the error tracker may receive, or drop a repeat.
+
+    Used as ``before_send``, the hook every event of the SDK passes.
+
+    :param event: The event the SDK is about to send, modified in place.
+    :param hint: SDK hint for the event.
+    :return: The event, reduced by :func:`scrub_request_data` and, when a library logged it, to
+        the library's own words; or ``None`` when it repeats a failed start or stop that is
+        already reported.
+    """
+    if _repeats_a_reported_failure(hint):
+        return None
+    _reduce_library_event(event, hint)
+    return scrub_request_data(event, hint)
 
 
 def _without_credentials_or_query(url: object) -> str | None:

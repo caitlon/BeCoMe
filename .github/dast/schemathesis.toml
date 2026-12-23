@@ -1,4 +1,4 @@
-# Schemathesis configuration for the DAST workflow (Schemathesis 4.34.2).
+# Schemathesis configuration for the DAST workflow; scripts/dast/pyproject.toml pins the release.
 #
 # Two users log in through the Web Fuzzing Commons auth file that fixtures.py writes into
 # dast-out/ at run time, because the passwords are made up per run and never committed. The

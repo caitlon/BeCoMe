@@ -1,9 +1,8 @@
 """Tests of what the app's Sentry set-up does around the SDK, through the envelopes it sends.
 
 The set-up passes a logging integration, switches four integrations off, attaches no stack to a
-message and relies on the SDK's own integrations for dropping a duplicate event and, outside the
-app's lifespan, for the unraisable-exception hook (inside it ``api/error_hooks.py`` logs an
-unraisable exception and the logging integration reports it). Each test starts Sentry with the
+message and relies on the SDK's own integrations for dropping a duplicate event and for reporting
+an unraisable exception. Each test starts Sentry with the
 app's own initialisation, hooks included, on a transport that keeps every envelope.
 """
 
@@ -26,7 +25,7 @@ from sentry_sdk.integrations.unraisablehook import _make_unraisable
 from tests.shared.helpers import captured_log_records
 from tests.shared.sentry_capture import KeepEnvelopes
 
-_LOGGER = "sentry_probe"
+_LOGGER = "api.sentry_probe"
 _ADDRESS = "203.0.113.5"
 
 

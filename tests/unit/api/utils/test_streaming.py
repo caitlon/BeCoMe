@@ -7,7 +7,7 @@ import anyio
 import pytest
 from starlette.requests import ClientDisconnect
 
-from api.services.storage.stored_object import StoredObject
+from api.utils.stored_object import StoredObject
 from api.utils.streaming import StoredObjectResponse
 
 PAYLOAD = b"0123456789abcdef"

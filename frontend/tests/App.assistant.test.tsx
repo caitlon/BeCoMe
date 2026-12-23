@@ -1,11 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { settleImports } from '@tests/support/lazy-chunk';
+import { deferred } from '@tests/support/deferred';
 
 vi.mock('@/pages/Landing', () => ({ default: () => <div data-testid="landing" /> }));
 vi.mock('@/contexts/AuthContext', () => ({
+  registerSignOutListener: () => () => {},
+  registerSignInListener: () => () => {},
   AuthProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+  useAuth: () => ({ isAuthenticated: false }),
 }));
+vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
 const root = vi.hoisted(() => ({ throws: false }));
 vi.mock('@/components/assistant/AssistantRoot', async () => {
   const { useLocation } = await import('react-router');
@@ -26,6 +32,8 @@ describe('App assistant mount', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.doUnmock('@/pages/About');
+    globalThis.history.pushState({}, '', '/');
   });
 
   it('mounts the assistant inside the router and outside the routes in a build with the flag', async () => {
@@ -33,9 +41,33 @@ describe('App assistant mount', () => {
     const { default: App } = await import('@/App');
 
     render(<App />);
+    await settleImports();
 
-    expect(await screen.findByTestId('assistant-root')).toHaveTextContent('/');
+    expect(screen.getByTestId('assistant-root')).toHaveTextContent('/');
     expect(screen.getByTestId('landing')).toBeInTheDocument();
+  });
+
+  it("does not wait for the page's chunk where there is no server HTML to hydrate", async () => {
+    vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+    const pageChunk = deferred<void>();
+    vi.doMock('@/pages/About', async () => {
+      await pageChunk.promise;
+      return { default: () => <div data-testid="about" /> };
+    });
+    globalThis.history.pushState({}, '', '/about');
+    const { default: App } = await import('@/App');
+
+    render(<App />);
+    await act(async () => {
+      await import('@/components/assistant/AssistantRoot');
+    });
+
+    expect(screen.getByTestId('assistant-root')).toHaveTextContent('/about');
+    expect(screen.queryByTestId('about')).not.toBeInTheDocument();
+    await act(async () => {
+      pageChunk.resolve();
+      await import('@/pages/About');
+    });
   });
 
   it('keeps the app on screen when the assistant fails to render', async () => {
@@ -45,10 +77,12 @@ describe('App assistant mount', () => {
     const { default: App } = await import('@/App');
 
     render(<App />);
+    await settleImports();
 
-    expect(await screen.findByTestId('landing')).toBeInTheDocument();
+    expect(screen.getByTestId('landing')).toBeInTheDocument();
     expect(screen.queryByTestId('assistant-root')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(consoleError).toHaveBeenCalledWith('[ERROR] React rendering error', expect.objectContaining({ error: 'panel failed' }));
     consoleError.mockRestore();
   });
 
@@ -57,8 +91,9 @@ describe('App assistant mount', () => {
     const { default: App } = await import('@/App');
 
     render(<App />);
+    await settleImports();
 
-    expect(await screen.findByTestId('landing')).toBeInTheDocument();
+    expect(screen.getByTestId('landing')).toBeInTheDocument();
     expect(screen.queryByTestId('assistant-root')).not.toBeInTheDocument();
   });
 });

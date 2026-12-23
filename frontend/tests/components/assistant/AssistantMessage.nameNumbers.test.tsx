@@ -27,10 +27,16 @@ describe('AssistantMessage name-number lines', () => {
   });
 
   it('shows one line per list with its numbers', () => {
-    renderChecks({ ...passing, project_name_numbers: ['2026', '3'], expert_name_numbers: ['7'] });
+    renderChecks({
+      ...passing,
+      project_name_numbers: ['2026', '3'],
+      expert_name_numbers: ['7'],
+      scale_unit_numbers: ['1000'],
+    });
 
     expect(screen.getByText('From the project name, not the data: 2026, 3')).toBeInTheDocument();
     expect(screen.getByText("From an expert's name, not the data: 7")).toBeInTheDocument();
+    expect(screen.getByText('From the scale unit, not the data: 1000')).toBeInTheDocument();
   });
 
   it('shows only the list that is not empty', () => {
@@ -38,13 +44,22 @@ describe('AssistantMessage name-number lines', () => {
 
     expect(screen.getByText('From the project name, not the data: 2026')).toBeInTheDocument();
     expect(screen.queryByText(/From an expert's name/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/From the scale unit/)).not.toBeInTheDocument();
+  });
+
+  it('shows the scale unit line alone when only its list is filled', () => {
+    renderChecks({ ...passing, project_name_numbers: [], expert_name_numbers: [], scale_unit_numbers: ['1000'] });
+
+    expect(screen.getByText('From the scale unit, not the data: 1000')).toBeInTheDocument();
+    expect(screen.queryByText(/From the project name/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/From an expert's name/)).not.toBeInTheDocument();
   });
 
   it.each([
     ['absent', {}],
-    ['empty', { project_name_numbers: [], expert_name_numbers: [] }],
-    ['not arrays', { project_name_numbers: '2026', expert_name_numbers: { 0: '7' } }],
-    ['null', { project_name_numbers: null, expert_name_numbers: null }],
+    ['empty', { project_name_numbers: [], expert_name_numbers: [], scale_unit_numbers: [] }],
+    ['not arrays', { project_name_numbers: '2026', expert_name_numbers: { 0: '7' }, scale_unit_numbers: 1000 }],
+    ['null', { project_name_numbers: null, expert_name_numbers: null, scale_unit_numbers: null }],
   ])('renders no name-number line when the lists are %s', (_label, lists) => {
     renderChecks({ ...passing, ...lists });
 
@@ -58,11 +73,34 @@ describe('AssistantMessage name-number lines', () => {
       ungrounded_numbers: ['17'],
       project_name_numbers: ['2026'],
       expert_name_numbers: ['7'],
+      scale_unit_numbers: ['1000'],
     });
 
     expect(screen.getByText('Numbers not confirmed by the sources: 17')).toBeInTheDocument();
     expect(screen.getByText('From the project name, not the data: 2026')).toBeInTheDocument();
     expect(screen.getByText("From an expert's name, not the data: 7")).toBeInTheDocument();
+    expect(screen.getByText('From the scale unit, not the data: 1000')).toBeInTheDocument();
+  });
+
+  it('shows the warning first, then the project name, expert name and scale unit lines', () => {
+    renderChecks({
+      citations_valid: true,
+      numbers_grounded: false,
+      ungrounded_numbers: ['17'],
+      scale_unit_numbers: ['1000'],
+      expert_name_numbers: ['7'],
+      project_name_numbers: ['2026'],
+    });
+
+    const shown = screen
+      .getAllByText(/^(Numbers not confirmed|From (the|an) )/)
+      .map((element) => element.textContent);
+    expect(shown).toEqual([
+      'Numbers not confirmed by the sources: 17',
+      'From the project name, not the data: 2026',
+      "From an expert's name, not the data: 7",
+      'From the scale unit, not the data: 1000',
+    ]);
   });
 
   it('does not style the lines as warnings', () => {
@@ -72,11 +110,16 @@ describe('AssistantMessage name-number lines', () => {
       ungrounded_numbers: ['17'],
       project_name_numbers: ['2026'],
       expert_name_numbers: ['7'],
+      scale_unit_numbers: ['1000'],
     });
 
     const warning = screen.getByText('Numbers not confirmed by the sources: 17').closest('p');
     expect(warning).toHaveClass('text-warning');
-    for (const text of ['From the project name, not the data: 2026', "From an expert's name, not the data: 7"]) {
+    for (const text of [
+      'From the project name, not the data: 2026',
+      "From an expert's name, not the data: 7",
+      'From the scale unit, not the data: 1000',
+    ]) {
       const line = screen.getByText(text).closest('p');
       expect(line).toHaveClass('text-foreground');
       expect(line).not.toHaveClass('text-warning');
@@ -87,9 +130,15 @@ describe('AssistantMessage name-number lines', () => {
 
   it('shows the lines in Czech', async () => {
     await i18n.changeLanguage('cs');
-    renderChecks({ ...passing, project_name_numbers: ['2026'], expert_name_numbers: ['7'] });
+    renderChecks({
+      ...passing,
+      project_name_numbers: ['2026'],
+      expert_name_numbers: ['7'],
+      scale_unit_numbers: ['1000'],
+    });
 
     expect(screen.getByText('Z názvu projektu, ne z dat: 2026')).toBeInTheDocument();
     expect(screen.getByText('Z jména experta, ne z dat: 7')).toBeInTheDocument();
+    expect(screen.getByText('Z jednotky škály, ne z dat: 1000')).toBeInTheDocument();
   });
 });

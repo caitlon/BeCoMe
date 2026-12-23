@@ -6,16 +6,19 @@ to the drain's index, a refusal raised as ``HTTPException`` reaches FastAPI's ow
 which logs nothing, and a setting missing from the example env files is invisible to
 whoever deploys. A reviewer cannot be relied on to notice an absence, so these tests do.
 
-The raise rule covers ``api/routes/`` and the log rule covers literal ``logger.<level>(...)``
-calls. A setting's allowlist entry carries the reason; a stale entry fails too.
+The raise rule covers ``api/routes/``, ``api/dependencies.py`` and ``api/current_user.py``,
+and the log rule covers literal ``logger.<level>(...)`` calls. An allowlist entry carries the
+reason; a stale entry fails too.
 """
 
 import ast
 import re
 from collections.abc import Iterator
 from pathlib import Path
-from typing import get_origin
+from textwrap import dedent
+from typing import NamedTuple, get_origin
 
+import pytest
 from fastapi.dependencies.models import Dependant
 from fastapi.openapi.utils import get_openapi
 from fastapi.routing import APIRoute
@@ -26,10 +29,35 @@ from tests.unit.api.test_route_authorization import _api_routes, _route_key
 
 ROOT = Path(__file__).resolve().parents[3]
 API_ROOT = ROOT / "api"
+DEPENDENCY_MODULES = (API_ROOT / "dependencies.py", API_ROOT / "current_user.py")
+FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 LOG_METHODS = frozenset({"debug", "info", "warning", "error", "exception", "critical", "log"})
 MIN_LOG_CALLS = 100
 MIN_HTTP_RAISES = 10
 MIN_SETTINGS = 50
+HANDLER_SNIPPET = """
+def route():
+    try:
+        decode()
+    except {caught} as e:
+        raise HTTPException(401) from e
+"""
+
+# Raises that need no record before them, keyed "<file>:<function>:<raised expression>".
+RAISES_NEEDING_NO_RECORD: dict[str, str] = {
+    "api/routes/assistant.py:_frame:item": (
+        "Passes on an exception the stream's queue carried; the except around it frames it "
+        "through _error_frame, which logs it unless the service already has."
+    ),
+}
+
+# Handlers whose direct raises need no record of their own, keyed (file, caught class).
+LOGGED_ON_CONSTRUCTION: dict[tuple[str, str], str] = {
+    ("api/current_user.py", "TokenError"): (
+        "_reject in api/auth/jwt.py logs token_rejected when it builds the error, so a second "
+        "record would double it."
+    ),
+}
 
 # Settings with no example line, with why none belongs there: an example line invites
 # setting the variable, which is wrong or moot for each of these.
@@ -112,17 +140,101 @@ def _list_routes() -> list[APIRoute]:
     return [r for r in gets if get_origin(r.response_model) is list]
 
 
-def _http_raises(
-    node: ast.AST, func: ast.FunctionDef | ast.AsyncFunctionDef | None = None
-) -> Iterator[tuple[ast.FunctionDef | ast.AsyncFunctionDef, ast.Raise, list[ast.stmt]]]:
-    """Yield each ``raise HTTPException(...)`` with its function and the statements before it.
+class _Raise(NamedTuple):
+    """One ``raise`` inside a function, as the guard reads it.
 
-    Known limits: a log in an earlier branch of the same block counts as logged, and
-    ``raise exc`` of a pre-built exception is not seen.
+    ``raised`` is the class name, None when the source does not name one. ``handler`` is the
+    class of the ``except`` whose body holds the statement directly. ``logged`` says whether
+    a record covers the raise.
+    """
+
+    function: str
+    line: int
+    expression: str
+    raised: str | None
+    handler: str | None
+    logged: bool
+
+    @property
+    def needs_record(self) -> bool:
+        """Report whether a record must cover the raise.
+
+        :return: True for ``HTTPException``, and for an expression that names no class, which
+            may carry one.
+        """
+        return self.raised in (None, "HTTPException")
+
+
+def _class_name(expr: ast.expr | None) -> str | None:
+    """Name the class an expression names or constructs.
+
+    :param expr: ``X``, ``mod.X`` or a call of either.
+    :return: ``X`` when it is written like a class, else None. An all-uppercase name is a
+        constant and may hold an instance.
+    """
+    if isinstance(expr, ast.Call):
+        expr = expr.func
+    name = getattr(expr, "id", None) or getattr(expr, "attr", None)
+    return name if name and name[0].isupper() and not name.isupper() else None
+
+
+def _logging_functions(body: list[ast.stmt]) -> set[str]:
+    """Name the functions defined in a module or class body that hold a logger call.
+
+    :param body: The statements of the module or class.
+    :return: Their names.
+    """
+    return {fn.name for fn in body if isinstance(fn, FUNCTION_NODES) and any(_logger_calls(fn))}
+
+
+def _logs(stmt: ast.stmt, helpers: set[str], methods: set[str]) -> bool:
+    """Report whether a simple statement holds a logger call or a call of a function that logs.
+
+    A statement with a block of its own (``if``, ``try``, ``def`` and the like) never counts,
+    since its block need not run.
+
+    :param stmt: A statement.
+    :param helpers: Module-level functions of the same module that log.
+    :param methods: Methods of the enclosing class that log.
+    :return: True when the statement is simple and something in it logs.
+    """
+    if {"body", "cases"} & set(stmt._fields):
+        return False
+    if any(_logger_calls(stmt)):
+        return True
+    for node in ast.walk(stmt):
+        if not isinstance(node, ast.Call):
+            continue
+        match node.func:
+            case ast.Name(id=name) if name in helpers:
+                return True
+            case ast.Attribute(value=ast.Name(id="self" | "cls"), attr=name) if name in methods:
+                return True
+    return False
+
+
+def _raise_sites(
+    node: ast.AST,
+    func: ast.FunctionDef | ast.AsyncFunctionDef | None = None,
+    cls: ast.ClassDef | None = None,
+) -> Iterator[
+    tuple[
+        ast.FunctionDef | ast.AsyncFunctionDef,
+        ast.ClassDef | None,
+        ast.Raise,
+        list[ast.stmt],
+        str | None,
+    ]
+]:
+    """Yield each ``raise`` of an exception inside a function, with what surrounds it.
+
+    A bare ``raise`` re-raises what something else raised, so it is not yielded.
 
     :param node: Node to walk.
     :param func: The function enclosing ``node``, if any.
-    :return: Iterator of ``(innermost function, raise, earlier statements of the same block)``.
+    :param cls: The class enclosing ``node``, if any.
+    :return: Iterator of ``(innermost function, enclosing class, raise, earlier statements of
+        the same block, class of the except whose body the block is)``.
     """
     for _, value in ast.iter_fields(node):
         if not isinstance(value, list):
@@ -130,50 +242,110 @@ def _http_raises(
         for i, child in enumerate(value):
             if not isinstance(child, ast.AST):
                 continue
-            if isinstance(child, ast.Raise) and func is not None:
-                exc = child.exc
-                if isinstance(exc, ast.Call) and (
-                    getattr(exc.func, "id", None) == "HTTPException"
-                    or getattr(exc.func, "attr", None) == "HTTPException"
-                ):
-                    yield func, child, value[:i]
-            inner = child if isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef) else func
-            yield from _http_raises(child, inner)
-
-
-def _unlogged_raises() -> tuple[int, dict[str, list[int]]]:
-    """Find route raises of ``HTTPException`` with no log call before them in their block.
-
-    A raise counts as logged when an earlier statement of the same block (the branch or
-    ``except`` body holding the raise) contains a ``logger.<level>(...)`` call or a call
-    to a module-level function of the same module that contains one (``users.py`` logs
-    through such helpers). A log in another branch does not cover the raise.
-
-    :return: The number of raises seen, and ``<file>:<function>`` mapped to the line numbers of
-        its unlogged raises.
-    """
-    total = 0
-    found: dict[str, list[int]] = {}
-    for path in sorted((API_ROOT / "routes").rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        helpers = {
-            fn.name
-            for fn in tree.body
-            if isinstance(fn, ast.FunctionDef | ast.AsyncFunctionDef) and any(_logger_calls(fn))
-        }
-        for func, raised, before in _http_raises(tree):
-            total += 1
-            logged = any(
-                any(_logger_calls(stmt))
-                or any(
-                    isinstance(n, ast.Call) and getattr(n.func, "id", None) in helpers
-                    for n in ast.walk(stmt)
-                )
-                for stmt in before
+            if isinstance(child, ast.Raise) and child.exc is not None and func is not None:
+                handler = _class_name(node.type) if isinstance(node, ast.ExceptHandler) else None
+                yield func, cls, child, value[:i], handler
+            yield from _raise_sites(
+                child,
+                child if isinstance(child, FUNCTION_NODES) else func,
+                child if isinstance(child, ast.ClassDef) else cls,
             )
-            if not logged:
-                found.setdefault(f"{_relative(path)}:{func.name}", []).append(raised.lineno)
-    return total, found
+
+
+def _judge(tree: ast.Module, file: str) -> Iterator[_Raise]:
+    """Judge every ``raise`` inside the functions of one module.
+
+    A name written like a class, or a call of one, raises that class. Any other expression
+    may carry an ``HTTPException``, so it is held to the same rule.
+
+    A raise is covered by an earlier simple statement of the same block (the branch or
+    ``except`` body holding it) that holds a ``logger.<level>(...)`` call, a call of a
+    module-level function of the same module that holds one, or ``self.<m>(...)`` /
+    ``cls.<m>(...)`` of a method of the enclosing class that holds one. A direct statement of
+    an ``except`` listed in LOGGED_ON_CONSTRUCTION is covered too.
+
+    Known limits: a helper that logs on only some of its paths still counts, and so does an
+    expression that logs conditionally; a ``raise`` outside a function is not seen.
+
+    :param tree: The parsed module.
+    :param file: Its path relative to the repository root.
+    :return: Iterator over the judged raises.
+    """
+    helpers = _logging_functions(tree.body)
+    for func, cls, node, before, handler in _raise_sites(tree):
+        exc = node.exc
+        assert exc is not None
+        methods = _logging_functions(cls.body) if cls else set()
+        logged = (file, handler) in LOGGED_ON_CONSTRUCTION or any(
+            _logs(stmt, helpers, methods) for stmt in before
+        )
+        yield _Raise(func.name, node.lineno, ast.unparse(exc), _class_name(exc), handler, logged)
+
+
+def _walked_modules() -> list[Path]:
+    """List the modules the raise rule reads.
+
+    :return: Every route module, and the dependency modules.
+    """
+    return [*sorted((API_ROOT / "routes").rglob("*.py")), *DEPENDENCY_MODULES]
+
+
+def _judged_raises() -> dict[str, list[_Raise]]:
+    """Judge the raises of every walked module.
+
+    A dependency module that is gone fails the read, so the guard cannot skip it silently.
+
+    :return: Each file mapped to its judged raises.
+    """
+    return {
+        _relative(path): list(_judge(ast.parse(path.read_text(encoding="utf-8")), _relative(path)))
+        for path in _walked_modules()
+    }
+
+
+def _unlogged_raises(judged: dict[str, list[_Raise]]) -> dict[str, list[int]]:
+    """Key the raises that lack a record the way RAISES_NEEDING_NO_RECORD does.
+
+    :param judged: Each file mapped to its judged raises.
+    :return: ``<file>:<function>:<raised expression>`` mapped to the lines.
+    """
+    found: dict[str, list[int]] = {}
+    for file, raises in judged.items():
+        for r in raises:
+            if r.needs_record and not r.logged:
+                found.setdefault(f"{file}:{r.function}:{r.expression}", []).append(r.line)
+    return found
+
+
+def _builds_or_raises(node: ast.AST, name: str) -> bool:
+    """Report whether a node calls or raises the class of that name.
+
+    :param node: Any node.
+    :param name: The class name.
+    :return: True for ``name(...)`` or ``raise name``, bare or behind a module.
+    """
+    if isinstance(node, ast.Raise):
+        return _class_name(node.exc) == name
+    return isinstance(node, ast.Call) and _class_name(node) == name
+
+
+def _hides(node: ast.AST, name: str) -> bool:
+    """Report whether a node subclasses or renames the class of that name.
+
+    :param node: Any node.
+    :param name: The class name, which the rules match by.
+    :return: True for ``class X(name)``, ``import name as X`` and ``X = name``, a tuple or an
+        annotated assignment included.
+    """
+    match node:
+        case ast.ClassDef(bases=bases):
+            return any(_class_name(base) == name for base in bases)
+        case ast.alias(name=imported, asname=str(asname)):
+            return imported == name != asname
+        case ast.Assign(value=value) | ast.AnnAssign(value=ast.expr() as value):
+            values = value.elts if isinstance(value, ast.Tuple) else [value]
+            return any(_class_name(v) == name for v in values if not isinstance(v, ast.Call))
+    return False
 
 
 def _settings_env_names() -> set[str]:
@@ -271,17 +443,367 @@ class TestRoutesThatRaiseHttpExceptionLog:
 
     def test_every_http_exception_raise_is_preceded_by_a_log(self):
         """
-        GIVEN every ``raise HTTPException`` in api/routes
-        WHEN the statements before it in the same block are searched
-        THEN they hold a logger call or a call to a same-module helper that logs
+        GIVEN every ``raise`` in the routes and the dependency modules that is, or may be,
+            an HTTPException
+        WHEN what precedes it is searched for a record
+        THEN a record covers it, by the rules of ``_judge``, or RAISES_NEEDING_NO_RECORD says
+            why none is needed
 
         FastAPI's own handler logs nothing, so without this a refusal leaves no trace.
         Raise a ``BeCoMeAPIError`` subclass instead, or log before raising.
         """
-        total, unlogged = _unlogged_raises()
+        judged = _judged_raises()
+        refusals = {
+            file: sum(r.raised == "HTTPException" for r in raises)
+            for file, raises in judged.items()
+        }
+        dependencies = {_relative(path) for path in DEPENDENCY_MODULES}
+        in_routes = sum(n for file, n in refusals.items() if file not in dependencies)
+        silent = sorted(file for file in dependencies if not refusals[file])
+        unlogged = {
+            key: lines
+            for key, lines in _unlogged_raises(judged).items()
+            if key not in RAISES_NEEDING_NO_RECORD
+        }
 
-        assert total >= MIN_HTTP_RAISES, f"only {total} HTTPException raises found, walker broken"
-        assert not unlogged, f"HTTPException raised with no log before it: {unlogged}"
+        assert in_routes >= MIN_HTTP_RAISES, f"only {in_routes} raises in routes, walker broken"
+        assert not silent, f"no HTTPException raise found in {silent}, walker broken"
+        assert not unlogged, f"HTTPException may be raised with no log before it: {unlogged}"
+
+    def test_the_exemption_lists_have_no_stale_entries(self):
+        """
+        GIVEN the two exemption lists of the raise rule
+        WHEN they are matched against the raises in the code
+        THEN each entry still matches one
+        """
+        judged = _judged_raises()
+        handled = {
+            (file, r.handler) for file, raises in judged.items() for r in raises if r.needs_record
+        }
+
+        stale_raises = sorted(RAISES_NEEDING_NO_RECORD.keys() - _unlogged_raises(judged).keys())
+        stale_handlers = sorted(LOGGED_ON_CONSTRUCTION.keys() - handled)
+
+        assert not stale_raises, f"RAISES_NEEDING_NO_RECORD matching no raise: {stale_raises}"
+        assert not stale_handlers, f"handlers holding no such raise: {stale_handlers}"
+
+    def test_no_other_module_raises_http_exception(self):
+        """
+        GIVEN every module under api/ that the raise rule does not read
+        WHEN its calls and raises are searched
+        THEN none is of HTTPException, so a new module cannot slip past the rule
+        """
+        walked = set(_walked_modules())
+        stray = sorted(
+            {
+                f"{_relative(path)}:{node.lineno}"
+                for path in API_ROOT.rglob("*.py")
+                if path not in walked
+                for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+                if _builds_or_raises(node, "HTTPException")
+            }
+        )
+
+        assert not stray, f"add the module to DEPENDENCY_MODULES: {stray}"
+
+    def test_http_exception_keeps_its_name(self):
+        """
+        GIVEN every module under api/
+        WHEN its classes, imports and assignments are searched
+        THEN none subclasses or renames HTTPException, which the raise rule matches by name
+        """
+        hidden = [
+            f"{_relative(path)}:{node.lineno}"
+            for path in sorted(API_ROOT.rglob("*.py"))
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+            if _hides(node, "HTTPException")
+        ]
+
+        assert not hidden, f"HTTPException under another name, unseen by the rule: {hidden}"
+
+    @pytest.mark.parametrize(
+        ("source", "hidden"),
+        [
+            ("class Forbidden(fastapi.HTTPException): pass", True),
+            ("from fastapi import HTTPException as Refusal", True),
+            ("Refusal = HTTPException", True),
+            ("Refusal = fastapi.HTTPException", True),
+            ("Refusal: type[HTTPException] = HTTPException", True),
+            ("Refusal, Other = HTTPException, ValueError", True),
+            ("from fastapi import HTTPException", False),
+            ("from fastapi import HTTPException as HTTPException", False),
+            ("error = HTTPException(401)", False),
+        ],
+    )
+    def test_sees_a_class_under_another_name(self, source, hidden):
+        """
+        GIVEN a line of source
+        WHEN it is searched for a subclass or another name of HTTPException
+        THEN only a line that makes one is reported
+        """
+        found = any(_hides(node, "HTTPException") for node in ast.walk(ast.parse(source)))
+
+        assert found is hidden
+
+    def test_every_token_error_is_built_by_the_logging_helper(self):
+        """
+        GIVEN every module under api/
+        WHEN the places that build, raise or subclass TokenError are collected
+        THEN all are inside ``_reject`` of api/auth/jwt.py, which logs
+
+        This is what lets an ``except TokenError`` raise without a record of its own.
+        """
+        inside: set[str] = set()
+        outside: set[str] = set()
+        for path in sorted(API_ROOT.rglob("*.py")):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            helper: set[ast.AST] = set()
+            if _relative(path) == "api/auth/jwt.py":
+                reject = next(
+                    fn
+                    for fn in tree.body
+                    if isinstance(fn, ast.FunctionDef) and fn.name == "_reject"
+                )
+                assert any(_logger_calls(reject)), "_reject no longer logs"
+                helper = set(ast.walk(reject))
+            for node in ast.walk(tree):
+                # ``except TokenError`` catches a subclass too, built with or without a record.
+                if _hides(node, "TokenError") or _builds_or_raises(node, "TokenError"):
+                    found = inside if node in helper else outside
+                    found.add(f"{_relative(path)}:{node.lineno}")
+
+        assert inside, "no TokenError built in _reject, the walker is broken"
+        assert not outside, f"TokenError used outside _reject: {sorted(outside)}"
+
+    @pytest.mark.parametrize(
+        ("source", "file", "flagged"),
+        [
+            pytest.param(
+                """
+                def route():
+                    logger.info("refused")
+                    raise HTTPException(404)
+                """,
+                "api/routes/x.py",
+                [False],
+                id="logged-directly",
+            ),
+            pytest.param(
+                """
+                def _refused():
+                    logger.info("refused")
+
+                def route():
+                    _refused()
+                    raise fastapi.HTTPException(404)
+                """,
+                "api/routes/x.py",
+                [False],
+                id="module-helper",
+            ),
+            pytest.param(
+                """
+                class Guard:
+                    def _refused(self):
+                        logger.info("refused")
+
+                    def __call__(self):
+                        self._refused()
+                        raise HTTPException(404)
+                """,
+                "api/x.py",
+                [False],
+                id="self-method",
+            ),
+            pytest.param(
+                """
+                class Guard:
+                    def _refused(self):
+                        pass
+
+                    def __call__(self):
+                        self._refused()
+                        raise HTTPException(404)
+                """,
+                "api/x.py",
+                [True],
+                id="self-method-that-does-not-log",
+            ),
+            pytest.param(
+                """
+                def route():
+                    raise ValueError("a")
+                """,
+                "api/routes/x.py",
+                [False],
+                id="another-class",
+            ),
+            pytest.param(
+                """
+                def _plain():
+                    pass
+
+                def route():
+                    _plain()
+                    raise HTTPException(404)
+                """,
+                "api/routes/x.py",
+                [True],
+                id="helper-that-does-not-log",
+            ),
+            pytest.param(
+                """
+                class Guard:
+                    def _refused(self):
+                        logger.info("refused")
+
+                    def __call__(self, other):
+                        other._refused()
+                        raise HTTPException(404)
+                """,
+                "api/x.py",
+                [True],
+                id="method-of-another-object",
+            ),
+            pytest.param(
+                """
+                class Guard:
+                    @classmethod
+                    def _refused(cls):
+                        logger.info("refused")
+
+                    @classmethod
+                    def check(cls):
+                        cls._refused()
+                        raise HTTPException(404)
+                """,
+                "api/x.py",
+                [False],
+                id="cls-method",
+            ),
+            pytest.param(
+                """
+                def route():
+                    raise HTTPException(404)
+                    logger.info("refused")
+                """,
+                "api/routes/x.py",
+                [True],
+                id="log-after-the-raise",
+            ),
+            pytest.param(
+                """
+                def route(error):
+                    raise error
+                """,
+                "api/routes/x.py",
+                [True],
+                id="name",
+            ),
+            pytest.param(
+                """
+                def route(error):
+                    logger.info("refused")
+                    raise error from None
+                """,
+                "api/routes/x.py",
+                [False],
+                id="name-logged",
+            ),
+            pytest.param(
+                """
+                def route():
+                    raise NOT_FOUND
+                """,
+                "api/routes/x.py",
+                [True],
+                id="constant",
+            ),
+            pytest.param(
+                """
+                def route():
+                    raise _not_found()
+                """,
+                "api/routes/x.py",
+                [True],
+                id="function-call",
+            ),
+            pytest.param(
+                HANDLER_SNIPPET.format(caught="TokenError"),
+                "api/current_user.py",
+                [False],
+                id="token-error-handler",
+            ),
+            pytest.param(
+                HANDLER_SNIPPET.format(caught="TokenError"),
+                "api/routes/x.py",
+                [True],
+                id="token-error-handler-elsewhere",
+            ),
+            pytest.param(
+                HANDLER_SNIPPET.format(caught="(TokenError, ValueError)"),
+                "api/current_user.py",
+                [True],
+                id="token-error-in-a-tuple",
+            ),
+            pytest.param(
+                """
+                def route(user):
+                    if user:
+                        logger.info("seen")
+                    else:
+                        raise HTTPException(404)
+                """,
+                "api/routes/x.py",
+                [True],
+                id="log-in-another-branch",
+            ),
+            pytest.param(
+                """
+                def route(user):
+                    if user:
+                        logger.info("seen")
+                    raise HTTPException(404)
+                """,
+                "api/routes/x.py",
+                [True],
+                id="log-in-an-earlier-if",
+            ),
+            pytest.param(
+                """
+                def route():
+                    def later():
+                        logger.info("seen")
+
+                    raise HTTPException(404)
+                """,
+                "api/routes/x.py",
+                [True],
+                id="log-in-an-earlier-nested-function",
+            ),
+            pytest.param(
+                """
+                def route():
+                    try:
+                        work()
+                    except ValueError:
+                        raise
+                """,
+                "api/routes/x.py",
+                [],
+                id="bare-raise",
+            ),
+        ],
+    )
+    def test_judges_a_raise(self, source, file, flagged):
+        """
+        GIVEN a source snippet with a ``raise``
+        WHEN it is judged as the given file
+        THEN the raise is flagged when it may be an HTTPException and no record covers it
+        """
+        judged = _judge(ast.parse(dedent(source)), file)
+
+        assert [r.needs_record and not r.logged for r in judged] == flagged
 
 
 class TestEverySettingIsDocumented:

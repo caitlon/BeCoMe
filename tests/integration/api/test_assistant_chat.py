@@ -566,6 +566,8 @@ class TestModes:
                 "ungrounded_numbers": [],
                 "project_name_numbers": [],
                 "expert_name_numbers": [],
+                "scale_unit_numbers": [],
+                "unknown_citations": [],
             },
             "usage": {
                 "input_tokens": 10,
@@ -2273,21 +2275,22 @@ class TestFailedPreparationGivesTheMessageBack:
     ):
         """
         GIVEN a budget of one message per hour, a global ceiling of one, a first-byte limit of
-            0.2 s and a retriever whose search takes 30 s
+            2 s and a retriever whose search takes 30 s
         WHEN a message is posted
-        THEN it is the fixed 503, each counter gave its message back once and the model was
-            never asked
+        THEN the search had begun, the answer is the fixed 503, each counter gave its message
+            back once and the model was never asked
         """
         # GIVEN
         configure(
             ASSISTANT_RATE_LIMIT_PER_HOUR="1",
             ASSISTANT_GLOBAL_TURNS_PER_HOUR="1",
-            ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="0.2",
+            ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="2.0",
         )
         token = register_and_login(client, "timeout-refund@example.com")
         model = _scripted("fine")
         _use_model(client, model)
-        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: _SlowRetriever()
+        retriever = _SlowRetriever()
+        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
 
         with _watched_refunds() as (user_refund, global_refund):
             # WHEN
@@ -2296,6 +2299,7 @@ class TestFailedPreparationGivesTheMessageBack:
             # THEN
             assert slow.status_code == 503
             assert slow.json() == UNAVAILABLE_BODY
+            assert retriever.started.is_set()
             assert model.seen == []
             assert (user_refund.call_count, global_refund.call_count) == (1, 1)
 
@@ -3940,13 +3944,16 @@ class _SlowModel(ScriptedToolCallingModel):
     """A model whose call outlasts ``delay_s`` and notes that it was cancelled meanwhile.
 
     :ivar delay_s: Seconds the call waits before it answers like the scripted model.
+    :ivar started: Set once the call has begun.
     :ivar cancelled: Set when the call was cancelled while it waited.
     """
 
     delay_s: float = 30.0
+    started: asyncio.Event = Field(default_factory=asyncio.Event)
     cancelled: bool = False
 
     async def _agenerate(self, *args: Any, **kwargs: Any):
+        self.started.set()
         try:
             await asyncio.sleep(self.delay_s)
         except asyncio.CancelledError:
@@ -3959,12 +3966,14 @@ class _SlowRetriever:
     """A retriever whose search outlasts ``delay_s`` and notes that it was cancelled meanwhile."""
 
     def __init__(self, delay_s: float = 30.0) -> None:
-        self._delay_s = delay_s
+        self.delay_s = delay_s
+        self.started = asyncio.Event()
         self.cancelled = False
 
     async def search(self, query: str) -> list[Any]:
+        self.started.set()
         try:
-            await asyncio.sleep(self._delay_s)
+            await asyncio.sleep(self.delay_s)
         except asyncio.CancelledError:
             self.cancelled = True
             raise
@@ -3976,19 +3985,23 @@ def _timeout_records(records: list[logging.LogRecord]) -> list[logging.LogRecord
 
 
 class TestFirstByteLimit:
-    """The work before a response's first byte is held to a limit under Cloudflare's 100 s."""
+    """The work before a response's first byte is held to a limit under Cloudflare's 100 s.
+
+    The limit counts from the start of the turn, so it leaves a busy machine 2 s to begin the
+    work that it must cut short. The bound on the duration is half of what that work takes.
+    """
 
     def test_a_retrieval_slower_than_the_limit_is_a_plain_503_naming_the_limit(
         self, assistant_settings, client, configure
     ):
         """
-        GIVEN a first-byte limit of 0.2 s, a turn timeout of 30 s and a retriever that takes 30 s
+        GIVEN a first-byte limit of 2 s, a turn timeout of 30 s and a retriever that takes 30 s
         WHEN the question is posted to the stream route
         THEN the answer is the plain 503 after about the limit, not the turn timeout, the
             retriever was cancelled, and the timeout record names the first-byte limit
         """
         # GIVEN
-        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="0.2")
+        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="2.0")
         token = register_and_login(client, "first-byte-stream@example.com")
         retriever = _SlowRetriever()
         client.app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
@@ -4001,22 +4014,23 @@ class TestFirstByteLimit:
         # THEN
         assert response.status_code == 503
         assert response.json() == UNAVAILABLE_BODY
+        assert retriever.started.is_set(), "the search had not begun when the limit passed"
         assert retriever.cancelled
         (record,) = _timeout_records(records)
         assert record.timeout_limit == "first_byte"
-        assert record.duration_ms < 5000
+        assert record.duration_ms < 15_000
 
     def test_a_chat_turn_slower_than_the_limit_is_a_503_naming_the_limit(
         self, assistant_settings, client, configure
     ):
         """
-        GIVEN a first-byte limit of 0.2 s, a turn timeout of 30 s and a model that takes 30 s
+        GIVEN a first-byte limit of 2 s, a turn timeout of 30 s and a model that takes 30 s
         WHEN the question is posted to the chat route, whose answer is one body
         THEN the answer is the 503 after about the limit, the model call was cancelled, and the
             timeout record names the first-byte limit
         """
         # GIVEN
-        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="0.2")
+        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="2.0")
         token = register_and_login(client, "first-byte-chat@example.com")
         model = _SlowModel(responses=[AIMessage(content="late")])
         _use_model(client, model)
@@ -4028,25 +4042,26 @@ class TestFirstByteLimit:
         # THEN
         assert response.status_code == 503
         assert response.json() == UNAVAILABLE_BODY
+        assert model.started.is_set(), "the call had not begun when the limit passed"
         assert model.cancelled
         (record,) = _timeout_records(records)
         assert record.timeout_limit == "first_byte"
-        assert record.duration_ms < 5000
+        assert record.duration_ms < 15_000
 
     def test_a_stream_that_runs_past_the_limit_still_completes(
         self, assistant_settings, client, configure
     ):
         """
-        GIVEN a first-byte limit of 1 s and a model that writes two pieces 0.6 s apart, so the
+        GIVEN a first-byte limit of 2 s and a model that writes four pieces 0.6 s apart, so the
             stream takes longer than the limit, inside a turn timeout of 30 s
         WHEN the question is posted to the stream route
         THEN the stream ends with its done event and nothing is logged as a timeout
         """
         # GIVEN
-        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="1.0")
+        configure(ASSISTANT_FIRST_BYTE_TIMEOUT_SECONDS="2.0")
         token = register_and_login(client, "first-byte-long-stream@example.com")
         model = ScriptedToolCallingModel(
-            responses=[AIMessage(content="One two")], stream_delay_s=0.6
+            responses=[AIMessage(content="One two three four")], stream_delay_s=0.6
         )
         _use_model(client, model)
 
@@ -4058,7 +4073,7 @@ class TestFirstByteLimit:
         assert response.status_code == 200
         events = _events(response.text)
         assert events[-1][0] == "done"
-        assert events[-1][1]["answer"] == "One two"
+        assert events[-1][1]["answer"] == "One two three four"
         assert _timeout_records(records) == []
 
 
@@ -4182,18 +4197,23 @@ class _Exchange:
         self.ended_at = 0.0
 
 
-async def _drive(app, path: str, token: str, *, disconnect_after: float | None) -> _Exchange:
+async def _drive(
+    app, path: str, token: str, *, leaves_on: asyncio.Event | bytes | None
+) -> _Exchange:
     """Send one chat request to the ASGI app, with a client that may vanish.
 
     httpx's ASGITransport cannot simulate a disconnect, so this plays the server: it delivers
     the body at once, and then, like uvicorn, makes ``receive`` wait until the client has gone
-    (``disconnect_after`` seconds after the request, never when it is None) or the response is
-    complete, and answer ``http.disconnect`` from then on.
+    or the response is complete, and answer ``http.disconnect`` from then on.
+
+    The client leaves on an event of the turn, never after a fixed time: on a busy machine the
+    work it is meant to interrupt may not have begun by then.
 
     :param app: The ASGI application.
     :param path: The request path.
     :param token: The caller's access token.
-    :param disconnect_after: Seconds until the client vanishes, or None if it stays.
+    :param leaves_on: What makes the client vanish: an event that is set, or text in a piece
+        of the response it receives; None if it stays.
     :return: The exchange.
     """
     body = json.dumps({"message": "hi"}).encode()
@@ -4222,11 +4242,20 @@ async def _drive(app, path: str, token: str, *, disconnect_after: float | None) 
     loop = asyncio.get_running_loop()
 
     def vanish() -> None:
+        if client_gone.is_set():
+            return
         exchange.gone_at = loop.time()
         client_gone.set()
 
-    if disconnect_after is not None:
-        loop.call_later(disconnect_after, vanish)
+    async def vanish_when_set(event: asyncio.Event) -> None:
+        await event.wait()
+        vanish()
+
+    leaving = (
+        asyncio.ensure_future(vanish_when_set(leaves_on))
+        if isinstance(leaves_on, asyncio.Event)
+        else None
+    )
     body_delivered = False
 
     async def receive():
@@ -4249,10 +4278,17 @@ async def _drive(app, path: str, token: str, *, disconnect_after: float | None) 
     async def send(message):
         if message["type"] == "http.response.start":
             exchange.status = message["status"]
-        elif message["type"] == "http.response.body" and not message.get("more_body", False):
-            response_complete.set()
+        elif message["type"] == "http.response.body":
+            if isinstance(leaves_on, bytes) and leaves_on in message.get("body", b""):
+                vanish()
+            if not message.get("more_body", False):
+                response_complete.set()
 
-    await asyncio.wait_for(app(scope, receive, send), timeout=15)
+    try:
+        await asyncio.wait_for(app(scope, receive, send), timeout=60)
+    finally:
+        if leaving is not None:
+            leaving.cancel()
     exchange.ended_at = loop.time()
     return exchange
 
@@ -4269,9 +4305,9 @@ class TestClientDisconnect:
         self, assistant_settings, client
     ):
         """
-        GIVEN a /chat turn whose model is still working and a client that vanishes after 0.3 s
+        GIVEN a /chat turn whose model takes 30 s and a client that vanishes once it has begun
         WHEN the request is driven through the application
-        THEN the model call is cancelled at once, not after its 30 s, one info record names the
+        THEN the model call is cancelled long before its 30 s, one info record names the
             route and the time, no timeout or failure is logged, and the turn slot is free
         """
         # GIVEN
@@ -4284,7 +4320,7 @@ class TestClientDisconnect:
             captured_log_records("api.routes.assistant") as route_records,
             captured_log_records("api.assistant.agent.service") as service_records,
         ):
-            exchange = await _drive(client.app, CHAT, token, disconnect_after=0.3)
+            exchange = await _drive(client.app, CHAT, token, leaves_on=model.started)
 
         # THEN
         assert exchange.status == 499
@@ -4293,8 +4329,8 @@ class TestClientDisconnect:
         assert record.levelno == logging.INFO
         assert record.route == "chat"
         assert exchange.gone_at is not None
-        assert 0 <= exchange.ended_at - exchange.gone_at < 5
-        assert record.duration_ms < 5000
+        assert 0 <= exchange.ended_at - exchange.gone_at < model.delay_s / 2
+        assert record.duration_ms < model.delay_s * 1000
         assert _timeout_records(service_records) == []
         assert [r for r in route_records if r.levelno >= logging.ERROR] == []
         assert deps.get_turn_slots().holders == {}
@@ -4304,11 +4340,11 @@ class TestClientDisconnect:
         self, assistant_settings, client
     ):
         """
-        GIVEN a /chat/stream turn whose retrieval is still working and a client that vanishes
-            after 0.3 s
+        GIVEN a /chat/stream turn whose retrieval takes 30 s and a client that vanishes once it
+            has begun
         WHEN the request is driven through the application
-        THEN the retrieval is cancelled at once, one info record names the stream route, no
-            timeout is logged, and the turn slot is free
+        THEN the retrieval is cancelled long before its 30 s, one info record names the stream
+            route, no timeout is logged, and the turn slot is free
         """
         # GIVEN
         token = register_and_login(client, "gone-prepare@example.com")
@@ -4321,7 +4357,7 @@ class TestClientDisconnect:
             captured_log_records("api.routes.assistant") as route_records,
             captured_log_records("api.assistant.agent.service") as service_records,
         ):
-            exchange = await _drive(client.app, STREAM, token, disconnect_after=0.3)
+            exchange = await _drive(client.app, STREAM, token, leaves_on=retriever.started)
 
         # THEN
         assert exchange.status == 499
@@ -4329,8 +4365,8 @@ class TestClientDisconnect:
         (record,) = _disconnect_records(route_records)
         assert record.route == "chat_stream"
         assert exchange.gone_at is not None
-        assert 0 <= exchange.ended_at - exchange.gone_at < 5
-        assert record.duration_ms < 5000
+        assert 0 <= exchange.ended_at - exchange.gone_at < retriever.delay_s / 2
+        assert record.duration_ms < retriever.delay_s * 1000
         assert _timeout_records(service_records) == []
         assert deps.get_turn_slots().holders == {}
 
@@ -4339,26 +4375,27 @@ class TestClientDisconnect:
         self, assistant_settings, client, configure
     ):
         """
-        GIVEN a stream that would run for about 3 s and a client that vanishes after 0.5 s
+        GIVEN a stream of 50 pieces, 0.2 s apart, and a client that vanishes once it has the
+            first of them
         WHEN the request is driven through the application
-        THEN the model's stream is closed before it finished, the request ends long before 3 s,
-            and the turn slot is free
+        THEN the model's stream is closed long before its 10 s are over, and the turn slot is
+            free
         """
         # GIVEN
         configure(ASSISTANT_STREAM_HEARTBEAT_SECONDS="0.05")
         token = register_and_login(client, "gone-stream@example.com")
         model = ScriptedToolCallingModel(
-            responses=[AIMessage(content="a b c d e f g h i j k l m n o")], stream_delay_s=0.2
+            responses=[AIMessage(content="word " * 50)], stream_delay_s=0.2
         )
         _use_model(client, model)
-        started = asyncio.get_running_loop().time()
 
         # WHEN
-        await _drive(client.app, STREAM, token, disconnect_after=0.5)
+        exchange = await _drive(client.app, STREAM, token, leaves_on=b"event: token")
 
         # THEN
-        assert asyncio.get_running_loop().time() - started < 2.5
         assert model.closed_early
+        assert exchange.gone_at is not None
+        assert 0 <= exchange.ended_at - exchange.gone_at < 50 * model.stream_delay_s / 2
         assert deps.get_turn_slots().holders == {}
 
     @pytest.mark.asyncio
@@ -4381,7 +4418,7 @@ class TestClientDisconnect:
 
         # WHEN
         with captured_log_records("api.routes.assistant") as records:
-            exchange = await _drive(client.app, path, token, disconnect_after=None)
+            exchange = await _drive(client.app, path, token, leaves_on=None)
 
         # THEN
         assert exchange.status == 200

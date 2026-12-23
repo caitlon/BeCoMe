@@ -19,6 +19,7 @@ import {
 } from '@/types/api';
 import type { SupportedLanguage } from '@/i18n';
 import { logger } from '@/lib/logger';
+import { finishBeforeReload } from '@/lib/reload-hold';
 import {
   HttpError,
   NetworkError,
@@ -40,7 +41,7 @@ const CSRF_HEADER = 'X-CSRF-Token';
 
 /**
  * Carries a Cloudflare Turnstile token on the four endpoints open to anonymous
- * callers. The API reads the same name (api/auth/turnstile.py) and answers 403
+ * callers. The API reads the same name (api/human_check.py) and answers 403
  * when the token is missing, spent, or minted for another form.
  */
 const TURNSTILE_HEADER = 'X-Turnstile-Token';
@@ -204,7 +205,7 @@ class ApiClient {
    * so a CSRF check can never turn this into a 403 -> false "session expired".
    */
   private refreshSession(): Promise<void> {
-    this.refreshInFlight ??= (async () => {
+    this.refreshInFlight ??= finishBeforeReload((async () => {
       const res = await safeFetch(`${API_BASE_URL}/auth/refresh`, {
         method: 'POST',
         credentials: 'include',
@@ -220,7 +221,7 @@ class ApiClient {
       }
     })().finally(() => {
       this.refreshInFlight = null;
-    });
+    }));
     return this.refreshInFlight;
   }
 
@@ -334,10 +335,21 @@ class ApiClient {
     return response;
   }
 
-  private async request<T>(
+  /** One JSON call. A mutation also keeps the app from reloading itself until it is through. */
+  private request<T>(
     endpoint: string,
     options: RequestInit = {},
     opts: { isAuthProbe?: boolean; isRetry?: boolean } = {}
+  ): Promise<T> {
+    const call = this.requestParsed<T>(endpoint, options, opts);
+    const mutates = MUTATING_METHODS.has((options.method ?? 'GET').toUpperCase());
+    return mutates ? finishBeforeReload(call) : call;
+  }
+
+  private async requestParsed<T>(
+    endpoint: string,
+    options: RequestInit,
+    opts: { isAuthProbe?: boolean; isRetry?: boolean }
   ): Promise<T> {
     const response = await this.requestRaw(endpoint, options, opts);
 
@@ -428,6 +440,14 @@ class ApiClient {
   }
 
   async login(
+    email: string,
+    password: string,
+    turnstileToken?: string | null
+  ): Promise<AuthResponse> {
+    return finishBeforeReload(this.sendLogin(email, password, turnstileToken));
+  }
+
+  private async sendLogin(
     email: string,
     password: string,
     turnstileToken?: string | null
@@ -528,7 +548,7 @@ class ApiClient {
   // a file (never rendered), so it stays an opaque record instead of mirroring
   // the backend schema and risking drift.
   async exportData(): Promise<Record<string, unknown>> {
-    return this.request<Record<string, unknown>>('/users/me/export');
+    return finishBeforeReload(this.request<Record<string, unknown>>('/users/me/export'));
   }
 
   async updateCurrentUser(data: UpdateUserInput): Promise<User> {
@@ -556,6 +576,10 @@ class ApiClient {
   }
 
   async uploadPhoto(file: File): Promise<User> {
+    return finishBeforeReload(this.sendPhoto(file));
+  }
+
+  private async sendPhoto(file: File): Promise<User> {
     const formData = new FormData();
     formData.append('file', file);
 
@@ -705,6 +729,15 @@ class ApiClient {
   // Downloads a project's BeCoMe result as a PDF or CSV file. Bearer auth means
   // it is fetched as a blob and saved client-side rather than via a plain link.
   async exportProjectResult(
+    projectId: string,
+    format: 'pdf' | 'csv',
+    lang: string,
+    theme: 'light' | 'dark'
+  ): Promise<Blob> {
+    return finishBeforeReload(this.fetchProjectResult(projectId, format, lang, theme));
+  }
+
+  private async fetchProjectResult(
     projectId: string,
     format: 'pdf' | 'csv',
     lang: string,

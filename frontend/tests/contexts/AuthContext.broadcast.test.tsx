@@ -7,6 +7,7 @@ import { AuthProvider, useAuth, registerSignOutListener } from '@/contexts/AuthC
 import { useToast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { ForbiddenError, NetworkError, RateLimitError, ServerError, UnauthorizedError } from '@/lib/errors'
+import { isReloadHeld } from '@/lib/reload-hold'
 import i18n from '@/i18n'
 import type { User } from '@/types/api'
 import { createUser } from '@tests/factories/user'
@@ -581,7 +582,12 @@ describe('AuthContext across tabs', () => {
       vi.mocked(api.getCurrentUser).mockReturnValueOnce(mountProbe.promise)
       const tab = mountTab()
       const other = otherTab()
-      vi.mocked(api.getCurrentUser).mockImplementationOnce(answer)
+      let reloadHeld = false
+      vi.mocked(api.getCurrentUser).mockImplementationOnce(async () => {
+        await Promise.resolve()
+        reloadHeld = isReloadHeld()
+        return answer()
+      })
       vi.mocked(api.login).mockRejectedValueOnce(new Error('Invalid credentials'))
 
       await act(async () => {
@@ -593,6 +599,7 @@ describe('AuthContext across tabs', () => {
 
       expect(tab.result.current.auth.status).toBe(status)
       expect(tab.result.current.auth.isAuthenticated).toBe(isAuthenticated)
+      expect(reloadHeld).toBe(true)
       expect(api.getCurrentUser).toHaveBeenCalledTimes(2)
       expect(other.received).toEqual([])
     })

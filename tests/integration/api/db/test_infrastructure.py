@@ -235,7 +235,7 @@ class TestLifespan:
 
         # GIVEN: create_db_and_tables is mocked to isolate lifespan behavior
         try:
-            # WHEN: app is created and started
+            # WHEN
             app = create_app()
             with TestClient(app):
                 pass
@@ -257,7 +257,7 @@ class TestLifespan:
 
         # GIVEN: create_db_and_tables and warm-up are mocked to isolate lifespan wiring
         try:
-            # WHEN: app is created and started
+            # WHEN
             app = create_app()
             with TestClient(app):
                 pass
@@ -664,7 +664,7 @@ class TestWarmUpConnectionPool:
         self, mock_get_settings: MagicMock, mock_get_engine: MagicMock
     ) -> None:
         """Warm-up is a no-op for SQLite (no meaningful connection latency)."""
-        # GIVEN: SQLite
+        # GIVEN
         mock_get_settings.return_value.database_url = "sqlite:///:memory:"
         mock_get_settings.return_value.testing = False
 

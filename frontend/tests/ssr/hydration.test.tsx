@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { publicRoutes } from '@/seo/publicRoutes';
 import { createUser } from '@tests/factories/user';
-import { renderServerPages, hydrate, deferred, type ServerPages } from '@tests/support/hydration';
+import { renderServerPages, hydrate, deferred, hasFiber, type ServerPages } from '@tests/support/hydration';
 
 vi.mock('@/lib/api', () => ({
   api: { getCurrentUser: vi.fn(), setOnSessionExpired: vi.fn(), requestJson: vi.fn() },
@@ -14,6 +14,16 @@ vi.mock('@/components/assistant/AssistantPanel', () => ({
 }));
 
 const routes = [...publicRoutes, '/not-a-page'];
+
+const assistantConfig = {
+  enabled: true,
+  model: 'test',
+  mode: 'agent',
+  collection: 'test',
+  answer_provider: 'local',
+  query_provider: 'local',
+  embedding_provider: 'local',
+};
 
 // What the browser can differ in from the build machine's render, without changing the
 // language: the stored theme, the OS colour scheme, the viewport.
@@ -29,6 +39,7 @@ afterEach(async () => {
   setHydrating(false);
   cleanup();
   vi.doUnmock('@/pages/About');
+  vi.doUnmock('@/components/assistant/AssistantRoot');
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -81,8 +92,8 @@ describe.each([false, true])('hydrating the prerendered pages, assistant %s', (a
       html: pages['/about'].replace('About BeCoMe', 'Something else'),
       assistant,
     });
-    await run.hydrated();
 
+    await expect(run.hydrated()).rejects.toThrow('React dropped the server HTML');
     expect(run.errors.length + run.consoleErrors.length).toBeGreaterThan(0);
   });
 
@@ -104,7 +115,7 @@ describe.each([false, true])('hydrating the prerendered pages, assistant %s', (a
         probe.reject(new UnauthorizedError('Not authenticated'));
         await probe.promise.catch(() => {});
       });
-      expect(Object.keys(run.heading as Element).some((key) => key.startsWith('__reactFiber$'))).toBe(false);
+      expect(hasFiber(run.heading as Element)).toBe(false);
       chunk.resolve(undefined);
       await run.hydrated();
 
@@ -115,40 +126,79 @@ describe.each([false, true])('hydrating the prerendered pages, assistant %s', (a
   });
 
   if (assistant) {
-    // The sign-in update is a transition, so it commits only once the held page has hydrated;
-    // the assistant's own availability update then arrives with nothing left to discard.
-    describe('when a signed-in session and the assistant arrive while the page chunk is held', () => {
-      it('keeps the server HTML of the page', async () => {
-        const chunk = deferred();
+    // The panel reads the session outside the page's boundary, so it mounts only once that
+    // boundary has hydrated; whatever arrives first, the server HTML stays.
+    describe('when a signed-in session and the assistant arrive while the page hydrates', () => {
+      it.each([
+        ['panel chunk', 'session', 'page chunk'],
+        ['panel chunk', 'page chunk', 'session'],
+        ['session', 'panel chunk', 'page chunk'],
+        ['session', 'page chunk', 'panel chunk'],
+        ['page chunk', 'panel chunk', 'session'],
+        ['page chunk', 'session', 'panel chunk'],
+      ] as const)('keeps the server HTML of the page: %s, then %s, then %s', async (...order) => {
+        const pageChunk = deferred();
+        const panelChunk = deferred();
         const probe = deferred();
         const run = await hydrate({
           url: '/about',
           html: pages['/about'],
           assistant,
           probe,
-          holdAboutChunk: chunk.promise,
+          holdAboutChunk: pageChunk.promise,
+          holdPanelChunk: panelChunk.promise,
         });
-        vi.mocked(run.api.requestJson).mockResolvedValue({
-          enabled: true,
-          model: 'test',
-          mode: 'agent',
-          collection: 'test',
-          answer_provider: 'local',
-          query_provider: 'local',
-          embedding_provider: 'local',
-        });
+        vi.mocked(run.api.requestJson).mockResolvedValue(assistantConfig);
+        const arrive = {
+          'panel chunk': async () => {
+            panelChunk.resolve(undefined);
+            await import('@/components/assistant/AssistantRoot');
+          },
+          session: async () => {
+            probe.resolve(createUser());
+            await probe.promise;
+          },
+          'page chunk': async () => {
+            pageChunk.resolve(undefined);
+            await import('@/pages/About');
+          },
+        };
 
-        await act(async () => {
-          probe.resolve(createUser());
-          await probe.promise;
-        });
-        chunk.resolve(undefined);
+        for (const arrival of order) {
+          if (arrival === 'page chunk') expect(hasFiber(run.heading as Element)).toBe(false);
+          await act(arrive[arrival]);
+        }
         await run.hydrated();
         await screen.findByTestId('assistant-panel');
 
         expect(run.errors).toEqual([]);
         expect(run.consoleErrors).toEqual([]);
         expect(run.heading?.isConnected).toBe(true);
+      });
+
+      it('still mounts the panel when the page chunk fails while the page hydrates', async () => {
+        const pageChunk = deferred();
+        const probe = deferred();
+        const run = await hydrate({
+          url: '/about',
+          html: pages['/about'],
+          assistant,
+          probe,
+          holdAboutChunk: pageChunk.promise,
+        });
+        vi.mocked(run.api.requestJson).mockResolvedValue(assistantConfig);
+
+        await act(async () => {
+          probe.resolve(createUser());
+          await probe.promise;
+        });
+        await act(async () => {
+          pageChunk.reject(new Error('chunk gone'));
+          await import('@/pages/About').catch(() => {});
+        });
+
+        expect(await screen.findByRole('alert')).toBeInTheDocument();
+        expect(await screen.findByTestId('assistant-panel')).toBeInTheDocument();
       });
     });
   }

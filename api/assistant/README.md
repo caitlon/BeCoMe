@@ -279,16 +279,19 @@ optional `history` of earlier `user` and `assistant` turns, an optional `project
 project the user is looking at, and `locale` (`en` or `cs`). The answer carries the text, the
 documentation `sources` it may cite as `[n]`, the `tools_used`, the grounding `checks` and the
 token `usage` of the turn. Each source carries a `snippet`, the first words of the passage in
-plain text, at most 240 characters.
+plain text, at most 240 characters. When `checks.citations_valid` is false,
+`checks.unknown_citations` lists the citations that name a number with no source, each as written in
+the answer, once: `[9]`, `[1, 9]` or `[Source 9]`. The client needs the spelling, because the panel
+draws a marker only for a plain `[n]`.
 
 `ASSISTANT_SHOW_SOURCES` (off by default; meant to be enabled on dev through an
 environment variable) decides whether the client is sent the sources. While it is off, `sources` is
 an empty list, the answer text has no `[n]` marker of a source of the turn and no link target
-after one, and `checks.citations_valid` is always true, in `/chat` and in every event of
-`/chat/stream`. The blanks before a marker go with it, except that a marker opening a line keeps
-the indent before it and drops the blanks after it. A bracket that writes numbers (`[2]`,
-`[source 2]`, `[1, 2]`, `[1-3]`) is removed only when each number in it is a source of the turn,
-so `[4]` in a turn with three sources stays, and so does a fuzzy number such as `[6, 8, 11]` or
+after one, `checks.citations_valid` is always true and `checks.unknown_citations` is empty, in
+`/chat` and in every event of `/chat/stream`. The blanks before a marker go with it, except that a
+marker opening a line keeps the indent before it and drops the blanks after it. A bracket that
+writes numbers (`[2]`, `[source 2]`, `[1, 2]`, `[1-3]`) is removed only when each number in it is a
+source of the turn, so `[4]` in a turn with three sources stays, and so does a fuzzy number such as `[6, 8, 11]` or
 `[5, 5, 5]`, or a scale such as `[0, 1]`. A turn with no source removes none of them. A bracket
 whose whole content is the name of an internal tag or tool, which the model sometimes writes as if
 it were a source, is removed the same way. Such names are `[project_data]`, `[project result]`,
@@ -304,6 +307,17 @@ the removal, not to the citation check or the history clean-up. The stream holds
 a marker may still be forming in it, and a bracket that never closes holds the rest of the answer
 until the end, so a marker is never sent in part. The checks still run on the text the model wrote,
 and the system prompt is the same in both states.
+
+The answer loses its invisible characters (`api/utils/invisible.py`), and also the HTML character
+references to them, such as `&#8203;`, `&#x202E;` or `&shy;`, in the finished answer and in every
+streamed piece, so the panel and an API client read the same text
+(`api/assistant/agent/character_references.py`). The server removes such a reference wherever it
+stands, in code and HTML too. A reference to a form feed or a carriage return becomes a space, a name
+that also has a visible character, such as `&caps;`, keeps that character, and any other reference,
+such as `&amp;`, `&#9;` or `&#10;`, stays as written. Where the text around a removed one could form
+another such reference, a space stays between the two halves, and such a reference that only the
+removal of a tag or a citation completes leaves U+FFFD. The stream holds back only what may still become
+such a reference.
 
 The model reads reference text inside the tags `<docs>`, `<project_data>` and `<earlier_answer>`,
 and sometimes writes them into its answer. Whatever the setting, the tags are removed from the
@@ -469,13 +483,20 @@ Cloudflare answers `524` after 100 seconds without a byte. A block with no `even
 event, and the frontend's parser skips it. A keep-alive is sent only between whole events, and the
 `done` or `error` that ends the stream is unchanged.
 
-A client that goes away stops the work its request started. During `/chat` and during the retrieval
-that precedes a stream, the call in flight is cancelled and one `assistant_client_disconnected`
-record at INFO names the route (`chat` or `chat_stream`) and the time in milliseconds; the turn slot
-is given back, and no timeout or failure is logged. The response written for the vanished client is
-an empty `499`, nginx's "client closed request", which nobody receives. Once a stream is open the
-server cancels it when the client disconnects, with no record of this module. This relies on the
-server reporting ASGI spec 2.3 (uvicorn 0.54 does, so Starlette's `StreamingResponse` listens for
+The checks of a finished answer run in one thread of their own, one answer at a time, so that the
+number check, which can take more than a second, does not block the event loop. They have no
+deadline. A client that leaves while they run does not stop them: it gets no response, and the
+turn's `assistant_turn` record, with its token usage, is written when they end, unless the process
+stops first. A check that fails after the client has left is one `assistant_abandoned_check_failed`
+record at ERROR.
+
+A client that goes away stops the work its request started, except for these checks. During `/chat`
+and during the retrieval that precedes a stream, the call in flight is cancelled and one
+`assistant_client_disconnected` record at INFO names the route (`chat` or `chat_stream`) and the
+time in milliseconds; the turn slot is given back, and no timeout or failure is logged. The response
+written for the vanished client is an empty `499`, nginx's "client closed request", which nobody
+receives. Once a stream is open the server cancels it when the client disconnects, with no record of
+the disconnect. This relies on the server reporting ASGI spec 2.3 (uvicorn 0.54 does, so Starlette's `StreamingResponse` listens for
 the disconnect); on a server reporting 2.4 the vanished client is noticed at the next write, a
 keep-alive at the latest. A stream whose body is never read, because the client left before the
 first write, still ends its turn's trace, as a disconnect mid-stream does. If the watch for the
@@ -616,6 +637,14 @@ name and the position. In every other string of the trace:
 - a position is replaced as a whole phrase, never word by word, by `[position of Expert 1]`, or
   by `[position]` when several experts hold it.
 
+The chat panel shows a character reference decoded and draws nothing for an invisible character, so
+each string is also read as the panel shows it: references decoded, `&#90;` as `Z`, and invisible
+characters removed. A reference in code is decoded too, although the panel shows it as written. When
+that reading holds something to hide, the trace holds the decoded text with the labels in it.
+Otherwise the string stays as it was written. Several readings of the string are searched and what
+any of them finds is hidden, so a name that a sign or a reference glues to the letters beside it
+(`Zdenka&trade;`) is still found.
+
 The runs of a turn are kept in memory and sent when the turn ends, because in `agent` mode the
 question and the first model call start before any opinions are fetched. A worker thread of the
 tracing client masks and sends them, so the work does not hold up other requests. A trace
@@ -630,13 +659,30 @@ If the turn is about a project and its experts could not be read into the roster
 failed or timed out, in `workflow` mode the project read failed, or in `hybrid` mode any fetch
 ahead failed, the document search included), the trace could miss a name, so it is dropped
 whole, with one INFO record (`event=assistant_trace_dropped`, `reason=roster_incomplete`), and late
-calls of the turn are dropped too, logged at DEBUG. A turn that names no project is sent.
+calls of the turn are dropped too, logged at DEBUG. A turn that names no project is not dropped
+for this reason.
 
-What the mask misses: typos, diminutives, and forms that change the stem (Kupka, Kupce); a
-position the model translates or paraphrases; a few words of a long position quoted alone (a
+A turn that has participants is also dropped whole when anything its trace would carry holds a
+letter of a script other than Latin. That covers the question, the history, the documents, the
+answer and the participants' names, each read as written and as the panel shows it, so a letter
+written as a character reference counts too. The mask looks for a name as it is stored and does not find
+it in another alphabet. The INFO record is the same one with `reason=other_script`, and late calls
+of the turn are dropped, logged at DEBUG. A late call that brings such a letter to a turn already
+sent is not sent either, and its INFO record says `reason=other_script_late`; the calls after it
+are dropped at DEBUG. A run of up to four Greek letters without an acute accent, a single letter
+included, is a symbol such as `Δmax` or `ΓΩMean` and does not count; in a participant's name every
+letter counts. A call the check cannot read counts as one that holds another script. A turn without
+participants is sent in any language, so a question in Russian about the method is traced and one
+about a project with opinions is not.
+
+What the mask misses: typos, diminutives, and forms that change the stem (Kupka, Kupce); a name
+respelled in Latin letters (`Benesh`); a Greek run of up to four letters without an acute accent;
+a position the model translates or paraphrases; a few words of a long position quoted alone (a
 position is found only as a whole phrase); of a stranger's name that a block shows cut, a last
 word of fewer than four letters and whatever the cut hid (the rest of a word, or the words after
-it); a name inside an e-mail
+it); a name split between two strings of a run; a name behind a reference that is encoded twice
+(`&amp;#90;`); a name or a position typed as one word with other letters, digits or an underscore
+(`Novakx`, `jan_novak`); a name inside an e-mail
 address, where a lower-case word of fewer than five letters stays (a name stored as `Jana` is
 matched only with its capital, so `jana.novakova@example.com` becomes
 `jana.Expert 1@example.com`); a name in the history that belongs to a project the turn did not

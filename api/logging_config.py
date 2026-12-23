@@ -9,6 +9,7 @@ from logtail import LogtailHandler
 
 from api.config import Environment, Settings
 from api.db.error_text import format_exception_safely
+from api.foreign_records import reduce_foreign_record
 from api.logging_context import ContextFilter
 
 if TYPE_CHECKING:
@@ -206,7 +207,9 @@ def _build_handlers(settings: Settings) -> list[logging.Handler]:
     Always a console handler, plus a rotating file handler when ``LOG_FILE`` is set
     and a Better Stack handler when both of its settings are present. Each carries
     a :class:`~api.logging_context.ContextFilter` so the request-scoped
-    ``request_id`` and ``user_id`` reach every record.
+    ``request_id`` and ``user_id`` reach every record, and then
+    :func:`~api.foreign_records.reduce_foreign_record`, so a library's record is written
+    without the values the library put into it.
 
     The handlers are built once and shared, not rebuilt per logger: that keeps the
     Better Stack handler a single HTTP client with a single buffer instead of one
@@ -243,6 +246,7 @@ def _build_handlers(settings: Settings) -> list[logging.Handler]:
 
     for handler in handlers:
         handler.addFilter(context_filter)
+        handler.addFilter(reduce_foreign_record)
     return handlers
 
 
@@ -268,6 +272,37 @@ def _attach(logger: logging.Logger, handlers: list[logging.Handler], level: int 
         logger.addHandler(handler)
 
 
+def _has_no_handler_of_its_own(record: logging.LogRecord) -> bool:
+    """Tell whether the record met no handler on its way from its logger to the root one."""
+    logger: logging.Logger | None = logging.getLogger(record.name)
+    while logger is not None and logger is not logging.root:
+        if logger.handlers:
+            return False
+        if not logger.propagate:
+            break
+        logger = logger.parent
+    return True
+
+
+def use_safe_last_resort() -> None:
+    """Give the last-resort handler the formatter and the filter of the configured handlers.
+
+    Loggers outside the configured set (asyncio, starlette, sqlalchemy.pool) print WARNING and
+    above through that handler to stderr, which the platform keeps. So does every logger until
+    :func:`setup_logging` has run.
+
+    The handler is also put on the root logger. Python uses the last-resort handler only while
+    the root logger has none, and ``logging.basicConfig``, which a library's call such as
+    ``logging.warning`` runs, would give it one that prints every record in full. A record whose
+    logger has a handler is not written a second time.
+    """
+    if logging.lastResort is not None:
+        logging.lastResort.setFormatter(SafeTextFormatter())
+        logging.lastResort.addFilter(_has_no_handler_of_its_own)
+        logging.lastResort.addFilter(reduce_foreign_record)
+        logging.getLogger().addHandler(logging.lastResort)
+
+
 def setup_logging(settings: Settings) -> None:
     """Configure the ``api`` logger tree and the third-party loggers worth keeping.
 
@@ -283,10 +318,7 @@ def setup_logging(settings: Settings) -> None:
     :param settings: Application settings.
     """
     handlers = _build_handlers(settings)
-    # Loggers outside the configured set (asyncio, starlette, sqlalchemy.pool) print WARNING and
-    # above through the last-resort handler to stderr, which the platform keeps.
-    if logging.lastResort is not None:
-        logging.lastResort.setFormatter(SafeTextFormatter())
+    use_safe_last_resort()
     _attach(logging.getLogger("api"), handlers, settings.log_level.upper())
     for name, level in _EXTERNAL_LOG_LEVELS.items():
         _attach(logging.getLogger(name), handlers, level)

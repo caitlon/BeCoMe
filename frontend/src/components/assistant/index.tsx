@@ -1,10 +1,16 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
-import * as Sentry from "@sentry/react";
+import { useCallback, useEffect, useRef, type ComponentType, type ReactNode } from "react";
+import { useLocation } from "react-router";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AssistantUIProvider, useAssistantUI } from "@/contexts/AssistantUIContext";
-import { useAuth } from "@/contexts/AuthContext";
-import { logger } from "@/lib/logger";
-import { removeAssistantProjectHistory } from "./history-storage";
+import { registerSignInListener, registerSignOutListener } from "@/contexts/AuthContext";
+import { retriedChunk } from "@/lib/retried-chunk";
+import {
+  clearAssistantHistory,
+  keepAssistantHistoryOf,
+  removeAssistantProjectHistory,
+} from "./history-storage";
+import { announceProjectLeft, listenForProjectsLeft } from "./project-left-broadcast";
+import { projectsLeftMeanwhile } from "./projects-left-meanwhile";
 
 /**
  * Build-time kill switch for the whole assistant feature,
@@ -29,10 +35,32 @@ import { removeAssistantProjectHistory } from "./history-storage";
  */
 const enabled = import.meta.env.VITE_ASSISTANT_ENABLED === "true";
 
+// Registered as this module loads: before the first session probe, and whether or not the panel
+// has loaded or has since crashed.
+if (enabled) {
+  registerSignOutListener(clearAssistantHistory);
+  registerSignInListener(keepAssistantHistoryOf);
+}
+
+const noChunk = (): null => null;
+
+const useRoot: (attempt?: string) => typeof import("./AssistantRoot") | null = enabled
+  ? retriedChunk("Assistant panel", () => import("./AssistantRoot"))
+  : noChunk;
+
+export interface AssistantEntryProps {
+  /** Whether the panel may render; its chunk starts loading either way. */
+  readonly pageReady: boolean;
+}
+
+/** The panel, which App.tsx mounts once, outside the routes. */
+function Entry({ pageReady }: AssistantEntryProps) {
+  const Root = useRoot(useLocation().pathname)?.default;
+  return Root && pageReady ? <Root /> : null;
+}
+
 // eslint-disable-next-line react-refresh/only-export-components -- null is the disabled-build state
-export const AssistantEntry: LazyExoticComponent<ComponentType> | null = enabled
-  ? lazy(() => import("./AssistantRoot"))
-  : null;
+export const AssistantEntry: ComponentType<AssistantEntryProps> | null = enabled ? Entry : null;
 
 /**
  * `AssistantUIProvider` is imported statically (not via `import()`) on
@@ -48,9 +76,17 @@ export const AssistantProvider: ComponentType<{ children: ReactNode }> = enabled
   ? AssistantUIProvider
   : ({ children }) => <>{children}</>;
 
-const LazyHeaderTrigger: LazyExoticComponent<ComponentType> | null = enabled
-  ? lazy(() => import("./triggers").then((m) => ({ default: m.HeaderTrigger })))
-  : null;
+const useTriggers: (attempt?: string) => typeof import("./triggers") | null = enabled
+  ? retriedChunk("Assistant buttons", () => import("./triggers"))
+  : noChunk;
+
+export interface AssistantHeaderSlotProps {
+  /**
+   * The page the slot is on. A button that failed on one page, to load or to render, gets a new
+   * try on the next.
+   */
+  readonly resetKey?: string;
+}
 
 /**
  * What Navbar.tsx renders in place of a header button. Navbar itself never
@@ -59,20 +95,15 @@ const LazyHeaderTrigger: LazyExoticComponent<ComponentType> | null = enabled
  * chunk this loads, so a build without the flag carries none of it, not even
  * the assistant.json key names.
  */
-export function AssistantHeaderSlot() {
-  if (!LazyHeaderTrigger) return null;
+export function AssistantHeaderSlot({ resetKey }: AssistantHeaderSlotProps) {
+  const Trigger = useTriggers(resetKey)?.HeaderTrigger;
+  if (!Trigger) return null;
   return (
-    <ErrorBoundary fallback={null}>
-      <Suspense fallback={null}>
-        <LazyHeaderTrigger />
-      </Suspense>
+    <ErrorBoundary fallback={null} resetKey={resetKey}>
+      <Trigger />
     </ErrorBoundary>
   );
 }
-
-const LazyResultTrigger: LazyExoticComponent<ComponentType<{ projectId: string }>> | null = enabled
-  ? lazy(() => import("./triggers").then((m) => ({ default: m.ResultTrigger })))
-  : null;
 
 export interface AssistantResultSlotProps {
   readonly projectId: string;
@@ -80,80 +111,32 @@ export interface AssistantResultSlotProps {
 
 /** Same reasoning as AssistantHeaderSlot, for ResultsSection.tsx. */
 export function AssistantResultSlot({ projectId }: AssistantResultSlotProps) {
-  if (!LazyResultTrigger) return null;
+  const Trigger = useTriggers()?.ResultTrigger;
+  if (!Trigger) return null;
   return (
     <ErrorBoundary fallback={null}>
-      <Suspense fallback={null}>
-        <LazyResultTrigger projectId={projectId} />
-      </Suspense>
+      <Trigger projectId={projectId} />
     </ErrorBoundary>
   );
 }
 
-const LazyProfileCard: LazyExoticComponent<ComponentType> | null = enabled
-  ? lazy(() => import("./AssistantPrivacyCard").then((m) => ({ default: m.AssistantPrivacyCard })))
-  : null;
+const usePrivacyCard: () => typeof import("./AssistantPrivacyCard") | null = enabled
+  ? retriedChunk("Assistant privacy card", () => import("./AssistantPrivacyCard"))
+  : noChunk;
 
 /** Same reasoning as AssistantHeaderSlot, for Profile.tsx: the privacy card and its copy. */
 export function AssistantProfileSlot() {
-  if (!LazyProfileCard) return null;
+  const Card = usePrivacyCard()?.AssistantPrivacyCard;
+  if (!Card) return null;
   return (
     <ErrorBoundary fallback={null}>
-      <Suspense fallback={null}>
-        <LazyProfileCard />
-      </Suspense>
+      <Card />
     </ErrorBoundary>
   );
 }
 
 /** The module behind the documentation section and the guide's other parts, as the hook below hands it out. */
 export type AssistantGuideModule = typeof import("./AssistantGuide");
-
-let guideLoaded: AssistantGuideModule | null = null;
-let guideLoad: Promise<AssistantGuideModule> | null = null;
-
-function loadGuide(): Promise<AssistantGuideModule> {
-  guideLoad ??= import("./AssistantGuide").then(
-    (loaded) => {
-      guideLoaded = loaded;
-      return loaded;
-    },
-    (error: unknown) => {
-      // A stale hashed chunk after a deploy lands here. Forgetting the promise lets
-      // the next mount retry; callers that share this attempt see one report.
-      guideLoad = null;
-      logger.error("Assistant guide failed to load", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      Sentry.captureException(error);
-      throw error;
-    },
-  );
-  return guideLoad;
-}
-
-function useGuide(): AssistantGuideModule | null {
-  // Seeded from the module that already resolved, so a revisit paints the full page at once.
-  const [guide, setGuide] = useState<AssistantGuideModule | null>(guideLoaded);
-
-  useEffect(() => {
-    let active = true;
-    loadGuide().then(
-      (loaded) => {
-        if (active) setGuide(loaded);
-      },
-      () => {
-        // Already reported by loadGuide. The guide simply stays absent, so a
-        // page that waits on it never shows half of it.
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  return guide;
-}
 
 /**
  * The assistant's guide copy and its components, loaded from their own chunk,
@@ -165,7 +148,9 @@ function useGuide(): AssistantGuideModule | null {
  * `null` and the `import()` is dropped.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- a hook gated by the same build flag as the exports above
-export const useAssistantGuide: () => AssistantGuideModule | null = enabled ? useGuide : () => null;
+export const useAssistantGuide: () => AssistantGuideModule | null = enabled
+  ? retriedChunk("Assistant guide", () => import("./AssistantGuide"))
+  : noChunk;
 
 function useProjectScope(projectId: string | undefined): void {
   const { setPageProjectId } = useAssistantUI();
@@ -186,17 +171,28 @@ export const useAssistantProjectScope: (projectId: string | undefined) => void =
   ? useProjectScope
   : () => {};
 
-function useForgetProject(): (projectId: string) => void {
-  const { user } = useAuth();
-  const userId = user?.id;
+/** This tab's own part of forgetting a project. */
+function useForgetProjectHere(): (projectId: string) => void {
   const { projectId: panelProjectId, forgetProject } = useAssistantUI();
 
   return useCallback(
     (projectId: string) => {
-      if (userId) removeAssistantProjectHistory(userId, projectId);
+      removeAssistantProjectHistory(projectId);
       if (panelProjectId === projectId) forgetProject();
     },
-    [userId, panelProjectId, forgetProject]
+    [panelProjectId, forgetProject]
+  );
+}
+
+function useForgetProject(): (projectId: string) => void {
+  const forgetHere = useForgetProjectHere();
+
+  return useCallback(
+    (projectId: string) => {
+      forgetHere(projectId);
+      announceProjectLeft(projectId);
+    },
+    [forgetHere]
   );
 }
 
@@ -206,10 +202,48 @@ const noopForget = (): void => {};
  * For a project the user no longer belongs to (left, deleted, or access lost): drops its
  * conversation from this tab and, when the panel was opened for it, makes the panel
  * forget the project. A conversation still mounted for it cannot write the key
- * back (history-storage.ts). Chosen at module load like everything above: a build
- * without the flag gets a constant no-op and the hook body is dropped.
+ * back (history-storage.ts). The other tabs are told to do the same. Chosen at module
+ * load like everything above: a build without the flag gets a constant no-op and the
+ * hook body is dropped.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- a hook gated by the same build flag as the exports above
 export const useForgetAssistantProject: () => (projectId: string) => void = enabled
   ? useForgetProject
   : () => noopForget;
+
+function useLeftElsewhere(): void {
+  const forgetHere = useForgetProjectHere();
+  // Read through a ref: the callback changes with the panel's project, which is no reason to
+  // close the channel and open another.
+  const forgetHereRef = useRef(forgetHere);
+  useEffect(() => {
+    forgetHereRef.current = forgetHere;
+  }, [forgetHere]);
+
+  useEffect(() => listenForProjectsLeft((projectId) => forgetHereRef.current(projectId)), []);
+
+  // What no tab could tell this one, because it was not open at the time, is read from the
+  // project list when a session starts.
+  useEffect(() => {
+    let mounted = true;
+    const unregister = registerSignInListener((userId) => {
+      void projectsLeftMeanwhile(userId).then((projectIds) => {
+        if (mounted) projectIds.forEach((projectId) => forgetHereRef.current(projectId));
+      });
+    });
+    return () => {
+      mounted = false;
+      unregister();
+    };
+  }, []);
+}
+
+/**
+ * Listens while mounted for a project that another tab reports as left, deleted or lost, and
+ * drops it from this tab the same way, without reporting it again. When a session starts while
+ * mounted, it also drops the projects left while this tab was closed or discarded
+ * (projects-left-meanwhile.ts). A build without the flag gets a constant no-op and the hook body
+ * is dropped.
+ */
+// eslint-disable-next-line react-refresh/only-export-components -- a hook gated by the same build flag as the exports above
+export const useProjectsLeftElsewhere: () => void = enabled ? useLeftElsewhere : () => {};
