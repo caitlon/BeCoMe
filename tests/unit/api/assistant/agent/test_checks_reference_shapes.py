@@ -193,6 +193,8 @@ class TestReferencesAfterAnOpenBlockOfHtml:
             "1. <?a\n\n   ",
             "> - <!a\n>\n>   ",
             "> <!a>\n\t> ",
+            "> > a\n\t- <!a x\n>",
+            "> > a\n    1. <!a> <!b x\n>",
         ],
     )
     def test_a_reference_in_it_is_read_as_written_too(self, start):
@@ -210,8 +212,10 @@ class TestReferencesAfterAnOpenBlockOfHtml:
             "- <!-- a -->\n\n  ",
             "- <!a>\n\n  ",
             "- <div>\n\n  ",
+            "- <div><!a\n\n  ",
             "> <!a\n\n",
             "- <pre></STYLE>\n\n  ",
+            "    <!a>\n\n",
         ],
     )
     def test_a_reference_after_its_end_is_not(self, start):

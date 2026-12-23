@@ -158,11 +158,11 @@ _LOWER_DECLARATION = re.compile(r"^([ \t>*+\-0-9.)]*<!)([a-z])", re.MULTILINE)
 _LONG_HTML = tuple(
     (re.compile(opening, re.IGNORECASE), re.compile(mark, re.IGNORECASE))
     for opening, mark in (
-        (r"\s*<!--", "-->"),
-        (r"\s*<\?", r"\?>"),
-        (r"\s*<!\[CDATA\[", r"\]\]>"),
-        (r"\s*<![a-z]", ">"),
-        (r"\s*<(?:script|pre|style|textarea)\b", "</(?:script|pre|style|textarea)>"),
+        ("<!--", "-->"),
+        (r"<\?", r"\?>"),
+        (r"<!\[CDATA\[", r"\]\]>"),
+        (r"<![a-z]", ">"),
+        (r"<(?:script|pre|style|textarea)\b", "</(?:script|pre|style|textarea)>"),
     )
 )
 # What a line starts with when the parsers measure its columns differently: a tab beside a space
@@ -1486,7 +1486,11 @@ def open_html_start(text: str) -> int:
     for token in tokens or ():
         if token.type in ("list_item_open", "list_item_close"):
             items += token.nesting
-        elif items and token.type == "html_block" and token.map and _lacks_its_end(token.content):
+        elif token.map and (
+            (items and token.type == "html_block" and _lacks_its_end(token.content))
+            # Text of the paragraph above for the panel, where a quote inside a quote ends here.
+            or (token.type == "code_block" and _lacks_its_end(token.content, anywhere=True))
+        ):
             places.append(starts[token.map[0]])
             break
     if _has_misread_prefix(text) and (declaration := _LOWER_DECLARATION.search(text)):
@@ -1494,9 +1498,20 @@ def open_html_start(text: str) -> int:
     return min(places)
 
 
-def _lacks_its_end(html: str) -> bool:
-    """Tell whether a block of HTML that ends at a mark of its own is without it."""
-    return any(opening.match(html) and not mark.search(html) for opening, mark in _LONG_HTML)
+def _lacks_its_end(html: str, *, anywhere: bool = False) -> bool:
+    """Tell whether a text opens a block of HTML that ends at a mark of its own, but does not end it.
+
+    :param html: The text.
+    :param anywhere: Whether to look for what opens one in the whole text, not only at its start.
+    """
+    html = html.lstrip()
+    for opening, mark in _LONG_HTML:
+        starts = [
+            found.start() for found in opening.finditer(html) if anywhere or not found.start()
+        ]
+        if starts and not mark.search(html, starts[-1]):
+            return True
+    return False
 
 
 def _has_misread_prefix(text: str) -> bool:
