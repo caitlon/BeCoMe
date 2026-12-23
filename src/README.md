@@ -193,9 +193,9 @@ in one place.
 ## Type safety
 
 Every function has type annotations, and the code passes `uv run mypy src/` in strict mode.
-`src/` carries a single `type: ignore`, on `become_result.py:52`, where mypy and Pydantic's
-`@computed_field` decorator disagree about the property type. Pydantic models also validate at
-runtime.
+`src/` carries a single `type: ignore`, on `is_even` in `become_result.py`, where mypy and
+Pydantic's `@computed_field` decorator disagree about the property type. Pydantic models also
+validate at runtime.
 
 ## Importing modules
 

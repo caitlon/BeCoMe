@@ -206,10 +206,8 @@ class TestFuzzyTriangleNumberImmutability:
     def test_frozen_attributes(self, standard_fuzzy, attribute_name):
         """Test that all attributes cannot be modified after creation."""
         # WHEN/THEN
-        with pytest.raises((AttributeError, TypeError)) as exc_info:
+        with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(standard_fuzzy, attribute_name, 20.0)
-
-        assert exc_info.value is not None
 
     def test_delattr_raises_error(self, standard_fuzzy):
         """Test that deleting attributes is prevented."""
