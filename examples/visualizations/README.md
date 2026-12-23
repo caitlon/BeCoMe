@@ -24,8 +24,9 @@ inclusion affects the final compromise. The chart recalculates in real time.
 **Scenario dashboard.** All three case studies (Budget, Floods, Pendlers) side by side, with a
 metrics table and compact charts for cross-case comparison.
 
-**Accuracy gauge.** A speedometer-style indicator of how far the experts agree, color-coded
-green, yellow, or red from the maximum error metric.
+**Accuracy gauge.** A speedometer-style indicator of the confidence level, color-coded green,
+yellow, or red from the maximum error metric by the same rule as the application. The level says
+how close the mean and the median are, not whether the experts agree.
 
 ## Running
 

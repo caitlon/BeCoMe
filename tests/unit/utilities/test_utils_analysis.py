@@ -1,101 +1,75 @@
 """Unit tests for examples.utils.analysis module."""
 
+from pathlib import Path
+
 import pytest
 
+from api.db.models import Project
+from api.services.agreement_level import derive_agreement
+from examples import analyze_floods_case
 from examples.utils.analysis import calculate_agreement_level
-from examples.utils.locales import CS_ANALYSIS
+from examples.utils.data_loading import load_data_from_txt
+from examples.utils.labels import AnalysisLabels
+from examples.utils.locales import CS_ANALYSIS, EN_ANALYSIS
+from src.calculators.become_calculator import BeCoMeCalculator
+from src.interpreters.agreement_level import HIGH_SHARE, MODERATE_SHARE
+
+WIDTH = 100.0
 
 
 class TestCalculateAgreementLevel:
     """Test cases for calculate_agreement_level function."""
 
     @pytest.mark.parametrize(
-        "max_error,expected_level",
+        ("labels", "expected"),
         [
-            (0.0, "good"),
-            (0.5, "good"),
-            (0.99, "good"),
-            (0.999, "good"),
-            (1.0, "moderate"),
-            (2.0, "moderate"),
-            (2.99, "moderate"),
-            (3.0, "low"),
-            (5.0, "low"),
-            (10.0, "low"),
+            (None, ("high", "moderate", "low")),
+            (EN_ANALYSIS, ("high", "moderate", "low")),
+            (CS_ANALYSIS, ("vysoká", "střední", "nízká")),
         ],
     )
-    def test_agreement_levels_with_default_thresholds(
-        self, max_error: float, expected_level: str
+    def test_each_level_gets_the_label_of_the_locale(
+        self, labels: AnalysisLabels | None, expected: tuple[str, str, str]
     ) -> None:
-        """Test agreement level calculation with default thresholds."""
-        # WHEN
-        result = calculate_agreement_level(max_error)
+        """One error inside each level comes back as that locale's word for it."""
+        # GIVEN one error in each level on a scale 100 wide
+        errors = (HIGH_SHARE * WIDTH, MODERATE_SHARE * WIDTH, WIDTH)
 
-        # THEN
-        assert result == expected_level
+        # WHEN they are labelled
+        results = tuple(calculate_agreement_level(error, WIDTH, labels) for error in errors)
 
-    @pytest.mark.parametrize(
-        "max_error,expected_level",
-        [
-            (0.0, "good"),
-            (3.0, "good"),
-            (4.99, "good"),
-            (5.0, "moderate"),
-            (7.5, "moderate"),
-            (9.99, "moderate"),
-            (10.0, "low"),
-            (15.0, "low"),
-        ],
-    )
-    def test_agreement_levels_with_custom_thresholds(
-        self, max_error: float, expected_level: str
+        # THEN each carries the locale's label
+        assert results == expected
+
+    def test_the_label_depends_on_the_width_of_the_scale(self) -> None:
+        """The width passed in reaches the rule."""
+        # GIVEN one absolute error
+        max_error = 5.0
+
+        # WHEN it is labelled on a narrow scale and on a wide one
+        narrow = calculate_agreement_level(max_error, 5.0)
+        wide = calculate_agreement_level(max_error, 10000.0)
+
+        # THEN the labels differ
+        assert (narrow, wide) == ("low", "high")
+
+
+class TestExampleAndApplicationAgree:
+    """The flood example and the application read one rule."""
+
+    def test_the_flood_example_prints_the_level_the_application_shows(
+        self, capsys: pytest.CaptureFixture[str]
     ) -> None:
-        """Test agreement level calculation with custom thresholds."""
-        # WHEN
-        result = calculate_agreement_level(max_error, thresholds=(5.0, 10.0))
+        """The same data gives the same level in the script and in the app."""
+        # GIVEN the flood panel in a project on its 0-100 scale
+        data_file = Path(analyze_floods_case.__file__).parent / "data" / "floods_case.txt"
+        opinions, _ = load_data_from_txt(str(data_file))
+        result = BeCoMeCalculator().calculate_compromise(opinions)
+        project = Project(name="Floods", scale_min=0.0, scale_max=100.0, scale_unit="%")
 
-        # THEN
-        assert result == expected_level
+        # WHEN the example runs and the application reads the same error
+        analyze_floods_case.main()
+        level = derive_agreement(project, result.max_error)
 
-    def test_boundary_transitions(self) -> None:
-        """Test exact boundary values between categories."""
-        # WHEN/THEN
-        assert calculate_agreement_level(0.999999) == "good"
-        assert calculate_agreement_level(1.0) == "moderate"
-        assert calculate_agreement_level(1.000001) == "moderate"
-        assert calculate_agreement_level(2.999999) == "moderate"
-        assert calculate_agreement_level(3.0) == "low"
-        assert calculate_agreement_level(3.000001) == "low"
-
-
-class TestCalculateAgreementLevelWithCzechLabels:
-    """Test calculate_agreement_level with Czech locale labels."""
-
-    @pytest.mark.parametrize(
-        "max_error,expected_level",
-        [
-            (0.5, "vysoká"),
-            (2.0, "střední"),
-            (5.0, "nízká"),
-        ],
-    )
-    def test_czech_labels_returned(self, max_error: float, expected_level: str) -> None:
-        """Test that Czech agreement strings are returned when CS labels are passed."""
-        # WHEN
-        result = calculate_agreement_level(max_error, labels=CS_ANALYSIS)
-
-        # THEN
-        assert result == expected_level
-
-    def test_czech_with_custom_thresholds(self) -> None:
-        """Test Czech labels work correctly with custom thresholds."""
-        # WHEN/THEN
-        assert (
-            calculate_agreement_level(4.0, thresholds=(5.0, 10.0), labels=CS_ANALYSIS) == "vysoká"
-        )
-        assert (
-            calculate_agreement_level(7.0, thresholds=(5.0, 10.0), labels=CS_ANALYSIS) == "střední"
-        )
-        assert (
-            calculate_agreement_level(15.0, thresholds=(5.0, 10.0), labels=CS_ANALYSIS) == "nízká"
-        )
+        # THEN the example prints that level
+        assert f"Confidence: {level.value.upper()}\n" in capsys.readouterr().out

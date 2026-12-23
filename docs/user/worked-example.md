@@ -125,11 +125,8 @@ The data and the analysis live in the repository, so you can run this yourself:
 uv run python -m examples.analyze_floods_case
 ```
 
-It prints the same four figures and a different verdict: **LOW** expert agreement, where the
-application says High Confidence. Neither is a bug in the arithmetic. The script compares Δmax
-against fixed thresholds, the application divides it by the width of the scale first, and on a 0 to
-100 scale those two rules disagree about 5.97. Which rule is the better one is an open question.
-For reading this page, take the numbers from either and the label from neither.
+It prints the same four figures and the same confidence level as the application, because both
+read one rule.
 
 The raw opinions are in `examples/data/floods_case.txt`. Two further cases sit beside it, a
 budget allocation and a commuter study, both illustrative examples from the authors' workbook. The

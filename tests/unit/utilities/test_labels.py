@@ -48,7 +48,7 @@ class TestAnalysisLabelsImmutability:
         """Test that assigning to a field raises FrozenInstanceError."""
         # WHEN/THEN
         with pytest.raises(dataclasses.FrozenInstanceError):
-            EN_ANALYSIS.good = "changed"  # type: ignore[misc]
+            EN_ANALYSIS.high = "changed"  # type: ignore[misc]
 
 
 class TestEnglishLocaleCompleteness:
@@ -164,7 +164,7 @@ class TestLocaleDistinctValues:
     def test_analysis_labels_differ(self) -> None:
         """Test that EN and CS analysis labels have distinct values."""
         # THEN
-        assert EN_ANALYSIS.good != CS_ANALYSIS.good
+        assert EN_ANALYSIS.high != CS_ANALYSIS.high
         assert EN_ANALYSIS.moderate != CS_ANALYSIS.moderate
         assert EN_ANALYSIS.low != CS_ANALYSIS.low
 
@@ -203,7 +203,7 @@ class TestLabelDataclassCreation:
     def test_create_custom_analysis_labels(self) -> None:
         """Test that custom AnalysisLabels can be created."""
         # WHEN
-        custom = AnalysisLabels(good="bueno", moderate="moderado", low="bajo")
+        custom = AnalysisLabels(high="bueno", moderate="moderado", low="bajo")
 
         # THEN
-        assert custom.good == "bueno"
+        assert custom.high == "bueno"

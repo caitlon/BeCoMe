@@ -20,6 +20,9 @@ from examples.utils.locales import EN_ANALYSIS, EN_DISPLAY, EN_FORMATTING
 from src.calculators.become_calculator import BeCoMeCalculator
 from src.interpreters.likert_interpreter import LikertDecisionInterpreter
 
+# The panel answered on a 0 to 100 scale.
+SCALE_WIDTH = 100.0
+
 
 def main() -> None:
     """
@@ -64,8 +67,8 @@ def main() -> None:
     )
     print(f"Precision indicator (Δmax): {max_error:.2f}")
 
-    agreement = calculate_agreement_level(max_error, thresholds=(5.0, 10.0), labels=EN_ANALYSIS)
-    print(f"Expert agreement: {agreement.upper()}")
+    confidence = calculate_agreement_level(max_error, SCALE_WIDTH, labels=EN_ANALYSIS)
+    print(f"Confidence: {confidence.upper()}")
 
     interpreter = LikertDecisionInterpreter()
     decision = interpreter.interpret(best_compromise)
