@@ -385,6 +385,25 @@ class TestBlockRows:
         assert "Unknown" not in masked
         assert masked.count("37.00") == 2
 
+    @pytest.mark.parametrize("deep_first", [False, True], ids=["shallow first", "deep first"])
+    def test_the_words_between_blocks_of_two_depths_stay(self, deep_first):
+        """
+        GIVEN a block in the repr of an error and one in the repr of that, in both orders,
+            with words around and between them that name a known expert
+        WHEN the string is masked by shape
+        THEN only the two names and positions give way, to the next free labels
+        """
+        shallow = repr(ValueError(render_opinions([_opinion("Other Person")])))
+        deep = repr(repr(ValueError(render_opinions([_opinion("Stranger Unknown")]))))
+        first, second = (deep, shallow) if deep_first else (shallow, deep)
+        text = f"Zdenka asked: {first} and Zdenka got {second}, said Zdenka."
+
+        masked = mask_opinion_rows(text, _roster("Zdenka Vymyslena"))
+
+        assert masked == text.replace("Other Person (Hydrologist)", "Expert 2").replace(
+            "Stranger Unknown (Hydrologist)", "Expert 3"
+        )
+
     def test_a_known_row_is_labelled_from_the_roster(self):
         """
         GIVEN a block of two opinions, and a roster that met them in the other order
@@ -856,11 +875,14 @@ def test_a_position_of_one_shown_character_is_not_searched_for():
         ("\u200b", 200_000),
         ("\u2122", 100_000),
         ("Jan&trade; ", 40_000),
+        ("\\", 100_000),
+        ("\\nJan ", 30_000),
     ],
 )
 def test_masking_a_text_as_shown_takes_linear_time(unit, size):
     """
-    GIVEN a text of many references, ampersands, invisible characters, signs or glued names
+    GIVEN a text of many references, ampersands, invisible characters, signs, glued names,
+        backslashes or escaped line breaks
     WHEN it grows sixteen times
     THEN the time per character stays about the same
     """

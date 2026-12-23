@@ -46,6 +46,7 @@ from api.assistant.agent.masking import (
     TurnRoster,
     expert_label,
     opinion_head,
+    read_as_shown,
 )
 from api.assistant.agent.prompt import (
     LABEL_LIMIT,
@@ -231,15 +232,19 @@ def project_list_copies(projects: Sequence[ProjectBrief]) -> list[str]:
 _OPINION_COUNT_PREFIX = "Number of opinions: "
 _OPINION_VALUES_TEMPLATE = "lower={}, peak={}, upper={}, centroid={}"
 _OPINION_COUNT_LINE = re.compile(_OPINION_COUNT_PREFIX + r"\d+")
+# A block opens after a line that ends in a count line, whatever stands before it.
+_ENDS_IN_COUNT_LINE = re.compile(_OPINION_COUNT_LINE.pattern + r"\Z")
+# A count line inside the head of a row opens another block only where a row mark follows it, after
+# an escaped line break or one the panel would show. A position may hold the text of a count line,
+# and a block no later pass can read is best replaced with the head.
+_OPENS_INNER_BLOCK = re.compile(_OPINION_COUNT_LINE.pattern + r"(?:\\+n|\n)" + re.escape(ROW_MARK))
 # The pattern is applied with ``fullmatch`` and the fixed tail is anchored at the end of the
 # line, so the split between head (name and position) and tail is unique and a head that
 # itself contains the tail is masked whole.
-_OPINION_ROW = re.compile(
-    re.escape(ROW_MARK)
-    + "(?P<head>.*)"
-    + re.escape(ROW_HEAD_END)
-    + _OPINION_VALUES_TEMPLATE.format(*[r"-?\d+\.\d{2}"] * 4)
-)
+_ROW_TAIL = re.escape(ROW_HEAD_END) + _OPINION_VALUES_TEMPLATE.format(*[r"-?\d+\.\d{2}"] * 4)
+_OPINION_ROW = re.compile(re.escape(ROW_MARK) + "(?P<head>.*)" + _ROW_TAIL)
+# Where the values end inside a longer line; a digit after them would be part of the last one.
+_VALUES_END = re.compile(_ROW_TAIL + r"(?!\d)")
 
 
 def render_opinions(opinions: Sequence[OpinionView]) -> str:
@@ -302,8 +307,9 @@ def opinion_copies(opinions: Sequence[OpinionView]) -> list[str]:
 # of backslashes before an ``n`` is therefore a number of typed backslashes followed by one
 # break, and the break is the run's lowest set bit. The text does not say how many reprs it went
 # through, so each depth is read in its own pass, from 1 up to the deepest one its longest run of
-# backslashes can hold. A pass may cut a name that holds a typed backslash and ``n`` where
-# another depth would not, but the earlier passes have already masked that name.
+# backslashes can hold. One string may hold blocks of several depths, so a line of one pass may
+# hold a block of another. A pass may also cut a name at a typed backslash and ``n``, once an
+# earlier one has masked it.
 #
 # A pattern starts only where a run starts, which keeps the match linear in the length of the
 # text: tried at every backslash of a long run, it would measure the rest of the run each time.
@@ -353,6 +359,38 @@ def _split_lines(text: str, line_break: re.Pattern[str]) -> tuple[list[str], lis
     return lines, breaks
 
 
+def _row_head_end(line: str) -> int | None:
+    """Say where the head of a row ends.
+
+    A line that ends in the values is a row as :func:`render_opinions` writes it. Where another
+    block opens inside its head (see ``_OPENS_INNER_BLOCK``), the head ends at the last values
+    before that block, so that a name that holds the values stays whole and a later pass finds
+    the block.
+
+    Any other line with values holds a row whose head ends at the first of them. Where another
+    block opens inside that head, also one only the panel would show, or a real line break
+    stands in it, the values belong to the block or to other text, and nothing is replaced.
+
+    :param line: A line under a count line or a row.
+    :return: The end of the head, the end of the row mark when nothing is to be replaced, or
+        None for a line without a row mark or values, which ends the block.
+    """
+    if not line.startswith(ROW_MARK):
+        return None
+    start = len(ROW_MARK)
+    row = _OPINION_ROW.fullmatch(line)
+    if row:
+        inner = _OPENS_INNER_BLOCK.search(line, start, row.end("head"))
+        before = list(_VALUES_END.finditer(line, start, inner.start())) if inner else []
+        return before[-1].start() if before else row.end("head")
+    values = _VALUES_END.search(line, start)
+    if values is None:
+        return None
+    head = line[start : values.start()]
+    other = "\n" in head or _OPENS_INNER_BLOCK.search(read_as_shown(head))
+    return start if other else values.start()
+
+
 def _label_rows(lines: list[str], roster: TurnRoster | None) -> None:
     """Replace the name of every row of an opinions block in the lines, in place.
 
@@ -362,17 +400,16 @@ def _label_rows(lines: list[str], roster: TurnRoster | None) -> None:
     row_number = 0
     in_block = False
     for index, line in enumerate(lines):
-        if _OPINION_COUNT_LINE.fullmatch(line):
+        end = _row_head_end(line) if in_block else None
+        in_block = end is not None
+        if end is not None:
+            row_number += 1
+            head = line[len(ROW_MARK) : end]
+            if line.startswith(ROW_HEAD_END, end) and not EXPERT_LABEL.fullmatch(head):
+                label = expert_label(row_number) if roster is None else roster.label_for(head)
+                lines[index] = ROW_MARK + label + line[end:]
+        if _ENDS_IN_COUNT_LINE.search(line):
             in_block, row_number = True, 0
-            continue
-        row = _OPINION_ROW.fullmatch(line) if in_block else None
-        if row is None:
-            in_block = False
-            continue
-        row_number += 1
-        if not EXPERT_LABEL.fullmatch(row["head"]):
-            label = expert_label(row_number) if roster is None else roster.label_for(row["head"])
-            lines[index] = ROW_MARK + label + line[row.end("head") :]
 
 
 def _mask_lines(text: str, line_break: re.Pattern[str], roster: TurnRoster | None) -> str:
@@ -394,17 +431,16 @@ def _mask_lines(text: str, line_break: re.Pattern[str], roster: TurnRoster | Non
 def mask_opinion_rows(text: str, roster: TurnRoster | None = None) -> str:
     """Replace the expert names in every opinions block of a text with ``Expert N`` labels.
 
-    A block is found by its shape alone, the count line :func:`render_opinions` writes and
-    the rows that follow it, so no list of names is needed. Every row is masked, the
-    asker's own included, because the block does not say which row is theirs. The numbers
-    stay. A row whose name is already ``Expert N`` is left as it is, so that this mask never
-    renumbers a label given earlier. With a roster this mask runs before
-    :func:`~api.assistant.agent.masking.mask_participants`, and gives a known expert's row
-    the roster's label itself. A row-shaped line that is not directly under
-    a count line is left as it is. A block is found whether its lines end with a newline or
-    with the two characters backslash and ``n``, as in ``repr(exc)``, or with 2, 4, 8 and so on
-    backslashes and ``n``, as in the repr of that; the text is read once for each form, so a name
-    that holds a typed backslash and ``n`` cannot cut its row in two.
+    A block is found by its shape alone, a line that ends in the count line
+    :func:`render_opinions` writes and the rows under it, so no list of names is needed.
+    Every row is masked, the asker's own included, because the block does not say which row
+    is theirs. The numbers stay. A row whose name is already ``Expert N`` is left as it is,
+    so that this mask never renumbers a label given earlier. With a roster this mask runs
+    before :func:`~api.assistant.agent.masking.mask_participants`, and gives a known expert's
+    row the roster's label itself. A row-shaped line with no count line or row above it is
+    left as it is. A line ends with a newline or with a backslash and ``n``, as in
+    ``repr(exc)``, or with 2, 4, 8 and so on backslashes and ``n``; the text is read once for
+    each form (see :func:`_row_head_end` for a row that holds a block of another form).
 
     :param text: Any text; one that holds no opinions block comes back unchanged.
     :param roster: The turn's participants. With it, a row of an expert the roster has not

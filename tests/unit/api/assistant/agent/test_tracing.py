@@ -1305,6 +1305,15 @@ class TestShownText:
                 id="one of two surnames",
             ),
             pytest.param([("Eta", "")], "&Eta;", "&Expert 1;", id="name of an entity"),
+            pytest.param([_ZDENKA], "a\\xa0Zdenka", "a\\xa0Expert 1", id="escaped blank"),
+            pytest.param([_ZDENKA], "a\\nZdenka_", "a\\nExpert 1_", id="escape, underscore after"),
+            pytest.param([_ZDENKA], "a\\u00a0Zdenka", "a\\u00a0Expert 1", id="escaped blank, JSON"),
+            pytest.param(
+                [("Jan Novak", "Unit\\nbeta")],
+                "_Unit\\nbeta_",
+                "_[position of Expert 1]_",
+                id="italic position with a backslash",
+            ),
             pytest.param([("Jan Müller", "")], "Mu&#776;ller", "Expert 1", id="umlaut"),
             pytest.param(
                 [("Jan Müller", "")], "Mu&#776;ller&trade;", "Expert 1TM", id="umlaut, sign"
@@ -1433,6 +1442,15 @@ class TestShownText:
                 "Expert 1Expert 1",
                 id="reference inside, raw mark",
             ),
+            pytest.param(
+                [_ZDENKA],
+                "_Zd&#101;nka\u200eVymyslena_",
+                "_Expert 1Expert 1_",
+                id="italic, reference and raw mark",
+            ),
+            pytest.param(
+                [_ZDENKA], "_Zdenk\u24d0\u0301x_", "_Expert 1\u0301x_", id="italic, accented sign"
+            ),
             pytest.param([_ZDENKA], "\u2122Zdenka&#65;", "TMExpert 1A", id="sign and letter"),
             pytest.param(
                 [("Jan Horak", "CO\u2082 Analyst")],
@@ -1477,6 +1495,42 @@ class TestShownText:
         THEN it holds the label where the panel shows the name, and the rest decoded
         """
         assert tracing._mask_text(text, _experts(*experts)) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("a\\nZdenka said", "a\\nExpert 1 said", id="one backslash"),
+            pytest.param("a\\\\nZdenka said", "a\\\\nExpert 1 said", id="two backslashes"),
+            pytest.param("a\\\\\\\\nZdenka said", "a\\\\\\\\nExpert 1 said", id="four backslashes"),
+            pytest.param("a\\tZdenka", "a\\tExpert 1", id="tab"),
+            pytest.param("a\\rZdenka", "a\\rExpert 1", id="carriage return"),
+            pytest.param("\\nZdenka", "\\nExpert 1", id="at the start"),
+            pytest.param("C:\\new Zdenka", "C:\\new Expert 1", id="typed backslash and n"),
+            pytest.param("a\\n_Zdenka_", "a\\n_Expert 1_", id="italic after a break"),
+            pytest.param("a\\n&#90;denka", "a\\nExpert 1", id="reference after a break"),
+            pytest.param("a\\n\u00adZdenka", "a\\nExpert 1", id="soft hyphen after a break"),
+        ],
+    )
+    def test_a_name_right_after_an_escaped_line_break_is_hidden(self, text, expected):
+        """
+        GIVEN a roster, and a string whose line breaks are escaped, as in a repr, so that the
+            letter of a break stands right before a name
+        WHEN the string is masked
+        THEN the name has a label and nothing else changes
+        """
+        assert tracing._mask_text(text, _experts(_ZDENKA)) == expected
+
+    def test_a_position_that_holds_a_typed_backslash_and_n_is_still_found(self):
+        """
+        GIVEN a position that holds a typed backslash and n, written beside a sign
+        WHEN the string is masked
+        THEN the whole position has its placeholder
+        """
+        roster = _experts(("Jan Novak", "Unit\\nbeta"))
+
+        masked = tracing._mask_text("Unit\\nbeta&trade;", roster)
+
+        assert masked == "[position of Expert 1]TM"
 
     @pytest.mark.parametrize(
         "text",
@@ -1606,7 +1660,7 @@ class TestShownText:
             break is escaped twice, and after it, escaped once, a second block, both blocks
             only once decoded
         WHEN the string is masked
-        THEN the row that the deeper break gives, which holds the other one, has one label
+        THEN each row has a label of its own
         """
         text = (
             f"Number of opinions:&#32;1\\\\n- Stranger Unknown: {_VALUES}"
@@ -1615,7 +1669,36 @@ class TestShownText:
 
         masked = tracing._mask_text(text, _full_roster())
 
-        assert masked == f"Number of opinions: 1\\\\n- Expert 102: {_VALUES}"
+        assert masked == (
+            f"Number of opinions: 1\\\\n- Expert 102: {_VALUES}"
+            f"\\nNumber of opinions: 1\\n- Expert 101: {_VALUES}"
+        )
+
+    @pytest.mark.parametrize(
+        "roster", [TurnRoster, _full_roster], ids=["empty roster", "full roster"]
+    )
+    @pytest.mark.parametrize(
+        ("shallow", "deep"),
+        [("\\n", "\\\\n"), ("\n", "\\n")],
+        ids=["escaped breaks", "real shallow breaks"],
+    )
+    def test_the_rows_after_a_decoded_block_of_another_depth_are_read(self, roster, shallow, deep):
+        """
+        GIVEN blocks that are blocks only once decoded: one of the deeper depth, inside it one
+            of the shallower depth whose head holds a deeper break, and then the deeper
+            block's next row
+        WHEN the string is masked
+        THEN that row has a label
+        """
+        count = "Number of opinions:&#32;"
+        text = (
+            f"{count}2{deep}- foo{shallow}{count}1{shallow}- Al{deep}pha: {_VALUES}"
+            f"{shallow}junk: {_VALUES}{deep}- Zemlak: {_VALUES}"
+        )
+
+        masked = tracing._mask_text(text, roster())
+
+        assert "Zemlak" not in masked
 
     def test_a_row_past_the_roster_cap_in_a_decoded_block_is_labelled(self):
         """
@@ -1670,6 +1753,61 @@ class TestShownText:
         masked = tracing._mask_text(text, _experts(_ZDENKA))
 
         assert masked == _rows("Expert 2")
+
+    @pytest.mark.parametrize("outer", [" ", "&#32;"], ids=["plain", "reference"])
+    @pytest.mark.parametrize("blank", ["&#32;", "&nbsp;", "\u00a0", "\u200b ", "&shy; "])
+    def test_a_decoded_block_quoted_under_a_count_line_is_masked_whole(self, blank, outer):
+        """
+        GIVEN a line under a count line that quotes a block of two rows, whose own count line
+            is one only as the panel shows it
+        WHEN the string is masked
+        THEN both rows are hidden
+        """
+        quoted = _rows("Alice Moore", "Bob Green", count_line=f"Number of opinions:{blank}")
+        quoted = quoted.replace("\n", "\\n")
+        text = f"Number of opinions:{outer}1\n- note words\\n{quoted}"
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert "Alice" not in masked
+        assert "Bob" not in masked
+
+    @pytest.mark.parametrize(
+        ("count_line", "line_break", "outer_break"),
+        [
+            ("Number of opinions:&#32;", "\\n", "\n"),
+            ("Number of opinions: ", "&#10;", "\\n"),
+        ],
+        ids=["count line shown as one", "line breaks shown as such"],
+    )
+    def test_a_decoded_block_with_text_after_its_last_row_is_masked_whole(
+        self, count_line, line_break, outer_break
+    ):
+        """
+        GIVEN a line under a count line that quotes a block of two rows with words after them,
+            where only the shown text has the count line or the line breaks
+        WHEN the string is masked
+        THEN both rows are hidden
+        """
+        quoted = _rows("Alice Moore", "Bob Green", count_line=count_line)
+        quoted = f"{quoted}\n... and 3 more opinions".replace("\n", line_break)
+        text = f"Number of opinions: 1{outer_break}- note{line_break}{quoted}"
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert "Alice" not in masked
+        assert "Bob" not in masked
+
+    def test_the_text_between_a_row_mark_and_values_on_another_line_stays(self):
+        """
+        GIVEN an escaped line break in a block, and after it a line of real ones whose last
+            holds values
+        WHEN the string is masked
+        THEN no text between them is lost
+        """
+        text = f"Number of opinions: 1\\n- see it\nThe spread is wide.\nBest: {_VALUES}"
+
+        assert tracing._mask_text(text, _experts(_ZDENKA)) == text
 
     def test_a_name_between_two_blocks_on_one_escaped_line_is_masked(self):
         """
