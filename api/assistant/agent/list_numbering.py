@@ -188,8 +188,8 @@ _LOWER_DECLARATION_LINE = re.compile(
     rf"^[ \t>*+\-0-9.)]*{_LOWER_DECLARATION.pattern}", re.MULTILINE
 )
 # The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item
-# beside tabs and quotes the two parsers may still end one in different places. The mark of a CDATA block
-# is the panel's: it reads the brackets in pairs, so ``]]]>`` ends none, though it does for
+# beside tabs and quotes the two parsers may still end one in different places. The mark of a CDATA
+# block is the panel's: it reads the brackets in pairs, so ``]]]>`` ends none, though it does for
 # markdown-it.
 _LONG_HTML = tuple(
     (re.compile(opening, re.IGNORECASE), re.compile(mark, re.IGNORECASE))
