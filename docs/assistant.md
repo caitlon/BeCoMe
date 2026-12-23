@@ -354,6 +354,15 @@ character joins is no name either, so `W/m²K-0.30` reports 0.30. Nor is it a na
 group that starts with 0 follow the digits, as such a group is no number of its own: `Change-5 000`
 is read as 5 000.
 
+A space may group thousands: the plain one, a no-break one, or one of a fixed width such as the
+thin, the figure or the punctuation space (U+2000 to U+200A and U+205F), also when it is written as
+a character reference (`40&thinsp;000`). The panel renders no LaTeX, but the check reads how LaTeX
+parts the digits of a number. Before a group of three digits `\,`, `\:`, `\;` and a backslash with a
+space are such a space, so `$40\,000$` is 40 000. `{,}` is a comma and follows the rules of a plain
+one, so `$6{,}45$` is 6.45, and `$40{,}000$` passes when the data holds 40 000 or, as `40,000` does,
+40. A `\,` before other digits is a comma too, as the panel shows it. The warning names such a number
+with a plain space or comma.
+
 After a word, a hyphen and digits, two or more groups of thousands may be one number with those
 digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, in the answer
 and in a source, and when only 128 000 is supported, the report names the 4 alone. The number is

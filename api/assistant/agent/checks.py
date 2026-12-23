@@ -94,6 +94,10 @@ _LETTER = rf"[^\W\d{_NOTE_MARKS}{_FRACTIONS}]"
 _PURE_LETTER = rf"[^\W\d_{_NOTE_MARKS}{_FRACTIONS}]"
 # What no word, date or name starts or ends beside: a letter, a digit, an underscore or a fraction.
 _WORD_CHAR = rf"[^\W{_NOTE_MARKS}]"
+# The spaces that may stand inside a number or a date, for a character class: the plain one, the
+# no-break ones and those of a fixed width, such as the thin and the figure space.
+_SPACES = " \u00a0\u2000-\u200a\u202f\u205f"
+_SPACE = f"[{_SPACES}]"
 # What is dropped from an answer before its numbers are scanned.
 _BARE_URL = re.compile(r"https?://\S+")
 # The decimal digits of every script, which ``\d`` matches: a date in full-width digits is a date.
@@ -127,23 +131,17 @@ _ZONE = (
 )
 _TIME_END = (
     rf"(?!_*[^\W_{_NOTE_MARKS}]|[{_HYPHENS}\u2212.,:+]\d"
-    r"|(?<=\d)(?:[ \u00a0\u202f]?[%\u2030]|[ \u00a0\u202f]\d{3}(?!\d)))"
+    rf"|(?<=\d)(?:{_SPACE}?[%\u2030]|{_SPACE}\d{{3}}(?!\d)))"
 )
 _ISO_TIME = rf"T{_HOUR}:{_SIXTY}(?::{_SIXTY})?{_ZONE}?{_TIME_END}"
-# A dotted date may hold a space after a dot, a no-break one included.
-_DATE_SPACE = "[ \u00a0\u202f]"
 _DATE_START = rf"(?<!{_WORD_CHAR})(?<!\.)"
-_DOTTED_HEAD = (
-    rf"{_DATE_START}(?:{_DAY}|{_digit(1, 9)})\.{_DATE_SPACE}?(?:{_MONTH}|{_digit(1, 9)})\."
-)
+_DOTTED_HEAD = rf"{_DATE_START}(?:{_DAY}|{_digit(1, 9)})\.{_SPACE}?(?:{_MONTH}|{_digit(1, 9)})\."
 _DATE_ISO = re.compile(rf"{_DATE_START}{_YEAR}{_ISO_REST}(?:{_ISO_TIME})?")
-_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD}{_DATE_SPACE}?{_YEAR}(?!\d)")
+_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD}{_SPACE}?{_YEAR}(?!\d)")
 # A dotted date as it stands when the scan reaches it: no ISO date takes its year (``2027-05-17``),
 # which the scan drops first. The list reader leaves a list marker alone where such a date starts.
 # A year joined to its dot (``1.2027-05-17``) is no ISO date: the scan's own lookbehind refuses it.
-_DATE_AT_MARKER = re.compile(
-    rf"{_DOTTED_HEAD}(?:{_DATE_SPACE}{_YEAR}(?!\d|{_ISO_REST})|{_YEAR}(?!\d))"
-)
+_DATE_AT_MARKER = re.compile(rf"{_DOTTED_HEAD}(?:{_SPACE}{_YEAR}(?!\d|{_ISO_REST})|{_YEAR}(?!\d))")
 # A word, its hyphen-joined digit run, and its dot- or comma-joined digit tail (v1.2.3,
 # Qwen3,5, COVID-19.5). Whether the word holds a digit and a letter, or is a capitalised
 # name before a hyphen and digits, is decided in _word_drops. A word never starts right
@@ -285,8 +283,10 @@ _ORDINAL_NUMBER = re.compile(r"\d{1,2}\.")
 # scan run to the end of the text once per bracket.
 _LINK_AFTER = re.compile(r"\([^()\[\]\s]*\)")
 
-# The spaces that may group thousands: a space, a no-break space, a narrow no-break space.
-_SPACE = "[ \u00a0\u202f]"
+# How LaTeX parts the digits of one number: a thin space, or a wider one, groups thousands, and
+# ``{,}`` is a comma. The panel renders no LaTeX and shows ``6\,45`` as 6,45.
+_LATEX_SPACE = re.compile(r"(?<=\d)\\[,;: ](?=\d{3}(?!\d))")
+_LATEX_COMMA = re.compile(r"(?<=\d)(?:\\,|\{,\})(?=\d)")
 _ZERO_LED_GROUP = re.compile(r"0\d\d")
 _THOUSANDS_BEHIND = re.compile(rf"(?<!\d{{4}}){_SPACE}0\d\d(?!\d)")
 # The currencies that are written with letters, a closed list of spellings. ``Euro``, ``KC`` and
@@ -357,7 +357,7 @@ _SEEN_THROUGH_CATEGORIES = frozenset({"Pi", "Pf", "So", "Sk", "Mn", "Mc", "Me"})
 # What a number can run on through: the spaces, dots, commas, slashes, colons and dashes that
 # join the parts of a longer number, a date or a range. A copy never starts or ends in the
 # middle of such a run, so ``7 500 CZK`` is not a copy of ``500 CZK``.
-_NUMBER_JOINERS = f"[{_HYPHENS} \u00a0\u202f.,/:\u2013\u2212]"
+_NUMBER_JOINERS = f"[{_HYPHENS}{_SPACES}.,/:\u2013\u2212]"
 # A copy is a whole word sequence: no letter or digit right before or after it (an underscore
 # counts as a boundary, so ``_Budget 2027_`` is a copy), no digit and joiner before it, no
 # joiner and digit after it, and no percent or per-mille sign after it (``Budget 2027%``).
@@ -725,6 +725,7 @@ def _scan_numbers(text: str) -> list[_Token]:
     :param text: The text to scan.
     :return: The number tokens, in reading order.
     """
+    text = _LATEX_COMMA.sub(",", _LATEX_SPACE.sub(" ", text))
     tokens: list[_Token] = []
     for match in _NUMBER.finditer(text):
         start, end = match.span()
@@ -1252,7 +1253,7 @@ def _amount_in(unit: str) -> re.Pattern[str]:
     """
     sign = re.escape(unit).replace(r"\$", r"\\?\$")
     return re.compile(
-        rf"\d(?:[\d., \u00a0\u202f]{{0,23}}\d)?[{_FRACTIONS}]?{_AMOUNT_END}"
+        rf"\d(?:[\d.,{_SPACES}]{{0,23}}\d)?[{_FRACTIONS}]?{_AMOUNT_END}"
         rf"[^\S\n]{{0,8}}\\?{sign}"
         rf"{r'(?!\w)' if unit[-1].isalpha() else ''}"
         rf"(?![*_`\\]{{0,6}}[{_MINUS_SIGNS}]?[*_`\\]{{0,6}}\d)",
