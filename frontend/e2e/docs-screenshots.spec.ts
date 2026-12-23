@@ -64,8 +64,8 @@ async function dismissToasts(page: Page) {
 // is exactly what happened to the first set, and it survived review because the shots
 // were checked by eye rather than measured.
 //
-// framer-motion writes `style="opacity: 0.42"` while it works and leaves a clean 0 or 1
-// when it is done, so anything strictly between the two means something is still moving.
+// The browser runs these fades, so the inline value stays where it started (0.001 in
+// framer-motion 15) until the fade ends and 1 is written. Only a clean 0 or 1 means done.
 async function settled(page: Page) {
   await page.waitForFunction(
     () => {
