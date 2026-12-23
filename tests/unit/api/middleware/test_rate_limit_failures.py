@@ -50,13 +50,12 @@ def records() -> Iterator[list[logging.LogRecord]]:
 def clock(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[float]]:
     """The time of a log that has written nothing yet, in the place of the one for the process."""
     slowapi_logger = logging.getLogger("slowapi")
-    before = (slowapi_logger.filters[:], slowapi_logger.level)
+    before = slowapi_logger.filters[:]
     now = [0.0]
     slowapi_logger.filters.clear()
     monkeypatch.setattr(rate_limit, "_limiter_log", LimiterLog(lambda: now[0]))
     yield now
-    slowapi_logger.filters[:] = before[0]
-    slowapi_logger.setLevel(before[1])
+    slowapi_logger.filters[:] = before
 
 
 @pytest.fixture
@@ -70,7 +69,7 @@ def limiter(clock: list[float], monkeypatch: pytest.MonkeyPatch) -> Limiter:
 
 @pytest.fixture
 def client(limiter: Limiter) -> TestClient:
-    """An application with a route under the default limits and one with a limit of its own."""
+    """An application with a route under the default limits, a limited and an exempt one."""
     app = FastAPI(dependencies=[Depends(enforce_default_limits)])
     app.state.limiter = limiter
 
@@ -81,6 +80,11 @@ def client(limiter: Limiter) -> TestClient:
     @app.get("/limited")
     @limiter.limit("5/minute")
     def limited(request: Request) -> dict[str, str]:
+        return {}
+
+    @app.get("/exempt")
+    @limiter.exempt
+    def exempt(request: Request) -> dict[str, str]:
         return {}
 
     return TestClient(app, client=(ADDRESS, 50000))
@@ -228,16 +232,11 @@ class TestTheEndOfAnOutage:
     """The log says where the limits are counted, also when the store comes and goes."""
 
     @staticmethod
-    def _switch(
-        limiter: Limiter, monkeypatch: pytest.MonkeyPatch, *, up: bool, pings: bool | None = None
-    ) -> None:
-        """Let the store answer or fail, at a time when slowapi looks at it again.
-
-        ``pings`` says what the store answers to a PING when that differs from ``up``.
-        """
+    def _switch(limiter: Limiter, monkeypatch: pytest.MonkeyPatch, *, up: bool) -> None:
+        """Let the store answer or fail, at a time when slowapi looks at it again."""
         count = (lambda *_args, **_kwargs: 1) if up else _raise(redis.ConnectionError, MARKER)
         monkeypatch.setattr(limiter._storage, "incr", count)
-        monkeypatch.setattr(limiter._storage, "check", lambda: up if pings is None else pings)
+        monkeypatch.setattr(limiter._storage, "check", lambda: up)
         later = time.time() + 3600
         monkeypatch.setattr("slowapi.extension.time", SimpleNamespace(time=lambda: later))
 
@@ -312,11 +311,12 @@ class TestTheEndOfAnOutage:
     ):
         """
         GIVEN a store that refuses every write and answers every PING
-        WHEN a client sends a request every two seconds for five minutes
+        WHEN a client sends a request every two seconds for five minutes, each followed by one to a
+             route without a limit
         THEN slowapi returns to the store again and again, and every request is counted in memory
         AND the log has the start of the outage only
         """
-        self._switch(limiter, monkeypatch, up=False, pings=True)
+        self._switch(limiter, monkeypatch, up=False)
         start = time.time() + 3600
         monkeypatch.setattr(
             "slowapi.extension.time", SimpleNamespace(time=lambda: start + clock[0])
@@ -327,6 +327,7 @@ class TestTheEndOfAnOutage:
         for second in range(0, 300, 2):
             clock[0] = float(second)
             client.get("/ping")
+            client.get("/exempt")
 
         assert len(returns) > 100
         assert _events(records) == ["rate_limit_store_down"]
@@ -344,7 +345,6 @@ class TestTheEndOfAnOutage:
             now[0] = float(second)
             log.store_changed(down=True)
             log.store_changed(down=False)
-            log.write_store_change()
 
         pair = ["rate_limit_store_down", "rate_limit_store_recovered"]
         assert _events(records) == pair * 3

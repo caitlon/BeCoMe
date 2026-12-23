@@ -33,9 +33,8 @@ _RECORD_INTERVAL = 60.0
 
 # What slowapi logs when it refuses a request; rate_limit_handler logs the same refusal.
 _SLOWAPI_REFUSAL = "ratelimit %s (%s) exceeded at endpoint: %s"
-# What it logs when it leaves its store for the memory of the process, and when it returns.
+# What it logs when it leaves its store for the memory of the process.
 _SLOWAPI_STORE_DOWN = "Rate limit storage unreachable - falling back to in-memory storage"
-_SLOWAPI_STORE_RECOVERED = "Rate limit storage recovered"
 
 
 class LimiterLog(logging.Filter):
@@ -52,7 +51,8 @@ class LimiterLog(logging.Filter):
     is written later if it still holds.
 
     slowapi takes a PING for the end of an outage, and a store that is full answers one and refuses
-    to write. So the end is written only after a request has been counted in the store.
+    to write. So its own message about the end is not used: :class:`FallbackLimiter` reports the end
+    when it has counted a request in the store.
 
     :param clock: Returns a time in seconds that never goes back.
     """
@@ -86,16 +86,19 @@ class LimiterLog(logging.Filter):
             return self._take(kind)
 
     def store_changed(self, *, down: bool) -> None:
-        """Remember where slowapi counts from now on, and write it when it has left its store.
+        """Remember where the limits are counted from now on, and write it.
 
-        :param down: True when slowapi has left its store for the memory of the process.
+        :param down: True, inside the ``except`` that handles it, when the store has failed; false
+            when it has counted a request.
         """
+        if not down and not self._store_down:
+            self.write_store_change()
+            return
         with self._lock:
             if down != self._store_down:
                 self._store_down = down
                 self._happened[self._store_event(down)] += 1
-        if down:
-            self.write_store_change(failing=True)
+        self.write_store_change(failing=down)
 
     @staticmethod
     def _store_event(down: bool) -> str:
@@ -142,12 +145,8 @@ class LimiterLog(logging.Filter):
         """Write a record of slowapi's logger as one of the application's.
 
         :param record: The record slowapi logged.
-        :return: False for a record that goes no further, which is every one at WARNING or above
-            and the end of an outage.
+        :return: False for a record at WARNING or above, which goes no further.
         """
-        if record.msg == _SLOWAPI_STORE_RECOVERED:
-            self.store_changed(down=False)
-            return False
         if record.levelno < logging.WARNING:
             return True
         if record.msg == _SLOWAPI_REFUSAL:
@@ -196,9 +195,10 @@ class FallbackLimiter(Limiter):
     @override
     def limiter(self) -> RateLimiter:
         """The counters in use: the store's, or those in memory while a count is repeated."""
-        if getattr(self._check, "repeating", False):
-            return cast("RateLimiter", self._fallback_limiter)
-        return super().limiter
+        in_memory = cast("RateLimiter", self._fallback_limiter)
+        counters = in_memory if getattr(self._check, "repeating", False) else super().limiter
+        self._check.in_store = counters is not in_memory
+        return counters
 
     @override
     def _check_request_limit(
@@ -220,7 +220,7 @@ class FallbackLimiter(Limiter):
             # slowapi's own repeat, from inside its ``except``.
             self._repeat_in_memory(request, endpoint_func, in_middleware)
             return
-        self._check.running, self._check.failed = True, False
+        self._check.running, self._check.in_store = True, False
         try:
             super()._check_request_limit(request, endpoint_func, in_middleware)
         except RateLimitExceeded:
@@ -229,14 +229,17 @@ class FallbackLimiter(Limiter):
             self._repeat_in_memory(request, endpoint_func, in_middleware)
         finally:
             self._check.running = False
-            if not self._check.failed:
+            # False after a repeat in memory, and for an exempt route, which counts nothing.
+            if self._check.in_store:
+                _limiter_log.store_changed(down=False)
+            else:
                 _limiter_log.write_store_change()
 
     def _repeat_in_memory(
         self, request: Request, endpoint_func: Callable[..., Any] | None, in_middleware: bool
     ) -> None:
         """Count a request whose count has just failed, without the store."""
-        self._check.repeating = self._check.failed = True
+        self._check.repeating, self._check.in_store = True, False
         try:
             super()._check_request_limit(request, endpoint_func, in_middleware)
         except RateLimitExceeded:
@@ -275,8 +278,6 @@ def build_limiter(settings: Settings) -> Limiter:
     )
     # The logger is one for every Limiter, and a second add of the same filter does nothing.
     limiter.logger.addFilter(_limiter_log)
-    # Without a level it takes WARNING from the root logger and never reports the end of an outage.
-    limiter.logger.setLevel(logging.INFO)
     return limiter
 
 
