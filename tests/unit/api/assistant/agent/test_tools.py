@@ -1246,6 +1246,20 @@ class TestMaskOpinionNames:
         assert "Bob" not in masked
         assert "Number of opinions: 2\\n- Expert 1: " in masked
 
+    def test_a_position_that_holds_a_count_line_does_not_uncover_the_name(self):
+        """
+        GIVEN a row whose position is the text of a count line
+        WHEN the block is masked
+        THEN the whole head is replaced, also where text follows the values
+        """
+        block = render_opinions([_opinion("Alice", "Number of opinions: 3")])
+        bare = block.removeprefix("<project_data>\n").removesuffix("\n</project_data>")
+
+        assert f"- Expert 1: {_ROW_VALUES}" in mask_opinion_names(block)
+        assert mask_opinion_names(f"{bare} (it said)").endswith(
+            f"- Expert 1: {_ROW_VALUES} (it said)"
+        )
+
     def test_opens_a_block_after_a_row_that_ends_in_a_count_line(self):
         """
         GIVEN a row with words and the count line of the next block after its values

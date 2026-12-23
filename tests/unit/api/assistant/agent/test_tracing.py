@@ -1306,6 +1306,7 @@ class TestShownText:
             ),
             pytest.param([("Eta", "")], "&Eta;", "&Expert 1;", id="name of an entity"),
             pytest.param([_ZDENKA], "a\\xa0Zdenka", "a\\xa0Expert 1", id="escaped blank"),
+            pytest.param([_ZDENKA], "a\\nZdenka_", "a\\nExpert 1_", id="escape, underscore after"),
             pytest.param([_ZDENKA], "a\\u00a0Zdenka", "a\\u00a0Expert 1", id="escaped blank, JSON"),
             pytest.param(
                 [("Jan Novak", "Unit\\nbeta")],
@@ -1753,16 +1754,18 @@ class TestShownText:
 
         assert masked == _rows("Expert 2")
 
-    def test_a_decoded_block_quoted_under_a_count_line_is_masked_whole(self):
+    @pytest.mark.parametrize("outer", [" ", "&#32;"], ids=["plain", "reference"])
+    @pytest.mark.parametrize("blank", ["&#32;", "&nbsp;", "\u00a0", "\u200b ", "&shy; "])
+    def test_a_decoded_block_quoted_under_a_count_line_is_masked_whole(self, blank, outer):
         """
-        GIVEN count lines that write their space as a reference, and under the first of them a
-            line that quotes a block of two rows
+        GIVEN a line under a count line that quotes a block of two rows, whose own count line
+            is one only as the panel shows it
         WHEN the string is masked
         THEN both rows are hidden
         """
-        quoted = _rows("Alice Moore", "Bob Green", count_line="Number of opinions:&#32;")
+        quoted = _rows("Alice Moore", "Bob Green", count_line=f"Number of opinions:{blank}")
         quoted = quoted.replace("\n", "\\n")
-        text = f"Number of opinions:&#32;1\n- note words\\n{quoted}"
+        text = f"Number of opinions:{outer}1\n- note words\\n{quoted}"
 
         masked = tracing._mask_text(text, _experts(_ZDENKA))
 

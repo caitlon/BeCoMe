@@ -46,6 +46,7 @@ from api.assistant.agent.masking import (
     TurnRoster,
     expert_label,
     opinion_head,
+    read_as_shown,
 )
 from api.assistant.agent.prompt import (
     LABEL_LIMIT,
@@ -233,6 +234,9 @@ _OPINION_VALUES_TEMPLATE = "lower={}, peak={}, upper={}, centroid={}"
 _OPINION_COUNT_LINE = re.compile(_OPINION_COUNT_PREFIX + r"\d+")
 # A block opens after a line that ends in a count line, whatever stands before it.
 _ENDS_IN_COUNT_LINE = re.compile(_OPINION_COUNT_LINE.pattern + r"\Z")
+# A count line inside the head of a row opens another block only before an escaped line break: a
+# position may hold the text of one.
+_OPENS_INNER_BLOCK = re.compile(_OPINION_COUNT_LINE.pattern + r"\\+n")
 # The pattern is applied with ``fullmatch`` and the fixed tail is anchored at the end of the
 # line, so the split between head (name and position) and tail is unique and a head that
 # itself contains the tail is masked whole.
@@ -357,31 +361,32 @@ def _split_lines(text: str, line_break: re.Pattern[str]) -> tuple[list[str], lis
 def _row_head_end(line: str) -> int | None:
     """Say where the head of a row ends.
 
-    A line that ends in the values is a row as :func:`render_opinions` writes it, and any other
-    line with values holds one, whose head ends at the first of them. A count line inside that
-    head belongs to a block of another form, which a later pass has to find: the head ends at
-    the last values before it, so a name that holds the values stays whole.
+    A line that ends in the values is a row as :func:`render_opinions` writes it. Where a count
+    line stands inside its head, the head ends at the last values before that count line, so
+    that a name that holds the values stays whole and a later pass finds the other block.
+
+    Any other line with values holds a row whose head ends at the first of them. Where that
+    head holds a count line, also one the panel would show, or a real line break, the values
+    belong to another block or to other text, and nothing of the line is replaced.
 
     :param line: A line under a count line or a row.
-    :return: The end of the head. The end of the row mark when no head stands before the other
-        block, or the values stand below a real line break, so that nothing is replaced and the
-        block goes on. None for a line that is no row, which ends the block.
+    :return: The end of the head, the end of the row mark when nothing is to be replaced, or
+        None for a line without a row mark or values, which ends the block.
     """
     if not line.startswith(ROW_MARK):
         return None
     start = len(ROW_MARK)
     row = _OPINION_ROW.fullmatch(line)
+    if row:
+        inner = _OPENS_INNER_BLOCK.search(line, start, row.end("head"))
+        before = list(_VALUES_END.finditer(line, start, inner.start())) if inner else []
+        return before[-1].start() if before else row.end("head")
     values = _VALUES_END.search(line, start)
     if values is None:
         return None
-    end = row.end("head") if row else values.start()
-    inner = _OPINION_COUNT_LINE.search(line, start, end)
-    if inner is None:
-        return start if "\n" in line[start:end] else end
-    before = list(_VALUES_END.finditer(line, start, inner.start()))
-    if before:
-        return before[-1].start()
-    return end if row else start
+    head = line[start : values.start()]
+    other = "\n" in head or _OPENS_INNER_BLOCK.search(read_as_shown(head))
+    return start if other else values.start()
 
 
 def _label_rows(lines: list[str], roster: TurnRoster | None) -> None:
