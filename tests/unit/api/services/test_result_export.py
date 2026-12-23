@@ -10,7 +10,6 @@ import pytest
 from pypdf import PdfReader
 
 from api.db.models import CalculationResult, ExpertOpinion, Project, User
-from api.schemas.calculation import AgreementLevel
 from api.services.export.data import (
     ExportFormat,
     FuzzyTriple,
@@ -26,6 +25,7 @@ from api.services.export.renderers import (
 )
 from api.services.export.result_export_service import ResultExportService
 from api.services.export.theme import ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 from tests.shared.pdf_inspection import as_fractions, fill_colours
 
 

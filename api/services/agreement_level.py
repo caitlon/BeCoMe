@@ -1,45 +1,22 @@
-"""Read Δmax against the width of a project's scale, on every read.
+"""Read a project's compromise as a confidence level.
 
-Δmax is an absolute distance, so on its own it says nothing: 6 is six percent of a
-0-100 scale and 0.06 percent of a 0-10000 one, and those are not the same finding.
-The interface has always divided by the range and labelled the result, and this is
-that rule, moved to where both readers of it can reach.
-
-It lived in ``ResultsSection.tsx`` alone, which meant the PDF export could not show
-the same badge as the page that produced it -- and that a change to either threshold
-would have moved one and not the other, silently, with no test going red. Deriving
-it here follows :mod:`api.services.likert_verdict`: a pure function of what the
-database already holds, computed on read and never stored, because a value computed
-from stored data and written back is a cache without invalidation.
+The rule is :func:`~src.interpreters.agreement_level.interpret_agreement`; this module takes
+the width of the scale off the project. The level follows :mod:`api.services.likert_verdict`:
+computed on every read and never stored, because a value computed from stored data and written
+back is a cache without invalidation. The result page and the PDF export both read it here, so
+they cannot show different levels.
 """
 
 from api.db.models import Project
-from api.schemas.calculation import AgreementLevel
-
-# Shares of the scale, not of the value. Both bounds are inclusive, which is how the
-# interface has read them since the thresholds were introduced.
-_HIGH_SHARE = 0.20
-_MODERATE_SHARE = 0.40
+from src.interpreters.agreement_level import AgreementLevel, interpret_agreement
 
 
 def derive_agreement(project: Project, max_error: float) -> AgreementLevel:
-    """Read a compromise's Δmax as an agreement level for that project's scale.
+    """Read a compromise's max error as a level for that project's scale.
 
     :param project: Project the compromise belongs to, for its scale bounds.
-    :param max_error: Δmax of the compromise, in the units of that scale.
+    :param max_error: Max error of the compromise, in the units of that scale.
     :return: The level the interface labels this error with.
-    :raises ValueError: If Δmax is negative. Three layers above guarantee it is not
-        -- the domain model, the schema and a database constraint -- so reaching this
-        means one of them broke. A negative value would otherwise pass the first
-        threshold and report the widest possible disagreement as high agreement,
-        which is the one failure here worth refusing to guess about.
+    :raises ValueError: If max error is negative, or the scale has no width.
     """
-    if max_error < 0:
-        msg = f"max_error must not be negative, got {max_error}"
-        raise ValueError(msg)
-    share = max_error / (project.scale_max - project.scale_min)
-    if share <= _HIGH_SHARE:
-        return AgreementLevel.HIGH
-    if share <= _MODERATE_SHARE:
-        return AgreementLevel.MODERATE
-    return AgreementLevel.LOW
+    return interpret_agreement(max_error, project.scale_max - project.scale_min)

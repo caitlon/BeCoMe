@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from api.schemas.calculation import AgreementLevel
 from api.services.export.data import FuzzyTriple, OpinionRow, ReportLang, ResultExportData
 from api.services.export.labels import get_labels
 from api.services.export.renderers import PdfResultRenderer
 from api.services.export.theme import ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 from tests.shared.pdf_inspection import embedded_fonts
 
 _INDEX_CSS = Path(__file__).resolve().parents[4] / "frontend" / "src" / "index.css"

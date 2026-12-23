@@ -27,7 +27,7 @@ Core implementation of the BeCoMe method for aggregating expert opinions express
 Three layers handle different responsibilities. **Models** define the immutable data structures:
 fuzzy numbers, expert opinions, and calculation results. **Calculators** hold the aggregation
 logic for the arithmetic mean, the median, and the best compromise. **Interpreters** translate a
-result into decision-making language through a Likert scale mapping.
+result into decision-making language: a Likert scale mapping and a confidence level.
 
 The code passes mypy in strict mode and has 100% test coverage.
 
@@ -44,6 +44,7 @@ src/
 ├── calculators/         # Calculation logic
 │   └── become_calculator.py     # Main BeCoMe implementation
 ├── interpreters/        # Result interpretation
+│   ├── agreement_level.py       # Confidence level from the maximum error
 │   └── likert_interpreter.py    # Likert scale decision interpreter
 ├── exceptions.py        # Custom exception hierarchy
 └── __init__.py         # Package marker
@@ -150,6 +151,20 @@ print(decision.likert_value)  # 75
 print(decision.decision_text)  # "Rather agree"
 ```
 
+#### [agreement_level.py](https://github.com/caitlon/BeCoMe/blob/prod/src/interpreters/agreement_level.py)
+
+`interpret_agreement` divides the maximum error by the width of the scale and returns an
+`AgreementLevel`, which the application shows as the confidence badge. The bounds are
+`HIGH_SHARE` and `MODERATE_SHARE`, both inclusive. The level says how close the mean and the
+median are, not whether the experts agree, so a panel split into two camps can read high.
+
+```python
+from src.interpreters.agreement_level import interpret_agreement
+
+level = interpret_agreement(result.max_error, scale_width=100.0)
+print(level)  # high
+```
+
 ### Exception hierarchy (`exceptions.py`)
 
 `BeCoMeError` is the base. The calculator raises `EmptyOpinionsError` when the opinion list is
@@ -193,6 +208,7 @@ from src.models.expert_opinion import ExpertOpinion
 from src.models.become_result import BeCoMeResult
 from src.calculators.become_calculator import BeCoMeCalculator
 from src.interpreters.likert_interpreter import LikertDecisionInterpreter
+from src.interpreters.agreement_level import AgreementLevel, interpret_agreement
 from src.exceptions import BeCoMeError, EmptyOpinionsError
 
 # Incorrect (absolute import without the src. prefix)

@@ -10,7 +10,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from api.schemas.calculation import AgreementLevel
 from api.services.export.data import (
     FuzzyTriple,
     OpinionRow,
@@ -24,6 +23,7 @@ from api.services.export.renderers import (
     PdfResultRenderer,
 )
 from api.services.export.theme import ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 
 
 def _data(agreement: AgreementLevel = AgreementLevel.HIGH) -> ResultExportData:
