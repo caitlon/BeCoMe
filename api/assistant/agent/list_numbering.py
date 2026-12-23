@@ -126,22 +126,14 @@ _SECTION_NUMBER = re.compile(r"([0-9]{1,2}(?:\.[0-9]{1,2}){1,2})\.?(?=[ \t]|\Z)"
 # The text after it starts with a word that is no size, unit or currency, so that a value
 # (``### 1.1 %``, ``## 1.1 million``) is no number of a section.
 _QUANTITY_WORDS = (
-    *("thousand", "million", "billion", "times", "percent", "pp"),
-    *(
-        "tis",
-        "tis\u00edc",
-        "mil",
-        "milion[u\u016fy]?",
-        "mld",
-        "miliard[ay]?",
-        "kr\u00e1t",
-        "procent[ao]?",
-    ),
-    *("CZK", "K\u010d", "EUR", "USD"),
+    *("thousands?", "millions?", "billions?", "bn", "mn", "times", "percent", "pp"),
+    *("tis", r"tis\u00edc\w{0,3}", "mil", "mio", "mln", r"mili[o\u00f3]n\w{0,3}"),
+    *("mld", "mrd", r"miliard\w{0,3}", "kr\u00e1t", "procent[ao]?"),
+    *("CZK", "K\u010d", "EUR", "USD", "GBP"),
 )
 _SECTION_TEXT = re.compile(
     r"[ \t*_\"'(\u201c\u201e\u00ab]*"
-    rf"(?!(?i:{'|'.join(_QUANTITY_WORDS)})(?!\w))[^\W\d_]"
+    rf"(?!(?i:{'|'.join(_QUANTITY_WORDS)})(?![^\W_]))[^\W\d_]"
 )
 _MARK_OR_INDENT = re.compile(
     rf" {{4}}| *(?:\t|>|{_BULLET_MARKER.pattern}|{_ORDERED_MARKER.pattern})"
