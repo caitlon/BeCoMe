@@ -205,6 +205,7 @@ class TestPinnedThresholds:
         max_error = BeCoMeCalculator().calculate_compromise(opinions).max_error
 
         assert "two equal camps that mirror each other" in PINNED_FACTS
+        assert "the maximum error is near zero and the agreement level is high" in PINNED_FACTS
         assert max_error == pytest.approx(0.0)
         assert derive_agreement(project, max_error) is AgreementLevel.HIGH
 
