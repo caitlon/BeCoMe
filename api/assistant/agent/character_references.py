@@ -20,17 +20,9 @@ from typing import NamedTuple
 
 from api.assistant.agent.inline_markup import read_paragraphs
 from api.assistant.agent.list_numbering import literal_ranges
+from api.assistant.agent.reference_characters import REFERENCE, REPLACEMENT, decode_reference
 from api.utils.invisible import strip_invisible
 
-# A reference as CommonMark defines it: it ends in a semicolon, and holds one to seven decimal
-# digits, one to six hexadecimal ones, or a name.
-_REFERENCE = re.compile(r"&(?:#([0-9]{1,7})|#[xX]([0-9a-fA-F]{1,6})|([A-Za-z0-9]{1,31}));")
-# What a number that stands for no character is shown as.
-_REPLACEMENT = "\ufffd"
-_LAST_CODE_POINT = 0x10FFFF
-# A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
-# capital letter there. Where that block ends is not looked for.
-_LOWER_DECLARATION = re.compile(r"^[ \t>*+\-0-9.)]*<![a-z]", re.MULTILINE)
 # A reference to a number that is not finished.
 _UNFINISHED_NUMBER = re.compile(r"&#(?:[0-9]{0,7}|[xX][0-9a-fA-F]{0,6})")
 # What may follow "&" in a name whose characters strip_invisible changes, before its ";".
@@ -68,8 +60,8 @@ def find_references(text: str, *, every: bool = False) -> list[Reference]:
     """
     found = [
         Reference(match.start(), match.end(), shown)
-        for match in _REFERENCE.finditer(text)
-        if (shown := _decoded(match)) and (every or not _turns_text(shown[0]))
+        for match in REFERENCE.finditer(text)
+        if (shown := decode_reference(match)) and (every or not _turns_text(shown[0]))
     ]
     if every or not found:
         return found
@@ -147,13 +139,13 @@ class InvisibleReferenceFilter:
         """Replace the references of a text that change what is shown."""
         pieces: list[str] = []
         end = 0
-        for match in _REFERENCE.finditer(text):
-            decoded = _decoded(match)
+        for match in REFERENCE.finditer(text):
+            decoded = decode_reference(match)
             if decoded is None or (cleaned := strip_invisible(decoded)) == decoded:
                 continue
             self._let(pieces, text[end : match.start()])
             if not cleaned.strip() and self._keeps_apart:
-                cleaned = _REPLACEMENT
+                cleaned = REPLACEMENT
             # A space, never a line break, which would change the blocks of the markdown.
             elif cleaned.isspace() or (
                 not cleaned and _unfinished_at(self._tail) < len(self._tail)
@@ -205,48 +197,18 @@ def _turns_text(char: str) -> bool:
     return unicodedata.category(char) == "Cf" and unicodedata.bidirectional(char) != "BN"
 
 
-def _decoded(match: re.Match[str]) -> str | None:
-    """Decode a reference as micromark does.
-
-    The null character, most controls, the surrogates, the noncharacters and the numbers past the
-    last code point become U+FFFD. ``html.unescape`` shows some of them as another character or as
-    nothing.
-
-    :param match: A match of ``_REFERENCE``.
-    :return: The characters, or None for a name HTML does not know.
-    """
-    decimal, hexadecimal, name = match.groups()
-    if name is not None:
-        return html5.get(f"{name};")
-    code = int(decimal) if decimal is not None else int(hexadecimal, 16)
-    unsafe = (
-        code < 0x09
-        or code == 0x0B
-        or 0x0E <= code <= 0x1F
-        or 0x7F <= code <= 0x9F
-        or 0xD800 <= code <= 0xDFFF
-        or 0xFDD0 <= code <= 0xFDEF
-        or code & 0xFFFE == 0xFFFE
-        or code > _LAST_CODE_POINT
-    )
-    return _REPLACEMENT if unsafe else chr(code)
-
-
 def _literal_ranges(text: str) -> Iterator[tuple[int, int]]:
     """Find the ranges of a text in which the panel shows a reference as it is written.
 
     :param text: The answer. One the parser cannot read has none.
-    :return: ``(start, end)`` ranges: all that follows a line that only the panel takes for HTML,
-        the blocks of code and HTML, then for each paragraph and heading an escaped ``&``, the code
-        spans, the tags and the autolinks.
+    :return: ``(start, end)`` ranges: the blocks of code and HTML, then for each paragraph and
+        heading an escaped ``&``, the code spans, the tags and the autolinks.
     """
     try:
         blocks = literal_ranges(text)
         paragraphs = read_paragraphs(text).markup
     except ValueError:  # a lone surrogate
         return
-    if lower := _LOWER_DECLARATION.search(text):
-        yield lower.start(), len(text)
     yield from blocks
     for paragraph in paragraphs:
         for piece in paragraph:

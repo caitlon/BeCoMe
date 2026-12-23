@@ -28,12 +28,15 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import accumulate, pairwise
-from typing import Literal
+from typing import Literal, NamedTuple
 
 from markdown_it import MarkdownIt
 from markdown_it.rules_block import StateBlock, blockquote
 from markdown_it.token import Token
 from markdown_it.utils import EnvType
+
+from api.assistant.agent.reference_characters import REFERENCE, decode_reference
+from api.utils.invisible import strip_invisible
 
 # The block structure of an answer, read as the chat panel reads it: CommonMark, as micromark
 # (react-markdown) parses it, so that a number is list numbering exactly where the panel shows a
@@ -57,7 +60,9 @@ class _TooManyQuotesError(ValueError):
 def _bounded_quote(state: StateBlock, line: int, end: int, silent: bool) -> bool:
     """Read a block quote as markdown-it does, unless the quotes of the text cost too much.
 
-    The parameters and the result are those of a block rule.
+    The parameters and the result are those of a block rule. The token of the quote keeps in its
+    ``meta`` how many columns the list items around it take before its marks, counted from the quote
+    around those items.
 
     :raises _TooManyQuotesError: When this quote takes them over the limit.
     """
@@ -70,7 +75,11 @@ def _bounded_quote(state: StateBlock, line: int, end: int, silent: bool) -> bool
             if seen > _QUOTE_LINES_LIMIT:
                 raise _TooManyQuotesError
         state.env["quote_lines"] = seen
-    return blockquote(state, line, end, silent)
+    place, columns = len(state.tokens), state.blkIndent
+    found = blockquote(state, line, end, silent)
+    if found and not silent:
+        state.tokens[place].meta["columns"] = columns
+    return found
 
 
 _BLOCKS.block.ruler.at(
@@ -132,7 +141,7 @@ _ONLY_MARKERS = re.compile(r"(?:[ \t]*(?:>|[-+*]|[0-9]{1,9}[.)]))+\Z")
 # What a line starts with, once its quote and list marks are off, when a parser may take it for the
 # start of an HTML block of any kind: ``<`` and a letter, ``/``, ``!`` or ``?``, but not an
 # autolink that starts with a letter (``<https://a.example>``, ``<a@b.c>``), which is a paragraph
-# with a link for both parsers.
+# for both parsers.
 _AUTOLINK = (
     r"[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\x00-\x20<>]*>"
     r"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
@@ -141,6 +150,24 @@ _AUTOLINK = (
 # An address that starts with another character is no exception: ``<!a@b.c>`` is a declaration for
 # the panel and a paragraph for markdown-it.
 _HTML_START = re.compile(rf"<(?:[/!?]|(?!{_AUTOLINK})[A-Za-z])")
+# A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
+# capital letter there. Written with one, it is parsed as the panel parses it.
+_LOWER_DECLARATION = re.compile(r"^([ \t>*+\-0-9.)]*<!)([a-z])", re.MULTILINE)
+# The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item the
+# panel looks for the mark past a blank line too, and markdown-it does not.
+_LONG_HTML = tuple(
+    (re.compile(opening, re.IGNORECASE), re.compile(mark, re.IGNORECASE))
+    for opening, mark in (
+        ("<!--", "-->"),
+        (r"<\?", r"\?>"),
+        (r"<!\[CDATA\[", r"\]\]>"),
+        (r"<![a-z]", ">"),
+        (r"<(?:script|pre|style|textarea)\b", "</(?:script|pre|style|textarea)>"),
+    )
+)
+# A declaration four columns in, and a quote in a quote, see ``_has_misread_prefix``.
+_FAR_DECLARATION = re.compile(r"(?:[ \t]*>)*(?: {4}| {0,3}\t)[ \t]*<!")
+_NESTED_QUOTE = re.compile(r"[ \t*+\-0-9.)]*>[ \t*+\-0-9.)]*>")
 # What a line starts with when the parsers measure its columns differently: a tab beside a space
 # in the indentation; a quote mark behind four columns; a tab after three quote marks, whatever
 # stands before them, with blanks or tabs between them; a tab after one to three spaces that
@@ -154,6 +181,8 @@ _MISREAD_PREFIX = re.compile(
 # (nothing yet, an address in angle brackets, an address and the start of a title).
 _WHOLE_TARGET = re.compile(r"[ \t]*[^ \t<][^ \t]*[ \t]*\Z")
 _OPEN_TARGET = re.compile(r"[ \t]*(?:\Z|<|[^ \t]+[ \t]+[\"'(])")
+# The most characters of a line that a date with character references in it may take.
+_DATE_LENGTH = 200
 # A bracket that may open or close a label, once the escaped characters are read past.
 _LABEL_BRACKET = re.compile(r"\\.|[\[\]]")
 # A line that may close the label of a definition: what is left of the label, then the rest.
@@ -779,7 +808,7 @@ class _ListReader:
             found = _match_item(text, position, previous)
             if found:
                 start, position = found.start(), _skip(_BEFORE_MARKER, text, found.end())
-        return bool(self.date.match(text, start))
+        return _starts_date(self.date, text, start)
 
     def _refuse(self, current: _OpenList, token: Token, line: int, empty: bool) -> bool:
         """Tell whether the panel shows an item as text, and count it when it does."""
@@ -1100,7 +1129,7 @@ class _MarkerReader:
         :param numbering: Whether it is numbering.
         """
         line, base = self.lines[number], self.starts[number]
-        if self.date.match(line, start):
+        if _starts_date(self.date, line, start):
             marker = _Marker(base + start, base + stop, base + stop, False)
         else:
             end = _skip(_BLANKS_AFTER_MARKER, line, stop)
@@ -1125,7 +1154,7 @@ class _MarkerReader:
                 return None
             if item.ordered:
                 self._add(number, found.start(), found.end(), item.numbering)
-                if self.date.match(line, found.start()):
+                if _starts_date(self.date, line, found.start()):
                     return None
             position = _skip(_BEFORE_MARKER, line, found.end())
             if line[: found.start()].strip() and "\t" in line[found.end() : position]:
@@ -1146,9 +1175,26 @@ class _MarkerReader:
         last = self.last_title
         counted = value == 1 or (last is not None and value in (last, last + 1))
         start = position + offset
-        if counted and not self.date.match(line, start):
+        if counted and not _starts_date(self.date, line, start):
             self.last_title = value
         self._add(number, start, start + len(digits) + 1, counted)
+
+
+def _starts_date(date: re.Pattern[str], line: str, start: int) -> bool:
+    """Tell whether a dotted date starts at a number, as the panel shows the line.
+
+    :param date: The pattern of a dotted date.
+    :param line: The line, as it is written.
+    :param start: Where the number starts. What stands before it (a blank, a mark of a quote, of
+        emphasis or of a heading) is no part of a date.
+    :return: Whether the pattern matches there once the character references are decoded.
+    """
+    piece = line[start : start + _DATE_LENGTH]
+    if "&" in piece:
+        piece = strip_invisible(
+            REFERENCE.sub(lambda found: decode_reference(found) or found[0], piece)
+        )
+    return bool(date.match(piece))
 
 
 def _match_item(line: str, position: int, item: _ListItem) -> re.Match[str] | None:
@@ -1281,18 +1327,52 @@ def break_ranges(
     return [(a, m.end) for m in markers if (a := m.start if m.numbering else m.stop) < m.end]
 
 
-def inline_ranges(text: str) -> list[tuple[int, int]]:
+class InlineBlock(NamedTuple):
+    """The lines of a paragraph or a heading.
+
+    :ivar start: Where the first starts.
+    :ivar end: Where the last ends.
+    :ivar quotes: For each block quote around it, from the outside in, the columns that the list
+        items between it and the quote before it take.
+    """
+
+    start: int
+    end: int
+    quotes: tuple[int, ...] = ()
+
+
+def inline_ranges(text: str) -> list[InlineBlock]:
     """Find the paragraphs and headings of a text, the blocks in which emphasis can stand.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: The ``(start, end)`` range of the lines of each, in order. A line of code or of an
-        HTML block is in none, and neither is one of a text with too many quotes.
+    :return: The lines of each, in order. A line of code or of an HTML block is in none, and neither
+        is one of a text with too many quotes.
+    """
+    starts, tokens = _parsed_blocks(text)
+    blocks: list[InlineBlock] = []
+    quotes: list[int] = []
+    for token in tokens or ():
+        if token.type == "blockquote_open":
+            quotes.append(token.meta["columns"])
+        elif token.type == "blockquote_close":
+            quotes.pop()
+        elif token.type == "inline" and token.map:
+            blocks.append(InlineBlock(starts[token.map[0]], starts[token.map[1]], tuple(quotes)))
+    return blocks
+
+
+def flowing_ranges(text: str) -> list[tuple[int, int]]:
+    """Find the blocks of a text in which the panel shows a line break as a space.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The ``(start, end)`` range of the lines of each paragraph, heading and block of HTML,
+        whose tags the panel shows as text, in order; none in a text with too many quotes.
     """
     starts, tokens = _parsed_blocks(text)
     return [
         (starts[token.map[0]], starts[token.map[1]])
         for token in tokens or ()
-        if token.type == "inline" and token.map
+        if token.type in ("inline", "html_block") and token.map
     ]
 
 
@@ -1320,10 +1400,10 @@ def may_read_otherwise(text: str) -> bool:
     )
 
 
-def line_ranges(text: str) -> list[tuple[int, int]]:
-    """Give the ``(start, end)`` range of each line of a text that cannot be a definition."""
+def line_ranges(text: str) -> list[InlineBlock]:
+    """Give each line of a text that cannot be a definition, as a block of its own."""
     ends = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    return [line for line in pairwise(ends) if not _DEFINITION.match(text, line[0])]
+    return [InlineBlock(*line) for line in pairwise(ends) if not _DEFINITION.match(text, line[0])]
 
 
 @lru_cache(maxsize=8)
@@ -1392,6 +1472,63 @@ def literal_ranges(text: str) -> list[tuple[int, int]]:
     ]
 
 
+def open_html_start(text: str) -> int:
+    """Find where a block of HTML starts that may go on further for the panel than it does here.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The first such place, from which all may be shown as it is written, or the length of
+        the text. What follows may still be a definition, a link or a decoded reference, so it bounds
+        nothing: it only says where to look for more.
+    """
+    try:
+        starts, tokens = _parsed_blocks(text)
+    except ValueError:  # a lone surrogate
+        return len(text)
+    places = [len(text)]
+    items = 0
+    for token in tokens or ():
+        if token.type in ("list_item_open", "list_item_close"):
+            items += token.nesting
+        elif token.map and (
+            (items and token.type == "html_block" and _lacks_its_end(token.content))
+            # Text of the paragraph above for the panel, where a quote inside a quote ends here.
+            or (token.type == "code_block" and _lacks_its_end(token.content, anywhere=True))
+        ):
+            places.append(starts[token.map[0]])
+            break
+    if _has_misread_prefix(text) and (declaration := _LOWER_DECLARATION.search(text)):
+        places.append(declaration.start())
+    return min(places)
+
+
+def _lacks_its_end(html: str, *, anywhere: bool = False) -> bool:
+    """Tell whether a text opens a block of HTML that ends at a mark of its own, but does not end it.
+
+    :param html: The text.
+    :param anywhere: Whether to look for what opens one in the whole text, not only at its start.
+    """
+    html = html.lstrip()
+    for opening, mark in _LONG_HTML:
+        starts = [
+            found.start() for found in opening.finditer(html) if anywhere or not found.start()
+        ]
+        if starts and not mark.search(html, starts[-1]):
+            return True
+    return False
+
+
+def _has_misread_prefix(text: str) -> bool:
+    """Tell whether the parsers may measure the columns before some line of a text differently.
+
+    A declaration four columns in counts as well where a quote stands in a quote: the panel takes it
+    for text of the paragraph above, and markdown-it cuts the paragraph there.
+    """
+    lines = _NEWLINE.split(text)
+    if any(map(_MISREAD_PREFIX.match, lines)):
+        return True
+    return any(map(_FAR_DECLARATION.match, lines)) and any(map(_NESTED_QUOTE.match, lines))
+
+
 @lru_cache(maxsize=8)
 def _parsed_blocks(text: str) -> tuple[list[int], list[Token] | None]:
     """Parse the blocks of a text.
@@ -1403,6 +1540,11 @@ def _parsed_blocks(text: str) -> tuple[list[int], list[Token] | None]:
     neutral = _neutralise_definitions(text)
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
+    # A small letter is parsed as its capital, see ``_LOWER_DECLARATION``. Not where markdown-it may
+    # take a line for one of a quote that the panel takes for text of the paragraph above, which the
+    # block would cut in two.
+    if not _has_misread_prefix(neutral):
+        neutral = _LOWER_DECLARATION.sub(lambda found: found[1] + found[2].upper(), neutral)
     try:
         return starts, _BLOCKS.parse(neutral)
     except _TooManyQuotesError:

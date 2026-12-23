@@ -23,10 +23,12 @@ from api.assistant.agent.inline_markup import Markup, read_paragraphs
 from api.assistant.agent.list_numbering import (
     break_ranges,
     definition_labels,
+    flowing_ranges,
     has_too_many_quotes,
-    inline_ranges,
     may_read_otherwise,
+    open_html_start,
 )
+from api.assistant.agent.reference_characters import REFERENCE
 from api.utils.invisible import strip_invisible
 
 logger = logging.getLogger(__name__)
@@ -1425,19 +1427,19 @@ def _signs(
 
 @lru_cache(maxsize=32)
 def _paragraph_ranges(text: str) -> tuple[tuple[int, int], ...]:
-    """Find the paragraphs and headings of a text once, for all its minuses.
+    """Find the blocks of a text whose line breaks the panel shows as spaces, for all its minuses.
 
     :param text: The text, with the invisible characters already removed.
     :return: The range of each, in order, and none for a text the parser cannot read.
     """
     try:
-        return tuple(inline_ranges(text))
+        return tuple(flowing_ranges(text))
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return ()
 
 
 def _in_one_paragraph(read: _Reading, minus: int, digit: int) -> bool:
-    """Tell whether a minus and the number after it stand in one paragraph or heading.
+    """Tell whether a minus and the number after it stand in one paragraph, heading or HTML block.
 
     :param read: The text (see :func:`_decode`).
     :param minus: Index of the minus in the shown text.
@@ -2476,6 +2478,39 @@ class _Grounding:
         return number in self._by_places[places]
 
 
+# Stands for the ``&`` of a reference that is read as written: a sign as well, but it starts none.
+_WRITTEN_AMPERSAND = "\uff06"
+
+
+def _with_open_html(text: str) -> str:
+    """Write a text so that no reference is decoded from an open block of HTML on.
+
+    markdown-it may end a block of HTML before the panel does, and the panel shows a reference in
+    one as it is written: ``&#55;000`` holds 55 and 000 there, and ``57. &#x6c;istopadu`` a 57 that
+    is no ordinal.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: A text of the same length, or the text itself when it has no such block or reference.
+    """
+    start = open_html_start(text)
+    after = REFERENCE.sub(lambda found: _WRITTEN_AMPERSAND + found[0][1:], text[start:])
+    return text[:start] + after
+
+
+def _ways_to_read(written: str) -> Iterator[tuple[str, bool, str]]:
+    """List the ways to read an answer, each of which may report a number.
+
+    :param written: The answer, with the invisible characters already removed.
+    :return: The answer, whether to decode the references too that are shown as they are written,
+        and what stands for the end of the label of a definition.
+    """
+    colons = _COLONS[: 1 + bool(definition_labels(written))]
+    for text in dict.fromkeys((written, _with_open_html(written))):
+        first, second = _decode(text), _decode(text, True)
+        differ = first.text != second.text or first.links != second.links
+        yield from product((text,), (False, True)[: 1 + differ], colons)
+
+
 @lru_cache(maxsize=8)
 def _every_number(text: str) -> tuple[str, ...]:
     """List every number of an answer whose quotes cost too much to read its blocks.
@@ -2517,7 +2552,9 @@ def find_ungrounded_numbers(
     written, in code for example, is also read with every reference decoded, and what either
     reading reports is reported: the parser here and the one of the panel read some odd shapes
     differently, and a reference that only the panel decodes would hide its number. The cost is a
-    warning about a number that code writes as a reference. An answer with a link is read again for
+    warning about a number that code writes as a reference. From a block of HTML on that may not
+    have ended for the panel, the references are read as written too (see
+    :func:`_with_open_html`). An answer with a link is read again for
     the same reason where the two may see other paragraphs (see :func:`_how_links_read`), and one
     that may define a label once more as if it defined none. The answer then loses the
     brackets and targets of links and whole images, neither of which the panel shows, but no
@@ -2627,7 +2664,7 @@ def find_ungrounded_numbers(
         stay in the scan. They tell a caller which copy covers an occurrence.
     :param units: Those of the copies and the kept names that are scale units.
     :return: Each ungrounded number as written in the answer, sign included, once, in
-        order of first appearance, those that only the second reading holds last.
+        order of first appearance, those that only a later reading holds last.
         Every number of an answer with too many quotes to read its blocks, whatever the sources and
         the copies hold (see :func:`_every_number`).
     """
@@ -2637,13 +2674,10 @@ def find_ungrounded_numbers(
     # one of them has may stand in a block of HTML in the other.
     if any(has_too_many_quotes(written.replace("]:", colon)) for colon in _COLONS):
         return list(_every_number(written))
-    first, second = _decode(written), _decode(written, True)
-    defines = bool(definition_labels(written))
-    differ = first.text != second.text or first.links != second.links
     ungrounded: dict[str, None] = {}
-    for every, colon in product((False, True)[: 1 + differ], _COLONS[: 1 + defines]):
+    for shown, every, colon in _ways_to_read(written):
         # With another mark for its colon a definition is text. The lists stay as they were.
-        text = written.replace("]:", colon)
+        text = shown.replace("]:", colon)
         masked, found, of_scale = (
             [each.replace("]:", colon) for each in fields] for fields in (copies, kept, units)
         )

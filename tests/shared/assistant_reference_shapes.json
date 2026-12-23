@@ -70,6 +70,11 @@
   {"id": "backtick-in-a-link-label", "markdown": "[`]: u\n\n[x][`] Total &#x39;&#x39; CZK `", "shown": "x Total 99 CZK `", "reported": ["99"]},
   {"id": "slash-in-an-attribute", "markdown": "<x a=b/c>\nTotal &#x39;&#x39; CZK", "shown": "<x a=b/c>\nTotal 99 CZK", "reported": ["99"]},
   {"id": "tag-on-a-lazy-line", "markdown": "> x <!a &#x39;&#x39; CZK\n<x>", "shown": "x <!a 99 CZK\n\n<x>", "reported": ["99"]},
-  {"id": "deep-parentheses", "markdown": "[a]((((((((`)))))))) &#x39;&#x39; CZK `", "shown": "a 99 CZK `", "reported": ["99"]}
+  {"id": "deep-parentheses", "markdown": "[a]((((((((`)))))))) &#x39;&#x39; CZK `", "shown": "a 99 CZK `", "reported": ["99"]},
+  {"id": "after-a-small-doctype", "markdown": "<!doctype html>\nTotal 7&nbsp;000 CZK", "shown": "<!doctype html>\nTotal 7\u00a0000 CZK", "reported": ["7\u00a0000"]},
+  {"id": "after-a-small-doctype-in-code", "markdown": "```\n<!doctype html>\n```\nTotal 7&nbsp;000 CZK", "shown": "<!doctype html>\n\nTotal 7\u00a0000 CZK", "reported": ["7\u00a0000"]},
+  {"id": "in-a-small-doctype", "markdown": "<!doctype html\n\n&#55;000", "shown": "<!doctype html\n\n&#55;000", "reported": ["55", "000", "7000"]},
+  {"id": "numbered-link-after-an-open-comment-in-an-item", "markdown": "- <!--\n\nNotes:\n\n- details\n\n    [1]: u\n\nThe budget is [57][1] CZK.", "shown": "<!--\n\n\n\nNotes:\n\n\ndetails\n\n\nThe budget is 57 CZK.", "reported": ["57"]},
+  {"id": "numbered-link-after-a-small-doctype", "markdown": "<!doctype html>\n\nNotes:\n\n- details\n\n    [1]: u\n\nThe budget is [57][1] CZK.\n\n \tx", "shown": "<!doctype html>\nNotes:\n\n\ndetails\n\n\nThe budget is 57 CZK.\nx", "reported": ["57"]}
  ]
 }

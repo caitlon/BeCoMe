@@ -86,6 +86,8 @@
   {"id": "date-with-no-break-spaces", "markdown": "17.\u00a05.\u00a02027 Kickoff", "ols": [], "li": [], "p": ["17.\u00a05.\u00a02027 Kickoff"], "code": [], "reported": []},
   {"id": "date-with-a-no-break-space-before-its-year", "markdown": "17. 5.\u00a02027 Kickoff", "ols": [{"start": 17, "items": 1}], "li": ["5.\u00a02027 Kickoff"], "p": [], "code": [], "reported": []},
   {"id": "iso-date-with-a-time", "markdown": "on 2027-05-17T10:30:00+02:00", "ols": [], "li": [], "p": ["on 2027-05-17T10:30:00+02:00"], "code": [], "reported": []},
+  {"id": "date-with-a-reference-to-a-space", "markdown": "17. 5.&nbsp;2027 Kickoff", "ols": [{"start": 17, "items": 1}], "li": ["5.\u00a02027 Kickoff"], "p": [], "code": [], "reported": []},
+  {"id": "date-that-opens-an-underscore-emphasis", "markdown": "_4. 11. 1989 a_", "ols": [], "li": [], "p": ["4. 11. 1989 a"], "code": [], "reported": []},
   {"id": "nested-list-before-an-amount", "markdown": "1. 1. 7001", "ols": [{"start": 1, "items": 1}, {"start": 1, "items": 1}], "li": ["", "7001"], "p": [], "code": [], "reported": ["7001"]},
   {"id": "nested-list-that-opens-at-two-before-an-amount", "markdown": "1. 2. 7001", "ols": [{"start": 1, "items": 1}, {"start": 2, "items": 1}], "li": ["", "7001"], "p": [], "code": [], "reported": ["2", "7001"]},
   {"id": "nested-list-in-a-later-item-before-an-amount", "markdown": "1. a\n2. 3. 7001", "ols": [{"start": 1, "items": 2}, {"start": 3, "items": 1}], "li": ["a", "", "7001"], "p": [], "code": [], "reported": ["3", "7001"]},

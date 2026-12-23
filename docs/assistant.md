@@ -249,19 +249,19 @@ without calling any model.
   one more, and text follows the number. Emphasis counts only when it opens and closes around the
   number: `**1. Million` and `*1. Million` never close, so the number is checked, and a lone
   `**1.**`, or one that runs into punctuation (`**1.**-5`), has no title text. Any other number,
-  such as a lone `**7.** Million`, is checked, and so is one in a block of more than 4,000
-  characters. Such a heading, or a paragraph of that length that starts with emphasis, also ends
-  the chain of titles. A dotted date that starts at a list marker or at a number the check reads
-  is kept whole, so `9. 11. 1989 padla zeď`, `1. 2. 2027 Kickoff`, `## 12. 3. 2027 Kickoff` and
-  `**12. 3. 2027** zahájení` report nothing, as the date does in a sentence. A date, dotted or
-  ISO, has a day up to 31, a month up to 12 and a year from 1000 to 2199. Digits outside that are
-  numbers to check: `1. 1. 7001` is a list inside a list and reports 7001, and so does
-  `on 1. 1. 7001`, along with the 1. Within those bounds nothing tells a date from such a list, so
-  `1. 1. 2000` is always a date, also where the panel shows a list whose text is 2000. The space
-  after a dot may be a no-break one. The time joined to an ISO date goes with it: hours and
-  minutes, with or without seconds and a zone (`2027-05-17T10:30:00+02:00`). Anything else after
-  the date is checked: a fraction of a second, and a time whose last digits belong to an amount
-  (`2027-05-17T12:50 000`, `2027-05-17T10:50 %`).
+  such as a lone `**7.** Million`, is checked, and so is one that starts a paragraph or a heading
+  of more than 4,000 characters. Such a heading, or such a paragraph when it starts with emphasis,
+  also ends the chain of titles. A dotted date that starts at a list marker or at a number the
+  check reads is kept whole, so `9. 11. 1989 padla zeď`, `1. 2. 2027 Kickoff`,
+  `## 12. 3. 2027 Kickoff` and `**12. 3. 2027** zahájení` report nothing, as the date does in a
+  sentence. A date, dotted or ISO, has a day up to 31, a month up to 12 and a year from 1000 to
+  2199. Digits outside that are numbers to check: `1. 1. 7001` is a list inside a list and reports
+  7001, and so does `on 1. 1. 7001`, along with the 1. Within those bounds nothing tells a date
+  from such a list, so `1. 1. 2000` is always a date, also where the panel shows a list whose text
+  is 2000. The space after a dot may be a no-break one. The time joined to an ISO date goes with
+  it: hours and minutes, with or without seconds and a zone (`2027-05-17T10:30:00+02:00`).
+  Anything else after the date is checked: a fraction of a second, and a time whose last digits
+  belong to an amount (`2027-05-17T12:50 000`, `2027-05-17T10:50 %`).
 
   The check reads as text, and so checks, whatever the panel shows as text: a line that joins the
   paragraph above it (`The total is`, then `3. Million` on the next line, because a number other
@@ -392,9 +392,9 @@ A minus is a hyphen, the minus sign U+2212 or one of the dashes and hyphens that
 it: U+2010 to U+2015 (the en and em dash among them), U+02D7, U+207B, U+2796, U+FE58, U+FE63 and
 U+FF0D. One currency may stand between it and the number: a sign (an escaped `\$` included), a
 listed name, or a dollar with its letters (`US$`, and the same with CA, AU, NZ, HK, A, C, R and S).
-Blanks may follow it, a line break within one paragraph among them, so `-$5`, `-€ 5`, `-Kč 5`,
-`-US$5` and `**-$5**` report -5. A blank right after the minus makes it punctuation, so `x – 5` and
-`x - $5` hold no sign.
+Blanks may follow it, a line break within one paragraph or HTML block among them, so `-$5`, `-€ 5`,
+`-Kč 5`, `-US$5` and `**-$5**` report -5. A blank right after the minus makes it punctuation, so
+`x – 5` and `x - $5` hold no sign.
 
 The name of a currency is read as a currency sign is: `Kč-5`, `EUR-5`, `[1] EUR-5` and `US$-5` are
 -5; `5 Kč-7 Kč`, `5 Kč–7`, `3 Kč-Kč 5` and `US$3-US$5` are ranges; `5 Kč-7` reads -7, as `5 €-7`
@@ -429,10 +429,12 @@ tag or an autolink and after a backslash. A decoded character is text for the ch
 check, not a citation, so the panel draws no marker for it. An answer that shows a reference as
 written is also read with every reference decoded, and a number that either reading finds
 unsupported is reported. markdown-it and the panel read a few odd shapes differently, and this way a
-reference that only the panel decodes is still checked. The cost is a warning about a number that is
-shown as a reference, in code for example. A reference to a character that changes the direction of
-text is read both ways too, because the browser may draw the digits around it as one number or in
-another order.
+reference that only the panel decodes is still checked. After an HTML block that has no end of its own
+and may go on further for the panel (`<!--` in a list item or in a quote inside a quote), the
+references are read as written too. The cost is a warning about a number that is shown as a
+reference, in code for example. A reference to a character that changes the direction of text is
+read both ways too, because the browser may draw the digits around it as one number or in another
+order.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
