@@ -892,10 +892,13 @@ def _spans(marked: str, matcher: _Matcher) -> list[tuple[int, int, str]]:
 
 
 def _merged(found: Iterable[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
-    """Join the spans that overlap, each with the replacement of the longest one in it."""
+    """Join the spans that overlap, each with the replacement of the longest one in it.
+
+    Of two that cover the same text, the one given first counts.
+    """
     spans: list[tuple[int, int, str]] = []
     longest = 0
-    for start, end, replacement in sorted(found):
+    for start, end, replacement in sorted(found, key=lambda span: span[:2]):
         if spans and start < spans[-1][1]:
             first, last, chosen = spans[-1]
             if end - start > longest:
@@ -937,7 +940,7 @@ def _head_spans(shown: str, labels: dict[str, str]) -> Iterator[tuple[int, int, 
     :param labels: The label of each row head.
     :return: ``(start, end, label)``.
     """
-    lengths = {len(head) for head in labels}
+    lengths = {len(head) for head in labels if head}
     for mark in re.finditer(re.escape(ROW_MARK), shown):
         start = mark.end()
         for end in (start + length for length in lengths):
@@ -972,6 +975,7 @@ def mask_as_shown(text: str, roster: TurnRoster, rows: Callable[[str, TurnRoster
         return mask_participants(text, roster)
     # Fetched after the rows, which may have added a participant.
     matcher = roster.matcher()
+    # The heads go first, so that a row keeps its own label where its head is also a name.
     found = list(_head_spans(shown, recorder.labels))
     if matcher:
         found += _spans(marked, matcher)

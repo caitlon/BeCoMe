@@ -1611,6 +1611,30 @@ class TestShownText:
 
         assert masked == _rows("Expert 101")
 
+    def test_a_strangers_row_does_not_take_the_label_of_a_name_it_shares(self):
+        """
+        GIVEN a row that is one only once decoded, whose head is the first name of a known
+            expert and no more
+        WHEN the string is masked
+        THEN the row has a label of its own, and the values are not given to the known expert
+        """
+        text = f"Number of opinions:&#32;1\n- Zdenka&#58; {_VALUES}"
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert masked == _rows("Expert 2")
+
+    def test_an_empty_head_labels_nothing_else(self):
+        """
+        GIVEN a block that is one only once decoded, with a row without a head, and text that
+            holds the same marks
+        WHEN the string is masked
+        THEN no label is put into the text
+        """
+        text = _rows("", count_line="Number of opinions:&#32;") + "\nx - : y"
+
+        assert tracing._mask_text(text, _experts(_ZDENKA)).endswith("\nx - : y")
+
     def test_a_head_that_holds_a_glued_name_gets_one_label(self):
         """
         GIVEN a row in a block that is one only once decoded, whose head glues a letter that a
