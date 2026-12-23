@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from api.assistant.rag.retrieval import RetrievedChunk
 from api.assistant.views import FuzzyView, ResultView
 from api.utils.invisible import strip_invisible
+from src.interpreters.agreement_level import HIGH_SHARE, MODERATE_SHARE
 
 _OPENING = (
     "You are the BeCoMe assistant. You answer two kinds of questions: how the BeCoMe "
@@ -40,7 +41,11 @@ assistant. Do not guess, compute or attribute the missing opinions.
 - Keep answers short by default: a few sentences. If the user asks for a simple \
 explanation, a brief answer or a detailed one, follow that request."""
 
-PINNED_FACTS = """\
+#: The thresholds of the agreement rule as the percentages the prompt states.
+_HIGH_PERCENT = f"{HIGH_SHARE * 100:g}"
+_MODERATE_PERCENT = f"{MODERATE_SHARE * 100:g}"
+
+PINNED_FACTS = f"""\
 Three facts about the method are easy to misread; state them exactly this way when \
 they are relevant:
 - Widening an expert's range by the same amount on both sides of the same peak does \
@@ -54,7 +59,8 @@ small maximum error when the mean falls between the camps and the median falls \
 inside one of them.
 
 The agreement level divides the maximum error by the width of the project's scale: \
-up to 20 percent of that width is "high", up to 40 percent is "moderate", beyond that \
+up to {_HIGH_PERCENT} percent of that width is "high", up to {_MODERATE_PERCENT} percent is \
+"moderate", beyond that \
 is "low". The results screen shows it as the confidence badge, for example "High \
 Confidence". It tells how close the mean and the median are, not whether the experts \
 agree with each other. Report the level a tool gives you; do not recompute it."""
@@ -73,7 +79,7 @@ ASSISTANT_TAGS: tuple[str, ...] = (PROJECT_DATA_TAG, DOCS_TAG, EARLIER_ANSWER_TA
 #: The numbers the prompt itself hands the model (the agreement thresholds). The chat
 #: service passes them to the number check as grounding, so a correct mention of a
 #: threshold is not reported as a number the model invented.
-PINNED_NUMBERS: tuple[str, ...] = ("20", "40")
+PINNED_NUMBERS: tuple[str, ...] = (_HIGH_PERCENT, _MODERATE_PERCENT)
 
 #: The divisors of the method's own formulas: the midpoint and the half-distance divide
 #: by 2, the centroid of a triangular number by 3. The chat service passes them to the

@@ -22,7 +22,6 @@ from datetime import UTC, datetime
 import pytest
 from reportlab.pdfbase import pdfmetrics
 
-from api.schemas.calculation import AgreementLevel
 from api.services.export.data import (
     FuzzyTriple,
     OpinionRow,
@@ -33,6 +32,7 @@ from api.services.export.fonts import register_fonts
 from api.services.export.labels import get_labels
 from api.services.export.renderers import PdfResultRenderer
 from api.services.export.theme import ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 from tests.shared.pdf_inspection import embedded_fonts, text_characters
 
 # The method's own notation, and the Czech letters most likely to be dropped by a

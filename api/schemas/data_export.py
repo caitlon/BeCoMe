@@ -95,7 +95,7 @@ class ExportResult(BaseModel):
         """Build the result section from a calculation result model.
 
         The Likert verdict is the five-point reading of the compromise itself, and not the
-        same thing as :class:`~api.schemas.calculation.AgreementLevel`, which reads the
+        same thing as :class:`~src.interpreters.agreement_level.AgreementLevel`, which reads the
         maximum error against the width of the scale. This export deliberately carries only
         the former.
 

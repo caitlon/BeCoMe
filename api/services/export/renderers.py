@@ -25,7 +25,6 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from api.schemas.calculation import AgreementLevel
 from api.services.export.data import ExportFormat, ResultExportData
 from api.services.export.fonts import (
     FONT_DISPLAY,
@@ -42,6 +41,7 @@ from api.services.export.fuzzy_chart import (
 )
 from api.services.export.labels import ResultLabels
 from api.services.export.theme import ExportPalette, ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 
 # reportlab keeps per-document font subset state on the process-global TTFont faces and
 # builds the subset when the document is saved, which is not thread-safe: two builds

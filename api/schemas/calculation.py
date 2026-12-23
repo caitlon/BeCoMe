@@ -1,11 +1,11 @@
 """BeCoMe calculation schemas."""
 
-from enum import StrEnum
 from typing import Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from api.schemas.validators import validate_fuzzy_constraints
+from src.interpreters.agreement_level import AgreementLevel
 from src.models.fuzzy_number import FuzzyTriangleNumber, triangular_centroid
 
 
@@ -82,14 +82,6 @@ class CalculateResponse(BaseModel):
     median: FuzzyNumberOutput
     max_error: float
     num_experts: int
-
-
-class AgreementLevel(StrEnum):
-    """How closely the mean and the median of a panel landed together."""
-
-    HIGH = "high"
-    MODERATE = "moderate"
-    LOW = "low"
 
 
 class CalculationResultResponse(CalculateResponse):

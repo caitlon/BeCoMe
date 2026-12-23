@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
-from api.schemas.calculation import AgreementLevel
+from src.interpreters.agreement_level import AgreementLevel
 from src.models.fuzzy_number import triangular_centroid
 
 
