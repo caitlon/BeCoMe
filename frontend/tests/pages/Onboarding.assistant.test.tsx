@@ -11,6 +11,7 @@ vi.mock('react-router', async () => {
 
 vi.mock('@/contexts/AuthContext', () => ({
   registerSignOutListener: () => () => {},
+  registerSignInListener: () => () => {},
   useAuth: () => ({
     user: {
       id: 'user-1',

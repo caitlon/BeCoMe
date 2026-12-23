@@ -6,6 +6,7 @@ import { settleImports } from '@tests/support/lazy-chunk';
 vi.mock('@/pages/Landing', () => ({ default: () => <div data-testid="landing" /> }));
 vi.mock('@/contexts/AuthContext', () => ({
   registerSignOutListener: () => () => {},
+  registerSignInListener: () => () => {},
   AuthProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   useAuth: () => ({ isAuthenticated: false }),
 }));

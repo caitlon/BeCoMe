@@ -129,4 +129,27 @@ describe('the stored conversation when the panel is away', () => {
 
     await waitFor(() => expect(storedKeys()).toEqual([UNRELATED]));
   });
+
+  // A tab that was closed or discarded while its account's session ended has heard nothing: its
+  // first probe holds no user, so no sign-out is announced.
+  it.each([
+    { away: 'did not load', found: 'user-b', left: ['assistant-chat:v1:user-b:general'] },
+    { away: 'threw', found: 'user-a', left: [STORED, 'assistant-chat:v1:user-a:project-1'] },
+  ] as const)(
+    'keeps only the conversations of $found when the first probe finds them and the panel $away',
+    async ({ away, found, left }) => {
+      window.sessionStorage.setItem('assistant-chat:v1:user-a:project-1', '[]');
+      window.sessionStorage.setItem('assistant-chat:v1:user-b:general', '[]');
+      window.sessionStorage.setItem('assistant-chat:user-a:general', '[]');
+      transport.getCurrentUser.mockResolvedValue(createUser({ id: found }));
+      mockPageAndPanel(away);
+      const { default: App } = await import('@/App');
+      render(<App />);
+      await settleImports();
+      await screen.findByText(`signed in as ${found}`);
+      await waitFor(() => expect(away === 'threw' ? panel.threw : panel.chunkFailed).toBeGreaterThan(0));
+
+      expect(storedKeys().sort()).toEqual([...left, UNRELATED].sort());
+    }
+  );
 });

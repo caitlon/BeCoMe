@@ -20,6 +20,7 @@ vi.mock('@/contexts/AuthContext', () => ({
   AuthProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   useAuth: () => auth.current,
   registerSignOutListener: () => () => {},
+  registerSignInListener: () => () => {},
 }));
 vi.mock('framer-motion', () => framerMotionMock);
 
