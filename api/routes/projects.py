@@ -10,8 +10,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from api.current_user import CurrentUser
+from api.current_user import SIGNED_IN, CurrentUser
 from api.dependencies import (
+    ADMIN_REFUSALS,
+    MEMBER_REFUSALS,
     ProjectAdmin,
     ProjectMember,
     get_calculation_service,
@@ -19,6 +21,15 @@ from api.dependencies import (
     get_project_query_service,
     get_project_service,
 )
+from api.exceptions import (
+    AdminCannotLeaveProjectError,
+    MemberNotFoundError,
+    ProjectNotFoundError,
+    ProjectOwnershipChangedError,
+    ScaleExcludesOpinionsError,
+    ScaleRangeError,
+)
+from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, Refusal, refusals
 from api.pagination import PaginationParams
 from api.schemas.project import (
     MemberResponse,
@@ -38,10 +49,14 @@ from api.services.project_service import ProjectService
 # and project_membership_service already emit those events.
 logger = logging.getLogger("api.route.projects")
 
-router = APIRouter(prefix="/api/v1/projects", tags=["projects"])
+router = APIRouter(prefix="/api/v1/projects", tags=["projects"], responses=refusals(RATE_LIMITED))
+
+_MEMBERSHIP_NOT_FOUND = "Membership not found for this project."
+_SELF_TRANSFER = "You are already the project admin."
+_SELF_REMOVAL = "Admin cannot remove themselves. Delete the project instead."
 
 
-@router.get("", summary="List user's projects")
+@router.get("", summary="List user's projects", responses=refusals(*SIGNED_IN))
 def list_projects(
     current_user: CurrentUser,
     query_service: Annotated[ProjectQueryService, Depends(get_project_query_service)],
@@ -78,6 +93,7 @@ def list_projects(
     "",
     status_code=status.HTTP_201_CREATED,
     summary="Create a new project",
+    responses=refusals(*SIGNED_IN, CSRF_REFUSED, UNREADABLE_BODY),
 )
 def create_project(
     request: ProjectCreate,
@@ -95,7 +111,11 @@ def create_project(
     return ProjectResponse.from_model(project, member_count=1)
 
 
-@router.get("/{project_id}", summary="Get project details")
+@router.get(
+    "/{project_id}",
+    summary="Get project details",
+    responses=refusals(*MEMBER_REFUSALS, Refusal(404, _MEMBERSHIP_NOT_FOUND)),
+)
 def get_project(
     project_id: UUID,
     project: ProjectMember,
@@ -127,7 +147,7 @@ def get_project(
         )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="Membership not found for this project.",
+            detail=_MEMBERSHIP_NOT_FOUND,
         )
     return ProjectWithRoleResponse.from_model_with_role(
         project,
@@ -139,9 +159,14 @@ def get_project(
 @router.patch(
     "/{project_id}",
     summary="Update project",
-    responses={
-        409: {"description": "The new scale would leave existing opinions outside the range"},
-    },
+    responses=refusals(
+        *ADMIN_REFUSALS,
+        CSRF_REFUSED,
+        UNREADABLE_BODY,
+        ProjectNotFoundError,
+        ScaleRangeError,
+        ScaleExcludesOpinionsError,
+    ),
 )
 def update_project(
     project_id: UUID,
@@ -167,6 +192,7 @@ def update_project(
     "/{project_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete project",
+    responses=refusals(*ADMIN_REFUSALS, CSRF_REFUSED, ProjectNotFoundError),
 )
 def delete_project(
     project_id: UUID,
@@ -184,6 +210,15 @@ def delete_project(
 @router.post(
     "/{project_id}/transfer-ownership",
     summary="Transfer project ownership to another member",
+    responses=refusals(
+        *ADMIN_REFUSALS,
+        CSRF_REFUSED,
+        UNREADABLE_BODY,
+        Refusal(400, _SELF_TRANSFER),
+        ProjectNotFoundError,
+        MemberNotFoundError,
+        ProjectOwnershipChangedError,
+    ),
 )
 def transfer_ownership(
     project_id: UUID,
@@ -216,13 +251,15 @@ def transfer_ownership(
         )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="You are already the project admin.",
+            detail=_SELF_TRANSFER,
         )
     updated = service.transfer_ownership(project, request.new_admin_id)
     return ProjectResponse.from_model(updated, service.get_member_count(updated.id))
 
 
-@router.get("/{project_id}/members", summary="List project members")
+@router.get(
+    "/{project_id}/members", summary="List project members", responses=refusals(*MEMBER_REFUSALS)
+)
 def list_members(
     project_id: UUID,
     project: ProjectMember,
@@ -269,6 +306,13 @@ def list_members(
     "/{project_id}/members/me",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Leave project",
+    responses=refusals(
+        *MEMBER_REFUSALS,
+        CSRF_REFUSED,
+        ProjectNotFoundError,
+        MemberNotFoundError,
+        AdminCannotLeaveProjectError,
+    ),
 )
 def leave_project(
     project_id: UUID,
@@ -298,6 +342,13 @@ def leave_project(
     "/{project_id}/members/{user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove member from project",
+    responses=refusals(
+        *ADMIN_REFUSALS,
+        CSRF_REFUSED,
+        Refusal(400, _SELF_REMOVAL),
+        ProjectNotFoundError,
+        MemberNotFoundError,
+    ),
 )
 def remove_member(
     project_id: UUID,
@@ -334,7 +385,7 @@ def remove_member(
         )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Admin cannot remove themselves. Delete the project instead.",
+            detail=_SELF_REMOVAL,
         )
 
     if not membership_service.remove_member(project.id, user_id, calculation_service):

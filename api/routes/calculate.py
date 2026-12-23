@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 
-from api.current_user import CurrentUser
+from api.current_user import SIGNED_IN, CurrentUser
 from api.dependencies import get_calculator
 from api.middleware.rate_limit import (
     LIMIT_STANDARD,
@@ -19,6 +19,7 @@ from api.middleware.rate_limit import (
     get_user_or_client_ip,
     limiter,
 )
+from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, Refusal, refusals
 from api.schemas.calculation import CalculateRequest, CalculateResponse, FuzzyNumberOutput
 from src.calculators.become_calculator import BeCoMeCalculator
 from src.exceptions import BeCoMeError
@@ -27,7 +28,7 @@ from src.models.fuzzy_number import FuzzyTriangleNumber
 
 logger = logging.getLogger("api.route.calculate")
 
-router = APIRouter(prefix="/api/v1", tags=["calculation"])
+router = APIRouter(prefix="/api/v1", tags=["calculation"], responses=refusals(RATE_LIMITED))
 
 
 def require_signed_in_user(request: Request, current_user: CurrentUser) -> None:
@@ -43,7 +44,12 @@ def require_signed_in_user(request: Request, current_user: CurrentUser) -> None:
 @router.post(
     "/calculate",
     dependencies=[Depends(require_signed_in_user)],
-    responses={400: {"description": "Invalid input or calculation error"}},
+    responses=refusals(
+        *SIGNED_IN,
+        CSRF_REFUSED,
+        UNREADABLE_BODY,
+        Refusal(400, "Invalid input or calculation error"),
+    ),
 )
 @limiter.limit(LIMIT_STANDARD, key_func=get_user_or_client_ip)
 def calculate(

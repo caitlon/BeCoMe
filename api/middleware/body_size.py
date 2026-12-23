@@ -24,6 +24,7 @@ runs outside this middleware, so its access line records that 413 and its
 ``X-Request-ID`` header is set on it.
 """
 
+import json
 import logging
 from dataclasses import dataclass
 
@@ -46,6 +47,8 @@ MULTIPART_OVERHEAD_BYTES = 64 * 1024
 # Default cap for a multipart body: the largest photo upload plus its framing. The upload
 # route still enforces the file size itself and answers a file over it with its own 400.
 DEFAULT_MAX_MULTIPART_BYTES = MAX_FILE_SIZE_BYTES + MULTIPART_OVERHEAD_BYTES
+
+BODY_TOO_LARGE_DETAIL = "Request body too large"
 
 
 # A domain event, not an *Error.
@@ -207,7 +210,7 @@ class BodySizeLimitMiddleware:
 
         :param send: The ASGI send callable.
         """
-        body = b'{"detail":"Request body too large"}'
+        body = json.dumps({"detail": BODY_TOO_LARGE_DETAIL}, separators=(",", ":")).encode()
         headers = [
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode()),

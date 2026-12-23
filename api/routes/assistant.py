@@ -27,13 +27,19 @@ from api.assistant.deps import (
     limit_per_address,
 )
 from api.assistant.errors import AssistantUnavailableError, AssistantUpstreamError
-from api.assistant.exception_handlers import INTERNAL_ERROR_DETAIL, UNAVAILABLE_DETAIL
+from api.assistant.exception_handlers import (
+    ASSISTANT_REFUSALS,
+    INTERNAL_ERROR_DETAIL,
+    UNAVAILABLE_DETAIL,
+)
 from api.assistant.sse import KEEP_ALIVE, format_event
 from api.config import Settings, get_settings
-from api.current_user import CurrentUser
+from api.current_user import SIGNED_IN, CurrentUser
+from api.exceptions import ProjectNotFoundError, ValidationError
+from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, refusals
 from api.schemas.assistant import AssistantChatResponse, AssistantConfigResponse
 
-router = APIRouter(prefix="/api/v1/assistant", tags=["assistant"])
+router = APIRouter(prefix="/api/v1/assistant", tags=["assistant"], responses=refusals(RATE_LIMITED))
 logger = logging.getLogger(__name__)
 
 # The status for a request whose client went away before the answer: nginx's "client closed
@@ -48,6 +54,17 @@ _TURN_GUARDS = [
     Depends(charge_address_turn),
     Depends(hold_turn_slot),
 ]
+
+# What both chat routes can answer. ValidationError is the message over the configured length.
+_TURN_REFUSALS = refusals(
+    *SIGNED_IN,
+    CSRF_REFUSED,
+    UNREADABLE_BODY,
+    ProjectNotFoundError,
+    ValidationError,
+    RATE_LIMITED,
+    *ASSISTANT_REFUSALS,
+)
 
 
 async def _wait_for_disconnect(request: Request) -> None:
@@ -280,7 +297,9 @@ class _TurnResponse(StreamingResponse):
                     await self.body_iterator.aclose()
 
 
-@router.get("/config", summary="Get the assistant's active configuration")
+@router.get(
+    "/config", summary="Get the assistant's active configuration", responses=refusals(*SIGNED_IN)
+)
 def get_assistant_config(
     _current_user: CurrentUser,
     settings: Annotated[Settings, Depends(get_settings)],
@@ -316,6 +335,7 @@ def get_assistant_config(
     # leave FastAPI no model to describe the body by.
     response_model=AssistantChatResponse,
     dependencies=_TURN_GUARDS,
+    responses=_TURN_REFUSALS,
 )
 async def chat(
     request: Request,
@@ -356,6 +376,11 @@ async def chat(
     "/chat/stream",
     summary="Ask the assistant and read the answer as it is written",
     dependencies=_TURN_GUARDS,
+    response_class=StreamingResponse,
+    responses={
+        200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+        **_TURN_REFUSALS,
+    },
 )
 async def chat_stream(
     request: Request,

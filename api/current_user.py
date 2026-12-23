@@ -21,6 +21,7 @@ from api.config import get_settings
 from api.db.models import User
 from api.db.session import get_session
 from api.logging_context import set_user_id
+from api.openapi_responses import Refusal
 from api.services.user_cache import CachedUserData, UserCacheStore, get_user_cache
 from api.services.user_service import UserService
 
@@ -28,7 +29,11 @@ logger = logging.getLogger("api.security")
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
+_NOT_AUTHENTICATED_DETAIL = "Not authenticated"
 _INVALID_CREDENTIALS_DETAIL = "Could not validate credentials"
+
+# What every route that takes one of the dependencies below can answer.
+SIGNED_IN = (Refusal(401, _NOT_AUTHENTICATED_DETAIL), Refusal(401, _INVALID_CREDENTIALS_DETAIL))
 
 
 def _get_access_token(
@@ -51,7 +56,7 @@ def _get_access_token(
         logger.debug("Token rejected", extra={"event": "token_rejected", "reason": "missing_token"})
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Not authenticated",
+            detail=_NOT_AUTHENTICATED_DETAIL,
             headers={"WWW-Authenticate": "Bearer"},
         )
     return token

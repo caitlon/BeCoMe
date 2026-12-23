@@ -54,7 +54,7 @@ from api.auth.login_throttle import (
 from api.auth.password import hash_password
 from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import get_settings
-from api.current_user import CurrentUser, get_current_token_payload
+from api.current_user import SIGNED_IN, CurrentUser, get_current_token_payload
 from api.dependencies import (
     PreferredEmailLanguage,
     get_email_address_policy,
@@ -66,13 +66,28 @@ from api.dependencies import (
     get_user_service,
 )
 from api.exceptions import (
+    DisposableEmailDomainError,
     EmailNotVerifiedError,
     InvalidCredentialsError,
+    InvalidResetTokenError,
+    InvalidVerificationTokenError,
     LoginThrottledError,
+    ResetTokenExpiredError,
+    TurnstileVerificationError,
+    UnresolvableEmailDomainError,
     VerificationPasswordMismatchError,
+    VerificationTokenExpiredError,
 )
 from api.human_check import require_human
 from api.middleware.rate_limit import LIMIT_AUTH_ENDPOINTS, LIMIT_PWD_RESET, limiter
+from api.openapi_responses import (
+    CSRF_REFUSED,
+    RATE_LIMITED,
+    STORE_UNAVAILABLE,
+    UNREADABLE_BODY,
+    Refusal,
+    refusals,
+)
 from api.schemas.auth import (
     ForgotPasswordRequest,
     RefreshTokenRequest,
@@ -92,7 +107,7 @@ from api.services.password_reset_service import PasswordResetService
 from api.services.registration_service import RegistrationService
 from api.services.user_service import UserService
 
-router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+router = APIRouter(prefix="/api/v1/auth", tags=["auth"], responses=refusals(RATE_LIMITED))
 
 logger = logging.getLogger("api.route.auth")
 
@@ -107,6 +122,7 @@ _RESEND_ACCEPTED = "If that address still needs confirming, a new link is on its
 _VERIFICATION_COMPLETE = "Your email address is confirmed. You can sign in now."
 
 _INVALID_REFRESH_DETAIL = "Invalid or expired refresh token"
+_REFRESH_REFUSED = Refusal(401, _INVALID_REFRESH_DETAIL)
 
 
 def _set_session_cookies(response: Response, token_pair: TokenPair) -> None:
@@ -183,6 +199,12 @@ async def _send_quietly(send: Awaitable[None], event: str) -> None:
     status_code=status.HTTP_202_ACCEPTED,
     summary="Register a new user and send an activation link",
     dependencies=[Depends(require_human("register"))],
+    responses=refusals(
+        DisposableEmailDomainError,
+        UnresolvableEmailDomainError,
+        TurnstileVerificationError,
+        UNREADABLE_BODY,
+    ),
 )
 @limiter.limit(LIMIT_AUTH_ENDPOINTS)
 async def register(
@@ -270,6 +292,15 @@ async def register(
     "/login",
     summary="Login and get access + refresh tokens",
     dependencies=[Depends(require_human("login"))],
+    responses=refusals(
+        InvalidCredentialsError,
+        EmailNotVerifiedError,
+        TurnstileVerificationError,
+        LoginThrottledError,
+        RATE_LIMITED,
+        STORE_UNAVAILABLE,
+        UNREADABLE_BODY,
+    ),
 )
 @limiter.limit(LIMIT_AUTH_ENDPOINTS)
 def login(
@@ -340,6 +371,14 @@ def login(
     "/verify-email",
     status_code=status.HTTP_200_OK,
     summary="Confirm an email address using an activation token",
+    responses=refusals(
+        InvalidVerificationTokenError,
+        VerificationTokenExpiredError,
+        VerificationPasswordMismatchError,
+        LoginThrottledError,
+        RATE_LIMITED,
+        UNREADABLE_BODY,
+    ),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 def verify_email(
@@ -475,6 +514,7 @@ def verify_email(
     status_code=status.HTTP_202_ACCEPTED,
     summary="Request a fresh activation link",
     dependencies=[Depends(require_human("resend_verification"))],
+    responses=refusals(TurnstileVerificationError, UNREADABLE_BODY),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 async def resend_verification(
@@ -529,7 +569,11 @@ async def resend_verification(
     return {"detail": _RESEND_ACCEPTED}
 
 
-@router.post("/refresh", summary="Refresh access token")
+@router.post(
+    "/refresh",
+    summary="Refresh access token",
+    responses=refusals(_REFRESH_REFUSED, STORE_UNAVAILABLE, UNREADABLE_BODY),
+)
 @limiter.limit(LIMIT_AUTH_ENDPOINTS)
 def refresh_token(
     request: Request,
@@ -622,6 +666,7 @@ def refresh_token(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Logout and revoke current token",
+    responses=refusals(*SIGNED_IN, CSRF_REFUSED, STORE_UNAVAILABLE),
 )
 def logout(
     response: Response,
@@ -649,6 +694,7 @@ def logout(
     status_code=status.HTTP_202_ACCEPTED,
     summary="Request a password reset email",
     dependencies=[Depends(require_human("password_reset"))],
+    responses=refusals(TurnstileVerificationError, UNREADABLE_BODY),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 async def forgot_password(
@@ -695,6 +741,9 @@ async def forgot_password(
     "/reset-password",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Reset password using a token",
+    responses=refusals(
+        InvalidResetTokenError, ResetTokenExpiredError, STORE_UNAVAILABLE, UNREADABLE_BODY
+    ),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 def reset_password(
@@ -745,7 +794,7 @@ def reset_password(
     log_password_reset_completed(user.id, request)
 
 
-@router.get("/me", summary="Get current user profile")
+@router.get("/me", summary="Get current user profile", responses=refusals(*SIGNED_IN))
 def get_me(
     request: Request,
     response: Response,

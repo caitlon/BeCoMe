@@ -1383,6 +1383,11 @@ A manual run with `control` set starts an app with one planted fault,
 finished and each reports a blocking finding on that route. A finding on another route does not
 count.
 
+A new refusal is declared on its route with `refusals(...)` from `api/openapi_responses.py`.
+The API integration tests compare the answers of the app's routes with the OpenAPI document
+(`tests/api_answer_guard.py`). They fail on an undeclared status or content type and, for a
+refusal, on an undeclared body shape or `code`. The `detail` texts are not compared.
+
 A finding that is already known and tracked can be let through by its fingerprint, which
 `gate.json` in the private report gives. The secret `DAST_OPEN_FINGERPRINTS` lists them, one per
 line, and a line that begins with `#` is a comment. Dependabot pull requests read only Dependabot

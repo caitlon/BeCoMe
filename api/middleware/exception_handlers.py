@@ -164,6 +164,9 @@ ADMIN_CANNOT_LEAVE_CODE = "admin_cannot_leave"
 # tab, after which this tab still holds the token of the old session.
 CSRF_INVALID_CODE = "csrf_invalid"
 
+# The 503 of a session store that cannot be reached.
+SESSION_STORE_UNAVAILABLE_DETAIL = "Service temporarily unavailable, please try again"
+
 # Exception to HTTP status code and message mapping
 # Following OCP: extend by adding entries, not modifying handlers
 # None as detail means: use exception message
@@ -470,7 +473,7 @@ def revocation_store_unavailable_handler(request: Request, exc: Exception) -> JS
     )
     return JSONResponse(
         status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        content={"detail": "Service temporarily unavailable, please try again"},
+        content={"detail": SESSION_STORE_UNAVAILABLE_DETAIL},
     )
 
 
