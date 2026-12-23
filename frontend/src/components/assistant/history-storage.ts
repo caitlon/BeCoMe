@@ -1,16 +1,16 @@
 // The sessionStorage key of an assistant conversation, and the removal of one project's
-// conversation or of all of them. Kept apart from useAssistantChat.ts on purpose: the main
-// bundle reaches both removals through components/assistant/index.tsx (the project page and
-// the project list through the gated hook useForgetAssistantProject, sign-out through the
-// listener it registers), and useAssistantChat belongs to the lazy assistant chunk, which a
-// build without VITE_ASSISTANT_ENABLED must not contain.
+// conversation, of all of them, or of all but one user's. Kept apart from useAssistantChat.ts
+// on purpose: the main bundle reaches these removals through components/assistant/index.tsx
+// (the project page and the project list through the gated hook useForgetAssistantProject,
+// sign-out and sign-in through the listeners it registers), and useAssistantChat belongs to
+// the lazy assistant chunk, which a build without VITE_ASSISTANT_ENABLED must not contain.
 // Nothing assistant-specific (API paths, locale strings) may be imported here.
 
 const STORAGE_BASE = "assistant-chat";
 /**
  * sessionStorage keys are `${STORAGE_PREFIX}:${userId}:${projectId ?? "general"}`. The
  * version is bumped when the stored shape changes, e.g. SourceRef; a key of an older
- * version is never read, and sign-out still removes it.
+ * version is never read, and sign-out and sign-in still remove it.
  */
 export const STORAGE_PREFIX = `${STORAGE_BASE}:v1`;
 
@@ -51,18 +51,32 @@ export function removeAssistantProjectHistory(userId: string, projectId: string)
   }
 }
 
-/** Removes the conversations of every user and project, for sign-out. */
-export function clearAssistantHistory(): void {
-  historyEpoch += 1;
+function removeConversationsExcept(isKept: (key: string) => boolean): void {
   try {
     const storage = window.sessionStorage;
     const keys: string[] = [];
     for (let i = 0; i < storage.length; i += 1) {
       const key = storage.key(i);
-      if (key?.startsWith(`${STORAGE_BASE}:`)) keys.push(key);
+      if (key?.startsWith(`${STORAGE_BASE}:`) && !isKept(key)) keys.push(key);
     }
     keys.forEach((key) => storage.removeItem(key));
   } catch {
     // Nothing was stored that could be cleared.
   }
+}
+
+/** Removes the conversations of every user and project, for sign-out. */
+export function clearAssistantHistory(): void {
+  historyEpoch += 1;
+  removeConversationsExcept(() => false);
+}
+
+/**
+ * Removes every stored conversation that is not this user's under the current version, for
+ * sign-in: a tab that was not open when another account's session ended still holds that
+ * account's. The history epoch stays, so the user's own mounted thread goes on writing.
+ */
+export function keepAssistantHistoryOf(userId: string): void {
+  const own = `${STORAGE_PREFIX}:${userId}:`;
+  removeConversationsExcept((key) => key.startsWith(own));
 }

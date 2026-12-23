@@ -2,9 +2,13 @@ import { useCallback, useEffect, type ComponentType, type ReactNode } from "reac
 import { useLocation } from "react-router";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AssistantUIProvider, useAssistantUI } from "@/contexts/AssistantUIContext";
-import { registerSignOutListener, useAuth } from "@/contexts/AuthContext";
+import { registerSignInListener, registerSignOutListener, useAuth } from "@/contexts/AuthContext";
 import { retriedChunk } from "@/lib/retried-chunk";
-import { clearAssistantHistory, removeAssistantProjectHistory } from "./history-storage";
+import {
+  clearAssistantHistory,
+  keepAssistantHistoryOf,
+  removeAssistantProjectHistory,
+} from "./history-storage";
 
 /**
  * Build-time kill switch for the whole assistant feature,
@@ -29,8 +33,12 @@ import { clearAssistantHistory, removeAssistantProjectHistory } from "./history-
  */
 const enabled = import.meta.env.VITE_ASSISTANT_ENABLED === "true";
 
-// Registered here, not only by the panel: the panel may have crashed or not have loaded.
-if (enabled) registerSignOutListener(clearAssistantHistory);
+// Registered as this module loads: before the first session probe, and whether or not the panel
+// has loaded or has since crashed.
+if (enabled) {
+  registerSignOutListener(clearAssistantHistory);
+  registerSignInListener(keepAssistantHistoryOf);
+}
 
 const noChunk = (): null => null;
 

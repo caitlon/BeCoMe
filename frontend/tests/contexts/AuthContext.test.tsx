@@ -3,7 +3,12 @@ import { renderHook, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { I18nextProvider } from 'react-i18next'
-import { AuthProvider, useAuth, registerSignOutListener } from '@/contexts/AuthContext'
+import {
+  AuthProvider,
+  useAuth,
+  registerSignInListener,
+  registerSignOutListener,
+} from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { UnauthorizedError, ForbiddenError, ServerError, NetworkError } from '@/lib/errors'
@@ -613,6 +618,111 @@ describe('AuthContext', () => {
       })
 
       expect(cacheSeenByListener).toBeUndefined()
+    })
+  })
+
+  describe('registerSignInListener', () => {
+    const unsubscribers: Array<() => void> = []
+    const track = (unsubscribe: () => void) => unsubscribers.push(unsubscribe)
+
+    afterEach(() => {
+      unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe())
+    })
+
+    it('gets the id of the user the first probe finds, and nothing for a re-read of them', async () => {
+      vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
+      const listener = vi.fn()
+      track(registerSignInListener(listener))
+
+      const { result } = renderHook(() => useAuth(), { wrapper: AuthTestProviders })
+      await waitFor(() => {
+        expect(result.current.isAuthenticated).toBe(true)
+      })
+      expect(listener).toHaveBeenCalledExactlyOnceWith('1')
+
+      await act(async () => {
+        await result.current.refreshUser()
+      })
+
+      expect(listener).toHaveBeenCalledTimes(1)
+    })
+
+    it('gets the new id when a probe finds another account, after the sign-out listeners', async () => {
+      vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
+      const calls: string[] = []
+      track(registerSignInListener((userId) => calls.push(`sign-in ${userId}`)))
+      track(registerSignOutListener(() => calls.push('sign-out')))
+
+      const { result } = renderHook(() => useAuth(), { wrapper: AuthTestProviders })
+      await waitFor(() => {
+        expect(result.current.isAuthenticated).toBe(true)
+      })
+
+      vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '2' }))
+      await act(async () => {
+        await result.current.refreshUser()
+      })
+
+      expect(calls).toEqual(['sign-in 1', 'sign-out', 'sign-in 2'])
+    })
+
+    it.each([
+      ['a 401', new UnauthorizedError()],
+      ['a 403', new ForbiddenError('nope')],
+      ['a server error', new ServerError('boom')],
+    ])(
+      'stays silent when the probe fails with %s',
+      async (_case, failure) => {
+        vi.mocked(api.getCurrentUser).mockRejectedValue(failure)
+        const listener = vi.fn()
+        track(registerSignInListener(listener))
+
+        const { result } = renderHook(() => useAuth(), { wrapper: AuthTestProviders })
+        await waitFor(() => {
+          expect(result.current.isLoading).toBe(false)
+        })
+
+        expect(listener).not.toHaveBeenCalled()
+      }
+    )
+
+    it('stops calling a listener once it is unsubscribed', async () => {
+      vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
+      const listener = vi.fn()
+      registerSignInListener(listener)()
+
+      const { result } = renderHook(() => useAuth(), { wrapper: AuthTestProviders })
+      await waitFor(() => {
+        expect(result.current.isAuthenticated).toBe(true)
+      })
+
+      expect(listener).not.toHaveBeenCalled()
+    })
+
+    it('keeps notifying the rest, and signs the tab in, when one listener throws', async () => {
+      vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
+      const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {})
+      const throwing = vi.fn(() => {
+        throw new Error('listener blew up')
+      })
+      const healthy = vi.fn()
+      track(registerSignInListener(throwing))
+      track(registerSignInListener(healthy))
+
+      try {
+        const { result } = renderHook(() => useAuth(), { wrapper: AuthTestProviders })
+        await waitFor(() => {
+          expect(result.current.isAuthenticated).toBe(true)
+        })
+
+        expect(healthy).toHaveBeenCalledExactlyOnceWith('1')
+        expect(result.current.user?.id).toBe('1')
+        expect(consoleErrorSpy).toHaveBeenCalledWith('[ERROR] Sign-in listener failed', {
+          error: 'listener blew up',
+        })
+      } finally {
+        consoleErrorSpy.mockRestore()
+      }
     })
   })
 })

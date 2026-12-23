@@ -44,6 +44,7 @@ interface AuthContextType {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 const signOutListeners = new Set<() => void>();
+const signInListeners = new Set<(userId: string) => void>();
 
 /**
  * Subscribes to every transition that ends an account's session in this tab: an
@@ -59,18 +60,40 @@ export function registerSignOutListener(listener: () => void): () => void {
   };
 }
 
+/**
+ * Subscribes to every session probe that finds a user this tab did not hold: the
+ * first probe of a signed-in tab, a sign-in, and a probe that finds another
+ * account. A tab that was not open when an account's session ended heard no
+ * sign-out, so this is where a feature drops what that account left behind.
+ * Returns the unsubscribe function.
+ */
+export function registerSignInListener(listener: (userId: string) => void): () => void {
+  signInListeners.add(listener);
+  return () => {
+    signInListeners.delete(listener);
+  };
+}
+
 // A throwing listener must not keep the rest from running, nor the caller from
-// finishing its sign-out.
-function notifySignOutListeners() {
-  signOutListeners.forEach((listener) => {
+// finishing its sign-in or sign-out.
+function notifyListeners<Args extends unknown[]>(
+  listeners: Set<(...args: Args) => void>,
+  failureMessage: string,
+  ...args: Args
+) {
+  listeners.forEach((listener) => {
     try {
-      listener();
+      listener(...args);
     } catch (err) {
-      logger.error('Sign-out listener failed', {
+      logger.error(failureMessage, {
         error: err instanceof Error ? err.message : String(err),
       });
     }
   });
+}
+
+function notifySignOutListeners() {
+  notifyListeners(signOutListeners, 'Sign-out listener failed');
 }
 
 export function AuthProvider({ children }: { readonly children: React.ReactNode }) {
@@ -106,13 +129,17 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
 
   // The probe found a signed-in session. Query keys are not scoped to a user, so another
   // account's cached data must go before this tab shows the new one, and the account held so
-  // far has signed out for the listeners; the same user keeps the cache. writeSeq is the
-  // profile-write count when the probe started.
+  // far has signed out for the listeners; the same user keeps the cache. A user the tab did
+  // not hold is then announced to the sign-in listeners. writeSeq is the profile-write count
+  // when the probe started.
   const settleSignedIn = useCallback((userData: User, writeSeq: number) => {
     const held = userRef.current;
-    if (held !== null && held.id !== userData.id) {
-      queryClient.clear();
-      notifySignOutListeners();
+    if (held?.id !== userData.id) {
+      if (held !== null) {
+        queryClient.clear();
+        notifySignOutListeners();
+      }
+      notifyListeners(signInListeners, 'Sign-in listener failed', userData.id);
     }
     // The probe settles at an arbitrary moment, possibly while a prerendered page
     // is still hydrating. A transition keeps React from answering a plain update

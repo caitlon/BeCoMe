@@ -149,6 +149,7 @@ export const framerMotionMock = {
  */
 export const unauthenticatedAuthMock = {
   registerSignOutListener: () => () => {},
+  registerSignInListener: () => () => {},
   useAuth: () => ({
     user: null,
     status: 'unauthenticated' as const,

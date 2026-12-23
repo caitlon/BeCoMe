@@ -9,6 +9,7 @@ let triggerFails = false;
 
 vi.mock('@/contexts/AuthContext', () => ({
   registerSignOutListener: () => () => {},
+  registerSignInListener: () => () => {},
   useAuth: () => ({
     user: { id: 'u1', email: 'a@b.com', first_name: 'A', last_name: 'B', photo_url: null, created_at: '' },
     isAuthenticated: true,

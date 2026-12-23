@@ -1,9 +1,10 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { Storage } from 'happy-dom';
 import i18n from '@/i18n';
 import {
   clearAssistantHistory,
+  keepAssistantHistoryOf,
   STORAGE_PREFIX,
   removeAssistantProjectHistory,
 } from '@/components/assistant/history-storage';
@@ -1586,11 +1587,69 @@ describe('clearAssistantHistory', () => {
   });
 
   it('does not throw when storage is blocked', () => {
-    vi.spyOn(window.sessionStorage, 'key').mockImplementation(() => {
+    const blocked = vi.spyOn(window.sessionStorage, 'key').mockImplementation(() => {
       throw new DOMException('blocked', 'SecurityError');
     });
+    // An instance-level spy outlives restoreAllMocks here, so it is undone by hand.
+    onTestFinished(() => blocked.mockRestore());
     seed([storedMessage(0, 'user')]);
 
     expect(() => clearAssistantHistory()).not.toThrow();
+  });
+});
+
+describe('keepAssistantHistoryOf', () => {
+  beforeEach(() => {
+    mockStreamAssistantMessage.mockReset();
+    mockReadAssistantSseStream.mockReset();
+    mockStreamAssistantMessage.mockResolvedValue({ body: {} } as Response);
+    window.sessionStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("keeps that user's current conversations and removes every other conversation", () => {
+    seed([storedMessage(0, 'user')], 'u1', 'general');
+    seed([storedMessage(0, 'user')], 'u1', 'p1');
+    seed([storedMessage(0, 'user')], 'u10', 'general');
+    seed([storedMessage(0, 'user')], 'u2', 'p1');
+    window.sessionStorage.setItem('assistant-chat:u1:general', '[]');
+    window.sessionStorage.setItem('theme', 'dark');
+    window.sessionStorage.setItem('assistant-chatx', 'no colon, not ours');
+
+    keepAssistantHistoryOf('u1');
+
+    expect(window.sessionStorage.length).toBe(4);
+    expect(stored('u1', 'general')).not.toBeNull();
+    expect(stored('u1', 'p1')).not.toBeNull();
+    expect(window.sessionStorage.getItem('theme')).toBe('dark');
+    expect(window.sessionStorage.getItem('assistant-chatx')).not.toBeNull();
+  });
+
+  it.each(['key', 'removeItem'] as const)('does not throw when storage refuses %s', (method) => {
+    seed([storedMessage(0, 'user')], 'u2', 'general');
+    const blocked = vi.spyOn(window.sessionStorage, method).mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    // An instance-level spy outlives restoreAllMocks here, so it is undone by hand.
+    onTestFinished(() => blocked.mockRestore());
+
+    expect(() => keepAssistantHistoryOf('u1')).not.toThrow();
+    expect(blocked).toHaveBeenCalled();
+  });
+
+  it("does not stop the user's own mounted thread from writing", async () => {
+    const stream = openStream();
+    const { result } = setup();
+    ask(result);
+    stream.token('Partial');
+    await waitFor(() => expect(result.current.messages[1].content).toBe('Partial'));
+
+    keepAssistantHistoryOf('u1');
+    stream.done();
+
+    await waitFor(() => expect(stored()?.[1].status).toBe('done'));
   });
 });
