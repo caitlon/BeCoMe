@@ -1386,11 +1386,12 @@ count.
 A warning does not block. The kinds that stay, and why:
 
 - Schemathesis, "Schema-valid request rejected": the API refuses a request for a rule it checks in
-  code and the OpenAPI document does not state. These are the kinds of character a password needs
-  and a name may have, the full length of an email address, the order of the bounds of a scale or
-  an opinion and their limit of 1e15, and a link that is unknown or expired.
-- Schemathesis, "Schema-violating request accepted": the API reads `false` for a number as 0 and
-  `0` for a boolean as false.
+  code and the OpenAPI document does not state. These include the kinds of character a password
+  needs and a name may have, the full length of an email address, the order of the bounds of a
+  scale or an opinion, the limit of 1e15 on an opinion's values, and a link that is unknown or
+  expired.
+- Schemathesis, "Schema-violating request accepted": the API reads `false` and `true` for a number
+  as 0 and 1, and `0` for a boolean as false.
 - ZAP's informational alerts.
 - ZAP's "Unexpected Content-Type was returned" on the export (rule 100001). The script behind it
   accepts JSON, YAML, XML, plain text and an octet stream, and does not read the schema, so the
