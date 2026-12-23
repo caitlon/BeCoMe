@@ -35,6 +35,7 @@ _ANSWERS = [
     "Code `opinions[1]`, ``x`[2]`` [2] and `[1] never closed\n\n[3] ends.",
     "Fence [1]:\n```python\nopinions[1]\n\nx = [1, 2]\n```\nafter [2].",
     "An open fence [1]\n```\nopinions[1]\n\nrow[2]",
+    f"Far{' ' * 30}```\n\na[1]\n```",
     "Link [1](https://x/`[2]`) and [docs]`[1]` and [`[1]`] and ` [1] ``.",
     "A fuzzy number [6, 8, 11], a scale [1, 5], [0, 1], a value [4] and a pair [1, 2] [7].",
     "Mixed [ \u30101\u3011 2] and \u3010 [1] 2\u3011 and [1](\u30102\u3011) here.",
@@ -140,6 +141,7 @@ class TestRemoveCitations:
             "\u0160k\u00e1la je [1-3].",
             "pokud by byly hodnoty [1, 2, 3], pak",
             "na stupnici [1\u20133]",
+            "mezi fuzzy \u010d\u00edslem [1, 2, 3] a st\u0159edem",
             "They gave [1, 1, 1, 3, 3] in the end.",
         ],
     )
@@ -193,6 +195,11 @@ class TestRemoveCitations:
             ("Use ``` to fence [1].\n\nThen [2].", "Use ``` to fence.\n\nThen."),
             ("```\na[1]\n````\nThen [1].", "```\na[1]\n````\nThen."),
             ("- ```\n  a[1]\n\n  b[2]\n  ```\n- c [1]", "- ```\n  a[1]\n\n  b[2]\n  ```\n- c"),
+            ("> ```\n> a[1]\n>\n\n> b[2]\n> ```\nc [1]", "> ```\n> a[1]\n>\n\n> b[2]\n> ```\nc"),
+            (
+                "1. ```\n   a[1]\n\n   b[2]\n   ```\n2. c [1]",
+                "1. ```\n   a[1]\n\n   b[2]\n   ```\n2. c",
+            ),
             ("[1]`[2]`", "`[2]`"),
         ],
     )

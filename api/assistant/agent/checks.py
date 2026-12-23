@@ -1722,7 +1722,7 @@ _VALUE_WORDS = (
     *("je", "jsou", "byl[aoiy]?", "mezi"),
     *("\u0161k\u00e1l(?:a|y|e|u|ou)", "stupnic(?:e|i|\u00ed)", "interval(?:u|em|y)"),
     *("rozsah(?:u|em)?", "rozmez\u00ed", "hodnot(?:a|y|\u011b|u|ou|\u00e1ch|ami)?"),
-    "\u010d\u00edslo",
+    "\u010d\u00edsl(?:o|u|em)",
 )
 _VALUE_BEFORE = re.compile(
     rf"(?:(?<![^\W_])(?:{'|'.join(_VALUE_WORDS)})[*_]*:?|[=\u2208]|\\in)[\s*_]*\Z", re.IGNORECASE
@@ -1732,7 +1732,7 @@ _VALUE_BEFORE_LENGTH = 24
 _CODE_MARK = re.compile(r"`+|\n[ \t\r]*(\n)?")
 _FENCE_LENGTH = 3
 # What may stand on a line before the backticks that fence a block: blanks, quote and list marks.
-_FENCE_BEFORE = re.compile(r"(?:\A|\n)[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)?\Z")
+_FENCE_BEFORE = re.compile(r"(?:\A|\n)(?:[ \t>]|(?:[-*+]|\d+[.)])[ \t])*\Z")
 # What a link target is read in: not yet started, waiting for its parenthesis, inside it.
 # ``_NAME_AHEAD``: an internal name has just closed, and a ``(`` right after it keeps it as the
 # text of a markdown link.
@@ -1869,7 +1869,7 @@ class CitationStreamFilter:
             self._read(deque(self._raw[:start]))
             self._raw = self._raw[start:]
             ticks = len(self._raw) - len(self._raw.lstrip("`"))
-            before = self._last + "".join(self._out[-_VALUE_BEFORE_LENGTH:])
+            before = self._text_before(len(self._out))
             fence = ticks >= _FENCE_LENGTH and _FENCE_BEFORE.search(before) is not None
             end = self._code_end(ticks, fence, final)
             if end is None:
@@ -1902,6 +1902,11 @@ class CitationStreamFilter:
         if not final:
             return None
         return len(self._raw) if fence else 0
+
+    def _text_before(self, end: int) -> str:
+        """Give the last few characters before a place in the kept text, let out or not."""
+        kept = "".join(self._out[max(0, end - _VALUE_BEFORE_LENGTH) : end])
+        return (self._last + kept)[-_VALUE_BEFORE_LENGTH:]
 
     def _place_code(self, code: str) -> None:
         """Keep code as it is written, whatever brackets it holds."""
@@ -1994,9 +1999,7 @@ class CitationStreamFilter:
             return True
         if len(set(map(int, written))) < len(written):
             return False
-        end = before - self._base
-        text = self._last + "".join(self._out[max(0, end - _VALUE_BEFORE_LENGTH) : end])
-        return not _VALUE_BEFORE.search(text[-_VALUE_BEFORE_LENGTH:])
+        return not _VALUE_BEFORE.search(self._text_before(before - self._base))
 
     def _close(self, closer: str) -> None:
         """Close the innermost open bracket of the closer's kind, dropping it if a citation."""
