@@ -398,6 +398,24 @@ class TestTheEndOfAnOutage:
 
         assert _events(records) == ["rate_limit_store_down"]
 
+    def test_a_log_that_missed_the_start_of_an_outage_is_put_right_by_a_later_request(
+        self, client, limiter, records, clock
+    ):
+        """
+        GIVEN a store that is down, and a log that took a count for the end of the outage
+        WHEN requests go on being counted in memory
+        THEN the log says again that the store is down, once the minute is over
+        """
+        client.get("/ping")
+        rate_limit._limiter_log.store_counted(rate_limit._limiter_log.failures)
+        client.get("/ping")
+        assert _events(records) == ["rate_limit_store_down", "rate_limit_store_recovered"]
+
+        clock[0] = 60.0
+        client.get("/ping")
+
+        assert _events(records)[2:] == ["rate_limit_store_down"]
+
     def test_a_store_that_comes_and_goes_every_second_writes_two_records_a_minute(self, records):
         """
         GIVEN a store that fails and counts again every second for two and a half minutes

@@ -100,6 +100,17 @@ class LimiterLog(logging.Filter):
             self._turn(down=True)
         self.write_store_change(failing=True)
 
+    def store_is_down(self) -> None:
+        """Write that the store is down, if the last record says anything else.
+
+        A count that the store takes in the moment between its failure and slowapi's move to memory
+        can hide that failure, and slowapi reports it once.
+        """
+        if not self._store_down:
+            with self._lock:
+                self._turn(down=True)
+        self.write_store_change()
+
     def store_counted(self, failures_before: int) -> None:
         """Write that the store counts again, if it has just been down.
 
@@ -195,9 +206,9 @@ class FallbackLimiter(Limiter):
     limiter never answers a client. slowapi's own ``swallow_errors`` would let the second kind pass
     too, and is off.
 
-    ``_check_request_limit`` and ``_fallback_limiter`` are private to slowapi. Its decorator, its
-    own repeat and :func:`enforce_default_limits` all go through the method, so it is the one place
-    to stand in.
+    ``_check_request_limit``, ``_fallback_limiter`` and ``_storage_dead`` are private to slowapi.
+    Its decorator, its own repeat and :func:`enforce_default_limits` all go through the method, so
+    it is the one place to stand in.
     """
 
     # What the current thread is doing: a check runs from start to end in one thread.
@@ -245,6 +256,8 @@ class FallbackLimiter(Limiter):
             # False after a repeat in memory, and for an exempt route, which counts nothing.
             if self._check.in_store:
                 _limiter_log.store_counted(failures_before)
+            elif self._storage_dead:
+                _limiter_log.store_is_down()
             else:
                 _limiter_log.write_store_change()
 
