@@ -262,7 +262,7 @@ _CURRENCY_NAMES = (
 # starts with 0, as no number does (``x10 000``): the whole is then one number glued to a word.
 _GROUPS_START = (
     rf"(?=\d)(?:(?<![^\W\d])|(?=\d{{1,3}}{_SPACE}0)|"
-    + "|".join(f"(?<=(?i:{name}))" for name in _CURRENCY_NAMES)
+    + "|".join(rf"(?<=(?<![^\W\d_])(?i:{name}))" for name in _CURRENCY_NAMES)
     + ")"
 )
 _LETTER_OR_UNDERSCORE = re.compile(r"[^\W\d]")

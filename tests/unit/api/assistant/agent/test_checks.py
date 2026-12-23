@@ -396,6 +396,7 @@ class TestFindUngroundedNumbers:
             ("m2 500", ["500"]),
             ("Q3 250 000km", []),
             ("x_1 200", ["200"]),
+            ("\u00fasek3 250 000", ["250 000"]),
         ],
     )
     def test_the_digits_that_end_a_word_open_no_thousands_group(
