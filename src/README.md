@@ -139,8 +139,9 @@ result = calculator.calculate_compromise(opinions)
 #### [likert_interpreter.py](https://github.com/caitlon/BeCoMe/blob/prod/src/interpreters/likert_interpreter.py)
 
 `LikertDecisionInterpreter` maps fuzzy number centroids to a 5-point Likert scale
-(0, 25, 50, 75, 100) and generates the decision text. It is what the Pendlers case needs, where
-experts rated policies on an ordinal scale.
+(0, 25, 50, 75, 100) and generates the decision text. A centroid halfway between two points takes
+the lower one. It is what the Pendlers case needs, where experts rated policies on an ordinal
+scale.
 
 ```python
 from src.interpreters.likert_interpreter import LikertDecisionInterpreter

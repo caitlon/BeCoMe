@@ -243,8 +243,8 @@ def get_result(
         ),
         max_error=result.max_error,
         num_experts=result.num_experts,
-        likert_value=verdict.value if verdict else None,
-        likert_decision=verdict.decision if verdict else None,
+        likert_value=verdict.likert_value if verdict else None,
+        likert_decision=verdict.decision_text if verdict else None,
         likert_recommendation=verdict.recommendation if verdict else None,
         calculated_at=result.calculated_at,
     )
