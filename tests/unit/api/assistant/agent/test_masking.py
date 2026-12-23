@@ -867,5 +867,5 @@ def test_masking_a_text_as_shown_takes_linear_time(unit, size):
     roster = _roster("Jan Novak")
 
     assert_linear_time(
-        lambda n: unit * n, size, lambda text: mask_as_shown(text, roster, lambda same: same)
+        lambda n: unit * n, size, lambda text: mask_as_shown(text, roster, lambda same, _: same)
     )

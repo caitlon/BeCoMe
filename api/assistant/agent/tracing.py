@@ -183,7 +183,7 @@ def _mask_text(text: str, roster: TurnRoster) -> str:
     :return: The masked string: decoded when it holds something to hide, otherwise as written.
     """
     written = mask_opinion_rows(text, roster)
-    return mask_as_shown(written, roster, functools.partial(mask_opinion_rows, roster=roster))
+    return mask_as_shown(written, roster, mask_opinion_rows)
 
 
 def _map_strings(value: Any, change: Callable[[str], str]) -> Any:

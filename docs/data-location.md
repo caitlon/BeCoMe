@@ -71,6 +71,8 @@ These pass unmasked:
 - typos, diminutives and nicknames
 - a name respelled in Latin letters, such as Benesh
 - forms that change the stem of the word, such as Kupka and Kupce
+- a name or a position that the text itself joins to other letters, digits or an
+  underscore (`Novakx`, `jan_novak`)
 - a position that the model translates into the question's language or paraphrases
 - a few words of a long position, quoted alone
 - names of people who are not experts of that project

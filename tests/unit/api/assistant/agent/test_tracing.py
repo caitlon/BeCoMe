@@ -21,6 +21,7 @@ from api.assistant.views import OpinionView
 from api.config import Settings
 from tests.shared.assistant_fakes import NoNetworkAdapter
 from tests.shared.helpers import captured_log_records
+from tests.shared.timing import assert_linear_time
 
 _ENDPOINT = "https://eu.api.smith.langchain.com"
 _API_KEY = "lsv2_test"  # pragma: allowlist secret
@@ -1247,6 +1248,11 @@ def _rows(*heads: str, count_line: str = "Number of opinions: ") -> str:
     return "\n".join(lines)
 
 
+def _full_roster() -> TurnRoster:
+    """Build a roster that holds as many participants as it registers."""
+    return _experts(*((f"Person Nr{number}", "") for number in range(100)))
+
+
 class TestShownText:
     """A string is masked as the chat panel shows it, character references decoded."""
 
@@ -1308,6 +1314,25 @@ class TestShownText:
             ),
             pytest.param([("Jan Novak", "I&#84;")], "it is an item", "it is an item", id="acronym"),
             pytest.param([_ZDENKA], "Zdenka Vymyslena&trade;", "Expert 1TM", id="trade mark after"),
+            pytest.param([_ZDENKA], "_Zdenka Vymyslena_ said", "_Expert 1_ said", id="italic"),
+            pytest.param(
+                [_ZDENKA],
+                "__Zdenka__, (_Chief Tester_)",
+                "__Expert 1__, (_[position of Expert 1]_)",
+                id="bold",
+            ),
+            pytest.param([_ZDENKA], "_&#90;denka_", "_Expert 1_", id="italic with a reference"),
+            pytest.param([_ZDENKA], "_Zdenka\u2122_", "_Expert 1TM_", id="italic with a sign"),
+            pytest.param([_ZDENKA], "_Zdenka&#115;_", "_Expert 1s_", id="italic, letter after"),
+            pytest.param(
+                [_ZDENKA], "_&#90;denka&shy;Report_", "_Expert 1Report_", id="italic, soft hyphen"
+            ),
+            pytest.param(
+                [("Zdenka Vymyslena", "Head of _QA_ team")],
+                "Head of _QA_ team\u2122",
+                "[position of Expert 1]TM",
+                id="underscores of a position",
+            ),
             pytest.param([("Jan Novak", "")], "Jan Novak&sup1;", "Expert 1 1", id="note after"),
             pytest.param(
                 [_ZDENKA, ("Jan Novak", "")],
@@ -1460,6 +1485,7 @@ class TestShownText:
             "Č 5&nbsp;%\u2026",
             "Č &amp;\u2026",
             "&amp;#90;denka",
+            "zdenka_vymyslena chief_tester assistant__Zdenka",
             "\u010c a\ufdd0b &shy; 5\u2122",
         ],
     )
@@ -1555,6 +1581,95 @@ class TestShownText:
         masked = tracing._mask_text(text, _experts(_ZDENKA))
 
         assert masked == _rows("Expert 2", "Expert 3") + "\nExpert 1"
+
+    def test_a_name_between_the_rows_of_two_decoded_blocks_is_masked(self):
+        """
+        GIVEN escaped line breaks, rows that write their dash as a reference, a head that holds
+            a typed backslash and n, and between two blocks a name glued to a letter that a
+            reference writes
+        WHEN the string is masked
+        THEN every row has a label and no part of the name is left
+        """
+        text = (
+            f"Number of opinions: 2\\n&#45; Al\\\\npha: {_VALUES}\\n&#45; Beta: {_VALUES}"
+            f"\\n Zdenka&#115; \\nNumber of opinions: 1\\n&#45; Gamma: {_VALUES}"
+        )
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        blocks = [_rows("Expert 2", "Expert 3"), " Expert 1s ", _rows("Expert 4")]
+        assert masked == "\n".join(blocks).replace("\n", "\\n")
+
+    def test_decoded_rows_under_breaks_of_two_depths_are_hidden(self):
+        """
+        GIVEN a roster that registers nobody more, a stranger's row below a count line whose
+            break is escaped twice, and after it, escaped once, a second block, both blocks
+            only once decoded
+        WHEN the string is masked
+        THEN the row that the deeper break gives, which holds the other one, has one label
+        """
+        text = (
+            f"Number of opinions:&#32;1\\\\n- Stranger Unknown: {_VALUES}"
+            f"\\nNumber of opinions:&#32;1\\n- Other Person: {_VALUES}"
+        )
+
+        masked = tracing._mask_text(text, _full_roster())
+
+        assert masked == f"Number of opinions: 1\\\\n- Expert 102: {_VALUES}"
+
+    def test_a_row_past_the_roster_cap_in_a_decoded_block_is_labelled(self):
+        """
+        GIVEN a roster that holds as many participants as it registers, and a stranger's row in
+            a block that is one only once decoded
+        WHEN the string is masked
+        THEN the row has the next label
+        """
+        roster = _full_roster()
+        text = _rows("Stranger Unknown (Hydrologist)", count_line="Number of opinions:&#32;")
+
+        masked = tracing._mask_text(text, roster)
+
+        assert masked == _rows("Expert 101")
+        # Also where the head is a word of a registered name.
+        shared = f"Number of opinions:&#32;1\n- Person&#58; {_VALUES}"
+        assert tracing._mask_text(shared, roster) == _rows("Expert 102")
+
+    def test_a_strangers_row_does_not_take_the_label_of_a_name_it_shares(self):
+        """
+        GIVEN a row that is one only once decoded, whose head is the first name of a known
+            expert and no more
+        WHEN the string is masked
+        THEN the row has a label of its own, and the values are not given to the known expert
+        """
+        text = f"Number of opinions:&#32;1\n- Zdenka&#58; {_VALUES}"
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert masked == _rows("Expert 2")
+
+    def test_an_empty_head_labels_nothing_else(self):
+        """
+        GIVEN a block that is one only once decoded, with a row without a head, and text that
+            holds the same marks
+        WHEN the string is masked
+        THEN no label is put into the text
+        """
+        text = _rows("", count_line="Number of opinions:&#32;") + "\nx - : y"
+
+        assert tracing._mask_text(text, _experts(_ZDENKA)).endswith("\nx - : y")
+
+    def test_a_head_that_holds_a_glued_name_gets_one_label(self):
+        """
+        GIVEN a row in a block that is one only once decoded, whose head glues a letter that a
+            reference writes to a known expert's first name
+        WHEN the string is masked
+        THEN the whole head has one label, the row's own
+        """
+        text = _rows("Zdenka&#115; Vymyslena", count_line="Number of opinions:&#32;")
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert masked == _rows("Expert 2")
 
     def test_a_name_between_two_blocks_on_one_escaped_line_is_masked(self):
         """
@@ -1664,6 +1779,23 @@ class TestShownText:
 
         assert tracing._mask_text(text, roster) == text
         assert roster.label_for("Somebody Else") == "Expert 2"
+
+    def test_masking_many_decoded_rows_takes_linear_time(self):
+        """
+        GIVEN a roster that registers nobody more, and many strangers' rows in blocks that are
+            blocks only once decoded
+        WHEN their number grows sixteen times
+        THEN the time per character stays about the same
+        """
+        roster = _full_roster()
+
+        assert_linear_time(
+            lambda n: "".join(
+                f"Number of opinions:&#32;1\n- Name{number}: {_VALUES}\n" for number in range(n)
+            ),
+            600,
+            lambda text: tracing._mask_text(text, roster),
+        )
 
 
 class TestShutdownTracing:
