@@ -57,7 +57,7 @@ fast order, which is why a bare `uv run pytest` does not.
 A garbage collection walks every tracked object, and the modules and items of the
 whole suite are most of them: 130 ms for one full collection on an M3 Max. The root
 `tests/conftest.py` therefore freezes the heap once the tests are collected
-(`pytest_collection_finish`), and later collections walk only what the tests made.
+(`pytest_collection_finish`), and later collections walk only what was made after that.
 `tests/unit/test_timing.py`, which collects before each of its 480 timed runs, takes 4 s
 instead of 67 s. `tests/unit/test_frozen_heap.py` checks both halves.
 

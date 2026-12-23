@@ -107,7 +107,7 @@ def pytest_collection_finish() -> None:
 
     A full collection walks every tracked object. With the whole suite collected that takes a
     tenth of a second or more, and the growth check (``tests/shared/timing.py``) runs one before
-    each timed run. What a test makes is tracked and collected as before.
+    each timed run. What is made after this point is tracked and collected as before.
     """
     gc.collect()
     gc.freeze()
