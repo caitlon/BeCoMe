@@ -243,6 +243,7 @@ _UNIT_BEFORE = r"(?<!\d[.,/:\-\u2013\u2212])"
 _COPY_AFTER = rf"(?![^\W_])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 # A field is a name, and its digits part of the name, only when it has this many characters
 # and a letter: ``Budget 2027``, ``7351 CZK``. A bare number (``2027``, ``12.5``) is never a copy.
+# In a scale unit a currency sign does for the letter: ``1000 \u20ac``.
 _COPY_MIN_LENGTH = 4
 _CUT_MARK = "..."
 # A run of a copy that neither a bare URL nor a link's target runs on through. The brackets,
@@ -1576,7 +1577,7 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
 
 
 def _mask_copies(
-    read: _Reading, copies: Iterable[str], kept: Iterable[str], units: Iterable[str]
+    read: _Reading, copies: Iterable[str], kept: Iterable[str], units: Collection[str]
 ) -> tuple[str, list[int], list[tuple[int, int]]]:
     """Replace every verbatim copy of a free-text field in a text by a filler.
 
@@ -1584,8 +1585,8 @@ def _mask_copies(
     sequence (see ``_COPY_BEFORE``, ``_UNIT_BEFORE`` and ``_COPY_AFTER``); any run of whitespace in
     the field matches any run of whitespace in the text. A field that ends in ``...`` was cut to its
     limit and is matched without the dots. A field is a copy only when, after that, it has at least
-    4 characters and a letter. The longest copy is tried first. The pattern is built from escaped
-    literals only, so matching is linear in the text.
+    4 characters and a letter, or in a scale unit a currency sign. The longest copy is tried first.
+    The pattern is built from escaped literals only, so matching is linear in the text.
 
     The kept fields are matched the same way, among the others and longest first, but their
     matches stay as written: they decide which copy covers an occurrence, and a shorter
@@ -1632,15 +1633,15 @@ def _mask_copies(
         ends inside (``Team A1__b,5`` with a name ``Team A1``) loses the part that makes it one, so
         the caller drops these ranges too. There are none when there is no copy to look for.
     """
-    held = _copy_prefixes(kept)
-    found = sorted(_copy_prefixes(copies) | held, key=len, reverse=True)
+    held = _copy_prefixes(kept, units)
+    found = sorted(_copy_prefixes(copies, units) | held, key=len, reverse=True)
     text = read.text
     index = list(range(len(text)))
     if not found:
         return text, index, []
-    marks, words = _drop_marks(read)
+    marks, words, numbers = _drop_marks(read)
     ranges: list[tuple[int, int]] = []
-    for match in _find_copies(text, found, _copy_prefixes(units)):
+    for match in _find_copies(text, found, _copy_prefixes(units, units), numbers):
         if " ".join(match[0].split()) in held:
             continue
         offset = match.start()
@@ -1669,7 +1670,23 @@ def _ranges_outside_drops(part: str, marks: bytearray, start: int) -> list[tuple
     return ranges
 
 
-def _drop_marks(read: _Reading) -> tuple[bytearray, list[tuple[int, int]]]:
+class _PlainScan(NamedTuple):
+    """What the scan of a text with no copy drops and reads, as places of the shown text.
+
+    :ivar marks: One byte per character: 1 where the scan drops it as a citation, a date or an
+        ordinal, or where it is a word that makes a number an ordinal, else 0.
+    :ivar words: The ranges it drops as the digits of a name or an identifier.
+    :ivar numbers: The numbers that are left, in order and apart, without a digit glued to the
+        word before it (``Q3``). One glued to a word after it stays, though the scan skips it: a
+        unit that starts inside ``7 500CZK`` is no copy.
+    """
+
+    marks: bytearray
+    words: list[tuple[int, int]]
+    numbers: list[tuple[int, int]]
+
+
+def _drop_marks(read: _Reading) -> _PlainScan:
     """Mark the characters of a text that a copy must leave as written.
 
     They are what the plain scan drops as a citation, a date or an ordinal, and the words that
@@ -1699,9 +1716,7 @@ def _drop_marks(read: _Reading) -> tuple[bytearray, list[tuple[int, int]]]:
     links and its word), the masked text carries the same ones, and the same decision on each.
 
     :param read: The text the copies are found in.
-    :return: One byte per character of the shown text: 1 where the plain scan drops it as a
-        citation, a date or an ordinal, or where it is a word that makes a number an ordinal, else
-        0. And the ranges of the shown text it drops as the digits of a name or an identifier.
+    :return: The marks, with the words and the numbers that the same steps find on the way.
     """
     text = read.text
     marks = bytearray(len(text))
@@ -1716,7 +1731,13 @@ def _drop_marks(read: _Reading) -> tuple[bytearray, list[tuple[int, int]]]:
     words = [(index[start], index[end - 1] + 1) for start, end in drops]
     text, index = _replace_mapped(text, index, drops, _DROPPED)
     _mark_spans(marks, index, [found.span() for found in _ORDINAL.finditer(text)])
-    return marks, words
+    # A number glued to a letter before it (``Q3``) is not read, whatever follows it.
+    numbers = [
+        (index[found.start()], index[found.end() - 1] + 1)
+        for found in _NUMBER.finditer(text)
+        if not (found.start() and _LETTER_OR_UNDERSCORE.match(text[found.start() - 1]))
+    ]
+    return _PlainScan(marks, words, numbers)
 
 
 def _mark_spans(marks: bytearray, index: list[int], spans: Iterable[tuple[int, int]]) -> None:
@@ -1793,25 +1814,28 @@ def _replace_mapped(
     return _replace_ranges(text, ranges, filler), origins
 
 
-def _copy_prefixes(fields: Iterable[str]) -> set[str]:
+def _copy_prefixes(fields: Iterable[str], units: Collection[str]) -> set[str]:
     """Reduce fields to what a copy of each looks like in the shown text.
 
     A field counts as it is written, as code shows it, and with its references decoded, as text
     shows it. The cut dots go, and each run of whitespace becomes a space.
 
     :param fields: Free-text fields as the model was shown them.
-    :return: The reduced fields that are names: at least 4 characters and a letter.
+    :param units: Those of them that are scale units.
+    :return: The reduced fields that are names or units: at least 4 characters and a letter, or
+        in a unit a currency sign.
     """
     shown = {
-        form
+        (form, field in units)
         for field in fields
         for form in (field, _decode(field).text, _decode(field, every=True).text)
     }
-    cut = {" ".join(form.removesuffix(_CUT_MARK).split()) for form in shown}
+    cut = {(" ".join(form.removesuffix(_CUT_MARK).split()), unit) for form, unit in shown}
     return {
-        field
-        for field in cut
-        if len(field) >= _COPY_MIN_LENGTH and any(char.isalpha() for char in field)
+        form
+        for form, unit in cut
+        if len(form) >= _COPY_MIN_LENGTH
+        and any(char.isalpha() or (unit and unicodedata.category(char) == "Sc") for char in form)
     }
 
 
@@ -1820,7 +1844,8 @@ def _copy_pattern(prefixes: list[str], units: Collection[str]) -> re.Pattern[str
 
     :param prefixes: Reduced fields, longest first (see :func:`_copy_prefixes`).
     :param units: Those of them that are scale units, which may follow a number.
-    :return: A pattern whose match is one copy, with its boundaries checked.
+    :return: A pattern whose match is a copy by the characters around it. Whether a number runs
+        into it is for :func:`_find_copies` to tell.
     """
     # Neighbours of one kind share their boundary, so that a long list of names is searched fast.
     alternatives = "|".join(
@@ -1831,7 +1856,9 @@ def _copy_pattern(prefixes: list[str], units: Collection[str]) -> re.Pattern[str
     return re.compile(f"{_WORD_BEFORE}(?:{alternatives}){_COPY_AFTER}")
 
 
-def _find_copies(text: str, prefixes: list[str], units: Collection[str]) -> Iterator[re.Match[str]]:
+def _find_copies(
+    text: str, prefixes: list[str], units: Collection[str], numbers: list[tuple[int, int]]
+) -> Iterator[re.Match[str]]:
     """Find the copies in a text, in order and apart.
 
     A match that starts inside a number is no copy: ``7 500 CZK`` holds the number 7 500 and not
@@ -1840,10 +1867,11 @@ def _find_copies(text: str, prefixes: list[str], units: Collection[str]) -> Iter
     :param text: The shown text.
     :param prefixes: Reduced fields, longest first (see :func:`_copy_prefixes`).
     :param units: Those of them that are scale units.
+    :param numbers: The numbers the plain scan leaves in the text (see :func:`_drop_marks`), so that
+        the digits of a date or a name before a unit (``COVID-19 500 CZK``) do not count.
     :return: The matches.
     """
     pattern = _copy_pattern(prefixes, units)
-    numbers = [number.span() for number in _NUMBER.finditer(text)] if units else []
     position = 0
     while match := pattern.search(text, position):
         before = bisect_left(numbers, (match.start(),)) - 1
@@ -1854,7 +1882,7 @@ def _find_copies(text: str, prefixes: list[str], units: Collection[str]) -> Iter
             position = match.end()
 
 
-def repeated_names(answer: str, names: Iterable[str], units: Iterable[str] = ()) -> list[str]:
+def repeated_names(answer: str, names: Iterable[str], units: Collection[str] = ()) -> list[str]:
     """List the names that an answer repeats as a copy, matched as :func:`_mask_copies` does.
 
     :param answer: The model's final answer text.
@@ -1864,13 +1892,14 @@ def repeated_names(answer: str, names: Iterable[str], units: Iterable[str] = ())
     :return: The given names that have a copy in the answer, in the given order.
     """
     names = list(names)
-    found = sorted(_copy_prefixes(names), key=len, reverse=True)
+    found = sorted(_copy_prefixes(names, units), key=len, reverse=True)
     if not found:
         return []
-    shown = _decode(strip_invisible(answer)).text
-    copies = _find_copies(shown, found, _copy_prefixes(units))
+    read = _decode(strip_invisible(answer))
+    numbers = _drop_marks(read).numbers if units else []
+    copies = _find_copies(read.text, found, _copy_prefixes(units, units), numbers)
     matched = {" ".join(copy[0].split()) for copy in copies}
-    return [name for name in names if _copy_prefixes([name]) & matched]
+    return [name for name in names if _copy_prefixes([name], units) & matched]
 
 
 @lru_cache(maxsize=32)
@@ -1904,7 +1933,7 @@ def _strip_answer(
     answer: str,
     copies: Iterable[str] = (),
     kept: Iterable[str] = (),
-    units: Iterable[str] = (),
+    units: Collection[str] = (),
     every: bool = False,
     listed: str | None = None,
 ) -> str:
@@ -2121,13 +2150,14 @@ def find_ungrounded_numbers(
     experts, as the data blocks write them): an answer that repeats one verbatim, as a whole word
     sequence and in the same case, is not scanned for the digits inside it (see :func:`_mask_copies`
     for what counts as a repeat and as a name; a unit is read by the same rules, except that it may
-    follow a number and a space). The caller decides what to say about those digits: the assistant
-    service reports them on a line of their own, so a name written as a claim (a project called
-    ``is 7351``) hides nothing, and only when a name the answer repeats holds the number (see
-    :func:`numbers_in` and :func:`repeated_names`), so that a number beside a name that the name
-    does not hold stays ungrounded, whatever a copy changes around it. A copy grounds nothing: the
-    same number written anywhere else in the answer is checked as usual. A masked copy becomes a
-    filler like any other dropped token, so a minus right after it is not read as a sign.
+    follow a number and a space, and that a currency sign does for its letter). The caller decides
+    what to say about those digits: the assistant service reports them on a line of their own, so a
+    name written as a claim (a project called ``is 7351``) hides nothing, and only when a name the
+    answer repeats holds the number (see :func:`numbers_in` and :func:`repeated_names`), so that a
+    number beside a name that the name does not hold stays ungrounded, whatever a copy changes
+    around it. A copy grounds nothing: the same number written anywhere else in the answer is
+    checked as usual. A masked copy becomes a filler like any other dropped token, so a minus right
+    after it is not read as a sign.
 
     :param answer: The model's final answer text.
     :param grounding_texts: Everything the answer may legitimately quote: the source

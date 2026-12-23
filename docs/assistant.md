@@ -270,20 +270,21 @@ without calling any model.
   fine. A unit may also stand right after a value and a space ("14.19 per 1000 people"), except
   where it opens with three digits that the value could take as its thousands ("7 500 CZK" is not a
   repeat of the unit "500 CZK"). A text cut to its limit is matched without its dots, and it needs
-  at least 4 characters and a letter. The panel shows such a number on a neutral line of its own
-  instead, "From the project name, not the data: 2027", "From an expert's name, not the data: 41" or
-  "From the scale unit, not the data: 1000", and nothing is hidden: a project named "is 7351" gives
-  the first line when the answer says "The best compromise is 7351." A number is shown on such a
-  line only when a text of that kind that the answer repeats holds it, so a number next to a name or
-  a unit stays among the unconfirmed ones, as does a number that is also written anywhere else in
-  the answer. A number that several kinds hold is listed under the first of project name, expert
-  name and unit. A name that starts at a list marker ("1. Alpha 500" at the start of a line) is
-  still a repeat: the check reads the marker first, as numbering, and then hides the rest of the
-  name. A number that another rule already drops from the check (a date, a name such as "COVID-19",
-  list numbering, a Czech ordinal) gets no line. The response's `checks` carries the three lists as
-  `project_name_numbers`, `expert_name_numbers` and `scale_unit_numbers`, empty by default, and
-  `numbers_grounded` stays true while only they are filled. A client that does not read them shows
-  no line for such a number, so the panel that reads them ships before the server that fills them.
+  at least 4 characters and a letter; in a unit a currency sign does for the letter ("1000 €"). The
+  panel shows such a number on a neutral line of its own instead, "From the project name, not the
+  data: 2027", "From an expert's name, not the data: 41" or "From the scale unit, not the data:
+  1000", and nothing is hidden: a project named "is 7351" gives the first line when the answer says
+  "The best compromise is 7351." A number is shown on such a line only when a text of that kind that
+  the answer repeats holds it, so a number next to a name or a unit stays among the unconfirmed
+  ones, as does a number that is also written anywhere else in the answer. A number that several
+  kinds hold is listed under the first of project name, expert name and unit. A name that starts at
+  a list marker ("1. Alpha 500" at the start of a line) is still a repeat: the check reads the
+  marker first, as numbering, and then hides the rest of the name. A number that another rule
+  already drops from the check (a date, a name such as "COVID-19", list numbering, a Czech ordinal)
+  gets no line. The response's `checks` carries the three lists as `project_name_numbers`,
+  `expert_name_numbers` and `scale_unit_numbers`, empty by default, and `numbers_grounded` stays
+  true while only they are filled. A client that does not read them shows no line for such a number,
+  so the panel that reads them ships before the server that fills them.
 
 Invisible formatting characters, such as zero-width spaces and text-direction overrides, are
 removed from the answer before the checks and before it is shown, and from the passages and the

@@ -3,7 +3,7 @@
 import pytest
 
 from api.assistant.agent import service as service_module
-from api.assistant.agent.checks import find_ungrounded_numbers
+from api.assistant.agent.checks import find_ungrounded_numbers, repeated_names
 from tests.unit.api.assistant.agent.test_service import _ctx
 
 _B = "Budget 2027"
@@ -92,6 +92,9 @@ _AFTER_A_NUMBER = [
     pytest.param("14.19\u00a0per 1000 people", _PEOPLE, ["14.19"], id="after-a-no-break-space"),
     pytest.param("14.19\u202fper 1000 people", _PEOPLE, ["14.19"],
                  id="after-a-narrow-no-break-space"),
+    pytest.param("14.19 1000 \u20ac", "1000 \u20ac", ["14.19"], id="a-currency-sign"),
+    pytest.param("14.19 1000 \u20ac5", "1000 \u20ac", ["14.19", "1000", "5"],
+                 id="a-digit-after-the-sign"),
     pytest.param("14.19-per 1000 people", _PEOPLE, ["14.19", "1000"], id="after-a-hyphen"),
     pytest.param("14.19/per 1000 people", _PEOPLE, ["14.19", "1000"], id="after-a-slash"),
     pytest.param("14.19,per 1000 people", _PEOPLE, ["14.19", "1000"], id="after-a-comma"),
@@ -106,6 +109,13 @@ _AFTER_A_NUMBER = [
     pytest.param("1 000,5,7 500 CZK", _UNIT_500, ["1 000,5", "7 500"], id="after-a-mixed-list"),
     pytest.param("7 500 CZK of 9.5 500 CZK", _UNIT_500, ["7 500", "9.5"],
                  id="a-copy-after-a-refused-one"),
+    pytest.param("Since 2027-01-05 500 CZK.", _UNIT_500, [], id="after-a-date"),
+    pytest.param("COVID-19 500 CZK", _UNIT_500, [], id="after-a-name-with-a-number"),
+    pytest.param("In Q3 500 CZK per 1000", "500 CZK per 1000", [], id="after-a-glued-digit"),
+    pytest.param("x_3 500 CZK per 1000", "500 CZK per 1000", [], id="after-a-digit-glued-to-a-mark"),
+    pytest.param("7 500CZK", "500CZK", [], id="a-thousands-group-glued-to-a-word"),
+    pytest.param("v2.1.1 500 CZK", _UNIT_500, [], id="after-an-identifier"),
+    pytest.param("See https://x.y/7 500 CZK.", _UNIT_500, [], id="after-an-address"),
     pytest.param("1,5,7 500 CZK", _UNIT_500, ["1,5,7"], id="a-list-takes-no-group"),
     pytest.param("7.25 500 CZK", _UNIT_500, ["7.25"], id="a-decimal-takes-no-group"),
     pytest.param("1400 500 CZK", _UNIT_500, ["1400"], id="four-digits-take-no-group"),
@@ -126,6 +136,28 @@ class TestAUnitThatFollowsANumber:
              and the unit's number as well, or the group it forms, where it is not
         """
         assert find_ungrounded_numbers(answer, [], copies=[unit], units=[unit]) == expected
+
+    def test_a_unit_inside_a_refused_one_is_still_found(self):
+        """
+        GIVEN two units, where the answer writes the second from the last word of the first, and
+              the first one starts inside a number
+        WHEN it is checked with both
+        THEN the first is no copy and the second is one
+        """
+        units = [_UNIT_500, "CZK per 5 m"]
+        answer = "7 500 CZK per 5 m"
+
+        assert find_ungrounded_numbers(answer, [], copies=units, units=units) == ["7 500"]
+        assert repeated_names(answer, units, units) == ["CZK per 5 m"]
+
+    @pytest.mark.parametrize("before", ["2027-01-05", "COVID-19", "https://x.y/7", "9.5"])
+    def test_the_unit_counts_as_repeated_where_it_is_a_copy(self, before):
+        """
+        GIVEN a unit after something that is no number the check reads, or after a decimal
+        WHEN the repeated units are listed
+        THEN the unit is among them, as the scan reads it
+        """
+        assert repeated_names(f"{before} 500 CZK", [_UNIT_500], [_UNIT_500]) == [_UNIT_500]
 
     def test_the_same_text_as_a_plain_name_is_no_copy_after_a_number(self):
         """
