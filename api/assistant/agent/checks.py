@@ -1065,23 +1065,37 @@ def _is_signed(read: _Reading, minus: int, number: _Signed) -> bool:
     :return: True when the minus is a sign.
     """
     text = read.text
-    if text[minus - 1 : minus] == text[minus]:
+    if text[minus - 1 : minus] == text[minus] or _follows_amount(read, minus, number):
         return False
-    after_comma, closed = False, True
+    after_comma = False
     for at, char in _shown_before(read, minus):
         if not char:
             return True
         if char == "/" and text[at - 1 : at] == "+":
             return False
-        if closed and _parts_amounts(read, at, number):
-            return False
-        closed = closed and (char in _CLOSERS or char == "\\")
         signed = _sign_after(char)
         if char == "," and number.blank and not after_comma:
             after_comma = True
         elif signed is not None:
             return signed or (after_comma and not char.isdecimal())
     return True
+
+
+def _follows_amount(read: _Reading, minus: int, number: _Signed) -> bool:
+    """Tell whether a minus parts two amounts, with nothing but closing marks before it.
+
+    :param read: The text (see :func:`_decode`).
+    :param minus: Index of the minus in the shown text.
+    :param number: The number after it.
+    :return: True for the minus of ``5 \u20ac-7 \u20ac`` and of ``**5 \u20ac**-\u20ac7``.
+    """
+    for at, char in _shown_before(read, minus):
+        if _parts_amounts(read, at, number):
+            return True
+        # A star that is no emphasis mark is shown, as in a product.
+        if char in ("", "*") or char not in _CLOSERS + "\\":
+            return False
+    return False
 
 
 def _shown_before(read: _Reading, end: int, *, all_runs: bool = False) -> Iterator[tuple[int, str]]:
