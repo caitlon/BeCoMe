@@ -1279,6 +1279,50 @@ class TestShownText:
                 id="one of two surnames",
             ),
             pytest.param([("Eta", "")], "&Eta;", "&Expert 1;", id="name of an entity"),
+            pytest.param([_ZDENKA], "Zdenka Vymyslena&trade;", "Expert 1TM", id="trade mark after"),
+            pytest.param([("Jan Novak", "")], "Jan Novak&sup1;", "Expert 11", id="note after"),
+            pytest.param(
+                [_ZDENKA, ("Jan Novak", "")],
+                "Zdenka&#8203;Vymyslena and Jan Novak",
+                "Expert 1Expert 1 and Expert 2",
+                id="invisible reference between words",
+            ),
+            pytest.param(
+                [_ZDENKA],
+                "Zdenka&shy;Vymyslena",
+                "Expert 1&shy;Expert 1",
+                id="soft hyphen between words",
+            ),
+            pytest.param(
+                [_ZDENKA],
+                "Zdenka\u200eVymyslena",
+                "Expert 1\u200eExpert 1",
+                id="raw mark between words",
+            ),
+            pytest.param(
+                [_ZDENKA],
+                "Zdenka Vymyslena&shy;Chief Tester",
+                "Expert 1[position of Expert 1]",
+                id="name joined to position",
+            ),
+            pytest.param(
+                [_ZDENKA],
+                "Zdenka&#95;Vymyslena, Chief&#32;Tester",
+                "Expert 1_Expert 1, [position of Expert 1]",
+                id="underscore between words",
+            ),
+            pytest.param(
+                [("Petr Petr\u00e1\u010dek", ""), ("Jan Novák", "")],
+                "Petr&aacute;&ccaron;ek",
+                "Expert 1",
+                id="surname that starts as the first name",
+            ),
+            pytest.param(
+                [("Jan Novak", "")],
+                "Jan Novak&#769;",
+                "Expert 1\u0301",
+                id="accent after",
+            ),
         ],
     )
     def test_a_participant_written_with_references_is_hidden(self, experts, text, expected):
@@ -1359,6 +1403,10 @@ class TestShownText:
                 _rows("Stranger Unknown", count_line="Number of opinions:&#32;"),
                 id="count line with a reference",
             ),
+            pytest.param(
+                _rows("Stranger Unknown", count_line="Number of opinions:\xa0"),
+                id="count line with a no-break space",
+            ),
         ],
     )
     def test_a_strangers_name_is_hidden_in_an_earlier_call(self, clients, block):
@@ -1378,6 +1426,66 @@ class TestShownText:
         question = json.loads(clients[0].bodies[0])["inputs"]["question"]
         assert question == "What does Expert 1 think?"
         assert "Unknown" not in "\n".join(clients[0].bodies)
+
+    def test_a_count_line_with_a_no_break_space_opens_a_block(self):
+        """
+        GIVEN a count line that holds a raw no-break space, above a stranger's row
+        WHEN the string is masked
+        THEN the row has a label
+        """
+        text = _rows("Stranger Unknown (Hydrologist)", count_line="Number of opinions:\xa0")
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert masked == _rows("Expert 2")
+
+    def test_a_fetched_position_is_hidden_where_it_is_written_as_stored(self):
+        """
+        GIVEN a stored position with a reference, and a text that writes it so in another case
+        WHEN the text is masked
+        THEN it is hidden, though its shown form is an acronym in another case
+        """
+        roster = _experts(("Zdenka Vymyslena", "R&amp;D"))
+
+        assert tracing._mask_text("r&amp;d", roster) == "[position of Expert 1]"
+
+    def test_a_strangers_position_is_hidden_where_it_is_written_as_the_row_has_it(self):
+        """
+        GIVEN a stranger's row whose position holds a reference, and after the block the
+            position written so in another case
+        WHEN the string is masked
+        THEN the position is hidden there too
+        """
+        text = _rows("Stranger Unknown (R&amp;D)") + "\nthe r&amp;d unit"
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert masked == _rows("Expert 2") + "\nthe [position of Expert 2] unit"
+
+    def test_a_strangers_position_in_brackets_written_as_references_is_hidden(self):
+        """
+        GIVEN a stranger's row whose brackets are written as references, and after the block
+            the position
+        WHEN the string is masked
+        THEN the position is hidden there too
+        """
+        text = _rows("Stranger Unknown &#40;Chief Diver&#41;") + "\nthe Chief Diver"
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert masked == _rows("Expert 2") + "\nthe [position of Expert 2]"
+
+    def test_a_label_written_with_a_reference_registers_nobody(self):
+        """
+        GIVEN a row whose head is a label with its space written as a reference
+        WHEN the block is masked
+        THEN the string stays, and the next stranger gets the next free label
+        """
+        roster = _experts(_ZDENKA)
+        text = _rows("Expert&#32;1")
+
+        assert tracing._mask_text(text, roster) == text
+        assert roster.label_for("Somebody Else") == "Expert 2"
 
 
 class TestShutdownTracing:

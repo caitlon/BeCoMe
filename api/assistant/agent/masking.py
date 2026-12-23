@@ -226,6 +226,17 @@ def _is_greek_word(run: str) -> bool:
     return len(run) >= _MIN_GREEK_WORD or "\u0301" in unicodedata.normalize("NFD", run)
 
 
+def read_as_shown(text: str) -> str:
+    """Write a text as the panel shows it, in the form names are compared in.
+
+    :param text: Any text.
+    :return: The text with its references decoded (see
+        :func:`~api.assistant.agent.character_references.as_shown`), then folded as
+        :func:`_comparable` folds it.
+    """
+    return _comparable(as_shown(text))
+
+
 def holds_other_script(text: str) -> bool:
     """Whether a text holds writing in which the mask would not find a stored name.
 
@@ -574,9 +585,9 @@ class TurnRoster:
         It is recorded as given and as the panel shows it, because a stored position may hold
         a character reference (``R&amp;D``) that a model quotes either way.
         """
-        for form in (position, as_shown(position)):
+        for form in (_comparable(position), read_as_shown(position)):
             # A space written as a reference must not lengthen a one-letter position.
-            spaced = " ".join(_comparable(form).split())
+            spaced = " ".join(form.split())
             if len(spaced) >= _MIN_POSITION:
                 key = spaced if _is_acronym(spaced) else spaced.casefold()
                 _, holders = self._positions.setdefault(key, (spaced, set()))
@@ -611,11 +622,13 @@ class TurnRoster:
         in the rest of the trace under that label. A name the roster knows keeps its label,
         whatever position the row gives it.
 
-        :param head: What stands between ``- `` and ``: `` in an opinion row; it is read as
-            the panel shows it.
-        :return: The label.
+        :param head: What stands between ``- `` and ``: `` in an opinion row. The name is read
+            as the panel shows it, the position both so and as written.
+        :return: The label, or the head itself when it is shown as one.
         """
-        text = _comparable(as_shown(head))
+        text = read_as_shown(head)
+        if EXPERT_LABEL.fullmatch(text):
+            return head
         with self._lock:
             for participant in self._by_name.values():
                 if text in participant.heads or text in participant.names:
@@ -629,9 +642,10 @@ class TurnRoster:
                 owner = self._by_name[name] = _Participant(self._count)
                 self._note_name_forms(owner, name)
             owner.heads.add(text)
-            self._note_position(owner, position)
-            if _looks_cut(position, POSITION_LIMIT):
-                self._note_position(owner, position.removesuffix("..."))
+            for each in (position, split_head(_comparable(head))[1]):
+                self._note_position(owner, each)
+                if _looks_cut(each, POSITION_LIMIT):
+                    self._note_position(owner, each.removesuffix("..."))
             self._matcher = None
             return expert_label(owner.number)
 
@@ -720,6 +734,45 @@ def _assemble(heads: dict[str, _Alt], alts: dict[str, _Alt]) -> _Matcher:
     pieces.extend(f"({regex})" for regex, _ in elsewhere)
     replacements = (None, *(a.replacement for _, a in [*row_heads, *at_word_start, *elsewhere]))
     return _Matcher(re.compile("|".join(pieces)), replacements)
+
+
+def names_found(text: str, roster: TurnRoster) -> set[str]:
+    """Give what :func:`mask_participants` would replace in a text.
+
+    :param text: Any text.
+    :param roster: The turn's participants.
+    :return: Each name and position found, as written in the form names are compared in.
+    """
+    matcher = roster.matcher()
+    if matcher is None:
+        return set()
+    return {
+        match.group(0)
+        for match in matcher.pattern.finditer(_comparable(text))
+        if matcher.replacements[(match.lastindex or 1) - 1] is not None
+    }
+
+
+def _bare(text: str) -> str:
+    """Write a text without accents and in one case."""
+    decomposed = unicodedata.normalize("NFD", text)
+    return "".join(c for c in decomposed if unicodedata.category(c) != "Mn").casefold()
+
+
+def shows_more(text: str, other: str, names: Iterable[str]) -> bool:
+    """Whether a word of the names stands in one text more often than in another.
+
+    Accents and case are left aside, since a decoded accent can compose with the last letter
+    of a name.
+
+    :param text: The text that may show more.
+    :param other: The text it is compared with.
+    :param names: Names and positions, as :func:`names_found` gives them.
+    :return: True when ``text`` holds more copies of one of their words.
+    """
+    words = {_bare(word) for name in names for word in _NAME_SEPARATOR.split(name)} - {""}
+    first, second = _bare(text), _bare(other)
+    return any(first.count(word) > second.count(word) for word in words)
 
 
 def mask_participants(text: str, roster: TurnRoster) -> str:

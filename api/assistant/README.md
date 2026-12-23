@@ -616,10 +616,12 @@ name and the position. In every other string of the trace:
 - a position is replaced as a whole phrase, never word by word, by `[position of Expert 1]`, or
   by `[position]` when several experts hold it.
 
-The chat panel shows a character reference decoded and draws nothing for an invisible character,
-so each string is also read as the panel shows it: references decoded, `&#90;` as `Z`, and
-invisible characters removed. When that reading holds something to hide, the trace holds the
-decoded text with the labels in it. Otherwise the string stays as it was written.
+The chat panel shows a character reference decoded and draws nothing for an invisible character, so
+each string is also read as the panel shows it: references decoded, `&#90;` as `Z`, and invisible
+characters removed. A reference in code is decoded too, although the panel shows it as written. When
+that reading holds something to hide, the trace holds the decoded text with the labels in it.
+Otherwise the string stays as it was written. Where decoding would join a name to the letters beside
+it (`Zdenka&trade;`), the names are replaced as written first and the rest is decoded after.
 
 The runs of a turn are kept in memory and sent when the turn ends, because in `agent` mode the
 question and the first model call start before any opinions are fetched. A worker thread of the

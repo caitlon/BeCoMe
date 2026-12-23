@@ -75,6 +75,8 @@ These pass unmasked:
 - a few words of a long position, quoted alone
 - names of people who are not experts of that project
 - a name inside an e-mail address, where a short lower-case part stays
+- a name behind an HTML character reference that is encoded twice
+- a name split between two separate pieces of text in a trace
 - in a project of more than 100 experts, the names of the rest outside the opinions block
 - everything that is not an expert's name or position: the question's own text, the project
   description and the documents
