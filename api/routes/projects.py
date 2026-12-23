@@ -23,6 +23,8 @@ from api.dependencies import (
 )
 from api.exceptions import (
     AdminCannotLeaveProjectError,
+    CursorWithOffsetError,
+    InvalidCursorError,
     MemberNotFoundError,
     ProjectNotFoundError,
     ProjectOwnershipChangedError,
@@ -30,10 +32,11 @@ from api.exceptions import (
     ScaleRangeError,
 )
 from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, Refusal, refusals
-from api.pagination import PaginationParams
+from api.pagination import ListCursor, PaginationParams, list_cursor
 from api.schemas.project import (
     MemberResponse,
     ProjectCreate,
+    ProjectListItem,
     ProjectResponse,
     ProjectUpdate,
     ProjectWithRoleResponse,
@@ -56,21 +59,27 @@ _SELF_TRANSFER = "You are already the project admin."
 _SELF_REMOVAL = "Admin cannot remove themselves. Delete the project instead."
 
 
-@router.get("", summary="List user's projects", responses=refusals(*SIGNED_IN))
+@router.get(
+    "",
+    summary="List user's projects",
+    responses=refusals(*SIGNED_IN, InvalidCursorError, CursorWithOffsetError),
+)
 def list_projects(
     current_user: CurrentUser,
     query_service: Annotated[ProjectQueryService, Depends(get_project_query_service)],
     pagination: Annotated[PaginationParams, Depends()],
-) -> list[ProjectWithRoleResponse]:
-    """Get projects where the current user is a member.
+    after: Annotated[ListCursor | None, Depends(list_cursor)],
+) -> list[ProjectListItem]:
+    """Get projects where the current user is a member, newest first.
 
     :param current_user: Authenticated user
     :param query_service: Project query service
     :param pagination: Bounded limit/offset (capped at MAX_PAGE_SIZE)
-    :return: List of projects with member counts and user's role
+    :param after: Position of the last row the client received, from its ``cursor``
+    :return: List of projects with member counts, user's role and each row's cursor
     """
     projects_with_roles = query_service.get_user_projects_with_roles(
-        current_user.id, limit=pagination.limit, offset=pagination.offset
+        current_user.id, limit=pagination.limit, offset=pagination.offset, after=after
     )
     logger.debug(
         "Projects listed",
@@ -79,12 +88,11 @@ def list_projects(
             "row_count": len(projects_with_roles),
             "limit": pagination.limit,
             "offset": pagination.offset,
+            "after_cursor": after is not None,
         },
     )
     return [
-        ProjectWithRoleResponse.from_model_with_role(
-            item.project, item.member_count, item.role.value
-        )
+        ProjectListItem.from_list_row(item.project, item.member_count, item.role.value)
         for item in projects_with_roles
     ]
 

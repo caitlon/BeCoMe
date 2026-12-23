@@ -123,6 +123,15 @@ class ScaleExcludesOpinionsError(BeCoMeAPIError):
     """Raised when a scale change would leave existing opinions outside the new range."""
 
 
+# Paging exceptions (api/pagination.py)
+class InvalidCursorError(ValidationError):
+    """Raised when a list cursor cannot be read."""
+
+
+class CursorWithOffsetError(ValidationError):
+    """Raised when a list request carries both a cursor and an offset."""
+
+
 # Password-reset exceptions
 class InvalidResetTokenError(ValidationError):
     """Raised when a password reset token is unknown or already used."""

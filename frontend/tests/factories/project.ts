@@ -1,6 +1,7 @@
 import {
   Project,
   ProjectWithRole,
+  ProjectListItem,
   Opinion,
   Invitation,
   CalculationResult,
@@ -47,6 +48,16 @@ export function createProjectWithRole(
     role: 'admin',
     ...overrides,
   };
+}
+
+/**
+ * Creates a mock row of the project list, with a cursor derived from its id.
+ */
+export function createProjectListItem(
+  overrides: Partial<ProjectListItem> = {}
+): ProjectListItem {
+  const project = createProjectWithRole(overrides);
+  return { ...project, cursor: `cursor-${project.id}`, ...overrides };
 }
 
 /**

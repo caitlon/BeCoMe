@@ -66,12 +66,12 @@ const Projects = () => {
 
   const projectsQuery = useInfiniteQuery({
     queryKey: queryKeys.projects,
-    queryFn: ({ pageParam }) => api.getProjects({ limit: PAGE_SIZE, offset: pageParam }),
-    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.getProjects({ limit: PAGE_SIZE, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
     // The list endpoint returns no total count: a full page means there may
     // be more, a short page means the end was reached.
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.length === PAGE_SIZE ? allPages.flat().length : undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.length === PAGE_SIZE ? lastPage[lastPage.length - 1].cursor : undefined,
   });
   const invitationsQuery = useQuery({
     queryKey: queryKeys.invitations,
@@ -329,7 +329,9 @@ const Projects = () => {
                   <Button
                     variant="outline"
                     onClick={() => projectsQuery.fetchNextPage()}
-                    disabled={projectsQuery.isFetchingNextPage}
+                    // fetchNextPage cancels a refetch in flight and would append to the
+                    // stale pages.
+                    disabled={projectsQuery.isFetching}
                     className="gap-2"
                   >
                     {projectsQuery.isFetchingNextPage && (
