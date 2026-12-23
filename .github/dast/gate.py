@@ -69,7 +69,10 @@ CHECK_BY_CODE = {
 }
 # ZAP ignores a rule by plugin id, which drops every alert of that plugin. For a plugin listed
 # here the gate drops only the alerts whose name holds the text (in lower case).
-BY_DESIGN = {("zap-web", "10055"): "style-src unsafe-inline"}
+BY_DESIGN = {
+    ("zap-web", "10055"): "style-src unsafe-inline",
+    ("zap-api", "100000"): "a client error response code",
+}
 ID_SEGMENT = re.compile(r"^(?:[0-9a-fA-F-]{32,36}|\d+)$")
 # Static routes of the frontend image (pages, nginx.conf routes, assets, frontend/public files).
 WEB_ROUTES = frozenset(

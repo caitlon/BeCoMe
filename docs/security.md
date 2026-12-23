@@ -1383,6 +1383,21 @@ A manual run with `control` set starts an app with one planted fault,
 finished and each reports a blocking finding on that route. A finding on another route does not
 count.
 
+A warning does not block. The kinds that stay, and why:
+
+- Requests a schema cannot call invalid: a password without the required kinds of character, or a
+  scale whose minimum is not below its maximum. The scanner counts the refusal as a rejection of
+  valid input.
+- A value such as `"5"` for a number. The API reads it as 5, and the scanner expects a refusal.
+- ZAP's informational alerts.
+- ZAP's "Unexpected Content-Type was returned" on the export (rule 100001). The script behind it
+  accepts JSON, YAML, XML, plain text and an octet stream, and does not read the schema, so the
+  declared `application/pdf` and `text/csv` do not change its answer.
+
+ZAP's alert for a client error answer is ignored in `rules-api.conf`, because the scanner sends
+invalid input on purpose and a 4xx is the right answer. Its server error alert, which shares the
+rule id, is still counted.
+
 A new refusal is declared on its route with `refusals(...)` from `api/openapi_responses.py`.
 The API integration tests compare the answers of the app's routes with the OpenAPI document
 (`tests/api_answer_guard.py`). They fail on an undeclared status or content type and, for a
