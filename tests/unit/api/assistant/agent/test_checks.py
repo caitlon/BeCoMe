@@ -630,6 +630,24 @@ class TestFindUngroundedNumbers:
             "\uff11\uff17. \uff15. \uff12\uff10\uff12\uff17",
             "\uff12\uff10\uff12\uff17-\uff10\uff15-\uff11\uff17",
             "\u0663\u0661.\u0661\u0662.\u0662\u0660\u0662\u0666",
+            # A no-break space, or a narrow one, after a dot.
+            "17.\u00a05.\u00a02027",
+            "17.\u202f5.\u202f2027",
+            "17. 5.\u00a02027",
+            "17.\u00a05. 2027",
+            # An ISO date with its time.
+            "2027-05-17T10:30",
+            "2027-05-17T00:00:00",
+            "2027-05-17T23:59:59Z",
+            "2027-05-17T10:30Z",
+            "2027-05-17T10:30+02:00",
+            "2027-05-17T10:30:00-0530",
+            "2027-05-17T10:30:00+02",
+            "2027-05-17T10:30/2027-05-18T11:45",
+            # An amount cannot begin with the letter of a zone, and an emphasis mark ends a time.
+            "2027-05-17T10:30:00Z %",
+            "_2027-05-17T10:30:00Z_",
+            "__2027-05-17T10:30:00Z__",
         ],
     )
     def test_a_date_is_not_a_number(self, date: str):
@@ -657,6 +675,8 @@ class TestFindUngroundedNumbers:
             ("2027-13-02", ["2027", "13", "02"]),
             ("2027-01-00", ["2027", "01", "00"]),
             ("2027-01-32", ["2027", "01", "32"]),
+            ("1.\u00a01.\u00a07001", ["1", "7001"]),
+            ("7001-01-01T10:30", ["7001", "01", "30"]),
             ("\uff11. \uff11. \uff17\uff10\uff10\uff11", ["\uff11", "\uff17\uff10\uff10\uff11"]),
         ],
     )
@@ -668,6 +688,43 @@ class TestFindUngroundedNumbers:
         """
         answer = f"Calculated on {written} by the panel."
         assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize(
+        ("after", "reported"),
+        [
+            ("T24:30", ["30"]),
+            ("T10:60", ["60"]),
+            ("T10:30:61", ["30", "61"]),
+            ("T10:305", ["305"]),
+            ("T10:30:7001", ["30", "7001"]),
+            ("T10:30.7001", ["30.7001"]),
+            ("T10:30-5", ["30", "5"]),
+            ("T10:30+7001", ["30", "7001"]),
+            ("T10:30+15:00", ["30", "15", "00"]),
+            ("T10:30+02:60", ["30", "02", "60"]),
+            ("T10:30Z7001", []),
+            ("T12:50 000", ["50 000"]),
+            ("T12:50\u00a0000", ["50\u00a0000"]),
+            ("T10:50%", ["50"]),
+            ("T10:50 %", ["50"]),
+            ("T12:50\u202f000", ["50\u202f000"]),
+            ("T10:50\u00a0%", ["50"]),
+            ("T10:50\u202f%", ["50"]),
+            ("T10:50\u2030", ["50"]),
+            ("T10:30-12\u2030", ["30", "12"]),
+            ("T10:30,5", ["30,5"]),
+            ("T10:30 2027", ["2027"]),
+            ("T10:30:00Z 100", ["100"]),
+            (" 10:30", ["10", "30"]),
+        ],
+    )
+    def test_what_is_no_time_after_a_date_is_checked(self, after: str, reported: list[str]):
+        """
+        GIVEN an ISO date with digits after it that are no ISO time
+        WHEN the numbers are checked against a grounding with no digits
+        THEN the digits are read as if the date alone were dropped
+        """
+        assert find_ungrounded_numbers(f"on 2027-05-17{after} x", ["nothing"]) == reported
 
     def test_a_minus_after_an_equals_sign_is_a_sign(self):
         """
