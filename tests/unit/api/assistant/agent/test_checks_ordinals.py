@@ -46,6 +46,7 @@ _ORDINALS = [
     _case("a-run-joined-by-a-comma-without-a-blank", "1.,2. a 3. krok", []),
     _case("a-run-joined-by-an-en-dash", "na 3.\u20135. místě", []),
     _case("a-run-joined-by-a-spaced-hyphen", "3. - 5. místo", []),
+    _case("a-run-joined-by-a-non-breaking-hyphen", "3.\u20115. krok", []),
     _case("a-decade-and-a-century", "v 70. letech 20. století", []),
     _case("a-quarter", "ve 3. čtvrtletí", []),
     _case("a-run-before-a-phrase", "11. a 12. v pořadí", []),

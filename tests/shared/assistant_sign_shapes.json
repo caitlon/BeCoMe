@@ -197,6 +197,11 @@
   {"id": "bold-currency-name-before-a-minus", "markdown": "__K\u010d__-5", "shown": "K\u010d-5", "reported": ["-5"]},
   {"id": "minus-before-a-number-with-a-fraction", "markdown": "-5\u00bd", "shown": "-5\u00bd", "reported": ["-5\u00bd"]},
   {"id": "range-from-a-number-with-a-fraction", "markdown": "5\u00bd \u20ac-7 \u20ac", "shown": "5\u00bd \u20ac-7 \u20ac", "reported": ["5\u00bd", "7"]},
-  {"id": "minus-before-a-number-with-a-raised-digit", "markdown": "-10\u00b2", "shown": "-10\u00b2", "reported": ["-10"]}
+  {"id": "minus-before-a-number-with-a-raised-digit", "markdown": "-10\u00b2", "shown": "-10\u00b2", "reported": ["-10"]},
+  {"id": "range-to-a-link", "markdown": "3 \u20ac-[5](u) \u20ac", "shown": "3 \u20ac-5 \u20ac", "reported": ["3", "5"]},
+  {"id": "range-to-a-currency-sign-in-a-link", "markdown": "3 \u20ac-5 [\u20ac](u)", "shown": "3 \u20ac-5 \u20ac", "reported": ["3", "5"]},
+  {"id": "range-to-a-bold-amount", "markdown": "3 \u20ac-**5** **\u20ac**", "shown": "3 \u20ac-5 \u20ac", "reported": ["3", "5"]},
+  {"id": "quoted-amount-after-a-number", "markdown": "Scenario 2 \"\u20ac\u2013500\"", "shown": "Scenario 2 \"\u20ac\u2013500\"", "reported": ["2", "\u2013500"]},
+  {"id": "linked-citation-after-the-second-amount", "markdown": "5 \u20ac-7 \u20ac[3](u)", "shown": "5 \u20ac-7 \u20ac3", "reported": ["5", "7", "3"]}
  ]
 }

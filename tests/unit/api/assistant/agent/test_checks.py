@@ -672,6 +672,11 @@ class TestFindUngroundedNumbers:
         "date",
         [
             "2026-09-29",
+            # The two other hyphens a model writes.
+            "2027\u201105\u201117",
+            "2027-05-17T10:30:00\u201105:00",
+            "2027-05-17T10:30\u221205:00",
+            "2027\u201005\u201017",
             "29.09.2026",
             "29. 9. 2026",
             "1.10.2025",
@@ -754,6 +759,8 @@ class TestFindUngroundedNumbers:
             ("T10:30:7001", ["30", "7001"]),
             ("T10:30.7001", ["30.7001"]),
             ("T10:30-5", ["30", "5"]),
+            ("T10:30\u20115", ["30", "5"]),
+            ("T10:30\u22125", ["30", "5"]),
             ("T10:30+7001", ["30", "7001"]),
             ("T10:30+15:00", ["30", "15", "00"]),
             ("T10:30+02:60", ["30", "02", "60"]),
@@ -955,7 +962,10 @@ class TestCompoundNames:
 
     @pytest.mark.parametrize(
         "name",
-        ["COVID-19", "GPT-4", "ISO-8601", "SARS-2.1", "N-95", "Euro-6", "RON-95", "MW-7", "KC-135"],
+        [
+            *("COVID-19", "GPT-4", "ISO-8601", "SARS-2.1", "N-95", "Euro-6", "RON-95"),
+            *("MW-7", "KC-135", "COVID\u201119", "GPT\u20114"),
+        ],
     )
     def test_a_name_with_a_hyphenated_number_is_not_a_number(self, name: str):
         """
@@ -993,7 +1003,11 @@ class TestCompoundNames:
 
     @pytest.mark.parametrize(
         ("answer", "reported"),
-        [("5 Points-7 Points", ["5", "7"]), ("3 COVID-19 waves", ["3"])],
+        [
+            ("5 Points-7 Points", ["5", "7"]),
+            ("5 MW\u20117 MW", ["5", "7"]),
+            ("3 COVID-19 waves", ["3"]),
+        ],
     )
     def test_only_a_word_that_follows_both_numbers_is_the_unit_of_the_first(
         self, answer: str, reported: list[str]
@@ -1925,6 +1939,7 @@ class TestCharactersBesideANumber:
             ("It is 100\u2082 in all", ["100"]),
             ("It is 100\U0001f10b in all", ["100"]),
             ("U is 0.15 W/m\u00b2K-0.30 W/m\u00b2K", ["0.15", "0.30"]),
+            ("U is 0.15 W\u00b7m\u207b\u00b2K-0.30 W\u00b7m\u207b\u00b2K", ["0.15", "0.30"]),
             ("The H\u2082O-2030 plan", ["2030"]),
             ("Note\u00b9Total-7000 CZK", ["7000"]),
         ],
@@ -2022,6 +2037,16 @@ class TestFractions:
         THEN the number with its fraction is flagged
         """
         assert find_ungrounded_numbers("5\u00bd", ["5"]) == ["5\u00bd"]
+
+    def test_a_long_one_in_a_grounding_does_not_break_the_check(self):
+        """
+        GIVEN a grounding with a whole number of 40 digits and a fraction
+        WHEN an answer is checked against it
+        THEN its own number is supported
+        """
+        long_number = "1" + "0" * 39 + "\u00bd"
+
+        assert find_ungrounded_numbers("It is 5", [f"5 and {long_number}"]) == []
 
     @pytest.mark.parametrize(
         ("answer", "reported"),

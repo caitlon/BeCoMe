@@ -34,7 +34,7 @@ _WORD_ENDS = [
 ]
 # What may stand between an amount and its currency sign.
 _AMOUNT_ENDS = [
-    "", ",-", ",\u2013", ",\u2014", "*", "_", "`", '"', "'", "\u201c", "\u201d", "\u00bb", ")",
+    "", ",-", ",\u2011", ",\u2013", ",\u2014", "*", "_", "`", '"', "'", "\u201c", "\u201d", "\u00bb", ")",
     "]", " tis.", " tis\u00edc", " mil.", " milion\u016f", " mili\u00f3ny", "M", " mln", " mld.",
     " mrd", " mio", " miliard", " bn", " k", " thousand", " millions", " Billion", " mil.**",
     ",- ", ",\u2013 ", " million",
@@ -426,6 +426,7 @@ class TestWhatTheSignRuleLeaves:
             (lambda n: "-$ " * n + "5", 40_000),
             (lambda n: "\u2013" * n + "5", 100_000),
             (lambda n: "1,-\u20ac " * n + "1", 20_000),
+            (lambda n: "1 \u20ac-[5](u) " * n, 10_000),
             (lambda n: "1 \u20ac-\u20ac" * n + "1", 20_000),
             (lambda n: "-$\n" * n + "5", 40_000),
             (lambda n: "a," * n + "-\u20ac 5", 50_000),
@@ -461,6 +462,7 @@ class TestWhatTheSignRuleLeaves:
             "minus-currency-and-blanks",
             "dashes",
             "whole-prices",
+            "amounts-before-a-link",
             "currency-on-both-sides",
             "currency-and-line-breaks",
             "commas-before-a-price",

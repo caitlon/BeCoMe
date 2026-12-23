@@ -33,6 +33,8 @@
   {"id": "square-brackets-inside-full-width-ones-over-two-lines", "markdown": "\u3010see\n[9]\u3011", "sources": [1], "markers": [9], "unknown": ["[9]"]},
   {"id": "list-of-numbers-with-an-unknown-one", "markdown": "a [1, 9]", "sources": [1], "markers": [], "cited": [1, 9], "unknown": ["[1, 9]"]},
   {"id": "range", "markdown": "a [1-3]", "sources": [1, 2], "markers": [], "cited": [1, 2, 3], "unknown": ["[1-3]"]},
+  {"id": "range-with-a-non-breaking-hyphen", "markdown": "a [1\u20113]", "sources": [1, 2], "markers": [], "cited": [1, 2, 3], "unknown": ["[1\u20113]"]},
+  {"id": "range-with-a-unicode-hyphen", "markdown": "a [1\u20103]", "sources": [1, 2], "markers": [], "cited": [1, 2, 3], "unknown": ["[1\u20103]"]},
   {"id": "list-of-sources", "markdown": "a [1, 2]", "sources": [1, 2], "markers": [], "cited": [1, 2]},
   {"id": "list-of-values", "markdown": "a [2, 4, 6, 8, 10]", "sources": [1, 2], "markers": [], "cited": [2, 4, 6, 8, 10], "unknown": ["[2, 4, 6, 8, 10]"]},
   {"id": "blanks-inside-brackets", "markdown": "a [ 9 ]", "sources": [1], "markers": [], "cited": [9], "unknown": ["[ 9 ]"]},

@@ -707,7 +707,8 @@ class TestNumbersWithAGluedMark:
               units and words
         WHEN the answer is checked with the names as copies and without them
         THEN the masked scan reports nothing the plain scan does not, and every number of it that no
-             name holds (a name after a number is no copy, so the number of a name may stay)
+             name holds, signed or not (a name after a number is no copy, so the number of a name
+             may stay)
         """
         answer, names, units = drawn
 
@@ -715,7 +716,10 @@ class TestNumbersWithAGluedMark:
 
         plain = find_ungrounded_numbers(answer, [])
         assert set(masked) <= set(plain), (plain, masked)
-        assert set(plain) - numbers_in(names) <= set(masked), (plain, masked)
+        held = numbers_in(names)
+        # The plain scan signs a number of a name after a hyphen outside a copy (``CZK-1000 CZK``).
+        held |= {f"-{number}" for number in held}
+        assert set(plain) - held <= set(masked), (plain, masked)
 
 
 # The parts of a name that ends in a minus sign, and what an answer puts around such a name and the

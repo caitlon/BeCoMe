@@ -129,6 +129,7 @@ class TestRemoveCitations:
             "project data",
             "Project Data",
             "PROJECT-DATA",
+            "project\u2011data",
             " project_data ",
             "project result",
             "project_result",

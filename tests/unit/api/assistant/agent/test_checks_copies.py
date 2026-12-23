@@ -47,6 +47,7 @@ _CASES = [
     _case("after-dot", "Budget 2027.5 is open.", (_B,), ["2027.5"], ["5"]),
     _case("after-comma", "Budget 2027,5 is open.", (_B,), ["2027,5"], ["5"]),
     _case("after-hyphen", "Budget 2027-5 is open.", (_B,), ["2027"], ["5"]),
+    _case("after-non-breaking-hyphen", "Budget 2027\u20115 is open.", (_B,), ["2027"], ["5"]),
     _case("after-slash", "Budget 2027/5 is open.", (_B,), ["2027"], ["5"]),
     _case("after-colon", "Budget 2027:5 is open.", (_B,), ["2027"], ["5"]),
     _case("after-space", "Budget 2027 5 is open.", (_B,), ["2027"], ["5"]),
