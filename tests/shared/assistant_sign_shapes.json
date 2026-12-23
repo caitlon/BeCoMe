@@ -160,6 +160,13 @@
   {"id": "minus-after-a-bold-link-label", "markdown": "**[Change](https://example.com):**-\u20ac 5", "shown": "Change:-\u20ac 5", "reported": ["-5"]},
   {"id": "euro-after-an-image", "markdown": "![](https://example.com/p.png)-\u20ac 5", "shown": "-\u20ac 5", "reported": ["-5"]},
   {"id": "amounts-with-a-long-magnitude", "markdown": "3 million \u20ac-7 million \u20ac", "shown": "3 million \u20ac-7 million \u20ac", "reported": ["3", "7"]},
-  {"id": "second-amount-as-a-whole-price", "markdown": "3 \u20ac-7,- \u20ac", "shown": "3 \u20ac-7,- \u20ac", "reported": ["3", "7"]}
+  {"id": "second-amount-as-a-whole-price", "markdown": "3 \u20ac-7,- \u20ac", "shown": "3 \u20ac-7,- \u20ac", "reported": ["3", "7"]},
+  {"id": "escaped-dollars-on-both-sides", "markdown": "3 \\$-\\$5", "shown": "3 $-$5", "reported": ["3", "5"]},
+  {"id": "escaped-dollars-after-both-amounts", "markdown": "5 \\$-7 \\$", "shown": "5 $-7 $", "reported": ["5", "7"]},
+  {"id": "bold-first-currency-sign", "markdown": "3 **\u20ac**-\u20ac5", "shown": "3 \u20ac-\u20ac5", "reported": ["3", "5"]},
+  {"id": "linked-first-number", "markdown": "[3](u) \u20ac-\u20ac5", "shown": "3 \u20ac-\u20ac5", "reported": ["3", "5"]},
+  {"id": "escaped-hyphen-between-amounts", "markdown": "3 \u20ac\\-\u20ac5", "shown": "3 \u20ac-\u20ac5", "reported": ["3", "5"]},
+  {"id": "two-different-currency-signs", "markdown": "5 \u20ac-$7 \u20ac", "shown": "5 \u20ac-$7 \u20ac", "reported": ["5", "-7"]},
+  {"id": "list-item-after-a-currency-sign", "markdown": "Change: -\u20ac\n* 5 experts", "shown": "Change: -\u20ac\n\n5 experts", "reported": ["5"]}
  ]
 }

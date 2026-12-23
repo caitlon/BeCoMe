@@ -252,6 +252,17 @@ class TestACurrencySignBeforeTheNumber:
 
         assert find_ungrounded_numbers("x -\u20ac 5", [grounding]) == []
 
+    def test_a_grounding_states_a_sign_inside_the_text_of_an_image(self):
+        """
+        GIVEN a grounding with a signed amount in the text of an image, which the panel hides
+        WHEN an answer states the number with a sign, and then without
+        THEN only the signed number is supported
+        """
+        grounding = "![Balance -\u20ac 5](https://a.b/p.png)"
+
+        assert find_ungrounded_numbers("x -5", [grounding]) == []
+        assert find_ungrounded_numbers("x 5", [grounding]) == ["5"]
+
     def test_brackets_with_a_signed_amount_are_no_citation(self):
         """
         GIVEN brackets that hold a number and a signed amount

@@ -14,7 +14,7 @@ from collections.abc import Callable, Collection, Iterable, Iterator
 from dataclasses import dataclass
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
 from functools import lru_cache
-from itertools import groupby, product
+from itertools import groupby, islice, product
 from typing import Literal, NamedTuple
 
 from api.assistant.agent.character_references import Reference, find_references
@@ -675,8 +675,11 @@ _SIGN_MARKS = "*_`"
 # A minus sign, then any number of underscores, then a digit: what may follow a run that opens
 # a signed number (``_-5``, ``__-_5``).
 _SIGN_THEN_DIGIT = re.compile(rf"[{_MINUS_SIGNS}]_*\d")
-# What marks a character that lies in a hidden part of a link (see ``_address_mask``).
-_HIDDEN = 2
+# What an amount is read without: the emphasis marks, the backticks and the backslashes.
+_HIDDEN_MARKS = _SIGN_MARKS + "\\"
+# What marks a character that lies in a bare URL or in a hidden part of a link (see
+# ``_address_mask``).
+_BARE, _HIDDEN = 1, 2
 # The classes of the character before or after a run: none of the two, whitespace, punctuation.
 _OTHER, _WHITESPACE, _PUNCTUATION = 0, 1, 2
 
@@ -813,8 +816,8 @@ def _address_mask(read: _Reading, parts: dict[int, tuple[int, bool]]) -> bytearr
 
     :param read: The text (see :func:`_decode`).
     :param parts: The hidden parts (see :func:`_link_parts`).
-    :return: One byte per character of the shown text: ``_HIDDEN`` inside a hidden part, 1 inside a
-        bare URL, else 0.
+    :return: One byte per character of the shown text: ``_HIDDEN`` inside a hidden part, ``_BARE``
+        inside a bare URL, else 0.
     """
     text = read.text
     addresses = bytearray(len(text))
@@ -822,7 +825,7 @@ def _address_mask(read: _Reading, parts: dict[int, tuple[int, bool]]) -> bytearr
     for start, (end, _opens) in parts.items():
         left[start:end] = "]" * (end - start)
     for found in _BARE_URL.finditer("".join(left)):
-        addresses[found.start() : found.end()] = b"\x01" * len(found[0])
+        addresses[found.start() : found.end()] = bytes([_BARE]) * len(found[0])
     for start, (end, _opens) in parts.items():
         addresses[start:end] = bytes([_HIDDEN]) * (end - start)
     return addresses
@@ -1006,25 +1009,28 @@ def _second_amount(currency: str) -> re.Pattern[str]:
     :return: The pattern. A sign that starts the next amount (``7 \u20ac-9``) does not end this one.
     """
     return re.compile(
-        rf"\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}[^\S\n]{{0,8}}{re.escape(currency)}"
+        rf"\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}[^\S\n]{{0,8}}\\?{re.escape(currency)}"
         rf"(?![{_MINUS_SIGNS}]?[*_`]{{0,6}}\d)",
         re.IGNORECASE,
     )
 
 
-def _parts_amounts(text: str, at: int, number: _Signed) -> bool:
+def _parts_amounts(read: _Reading, at: int, number: _Signed) -> bool:
     """Tell whether a character is a currency sign that ends the first of two amounts.
 
-    :param text: The text.
+    :param read: The text (see :func:`_decode`).
     :param at: Index of the character, with nothing but closing marks from it to the minus.
     :param number: The number after the minus.
     :return: True for the first currency sign of ``5 \u20ac-7 \u20ac`` and of ``5 \u20ac-\u20ac7``.
     """
-    currency = text[at]
+    currency = read.text[at]
+    if unicodedata.category(currency) != "Sc" or number.currency not in ("", currency):
+        return False
+    before = islice(_shown_before(read, at, all_runs=True), _AMOUNT_LENGTH)
+    amount = "".join(char for _at, char in before if char not in _HIDDEN_MARKS)[::-1]
     return bool(
-        unicodedata.category(currency) == "Sc"
-        and _AMOUNT_BEFORE.search(text, max(0, at - _AMOUNT_LENGTH), at)
-        and (currency == number.currency or _second_amount(currency).match(text, number.digit))
+        _AMOUNT_BEFORE.search(amount)
+        and (number.currency or _second_amount(currency).match(read.text, number.digit))
     )
 
 
@@ -1056,9 +1062,9 @@ def _is_signed(read: _Reading, minus: int, number: _Signed) -> bool:
             return True
         if char == "/" and text[at - 1 : at] == "+":
             return False
-        if closed and _parts_amounts(text, at, number):
+        if closed and _parts_amounts(read, at, number):
             return False
-        closed = closed and char in _CLOSERS
+        closed = closed and (char in _CLOSERS or char == "\\")
         signed = _sign_after(char)
         if char == "," and number.blank and not after_comma:
             after_comma = True
@@ -1067,17 +1073,18 @@ def _is_signed(read: _Reading, minus: int, number: _Signed) -> bool:
     return True
 
 
-def _shown_before(read: _Reading, minus: int) -> Iterator[tuple[int, str]]:
-    """Read the shown characters before a minus backwards, over emphasis runs and links.
+def _shown_before(read: _Reading, end: int, *, all_runs: bool = False) -> Iterator[tuple[int, str]]:
+    """Read the shown characters before a place backwards, over emphasis runs and links.
 
     :param read: The text (see :func:`_decode`).
-    :param minus: Index of the minus in the shown text.
+    :param end: Index of the place in the shown text, such as a minus.
+    :param all_runs: Whether to pass over the runs too that make a minus after them a sign.
     :return: The index of each character and the character, or nothing in its place for a run that
-        makes the minus a sign (see :func:`_emphasis_runs`), which is the last.
+        makes a minus a sign (see :func:`_emphasis_runs`), which is the last.
     """
     # In a doubtful text the bracket before a minus may be shown, and the minus is a sign after it.
     marks = {"none": "*_>", "hidden": "*_>)[]", "doubted": "*_>)]"}[read.links]
-    at = minus
+    at = end
     while at:
         char = read.text[at - 1]
         run = _emphasis_runs(read.written, read.every).get(at) if char in marks else None
@@ -1086,7 +1093,7 @@ def _shown_before(read: _Reading, minus: int) -> Iterator[tuple[int, str]]:
             yield at, char
             continue
         at, makes_sign = run
-        if makes_sign:
+        if makes_sign and not all_runs:
             yield at, ""
             return
 
@@ -1176,7 +1183,7 @@ def _signs(
         if minus < passed or (address_rule and addresses[minus]):
             continue
         number = _number_after(read.text, parts, minus + 1)
-        if number is None or (number.blank and addresses[minus]):
+        if number is None or (number.blank and addresses[minus] == _BARE):
             continue
         if _is_signed(read, minus, number):
             passed = number.digit
@@ -1188,8 +1195,8 @@ def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Si
 
     One currency sign may stand before the digit, escaped or not, with blanks after it (``-$5``,
     ``-\u20ac 5``, ``-\\$5``). A line break is one of the blanks, since the panel shows a space for
-    it, and an empty line is none. A blank right after the minus ends the search: the minus is then
-    a dash.
+    it, but an empty line or a list item on the next line starts a text of its own. A blank right
+    after the minus ends the search: the minus is then a dash.
 
     :param text: The shown text.
     :param parts: The hidden parts (see :func:`_link_parts`).
@@ -1199,6 +1206,7 @@ def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Si
     currency, blanks = "", ""
     while at < len(text):
         char = text[at]
+        list_item = "\n" in blanks and text.startswith("* ", at)
         if at in parts:
             at = parts[at][0]
             continue
@@ -1206,7 +1214,7 @@ def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Si
             blanks += char
         elif not currency and unicodedata.category(char) == "Sc":
             currency = char
-        elif char not in _SIGN_MARKS and not text.startswith("\\$", at):
+        elif list_item or (char not in _SIGN_MARKS and not text.startswith("\\$", at)):
             break
         at += 1
     if not text[at : at + 1].isdecimal():
