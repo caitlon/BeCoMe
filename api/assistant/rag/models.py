@@ -58,9 +58,9 @@ class MalformedModelResponseError(Exception):
 class StalledStreamError(Exception):
     """Raised when a model server accepts a streamed request and then sends nothing in time.
 
-    The library's own error for it is a ``TimeoutError``, which the chat service reads as its
-    turn deadline. The server failed to answer, so this one is listed in
-    :data:`~api.assistant.upstream.UNAVAILABLE_ERRORS` instead.
+    The library's own error for it is a ``TimeoutError``, and the chat service handles that class
+    before :data:`~api.assistant.upstream.UNAVAILABLE_ERRORS`, for its turn deadline. This one is
+    no ``TimeoutError``, so it is found on that list.
     """
 
 
@@ -282,6 +282,7 @@ def make_answer_model(settings: Settings) -> ChatOpenAI:
         failures carry the role ``answer``.
     """
     hosted = settings.assistant_answer_provider == "api"
+    max_retries = _API_MAX_RETRIES if hosted else 0
     return _RoleTaggedChatOpenAI(
         upstream_role="answer",
         base_url=settings.assistant_answer_llm_base_url,
@@ -289,14 +290,14 @@ def make_answer_model(settings: Settings) -> ChatOpenAI:
         model=settings.assistant_answer_llm_model,
         temperature=0,
         max_completion_tokens=settings.assistant_answer_max_tokens,
-        max_retries=_API_MAX_RETRIES if hosted else 0,
+        max_retries=max_retries,
         extra_body=_api_chat_extra_body(settings, hosted),
         # The last streamed chunk then carries the usage, which a streamed turn needs.
         stream_usage=True,
         timeout=settings.assistant_llm_timeout_seconds,
-        # The library's own limit on a silent stream, 120 seconds unless set, would otherwise cut
-        # a longer request timeout short.
-        stream_chunk_timeout=settings.assistant_llm_timeout_seconds,
+        # The library's own limit on a silent stream covers all the attempts at opening it, so it
+        # leaves room for each; the request timeout above still bounds one attempt.
+        stream_chunk_timeout=settings.assistant_llm_timeout_seconds * (max_retries + 1),
     )
 
 

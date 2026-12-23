@@ -331,6 +331,7 @@ class TestApiProvider:
         assert model.max_tokens == settings.assistant_answer_max_tokens
         assert model.stream_usage is True
         assert model.max_retries == 2
+        assert model.stream_chunk_timeout == 3 * settings.assistant_llm_timeout_seconds
 
     def test_each_role_follows_its_own_provider(self):
         """

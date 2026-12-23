@@ -1007,7 +1007,7 @@ receive, so that trigger stays unwatched until it is decided where metrics live.
 What Sentry receives of a request, and the frame locals of a traceback, are limited by separate
 settings, and the product needs both. Two layers keep request data out, and each is tested without
 the other (`tests/unit/api/test_sentry_collection.py`). The first is the SDK's own `data_collection`
-option (sentry-sdk 3.0.2), which `data_collection()` in `api/sentry_filter.py` builds and
+option (sentry-sdk 3.1.0), which `data_collection()` in `api/sentry_filter.py` builds and
 `api/main.py` passes to `sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the
 query string, request bodies, model and GraphQL data, the parameters of a query and frame locals. So
 every key is set on purpose. `user_info` is off, which leaves the client address off events and
@@ -1216,7 +1216,7 @@ one writes a record of the logger `asyncio`, reduced like any library's. The `wa
 the `handleError` method of `logging` still write to stderr, and so does uvicorn's own
 startup output.
 
-Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration`,
+Sentry still receives the failure. Under sentry-sdk 3.1.0 `ExcepthookIntegration`,
 `ThreadingIntegration` and `UnraisablehookIntegration` are on, and `AsyncioIntegration` is not.
 Each captures the exception before the hook above runs, and the dedupe integration drops the event
 of the log record, so a lost thread, an unraisable exception and the end of the process are one

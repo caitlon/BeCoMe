@@ -18,6 +18,7 @@ from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.tools import tool
 from langchain_core.vectorstores import InMemoryVectorStore
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 
 from api.assistant.agent.context import AssistantContext, SourceRegistry
 from api.assistant.agent.service import AssistantService
@@ -476,6 +477,48 @@ def _stalling_answer_model(opened: bool) -> ChatOpenAI:
     model.root_async_client = client
     model.async_client = client.chat.completions
     return model
+
+
+@pytest.mark.asyncio
+async def test_a_retry_of_a_hosted_stream_may_outlast_the_timeout_of_one_request():
+    """
+    GIVEN the hosted answer model, whose server asks for a pause longer than the timeout of
+        one request and answers after it
+    WHEN the reply is streamed
+    THEN the client waits, asks again and the reply arrives
+    """
+    attempts = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            return httpx.Response(429, headers={"retry-after-ms": "600"})
+        return httpx.Response(
+            200, headers={"content-type": "text/event-stream"}, content=_CHUNK.encode()
+        )
+
+    model = make_answer_model(
+        _settings().model_copy(
+            update={
+                "assistant_answer_provider": "api",
+                "assistant_api_key_ovh": SecretStr("unused"),
+                "assistant_llm_timeout_seconds": 0.5,
+            }
+        )
+    )
+    client = openai.AsyncOpenAI(
+        api_key="unused",  # pragma: allowlist secret
+        base_url="http://model.test/v1",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        max_retries=model.max_retries,
+    )
+    model.root_async_client = client
+    model.async_client = client.chat.completions
+
+    text = "".join([str(chunk.content) async for chunk in model.astream("hi")])
+
+    assert (attempts, text) == (2, "One ")
 
 
 @pytest.mark.asyncio
