@@ -310,6 +310,44 @@ describe('AssistantMessage', () => {
       expect(screen.queryByText(/Numbers not confirmed/)).not.toBeInTheDocument();
     });
 
+    it.each([
+      ['en', 'A citation points to no source: [1, 9], \u30109\u3011, [Source 9]'],
+      ['cs', 'Citace odkazuje na neexistující zdroj: [1, 9], \u30109\u3011, [Source 9]'],
+    ])('names the brackets the citation warning means (%s)', async (lang, text) => {
+      await i18n.changeLanguage(lang);
+      renderMessage({
+        checks: {
+          citations_valid: false,
+          numbers_grounded: true,
+          ungrounded_numbers: [],
+          unknown_citations: ['[1, 9]', '\u30109\u3011', '[Source 9]'],
+        },
+      });
+
+      expect(screen.getByText(text)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['missing', undefined],
+      ['empty', []],
+      ['not a list', '[9]'],
+      ['a list without strings', [9]],
+    ])('shows the general citation line when the list of brackets is %s', (_label, unknown) => {
+      const checks = { citations_valid: false, numbers_grounded: true, ungrounded_numbers: [] };
+      renderMessage({ checks: { ...checks, unknown_citations: unknown } as unknown as Message['checks'] });
+
+      expect(screen.getByText('A citation points to no source.')).toBeInTheDocument();
+      expect(screen.queryByText(/points to no source:/)).not.toBeInTheDocument();
+    });
+
+    it('shows no citation line for a list of brackets when the check passed', () => {
+      renderMessage({
+        checks: { citations_valid: true, numbers_grounded: true, ungrounded_numbers: [], unknown_citations: ['[9]'] },
+      });
+
+      expect(screen.queryByText(/points to no source/)).not.toBeInTheDocument();
+    });
+
     it('shows both lines when both checks fail', () => {
       renderMessage({ checks: { citations_valid: false, numbers_grounded: false, ungrounded_numbers: ['1'] } });
 

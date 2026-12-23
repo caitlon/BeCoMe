@@ -122,7 +122,13 @@ function ChecksLines({ checks }: { readonly checks: AnswerChecks }) {
     );
   }
   if (!checks.citations_valid) {
-    lines.push(t("message.citationInvalid"));
+    // An answer stored before the server named the brackets has no list.
+    const unknownCitations = checks.unknown_citations ?? [];
+    lines.push(
+      unknownCitations.length > 0
+        ? t("message.citationInvalidNamed", { citations: unknownCitations.join(", ") })
+        : t("message.citationInvalid"),
+    );
   }
 
   const projectNameNumbers = checks.project_name_numbers ?? [];
@@ -153,7 +159,7 @@ function ChecksLines({ checks }: { readonly checks: AnswerChecks }) {
       {lines.map((line) => (
         <p key={`warning-${line}`} className="mt-2 flex items-start gap-2 text-[12.5px] text-warning">
           <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          <span>{line}</span>
+          <span className="min-w-0 break-words">{line}</span>
         </p>
       ))}
       {notes.map((note) => (

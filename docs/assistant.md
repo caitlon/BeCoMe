@@ -211,7 +211,10 @@ The model cites a passage as `[n]`. After the answer is written, the server runs
 without calling any model.
 
 - **Citations.** Every `[n]` must point at a passage the model was given. A citation to a passage
-  that does not exist fails the check.
+  that does not exist fails the check. The check reads more brackets than the panel draws as
+  markers, such as `[1, 9]`, `[1-3]`, `[09]`, `[Source 9]` or a `[9]` in code, so the response
+  also carries `checks.unknown_citations`: each bracket that names a number with no source, as
+  written, once.
 - **Numbers.** Every number in the answer must appear in the passages, in your own messages, or
   among the few constants the instructions pin (the 20% and 40% thresholds and the divisors of the
   formulas). A project number counts only when it is one of the project's calculated or entered
@@ -308,9 +311,10 @@ stays.
 
 A failed check does not block the answer and does not regenerate it. The answer arrives with a flag,
 and the panel shows an orange warning under it: numbers not confirmed, or a citation that is
-invalid. The numbers from a name or the unit are not a failed check: they come on their own neutral
-line and do not raise the warning. With sources hidden, as on production, only the number warning
-can appear.
+invalid. The citation warning quotes the brackets it means ("A citation points to no source:
+[1, 9]"); the answer and its markers stay as they are. The numbers from a name or the unit are not a
+failed check: they come on their own neutral line and do not raise the warning. With sources hidden,
+as on production, only the number warning can appear.
 Answering again would cost another model call and could fail the same way, while the warning tells
 you what to verify. On the sealed set, 3% of the answers had a number the check could not confirm,
 and 1% cited a passage that did not exist. That figure was measured before numbers from names got
@@ -466,16 +470,18 @@ and opens a short excerpt. A source from the local layer is marked as a local co
 to its original document yet. When the answer has sources, a `[n]` that points at none of them is
 shown struck through; an answer without sources shows every `[n]` as plain text. A marker is one to
 three digits, the first of them not a zero, between brackets as the answer writes them, so `[2027]`
-and `[1\]` stay plain text.
+and `[1\]` stay plain text. A bracket that the citation check reads and the panel draws no marker
+for, such as `[1, 9]`, is named by the warning under the answer when one of its numbers is no
+source.
 
 Production does not show sources for now. The setting `ASSISTANT_SHOW_SOURCES` is off there, and it
 works on the server, not only in the panel. The server removes the `[n]` markers that name a source
 of the turn from the answer, also while it streams, and sends an empty list of sources, so no title
 or excerpt reaches the browser at all. A bracket with a number that is no source of the turn, such
 as a range of values, stays as written, and the panel shows it as plain text. The search, the
-instructions and both checks stay the same. The citation flag is always reported as valid there,
-because a warning about a link you cannot see would only confuse. The server log still records
-which sources each answer used.
+instructions and both checks stay the same. The citation flag is always reported as valid there, and
+`unknown_citations` is empty, because a warning about a link you cannot see would only confuse. The
+server log still records which sources each answer used.
 
 ## How the panel displays an answer
 

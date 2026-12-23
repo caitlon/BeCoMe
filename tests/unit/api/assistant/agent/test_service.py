@@ -2895,6 +2895,32 @@ class TestShowSourcesSetting:
         assert response.checks.citations_valid is True
         assert record.citations_valid is False
 
+    @pytest.mark.parametrize("streamed", [False, True])
+    @pytest.mark.parametrize(("show_sources", "unknown"), [(True, ["[9]", "[1, 9]"]), (False, [])])
+    async def test_the_checks_name_the_brackets_with_no_source_only_when_sources_are_shown(
+        self, streamed: bool, show_sources: bool, unknown: list[str]
+    ):
+        """
+        GIVEN one source and an answer with brackets that name a number with no source, with
+              sources shown or hidden
+        WHEN it is answered whole or streamed
+        THEN the checks name those brackets as written, and none where the client sees no
+             citation
+        """
+        text = "A [1], b [9], c [1, 9], d [9]."
+        service = AssistantService(
+            _settings(assistant_show_sources=show_sources), _model(_say(text))
+        )
+        ctx = _ctx(chunks=[_chunk()])
+
+        if streamed:
+            _pieces, response = await _drain(service, _request(), ctx)
+        else:
+            response = await service.answer(_request(), ctx)
+
+        assert response.checks.unknown_citations == unknown
+        assert response.checks.citations_valid is (not unknown)
+
     async def test_stream_with_the_setting_off_sends_no_marker_in_any_piece(self):
         """
         GIVEN the setting off and a stream that splits a citation across its pieces

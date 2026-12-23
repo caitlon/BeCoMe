@@ -1,5 +1,5 @@
 {
- "about": "Shapes of citation brackets in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_citation_shapes.py asserts the source numbers the server's citation check reads, and frontend/tests/components/assistant/AssistantMarkdown.citationShapes.test.tsx renders each shape with the chat panel. sources: the source numbers the answer has. markers: the numbers the panel draws as markers, which are the numbers the check reads; a number that is not a source is drawn struck through.",
+ "about": "Shapes of citation brackets in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_citation_shapes.py asserts the source numbers the server's citation check reads, and frontend/tests/components/assistant/AssistantMarkdown.citationShapes.test.tsx renders each shape with the chat panel. sources: the source numbers the answer has. markers: the numbers the panel draws as markers, which are the numbers the check reads; a number that is not a source is drawn struck through. cited (optional): the numbers the check reads when they are more than the drawn markers. unknown (optional, none when left out): the brackets the warning about a citation names, as written in the answer.",
  "shapes": [
   {"id": "written-marker", "markdown": "a [1] b", "sources": [1], "markers": [1]},
   {"id": "two-markers-side-by-side", "markdown": "[1][2]", "sources": [1, 2], "markers": [1, 2]},
@@ -17,8 +17,8 @@
   {"id": "no-break-space-before-a-marker", "markdown": "&nbsp;[1]", "sources": [1], "markers": [1]},
   {"id": "no-break-space-after-a-marker", "markdown": "[1]&nbsp;x", "sources": [1], "markers": [1]},
   {"id": "reference-right-after-a-marker", "markdown": "[1]&#46;", "sources": [1], "markers": [1]},
-  {"id": "unknown-source", "markdown": "a [9]", "sources": [1], "markers": [9]},
-  {"id": "three-digits", "markdown": "a [999]", "sources": [1], "markers": [999]},
+  {"id": "unknown-source", "markdown": "a [9]", "sources": [1], "markers": [9], "unknown": ["[9]"]},
+  {"id": "three-digits", "markdown": "a [999]", "sources": [1], "markers": [999], "unknown": ["[999]"]},
   {"id": "four-digits", "markdown": "a [2027]", "sources": [1], "markers": []},
   {"id": "both-brackets-as-numeric-references", "markdown": "&#91;1&#93;", "sources": [1], "markers": []},
   {"id": "both-brackets-as-named-references", "markdown": "&lbrack;1&rbrack;", "sources": [1], "markers": []},
@@ -28,6 +28,21 @@
   {"id": "second-digit-as-a-reference", "markdown": "[1&#48;]", "sources": [1], "markers": []},
   {"id": "hexadecimal-brackets-around-an-unknown-number", "markdown": "&#x5B;99&#x5D;", "sources": [1], "markers": []},
   {"id": "escaped-closing-bracket", "markdown": "[1\\]", "sources": [1], "markers": []},
-  {"id": "both-brackets-escaped", "markdown": "\\[1\\]", "sources": [1], "markers": []}
+  {"id": "both-brackets-escaped", "markdown": "\\[1\\]", "sources": [1], "markers": []},
+  {"id": "square-brackets-inside-full-width-ones", "markdown": "\u3010see [9]\u3011", "sources": [1], "markers": [9], "unknown": ["[9]"]},
+  {"id": "square-brackets-inside-full-width-ones-over-two-lines", "markdown": "\u3010see\n[9]\u3011", "sources": [1], "markers": [9], "unknown": ["[9]"]},
+  {"id": "list-of-numbers-with-an-unknown-one", "markdown": "a [1, 9]", "sources": [1], "markers": [], "cited": [1, 9], "unknown": ["[1, 9]"]},
+  {"id": "range", "markdown": "a [1-3]", "sources": [1, 2], "markers": [], "cited": [1, 2, 3], "unknown": ["[1-3]"]},
+  {"id": "list-of-sources", "markdown": "a [1, 2]", "sources": [1, 2], "markers": [], "cited": [1, 2]},
+  {"id": "list-of-values", "markdown": "a [2, 4, 6, 8, 10]", "sources": [1, 2], "markers": [], "cited": [2, 4, 6, 8, 10], "unknown": ["[2, 4, 6, 8, 10]"]},
+  {"id": "blanks-inside-brackets", "markdown": "a [ 9 ]", "sources": [1], "markers": [], "cited": [9], "unknown": ["[ 9 ]"]},
+  {"id": "leading-zero", "markdown": "a [09]", "sources": [1], "markers": [], "cited": [9], "unknown": ["[09]"]},
+  {"id": "zero", "markdown": "a [0]", "sources": [1], "markers": [], "cited": [0], "unknown": ["[0]"]},
+  {"id": "labelled-number", "markdown": "a [Source 9]", "sources": [1], "markers": [], "cited": [9], "unknown": ["[Source 9]"]},
+  {"id": "full-width-brackets", "markdown": "a \u30109\u3011", "sources": [1], "markers": [], "cited": [9], "unknown": ["\u30109\u3011"]},
+  {"id": "full-width-brackets-inside-square-ones", "markdown": "a [\u30109\u3011]", "sources": [1], "markers": [], "cited": [9], "unknown": ["\u30109\u3011"]},
+  {"id": "full-width-brackets-after-an-unmatched-square-one", "markdown": "[0; 1) see \u30109\u3011 then a]", "sources": [1], "markers": [], "cited": [9], "unknown": ["\u30109\u3011"]},
+  {"id": "marker-in-code", "markdown": "a `[9]`", "sources": [1], "markers": [], "cited": [9], "unknown": ["[9]"]},
+  {"id": "repeated-brackets", "markdown": "[9] and [1, 9] and [9]", "sources": [1], "markers": [9, 9], "cited": [1, 9], "unknown": ["[9]", "[1, 9]"]}
  ]
 }

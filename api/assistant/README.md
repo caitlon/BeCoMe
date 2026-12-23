@@ -279,16 +279,19 @@ optional `history` of earlier `user` and `assistant` turns, an optional `project
 project the user is looking at, and `locale` (`en` or `cs`). The answer carries the text, the
 documentation `sources` it may cite as `[n]`, the `tools_used`, the grounding `checks` and the
 token `usage` of the turn. Each source carries a `snippet`, the first words of the passage in
-plain text, at most 240 characters.
+plain text, at most 240 characters. When `checks.citations_valid` is false,
+`checks.unknown_citations` lists the citations that name a number with no source, each as written in
+the answer, once: `[9]`, `[1, 9]` or `[Source 9]`. The client needs the spelling, because the panel
+draws a marker only for a plain `[n]`.
 
 `ASSISTANT_SHOW_SOURCES` (off by default; meant to be enabled on dev through an
 environment variable) decides whether the client is sent the sources. While it is off, `sources` is
 an empty list, the answer text has no `[n]` marker of a source of the turn and no link target
-after one, and `checks.citations_valid` is always true, in `/chat` and in every event of
-`/chat/stream`. The blanks before a marker go with it, except that a marker opening a line keeps
-the indent before it and drops the blanks after it. A bracket that writes numbers (`[2]`,
-`[source 2]`, `[1, 2]`, `[1-3]`) is removed only when each number in it is a source of the turn,
-so `[4]` in a turn with three sources stays, and so does a fuzzy number such as `[6, 8, 11]` or
+after one, `checks.citations_valid` is always true and `checks.unknown_citations` is empty, in
+`/chat` and in every event of `/chat/stream`. The blanks before a marker go with it, except that a
+marker opening a line keeps the indent before it and drops the blanks after it. A bracket that
+writes numbers (`[2]`, `[source 2]`, `[1, 2]`, `[1-3]`) is removed only when each number in it is a
+source of the turn, so `[4]` in a turn with three sources stays, and so does a fuzzy number such as `[6, 8, 11]` or
 `[5, 5, 5]`, or a scale such as `[0, 1]`. A turn with no source removes none of them. A bracket
 whose whole content is the name of an internal tag or tool, which the model sometimes writes as if
 it were a source, is removed the same way. Such names are `[project_data]`, `[project result]`,

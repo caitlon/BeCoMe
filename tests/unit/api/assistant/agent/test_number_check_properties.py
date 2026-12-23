@@ -405,7 +405,7 @@ def _cut_turns(draw: st.DrawFn) -> tuple[_Turn, str, tuple[str, ...]]:
             f"http://x.y/p?id={n}Dr.;1. {a}. 2027.{m}, http://x.y/p?id={n}",
         )
     elif family == "fullwidth-bracket":
-        # A full-width bracket pairs as it stands: masked, it would free the citation inside.
+        # The citation inside the full-width brackets is read whether the name hides one of them or not.
         name, core = f"{word}\u3010", f"\u3010[{a}] {word}\u3010 x\u3011"
     elif family == "fullwidth-citation":
         name = f"{m}]ref\u3010"

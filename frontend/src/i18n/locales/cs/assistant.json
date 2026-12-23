@@ -59,6 +59,7 @@
     "numbersFromExpertName": "Z jména experta, ne z dat: {{numbers}}",
     "numbersFromScaleUnit": "Z jednotky škály, ne z dat: {{numbers}}",
     "citationInvalid": "Citace odkazuje na neexistující zdroj.",
+    "citationInvalidNamed": "Citace odkazuje na neexistující zdroj: {{citations}}",
     "read": "Načteno: {{tools}}",
     "tools": {
       "search_docs": "dokumentace",

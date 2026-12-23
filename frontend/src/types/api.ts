@@ -202,6 +202,8 @@ export interface AnswerChecks {
   expert_name_numbers?: string[];
   /** Numbers found only inside a verbatim copy of the scale unit, so not from the data. */
   scale_unit_numbers?: string[];
+  /** The citations that name a source the answer does not have, each as written. */
+  unknown_citations?: string[];
 }
 
 export interface TurnUsage {

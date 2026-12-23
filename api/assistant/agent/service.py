@@ -38,6 +38,7 @@ from api.assistant.agent.checks import (
     remove_citations,
     repeated_names,
     strip_citations,
+    unknown_citations,
     unlink_citations,
 )
 from api.assistant.agent.context import AssistantContext
@@ -560,6 +561,7 @@ class AssistantService:
         cited = cited_numbers(text)
         source_numbers = {source.n for source in sources}
         citations_valid = check_citations(text, source_numbers)
+        unknown = unknown_citations(text, source_numbers)
         grounds = [
             *ctx.sources.texts(),
             *ctx.data_values,
@@ -615,7 +617,7 @@ class AssistantService:
         if not self._settings.assistant_show_sources:
             # The client sees no citation, so a warning about one would mean nothing to it;
             # the turn record above keeps the real value.
-            sources, citations_valid = [], True
+            sources, citations_valid, unknown = [], True, []
         return AssistantChatResponse(
             answer=shown,
             sources=sources,
@@ -627,6 +629,7 @@ class AssistantService:
                 project_name_numbers=numbers.project_name,
                 expert_name_numbers=numbers.expert_name,
                 scale_unit_numbers=numbers.scale_unit,
+                unknown_citations=unknown,
             ),
             usage=usage,
             timing=TurnTiming(ttft_ms=ttft_ms, total_ms=duration_ms),
