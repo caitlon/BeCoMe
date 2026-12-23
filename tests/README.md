@@ -54,6 +54,13 @@ the `tests/` root walks the directories alphabetically, which puts `integration`
 first, so `pytest tests/` pays that every time. `testpaths` names the two in the
 fast order, which is why a bare `uv run pytest` does not.
 
+A full garbage collection walks every tracked object, and the modules and items of the
+whole suite are most of them: 130 ms for one full collection on an M3 Max. The root
+`tests/conftest.py` therefore freezes the heap once the tests are collected
+(`pytest_collection_finish`), and later collections walk only what was made after that.
+`tests/unit/test_timing.py`, which collects before each of its 480 timed runs, takes 4 s
+instead of 67 s. `tests/unit/test_frozen_heap.py` checks it.
+
 Two more things shape these numbers. Nothing is byte-compiled unless you ask:
 `uv sync` does not do it, so every worker recompiles all of site-packages on every
 run, worth about a tenth of the wall clock (eight workers: 42s against 36s). CI
