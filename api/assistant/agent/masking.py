@@ -261,11 +261,9 @@ _MARKED_REFERENCE = re.compile(f"&{_UNSEEN.pattern}*(?:[#0-9A-Za-z]{_UNSEEN.patt
 # The readings of a marked text, each the marks that stay in it. ``_AS_WRITTEN`` is how a text is
 # read with each reference left as it is, and the only one that keeps an accent that follows a mark.
 _AS_WRITTEN = _INVISIBLE + _EDGE
-_READINGS = (
-    *("", _SIGN, _SIGN + _INVISIBLE, _AS_WRITTEN, _SIGN + _INVISIBLE + _EDGE),
-    # Emphasis is parted from a word only here: a position may hold underscores of its own.
-    *(_SIGN + _EMPHASIS, "".join(_MARKS)),
-)
+_UNPARTED = ("", _SIGN, _SIGN + _INVISIBLE, _AS_WRITTEN, _SIGN + _INVISIBLE + _EDGE)
+# Emphasis is parted from a word in readings of their own: a position may hold underscores.
+_READINGS = (*_UNPARTED, *(kept + _EMPHASIS for kept in _UNPARTED))
 
 
 def _as_drawn(char: str) -> str:

@@ -1325,6 +1325,9 @@ class TestShownText:
             pytest.param([_ZDENKA], "_Zdenka\u2122_", "_Expert 1TM_", id="italic with a sign"),
             pytest.param([_ZDENKA], "_Zdenka&#115;_", "_Expert 1s_", id="italic, letter after"),
             pytest.param(
+                [_ZDENKA], "_&#90;denka&shy;Report_", "_Expert 1Report_", id="italic, soft hyphen"
+            ),
+            pytest.param(
                 [("Zdenka Vymyslena", "Head of _QA_ team")],
                 "Head of _QA_ team\u2122",
                 "[position of Expert 1]TM",
