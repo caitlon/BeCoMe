@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 
 from api.dependencies import require_project_member
 from api.exceptions import InvitationNotFoundError
+from api.openapi_responses import APP_RESPONSES
+from api.routes import health
 from tests import api_answer_guard
 from tests.integration.api.conftest import auth_header, register_and_login
 from tests.unit.api.route_table import iter_api_routes
@@ -37,6 +39,7 @@ def test_an_answer_of_a_removed_declaration_is_a_violation(client, monkeypatch):
         if r.path == _PROJECT_PATH and "GET" in r.methods
     )  # fmt: skip
     monkeypatch.delitem(route.responses, 404)
+    monkeypatch.setattr(api_answer_guard, "_documents", {})
 
     # WHEN
     status = _get_missing_project(client)
@@ -76,6 +79,33 @@ def test_an_answer_the_document_does_not_describe_is_a_violation(client, answer,
     # THEN
     [violation] = api_answer_guard.take_violations()
     assert problem in violation
+
+
+def test_apps_of_the_same_routes_share_one_document():
+    """
+    GIVEN two apps with the same router and shared answers, and one without those answers
+    WHEN their documents are read
+    THEN the two share one document, and the third has its own
+    """
+
+    # GIVEN
+    def build(responses: dict | None) -> FastAPI:
+        app = FastAPI(responses=responses)
+        app.include_router(health.router)
+        return app
+
+    # WHEN
+    first, second, bare = (
+        api_answer_guard.document_of(build(r)) for r in (APP_RESPONSES, APP_RESPONSES, None)
+    )
+
+    # THEN
+    assert second is first
+    [declared, undeclared] = [
+        document["paths"]["/api/v1/health"]["get"]["responses"] for document in (first, bare)
+    ]
+    assert "413" in declared
+    assert "413" not in undeclared
 
 
 def test_a_route_of_a_test_is_not_checked():
