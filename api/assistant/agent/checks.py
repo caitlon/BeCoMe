@@ -2448,22 +2448,37 @@ class _Grounding:
         return number in self._by_places[places]
 
 
-# Character references with the digits that touch them.
-_REFERENCE_RUN = re.compile(rf"(?<![\d.,])[\d.,]*+(?:{REFERENCE.pattern}[\d.,]*+)+")
+# Stands for the ``&`` of a reference that is read as written: a sign as well, but it starts none.
+_WRITTEN_AMPERSAND = "\uff06"
 
 
-def _numbers_of_open_html(text: str) -> Iterator[_Token]:
-    """Find the numbers that the references of an open block of HTML hold as they are written.
+def _with_open_html(text: str) -> str:
+    """Write a text so that no reference is decoded from an open block of HTML on.
 
     markdown-it may end a block of HTML before the panel does, and the panel shows a reference in
-    one as it is written: ``&#55;000`` holds 55 and 000 there. They come on top of what the check
-    reads, which goes by the blocks of markdown-it.
+    one as it is written: ``&#55;000`` holds 55 and 000 there, and ``57. &#x6c;istopadu`` a 57 that
+    is no ordinal.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: The numbers in the references from the start of such a block on, and beside them.
+    :return: A text of the same length, or the text itself when it has no such block or reference.
     """
-    for run in _REFERENCE_RUN.finditer(text, open_html_start(text)):
-        yield from _scan_numbers(run[0])
+    start = open_html_start(text)
+    after = REFERENCE.sub(lambda found: _WRITTEN_AMPERSAND + found[0][1:], text[start:])
+    return text[:start] + after
+
+
+def _ways_to_read(written: str) -> Iterator[tuple[str, bool, str]]:
+    """List the ways to read an answer, each of which may report a number.
+
+    :param written: The answer, with the invisible characters already removed.
+    :return: The answer, whether to decode the references too that are shown as they are written,
+        and what stands for the end of the label of a definition.
+    """
+    colons = _COLONS[: 1 + bool(definition_labels(written))]
+    for text in dict.fromkeys((written, _with_open_html(written))):
+        first, second = _decode(text), _decode(text, True)
+        differ = first.text != second.text or first.links != second.links
+        yield from product((text,), (False, True)[: 1 + differ], colons)
 
 
 @lru_cache(maxsize=8)
@@ -2507,7 +2522,9 @@ def find_ungrounded_numbers(
     written, in code for example, is also read with every reference decoded, and what either
     reading reports is reported: the parser here and the one of the panel read some odd shapes
     differently, and a reference that only the panel decodes would hide its number. The cost is a
-    warning about a number that code writes as a reference. An answer with a link is read again for
+    warning about a number that code writes as a reference. From a block of HTML on that may not
+    have ended for the panel, the references are read as written too (see
+    :func:`_with_open_html`). An answer with a link is read again for
     the same reason where the two may see other paragraphs (see :func:`_how_links_read`), and one
     that may define a label once more as if it defined none. The answer then loses the
     brackets and targets of links and whole images, neither of which the panel shows, but no
@@ -2617,7 +2634,7 @@ def find_ungrounded_numbers(
         stay in the scan. They tell a caller which copy covers an occurrence.
     :param units: Those of the copies and the kept names that are scale units.
     :return: Each ungrounded number as written in the answer, sign included, once, in
-        order of first appearance, those that only the second reading holds last.
+        order of first appearance, those that only a later reading holds last.
         Every number of an answer with too many quotes to read its blocks, whatever the sources and
         the copies hold (see :func:`_every_number`).
     """
@@ -2627,21 +2644,17 @@ def find_ungrounded_numbers(
     # one of them has may stand in a block of HTML in the other.
     if any(has_too_many_quotes(written.replace("]:", colon)) for colon in _COLONS):
         return list(_every_number(written))
-    first, second = _decode(written), _decode(written, True)
-    defines = bool(definition_labels(written))
-    differ = first.text != second.text or first.links != second.links
-    in_open_html = list(_numbers_of_open_html(written))
     ungrounded: dict[str, None] = {}
-    for every, colon in product((False, True)[: 1 + differ], _COLONS[: 1 + defines]):
+    for shown, every, colon in _ways_to_read(written):
         # With another mark for its colon a definition is text. The lists stay as they were.
-        text = written.replace("]:", colon)
+        text = shown.replace("]:", colon)
         masked, found, of_scale = (
             [each.replace("]:", colon) for each in fields] for fields in (copies, kept, units)
         )
         grounds = (strip_invisible(each).replace("]:", colon) for each in grounding_texts)
         grounding = _Grounding(grounds, every)
         stripped = _strip_answer(text, masked, found, of_scale, every, written)
-        for token in [*_scan_numbers(stripped), *in_open_html]:
+        for token in _scan_numbers(stripped):
             if not any(
                 all(grounding.covers(number) for number in reading) for reading in token.readings
             ):

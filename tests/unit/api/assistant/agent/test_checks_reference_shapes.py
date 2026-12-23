@@ -225,6 +225,24 @@ class TestReferencesAfterAnOpenBlockOfHtml:
 
         assert "57" in find_ungrounded_numbers(answer, [])
 
+    @pytest.mark.parametrize("start", ["- <!a\n\n  ", "- <!--\n\n  ", "<!a\n\n \tx\n\n"])
+    @pytest.mark.parametrize(
+        ("line", "number"),
+        [
+            ("Total 57. &#x6c;istopadu", "57"),
+            ("Total &#x2212;$57 CZK", "57"),
+            ("Total 12. 3. &#x32;027", "12"),
+        ],
+    )
+    def test_a_number_that_a_decoded_reference_would_explain_is_reported(self, start, line, number):
+        """
+        GIVEN such a block, and a number that only a decoded reference makes a date, an ordinal or
+              a negative number that the source holds
+        WHEN the numbers are checked
+        THEN the number is reported, because the panel shows the reference as it is written
+        """
+        assert number in find_ungrounded_numbers(start + line, ["-57"])
+
     def test_a_grounded_one_is_quiet(self):
         """
         GIVEN such a block with a reference, and a source with its number in both forms
