@@ -73,7 +73,7 @@ api = [
     "bcrypt==5.1.0",
     "python-multipart==0.0.34",
     "email-validator==2.4.0",
-    "boto3==1.45.1",
+    "boto3==1.45.2",
     "slowapi==0.1.10",
     "bleach==6.4.0",
     "pillow==13.0.0",
