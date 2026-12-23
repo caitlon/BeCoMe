@@ -202,7 +202,9 @@ class TestReferencesAfterAnOpenBlockOfHtml:
         """
         assert set(find_ungrounded_numbers(f"{start}&#55;000", [])) >= {"55", "000", "7000"}
 
-    @pytest.mark.parametrize("start", ["- <!-- a -->\n\n  ", "- <!a>\n\n  ", "- <div>\n\n  "])
+    @pytest.mark.parametrize(
+        "start", ["- <!-- a -->\n\n  ", "- <!a>\n\n  ", "- <div>\n\n  ", "> <!a\n\n"]
+    )
     def test_a_reference_after_its_end_is_not(self, start):
         """
         GIVEN a block of HTML that has ended for both parsers, and a reference under it
