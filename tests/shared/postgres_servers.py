@@ -21,15 +21,25 @@ OWNER_LOCK = "postgres-owner.lock"
 _STOP_TIMEOUT_SECONDS = 30.0
 
 
-def prepare_for_server(base_temp: Path, runs: Path) -> list[Path]:
+def prepare_for_server(base_temp: Path) -> list[Path]:
     """Make this process ready to start a server: lock its folder, then clear dead runs.
 
     :param base_temp: the base temp folder of this process
-    :param runs: the folder that holds the base temp folders of the runs
     :return: the data folders of the servers that were stopped
     """
     hold_owner_lock(base_temp)
-    return stop_servers_of_dead_runs(runs)
+    return stop_servers_of_dead_runs(folder_of_runs(base_temp))
+
+
+def folder_of_runs(base_temp: Path) -> Path:
+    """Return the folder that holds this run and the others.
+
+    An xdist worker has its base temp folder, ``popen-gw<n>``, inside the one of its run.
+
+    :param base_temp: the base temp folder of a test process
+    """
+    run = base_temp.parent if base_temp.name.startswith("popen-") else base_temp
+    return run.parent
 
 
 def hold_owner_lock(base_temp: Path) -> None:

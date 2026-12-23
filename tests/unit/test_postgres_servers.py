@@ -28,12 +28,14 @@ _IGNORES_SIGINT = "import signal; signal.signal(signal.SIGINT, signal.SIG_IGN); 
 
 # A test process: takes the lock, starts a server in a session of its own, prints its pid and waits.
 _TEST_PROCESS = """
-import subprocess, sys, time
+import signal, subprocess, sys, time
 from pathlib import Path
 from tests.shared.postgres_servers import hold_owner_lock
 
 base_temp, data, program = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
 hold_owner_lock(base_temp)
+# PostgreSQL takes SIGINT also when the test process was started with the signal ignored.
+signal.signal(signal.SIGINT, signal.SIG_DFL)
 server = subprocess.Popen(
     [sys.executable, "-c", program, "-D", data, "-F"],
     stdout=subprocess.PIPE,
@@ -129,8 +131,9 @@ class TestStopServersOfDeadRuns:
         assert stop_servers_of_dead_runs(tmp_path) == [dead.data]
         assert live.server_runs
 
+    @pytest.mark.parametrize("folder", ["pytest-2", "pytest-2/popen-gw0"])
     def test_a_process_that_prepares_for_a_server_clears_dead_runs_and_takes_its_lock(
-        self, tmp_path, start_run
+        self, tmp_path, start_run, folder
     ):
         """
         GIVEN a dead run with a server
@@ -139,27 +142,28 @@ class TestStopServersOfDeadRuns:
         """
         dead = start_run("pytest-1")
         dead.kill()
-        own = tmp_path / "pytest-2"
-        own.mkdir()
+        own = tmp_path / folder
+        own.mkdir(parents=True)
 
-        assert prepare_for_server(own, tmp_path) == [dead.data]
+        assert prepare_for_server(own) == [dead.data]
         with (own / OWNER_LOCK).open() as lock, pytest.raises(BlockingIOError):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
     def test_a_process_that_got_the_pid_of_a_server_is_left_alone(self, tmp_path, start_run):
         """
-        GIVEN a dead run whose server is gone, and another program that now has its pid
+        GIVEN a dead run whose server is gone, and a server of other data that now has its pid
         WHEN the servers of dead runs are stopped
         THEN nothing is stopped
         """
         dead = start_run("pytest-1")
         dead.kill()
         os.kill(dead.server_pid, signal.SIGKILL)
-        with subprocess.Popen([sys.executable, "-c", _SLEEP]) as other:  # noqa: S603 - fixed argv
+        command = [sys.executable, "-c", _SLEEP, "-D", tmp_path / "other", "-F"]
+        with subprocess.Popen(command) as other:  # noqa: S603 - fixed argv, no shell
             (dead.data / "postmaster.pid").write_text(f"{other.pid}\n")
             try:
                 assert stop_servers_of_dead_runs(tmp_path) == []
-                assert other.poll() is None, "the program must not get a signal"
+                assert other.poll() is None, "the other server must not get a signal"
             finally:
                 other.kill()
 

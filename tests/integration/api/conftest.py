@@ -16,7 +16,6 @@ from slowapi.errors import RateLimitExceeded
 from sqlalchemy import event
 from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
-from xdist import is_xdist_worker
 
 from api.config import get_settings
 from api.db.models import (  # noqa: F401 - models required for SQLModel.metadata.create_all
@@ -567,9 +566,7 @@ def postgresql_proc(request, tmp_path_factory):
     for the plugin's own fixtures gets this server too. The servers of killed runs are stopped
     first, because macOS has 32 shared memory segments and each server holds one.
     """
-    base_temp = tmp_path_factory.getbasetemp()
-    run = base_temp.parent if is_xdist_worker(request) else base_temp
-    prepare_for_server(base_temp, run.parent)
+    prepare_for_server(tmp_path_factory.getbasetemp())
     return request.getfixturevalue("postgresql_server")
 
 

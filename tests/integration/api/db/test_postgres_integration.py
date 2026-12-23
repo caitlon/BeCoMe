@@ -22,7 +22,6 @@ from sqlalchemy import create_engine, delete, event, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import scoped_session, sessionmaker
 from sqlmodel import Session, select
-from xdist import is_xdist_worker
 
 from api.db.error_text import format_exception_safely
 from api.db.models import (
@@ -50,7 +49,12 @@ from api.services.project_service import ProjectService
 from api.services.user_service import UserService
 from tests.shared.database_errors import SENTINEL
 from tests.shared.helpers import add_project
-from tests.shared.postgres_servers import OWNER_LOCK, running_servers, stop_servers_of_dead_runs
+from tests.shared.postgres_servers import (
+    OWNER_LOCK,
+    folder_of_runs,
+    running_servers,
+    stop_servers_of_dead_runs,
+)
 from tests.shared.sentry_capture import event_builder_client
 
 # Skip all tests in this module if PostgreSQL is not installed
@@ -104,7 +108,7 @@ class TestServerOfTheProcess:
         assert _data_folder(postgresql) == _data_folder(postgresql_with_schema)
 
     def test_a_running_process_keeps_its_server(
-        self, request, postgresql, postgresql_proc, tmp_path_factory
+        self, postgresql, postgresql_proc, tmp_path_factory
     ):
         """
         GIVEN the server of this process, the only one in its base temp folder
@@ -118,8 +122,7 @@ class TestServerOfTheProcess:
         assert (base_temp / OWNER_LOCK).is_file()
 
         # WHEN
-        run = base_temp.parent if is_xdist_worker(request) else base_temp
-        stop_servers_of_dead_runs(run.parent)
+        stop_servers_of_dead_runs(folder_of_runs(base_temp))
 
         # THEN
         assert running_servers(base_temp) == servers
