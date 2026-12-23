@@ -37,9 +37,12 @@ vi.mock('@/components/assistant/AssistantPrivacyCard', () => ({
   },
 }));
 
+// Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
+const signOut = vi.hoisted(() => ({ register: vi.fn() }));
 // The panel's own user: the forget-project hook reads it through useAuth.
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'u1' } }),
+  registerSignOutListener: signOut.register,
 }));
 
 describe('components/assistant build gate', () => {
@@ -51,6 +54,7 @@ describe('components/assistant build gate', () => {
     triggers.threw.clear();
     guideFails = false;
     sentry.captureException.mockClear();
+    signOut.register.mockClear();
     // A fresh module instance per test: every export below is computed once
     // from `enabled` at module scope, so re-reading any of them after
     // vi.stubEnv requires re-evaluating the module, exactly like
@@ -101,6 +105,25 @@ describe('components/assistant build gate', () => {
       const { AssistantEntry } = await import('@/components/assistant');
 
       expect(AssistantEntry).toBeNull();
+    });
+  });
+
+  describe('the sign-out listener', () => {
+    it.each(['', 'TRUE', undefined])('is not registered when VITE_ASSISTANT_ENABLED is "%s"', async (value) => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', value);
+
+      await import('@/components/assistant');
+
+      expect(signOut.register).not.toHaveBeenCalled();
+    });
+
+    it('clears the stored conversations, registered as the module loads when enabled', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+
+      await import('@/components/assistant');
+      const { clearAssistantHistory } = await import('@/components/assistant/history-storage');
+
+      expect(signOut.register).toHaveBeenCalledExactlyOnceWith(clearAssistantHistory);
     });
   });
 

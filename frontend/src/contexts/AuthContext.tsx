@@ -46,10 +46,11 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 const signOutListeners = new Set<() => void>();
 
 /**
- * Subscribes to every transition into the unauthenticated state: an explicit
- * sign-out, an expired session, and a session probe refused with 401/403. Lets
- * a feature that holds per-user state outside this context drop it without
- * this file knowing the feature exists. Returns the unsubscribe function.
+ * Subscribes to every transition that ends an account's session in this tab: an
+ * explicit sign-out, here or in another tab, an expired session, a session probe
+ * refused with 401/403, and a probe that finds another account. Lets a feature
+ * that holds per-user state outside this context drop it without this file
+ * knowing the feature exists. Returns the unsubscribe function.
  */
 export function registerSignOutListener(listener: () => void): () => void {
   signOutListeners.add(listener);
@@ -104,12 +105,14 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   }, []);
 
   // The probe found a signed-in session. Query keys are not scoped to a user, so another
-  // account's cached data must go before this tab shows the new one; the same user keeps the
-  // cache. writeSeq is the profile-write count when the probe started.
+  // account's cached data must go before this tab shows the new one, and the account held so
+  // far has signed out for the listeners; the same user keeps the cache. writeSeq is the
+  // profile-write count when the probe started.
   const settleSignedIn = useCallback((userData: User, writeSeq: number) => {
     const held = userRef.current;
     if (held !== null && held.id !== userData.id) {
       queryClient.clear();
+      notifySignOutListeners();
     }
     // The probe settles at an arbitrary moment, possibly while a prerendered page
     // is still hydrating. A transition keeps React from answering a plain update
@@ -197,7 +200,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // A sign-out in another tab ends this session too, with no request: the server session is
   // already gone, and a tab that still showed the account would keep its cached queries and
   // the assistant's conversation. A sign-in in another tab replaces the session cookie, so
-  // this tab re-reads it; the assistant's user-switch reset then drops another user's history.
+  // this tab re-reads it; finding another account notifies the sign-out listeners.
   useEffect(() => {
     const channel = openAuthBroadcast((type) => {
       if (type === 'signed-out') {

@@ -2,12 +2,12 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { Storage } from 'happy-dom';
 import i18n from '@/i18n';
-import { STORAGE_PREFIX, removeAssistantProjectHistory } from '@/components/assistant/history-storage';
 import {
   clearAssistantHistory,
-  useAssistantChat,
-  type AssistantMessage,
-} from '@/components/assistant/useAssistantChat';
+  STORAGE_PREFIX,
+  removeAssistantProjectHistory,
+} from '@/components/assistant/history-storage';
+import { useAssistantChat, type AssistantMessage } from '@/components/assistant/useAssistantChat';
 import type { AssistantSseEvent } from '@/components/assistant/sse';
 import {
   HttpError,

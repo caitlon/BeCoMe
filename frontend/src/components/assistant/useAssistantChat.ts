@@ -4,7 +4,7 @@ import { HttpError, RateLimitError, StreamIncompleteError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import type { AnswerChecks, ChatTurn, SourceRef, TurnTiming } from "@/types/api";
 import { streamAssistantMessage } from "./assistant-api";
-import { generationOf, STORAGE_BASE, storageKeyFor } from "./history-storage";
+import { currentHistoryEpoch, generationOf, storageKeyFor } from "./history-storage";
 import { isRecord } from "./message-shape";
 import { readAssistantSseStream, type AssistantSseEvent } from "./sse";
 
@@ -35,11 +35,6 @@ export interface AssistantMessage {
 const MAX_HISTORY_ENTRIES = 20;
 // The list kept in memory, and the same number is what is stored.
 const MAX_MESSAGES = 40;
-
-// Bumped by clearAssistantHistory(). A thread remembers the value it was loaded
-// under and stops writing once that value is out of date, so a sign-out cannot be
-// undone by a hook that is still mounted when it happens.
-let historyEpoch = 0;
 
 interface Thread {
   readonly key: string;
@@ -93,7 +88,7 @@ function loadMessages(key: string): AssistantMessage[] {
 
 // Storage that is blocked, full or absent must never throw out of the hook.
 function saveMessages({ key, messages, epoch, generation }: Thread): void {
-  if (epoch !== historyEpoch || generation !== generationOf(key)) return;
+  if (epoch !== currentHistoryEpoch() || generation !== generationOf(key)) return;
   try {
     if (messages.length === 0) {
       window.sessionStorage.removeItem(key);
@@ -102,22 +97,6 @@ function saveMessages({ key, messages, epoch, generation }: Thread): void {
     }
   } catch {
     // The conversation simply is not kept across a reload.
-  }
-}
-
-/** Removes the conversations of every user and project, for sign-out. */
-export function clearAssistantHistory(): void {
-  historyEpoch += 1;
-  try {
-    const storage = window.sessionStorage;
-    const keys: string[] = [];
-    for (let i = 0; i < storage.length; i += 1) {
-      const key = storage.key(i);
-      if (key?.startsWith(`${STORAGE_BASE}:`)) keys.push(key);
-    }
-    keys.forEach((key) => storage.removeItem(key));
-  } catch {
-    // Nothing was stored that could be cleared.
   }
 }
 
@@ -273,7 +252,7 @@ export function useAssistantChat({
   const [thread, setThread] = useState<Thread>(() => ({
     key: storageKey,
     messages: loadMessages(storageKey),
-    epoch: historyEpoch,
+    epoch: currentHistoryEpoch(),
     generation: generationOf(storageKey),
     writes: 0,
   }));
@@ -289,7 +268,7 @@ export function useAssistantChat({
     current = {
       key: storageKey,
       messages: loadMessages(storageKey),
-      epoch: historyEpoch,
+      epoch: currentHistoryEpoch(),
       generation: generationOf(storageKey),
       writes: 0,
     };

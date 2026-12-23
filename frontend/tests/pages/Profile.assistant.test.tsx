@@ -25,6 +25,7 @@ vi.mock('@/hooks/use-toast', () => ({
 
 const mockUser = createUser({ first_name: 'John', last_name: 'Doe' });
 vi.mock('@/contexts/AuthContext', () => ({
+  registerSignOutListener: () => () => {},
   useAuth: () => ({
     user: mockUser,
     isLoading: false,

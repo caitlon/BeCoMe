@@ -485,6 +485,31 @@ describe('AuthContext', () => {
       expect(listener).not.toHaveBeenCalled()
     })
 
+    it('fires once when a probe finds another account, and not for the same one', async () => {
+      vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
+      const listener = vi.fn()
+      track(registerSignOutListener(listener))
+
+      const { result } = renderHook(() => useAuth(), { wrapper: AuthTestProviders })
+      await waitFor(() => {
+        expect(result.current.isAuthenticated).toBe(true)
+      })
+
+      await act(async () => {
+        await result.current.refreshUser()
+      })
+
+      expect(listener).not.toHaveBeenCalled()
+
+      vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '2' }))
+      await act(async () => {
+        await result.current.refreshUser()
+      })
+
+      expect(result.current.user?.id).toBe('2')
+      expect(listener).toHaveBeenCalledTimes(1)
+    })
+
     it('stops calling a listener once it is unsubscribed', async () => {
       vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
       vi.mocked(api.logout).mockResolvedValue(undefined)
