@@ -10,9 +10,14 @@ function Boom(): never {
   throw new Error('render explosion');
 }
 
+function Fail({ message }: { readonly message: string }): never {
+  throw new Error(message);
+}
+
 describe('ErrorBoundary', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.mocked(Sentry.captureException).mockClear();
   });
 
   afterEach(async () => {
@@ -181,5 +186,41 @@ describe('ErrorBoundary', () => {
     rerender(page('/b'));
 
     expect(screen.getByText('custom fallback')).toBeInTheDocument();
+  });
+
+  it('reports the same failure once across resets, and tells onError each time', () => {
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const onError = vi.fn();
+    const page = (resetKey: string) => (
+      <ErrorBoundary fallback={null} resetKey={resetKey} onError={onError}>
+        <Boom />
+      </ErrorBoundary>
+    );
+    const { rerender } = render(page('/a'));
+
+    rerender(page('/b'));
+
+    const logged = errorSpy.mock.calls.filter((call) => call[0] === '[ERROR] React rendering error');
+    expect(logged).toHaveLength(1);
+    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a different failure after a reset', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = (resetKey: string, message: string) => (
+      <ErrorBoundary fallback={null} resetKey={resetKey}>
+        <Fail message={message} />
+      </ErrorBoundary>
+    );
+    const { rerender } = render(page('/a', 'first failure'));
+
+    rerender(page('/b', 'second failure'));
+
+    expect(Sentry.captureException).toHaveBeenCalledTimes(2);
+    expect(Sentry.captureException).toHaveBeenLastCalledWith(
+      expect.objectContaining({ message: 'second failure' }),
+      expect.anything()
+    );
   });
 });
