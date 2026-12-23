@@ -246,7 +246,10 @@ without calling any model.
   answer, which headings and bold titles share. At the start of a paragraph or a heading,
   `**1. Title**`, `**1.** Title`, `***1.*** Title`, `__2.__ Title`, `## 1. Intro` and
   `### **2.** Method` count when the number is 1, or equals the last title number that counted or is
-  one more, and text follows the number. Emphasis counts only when it opens and closes around the
+  one more, and text follows the number. A heading may also start with the number of a section, such
+  as `### 1.1 Lower bound`, before a word. It counts when it is all ones, opens a level below the last title number
+  that counted, or is one more than it on one level with ones below: `1.2` and `2.1` after `1.1`, and
+  not `1.3`. Emphasis counts only when it opens and closes around the
   number: `**1. Million` and `*1. Million` never close, so the number is checked, and a lone
   `**1.**`, or one that runs into punctuation (`**1.**-5`), has no title text. Any other number,
   such as a lone `**7.** Million`, is checked, and so is one that starts a paragraph or a heading
@@ -357,11 +360,18 @@ is read as 5 000.
 A space may group thousands: the plain one, a no-break one, or one of a fixed width such as the
 thin, the figure or the punctuation space (U+2000 to U+200A and U+205F), also when it is written as
 a character reference (`40&thinsp;000`). The panel renders no LaTeX, but the check reads how LaTeX
-parts the digits of a number. Before a group of three digits `\,`, `{\,}`, `\:`, `\;` and a backslash
-with a space are such a space, so `$40\,000$` is 40 000. `{,}` is a comma, and the number has the
-values that a plain one gives it, so `$6{,}45$` is 6.45, and `$40{,}000$` passes when the data holds 40 000 or, as `40,000` does,
-40. A `\,` before other digits is a comma too, as the panel shows it. The warning names such a number
-with a plain space or comma.
+parts the digits of a number. Before a group of three digits `\,`, `{\,}`, `\:`, `\;` and a
+backslash with a space are such a space, so `$40\,000$` is 40 000. `{,}` is a comma, and the number
+has the values that a plain one gives it, so `$6{,}45$` is 6.45, and `$40{,}000$` passes when the
+data holds 40 000 or, as `40,000` does, 40. A `\,` before other digits is a comma too, as the panel
+shows it. The warning names such a number with a plain space or comma.
+
+A mark of size right after a number belongs to it: `k` and `tis.` for thousands, `M`, `mil.`, `mio`,
+`mln` and `mn` for millions, `bn`, `mld.` and `mrd` for billions (`_SIZES`). The data supports
+`250k` when it holds 250 or a value that rounds to 250 thousand, and a source that writes `250k`
+states both. The `x` of a multiple before a word (`7x higher`) is no part of a unit either, so the 7
+is checked. The list is closed. `K`, `B` and `m` stay out of it, because `4K` and `9B` are parts of
+names and `5m` is a length or a time, and so does a number after a word and a hyphen (`GPT-4k`).
 
 After a word, a hyphen and digits, two or more groups of thousands may be one number with those
 digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, in the answer
@@ -369,7 +379,7 @@ and in a source, and when only 128 000 is supported, the report names the 4 alon
 only read whole with one group (`peak-3 500`), before a group that starts with 0 (`peak-3 000 000`),
 after the name of a currency, and after a word that follows a number (`5 mil-7 500 000`).
 
-A number next to a letter or an underscore is not checked, so that a unit, a model name or an
+Any other number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
 such a word and a space is checked (`Q3 250 000`). The name of a currency is one exception (the ones
 `_CURRENCY_NAMES` lists, with k, m or t before them, in any case beside a digit, except `sek` in

@@ -812,7 +812,7 @@ class TestWhichNumbersTheReaderBreaks:
         heading = list_numbering._TitleBlock("1. a", heading=True, children=children)
 
         assert list_numbering._title_number(paragraph) is None
-        assert list_numbering._title_number(heading) == (0, "1")
+        assert list_numbering._title_number(heading) == (0, "1", 2)
 
     @pytest.mark.parametrize(
         "answer",

@@ -311,6 +311,19 @@ _CURRENCY_BEFORE = re.compile(rf"(?<!{_PURE_LETTER}){_CURRENCY_BESIDE}\Z")
 _CURRENCY_BEHIND = re.compile(rf"{_CURRENCY_BESIDE}(?!{_PURE_LETTER}|\d)")
 _CURRENCY_AND_DIGITS = re.compile(rf"{_CURRENCY_BESIDE}\d+")
 _CURRENCY_NAME_LENGTH = 4
+# The marks of size written right after a number (``250k``, ``75mil.``), and the power of ten each
+# stands for: a closed list, English and Czech. ``K``, ``B`` and ``m`` are left out: ``4K`` and
+# ``9B`` are parts of names, and ``5m`` are metres or minutes.
+_SIZES = {
+    **dict.fromkeys(("k", "tis"), 3),
+    **dict.fromkeys(("M", "mil", "mio", "mln", "mn"), 6),
+    **dict.fromkeys(("bn", "mld", "mrd"), 9),
+}
+# Such a mark, or the ``x`` of a multiple before a word (``7x higher``), which changes no value.
+_SIZE_BEHIND = re.compile(rf"(?:{'|'.join(_SIZES)})(?!{_WORD_CHAR})|x(?=[^\S\n]+{_PURE_LETTER})")
+# A word and a hyphen before a number with such a letter: a name (``GPT-4k``), and no range, whose
+# first part starts with a digit (``250k-300k``).
+_NAME_AND_HYPHEN = re.compile(rf"(?<!{_WORD_CHAR}){_LETTER}{_WORD_CHAR}*[{_HYPHENS}]\Z")
 # The units with a capital first that stand between a number and a hyphen (``5 MW-7``). A unit that
 # is not here is one when the second number has it too.
 _CAPITAL_UNITS = frozenset(
@@ -486,11 +499,14 @@ class _Token:
         is grounded when all numbers of any one reading are.
     :ivar parts: The two numbers that the token is when its first digits end the word before it
         (see :func:`_parts_after_word`), or nothing.
+    :ivar power: The power of ten its mark of size stands for (see ``_SIZES``): 3 for ``250k``,
+        which is 250 or 250 000.
     """
 
     written: str
     readings: list[list[Decimal]]
     parts: "tuple[_Token, ...]" = ()
+    power: int = 0
 
     @property
     def spellings(self) -> list[str]:
@@ -681,6 +697,20 @@ def _is_glued(text: str, start: int) -> bool:
     return not _CURRENCY_BEFORE.search(text, max(0, start - _CURRENCY_NAME_LENGTH), start)
 
 
+def _size_behind(text: str, start: int, end: int) -> str:
+    """Give the mark of size right after a number, or nothing.
+
+    :param text: The scanned text.
+    :param start: Index of the number's first digit.
+    :param end: Index after its last one.
+    :return: ``k`` for ``250k``; nothing for ``8mm``, for a longer word and for a name (``GPT-4k``).
+    """
+    found = _SIZE_BEHIND.match(text, end)
+    if not found or _NAME_AND_HYPHEN.search(text, max(0, start - _WORD_AND_HYPHEN_LENGTH), start):
+        return ""
+    return found[0]
+
+
 def _parts_after_word(text: str, match: re.Match[str]) -> tuple[_Token, ...]:
     """Read a number whose first digits may end the word before it, as in ``gpt-4 128 000``.
 
@@ -709,8 +739,8 @@ def _scan_numbers(text: str) -> list[_Token]:
     """Find the numbers in a text.
 
     A token next to a letter or an underscore (``Qwen3``, ``1st``, ``H2O``), unless the letter
-    belongs to the name of a currency (``CZK5 000``, ``5000CZK``), is not a
-    number. The answer reaches this scan with the underscores that the chat panel takes for
+    belongs to the name of a currency (``CZK5 000``, ``5000CZK``) or is a mark of size
+    (``250k``, see ``_SIZES``), is not a number. The answer reaches this scan with the underscores that the chat panel takes for
     emphasis marks already taken out (see :func:`_underscore_marks`), so the underscore that is
     left next to a number is one that cannot be one: ``a_1``, ``x_2027``, ``foo_7000_bar``. The
     number after such a word and a space is one of its own (``Q3 250 000``, see
@@ -732,7 +762,8 @@ def _scan_numbers(text: str) -> list[_Token]:
         if _is_glued(text, start):
             continue
         glued = end < len(text) and _LETTER_OR_UNDERSCORE.match(text[end])
-        if glued and not _CURRENCY_BEHIND.match(text, end):
+        size = _size_behind(text, start, end) if glued else ""
+        if glued and not size and not _CURRENCY_BEHIND.match(text, end):
             continue
         if _RAISED_ORDINAL.match(text, end):
             continue
@@ -740,9 +771,10 @@ def _scan_numbers(text: str) -> list[_Token]:
         form = str(match.lastgroup)
         tokens.append(
             _Token(
-                written=text[start - 1 : end] if negative else match[0],
+                written=text[start - negative : end] + size,
                 readings=_readings(form, match[0], negative),
                 parts=_parts_after_word(text, match),
+                power=_SIZES.get(size, 0),
             )
         )
     return tokens
@@ -2557,6 +2589,12 @@ def _places(number: Decimal) -> int:
     return max(0, -exponent) if isinstance(exponent, int) else 0
 
 
+def _shifted(value: Decimal, power: int) -> Decimal:
+    """Multiply a value by a power of ten without rounding it, as ``scaleb`` does to 28 digits."""
+    sign, digits, exponent = value.as_tuple()
+    return Decimal((sign, digits, int(exponent) + power))
+
+
 def _quantized(value: Decimal, places: int, rounding: str) -> Decimal:
     """Round a value to a number of decimals without any loss of digits.
 
@@ -2565,7 +2603,8 @@ def _quantized(value: Decimal, places: int, rounding: str) -> Decimal:
     :param rounding: A :mod:`decimal` rounding mode.
     :return: The rounded value.
     """
-    context = Context(prec=len(value.as_tuple().digits) + places + 2, rounding=rounding)
+    digits = max(len(value.as_tuple().digits), value.adjusted() + 1)
+    context = Context(prec=digits + places + 2, rounding=rounding)
     return value.quantize(Decimal(1).scaleb(-places), context=context)
 
 
@@ -2624,35 +2663,41 @@ class _Grounding:
             for read in (_decode(text, every) for text in cleaned)
         )
         self._values = {
-            number
+            _shifted(number, power)
             for text in unmarked
             for token in _scan_numbers(text)
             for each in (token, *token.parts)
+            for power in {0, each.power}
             for reading in each.readings
             for number in reading
         }
-        self._by_places: dict[int, set[Decimal]] = {}
+        self._by_places: dict[tuple[int, int], set[Decimal]] = {}
 
-    def covers(self, number: Decimal) -> bool:
+    def covers(self, number: Decimal, power: int = 0) -> bool:
         """Tell whether some grounding value rounds or truncates to the number.
 
         :param number: A number from the answer; the decimals it was written with
             decide how coarsely the grounding values are compared.
+        :param power: The power of ten the number is written in: 3 for the 250 of ``250k``.
         :return: True when a value, quantized to those decimals, equals the number
             under round-half-up or under truncation.
         """
         places = _places(number)
-        if places not in self._by_places:
-            self._by_places[places] = {
-                _quantized(value, places, rounding)
+        if (places, power) not in self._by_places:
+            self._by_places[places, power] = {
+                _quantized(_shifted(value, -power), places, rounding)
                 for value in self._values
                 for rounding in (ROUND_HALF_UP, ROUND_DOWN)
             }
-        return number in self._by_places[places]
+        return number in self._by_places[places, power]
 
     def _holds(self, token: _Token) -> bool:
         """Tell whether the texts hold every number of some reading of a token."""
-        return any(all(map(self.covers, reading)) for reading in token.readings)
+        return any(
+            all(self.covers(number, power) for number in reading)
+            for power in {0, token.power}
+            for reading in token.readings
+        )
 
     def missing(self, token: _Token) -> list[str]:
         """List what no text supports of a number of the answer.
@@ -2775,8 +2820,8 @@ def find_ungrounded_numbers(
     bracket, a separator, an operator, a run that opens emphasis; see :func:`_is_signed`), and
     never one that sits next to a letter or an underscore, so a number glued to a unit
     (``8mm``, ``5 000km``, ``12.5m2``) is not checked. The name of a currency
-    (``_CURRENCY_NAMES``) is the exception: ``CZK5 000`` is 5 000 and ``5000CZK`` is
-    5000.
+    (``_CURRENCY_NAMES``) and a mark of size (``_SIZES``) are the exceptions: ``CZK5 000`` is 5 000,
+    ``5000CZK`` is 5000, and ``250k`` is grounded by 250 and by 250 000.
     A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered letter
     are no letters beside a number, on either side: ``100\u00b2`` is 100, ``7000\u00b9 CZK`` 7000
     and ``10\u207b\u2075`` 10, while ``m\u00b2`` and ``H\u2082O`` hold no number. A raised ordinal

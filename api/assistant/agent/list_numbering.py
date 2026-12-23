@@ -120,6 +120,10 @@ _INDENTED_CODE = re.compile(r"(?: {4}|\t)")
 _BEFORE_MARKER = re.compile(r"[ \t>]*")
 _BULLET_MARKER = re.compile(r"[-+*](?=[ \t]|\Z)")
 _ORDERED_MARKER = re.compile(r"([0-9]{1,9})([.)])(?=[ \t]|\Z)")
+# The number of a section below the first level, at the start of a heading: ``1.2``, ``1.2.``, ``1.2.3``.
+_SECTION_NUMBER = re.compile(r"([0-9]{1,2}(?:\.[0-9]{1,2}){1,2})\.?(?=[ \t]|\Z)")
+# The text after it starts with a word, so that a value (``### 1.1 %``) is no number of a section.
+_SECTION_TEXT = re.compile(r"[ \t*_\"'(\u201c\u201e\u00ab]*[^\W\d_]")
 _MARK_OR_INDENT = re.compile(
     rf" {{4}}| *(?:\t|>|{_BULLET_MARKER.pattern}|{_ORDERED_MARKER.pattern})"
 )
@@ -1010,7 +1014,7 @@ def _opens_and_closes_on_one_line(children: list[Token], start: int) -> bool:
     return True
 
 
-def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
+def _title_number(block: _TitleBlock) -> tuple[int, str, int] | None:
     """Read the number a title starts with.
 
     A model numbers its sections in the text: ``**1. Title**``, ``**1.** Title``, ``## 1. Intro``.
@@ -1029,11 +1033,12 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     direction. The text after the number is read as the block holds it, with the marks of the
     emphasis that closes right after the number taken off, not as the parser trims the line,
     because the panel shows what stands there: a no-break space after ``1.`` makes it part of a
-    word.
+    word. A heading may also start with the number of a section below the first level, before a
+    word (``### 1.2 Peak``).
 
     :param block: The paragraph or heading.
-    :return: How many characters of emphasis come before the number and the number as written;
-        None for no title number.
+    :return: How many characters of emphasis come before the number, the number as written, and
+        its length with the closing mark; None for no title number.
     """
     run = _emphasis_run(block.children)
     if run is None:
@@ -1045,6 +1050,8 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     if offset and not _opens_and_closes_on_one_line(children, index):
         return None
     found = _ORDERED_MARKER.match(children[index].content)
+    section = None if found or not block.heading else _SECTION_NUMBER.match(children[index].content)
+    found = found or section
     if not found:
         return None
     ends = found.end() == len(children[index].content)
@@ -1053,7 +1060,9 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     text = tail.rstrip().removesuffix("\\")
     if tail[:1] not in (" ", "\t") or all(char in "*_" or char.isspace() for char in text):
         return None
-    return offset, found[1]
+    if section and not _SECTION_TEXT.match(text):
+        return None
+    return offset, found[1], len(found[0])
 
 
 @dataclass(frozen=True)
@@ -1113,7 +1122,7 @@ class _MarkerReader:
         self.ordinal = ordinal
         self.date = date
         self.markers: list[_Marker] = []
-        self.last_title: int | None = None
+        self.last_title: tuple[int, ...] = ()
         self.blocked: set[int] = set()
 
     def _add(self, number: int, start: int, stop: int, numbering: bool) -> None:
@@ -1175,14 +1184,32 @@ class _MarkerReader:
         read = _title_number(block)
         if read is None:
             return
-        offset, digits = read
-        value = int(digits)
-        last = self.last_title
-        counted = value == 1 or (last is not None and value in (last, last + 1))
+        offset, digits, length = read
+        value = tuple(map(int, digits.split(".")))
+        counted = self._goes_on(value)
+        if not counted and len(value) > 1:
+            return
         start = position + offset
         if counted and not _starts_date(self.date, line, start):
             self.last_title = value
-        self._add(number, start, start + len(digits) + 1, counted)
+        self._add(number, start, start + length, counted)
+
+    def _goes_on(self, value: tuple[int, ...]) -> bool:
+        """Tell whether a title number goes on from the last one that counted, or starts at 1.
+
+        :param value: The number of each level: 1 and 2 for ``1.2``.
+        :return: For a number of one level, whether it is 1, the last one or one more. For a number
+            of several, whether it is all ones, opens a level below the last number, or is one more
+            on one of its levels, with ones below.
+        """
+        last = self.last_title
+        if len(value) == 1:
+            return value == (1,) or (bool(last) and value[0] in (last[0], last[0] + 1))
+        ones = (1,) * len(value)
+        return value in (ones, (*last, 1)) or any(
+            value == (*last[:level], last[level] + 1, *ones[level + 1 :])
+            for level in range(len(last))
+        )
 
 
 def _starts_date(date: re.Pattern[str], line: str, start: int) -> bool:
@@ -1233,7 +1260,8 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
 
     A number is numbering where the panel shows list numbering (see :class:`_ListReader`), and a
     title number is numbering by the same kind of rule on a chain of its own: it is 1, or equals
-    or is one more than the number of the last title that counted (see :func:`_title_number`).
+    or is one more than the number of the last title that counted (see :func:`_title_number`). The
+    number of a section in a heading (``1.2``) goes on from the last one on any of its levels.
     Only a title that counted moves the chain, so a number the check reports
     (``**7.** Million``) never makes the next one numbering, and neither does a number kept
     whole because a dotted date starts at it (``## 1. 2. 2027``), which is left for the check
@@ -1284,7 +1312,7 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
         if number not in reader.blocked:
             reader.read_line(number, items.get(number, []), titles.get(number))
         if number in titles and titles[number] is None:
-            reader.last_title = None
+            reader.last_title = ()
     return reader.markers
 
 

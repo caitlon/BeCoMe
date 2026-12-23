@@ -2628,3 +2628,98 @@ class TestUnknownCitations:
         THEN only the bracket is named
         """
         assert unknown_citations("See [9](https://example.org/a).", {1}) == ["[9]"]
+
+
+class TestSizeMarks:
+    """A number with a mark of size right after it is read, as written or multiplied out."""
+
+    @pytest.mark.parametrize(
+        ("answer", "reported", "value"),
+        [
+            ("It costs 250k CZK.", "250k", "250 000"),
+            ("It costs 5tis. K\u010d.", "5tis", "5000"),
+            ("It costs 3M CZK.", "3M", "3,000,000"),
+            ("It costs 75mil. K\u010d.", "75mil", "75000000"),
+            ("It costs 75mio EUR.", "75mio", "75000000"),
+            ("It costs 75mln z\u0142.", "75mln", "75000000"),
+            ("It costs \u20ac5mn.", "5mn", "5000000"),
+            ("It costs \u20ac7.5bn.", "7.5bn", "7500000000"),
+            ("It costs 7,5mld. K\u010d.", "7,5mld", "7500000000"),
+            ("It costs 2mrd CZK.", "2mrd", "2000000000"),
+        ],
+    )
+    def test_the_number_or_the_value_it_stands_for_supports_it(
+        self, answer: str, reported: str, value: str
+    ):
+        """
+        GIVEN an answer with a mark of size right after a number
+        WHEN it is checked against nothing, the number, the value and ten times the value
+        THEN the number and the value support it, and the report names it with its mark
+        """
+        written = "".join(char for char in reported if not char.isalpha())
+
+        assert find_ungrounded_numbers(answer, []) == [reported]
+        assert find_ungrounded_numbers(answer, [written]) == []
+        assert find_ungrounded_numbers(answer, [value]) == []
+        assert find_ungrounded_numbers(answer, [f"{value}0".replace(" ", "")]) == [reported]
+
+    def test_a_rounded_value_supports_it(self):
+        """
+        GIVEN 7.5bn in an answer and a longer value in the data
+        WHEN the value rounds or shortens to it, and when it does not
+        THEN only the first supports it
+        """
+        assert find_ungrounded_numbers("It costs 7.5bn.", ["7 532 000 000"]) == []
+        assert find_ungrounded_numbers("It costs 7.5bn.", ["7 632 000 000"]) == ["7.5bn"]
+
+    def test_a_source_with_such_a_mark_states_both(self):
+        """
+        GIVEN a source that writes 250k
+        WHEN an answer writes the value out, and the number alone
+        THEN both are supported
+        """
+        assert find_ungrounded_numbers("It is 250 000 or 250.", ["250k"]) == []
+
+    def test_a_long_number_keeps_all_its_digits(self):
+        """
+        GIVEN a number of 40 digits
+        WHEN it is checked against itself and against one that differs in the last digit
+        THEN only itself supports it
+        """
+        number = "1234567890" * 4
+
+        assert find_ungrounded_numbers(number, [number, "250k"]) == []
+        assert find_ungrounded_numbers(number, [number[:-1] + "1", "250k"]) == [number]
+
+    @pytest.mark.parametrize("answer", ["It is 7x higher.", "Je 7x vy\u0161\u0161\u00ed."])
+    def test_a_multiple_before_a_word_is_a_number(self, answer: str):
+        """
+        GIVEN a multiple such as 7x before a word
+        WHEN it is checked against nothing and against 7
+        THEN only the second supports it
+        """
+        assert find_ungrounded_numbers(answer, []) == ["7x"]
+        assert find_ungrounded_numbers(answer, ["7"]) == []
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "A 4K screen",
+            "GPT-4k",
+            "a 9B model",
+            "5m wide",
+            "2x",
+            "3x3",
+            "5kg",
+            "5min",
+            "Q3k",
+            "5Mb",
+        ],
+    )
+    def test_a_name_or_a_unit_is_still_left_alone(self, answer: str):
+        """
+        GIVEN a letter that belongs to a name, a unit or a formula
+        WHEN the numbers are checked
+        THEN none is reported
+        """
+        assert find_ungrounded_numbers(answer, []) == []
