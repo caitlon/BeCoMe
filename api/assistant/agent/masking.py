@@ -243,30 +243,37 @@ def read_as_shown(text: str) -> str:
 # Marks for the places where a name may end or begin although a letter stands there. They are
 # noncharacters, which neither ``\w`` nor ``\s`` matches. A sign that folds into letters or digits
 # stands between two ``_SIGN``, what draws nothing is ``_INVISIBLE``, what any other reference
-# decodes to stands between two ``_EDGE``, and underscores at the edge of a word between two
-# ``_EMPHASIS``. ``_EMPHASIS`` also follows an escaped line break or tab, which joins a word too.
+# decodes to stands between two ``_EDGE``, underscores at the edge of a word between two
+# ``_EMPHASIS``, and ``_ESCAPE`` follows an escaped character before a word.
 _SIGN = "\ufdd0"
 _INVISIBLE = "\ufdd1"
 _EDGE = "\ufdd2"
 _EMPHASIS = "\ufdd3"
-_MARKS = (_SIGN, _INVISIBLE, _EDGE, _EMPHASIS)
+_ESCAPE = "\ufdd4"
+_MARKS = (_SIGN, _INVISIBLE, _EDGE, _EMPHASIS, _ESCAPE)
 _MARK = re.compile(f"[{''.join(_MARKS)}]")
 # Inside a word, as in ``assistant_turn``, markdown reads no emphasis.
 _OUTER_UNDERSCORES = re.compile(r"(?<!\w)_+|_+(?!\w)")
 # What :func:`_comparable` drops. It stays until then, so that it keeps an accent from composing.
 _DROPPED = "".join(chr(code) for code, folded in _FOLDED.items() if folded is None)
 _UNSEEN = re.compile(f"[{_INVISIBLE}{_DROPPED}]")
-# A line break or a tab as a repr writes it, before a word: its letter would join that word. The
-# match starts only where a run of backslashes does, which keeps it linear.
-_ESCAPED_BREAK = re.compile(rf"(?<!\\)\\+[nrt](?=[{''.join(_MARKS)}{_DROPPED}]*\w)")
+# A line break, a tab or a no-break space as a repr writes it, before a word: its last letter
+# would join that word. The match starts only where a run of backslashes does, which keeps it
+# linear.
+_ESCAPED = re.compile(
+    rf"(?<!\\)\\+(?:[nrt]|x[0-9a-f]{{2}}|u[0-9a-f]{{4}})(?=[{''.join(_MARKS)}{_DROPPED}]*\w)"
+)
 # What may be a character reference, with what draws nothing inside it.
 _MARKED_REFERENCE = re.compile(f"&{_UNSEEN.pattern}*(?:[#0-9A-Za-z]{_UNSEEN.pattern}*){{1,32}};")
 # The readings of a marked text, each the marks that stay in it. ``_AS_WRITTEN`` is how a text is
-# read with each reference left as it is; only it and its emphasis pair keep an accent after a mark.
+# read with each reference left as it is; only it and its parted forms keep an accent after a mark.
 _AS_WRITTEN = _INVISIBLE + _EDGE
 _UNPARTED = ("", _SIGN, _SIGN + _INVISIBLE, _AS_WRITTEN, _SIGN + _INVISIBLE + _EDGE)
-# Emphasis is parted from a word in readings of their own: a position may hold underscores.
-_READINGS = (*_UNPARTED, *(kept + _EMPHASIS for kept in _UNPARTED))
+# Emphasis and escapes are parted from a word in readings of their own: a position may hold
+# underscores, or a typed backslash and n.
+_PARTED = ("", _EMPHASIS, _ESCAPE, _EMPHASIS + _ESCAPE)
+_READINGS = tuple(kept + parted for parted in _PARTED for kept in _UNPARTED)
+_WITH_ACCENTS = frozenset(_AS_WRITTEN + parted for parted in _PARTED)
 
 
 def _as_drawn(char: str) -> str:
@@ -305,9 +312,9 @@ def _marked(text: str) -> str:
     drawn = {ord(char): _as_drawn(char) for char in set(unified)}
     decoded = _MARKED_REFERENCE.sub(_decoded_between_edges, unified.translate(drawn))
     signs = {ord(char): _set_apart(char) for char in set(decoded)}
-    # The breaks go first: an underscore right after one is at the edge of its word.
-    broken = _ESCAPED_BREAK.sub(rf"\g<0>{_EMPHASIS}", decoded.translate(signs))
-    apart = _OUTER_UNDERSCORES.sub(rf"{_EMPHASIS}\g<0>{_EMPHASIS}", broken)
+    # The escapes go first: an underscore right after one is at the edge of its word.
+    escaped = _ESCAPED.sub(rf"\g<0>{_ESCAPE}", decoded.translate(signs))
+    apart = _OUTER_UNDERSCORES.sub(rf"{_EMPHASIS}\g<0>{_EMPHASIS}", escaped)
     return _comparable(apart)
 
 
@@ -867,7 +874,7 @@ def _reading(marked: str, kept: str) -> tuple[str, list[int]]:
     """Write one reading of a marked text, with some marks left in it.
 
     The other marks are taken out, and an accent that follows a mark too, unless the reading
-    is ``_AS_WRITTEN``, with or without ``_EMPHASIS``.
+    is in ``_WITH_ACCENTS``.
 
     :param marked: A text from :func:`_marked`.
     :param kept: The marks that stay.
@@ -875,7 +882,7 @@ def _reading(marked: str, kept: str) -> tuple[str, list[int]]:
     """
     taken = [f"[{mark}]" for mark in _MARKS if mark not in kept]
     accents = "".join(c for c in set(marked) if unicodedata.category(c).startswith("M"))
-    if accents and kept.replace(_EMPHASIS, "") != _AS_WRITTEN:
+    if accents and kept not in _WITH_ACCENTS:
         taken.append(f"(?<={_MARK.pattern})[{re.escape(accents)}]")
     out = re.compile("|".join(taken) or "(?!)")
     gaps = [found.start() - order for order, found in enumerate(out.finditer(marked))]

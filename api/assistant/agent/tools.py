@@ -357,25 +357,31 @@ def _split_lines(text: str, line_break: re.Pattern[str]) -> tuple[list[str], lis
 def _row_head_end(line: str) -> int | None:
     """Say where the head of a row ends.
 
-    A line that ends in the values is a row as :func:`render_opinions` writes it, unless a
-    count line stands inside its head. Then the head ends at the last values before that
-    count line, so a name that holds the values stays whole, or at the first values if none
-    stand before it. In any other line it ends at the first values.
+    A line that ends in the values is a row as :func:`render_opinions` writes it, and any other
+    line with values holds one, whose head ends at the first of them. A count line inside that
+    head belongs to a block of another form, which a later pass has to find: the head ends at
+    the last values before it, so a name that holds the values stays whole.
 
     :param line: A line under a count line or a row.
-    :return: The end of the head; None for a line that is no row, which ends the block.
+    :return: The end of the head. The end of the row mark when no head stands before the other
+        block, or the values stand below a real line break, so that nothing is replaced and the
+        block goes on. None for a line that is no row, which ends the block.
     """
     if not line.startswith(ROW_MARK):
         return None
+    start = len(ROW_MARK)
     row = _OPINION_ROW.fullmatch(line)
-    inner = _OPINION_COUNT_LINE.search(line, len(ROW_MARK), row.end("head")) if row else None
-    if row and not inner:
-        return row.end("head")
-    values = _VALUES_END.search(line, len(ROW_MARK))
-    if inner:
-        before = list(_VALUES_END.finditer(line, len(ROW_MARK), inner.start()))
-        values = before[-1] if before else values
-    return None if values is None else values.start()
+    values = _VALUES_END.search(line, start)
+    if values is None:
+        return None
+    end = row.end("head") if row else values.start()
+    inner = _OPINION_COUNT_LINE.search(line, start, end)
+    if inner is None:
+        return start if "\n" in line[start:end] else end
+    before = list(_VALUES_END.finditer(line, start, inner.start()))
+    if before:
+        return before[-1].start()
+    return end if row else start
 
 
 def _label_rows(lines: list[str], roster: TurnRoster | None) -> None:
@@ -392,7 +398,7 @@ def _label_rows(lines: list[str], roster: TurnRoster | None) -> None:
         if end is not None:
             row_number += 1
             head = line[len(ROW_MARK) : end]
-            if not EXPERT_LABEL.fullmatch(head):
+            if line.startswith(ROW_HEAD_END, end) and not EXPERT_LABEL.fullmatch(head):
                 label = expert_label(row_number) if roster is None else roster.label_for(head)
                 lines[index] = ROW_MARK + label + line[end:]
         if _ENDS_IN_COUNT_LINE.search(line):

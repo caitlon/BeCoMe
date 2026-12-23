@@ -1305,6 +1305,14 @@ class TestShownText:
                 id="one of two surnames",
             ),
             pytest.param([("Eta", "")], "&Eta;", "&Expert 1;", id="name of an entity"),
+            pytest.param([_ZDENKA], "a\\xa0Zdenka", "a\\xa0Expert 1", id="escaped blank"),
+            pytest.param([_ZDENKA], "a\\u00a0Zdenka", "a\\u00a0Expert 1", id="escaped blank, JSON"),
+            pytest.param(
+                [("Jan Novak", "Unit\\nbeta")],
+                "_Unit\\nbeta_",
+                "_[position of Expert 1]_",
+                id="italic position with a backslash",
+            ),
             pytest.param([("Jan Müller", "")], "Mu&#776;ller", "Expert 1", id="umlaut"),
             pytest.param(
                 [("Jan Müller", "")], "Mu&#776;ller&trade;", "Expert 1TM", id="umlaut, sign"
@@ -1744,6 +1752,33 @@ class TestShownText:
         masked = tracing._mask_text(text, _experts(_ZDENKA))
 
         assert masked == _rows("Expert 2")
+
+    def test_a_decoded_block_quoted_under_a_count_line_is_masked_whole(self):
+        """
+        GIVEN count lines that write their space as a reference, and under the first of them a
+            line that quotes a block of two rows
+        WHEN the string is masked
+        THEN both rows are hidden
+        """
+        quoted = _rows("Alice Moore", "Bob Green", count_line="Number of opinions:&#32;")
+        quoted = quoted.replace("\n", "\\n")
+        text = f"Number of opinions:&#32;1\n- note words\\n{quoted}"
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert "Alice" not in masked
+        assert "Bob" not in masked
+
+    def test_the_text_between_a_row_mark_and_values_on_another_line_stays(self):
+        """
+        GIVEN an escaped line break in a block, and after it a line of real ones whose last
+            holds values
+        WHEN the string is masked
+        THEN no text between them is lost
+        """
+        text = f"Number of opinions: 1\\n- see it\nThe spread is wide.\nBest: {_VALUES}"
+
+        assert tracing._mask_text(text, _experts(_ZDENKA)) == text
 
     def test_a_name_between_two_blocks_on_one_escaped_line_is_masked(self):
         """

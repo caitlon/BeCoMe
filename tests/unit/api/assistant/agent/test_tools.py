@@ -1230,6 +1230,22 @@ class TestMaskOpinionNames:
 
         assert masked == text("Expert 1", "Expert 1", "Expert 2")
 
+    @pytest.mark.parametrize("above", ["", f"- Eve: {_ROW_VALUES}\n"], ids=["count line", "row"])
+    def test_a_quoted_block_under_a_count_line_or_a_row_keeps_its_own_count_line(self, above):
+        """
+        GIVEN a line under a count line, or under a row, that quotes an error whose message is
+            a block of two rows
+        WHEN the text is masked
+        THEN both rows of the quoted block are masked and its count line stays
+        """
+        quoted = repr(ValueError(render_opinions([_opinion("Alice"), _opinion("Bob", "Mayor")])))
+
+        masked = mask_opinion_names(f"Number of opinions: 1\n{above}- Error: {quoted}")
+
+        assert "Alice" not in masked
+        assert "Bob" not in masked
+        assert "Number of opinions: 2\\n- Expert 1: " in masked
+
     def test_opens_a_block_after_a_row_that_ends_in_a_count_line(self):
         """
         GIVEN a row with words and the count line of the next block after its values
