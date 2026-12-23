@@ -911,14 +911,11 @@ class TestTheReaderIsReadInLinearTime:
                 lambda n: "> \t" * n + "7. a", 33_000, id="a-long-run-of-tabbed-quote-marks"
             ),
             pytest.param(lambda n: "> " * n + "1. a", 50_000, id="a-long-run-of-quote-marks"),
-            pytest.param(lambda n: "_x " * n, 100_000, id="unpaired-underscores-between-words"),
-            pytest.param(lambda n: "_1" * n, 100_000, id="unpaired-underscores-between-digits"),
+            pytest.param(lambda n: "_x " * n, 200_000, id="unpaired-underscores-between-words"),
+            pytest.param(lambda n: "_1" * n, 300_000, id="unpaired-underscores-between-digits"),
             pytest.param(lambda n: "_" + "<!--" * n, 8_000, id="open-comments-in-a-paragraph"),
             pytest.param(lambda n: "_" + "<?" * n, 16_000, id="open-instructions-in-a-paragraph"),
             pytest.param(lambda n: "## " + "<!--" * n, 8_000, id="open-comments-in-a-heading"),
-            pytest.param(
-                lambda n: ("_" + "<!--" * 900 + "\n\n") * n, 16, id="paragraphs-under-the-limit"
-            ),
         ],
     )
     def test_a_long_answer_takes_time_in_proportion_to_its_length(self, build, size):

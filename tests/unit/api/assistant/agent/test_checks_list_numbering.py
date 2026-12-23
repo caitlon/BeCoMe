@@ -446,15 +446,24 @@ class TestALongBlockHasNoTitle:
 
         assert find_ungrounded_numbers(answer, []) == reported
 
-    def test_a_long_block_does_not_go_on_the_titles_before_it(self):
+    @pytest.mark.parametrize(
+        ("titles", "reported"),
+        [
+            (["**1. A** b", "**2. C** " + "a" * 4000, "**3. D** b"], ["2", "3"]),
+            (["**1. A** b", "**1. C** " + "a" * 4000, "**2. Million** b"], ["1", "2"]),
+            (["**1. A** b", "*c* " + "a" * 4000, "## 2. Million"], ["2"]),
+            (["**1. A** b", "c " + "a" * 4000, "**2. D** b"], []),
+        ],
+        ids=["a-title", "a-title-that-starts-again", "emphasis", "plain-text"],
+    )
+    def test_no_title_goes_on_from_one_before_a_long_block(self, titles, reported):
         """
-        GIVEN two titles and a block over the limit between them that starts with the next number
+        GIVEN a title, a block over the limit, and a title with the next number
         WHEN the numbers are checked
-        THEN the block's number is checked and the title after it goes on from the one before
+        THEN the number after a block that may have had a title is checked, and one after a
+             paragraph that cannot have one goes on
         """
-        answer = "**1. A** b\n\n**2. C** " + "a" * 4000 + "\n\n**2. D** b"
-
-        assert find_ungrounded_numbers(answer, []) == ["2"]
+        assert find_ungrounded_numbers("\n\n".join(titles), []) == reported
 
 
 class TestNumberingIsReadInLinearTime:

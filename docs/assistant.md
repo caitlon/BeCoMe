@@ -244,17 +244,18 @@ without calling any model.
   number: `**1. Million` and `*1. Million` never close, so the number is checked, and a lone
   `**1.**`, or one that runs into punctuation (`**1.**-5`), has no title text. Any other number,
   such as a lone `**7.** Million`, is checked, and so is the number of a paragraph or a heading of
-  more than 4,000 characters, which is not read for a title. A dotted date that starts at a list
-  marker or at a number the check reads is kept whole, so `9. 11. 1989 padla zeď`,
-  `1. 2. 2027 Kickoff`, `## 12. 3. 2027 Kickoff` and `**12. 3. 2027** zahájení` report nothing, as
-  the date does in a sentence. A date, dotted or ISO, has a day up to 31, a month up to 12 and a
-  year from 1000 to 2199. Digits outside that are numbers to check: `1. 1. 7001` is a list inside
-  a list and reports 7001, and so does `on 1. 1. 7001`, along with the 1. Within those bounds
-  nothing tells a date from such a list, so `1. 1. 2000` is always a date, also where the panel
-  shows a list whose text is 2000. The space after a dot may be a no-break one. The time joined to
-  an ISO date goes with it: hours and minutes, with or without seconds and a zone
-  (`2027-05-17T10:30:00+02:00`). Anything else after the date is checked: a fraction of a second,
-  and a time whose last digits belong to an amount (`2027-05-17T12:50 000`, `2027-05-17T10:50 %`).
+  more than 4,000 characters, which is not read for a title and ends the chain of titles. A dotted
+  date that starts at a list marker or at a number the check reads is kept whole, so
+  `9. 11. 1989 padla zeď`, `1. 2. 2027 Kickoff`, `## 12. 3. 2027 Kickoff` and
+  `**12. 3. 2027** zahájení` report nothing, as the date does in a sentence. A date, dotted or
+  ISO, has a day up to 31, a month up to 12 and a year from 1000 to 2199. Digits outside that are
+  numbers to check: `1. 1. 7001` is a list inside a list and reports 7001, and so does
+  `on 1. 1. 7001`, along with the 1. Within those bounds nothing tells a date from such a list, so
+  `1. 1. 2000` is always a date, also where the panel shows a list whose text is 2000. The space
+  after a dot may be a no-break one. The time joined to an ISO date goes with it: hours and
+  minutes, with or without seconds and a zone (`2027-05-17T10:30:00+02:00`). Anything else after
+  the date is checked: a fraction of a second, and a time whose last digits belong to an amount
+  (`2027-05-17T12:50 000`, `2027-05-17T10:50 %`).
 
   The check reads as text, and so checks, whatever the panel shows as text: a line that joins the
   paragraph above it (`The total is`, then `3. Million` on the next line, because a number other

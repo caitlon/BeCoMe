@@ -42,7 +42,8 @@ _MARKDOWN = MarkdownIt("commonmark")
 _BLOCKS = MarkdownIt("commonmark").disable("inline")
 # The longest block that is read for a title number, in characters. The inline parse grows with the
 # square of the length on unpaired ``_`` runs and on unclosed ``<!--`` (markdown-it-py 4.0.0). A
-# longer block has no title, so its number is checked. The longest one in a stored answer has 685.
+# longer block has no title, so its number is checked, and so is the next title unless it is 1. The
+# longest one in a stored answer has 685.
 _TITLE_BLOCK_LIMIT = 4000
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
@@ -873,7 +874,7 @@ class _TitleBlock:
     children: list[Token]
 
 
-def _titles(tokens: list[Token], cut: set[int], env: EnvType) -> dict[int, _TitleBlock]:
+def _titles(tokens: list[Token], cut: set[int], env: EnvType) -> dict[int, _TitleBlock | None]:
     """Find the blocks that could start with the number of a title, by the line each starts on.
 
     A title is the first line of a paragraph or a heading (ATX or setext) as the parser reads the
@@ -886,17 +887,20 @@ def _titles(tokens: list[Token], cut: set[int], env: EnvType) -> dict[int, _Titl
     :param env: What the block parse collected, the link reference definitions among it, for the
         inline parse of a block.
     :return: The blocks, with their text. Only a heading and a paragraph that starts with ``*`` or
-        ``_`` are read inline, as no other block can carry a title number, and none that is longer
-        than ``_TITLE_BLOCK_LIMIT``.
+        ``_`` are read inline, as no other block can carry a title number. One that is longer than
+        ``_TITLE_BLOCK_LIMIT`` is None, not read.
     """
-    blocks: dict[int, _TitleBlock] = {}
+    blocks: dict[int, _TitleBlock | None] = {}
     for token, inline in pairwise(tokens):
         if token.type not in ("paragraph_open", "heading_open") or not token.map:
             continue
-        if token.map[0] in cut or len(inline.content) > _TITLE_BLOCK_LIMIT:
+        if token.map[0] in cut:
             continue
         heading = token.type == "heading_open"
         if not heading and not inline.content.startswith(("*", "_")):
+            continue
+        if len(inline.content) > _TITLE_BLOCK_LIMIT:
+            blocks[token.map[0]] = None
             continue
         parsed = _MARKDOWN.parseInline(inline.content, env)[0].children or []
         children = [c for c in parsed if c.type != "text" or c.content]
@@ -1212,6 +1216,8 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
             break
         if number not in reader.blocked:
             reader.read_line(number, items.get(number, []), titles.get(number))
+        if number in titles and titles[number] is None:
+            reader.last_title = None
     return reader.markers
 
 
