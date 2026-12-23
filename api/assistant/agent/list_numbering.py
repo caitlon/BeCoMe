@@ -165,6 +165,9 @@ _LONG_HTML = tuple(
         (r"<(?:script|pre|style|textarea)\b", "</(?:script|pre|style|textarea)>"),
     )
 )
+# A declaration four columns in, and a quote in a quote, see ``_has_misread_prefix``.
+_FAR_DECLARATION = re.compile(r"(?:[ \t]*>)*(?: {4}| {0,3}\t)[ \t]*<!")
+_NESTED_QUOTE = re.compile(r"[ \t*+\-0-9.)]*>[ \t*+\-0-9.)]*>")
 # What a line starts with when the parsers measure its columns differently: a tab beside a space
 # in the indentation; a quote mark behind four columns; a tab after three quote marks, whatever
 # stands before them, with blanks or tabs between them; a tab after one to three spaces that
@@ -1515,8 +1518,15 @@ def _lacks_its_end(html: str, *, anywhere: bool = False) -> bool:
 
 
 def _has_misread_prefix(text: str) -> bool:
-    """Tell whether the parsers may measure the columns before some line of a text differently."""
-    return any(map(_MISREAD_PREFIX.match, _NEWLINE.split(text)))
+    """Tell whether the parsers may measure the columns before some line of a text differently.
+
+    A declaration four columns in counts as well where a quote stands in a quote: the panel takes it
+    for text of the paragraph above, and markdown-it cuts the paragraph there.
+    """
+    lines = _NEWLINE.split(text)
+    if any(map(_MISREAD_PREFIX.match, lines)):
+        return True
+    return any(map(_FAR_DECLARATION.match, lines)) and any(map(_NESTED_QUOTE.match, lines))
 
 
 @lru_cache(maxsize=8)

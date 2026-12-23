@@ -426,10 +426,11 @@ check, not a citation, so the panel draws no marker for it. An answer that shows
 written is also read with every reference decoded, and a number that either reading finds
 unsupported is reported. markdown-it and the panel read a few odd shapes differently, and this way a
 reference that only the panel decodes is still checked. After an HTML block that has no end of its own
-and may go on further for the panel (`<!--` in a list item), the references are read as written too.
-The cost is a warning about a number that is shown as a reference, in code for example. A reference to a character that changes the direction of
-text is read both ways too, because the browser may draw the digits around it as one number or in
-another order.
+and may go on further for the panel (`<!--` in a list item or in a quote inside a quote), the
+references are read as written too. The cost is a warning about a number that is shown as a
+reference, in code for example. A reference to a character that changes the direction of text is
+read both ways too, because the browser may draw the digits around it as one number or in another
+order.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or

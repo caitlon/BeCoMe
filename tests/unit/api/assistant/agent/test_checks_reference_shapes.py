@@ -190,6 +190,9 @@ class TestReferencesAfterAnOpenBlockOfHtml:
             "- <![CDATA[\n\n  ",
             "- <pre>\n\n  ",
             "- <pre></b>\n\n  ",
+            "- <script>\n\n  ",
+            "- <style>\n\n  ",
+            "- <textarea>\n\n  ",
             "1. <?a\n\n   ",
             "> - <!a\n>\n>   ",
             "> <!a>\n\t> ",
@@ -255,6 +258,24 @@ class TestReferencesAfterAnOpenBlockOfHtml:
         THEN the number is reported, because the panel shows the reference as it is written
         """
         assert number in find_ungrounded_numbers(start + line, ["-57"])
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            "> > a\n\t- <!a x\n&#55;>",
+            "> > x <!a &#55;\n\t<!a >",
+            "> - > x <!a &#55;\n    <!a >",
+            "> > > x <!a &#55;\n>\t\t<!a >",
+        ],
+    )
+    def test_a_reference_shown_as_written_under_a_nested_quote_is_read(self, answer):
+        """
+        GIVEN a paragraph in a quote inside a quote that only the panel goes on with, and a
+              reference in the declaration that it holds
+        WHEN the numbers are checked
+        THEN the digits of the reference are reported as they are written
+        """
+        assert "55" in find_ungrounded_numbers(answer, [])
 
     def test_a_grounded_one_is_quiet(self):
         """
