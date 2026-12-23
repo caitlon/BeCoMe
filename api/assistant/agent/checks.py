@@ -2188,6 +2188,31 @@ def _quantized(value: Decimal, places: int, rounding: str) -> Decimal:
     return value.quantize(Decimal(1).scaleb(-places), context=context)
 
 
+@lru_cache(maxsize=8)
+def _log_too_many_quotes(text: str, reason: str) -> None:
+    """Log that the blocks of a text are not read, once while the text is among the last few.
+
+    :param text: The text, which is not logged.
+    :param reason: What the record says.
+    """
+    logger.warning(
+        "assistant text has too many quotes to read its blocks",
+        extra={"event": "assistant_list_numbering_unread", "reason": reason},
+    )
+
+
+def _is_source(text: str) -> bool:
+    """Tell whether a text can ground numbers: one with too many quotes to read cannot.
+
+    :param text: The grounding text, with the invisible characters already removed.
+    :return: Whether its quotes are under the limit. One over it is logged.
+    """
+    if not has_too_many_quotes(text):
+        return True
+    _log_too_many_quotes(text, "too_many_quotes_in_source")
+    return False
+
+
 class _Grounding:
     """The values a text collection states, and what a written number may round from."""
 
@@ -2202,7 +2227,7 @@ class _Grounding:
             itself. One with too many quotes to read its blocks grounds nothing.
         :param every: Whether to decode the references too that are shown as they are written.
         """
-        cleaned = (text for text in map(strip_invisible, texts) if not has_too_many_quotes(text))
+        cleaned = filter(_is_source, map(strip_invisible, texts))
         unmarked = (
             _take_out_marks(
                 read.text,
@@ -2244,22 +2269,19 @@ def _every_number(text: str) -> tuple[str, ...]:
 
     What is a link, a list, a citation or code there is not known, so nothing is left out for being
     one, and no source is asked. The stars and underscores are taken out in two ways, so that they
-    neither join two numbers (``5*6``) nor part one (``7**0**0``). The last few answers are kept, so
-    that each is logged once.
+    neither join two numbers (``5*6``) nor part one (``7**0**0``), and the bare addresses in one, as
+    an address joined to a number would hide it. A number that only one of these ways makes (56) is
+    listed too.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: Each number once, as it is written, with its references decoded, and with the bare
-        addresses taken out, which end a number before them.
+    :return: The numbers of the text and of the text with its references decoded, each once.
     """
-    logger.warning(
-        "assistant answer has too many quotes to read, all its numbers are reported",
-        extra={"event": "assistant_list_numbering_unread", "reason": "too_many_quotes"},
-    )
-    decoded = (_decode(text, every).text for every in (False, True))
-    readings = (text, *decoded, _BARE_URL.sub(_DROPPED, text))
+    _log_too_many_quotes(text, "too_many_quotes")
+    readings = (text, _decode(text).text, _decode(text, True).text)
     numbers: dict[str, None] = {}
-    for shown, filler in product(readings, (_DROPPED, "")):
-        for token in _scan_numbers(_EMPHASIS_MARKS.sub(filler, shown)):
+    for shown, addresses, filler in product(readings, (False, True), (_DROPPED, "")):
+        plain = _BARE_URL.sub(_DROPPED, shown) if addresses else shown
+        for token in _scan_numbers(_EMPHASIS_MARKS.sub(filler, plain)):
             numbers[token.written] = None
     return tuple(numbers)
 
@@ -2381,6 +2403,8 @@ def find_ungrounded_numbers(
     :param units: Those of the copies and the kept names that are scale units.
     :return: Each ungrounded number as written in the answer, sign included, once, in
         order of first appearance, those that only the second reading holds last.
+        Every number of an answer with too many quotes to read its blocks, whatever the sources and
+        the copies hold (see :func:`_every_number`).
     """
     copies, kept, units = list(copies), list(kept), list(units)
     written = strip_invisible(answer)

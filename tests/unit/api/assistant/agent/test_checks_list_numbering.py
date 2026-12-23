@@ -489,6 +489,7 @@ class TestTooManyQuotes:
             ("5*6", "6"),
             ("**-5**", "-5"),
             ("7000http://a.b/", "7000"),
+            ("&#55;000http://a.b/", "7000"),
             ("&#55;000&#8238;x", "7000"),
         ],
     )
@@ -566,6 +567,21 @@ class TestTooManyQuotes:
 
         assert find_ungrounded_numbers("7000", [source + "> #\na\n"]) == []
         assert find_ungrounded_numbers("7000", [source + "> #\na\n" * 100]) == ["7000"]
+
+    def test_a_source_with_them_is_logged_once(self):
+        """
+        GIVEN a source text with many short quotes
+        WHEN an answer is checked against it twice
+        THEN one warning names the event and says that it is a source
+        """
+        clear_text_caches()
+        with captured_log_records("api.assistant.agent.checks") as records:
+            for _ in range(2):
+                find_ungrounded_numbers("7000", ["7000\n\n" + "> #\na\n" * 102])
+
+        (record,) = records
+        assert vars(record)["event"] == "assistant_list_numbering_unread"
+        assert vars(record)["reason"] == "too_many_quotes_in_source"
 
     def test_long_quotes_are_no_such_text(self):
         """

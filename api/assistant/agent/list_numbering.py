@@ -44,8 +44,9 @@ _MARKDOWN = MarkdownIt("commonmark")
 _BLOCKS = MarkdownIt("commonmark").disable("inline")
 # The most lines that the quotes of a text may look through, all together. markdown-it-py looks from
 # a quote to the next blank line before it knows where the quote ends, so many short quotes with no
-# blank line between them take time that grows with the square of their number. The most in a stored
-# answer is 14.
+# blank line between them take time that grows with the square of their number. The count runs to that
+# blank line too, also where a list or a heading ends the quote before it. The most in a stored answer
+# is 14.
 _QUOTE_LINES_LIMIT = 8_000
 
 
