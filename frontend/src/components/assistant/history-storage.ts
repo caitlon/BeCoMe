@@ -25,9 +25,8 @@ const projectGenerations = new Map<string, number>();
 // undone by a hook that is still mounted when it happens.
 let historyEpoch = 0;
 
-// The project id comes from the page address, where a UUID may be typed in capitals.
 export function storageKeyFor(userId: string, projectId: string | null): string {
-  return `${STORAGE_PREFIX}:${userId}:${projectId?.toLowerCase() ?? "general"}`;
+  return `${STORAGE_PREFIX}:${userId}:${projectId ?? "general"}`;
 }
 
 export function generationOf(key: string): number {
@@ -46,9 +45,8 @@ export function currentHistoryEpoch(): number {
  * since sign-in removes the others.
  */
 export function removeAssistantProjectHistory(projectId: string): void {
-  const id = projectId.toLowerCase();
-  projectGenerations.set(id, (projectGenerations.get(id) ?? 0) + 1);
-  removeConversationsExcept((key) => !key.endsWith(`:${id}`));
+  projectGenerations.set(projectId, (projectGenerations.get(projectId) ?? 0) + 1);
+  removeConversationsExcept((key) => !key.endsWith(`:${projectId}`));
 }
 
 function removeConversationsExcept(isKept: (key: string) => boolean): void {

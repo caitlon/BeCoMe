@@ -60,11 +60,12 @@ const { mockApi, mockToast, mockUser, mockNavigate, mockDownloadBlob } = vi.hois
 }));
 
 // Mock useParams
+const address = vi.hoisted(() => ({ id: 'project-1' }));
 vi.mock('react-router', async () => {
   const actual = await vi.importActual('react-router');
   return {
     ...actual,
-    useParams: () => ({ id: 'project-1' }),
+    useParams: () => address,
     useNavigate: () => mockNavigate,
   };
 });
@@ -1525,6 +1526,7 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
   afterEach(() => {
     stopListening();
     vi.unstubAllGlobals();
+    address.id = 'project-1';
   });
 
   describe('leaving', () => {
@@ -1556,7 +1558,8 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
       expect(FakeBroadcastChannel.posted).toEqual([]);
     });
 
-    it('makes the panel forget the project it was opened for', async () => {
+    it.each(['project-1', 'PROJECT-1'])('forgets a project whose address is %s', async (id) => {
+      address.id = id;
       const user = userEvent.setup();
       mockApi.leaveProject.mockResolvedValue(undefined);
 
@@ -1566,6 +1569,8 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
       await leave(user);
 
       await waitFor(() => expect(screen.getByLabelText('panel project')).toHaveTextContent('none'));
+      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]);
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     });
 
     it('leaves a panel that was opened for another project alone', async () => {

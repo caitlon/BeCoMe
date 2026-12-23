@@ -59,7 +59,8 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 const forgottenErrors = new WeakSet<Error>();
 
 const ProjectDetail = () => {
-  const { id } = useParams<{ id: string }>();
+  // The API takes an id typed in capitals too. The assistant compares ids, so the page has one form.
+  const id = useParams<{ id: string }>().id?.toLowerCase();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
