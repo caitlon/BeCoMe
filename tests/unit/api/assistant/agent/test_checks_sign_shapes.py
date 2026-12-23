@@ -159,7 +159,9 @@ class TestEachDash:
 class TestACurrencySignBeforeTheNumber:
     """One currency sign may stand between a minus and its number."""
 
-    @pytest.mark.parametrize("blank", ["", " ", "\t", "\u00a0", "\u202f"], ids=ascii)
+    @pytest.mark.parametrize(
+        "blank", ["", " ", "\t", "\n", "\u00a0", "\u2007", "\u2009", "\u202f"], ids=ascii
+    )
     @pytest.mark.parametrize("currency", _CURRENCIES, ids=ascii)
     def test_the_number_keeps_the_sign(self, currency, blank):
         """
@@ -176,15 +178,15 @@ class TestACurrencySignBeforeTheNumber:
             "x \u2013 $5",
             "x -$\u20ac5",
             "x -$$5",
-            "x -$\n5",
             "x -$\n\n5",
+            "x -$ \n \n 5",
         ],
         ids=ascii,
     )
-    def test_a_blank_before_it_two_of_them_or_a_line_break_leave_no_sign(self, answer):
+    def test_a_blank_before_it_two_of_them_or_an_empty_line_leave_no_sign(self, answer):
         """
-        GIVEN a blank between the minus and the currency sign, two currency signs, or a line
-              break before the number
+        GIVEN a blank between the minus and the currency sign, two currency signs, or an empty
+              line before the number
         WHEN the numbers are checked
         THEN the number has no sign
         """
@@ -194,7 +196,8 @@ class TestACurrencySignBeforeTheNumber:
         ("answer", "reported"),
         [
             ("5,-\u20ac 7", ["5", "7"]),
-            ("5,\u2013\u00a0$7", ["5", "7"]),
+            ("5,\u2013$\u00a07", ["5", "7"]),
+            ("5,-\u20ac\n7", ["5", "7"]),
             ("(3,-$5)", ["3", "-5"]),
             ("x,-\u20ac 7", ["-7"]),
         ],
@@ -225,6 +228,16 @@ class TestACurrencySignBeforeTheNumber:
         THEN only a grounding with the sign supports it, whatever character states it
         """
         assert find_ungrounded_numbers(answer, [grounding]) == reported
+
+    def test_an_address_that_ends_in_a_minus_grounds_itself(self):
+        """
+        GIVEN a bare URL that ends in a minus and a currency sign, with a number after a blank
+        WHEN the text is both the answer and the only grounding
+        THEN nothing is reported, so the grounding reads the number without a sign too
+        """
+        text = "https://a.b/-\u20ac 7"
+
+        assert find_ungrounded_numbers(text, [text]) == []
 
     def test_brackets_with_a_signed_amount_are_no_citation(self):
         """
@@ -365,6 +378,10 @@ class TestWhatTheSignRuleLeaves:
             (lambda n: "\u2013" * n + "5", 100_000),
             (lambda n: "1,-\u20ac " * n + "1", 20_000),
             (lambda n: "1 \u20ac-\u20ac" * n + "1", 20_000),
+            (lambda n: "-$\n" * n + "5", 40_000),
+            (lambda n: "a," * n + "-\u20ac 5", 50_000),
+            (lambda n: "x-\u20ac " * n + "5", 25_000),
+            (lambda n: "https://a.b/" + "-" * n + "\u20ac 5", 100_000),
         ],
         ids=[
             "stars-digits-minuses",
@@ -387,6 +404,10 @@ class TestWhatTheSignRuleLeaves:
             "dashes",
             "whole-prices",
             "currency-on-both-sides",
+            "currency-and-line-breaks",
+            "commas-before-a-price",
+            "letters-and-currencies",
+            "minuses-in-an-address",
         ],
     )
     def test_the_time_grows_with_the_length(self, build, size):

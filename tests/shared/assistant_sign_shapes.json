@@ -146,6 +146,15 @@
   {"id": "em-dashes-around-bold", "markdown": "number\u2014**5**\u2014using", "shown": "number\u20145\u2014using", "reported": ["5"]},
   {"id": "doubled-en-dash", "markdown": "x \u2013\u20135", "shown": "x \u2013\u20135", "reported": ["5"]},
   {"id": "whole-price-then-a-number", "markdown": "5,-\u20ac 7", "shown": "5,-\u20ac 7", "reported": ["5", "7"]},
-  {"id": "percent-en-dash-range", "markdown": "3%\u20135%", "shown": "3%\u20135%", "reported": ["3", "5"]}
+  {"id": "percent-en-dash-range", "markdown": "3%\u20135%", "shown": "3%\u20135%", "reported": ["3", "5"]},
+  {"id": "escaped-dollar-after-hyphen", "markdown": "x -\\$5", "shown": "x -$5", "reported": ["-5"]},
+  {"id": "line-break-after-a-currency-sign", "markdown": "-$\n5", "shown": "-$\n5", "reported": ["-5"]},
+  {"id": "image-after-a-comma-and-a-minus", "markdown": "(5,-![a b](u)7)", "shown": "(5,-7)", "reported": ["5", "-7"]},
+  {"id": "whole-price-after-bold", "markdown": "**5**,-\u20ac 7", "shown": "5,-\u20ac 7", "reported": ["5", "7"]},
+  {"id": "whole-price-after-a-link", "markdown": "[5](u),-\u20ac 7", "shown": "5,-\u20ac 7", "reported": ["5", "7"]},
+  {"id": "linked-second-amount", "markdown": "3 \u20ac-[\u20ac5](u)", "shown": "3 \u20ac-\u20ac5", "reported": ["3", "5"]},
+  {"id": "linked-first-amount", "markdown": "[3 \u20ac](u)-\u20ac5", "shown": "3 \u20ac-\u20ac5", "reported": ["3", "5"]},
+  {"id": "en-dash-before-a-hyphen", "markdown": "x \u2013-5", "shown": "x \u2013-5", "reported": ["-5"]},
+  {"id": "hyphen-before-an-en-dash", "markdown": "x -\u20135", "shown": "x -\u20135", "reported": ["5"]}
  ]
 }

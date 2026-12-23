@@ -667,21 +667,17 @@ _LARGE = (
 )
 _AMOUNT_END = rf"(?:,[-\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
 _AMOUNT_BEFORE = re.compile(rf"\d{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
-# The second amount of such a range, from the first currency sign to its own, the same one
-# (``\u20ac-7 mil. \u20ac``), which does not start the next amount (``\u20ac-7 \u20ac-9``), or which
-# stands before the digit (``\u20ac-\u20ac7``).
-_AMOUNT_AFTER = re.compile(
-    rf"(\S){_CLOSING}[{_MINUS_SIGNS}][*_`]{{0,6}}(?:\1[*_`]{{0,6}}[^\S\n]{{0,8}}[*_`]{{0,6}}\d"
-    rf"|\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}[^\S\n]{{0,8}}\1"
-    rf"(?![{_MINUS_SIGNS}]?[*_`]{{0,6}}\d))",
+# The second amount of such a range, from its digit to its own currency sign, which does not start
+# the next amount (``\u20ac-7 \u20ac-9``).
+_SECOND_AMOUNT = re.compile(
+    rf"\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}[^\S\n]{{0,8}}(\S)"
+    rf"(?![{_MINUS_SIGNS}]?[*_`]{{0,6}}\d)",
     re.IGNORECASE,
 )
 _AMOUNT_LENGTH = 48
 _MINUS = re.compile(rf"[{_MINUS_SIGNS}]")
 # What may stand between a minus and its digit, besides the hidden parts of a link.
 _SIGN_MARKS = "*_`"
-# The blanks that may part a currency sign from its number.
-_CURRENCY_BLANKS = " \t\u00a0\u202f"
 # A minus sign, then any number of underscores, then a digit: what may follow a run that opens
 # a signed number (``_-5``, ``__-_5``).
 _SIGN_THEN_DIGIT = re.compile(rf"[{_MINUS_SIGNS}]_*\d")
@@ -995,21 +991,35 @@ def _sign_after(char: str) -> bool | None:
     return not (category[0] in "LN" or category == "Pe")
 
 
-def _parts_amounts(text: str, at: int) -> bool:
-    """Tell whether a character is a currency sign between two amounts that each end in it.
+class _Signed(NamedTuple):
+    """The number after a minus that may be its sign.
+
+    :ivar digit: Index of its first digit.
+    :ivar currency: The currency sign between the two, or nothing.
+    :ivar blank: Whether a blank follows that currency sign.
+    """
+
+    digit: int
+    currency: str
+    blank: bool
+
+
+def _parts_amounts(text: str, at: int, number: _Signed) -> bool:
+    """Tell whether a character is a currency sign that ends the first of two amounts.
 
     :param text: The text.
-    :param at: Index of the character.
-    :return: True for the first currency sign of ``5 \u20ac-7 \u20ac``.
+    :param at: Index of the character, with nothing that decides a sign from it to the minus.
+    :param number: The number after the minus.
+    :return: True for the first currency sign of ``5 \u20ac-7 \u20ac`` and of ``5 \u20ac-\u20ac7``.
     """
-    return bool(
-        unicodedata.category(text[at]) == "Sc"
-        and _AMOUNT_BEFORE.search(text, max(0, at - _AMOUNT_LENGTH), at)
-        and _AMOUNT_AFTER.match(text, at)
-    )
+    if unicodedata.category(text[at]) != "Sc":
+        return False
+    second = _SECOND_AMOUNT.match(text, number.digit)
+    same = text[at] == number.currency or (second is not None and second[1] == text[at])
+    return same and bool(_AMOUNT_BEFORE.search(text, max(0, at - _AMOUNT_LENGTH), at))
 
 
-def _is_signed(read: _Reading, minus: int) -> bool:
+def _is_signed(read: _Reading, minus: int, number: _Signed) -> bool:
     """Tell whether the panel shows a minus before a number as its sign.
 
     The characters before the minus are read backwards until one decides (see
@@ -1020,34 +1030,53 @@ def _is_signed(read: _Reading, minus: int) -> bool:
     an underscore that can open nothing is seen through (``x_-5``). Between two amounts that
     each end in the same currency sign the minus is a range (``5 mil. \u20ac-7 mil. \u20ac``), while
     ``[1] \u20ac-5`` is signed, and ``+/-5`` is a typed plus-minus sign. A minus that is doubled
-    (``--5``) is a dash.
+    (``--5``) is a dash, and so is the one of a whole price with a number of its own after it
+    (``5,-\u20ac 7``), while ``(3,-$5)`` holds a sign.
 
     :param read: The text (see :func:`_decode`).
     :param minus: Index of the minus in the shown text.
+    :param number: The number after it.
     :return: True when the minus is a sign.
     """
-    text, at = read.text, minus
-    if minus and text[minus - 1] == text[minus]:
+    text = read.text
+    if text[minus - 1 : minus] == text[minus]:
         return False
-    # In a doubtful text the bracket before a minus may be shown, and the minus is a sign after it.
-    marks = {"none": "*_>", "hidden": "*_>)[]", "doubted": "*_>)]"}[read.links]
-    while at:
-        char = text[at - 1]
-        run = _emphasis_runs(read.written, read.every).get(at) if char in marks else None
-        if run:
-            at, makes_sign = run
-            if makes_sign:
-                return True
-            continue
-        if char == "/" and text[at - 2 : at - 1] == "+":
+    after_comma = False
+    for at, char in _shown_before(read, minus):
+        if not char:
+            return True
+        if (char == "/" and text[at - 1 : at] == "+") or _parts_amounts(text, at, number):
             return False
         signed = _sign_after(char)
-        if signed is not None:
-            return signed
-        at -= 1
-        if _parts_amounts(text, at):
-            return False
+        if char == "," and number.blank and not after_comma:
+            after_comma = True
+        elif signed is not None:
+            return signed or (after_comma and not char.isdecimal())
     return True
+
+
+def _shown_before(read: _Reading, minus: int) -> Iterator[tuple[int, str]]:
+    """Read the shown characters before a minus backwards, over emphasis runs and links.
+
+    :param read: The text (see :func:`_decode`).
+    :param minus: Index of the minus in the shown text.
+    :return: The index of each character and the character, or nothing in its place for a run that
+        makes the minus a sign (see :func:`_emphasis_runs`), which is the last.
+    """
+    # In a doubtful text the bracket before a minus may be shown, and the minus is a sign after it.
+    marks = {"none": "*_>", "hidden": "*_>)[]", "doubted": "*_>)]"}[read.links]
+    at = minus
+    while at:
+        char = read.text[at - 1]
+        run = _emphasis_runs(read.written, read.every).get(at) if char in marks else None
+        if not run:
+            at -= 1
+            yield at, char
+            continue
+        at, makes_sign = run
+        if makes_sign:
+            yield at, ""
+            return
 
 
 def _mark_cuts(
@@ -1132,49 +1161,59 @@ def _signs(
         minus = found.start()
         if addresses[minus] or minus < passed:
             continue
-        digit = _digit_after(read.text, parts, minus + 1)
-        if digit is None or _ends_price(read.text, minus, digit):
+        number = _number_after(read.text, parts, minus + 1)
+        if number is None or (number.blank and _in_address(read.text, minus)):
             continue
-        if _is_signed(read, minus):
-            passed = digit
-            yield minus, digit
+        if _is_signed(read, minus, number):
+            passed = number.digit
+            yield minus, number.digit
 
 
-def _digit_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> int | None:
-    """Find the digit that follows a minus over marks, hidden parts of links and a currency sign.
+def _in_address(text: str, at: int) -> bool:
+    """Tell whether a character is part of a bare URL, which the next blank ends.
 
-    One currency sign may stand before the digit, with blanks after it (``-$5``, ``-\u20ac 5``). A
-    blank right after the minus ends the search: the minus is then a dash.
+    A grounding text is read with its addresses, and a number after the blank is no part of one, so
+    the last minus of the address signs nothing there either.
+
+    :param text: The shown text.
+    :param at: Index of the character.
+    :return: True when a URL starts before it with no blank in between.
+    """
+    start = at
+    while start and not text[start - 1].isspace():
+        start -= 1
+    return _BARE_URL.search(text, start, at) is not None
+
+
+def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Signed | None:
+    """Find the number that follows a minus over marks, hidden parts of links and a currency sign.
+
+    One currency sign may stand before the digit, escaped or not, with blanks after it (``-$5``,
+    ``-\u20ac 5``, ``-\\$5``). A line break is one of the blanks, since the panel shows a space for
+    it, and an empty line is none. A blank right after the minus ends the search: the minus is then
+    a dash.
 
     :param text: The shown text.
     :param parts: The hidden parts (see :func:`_link_parts`).
     :param at: Index after the minus.
-    :return: Index of the digit, or None when something else follows.
+    :return: The number, or None when something else follows.
     """
-    currency = False
+    currency, blanks = "", ""
     while at < len(text):
+        char = text[at]
         if at in parts:
             at = parts[at][0]
-        elif text[at] in _SIGN_MARKS or (currency and text[at] in _CURRENCY_BLANKS):
-            at += 1
-        elif not currency and unicodedata.category(text[at]) == "Sc":
-            currency = True
-            at += 1
-        else:
+            continue
+        if currency and char.isspace() and not (char == "\n" and "\n" in blanks):
+            blanks += char
+        elif not currency and unicodedata.category(char) == "Sc":
+            currency = char
+        elif char not in _SIGN_MARKS and not (char == "\\" and not currency):
             break
-    return at if text[at : at + 1].isdecimal() else None
-
-
-def _ends_price(text: str, minus: int, digit: int) -> bool:
-    """Tell whether a minus is the dash of a whole price, with a number of its own after it.
-
-    :param text: The shown text.
-    :param minus: Index of the minus.
-    :param digit: Index of the digit found after it.
-    :return: True for the dash of ``5,-\u20ac 7``; ``(3,-$5)`` holds a sign.
-    """
-    price = text[minus - 1 : minus] == "," and text[max(0, minus - 2) : minus - 1].isdecimal()
-    return price and any(char in _CURRENCY_BLANKS for char in text[minus:digit])
+        at += 1
+    if not text[at : at + 1].isdecimal():
+        return None
+    return _Signed(at, currency, bool(blanks))
 
 
 def _take_out_marks(
@@ -2109,7 +2148,7 @@ def find_ungrounded_numbers(
     never one that sits next to a letter or an underscore, so a number glued to a unit
     (``8mm``, ``5 000km``, ``12.5m2``) is not checked.
     A minus is a hyphen, U+2212 or a dash that looks like one (``_MINUS_SIGNS``), and one currency
-    sign may stand between it and the digit (see :func:`_digit_after`).
+    sign may stand between it and the digit (see :func:`_number_after`).
     An underscore run that the chat panel can
     show as emphasis is no such underscore: a run with a digit right after it (or a minus sign
     and a digit) that CommonMark's flanking rules let open emphasis, or with a digit right before

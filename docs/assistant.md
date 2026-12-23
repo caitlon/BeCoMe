@@ -353,9 +353,9 @@ messages) are read the same way, except that their URLs, link targets and images
 
 A minus is a hyphen, the minus sign U+2212 or one of the dashes and hyphens that a reader takes for
 it: U+2010 to U+2015 (the en and em dash among them), U+02D7, U+207B, U+2796, U+FE58, U+FE63 and
-U+FF0D. One currency sign may stand between it and the number, with blanks after the currency sign,
-so `-$5`, `-€ 5` and `**-$5**` report -5. A blank right after the minus makes it punctuation, so
-`x – 5` and `x - $5` hold no sign.
+U+FF0D. One currency sign, an escaped `\$` included, may stand between it and the number. Blanks may
+follow the currency sign, a single line break among them, so `-$5`, `-€ 5` and `**-$5**` report -5.
+A blank right after the minus makes it punctuation, so `x – 5` and `x - $5` hold no sign.
 
 Whether a minus before a number is its sign is decided once, on the text as shown. It is a sign at
 the start of the text and after whitespace, an opening bracket, a separator or an operator (`x -5`,
