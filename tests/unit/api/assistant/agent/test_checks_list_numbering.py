@@ -314,6 +314,11 @@ _DATA = [
     _case("a-nested-list-in-a-heading-before-an-amount", "## 1. 1. 7001", ["1", "7001"]),
     _case("a-nested-list-that-opens-past-the-months", "1. 13. 2027", ["13", "2027"]),
     _case("a-list-that-opens-past-the-days", "32. 1. 2027", ["32", "2027"]),
+    # A date keeps its no-break spaces at the start of a line, where a dot before one opens no list.
+    _case("a-date-with-no-break-spaces", "17.\u00a05.\u00a02027 Kickoff", []),
+    _case("a-date-with-a-no-break-space-before-its-year", "17. 5.\u00a02027 Kickoff", []),
+    _case("a-date-with-a-no-break-space-before-its-month", "1.\u00a05. 2027 Kickoff", []),
+    _case("a-no-break-space-before-a-year-that-an-iso-date-takes", "3. 1.\u00a02027-05-17", ["3", "1"]),
     # A year behind a blank is eaten by an ISO date that starts there, and a year joined to its dot
     # is not.
     _case("an-iso-date-eats-the-year-of-a-dotted-one", "1. 3. 2027-05-17 Plan", ["3"]),

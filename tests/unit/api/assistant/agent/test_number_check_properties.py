@@ -100,6 +100,8 @@ _DATES = [
     "1. 2. 2027", "12. 11. 2026", "1.2.2027", "2027-05-17", "2027-5-1", "1. 2.", "3. 4. 2028",
     # Digits laid out as a date that no calendar holds.
     "1. 1. 7001", "1. 13. 2027", "32. 1. 2027", "7001-01-01", "2027-13-01",
+    # No-break spaces in a date, and a time after one.
+    "1.\u00a02.\u00a02027", "1. 2.\u202f2027", "2027-05-17T10:30:05+02:00", "2027-05-17T10:30-5",
 ]
 _MARKERS = [
     # Shapes that may be a list marker, a title's number or text, as the parser reads the lines

@@ -90,13 +90,23 @@ _YEAR = rf"(?:{_digit(1, 1)}\d|{_digit(2, 2)}{_digit(0, 1)})\d{{2}}"
 _MONTH = rf"(?:{_digit(0, 0)}{_digit(1, 9)}|{_digit(1, 1)}{_digit(0, 2)})"
 _DAY = rf"(?:{_digit(0, 0)}{_digit(1, 9)}|{_digit(1, 2)}\d|{_digit(3, 3)}{_digit(0, 1)})"
 _ISO_REST = rf"-{_MONTH}-{_DAY}(?!\d)"
-_DOTTED_HEAD = rf"(?<![\w.])(?:{_DAY}|{_digit(1, 9)})\. ?(?:{_MONTH}|{_digit(1, 9)})\."
-_DATE_ISO = re.compile(rf"(?<![\w.]){_YEAR}{_ISO_REST}")
-_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD} ?{_YEAR}(?!\d)")
+# The time of an ISO date goes with it: hours and minutes, then seconds and a zone or neither. Any
+# other text joined to the date (``T10:30.7001``, ``T10:30-5``) is read as if the date stood alone.
+_HOUR = rf"(?:{_digit(0, 1)}\d|{_digit(2, 2)}{_digit(0, 3)})"
+_SIXTY = rf"{_digit(0, 5)}\d"
+_ZONE = rf"(?:Z|[+-](?:{_digit(0, 0)}\d|{_digit(1, 1)}{_digit(0, 4)})(?::?{_SIXTY})?)"
+_ISO_TIME = rf"T{_HOUR}:{_SIXTY}(?::{_SIXTY})?{_ZONE}?(?!\w|[.,:+\-]\d)"
+# A dotted date may hold a space after a dot, a no-break one included.
+_DATE_SPACE = "[ \u00a0\u202f]"
+_DOTTED_HEAD = rf"(?<![\w.])(?:{_DAY}|{_digit(1, 9)})\.{_DATE_SPACE}?(?:{_MONTH}|{_digit(1, 9)})\."
+_DATE_ISO = re.compile(rf"(?<![\w.]){_YEAR}{_ISO_REST}(?:{_ISO_TIME})?")
+_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD}{_DATE_SPACE}?{_YEAR}(?!\d)")
 # A dotted date as it stands when the scan reaches it: no ISO date takes its year (``2027-05-17``),
 # which the scan drops first. The list reader leaves a list marker alone where such a date starts.
 # A year joined to its dot (``1.2027-05-17``) is no ISO date: the scan's own lookbehind refuses it.
-_DATE_AT_MARKER = re.compile(rf"{_DOTTED_HEAD}(?: {_YEAR}(?!\d|{_ISO_REST})|{_YEAR}(?!\d))")
+_DATE_AT_MARKER = re.compile(
+    rf"{_DOTTED_HEAD}(?:{_DATE_SPACE}{_YEAR}(?!\d|{_ISO_REST})|{_YEAR}(?!\d))"
+)
 # A word, its hyphen-joined digit run, and its dot- or comma-joined digit tail (v1.2.3,
 # Qwen3,5, COVID-19.5). Whether the word holds a digit and a letter, or is a capitalised
 # name before a hyphen and digits, is decided in _word_drops. A word never starts right
