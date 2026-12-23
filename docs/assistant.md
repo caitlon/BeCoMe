@@ -377,12 +377,13 @@ A character reference is read as the panel shows it, so `&#55;000` is 7000 and `
 and a 5, in numbers, signs, names and dates. It stays as written in code, in an HTML block, inside a
 tag or an autolink and after a backslash. A decoded character is text for the check, never markup:
 `&#42;` is no emphasis mark, `&#49;.` opens no list, and the 42 of `&#91;42&#93;` is a number to
-check, not a citation. An answer that shows a reference as written is also read with every reference
-decoded, and a number that either reading finds unsupported is reported. markdown-it and the panel
-read a few odd shapes differently, and this way a reference that only the panel decodes is still
-checked. The cost is a warning about a number that is shown as a reference, in code for example. A
-reference to a character that changes the direction of text is read both ways too, because the
-browser may draw the digits around it as one number or in another order.
+check, not a citation, so the panel draws no marker for it. An answer that shows a reference as
+written is also read with every reference decoded, and a number that either reading finds
+unsupported is reported. markdown-it and the panel read a few odd shapes differently, and this way a
+reference that only the panel decodes is still checked. The cost is a warning about a number that is
+shown as a reference, in code for example. A reference to a character that changes the direction of
+text is read both ways too, because the browser may draw the digits around it as one number or in
+another order.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
@@ -437,7 +438,9 @@ On the development environment, the answer shows its sources. With sources on, e
 becomes a link to a list under the answer, where every source shows its document title and section
 and opens a short excerpt. A source from the local layer is marked as a local copy. No source links
 to its original document yet. When the answer has sources, a `[n]` that points at none of them is
-shown struck through; an answer without sources shows every `[n]` as plain text.
+shown struck through; an answer without sources shows every `[n]` as plain text. A marker is one to
+three digits, the first of them not a zero, between brackets as the answer writes them, so `[2027]`
+and `[1\]` stay plain text.
 
 Production does not show sources for now. The setting `ASSISTANT_SHOW_SOURCES` is off there, and it
 works on the server, not only in the panel. The server removes the `[n]` markers that name a source
