@@ -42,8 +42,8 @@ _MARKDOWN = MarkdownIt("commonmark")
 _BLOCKS = MarkdownIt("commonmark").disable("inline")
 # The longest block that is read for a title number, in characters. The inline parse grows with the
 # square of the length on unpaired ``_`` runs and on unclosed ``<!--`` (markdown-it-py 4.0.0). A
-# longer block has no title, so its number is checked, and so is the next title unless it is 1. The
-# longest one in a stored answer has 685.
+# longer block has no title, so its number is checked, and so are the titles after it, until one
+# numbered 1. The longest one in a stored answer has 685.
 _TITLE_BLOCK_LIMIT = 4000
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
@@ -1172,7 +1172,7 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
     never makes the next one numbering, and neither does a number kept whole because a dotted
     date starts at it (``## 1. 2. 2027``), which is left for the check like any other. There is
     one title chain for the whole answer: headings and bold titles share it, whatever they sit
-    in, and the list chains never mix with it. A list chain is keyed by the number of quotes and
+    in, and the list chains never mix with it. A block too long to be read for a title ends it. A list chain is keyed by the number of quotes and
     of items around a list, not by the item it sits in, so lists in two items of the same depth
     share one. Both are design choices: what a shared chain can wrongly skip is a number equal to
     the last one or one more.
