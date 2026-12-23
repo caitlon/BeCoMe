@@ -564,6 +564,19 @@ class TestBlockRows:
 
         assert masked == "Expert 1 and Expert 2"
 
+    def test_a_row_head_with_a_stored_reference_finds_its_own_expert(self):
+        """
+        GIVEN two experts whose long names are cut alike, the second with a reference in the
+            stored position
+        WHEN the head of the second's row is looked up
+        THEN it has the second's label
+        """
+        stem = "Bartholomew Alexander Montgomery Featherstonehaugh Horvat"
+        second = _opinion(f"{stem} Novotny", "R&amp;D")
+        roster = _roster(f"{stem} Svobodova", second)
+
+        assert roster.label_for(masking.opinion_head(second)) == "Expert 2"
+
     def test_a_cut_row_gives_its_label_to_one_of_two_fetched_experts_with_alike_cut_names(self):
         """
         GIVEN a stranger met as a row with a long name cut with dots, and then two experts

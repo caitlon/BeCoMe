@@ -643,31 +643,31 @@ for this reason.
 
 A turn that has participants is also dropped whole when anything its trace would carry holds a
 letter of a script other than Latin. That covers the question, the history, the documents, the
-answer and the participants' names. The check reads each of them as written and as the panel shows
-it, so a letter written as a character reference counts too. The mask looks for a name as it is
-stored and does not find it in another alphabet. The INFO record is the same one with
-`reason=other_script`, and late calls of the turn are dropped, logged at DEBUG. A late call that
-brings such a letter to a turn already sent is not sent either, and its INFO record says
-`reason=other_script_late`; the calls after it are dropped at DEBUG. A run of up to four Greek
-letters without an acute accent, a single letter included, is a symbol such as `Δmax` or `ΓΩMean`
-and does not count; in a participant's name every letter counts. A call the check cannot read counts
-as one that holds another script. A turn without participants is sent in any language, so a question
-in Russian about the method is traced and one about a project with opinions is not.
+answer and the participants' names, each read as written and as the panel shows it, so a letter
+written as a character reference counts too. The mask looks for a name as it is stored and does not find
+it in another alphabet. The INFO record is the same one with `reason=other_script`, and late calls
+of the turn are dropped, logged at DEBUG. A late call that brings such a letter to a turn already
+sent is not sent either, and its INFO record says `reason=other_script_late`; the calls after it
+are dropped at DEBUG. A run of up to four Greek letters without an acute accent, a single letter
+included, is a symbol such as `Δmax` or `ΓΩMean` and does not count; in a participant's name every
+letter counts. A call the check cannot read counts as one that holds another script. A turn without
+participants is sent in any language, so a question in Russian about the method is traced and one
+about a project with opinions is not.
 
 What the mask misses: typos, diminutives, and forms that change the stem (Kupka, Kupce); a name
-respelled in Latin letters (`Benesh`); a Greek run of up to four letters without an acute accent; a
-position the model translates or paraphrases; a few words of a long position quoted alone (a
-position is found only as a whole phrase); of a stranger's name that a block shows cut, a last word
-of fewer than four letters and whatever the cut hid (the rest of a word, or the words after it); a
-name split between two strings of a run; a name behind a reference that is encoded twice
-(`&amp;#90;`); a name or a position that the panel shows joined to a letter or a digit, as in
-`Novakx`; a name inside an e-mail address, where a lower-case word of fewer than five letters stays
-(a name stored as `Jana` is matched only with its capital, so `jana.novakova@example.com` becomes
+respelled in Latin letters (`Benesh`); a Greek run of up to four letters without an acute accent;
+a position the model translates or paraphrases; a few words of a long position quoted alone (a
+position is found only as a whole phrase); of a stranger's name that a block shows cut, a last
+word of fewer than four letters and whatever the cut hid (the rest of a word, or the words after
+it); a name split between two strings of a run; a name behind a reference that is encoded twice
+(`&amp;#90;`); a name typed as one word with other letters or digits (`Novakx`); a name inside an e-mail
+address, where a lower-case word of fewer than five letters stays (a name stored as `Jana` is
+matched only with its capital, so `jana.novakova@example.com` becomes
 `jana.Expert 1@example.com`); a name in the history that belongs to a project the turn did not
-fetch, unless it sits in an opinions block; and, in a project of more than 100 experts, the names of
-the rest outside an opinions block (their rows are still masked). A run that ends after its turn,
-for example when the client disconnects, is masked with the roster the turn had and sent behind that
-turn's runs; past the last 256 turns it is dropped.
+fetch, unless it sits in an opinions block; and, in a project of more than 100 experts, the names
+of the rest outside an opinions block (their rows are still masked). A run that ends after its
+turn, for example when the client disconnects, is masked with the roster the turn had and sent
+behind that turn's runs; past the last 256 turns it is dropped.
 
 ## Private corpus layer
 

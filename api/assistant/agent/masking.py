@@ -648,8 +648,10 @@ class TurnRoster:
         a character reference (``R&amp;D``) that a model quotes either way.
         """
         written, shown = _comparable(position), read_as_shown(position)
-        # ``R&amp;D`` is found in any case as written, so what it is shown as is too.
-        for form in (written, shown, *([shown.casefold()] if shown != written else [])):
+        # ``R&amp;D`` is found in any case as written, so ``R&D`` is too. An acronym of letters
+        # alone, such as IT, stays as it is shown, or it would hit ordinary words.
+        loose = shown != written and not "".join(shown.split()).isalpha()
+        for form in (written, shown, *([shown.casefold()] if loose else [])):
             # A space written as a reference must not lengthen a one-letter position.
             spaced = " ".join(form.split())
             if len(spaced) >= _MIN_POSITION:
@@ -833,20 +835,27 @@ def mask_participants(text: str, roster: TurnRoster) -> str:
     return text if masked == read else masked
 
 
-def _composed(match: re.Match[str]) -> str:
-    """Put an accent on the letter it follows, where one character is both; keep the length."""
-    letter, marks, accent = match.groups()
-    both = unicodedata.normalize("NFC", letter + accent)
-    return (both if len(both) == 1 else letter) + marks + accent
+def _accented(marked: str) -> str:
+    """Put each accent that follows a mark on the letter before the marks too.
+
+    So ``Mu&#776;ller`` is read with its umlaut. Where no single character is both, the letter
+    stays. The length is kept.
+    """
+
+    def compose(match: re.Match[str]) -> str:
+        both = unicodedata.normalize("NFC", match[1] + match[3])
+        return (both if len(both) == 1 else match[1]) + match[2] + match[3]
+
+    accents = re.escape("".join(c for c in set(marked) if unicodedata.category(c) == "Mn"))
+    pattern = f"(\\w)({_MARK.pattern}+)([{accents}])"
+    return re.sub(pattern, compose, marked) if accents else marked
 
 
 def _reading(marked: str, kept: str) -> tuple[str, list[int]]:
     """Write one reading of a marked text, with some marks left in it.
 
     The other marks are taken out, and an accent that follows a mark too, unless the reading
-    is ``_AS_WRITTEN``. The reading without marks first puts such an accent on the letter before
-    the marks, so that ``Mu&#776;ller`` is read as one word with its umlaut; the others read the letter bare, so
-    that an accent after a name does not hide it.
+    is ``_AS_WRITTEN``.
 
     :param marked: A text from :func:`_marked`.
     :param kept: The marks that stay.
@@ -855,10 +864,7 @@ def _reading(marked: str, kept: str) -> tuple[str, list[int]]:
     taken = [f"[{mark}]" for mark in (_SIGN, _INVISIBLE, _EDGE) if mark not in kept]
     accents = "".join(c for c in set(marked) if unicodedata.category(c).startswith("M"))
     if accents and kept != _AS_WRITTEN:
-        accent = f"[{re.escape(accents)}]"
-        taken.append(f"(?<={_MARK.pattern}){accent}")
-        if not kept:
-            marked = re.sub(f"(\\w)({_MARK.pattern}+)({accent})", _composed, marked)
+        taken.append(f"(?<={_MARK.pattern})[{re.escape(accents)}]")
     out = re.compile("|".join(taken) or "(?!)")
     gaps = [found.start() - order for order, found in enumerate(out.finditer(marked))]
     return out.sub("", marked), gaps
@@ -874,7 +880,8 @@ def _spans(marked: str, matcher: _Matcher) -> list[tuple[int, int, str]]:
     marks = [mark.start() for mark in _MARK.finditer(marked)]
     found: list[tuple[int, int, str]] = []
     # A dict, so that a reading that several sets of marks give is searched once.
-    for reading, gaps in dict(_reading(marked, kept) for kept in _READINGS).items():
+    texts = dict.fromkeys((marked, _accented(marked)))
+    for reading, gaps in dict(_reading(t, kept) for t in texts for kept in _READINGS).items():
         for match in matcher.pattern.finditer(reading):
             replacement = _replacement(matcher, match)
             if replacement is None:
@@ -917,7 +924,7 @@ def _with_rows(marked: str, shown: str, rowed: str) -> str:
     if shown == rowed:
         return marked
     head = _same_start(shown, rowed)
-    tail = min(_same_start(shown[::-1], rowed[::-1]), len(shown) - head, len(rowed) - head)
+    tail = _same_start(shown[head:][::-1], rowed[head:][::-1])
     # Where each character of ``shown`` stands in the marked line.
     at = [at for at, char in enumerate(marked) if not _MARK.match(char)] + [len(marked)]
     start = at[head]

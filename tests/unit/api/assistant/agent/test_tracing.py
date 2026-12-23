@@ -1298,9 +1298,14 @@ class TestShownText:
                 id="one of two surnames",
             ),
             pytest.param([("Eta", "")], "&Eta;", "&Expert 1;", id="name of an entity"),
+            pytest.param([("Jan Müller", "")], "Mu&#776;ller", "Expert 1", id="umlaut"),
             pytest.param(
-                [("Jan Müller", "")], "Mu&#776;ller", "Expert 1", id="accent of a letter not Czech"
+                [("Jan Müller", "")], "Mu&#776;ller&trade;", "Expert 1TM", id="umlaut, sign"
             ),
+            pytest.param(
+                [("Jan Novak", "")], "&#9411;ovak&#769;", "Expert 1\u0301", id="folded, accent"
+            ),
+            pytest.param([("Jan Novak", "I&#84;")], "it is an item", "it is an item", id="acronym"),
             pytest.param([_ZDENKA], "Zdenka Vymyslena&trade;", "Expert 1TM", id="trade mark after"),
             pytest.param([("Jan Novak", "")], "Jan Novak&sup1;", "Expert 1 1", id="note after"),
             pytest.param(
@@ -1564,6 +1569,8 @@ class TestShownText:
 
         rows = _rows("Expert 2")
         assert masked == f"{rows}\nask Expert 1TM now\n{rows}".replace("\n", "\\n")
+        # A line break half written as a reference leaves nothing unmasked in the rows.
+        assert "Stranger" not in tracing._mask_text(f"{text}\\&#110;", _experts(_ZDENKA))
 
     @pytest.mark.parametrize(
         "block",

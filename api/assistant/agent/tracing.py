@@ -100,8 +100,8 @@ _MASKED_FIELDS = (
     *("events", "tags", "serialized", "attachments"),
 )
 
-# A control character as JSON writes it, except the whitespace ones.
-_ESCAPED_CONTROL = re.compile(r"\\(?:u00[01][0-9a-f]|b)")
+# A control character that strip_invisible drops, as JSON writes it.
+_ESCAPED_CONTROL = re.compile(r"\\(?:u000[0-8ef]|u001[0-9ab]|b)")
 
 # The one client of the process. It batches traces on a background thread, so building
 # one per turn would start a thread per turn and lose the batching.
