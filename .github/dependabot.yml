@@ -1,5 +1,7 @@
 version: 2
 updates:
+  # A group is one pull request, but its packages still move one at a time. Two exact pins that
+  # allow only each other's current version never resolve, and the whole run then fails.
   - package-ecosystem: "uv"
     directory: "/"
     schedule:
