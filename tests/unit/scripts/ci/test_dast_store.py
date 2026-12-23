@@ -310,7 +310,7 @@ def test_neither_the_logins_nor_the_token_leave_the_step(store):
 
 
 def test_the_step_cannot_fail_the_job_and_always_runs():
-    """The scans decide the result, so a failed or stuck store must not."""
+    """The last step judges a lost report, so this one must not fail the job."""
     step = _step()
 
     assert step["continue-on-error"] is True

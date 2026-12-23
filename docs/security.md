@@ -1361,8 +1361,9 @@ log, the step summary and the summary comment carry totals per tool only, and th
 a private repository with `DAST_REPORTS_TOKEN`. That token exists as an Actions secret and as a
 Dependabot secret. Without the Dependabot copy, a Dependabot pull request gets a warning that its
 reports were not stored. Several runs can end at the same time, so a run tries up to ten times to
-store its reports. A run that could not store them says so in a warning and keeps the verdict of its
-scans.
+store its reports. A pull request or a manual run that could not store them says so in a warning and
+keeps the verdict of its scans. The weekly run fails, because nobody reads a green one and a broken
+token would go unnoticed.
 
 A manual run with `control` set starts an app with one planted fault,
 `GET /api/v1/dast-control/fault`. It passes only when Schemathesis and the ZAP API scan both
