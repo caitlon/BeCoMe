@@ -812,7 +812,34 @@ class TestWhichNumbersTheReaderBreaks:
         heading = list_numbering._TitleBlock("1. a", heading=True, children=children)
 
         assert list_numbering._title_number(paragraph) is None
-        assert list_numbering._title_number(heading) == (0, "1")
+        assert list_numbering._title_number(heading) == (0, "1", 2)
+
+    @pytest.mark.parametrize(
+        "word",
+        [
+            *("million", "Millions", "billion", "thousand", "bn", "mn", "times", "percent", "pp"),
+            *(
+                "tis.",
+                "tis\u00edce",
+                "mil.",
+                "mio",
+                "mln",
+                "milion\u016f",
+                "mld.",
+                "mrd",
+                "miliardy",
+            ),
+            *("kr\u00e1t", "procenta", "CZK", "K\u010d", "EUR", "USD", "GBP", "__million__"),
+        ],
+    )
+    def test_a_number_before_a_size_a_unit_or_a_currency_opens_no_section(self, word: str):
+        """
+        GIVEN a heading that starts with 1.1 and a word of quantity
+        WHEN the reader says what to break
+        THEN the number is no section number, as it is before any other word
+        """
+        assert _broken(f"## 1.1 {word} saved") == f"## 1.1 {word} saved"
+        assert _broken("## 1.1 Milestones saved") == "## #Milestones saved"
 
     @pytest.mark.parametrize(
         "answer",
