@@ -32,7 +32,7 @@ NOTE = (
     "Semgrep could not parse these lines, so no rule looked at them. The base commit is "
     "scanned too, so a range can refer to the file before this pull request."
 )
-JOB_NAME = "DAST / DAST (Schemathesis + ZAP)"
+JOB_NAME = "DAST / Schemathesis and ZAP"
 JOB_URL = "https://github.com/owner/name/actions/runs/5/job/6"
 JOB_LINK = f"[Workflow run]({JOB_URL})"
 CLEAN = "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 0 0 finished"

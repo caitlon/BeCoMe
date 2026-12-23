@@ -9,13 +9,13 @@ name: Semgrep
 # a `dev` commit only after the checks on it pass, so a red full scan there would hold the
 # deploy over findings that were already in the tree.
 #
-# `semgrep/ci` is a required check in the branch protection of `dev` and `prod`. Policies on the
-# platform fail it for a malicious dependency and for a new code finding of high or critical
-# severity with high confidence. All else is only reported. The policies block diff scans only,
-# so the weekly and manual runs do not fail on findings. A promotion pull request is compared
-# with `prod`: it scans everything since the last promotion, the Dependabot changes skipped on
-# `dev` included, and a rule newer than the merged code can match there first. A job skipped by
-# its `if:` reports success, so Dependabot and fork pull requests can still merge.
+# `SAST / Semgrep` is a required check in the branch protection of `dev` and `prod`. Policies on
+# the platform fail it for a malicious dependency and for a new code finding of high or critical
+# severity with high confidence. All else is only reported. The policies block diff scans only, so
+# the weekly and manual runs do not fail on findings. A promotion pull request is compared with
+# `prod`: it scans everything since the last promotion, the Dependabot changes skipped on `dev`
+# included, and a rule newer than the merged code can match there first. A job skipped by its
+# `if:` reports success, so Dependabot and fork pull requests can still merge.
 # `semgrep ci` turns its own errors into exit code 0, an unreachable platform and a rejected
 # token included, so the check passes without a scan rather than holding every merge over an
 # outage.
@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   semgrep:
-    name: semgrep/ci
+    name: SAST / Semgrep
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Dependabot and fork pull requests get no repository secrets, so the scan could not
@@ -157,7 +157,7 @@ jobs:
   # `!cancelled()` rather than `always()`: a run cancelled by a newer push must not touch
   # the shared comment.
   semgrep-summary:
-    name: semgrep/summary
+    name: SAST / Summary
     needs: semgrep
     runs-on: ubuntu-24.04
     # The script waits up to four minutes for CodeQL, then up to fifteen for the DAST job of
@@ -215,7 +215,7 @@ jobs:
   # marker is never overwritten. The condition names the result of the job before, because
   # the default one skips this job whenever the scan is red.
   semgrep-comment:
-    name: semgrep/comment
+    name: SAST / Comment
     needs: semgrep-summary
     runs-on: ubuntu-24.04
     timeout-minutes: 5

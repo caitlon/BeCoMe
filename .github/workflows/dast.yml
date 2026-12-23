@@ -49,7 +49,7 @@ permissions:
 
 jobs:
   dast:
-    name: DAST (Schemathesis + ZAP)
+    name: Schemathesis and ZAP
     runs-on: ubuntu-24.04
     # A run takes about ten minutes. ZAP stops its API scan by itself after 12 minutes and
     # Schemathesis is cut at 15, so this limit only catches a stuck step.

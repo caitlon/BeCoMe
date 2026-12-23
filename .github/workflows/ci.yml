@@ -36,10 +36,10 @@ jobs:
   # Split, the two run side by side and the gate is as long as the slower one.
   #
   # Every job carries timeout-minutes, at least three times its longest run over the
-  # last 27 runs (Python Tests 6.3 min, the rest under 4), so a stalled step fails in
+  # last 27 runs (`Tests / Python` 6.3 min, the rest under 4), so a stalled step fails in
   # minutes instead of holding the runner and the required Check for six hours.
   lint-python:
-    name: Lint (Python)
+    name: Quality / Lint Python
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -92,7 +92,7 @@ jobs:
   # catches a mistyped `--8<--` include, which `check_paths: true` turns into a
   # failure instead of a silently empty page.
   docs-build:
-    name: Docs Site
+    name: Quality / Docs site
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -115,7 +115,7 @@ jobs:
         run: uv run mkdocs build --strict
 
   lint-frontend:
-    name: Lint (frontend)
+    name: Quality / Lint frontend
     runs-on: ubuntu-24.04
     timeout-minutes: 10
 
@@ -132,11 +132,11 @@ jobs:
         working-directory: frontend
         run: npm run typecheck
 
-  # `Code Quality Checks` is a required status check on dev and prod, and
-  # every other job gates on this one, so the split keeps a job under both the name and
-  # the id. It only reports the two halves.
+  # Every other job gates on this one, and it only reports the two halves,
+  # so the split keeps one job under this id. Branch protection requires
+  # `Check`, not this name.
   lint:
-    name: Code Quality Checks
+    name: Quality / Lint
     runs-on: ubuntu-24.04
     needs: [lint-python, lint-frontend]
     timeout-minutes: 5
@@ -154,14 +154,14 @@ jobs:
           fi
 
   dependency-audit:
-    name: Dependency Audit
+    name: Dependencies / Audit
     runs-on: ubuntu-24.04
     needs: lint
     timeout-minutes: 15
     # Network-bound audits (pip-audit -> pypi.org, npm audit -> npm registry) live here,
-    # not in the required "Code Quality Checks" job, so a transient registry timeout cannot
-    # fail the required lint check or skip the test jobs that depend on it. Retries absorb
-    # flaky network; a real vulnerability still fails the job after all attempts.
+    # not in the lint jobs, so a transient registry timeout cannot fail lint or skip the test
+    # jobs that depend on it. Retries absorb flaky network; a real vulnerability still fails the
+    # job after all attempts.
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -205,7 +205,7 @@ jobs:
           exit 1
 
   python-tests:
-    name: Python Tests
+    name: Tests / Python
     runs-on: ubuntu-24.04
     needs: lint
     timeout-minutes: 20
@@ -299,7 +299,7 @@ jobs:
           retention-days: 30
 
   frontend-tests:
-    name: Frontend Tests
+    name: Tests / Frontend
     runs-on: ubuntu-24.04
     needs: lint
     timeout-minutes: 15
@@ -354,7 +354,7 @@ jobs:
           retention-days: 30
 
   backend-e2e:
-    name: Backend E2E Tests
+    name: Tests / Backend E2E
     runs-on: ubuntu-24.04
     needs: lint
     timeout-minutes: 15
@@ -425,7 +425,7 @@ jobs:
   # below is cut from, and they are worth re-reading before changing it.
   # regen-snapshots.yml copies this job's environment: change both together.
   e2e-shard:
-    name: E2E shard (${{ matrix.name }})
+    name: Tests / Browser shard (${{ matrix.name }})
     runs-on: ubuntu-24.04
     # The browsers and their system libraries come from the official Playwright image,
     # through scripts/ci/playwright-image.sh, so apt never runs here. The job itself
@@ -551,9 +551,11 @@ jobs:
       - name: Check the E2E report
         id: report
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        env:
+          MIN_TESTS: ${{ matrix.min_tests }}
         run: >-
           uv run python scripts/ci/check_e2e_report.py
-          ${{ matrix.min_tests && format('--min-tests {0}', matrix.min_tests) || '' }}
+          ${MIN_TESTS:+--min-tests "$MIN_TESTS"}
           --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
           frontend/test-results/e2e-report.json
 
@@ -594,11 +596,11 @@ jobs:
           path: /tmp/become-e2e-api.log
           retention-days: 7
 
-  # `E2E Tests (Playwright)` is a required status check on dev and prod, so
-  # the split has to keep a job under exactly that name or every pull request into them
-  # would wait forever for a check that no longer runs. This one only reports the shards.
+  # One verdict over all shards. This job only reports them,
+  # so whether the browser tests passed can be read from
+  # one name.
   e2e:
-    name: E2E Tests (Playwright)
+    name: Tests / Browser, all shards
     runs-on: ubuntu-24.04
     needs: e2e-shard
     if: always()
@@ -610,7 +612,7 @@ jobs:
         run: |
           echo "shards: $SHARD_RESULT"
           if [ "$SHARD_RESULT" != "success" ]; then
-            echo "::error::at least one E2E shard did not pass"
+            echo "::error::at least one browser shard did not pass"
             exit 1
           fi
 
@@ -625,7 +627,7 @@ jobs:
   # answers "Organization is not allowed to access data from non main branches"). Pushing an
   # analysis for it would burn a CI job on a result nothing can read.
   sonarcloud:
-    name: SonarCloud Analysis
+    name: Quality / SonarCloud
     runs-on: ubuntu-24.04
     needs: [python-tests, frontend-tests]
     if: github.event_name == 'pull_request' || github.ref == 'refs/heads/prod'
@@ -695,8 +697,8 @@ jobs:
 
   # One result to read for the verdict of the whole run. The job rows above stay where they
   # are; this adds a single named line that is red whenever any job listed in `needs` below
-  # failed or was cancelled, and that a branch protection rule can require later by this one
-  # name instead of by a list that grows with every job added here.
+  # failed or was cancelled, and that branch protection requires by this one name instead of
+  # by a list that grows with every job added here.
   #
   # Add every new job in this workflow to `needs`. A job missing from the list is not
   # covered, and `tests/unit/docs/test_ci_check.py` fails when the list and the jobs differ.
