@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import * as Sentry from '@sentry/react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import i18n from '@/i18n';
@@ -204,6 +205,20 @@ describe('ErrorBoundary', () => {
     expect(logged).toHaveLength(1);
     expect(Sentry.captureException).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports two components that throw the same text apart', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const page = (resetKey: string, failing: ReactNode) => (
+      <ErrorBoundary fallback={null} resetKey={resetKey}>
+        {failing}
+      </ErrorBoundary>
+    );
+    const { rerender } = render(page('/a', <Boom />));
+
+    rerender(page('/b', <Fail message="render explosion" />));
+
+    expect(Sentry.captureException).toHaveBeenCalledTimes(2);
   });
 
   it('reports a different failure after a reset', () => {

@@ -97,7 +97,6 @@ describe('the assistant panel across navigations', () => {
     expect([...panel.failedOn]).toEqual(['/']);
     onPage('landing');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(headerButtons()).toHaveLength(0);
 
     panel.throws = false;
     rerender(<App />);

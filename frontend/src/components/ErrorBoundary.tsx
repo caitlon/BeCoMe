@@ -44,8 +44,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    // Children that fail the same way after every reset are one event, not one per reset.
-    const failure = String(error);
+    // Children that fail the same way after every reset are one event, not one per reset. The stack
+    // keeps apart two components that throw the same text.
+    const failure = `${String(error)}\n${info.componentStack}`;
     if (!this.reported.has(failure)) {
       this.reported.add(failure);
       logger.error('React rendering error', {
