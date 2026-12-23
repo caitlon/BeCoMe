@@ -176,3 +176,71 @@ def test_the_time_grows_with_the_length(build, size):
         find_ungrounded_numbers(text, [])
 
     assert_linear_time(build, size, read)
+
+
+class TestReferencesAfterAnOpenBlockOfHtml:
+    """Where the panel may show a reference as written, its digits are checked in both forms."""
+
+    @pytest.mark.parametrize(
+        "start",
+        [
+            "- <!a\n\n  ",
+            "- <!A\n\n  ",
+            "- <!--\n\n  ",
+            "- <pre>\n\n  ",
+            "1. <?a\n\n   ",
+            "> - <!a\n>\n>   ",
+            "> <!a>\n\t> ",
+        ],
+    )
+    def test_a_reference_in_it_is_read_as_written_too(self, start):
+        """
+        GIVEN a block of HTML that the panel ends later than the parser here, and a reference to a
+              digit under it
+        WHEN the numbers are checked
+        THEN the number is reported as it is written and decoded
+        """
+        assert set(find_ungrounded_numbers(f"{start}&#55;000", [])) >= {"55", "000", "7000"}
+
+    @pytest.mark.parametrize("start", ["- <!-- a -->\n\n  ", "- <!a>\n\n  ", "- <div>\n\n  "])
+    def test_a_reference_after_its_end_is_not(self, start):
+        """
+        GIVEN a block of HTML that has ended for both parsers, and a reference under it
+        WHEN the numbers are checked
+        THEN only the decoded number is reported
+        """
+        assert find_ungrounded_numbers(f"{start}&#55;000", []) == ["7000"]
+
+    @pytest.mark.parametrize("opening", ["- <!--", "- <?", "- <pre>", "> - <!a\n>"])
+    def test_a_number_beside_an_address_after_it_is_reported(self, opening):
+        """
+        GIVEN such a block, and a paragraph after its item with a link whose text is empty and a
+              number of references right behind it
+        WHEN the numbers are checked
+        THEN the number that the panel shows is reported
+        """
+        answer = f"{opening}\n\nTotal [](http://x)&#x35;&#x37; CZK"
+
+        assert "57" in find_ungrounded_numbers(answer, [])
+
+    def test_a_grounded_one_is_quiet(self):
+        """
+        GIVEN such a block with a reference, and a source with its number in both forms
+        WHEN the numbers are checked
+        THEN none is reported
+        """
+        assert find_ungrounded_numbers("- <!--\n\n  &#55;000", ["55, 000 and 7000"]) == []
+
+    @pytest.mark.parametrize("unit", ["- <!--\n\n", "&#55;", "1.1", "1.1&#55;"])
+    def test_the_time_grows_with_the_length(self, unit):
+        """
+        GIVEN such a block, and many more of them, or a long run of digits and references
+        WHEN the numbers are checked at a sixteenth of the length and at the full one
+        THEN the time per character stays about the same
+        """
+
+        def read(text):
+            clear_text_caches()
+            find_ungrounded_numbers(text, [])
+
+        assert_linear_time(lambda n: "- <!--\n\n  " + unit * (n // len(unit)), 40_000, read)

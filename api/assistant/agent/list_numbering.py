@@ -1474,9 +1474,13 @@ def open_html_start(text: str) -> int:
 
     :param text: The answer, with the invisible characters already removed.
     :return: The first such place, from which all may be shown as it is written, or the length of
-        the text. A definition after it may still be one, so it bounds no code.
+        the text. What follows may still be a definition, a link or a decoded reference, so it bounds
+        nothing: it only says where to look for more.
     """
-    starts, tokens = _parsed_blocks(text)
+    try:
+        starts, tokens = _parsed_blocks(text)
+    except ValueError:  # a lone surrogate
+        return len(text)
     places = [len(text)]
     items = 0
     for token in tokens or ():

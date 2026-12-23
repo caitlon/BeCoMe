@@ -26,7 +26,9 @@ from api.assistant.agent.list_numbering import (
     flowing_ranges,
     has_too_many_quotes,
     may_read_otherwise,
+    open_html_start,
 )
+from api.assistant.agent.reference_characters import REFERENCE
 from api.utils.invisible import strip_invisible
 
 logger = logging.getLogger(__name__)
@@ -2446,6 +2448,24 @@ class _Grounding:
         return number in self._by_places[places]
 
 
+# Character references with the digits that touch them.
+_REFERENCE_RUN = re.compile(rf"(?<![\d.,])[\d.,]*+(?:{REFERENCE.pattern}[\d.,]*+)+")
+
+
+def _numbers_of_open_html(text: str) -> Iterator[_Token]:
+    """Find the numbers that the references of an open block of HTML hold as they are written.
+
+    markdown-it may end a block of HTML before the panel does, and the panel shows a reference in
+    one as it is written: ``&#55;000`` holds 55 and 000 there. They come on top of what the check
+    reads, which goes by the blocks of markdown-it.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The numbers in the references from the start of such a block on, and beside them.
+    """
+    for run in _REFERENCE_RUN.finditer(text, open_html_start(text)):
+        yield from _scan_numbers(run[0])
+
+
 @lru_cache(maxsize=8)
 def _every_number(text: str) -> tuple[str, ...]:
     """List every number of an answer whose quotes cost too much to read its blocks.
@@ -2610,6 +2630,7 @@ def find_ungrounded_numbers(
     first, second = _decode(written), _decode(written, True)
     defines = bool(definition_labels(written))
     differ = first.text != second.text or first.links != second.links
+    in_open_html = list(_numbers_of_open_html(written))
     ungrounded: dict[str, None] = {}
     for every, colon in product((False, True)[: 1 + differ], _COLONS[: 1 + defines]):
         # With another mark for its colon a definition is text. The lists stay as they were.
@@ -2620,7 +2641,7 @@ def find_ungrounded_numbers(
         grounds = (strip_invisible(each).replace("]:", colon) for each in grounding_texts)
         grounding = _Grounding(grounds, every)
         stripped = _strip_answer(text, masked, found, of_scale, every, written)
-        for token in _scan_numbers(stripped):
+        for token in [*_scan_numbers(stripped), *in_open_html]:
             if not any(
                 all(grounding.covers(number) for number in reading) for reading in token.readings
             ):
