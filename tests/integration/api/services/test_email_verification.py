@@ -159,7 +159,7 @@ class TestCreateVerificationUrl:
 
         # THEN: 24h by default, so comfortably more than an hour away
         record = session.exec(select(EmailVerificationToken)).one()
-        assert record.expires_at > utc_now().replace(tzinfo=None) + timedelta(hours=23)
+        assert record.expires_at > utc_now() + timedelta(hours=23)
 
 
 class TestCreateResendUrl:
@@ -408,25 +408,6 @@ class TestActivate:
         # WHEN/THEN
         with pytest.raises(VerificationTokenExpiredError):
             service.resolve_pending_activation("stale")
-
-    def test_accepts_a_token_whose_expiry_is_stored_without_a_timezone(self, session):
-        """The column is TIMESTAMP WITHOUT TIME ZONE, so the comparison must add UTC.
-
-        Comparing a naive expires_at against an aware now() raises TypeError, which
-        would surface as a 500 on a perfectly valid activation link.
-        """
-        # GIVEN: an expiry stored the way the database hands it back: naive
-        user = _make_user(session)
-        naive_future = datetime.now() + timedelta(hours=12)
-        assert naive_future.tzinfo is None
-        _store_token(session, user.id, "naive", naive_future)
-        service = EmailVerificationService(session)
-
-        # WHEN
-        verified = _redeem(service, "naive", SUBMITTED_PASSWORD)
-
-        # THEN
-        assert verified.email_verified_at is not None
 
     def test_rejects_a_token_whose_user_is_gone(self, session):
         """A token outliving its account is treated like any other bad token."""

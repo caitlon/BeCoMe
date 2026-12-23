@@ -71,6 +71,57 @@ def test_assistant_objection_survives_the_cache_roundtrip_and_to_user():
     assert data.to_user().assistant_objection is True
 
 
+def _entry(created_at: str, email_verified_at: str) -> str:
+    """A cache entry as text, with the two timestamps written exactly as given."""
+    return (
+        '{"id": "6f1c2b9a-8e4d-4f30-a2ab-45cd6f1c2b9a", "email": "a@example.com", '
+        '"first_name": "A", "last_name": "B", "photo_url": null, '
+        f'"created_at": "{created_at}", "email_verified_at": "{email_verified_at}", '
+        '"assistant_objection": false}'
+    )
+
+
+def test_from_json_reads_an_entry_without_an_offset_as_utc():
+    """An entry the previous version wrote carries no offset."""
+    # GIVEN
+    raw = _entry("2026-01-02T03:04:05.123456", "2026-01-05T06:07:08.654321")
+
+    # WHEN
+    data = CachedUserData.from_json(raw)
+
+    # THEN
+    assert data.created_at.tzinfo == UTC
+    assert data.created_at == datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=UTC)
+    assert data.email_verified_at is not None
+    assert data.email_verified_at.tzinfo == UTC
+    assert data.email_verified_at == datetime(2026, 1, 5, 6, 7, 8, 654321, tzinfo=UTC)
+
+
+def test_from_json_keeps_the_instant_of_an_entry_with_an_offset():
+    # GIVEN
+    raw = _entry("2026-01-02T08:04:05.123456+05:00", "2026-01-05T06:07:08.654321+00:00")
+
+    # WHEN
+    data = CachedUserData.from_json(raw)
+
+    # THEN
+    assert data.created_at == datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=UTC)
+    assert data.email_verified_at == datetime(2026, 1, 5, 6, 7, 8, 654321, tzinfo=UTC)
+
+
+def test_a_new_users_snapshot_is_written_with_an_offset_the_previous_version_reads():
+    """The previous version parses the field with a plain ``datetime.fromisoformat``."""
+    # GIVEN
+    user = User(email="new@example.com", hashed_password="hash", first_name="N", last_name="U")
+
+    # WHEN
+    written = json.loads(CachedUserData.from_user(user).to_json())["created_at"]
+
+    # THEN
+    assert written.endswith("+00:00")
+    assert datetime.fromisoformat(written) == user.created_at
+
+
 def test_from_json_missing_email_verified_at_key_raises_value_error():
     """A payload shaped like the old v1 cache entry lacks the key and must miss, not crash."""
     payload = json.dumps(

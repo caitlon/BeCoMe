@@ -26,6 +26,9 @@ SQLModel-based database layer for BeCoMe API.
 | `password_reset_tokens` | Tokens for password reset via email |
 | `email_verification_tokens` | Activation tokens for the email verification flow, stored as SHA-256 hashes |
 
+Every timestamp is stored with a time zone (`timestamp with time zone` on PostgreSQL), and the
+models take and return aware datetimes in UTC.
+
 ## Entity relationships
 
 ```

@@ -15,6 +15,7 @@ import redis
 
 from api.config import get_settings
 from api.db.models import User
+from api.db.utils import ensure_utc
 
 logger = logging.getLogger("api.service.user_cache")
 
@@ -82,6 +83,9 @@ class CachedUserData:
 
         This is the untrusted-input boundary: any malformed or wrong-typed
         value raises ``ValueError`` so the caller can treat it as a cache miss.
+        A timestamp without an offset is read as UTC: the previous version writes such
+        entries under the same key, which both versions of a deploy share so that an
+        invalidation by either one holds for both.
 
         :param raw: JSON text from Redis.
         :return: The reconstructed snapshot.
@@ -98,9 +102,9 @@ class CachedUserData:
                 first_name=data["first_name"],
                 last_name=data["last_name"],
                 photo_url=data["photo_url"],
-                created_at=datetime.fromisoformat(data["created_at"]),
+                created_at=ensure_utc(datetime.fromisoformat(data["created_at"])),
                 email_verified_at=(
-                    datetime.fromisoformat(email_verified_at)
+                    ensure_utc(datetime.fromisoformat(email_verified_at))
                     if email_verified_at is not None
                     else None
                 ),
