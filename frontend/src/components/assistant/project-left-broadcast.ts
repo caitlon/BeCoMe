@@ -11,6 +11,10 @@ const CHANNEL_NAME = "become-assistant";
 // the key of the general conversation.
 const PROJECT_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+export function isProjectId(value: string): boolean {
+  return PROJECT_ID.test(value);
+}
+
 interface ProjectLeft {
   readonly type: "project-left";
   readonly projectId: string;
@@ -18,7 +22,7 @@ interface ProjectLeft {
 
 function parseProjectLeft(data: unknown): ProjectLeft | null {
   const { type, projectId } = (data ?? {}) as Partial<Record<keyof ProjectLeft, unknown>>;
-  if (type !== "project-left" || typeof projectId !== "string" || !PROJECT_ID.test(projectId)) return null;
+  if (type !== "project-left" || typeof projectId !== "string" || !isProjectId(projectId)) return null;
   return { type, projectId };
 }
 

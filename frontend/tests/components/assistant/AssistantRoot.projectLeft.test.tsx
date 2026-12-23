@@ -20,14 +20,17 @@ import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import { HttpError } from '@/lib/errors';
+import { deferred } from '@tests/support/deferred';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 
 // The real AuthProvider, root, panel, chat hook and stream reader, with the listener that
 // App.tsx mounts. Only the transport and the config are replaced.
 vi.mock('@/hooks/use-media-query', () => ({ useMediaQuery: () => true }));
+const mockGetProjects = vi.fn();
 vi.mock('@/lib/api', () => ({
   api: {
     getCurrentUser: () => Promise.resolve({ id: 'user-a', email: 'a@example.com', first_name: 'A' }),
+    getProjects: (...args: unknown[]) => mockGetProjects(...args),
     setOnSessionExpired: () => undefined,
   },
 }));
@@ -80,6 +83,7 @@ describe('AssistantRoot and a project that is left', () => {
     vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
     window.sessionStorage.clear();
     mockStream.mockReset();
+    mockGetProjects.mockReset();
     otherTab = new FakeBroadcastChannel('become-assistant');
   });
 
@@ -88,7 +92,24 @@ describe('AssistantRoot and a project that is left', () => {
     vi.unstubAllGlobals();
   });
 
-  it('erases the conversation under a running answer when another tab leaves the project', async () => {
+  // The tab asks for the project list only when it holds the project's conversation as the
+  // session starts, so that case stores one before the app is rendered.
+  it.each([
+    {
+      news: 'another tab leaves the project',
+      arrange: () => () => otherTab.postMessage(LEFT),
+    },
+    {
+      news: 'the project list read at sign-in no longer holds it',
+      arrange: () => {
+        const list = deferred<never[]>();
+        mockGetProjects.mockReturnValue(list.promise);
+        window.sessionStorage.setItem(STORED, '[]');
+        return () => list.resolve([]);
+      },
+    },
+  ])('erases the conversation under a running answer when $news', async ({ arrange }) => {
+    const tell = arrange();
     let answer!: ReadableStreamDefaultController<Uint8Array>;
     mockStream.mockResolvedValue({
       body: new ReadableStream<Uint8Array>({
@@ -110,7 +131,7 @@ describe('AssistantRoot and a project that is left', () => {
       });
     await waitFor(() => expect(window.sessionStorage.getItem(STORED)).toContain('Who disagrees?'));
 
-    await act(async () => otherTab.postMessage(LEFT));
+    await act(async () => tell());
 
     expect(window.sessionStorage.getItem(STORED)).toBeNull();
     expect(screen.getByRole('status', { name: 'panel project' })).toHaveTextContent('none');

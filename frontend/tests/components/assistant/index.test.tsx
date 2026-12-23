@@ -41,7 +41,7 @@ vi.mock('@/components/assistant/AssistantPrivacyCard', () => ({
 
 // Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
 const signOut = vi.hoisted(() => ({ register: vi.fn() }));
-const signIn = vi.hoisted(() => ({ register: vi.fn() }));
+const signIn = vi.hoisted(() => ({ register: vi.fn(() => () => {}) }));
 // The panel's own user: the forget-project hook reads it through useAuth.
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ user: { id: 'u1' } }),
