@@ -89,6 +89,7 @@ def start_run(tmp_path: Path) -> Iterator[Callable[..., _Run]]:
         if run.server_runs:
             os.kill(run.server_pid, signal.SIGKILL)
         run.kill()
+        assert run.process.stdout is not None
         run.process.stdout.close()
 
 
@@ -149,11 +150,12 @@ class TestStopServersOfDeadRuns:
         with (own / OWNER_LOCK).open() as lock, pytest.raises(BlockingIOError):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
 
+    @pytest.mark.filterwarnings("error:PostgreSQL server")
     def test_a_process_that_got_the_pid_of_a_server_is_left_alone(self, tmp_path, start_run):
         """
         GIVEN a dead run whose server is gone, and a server of other data that now has its pid
         WHEN the servers of dead runs are stopped
-        THEN nothing is stopped
+        THEN nothing is stopped, and no warning tells of a server that ignored the request
         """
         dead = start_run("pytest-1")
         dead.kill()
