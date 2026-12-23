@@ -1071,7 +1071,8 @@ class TestOtherScript:
         THEN it is sent with the name masked, and no drop is logged
         """
         question = (
-            "Řekni, čo ťa trápi: zażółć, Straße, Δmax, &Delta;max, ΓΩMean, 5 \u00b5s, Karel Beneš"
+            "Řekni, čo ťa trápi: zażółć, Straße, Δmax, &Delta;max, ΓΩMean, ΓΩΔ\x0bΣΛΠ, 5 \u00b5s, "
+            "Karel Beneš"
         )
         run = tracing.start_turn(_enabled_settings(), question, self._roster())
 
