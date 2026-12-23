@@ -1787,7 +1787,7 @@ def _mask_copies(
     matches stay as written: they decide which copy covers an occurrence, and a shorter
     copy inside a kept one masks nothing. A field in both lists is kept.
 
-    The filler keeps the whitespace, the brackets (full-width ones too), the decoration
+    The filler keeps the whitespace, the round and the square brackets, the decoration
     characters ``> # * _`` and the minus signs (``_MINUS_SIGNS``) of the copy, which the plain scan
     reads as they are (a bracket pairs with another, a minus sign before a number is its sign, as in
     ``Alpha \u2212_5_`` after a name ``Alpha \u2212``), and replaces every run of the other
