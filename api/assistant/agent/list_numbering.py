@@ -156,13 +156,13 @@ _LOWER_DECLARATION = re.compile(r"^([ \t>*+\-0-9.)]*<!)([a-z])", re.MULTILINE)
 # The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item the
 # panel looks for the mark past a blank line too, and markdown-it does not.
 _LONG_HTML = tuple(
-    (re.compile(opening, re.IGNORECASE), mark)
+    (re.compile(opening, re.IGNORECASE), re.compile(mark, re.IGNORECASE))
     for opening, mark in (
         (r"\s*<!--", "-->"),
-        (r"\s*<\?", "?>"),
-        (r"\s*<!\[CDATA\[", "]]>"),
+        (r"\s*<\?", r"\?>"),
+        (r"\s*<!\[CDATA\[", r"\]\]>"),
         (r"\s*<![a-z]", ">"),
-        (r"\s*<(?:script|pre|style|textarea)\b", "</"),
+        (r"\s*<(?:script|pre|style|textarea)\b", "</(?:script|pre|style|textarea)>"),
     )
 )
 # What a line starts with when the parsers measure its columns differently: a tab beside a space
@@ -1496,7 +1496,7 @@ def open_html_start(text: str) -> int:
 
 def _lacks_its_end(html: str) -> bool:
     """Tell whether a block of HTML that ends at a mark of its own is without it."""
-    return any(opening.match(html) and mark not in html for opening, mark in _LONG_HTML)
+    return any(opening.match(html) and not mark.search(html) for opening, mark in _LONG_HTML)
 
 
 def _has_misread_prefix(text: str) -> bool:
