@@ -1246,13 +1246,14 @@ class TestMaskOpinionNames:
         assert "Bob" not in masked
         assert "Number of opinions: 2\\n- Expert 1: " in masked
 
-    def test_a_position_that_holds_a_count_line_does_not_uncover_the_name(self):
+    @pytest.mark.parametrize("position", ["Number of opinions: 3", "Number of opinions: 1\\nz"])
+    def test_a_position_that_holds_a_count_line_does_not_uncover_the_name(self, position):
         """
-        GIVEN a row whose position is the text of a count line
+        GIVEN a row whose position is the text of a count line, a typed line break after it or not
         WHEN the block is masked
         THEN the whole head is replaced, also where text follows the values
         """
-        block = render_opinions([_opinion("Alice", "Number of opinions: 3")])
+        block = render_opinions([_opinion("Alice", position)])
         bare = block.removeprefix("<project_data>\n").removesuffix("\n</project_data>")
 
         assert f"- Expert 1: {_ROW_VALUES}" in mask_opinion_names(block)

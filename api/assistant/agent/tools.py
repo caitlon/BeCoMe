@@ -234,8 +234,8 @@ _OPINION_VALUES_TEMPLATE = "lower={}, peak={}, upper={}, centroid={}"
 _OPINION_COUNT_LINE = re.compile(_OPINION_COUNT_PREFIX + r"\d+")
 # A block opens after a line that ends in a count line, whatever stands before it.
 _ENDS_IN_COUNT_LINE = re.compile(_OPINION_COUNT_LINE.pattern + r"\Z")
-# A count line inside the head of a row opens another block only where a row follows it, after an
-# escaped line break or one the panel would show. A position may hold the text of a count line,
+# A count line inside the head of a row opens another block only where a row mark follows it, after
+# an escaped line break or one the panel would show. A position may hold the text of a count line,
 # and a block no later pass can read is best replaced with the head.
 _OPENS_INNER_BLOCK = re.compile(_OPINION_COUNT_LINE.pattern + r"(?:\\+n|\n)" + re.escape(ROW_MARK))
 # The pattern is applied with ``fullmatch`` and the fixed tail is anchored at the end of the
@@ -362,13 +362,14 @@ def _split_lines(text: str, line_break: re.Pattern[str]) -> tuple[list[str], lis
 def _row_head_end(line: str) -> int | None:
     """Say where the head of a row ends.
 
-    A line that ends in the values is a row as :func:`render_opinions` writes it. Where a count
-    line stands inside its head, the head ends at the last values before that count line, so
-    that a name that holds the values stays whole and a later pass finds the other block.
+    A line that ends in the values is a row as :func:`render_opinions` writes it. Where another
+    block opens inside its head (see ``_OPENS_INNER_BLOCK``), the head ends at the last values
+    before that block, so that a name that holds the values stays whole and a later pass finds
+    the block.
 
-    Any other line with values holds a row whose head ends at the first of them. Where that
-    head holds a count line, also one the panel would show, or a real line break, the values
-    belong to another block or to other text, and nothing of the line is replaced.
+    Any other line with values holds a row whose head ends at the first of them. Where another
+    block opens inside that head, also one only the panel would show, or a real line break
+    stands in it, the values belong to the block or to other text, and nothing is replaced.
 
     :param line: A line under a count line or a row.
     :return: The end of the head, the end of the row mark when nothing is to be replaced, or
