@@ -471,10 +471,11 @@ def _read_plain(text: str) -> list[list[Decimal]]:
 
 
 # The forms of a number, tried in this order at each position (the first that matches
-# wins): the pattern of each, and the function that reads what it matched.
+# wins): the pattern of each, and the function that reads what it matched. The digits that end a
+# word open no group of thousands, so ``Q3 250 000`` is a word and the number 250 000.
 _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
     "spaced": (
-        rf"\d{{1,3}}(?:{_SPACE}\d{{3}})+(?!\d)(?:[.,]\d+)?",
+        rf"(?<![^\W\d])\d{{1,3}}(?:{_SPACE}\d{{3}})+(?!\d)(?:[.,]\d+)?",
         _read_spaced,
     ),
     "grouped": (
@@ -541,7 +542,8 @@ def _scan_numbers(text: str) -> list[_Token]:
     A token next to a letter or an underscore (``Qwen3``, ``1st``, ``H2O``) is not a
     number. The answer reaches this scan with the underscores that the chat panel takes for
     emphasis marks already taken out (see :func:`_underscore_marks`), so the underscore that is
-    left next to a number is one that cannot be one: ``a_1``, ``x_2027``, ``foo_7000_bar``.
+    left next to a number is one that cannot be one: ``a_1``, ``x_2027``, ``foo_7000_bar``. The
+    number after such a word and a space is one of its own (``Q3 250 000``).
 
     :param text: The text to scan.
     :return: The number tokens, in reading order.
