@@ -453,7 +453,8 @@ class TestFindUngroundedNumbers:
         GIVEN a word, a hyphen, a digit and groups of thousands, and a grounding
         WHEN the numbers are checked
         THEN the number is supported as a whole or as two, when two or more groups follow the
-             digit and neither a currency nor the unit of a number stands before the word
+             digit, the first of them does not start with 0, the word is no currency and no number
+             stands before it
         """
         assert find_ungrounded_numbers(answer, grounding) == reported
 

@@ -180,9 +180,7 @@ _MISREAD_PREFIX = re.compile(
     r"|[ \t>]*>[ ]{1,3}\t[ \t]*>"
 )
 # A tab after three quote marks with list marks between them, which counts for HTML only.
-_TAB_AFTER_QUOTES = re.compile(
-    r"(?:(?:[ \t]|(?:[-*+]|[0-9]{1,9}[.)])(?=[ \t]))*>){3}[ \t*+\-0-9.)>]*\t"
-)
+_TAB_AFTER_QUOTES = re.compile(r"(?:(?:[-*+0-9.)]*[ \t])*>){3}[ \t*+\-0-9.)>]*\t")
 _TAG_START = re.compile(r"<[A-Za-z/!?]")
 # What follows the label of a definition: an address alone, or what may go on over the next lines
 # (nothing yet, an address in angle brackets, an address and the start of a title).
