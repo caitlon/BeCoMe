@@ -626,6 +626,10 @@ class TestFindUngroundedNumbers:
             "01.01.1000",
             "1000-01-01",
             "2199-12-31",
+            # The digits of other scripts: full-width, then Arabic-Indic.
+            "\uff11\uff17. \uff15. \uff12\uff10\uff12\uff17",
+            "\uff12\uff10\uff12\uff17-\uff10\uff15-\uff11\uff17",
+            "\u0663\u0661.\u0661\u0662.\u0662\u0660\u0662\u0666",
         ],
     )
     def test_a_date_is_not_a_number(self, date: str):
@@ -653,6 +657,7 @@ class TestFindUngroundedNumbers:
             ("2027-13-02", ["2027", "13", "02"]),
             ("2027-01-00", ["2027", "01", "00"]),
             ("2027-01-32", ["2027", "01", "32"]),
+            ("\uff11. \uff11. \uff17\uff10\uff10\uff11", ["\uff11", "\uff17\uff10\uff10\uff11"]),
         ],
     )
     def test_digits_outside_the_calendar_are_no_date(self, written: str, reported: list[str]):

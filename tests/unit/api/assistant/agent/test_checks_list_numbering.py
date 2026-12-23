@@ -317,6 +317,7 @@ _DATA = [
     # A year behind a blank is eaten by an ISO date that starts there, and a year joined to its dot
     # is not.
     _case("an-iso-date-eats-the-year-of-a-dotted-one", "1. 3. 2027-05-17 Plan", ["3"]),
+    _case("an-iso-form-outside-the-calendar-eats-no-year", "1. 3. 2027-13-17 Plan", ["13", "17"]),
     _case("a-year-joined-to-its-dot-is-no-iso-date", "1. 1.2027-05-17", ["05", "17"]),
     _case("a-year-joined-to-its-dot-after-an-opening", "3. 5.2027-05-17", ["05", "17"]),
     # A fifth digit makes the year no year, joined to its dot or after a blank.
