@@ -427,6 +427,10 @@ class TestWhatTheSignRuleLeaves:
             (lambda n: "x-\u20ac " * n + "5", 25_000),
             (lambda n: "https://a.b/" + "-" * n + "\u20ac 5", 100_000),
             (lambda n: "-$\n5\n\n" * n, 6_400),
+            (lambda n: "K\u010d-" * n + "5", 40_000),
+            (lambda n: "5 K\u010d-" * n + "5", 20_000),
+            (lambda n: "5 Points-" * n + "5", 10_000),
+            (lambda n: "CZK" * n + "5", 40_000),
         ],
         ids=[
             "stars-digits-minuses",
@@ -454,6 +458,10 @@ class TestWhatTheSignRuleLeaves:
             "letters-and-currencies",
             "minuses-in-an-address",
             "paragraphs-with-a-line-break",
+            "currency-names",
+            "amounts-with-currency-names",
+            "numbers-with-a-capital-unit",
+            "letters-before-a-digit",
         ],
     )
     def test_the_time_grows_with_the_length(self, build, size):
