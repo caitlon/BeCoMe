@@ -60,16 +60,19 @@ _LABEL_WORDS = (
     r"\u0430\u043c|\u0430\u043c\u0438|\u0430\u0445)?",
 )
 
+# The hyphen as models write it in a date, a name or a range: the plain one, U+2010 and the
+# non-breaking U+2011. It stands first in a character class.
+_HYPHENS = "-\u2010\u2011"
 # What a citation looks like inside a bracket: integers of one to three digits separated
 # by commas, semicolons, spaces, hyphens or en dashes, each with an optional label word
 # in front (then an optional space, dot, colon, hash or numero sign).
 _LABEL = "(?:" + "|".join(_LABEL_WORDS) + r")[\s.:#\u2116]*"
 _CITATION_ITEM = rf"(?:{_LABEL})?\d{{1,3}}"
 _CITATION_CONTENT = re.compile(
-    rf"\s*{_CITATION_ITEM}(?:[,;\s\-\u2013]+{_CITATION_ITEM})*\s*", re.IGNORECASE
+    rf"\s*{_CITATION_ITEM}(?:[{_HYPHENS},;\s\u2013]+{_CITATION_ITEM})*\s*", re.IGNORECASE
 )
 _LABEL_WORD = re.compile(_LABEL, re.IGNORECASE)
-_CITED_RANGE = re.compile(r"(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?")
+_CITED_RANGE = re.compile(rf"(\d{{1,3}})(?:\s*[{_HYPHENS}\u2013]\s*(\d{{1,3}}))?")
 
 _FRACTIONS = "\u00bc-\u00be\u2150-\u215e\u2189"
 # The characters that ``\w`` holds and that end a word or a number without being a part of it:
@@ -111,15 +114,17 @@ def _digit(low: int, high: int) -> str:
 _YEAR = rf"(?:{_digit(1, 1)}\d|{_digit(2, 2)}{_digit(0, 1)})\d{{2}}"
 _MONTH = rf"(?:{_digit(0, 0)}{_digit(1, 9)}|{_digit(1, 1)}{_digit(0, 2)})"
 _DAY = rf"(?:{_digit(0, 0)}{_digit(1, 9)}|{_digit(1, 2)}\d|{_digit(3, 3)}{_digit(0, 1)})"
-_ISO_REST = rf"-{_MONTH}-{_DAY}(?!\d)"
+_ISO_REST = rf"[{_HYPHENS}]{_MONTH}[{_HYPHENS}]{_DAY}(?!\d)"
 # The time of an ISO date goes with it: hours and minutes, with or without seconds and a zone. Any
 # other text joined to the date (``T10:30.7001``, ``T10:30-5``) is read as if the date stood alone,
 # and so is a time whose last digits belong to an amount (``T12:50 000``, ``T10:50 %``).
 _HOUR = rf"(?:{_digit(0, 1)}\d|{_digit(2, 2)}{_digit(0, 3)})"
 _SIXTY = rf"{_digit(0, 5)}\d"
-_ZONE = rf"(?:Z|[+-](?:{_digit(0, 0)}\d|{_digit(1, 1)}{_digit(0, 4)})(?::?{_SIXTY})?)"
+_ZONE = (
+    rf"(?:Z|[{_HYPHENS}\u2212+](?:{_digit(0, 0)}\d|{_digit(1, 1)}{_digit(0, 4)})(?::?{_SIXTY})?)"
+)
 _TIME_END = (
-    rf"(?!_*[^\W_{_NOTE_MARKS}]|[.,:+\-]\d"
+    rf"(?!_*[^\W_{_NOTE_MARKS}]|[{_HYPHENS}\u2212.,:+]\d"
     r"|(?<=\d)(?:[ \u00a0\u202f]?[%\u2030]|[ \u00a0\u202f]\d{3}(?!\d)))"
 )
 _ISO_TIME = rf"T{_HOUR}:{_SIXTY}(?::{_SIXTY})?{_ZONE}?{_TIME_END}"
@@ -145,10 +150,12 @@ _DATE_AT_MARKER = re.compile(
 # hyphen-joined digit run is left out when a word character follows it (870-14cm.104),
 # so that the mixed word 14cm.104 is found whole.
 _WORD = re.compile(
-    rf"(?<!{_WORD_CHAR})([^\W{_NOTE_MARKS}{_FRACTIONS}]+)(-\d+(?!{_WORD_CHAR}))?((?:[.,]\d+)*)"
+    rf"(?<!{_WORD_CHAR})([^\W{_NOTE_MARKS}{_FRACTIONS}]+)"
+    rf"([{_HYPHENS}]\d+(?!{_WORD_CHAR}))?((?:[.,]\d+)*)"
 )
-# What stands before the second part of a word that such marks join (``H\u2082O``).
-_WORD_AND_MARKS = re.compile(rf"{_WORD_CHAR}[{_NOTE_MARKS}]{{1,4}}\Z")
+# What stands before the second part of a word that such marks join (``H\u2082O``), with the raised
+# and lowered plus and minus of an exponent (``W\u00b7m\u207b\u00b2K``).
+_WORD_AND_MARKS = re.compile(rf"{_WORD_CHAR}[{_NOTE_MARKS}\u207a\u207b\u208a\u208b]{{1,4}}\Z")
 # What replaces a dropped token: neither whitespace nor a letter, so that a hyphen right
 # after it does not read as a sign, and the digits around it do not run together.
 _DROPPED = "\x00"
@@ -257,7 +264,7 @@ _ORDINAL_ABBREVIATIONS = (
 # it, or a dash with or without blanks around it.
 _ORDINAL_LINK = (
     rf"(?:{_ORDINAL_BLANK}(?:a|i|a\u017e|nebo|\u010di|do){_ORDINAL_BLANK}"
-    rf"|,(?:{_ORDINAL_BLANK})?|(?:{_ORDINAL_BLANK})?[\-\u2013](?:{_ORDINAL_BLANK})?)"
+    rf"|,(?:{_ORDINAL_BLANK})?|(?:{_ORDINAL_BLANK})?[{_HYPHENS}\u2013](?:{_ORDINAL_BLANK})?)"
 )
 # An ordinal inside a sentence, as Czech writes it: one or two digits and a dot, a run of such
 # numbers joined by ``_ORDINAL_LINK`` if there is one, then the blanks and one of the words or
@@ -845,7 +852,9 @@ _LARGE = (
     r"|(?:mil|bil)l?i[o\u00f3]n\w{0,3}|miliard\w{0,3})\.?"
 )
 _AMOUNT_END = rf"(?:,[-\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
-_AMOUNT_BEFORE = re.compile(rf"[\d{_FRACTIONS}]{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
+_AMOUNT_BEFORE = re.compile(
+    rf"[\d{_FRACTIONS}]{_AMOUNT_END}[^\S\n]{{1,8}}[\"'\u201c\u201e\u00ab]?\Z", re.IGNORECASE
+)
 _AMOUNT_LENGTH = 48
 _MINUS = re.compile(rf"[{_MINUS_SIGNS}]")
 # What may stand between a minus and its digit, besides the hidden parts of a link.
@@ -1180,12 +1189,14 @@ class _Signed(NamedTuple):
     :ivar digit: Index of its first digit.
     :ivar currency: The currency sign between the two, or nothing.
     :ivar blank: Whether a blank follows that currency sign.
+    :ivar shown: The amount from its digit on, without marks and links (see :func:`_amount_text`).
     """
 
     minus: str
     digit: int
     currency: str
     blank: bool
+    shown: str
 
 
 @lru_cache(maxsize=64)
@@ -1228,7 +1239,7 @@ def _parts_amounts(read: _Reading, at: int, currency: str, number: _Signed) -> b
         and (
             number.currency
             or (number.minus in _RANGE_DASHES and not amount.rstrip().endswith("]"))
-            or _amount_in(currency).match(read.text, number.digit)
+            or _amount_in(currency).match(number.shown)
         )
     )
 
@@ -1472,7 +1483,27 @@ def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Si
         at += 1
     if not text[at : at + 1].isdecimal():
         return None
-    return _Signed(minus, at, currency, blank)
+    return _Signed(minus, at, currency, blank, _amount_text(text, parts, at))
+
+
+def _amount_text(text: str, parts: dict[int, tuple[int, bool]], at: int) -> str:
+    """Give the text from a place on, as far as an amount goes, without marks and links.
+
+    :param text: The shown text.
+    :param parts: The hidden parts (see :func:`_link_parts`).
+    :param at: Index of the first digit of the amount.
+    :return: The characters of at most ``_AMOUNT_LENGTH`` steps.
+    """
+    shown: list[str] = []
+    for _step in range(_AMOUNT_LENGTH):
+        if at >= len(text):
+            break
+        if at in parts:
+            at = parts[at][0]
+            continue
+        shown.append(text[at])
+        at += 1
+    return "".join(char for char in shown if char not in _HIDDEN_MARKS)
 
 
 def _take_out_marks(

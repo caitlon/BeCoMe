@@ -215,7 +215,9 @@ without calling any model.
   that does not exist fails the check. The check reads more brackets than the panel draws as
   markers, such as `[1, 9]`, `[1-3]`, `[09]`, `[Source 9]` or a `[9]` in code, so the response
   also carries `checks.unknown_citations`: each bracket that names a number with no source, as
-  written, once.
+  written, once. In a
+  citation, an ISO date, a name, a unit range and a run of ordinals, the hyphen may also be U+2010
+  or the non-breaking U+2011.
 - **Numbers.** Every number in the answer must appear in the passages, in your own messages, or
   among the few constants the instructions pin (the 20% and 40% thresholds and the divisors of the
   formulas). A project number counts only when it is one of the project's calculated or entered
@@ -345,7 +347,8 @@ that a link splits is read in pieces, as one split by emphasis is.
 A word of letters that starts with a capital, a hyphen and digits is a name (`COVID-19`, `GPT-4`,
 `Euro-6`) and is not checked. It is not a name when the word is a listed currency (`EUR-5`), or the
 unit of the number before it: one that `_CAPITAL_UNITS` lists, such as MW, GWh or MB (`5 MW-7`), or
-a word that follows both numbers (`5 Points-7 Points`).
+a word that follows both numbers (`5 Points-7 Points`). The end of a word that a raised or lowered
+character joins is no name either, so `W/m²K-0.30` reports 0.30.
 
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
@@ -405,7 +408,8 @@ sign (`+-5`, `+/-5`, `-–5`). The same character twice is a dash (`5--7`, `–�
 before a hyphen leaves the hyphen a sign (`–-5`). Quotes, pipes, tildes, backticks, backslashes,
 currencies and pictures decide nothing by themselves, so what stands before them does: `"-5"` is
 signed and `"3"-5` is a range. Two amounts that each end in the same currency sign are a range
-(`5 €-7 €`, `5 mil. €-7 mil. €`, `3 €-€5`), while `[1] €-5` is signed. An en or em dash, a figure
+(`5 €-7 €`, `5 mil. €-7 mil. €`, `3 €-€5`), while `[1] €-5` is signed. The second amount is
+read without its markup, so `3 €-**5** **€**` is a range. An en or em dash, a figure
 dash or a horizontal bar after any number with a currency sign makes a range without a second one
 (`5 €–7 per month`), except after a citation. The dash of a whole price signs nothing: `5,-€ 7` is 5
 and 7, while `(3,-$5)` holds -5. For the sign alone, the check also pairs runs of stars and of
