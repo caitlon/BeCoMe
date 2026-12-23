@@ -267,10 +267,12 @@ _CURRENCY_LETTERS = f"[kmt]?(?:{'|'.join(_CURRENCY_NAMES)})"
 _CURRENCY_NAME = re.compile(
     rf"(?<![^\W\d_])(?:{_CURRENCY_LETTERS}(?![^\W\d_])|(?:US|CA|AU|NZ|HK|A|C|R|S)\\?\$)"
 )
-# The same right before and right after a digit, where no name looks like it: in any case.
-_CURRENCY_BEFORE = re.compile(rf"(?<![^\W\d_])(?i:{_CURRENCY_LETTERS})\Z")
-_CURRENCY_BEHIND = re.compile(rf"(?i:{_CURRENCY_LETTERS})(?![^\W_])")
-_CURRENCY_AND_DIGITS = re.compile(rf"(?i:{_CURRENCY_LETTERS})\d+")
+# The same right before and right after a digit, where no name looks like it: in any case but that of
+# the seconds.
+_CURRENCY_BESIDE = rf"(?![kmt]?sek)(?i:{_CURRENCY_LETTERS})"
+_CURRENCY_BEFORE = re.compile(rf"(?<![^\W\d_]){_CURRENCY_BESIDE}\Z")
+_CURRENCY_BEHIND = re.compile(rf"{_CURRENCY_BESIDE}(?![^\W_])")
+_CURRENCY_AND_DIGITS = re.compile(rf"{_CURRENCY_BESIDE}\d+")
 _CURRENCY_NAME_LENGTH = 4
 # The units with a capital first that stand between a number and a hyphen (``5 MW-7``). A unit that
 # is not here is one when the second number has it too.
@@ -284,7 +286,7 @@ _GROUPS_START = (
     rf"(?=\d)(?:(?<![^\W\d])|(?=\d{{1,3}}{_SPACE}0)|"
     + "|".join(
         rf"(?<=(?<![^\W\d_])(?i:{prefix}{name}))"
-        for prefix, name in product(("", "[kmt]"), _CURRENCY_NAMES)
+        for prefix, name in product(("", "[kmt]"), sorted(set(map(str.lower, _CURRENCY_NAMES))))
     )
     + ")"
 )
@@ -1844,8 +1846,9 @@ def _is_unit(text: str, match: re.Match[str]) -> bool:
         return True
     second = match.start(2) + 1
     # The look for the word comes first, because each word needs a pattern of its own.
-    near = word.lower() in text[second : second + _AMOUNT_LENGTH].lower()
-    return near and _amount_in(word).match(text, second) is not None
+    near = word in text[second : second + _AMOUNT_LENGTH]
+    amount = _amount_in(word).match(text, second) if near else None
+    return amount is not None and amount[0].endswith(word)
 
 
 def _mask_copies(
@@ -1949,8 +1952,8 @@ class _PlainScan(NamedTuple):
         ordinal, or where it is a word that makes a number an ordinal, else 0.
     :ivar words: The ranges it drops as the digits of a name or an identifier.
     :ivar numbers: The numbers that are left, in order and apart, without a digit glued to the
-        word before it (``Q3``). One glued to a word after it stays, though the scan skips it: a
-        unit that starts inside ``7 500CZK`` is no copy.
+        word before it (``Q3``). One glued to a word after it stays, though the scan skips it
+        unless the word is a currency: a unit that starts inside ``7 500km`` is no copy.
     """
 
     marks: bytearray

@@ -339,8 +339,8 @@ that a link splits is read in pieces, as one split by emphasis is.
 
 A word of letters that starts with a capital, a hyphen and digits is a name (`COVID-19`, `GPT-4`,
 `Euro-6`) and is not checked. It is not a name when the word is a listed currency (`EUR-5`), or the
-unit of the number before it: MW, GWh, MB and the like (`5 MW-7`), or a word that follows both
-numbers (`5 Points-7 Points`).
+unit of the number before it: one that `_CAPITAL_UNITS` lists, such as MW, GWh or MB (`5 MW-7`), or
+a word that follows both numbers (`5 Points-7 Points`).
 
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after

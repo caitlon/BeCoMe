@@ -968,6 +968,7 @@ class TestCompoundNames:
             "5 \u010cSN-73",
             "5 SARS-2.1",
             "5 N-95 masks",
+            "5 A-4 a day",
             "5 Euro-6",
             "5 RON-95",
             "5 Points-7",
@@ -1722,7 +1723,7 @@ class TestUnitsThatHoldDigits:
         "glued",
         [
             *("5,737bc", "5 000km", "12 250m2", "1\u00a0000kg", "Qwen3,5", "v1,2,3", "3,5x2"),
-            *("x10 000", "A1 050", "CZK5a", "5CZKx", "XCZK5"),
+            *("x10 000", "A1 050", "CZK5a", "5CZKx", "XCZK5", "30sek", "5msek"),
         ],
     )
     def test_a_grouped_or_comma_number_glued_to_letters_is_not_cut_in_pieces(self, glued: str):
@@ -1750,6 +1751,8 @@ class TestUnitsThatHoldDigits:
             ("Eur12 500", "12 500"),
             ("KC12 500", "12 500"),
             ("kEur12 500", "12 500"),
+            ("mUSD12 500", "12 500"),
+            ("tCZK12 500", "12 500"),
             ("eur5.50", "5.50"),
             ("7 000Czk", "7 000"),
             ("eur12 500", "12 500"),
