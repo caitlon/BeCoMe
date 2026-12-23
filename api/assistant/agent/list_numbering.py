@@ -40,6 +40,10 @@ _MARKDOWN = MarkdownIt("commonmark")
 # The same parser without the inline rule, which costs most of the parse and is needed for the few
 # blocks that may carry a title number only (see :func:`_titles`).
 _BLOCKS = MarkdownIt("commonmark").disable("inline")
+# The longest block that is read for a title number, in characters. The inline parse grows with the
+# square of the length on unpaired ``_`` runs and on unclosed ``<!--`` (markdown-it-py 4.0.0). A
+# longer block has no title, so its number is checked. The longest one in a stored answer has 685.
+_TITLE_BLOCK_LIMIT = 4000
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
 _NEWLINE = re.compile(r"\r\n|\r|\n")
@@ -882,13 +886,14 @@ def _titles(tokens: list[Token], cut: set[int], env: EnvType) -> dict[int, _Titl
     :param env: What the block parse collected, the link reference definitions among it, for the
         inline parse of a block.
     :return: The blocks, with their text. Only a heading and a paragraph that starts with ``*`` or
-        ``_`` are read inline, as no other block can carry a title number.
+        ``_`` are read inline, as no other block can carry a title number, and none that is longer
+        than ``_TITLE_BLOCK_LIMIT``.
     """
     blocks: dict[int, _TitleBlock] = {}
     for token, inline in pairwise(tokens):
         if token.type not in ("paragraph_open", "heading_open") or not token.map:
             continue
-        if token.map[0] in cut:
+        if token.map[0] in cut or len(inline.content) > _TITLE_BLOCK_LIMIT:
             continue
         heading = token.type == "heading_open"
         if not heading and not inline.content.startswith(("*", "_")):
