@@ -6,8 +6,10 @@ backslash. This module says which references are decoded, and to what. markdown-
 blocks here, and the panel's parser read a few odd shapes differently, so the caller may ask for
 every reference as well, and check both readings.
 
-The entries are :func:`find_references` and :func:`as_shown`, which writes a whole text with its
-references decoded and without the characters that render as nothing.
+The entries are :func:`find_references`, :func:`as_shown`, which writes a whole text with its
+references decoded and without the characters that render as nothing, and
+:class:`InvisibleReferenceFilter` with :func:`remove_invisible_references`, which take out of an
+answer the references to those characters, piece by piece or in one go.
 """
 
 import re
@@ -29,6 +31,18 @@ _LAST_CODE_POINT = 0x10FFFF
 # A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
 # capital letter there. Where that block ends is not looked for.
 _LOWER_DECLARATION = re.compile(r"^[ \t>*+\-0-9.)]*<![a-z]", re.MULTILINE)
+# A reference to a number that is not finished.
+_UNFINISHED_NUMBER = re.compile(r"&#(?:[0-9]{0,7}|[xX][0-9a-fA-F]{0,6})")
+# What may follow "&" in a name whose characters strip_invisible changes, before its ";".
+_NAME_PREFIXES = frozenset(
+    name[:length]
+    for name, characters in html5.items()
+    if name.endswith(";") and strip_invisible(characters) != characters
+    for length in range(len(name))
+)
+# The most characters an unfinished reference that may change something holds: "&" and the longest
+# such name. One to a number is shorter.
+_CONTEXT = 1 + max(map(len, _NAME_PREFIXES))
 
 
 class Reference(NamedTuple):
@@ -85,6 +99,98 @@ def as_shown(text: str) -> str:
         end = reference.end
     pieces.append(cleaned[end:])
     return strip_invisible("".join(pieces))
+
+
+class InvisibleReferenceFilter:
+    """Removes the references to invisible characters from an answer as its pieces arrive.
+
+    A reference whose characters :func:`~api.utils.invisible.strip_invisible` leaves stays as it
+    was written. One that it changes goes, wherever it stands, in code, in HTML or after a
+    backslash too: it is replaced by nothing, by a space when the characters are whitespace, or by
+    the visible characters when a name has some. Taking one out could complete another around it
+    (``&#8&#8203;203;``), so where the text before it could still become a reference that changes
+    something, it leaves a space. Text is held back only while it may still become such a
+    reference. The pieces let out joined are exactly :func:`remove_invisible_references` of the
+    whole text, however it was cut, in time that grows with its length.
+
+    :param keeps_apart: Whether a removed reference always leaves a space, so that the text on its
+        two sides does not run together. A tag and a citation may hold blanks, so the space does
+        not keep the two sides from reading as one of those.
+    """
+
+    def __init__(self, *, keeps_apart: bool = False) -> None:
+        """Start with no text read and none let out."""
+        self._keeps_apart = keeps_apart
+        self._held = ""  # The end of the text read that may still become a reference.
+        self._tail = ""  # The last _CONTEXT characters let out.
+
+    def feed(self, piece: str) -> str:
+        """Take the next piece of the answer.
+
+        :param piece: The text that arrived, without invisible characters.
+        :return: The text that can now be shown, empty while it is held back.
+        """
+        text = self._held + piece
+        cut = _unfinished_at(text)
+        self._held = text[cut:]
+        return self._clean(text[:cut])
+
+    def finish(self) -> str:
+        """Release what is still held back, once the whole answer has been fed.
+
+        :return: The rest of the answer. An unfinished reference stays as written.
+        """
+        held, self._held = self._held, ""
+        return self._clean(held)
+
+    def _clean(self, text: str) -> str:
+        """Replace the references of a text that change what is shown."""
+        pieces: list[str] = []
+        end = 0
+        for match in _REFERENCE.finditer(text):
+            decoded = _decoded(match)
+            if decoded is None or (cleaned := strip_invisible(decoded)) == decoded:
+                continue
+            self._let(pieces, text[end : match.start()])
+            # A space, never a line break, which would change the blocks of the markdown.
+            if cleaned.isspace() or (
+                not cleaned and (self._keeps_apart or _unfinished_at(self._tail) < len(self._tail))
+            ):
+                cleaned = " "
+            self._let(pieces, cleaned)
+            end = match.end()
+        self._let(pieces, text[end:])
+        return "".join(pieces)
+
+    def _let(self, pieces: list[str], text: str) -> None:
+        """Add text to what is let out, keeping the end of it."""
+        pieces.append(text)
+        self._tail = (self._tail + text[-_CONTEXT:])[-_CONTEXT:]
+
+
+def remove_invisible_references(text: str, *, keeps_apart: bool = False) -> str:
+    """Remove the references to invisible characters from a whole text.
+
+    :param text: The answer, with the invisible characters already removed.
+    :param keeps_apart: Whether a removed reference always leaves a space.
+    :return: The text as :class:`InvisibleReferenceFilter` lets it out.
+    """
+    words = InvisibleReferenceFilter(keeps_apart=keeps_apart)
+    return words.feed(text) + words.finish()
+
+
+def _unfinished_at(text: str) -> int:
+    """Find the end of a text that may still become a reference that changes something.
+
+    :param text: Any text.
+    :return: Where the ``&`` of that end is, or the length of the text when it has no such end.
+    """
+    start = text.rfind("&")
+    if start >= 0 and (
+        _UNFINISHED_NUMBER.fullmatch(text, start) or text[start + 1 :] in _NAME_PREFIXES
+    ):
+        return start
+    return len(text)
 
 
 def _turns_text(char: str) -> bool:
