@@ -483,6 +483,11 @@ Cloudflare answers `524` after 100 seconds without a byte. A block with no `even
 event, and the frontend's parser skips it. A keep-alive is sent only between whole events, and the
 `done` or `error` that ends the stream is unchanged.
 
+The checks of a finished answer run in a worker thread, so that the number check, which can take
+more than a second, holds up no other request. They have no deadline. A client that leaves while
+they run gets no response and the turn writes no `assistant_turn` record, though the thread runs to
+its end.
+
 A client that goes away stops the work its request started. During `/chat` and during the retrieval
 that precedes a stream, the call in flight is cancelled and one `assistant_client_disconnected`
 record at INFO names the route (`chat` or `chat_stream`) and the time in milliseconds; the turn slot

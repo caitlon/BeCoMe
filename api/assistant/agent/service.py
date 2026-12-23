@@ -180,6 +180,65 @@ def _is_blank_answer(text: str, source_numbers: Collection[int] | None = None) -
     return not _shown_text(text, source_numbers).strip()
 
 
+@dataclass(frozen=True)
+class _CheckedAnswer:
+    """What the check of an answer found.
+
+    :ivar shown: The answer as the client is shown it.
+    :ivar cited: The source numbers the answer cites.
+    :ivar citations_valid: Whether every citation names a source of the turn.
+    :ivar unknown: The citations that name no source.
+    :ivar numbers: What the number check found.
+    """
+
+    shown: str
+    cited: set[int]
+    citations_valid: bool
+    unknown: list[str]
+    numbers: NumberCheck
+
+
+def _check_answer(
+    generated_text: str,
+    hidden: set[int] | None,
+    source_numbers: set[int],
+    grounds: list[str],
+    ctx: AssistantContext,
+) -> _CheckedAnswer:
+    """Do all the text work on a finished answer: what is shown, its citations and its numbers.
+
+    It runs in a worker thread (see :meth:`AssistantService._finish`), so it writes nothing that
+    the event loop reads.
+
+    :param generated_text: The answer as the generator wrote it.
+    :param hidden: The source numbers of the turn when sources are hidden, else None.
+    :param source_numbers: The source numbers handed out this turn.
+    :param grounds: The texts that support a number.
+    :param ctx: The turn's context, with the names and units the model was shown.
+    :return: What was found.
+    """
+    # The tags go first, so that the checks read what the user reads: ``2<docs>3`` is 23.
+    text = _shown_text(generated_text, None)
+    cited = cited_numbers(text)
+    citations_valid = check_citations(text, source_numbers)
+    unknown = unknown_citations(text, source_numbers)
+    shown = _shown_text(generated_text, hidden)
+    numbers = _check_numbers(unlink_citations(text, hidden or ()), grounds, ctx)
+    if shown != text:
+        # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
+        # check also reads the text as shown.
+        numbers = numbers.merge(_check_numbers(shown, grounds, ctx))
+    return _CheckedAnswer(shown, cited, citations_valid, unknown, numbers)
+
+
+# Answers are checked in worker threads, and two libraries under the check fill caches on first
+# use in a way another thread can see half done: markdown-it-py publishes its rule chains
+# (``Ruler.__cache__``) empty and then fills them, and mdurl publishes its encode and decode
+# tables empty and then appends to them. Two first uses at the same moment could miss rules or
+# raise, so this call fills every one the check uses, at import, before a thread can start a check.
+find_ungrounded_numbers("# 1. <http://a.b>", [])
+
+
 def _earlier_answer(content: str) -> str:
     """Mark an earlier answer of the conversation as reference text for the model.
 
@@ -438,7 +497,7 @@ class AssistantService:
                 raise self._timed_out(mode, turn.started, limit) from None
             except UNAVAILABLE_ERRORS as exc:
                 raise self._unavailable(exc, mode) from None
-            response = self._finish(
+            response = await self._finish(
                 turn, Generated(text, tools_used, usage), ttft_ms=None, streamed=False
             )
             end_turn(turn.trace, outputs={"answer": response.answer})
@@ -494,7 +553,7 @@ class AssistantService:
             generated = self._complete(generated, mode, empty_reason, turn.ctx)
             if rest := text.finish():
                 yield rest
-            response = self._finish(turn, generated, ttft_ms=ttft_ms, streamed=True)
+            response = await self._finish(turn, generated, ttft_ms=ttft_ms, streamed=True)
             # Closed before the yield: the consumer may stop reading once it holds the
             # response, and the turn has succeeded by then.
             end_turn(turn.trace, outputs={"answer": response.answer})
@@ -543,10 +602,18 @@ class AssistantService:
             raise self._empty_answer(mode, empty_reason)
         return generated
 
-    def _finish(
+    async def _finish(
         self, turn: TurnDraft, generated: Generated, *, ttft_ms: int | None, streamed: bool
     ) -> AssistantChatResponse:
         """Check the answer, record the turn and build the response.
+
+        The check is pure Python and can take more than a second, so it runs in a worker thread
+        and the event loop serves other requests meanwhile. It has no deadline: a turn whose
+        deadline passes during the check is still answered. A cancellation during the check, as
+        when the client leaves the stream, cancels the wait, and the turn ends like any other
+        left in the middle: its trace is closed with the error, and there is no
+        ``assistant_turn`` record and no response. The thread runs to its end and its result is
+        dropped.
 
         :param turn: What :meth:`prepare` built.
         :param generated: What the generator produced.
@@ -555,13 +622,7 @@ class AssistantService:
         :return: The response.
         """
         ctx, usage = turn.ctx, generated.usage
-        # The tags go first, so that the checks read what the user reads: ``2<docs>3`` is 23.
-        text = _shown_text(generated.text, None)
         sources = ctx.sources.refs()
-        cited = cited_numbers(text)
-        source_numbers = {source.n for source in sources}
-        citations_valid = check_citations(text, source_numbers)
-        unknown = unknown_citations(text, source_numbers)
         grounds = [
             *ctx.sources.texts(),
             *ctx.data_values,
@@ -570,13 +631,16 @@ class AssistantService:
             *PINNED_NUMBERS,
             *FORMULA_NUMBERS,
         ]
-        hidden = self._hidden_numbers(ctx)
-        shown = _shown_text(generated.text, hidden)
-        numbers = _check_numbers(unlink_citations(text, hidden or ()), grounds, ctx)
-        if shown != text:
-            # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
-            # check also reads the text as shown.
-            numbers = numbers.merge(_check_numbers(shown, grounds, ctx))
+        checked = await asyncio.to_thread(
+            _check_answer,
+            generated.text,
+            self._hidden_numbers(ctx),
+            {source.n for source in sources},
+            grounds,
+            ctx,
+        )
+        citations_valid, unknown = checked.citations_valid, checked.unknown
+        numbers = checked.numbers
         ungrounded = numbers.ungrounded
         duration_ms = round((asyncio.get_running_loop().time() - turn.started) * 1000)
         logger.info(
@@ -594,7 +658,7 @@ class AssistantService:
                         "title": chunk.title,
                         "section": chunk.section,
                         "layer": chunk.layer,
-                        "cited": number in cited,
+                        "cited": number in checked.cited,
                     }
                     for number, chunk in ctx.sources.numbered()
                 ],
@@ -619,7 +683,7 @@ class AssistantService:
             # the turn record above keeps the real value.
             sources, citations_valid, unknown = [], True, []
         return AssistantChatResponse(
-            answer=shown,
+            answer=checked.shown,
             sources=sources,
             tools_used=generated.tools_used,
             checks=AnswerChecks(
