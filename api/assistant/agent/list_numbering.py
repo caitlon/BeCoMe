@@ -31,7 +31,7 @@ from itertools import accumulate, pairwise
 from typing import Literal, NamedTuple
 
 from markdown_it import MarkdownIt
-from markdown_it.rules_block import StateBlock, blockquote
+from markdown_it.rules_block import StateBlock, blockquote, html_block
 from markdown_it.token import Token
 from markdown_it.utils import EnvType
 
@@ -82,13 +82,30 @@ def _bounded_quote(state: StateBlock, line: int, end: int, silent: bool) -> bool
     return found
 
 
+def _html_unless_text(state: StateBlock, line: int, end: int, silent: bool) -> bool:
+    """Read a block of HTML as markdown-it does, but not a declaration that may be text.
+
+    The parameters and the result are those of a block rule. Under ``declarations_are_text`` in the
+    ``env`` of the parse (see :func:`_parsed_blocks`) a line that starts with a declaration in small
+    letters opens no block, so it stays in the paragraph above.
+    """
+    if state.env.get("declarations_are_text") and _LOWER_DECLARATION.match(
+        state.src, state.bMarks[line] + state.tShift[line]
+    ):
+        return False
+    return html_block(state, line, end, silent)
+
+
 _BLOCKS.block.ruler.at(
     "blockquote", _bounded_quote, {"alt": ["paragraph", "reference", "blockquote", "list"]}
 )
-# The longest block that is read for a title number, in characters. The inline parse grows with the
-# square of the length on unpaired ``_`` runs and on unclosed ``<!--`` (markdown-it-py 4.0.0). A
-# longer block has no title, so its number is checked, and so are the titles after it, until one
-# numbered 1. The longest one in a stored answer has 685.
+_BLOCKS.block.ruler.at(
+    "html_block", _html_unless_text, {"alt": ["paragraph", "reference", "blockquote"]}
+)
+# The longest block that is read for a title number, in characters. It bounds the time of the inline
+# parse, which a block of unusual markup makes longest. A longer block has no title, so its number is
+# checked, and so are the titles after it, until one numbered 1. The longest one in a stored answer
+# has 685.
 _TITLE_BLOCK_LIMIT = 4000
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
@@ -162,14 +179,16 @@ _AUTOLINK = (
     r"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
     r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>"
 )
-# An address that starts with another character is no exception: ``<!a@b.c>`` is a declaration for
-# the panel and a paragraph for markdown-it.
+# An address that starts with another character is no exception: ``<!a@b.c>`` is a declaration.
 _HTML_START = re.compile(rf"<(?:[/!?]|(?!{_AUTOLINK})[A-Za-z])")
-# A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
-# capital letter there. Written with one, it is parsed as the panel parses it.
-_LOWER_DECLARATION = re.compile(r"^([ \t>*+\-0-9.)]*<!)([a-z])", re.MULTILINE)
-# The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item the
-# panel looks for the mark past a blank line too, and markdown-it does not. The mark of a CDATA block
+# The start of a declaration in small letters, and a line that starts with one after its quote and
+# list marks.
+_LOWER_DECLARATION = re.compile(r"<![a-z]")
+_LOWER_DECLARATION_LINE = re.compile(
+    rf"^[ \t>*+\-0-9.)]*{_LOWER_DECLARATION.pattern}", re.MULTILINE
+)
+# The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item
+# beside tabs and quotes the two parsers may still end one in different places. The mark of a CDATA block
 # is the panel's: it reads the brackets in pairs, so ``]]]>`` ends none, though it does for
 # markdown-it.
 _LONG_HTML = tuple(
@@ -1541,7 +1560,7 @@ def open_html_start(text: str) -> int:
         elif token.map and _may_go_on(token, token.map[1], lines, items > 0):
             places.append(starts[token.map[0]])
             break
-    if _has_misread_prefix(text) and (declaration := _LOWER_DECLARATION.search(text)):
+    if _has_misread_prefix(text) and (declaration := _LOWER_DECLARATION_LINE.search(text)):
         places.append(declaration.start())
     return min(places)
 
@@ -1607,12 +1626,10 @@ def _parsed_blocks(text: str) -> tuple[list[int], list[Token] | None]:
     neutral = _neutralise_definitions(text)
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    # A small letter is parsed as its capital, see ``_LOWER_DECLARATION``. Not where markdown-it may
-    # take a line for one of a quote that the panel takes for text of the paragraph above, which the
-    # block would cut in two.
-    if not _has_misread_prefix(neutral):
-        neutral = _LOWER_DECLARATION.sub(lambda found: found[1] + found[2].upper(), neutral)
+    # markdown-it may take a line for one of a quote that the panel takes for text of the paragraph
+    # above. A declaration there would cut that paragraph in two.
+    env: EnvType = {"declarations_are_text": _has_misread_prefix(neutral)}
     try:
-        return starts, _BLOCKS.parse(neutral)
+        return starts, _BLOCKS.parse(neutral, env)
     except _TooManyQuotesError:
         return starts, None
