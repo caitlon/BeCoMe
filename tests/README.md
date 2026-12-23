@@ -66,8 +66,8 @@ cost of 12 takes 0.2 s. The root `tests/conftest.py` gives `bcrypt.gensalt` the 
 cost, 4, as its default (`tests/password_cost.py`), which takes 0.001 s.
 `tests/integration/api/test_eval_answers.py` takes 17 s instead of 86 s. A cost that the
 code names still counts, and `tests/unit/api/auth/test_password.py` checks that the
-application itself hashes at 12. A server that a test starts in another process, as the
-end-to-end tests do, keeps that cost.
+application itself hashes at 12. A server started outside pytest, such as
+the one the end-to-end tests call, keeps that cost.
 
 Two more things shape these numbers. Nothing is byte-compiled unless you ask:
 `uv sync` does not do it, so every worker recompiles all of site-packages on every
