@@ -14,9 +14,12 @@ language (see :func:`~api.assistant.agent.generation.user_message`).
 """
 
 import asyncio
+import contextvars
 import logging
 from collections.abc import AsyncGenerator, Collection
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from typing import Literal
 
 import langsmith as ls
@@ -83,6 +86,7 @@ from api.schemas.assistant import (
     AssistantChatRequest,
     AssistantChatResponse,
     ChatTurn,
+    SourceRef,
     TurnTiming,
 )
 from api.utils.invisible import strip_invisible
@@ -100,6 +104,12 @@ TimeoutLimit = Literal["first_byte", "turn"]
 
 # The most seconds the fetch of the opinions for the trace mask may take, in every mode.
 _ROSTER_FETCH_SECONDS = 5.0
+
+# Runs the check of every finished answer, off the event loop. It has one worker: Python runs
+# one thread at a time, so more add no speed and hold the event loop longer, and markdown-it-py
+# and mdurl, which only the check uses, fill caches on first use in a way another thread could
+# see half done.
+_CHECK_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="answer-check")
 
 
 def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> NumberCheck:
@@ -207,8 +217,8 @@ def _check_answer(
 ) -> _CheckedAnswer:
     """Do all the text work on a finished answer: what is shown, its citations and its numbers.
 
-    It runs in a worker thread (see :meth:`AssistantService._finish`), so it writes nothing that
-    the event loop reads.
+    It runs in the thread of :data:`_CHECK_EXECUTOR` (see :meth:`AssistantService._finish`), so
+    it writes nothing that the event loop reads.
 
     :param generated_text: The answer as the generator wrote it.
     :param hidden: The source numbers of the turn when sources are hidden, else None.
@@ -229,14 +239,6 @@ def _check_answer(
         # check also reads the text as shown.
         numbers = numbers.merge(_check_numbers(shown, grounds, ctx))
     return _CheckedAnswer(shown, cited, citations_valid, unknown, numbers)
-
-
-# Answers are checked in worker threads, and two libraries under the check fill caches on first
-# use in a way another thread can see half done: markdown-it-py publishes its rule chains
-# (``Ruler.__cache__``) empty and then fills them, and mdurl publishes its encode and decode
-# tables empty and then appends to them. Two first uses at the same moment could miss rules or
-# raise, so this call fills every one the check uses, at import, before a thread can start a check.
-find_ungrounded_numbers("# 1. <http://a.b>", [])
 
 
 def _earlier_answer(content: str) -> str:
@@ -607,13 +609,13 @@ class AssistantService:
     ) -> AssistantChatResponse:
         """Check the answer, record the turn and build the response.
 
-        The check is pure Python and can take more than a second, so it runs in a worker thread
-        and the event loop serves other requests meanwhile. It has no deadline: a turn whose
-        deadline passes during the check is still answered. A cancellation during the check, as
-        when the client leaves the stream, cancels the wait, and the turn ends like any other
-        left in the middle: its trace is closed with the error, and there is no
-        ``assistant_turn`` record and no response. The thread runs to its end and its result is
-        dropped.
+        The check is pure Python and can take more than a second, so it runs in the thread of
+        :data:`_CHECK_EXECUTOR`, after the checks ahead of it, and does not block the event loop.
+        It has no deadline: a turn whose deadline passes during the check is still answered. A
+        cancellation during the check, as when the client leaves the stream, is raised at once:
+        the turn's trace is closed with the error and no response is built. The check runs on,
+        and the turn's record, which holds what the turn cost, is written when it ends, unless
+        the check failed.
 
         :param turn: What :meth:`prepare` built.
         :param generated: What the generator produced.
@@ -621,7 +623,7 @@ class AssistantService:
         :param streamed: Whether the answer was delivered piece by piece.
         :return: The response.
         """
-        ctx, usage = turn.ctx, generated.usage
+        ctx = turn.ctx
         sources = ctx.sources.refs()
         grounds = [
             *ctx.sources.texts(),
@@ -631,18 +633,118 @@ class AssistantService:
             *PINNED_NUMBERS,
             *FORMULA_NUMBERS,
         ]
-        checked = await asyncio.to_thread(
-            _check_answer,
-            generated.text,
-            self._hidden_numbers(ctx),
-            {source.n for source in sources},
-            grounds,
-            ctx,
+        loop = asyncio.get_running_loop()
+        check = loop.run_in_executor(
+            _CHECK_EXECUTOR,
+            partial(
+                contextvars.copy_context().run,
+                _check_answer,
+                generated.text,
+                self._hidden_numbers(ctx),
+                {source.n for source in sources},
+                grounds,
+                ctx,
+            ),
         )
-        citations_valid, unknown = checked.citations_valid, checked.unknown
+        try:
+            # A cancelled wait leaves the check to end and be recorded; awaiting it would cancel it.
+            await asyncio.wait({check})
+        except asyncio.CancelledError:
+            check.add_done_callback(
+                partial(
+                    self._record_abandoned,
+                    turn,
+                    generated,
+                    sources,
+                    ttft_ms=ttft_ms,
+                    streamed=streamed,
+                )
+            )
+            raise
+        checked = check.result()
+        duration_ms = round((loop.time() - turn.started) * 1000)
+        self._record_turn(
+            turn,
+            generated,
+            sources,
+            checked,
+            ttft_ms=ttft_ms,
+            streamed=streamed,
+            duration_ms=duration_ms,
+        )
         numbers = checked.numbers
-        ungrounded = numbers.ungrounded
+        citations_valid, unknown = checked.citations_valid, checked.unknown
+        if not self._settings.assistant_show_sources:
+            # The client sees no citation, so a warning about one would mean nothing to it;
+            # the turn record above keeps the real value.
+            sources, citations_valid, unknown = [], True, []
+        return AssistantChatResponse(
+            answer=checked.shown,
+            sources=sources,
+            tools_used=generated.tools_used,
+            checks=AnswerChecks(
+                citations_valid=citations_valid,
+                numbers_grounded=not numbers.ungrounded,
+                ungrounded_numbers=numbers.ungrounded,
+                project_name_numbers=numbers.project_name,
+                expert_name_numbers=numbers.expert_name,
+                scale_unit_numbers=numbers.scale_unit,
+                unknown_citations=unknown,
+            ),
+            usage=generated.usage,
+            timing=TurnTiming(ttft_ms=ttft_ms, total_ms=duration_ms),
+        )
+
+    def _record_abandoned(
+        self,
+        turn: TurnDraft,
+        generated: Generated,
+        sources: list[SourceRef],
+        check: asyncio.Future[_CheckedAnswer],
+        *,
+        ttft_ms: int | None,
+        streamed: bool,
+    ) -> None:
+        """Write the record of a turn that was cancelled while its answer was checked.
+
+        The event loop calls it, in the turn's context, when the check ends. Reading the
+        exception of a check that failed keeps asyncio from reporting it.
+        """
+        if check.cancelled() or check.exception() is not None:
+            return
         duration_ms = round((asyncio.get_running_loop().time() - turn.started) * 1000)
+        self._record_turn(
+            turn,
+            generated,
+            sources,
+            check.result(),
+            ttft_ms=ttft_ms,
+            streamed=streamed,
+            duration_ms=duration_ms,
+        )
+
+    def _record_turn(
+        self,
+        turn: TurnDraft,
+        generated: Generated,
+        sources: list[SourceRef],
+        checked: _CheckedAnswer,
+        *,
+        ttft_ms: int | None,
+        streamed: bool,
+        duration_ms: int,
+    ) -> None:
+        """Write the ``assistant_turn`` record of a checked answer.
+
+        :param turn: What :meth:`prepare` built.
+        :param generated: What the generator produced.
+        :param sources: The sources of the turn.
+        :param checked: What the check of the answer found.
+        :param ttft_ms: Milliseconds from the model call to the first piece, when streamed.
+        :param streamed: Whether the answer was delivered piece by piece.
+        :param duration_ms: Milliseconds from the start of the turn to the end of the check.
+        """
+        usage, numbers = generated.usage, checked.numbers
         logger.info(
             "Assistant turn answered",
             extra={
@@ -660,11 +762,11 @@ class AssistantService:
                         "layer": chunk.layer,
                         "cited": number in checked.cited,
                     }
-                    for number, chunk in ctx.sources.numbered()
+                    for number, chunk in turn.ctx.sources.numbered()
                 ],
-                "citations_valid": citations_valid,
-                "numbers_grounded": not ungrounded,
-                "ungrounded_number_count": len(ungrounded),
+                "citations_valid": checked.citations_valid,
+                "numbers_grounded": not numbers.ungrounded,
+                "ungrounded_number_count": len(numbers.ungrounded),
                 "project_name_number_count": len(numbers.project_name),
                 "expert_name_number_count": len(numbers.expert_name),
                 "scale_unit_number_count": len(numbers.scale_unit),
@@ -677,26 +779,6 @@ class AssistantService:
                 "ttft_ms": ttft_ms,
                 "streamed": streamed,
             },
-        )
-        if not self._settings.assistant_show_sources:
-            # The client sees no citation, so a warning about one would mean nothing to it;
-            # the turn record above keeps the real value.
-            sources, citations_valid, unknown = [], True, []
-        return AssistantChatResponse(
-            answer=checked.shown,
-            sources=sources,
-            tools_used=generated.tools_used,
-            checks=AnswerChecks(
-                citations_valid=citations_valid,
-                numbers_grounded=not ungrounded,
-                ungrounded_numbers=ungrounded,
-                project_name_numbers=numbers.project_name,
-                expert_name_numbers=numbers.expert_name,
-                scale_unit_numbers=numbers.scale_unit,
-                unknown_citations=unknown,
-            ),
-            usage=usage,
-            timing=TurnTiming(ttft_ms=ttft_ms, total_ms=duration_ms),
         )
 
     def _first_byte_bound(self, started: float, deadline_at: float) -> tuple[float, TimeoutLimit]:
