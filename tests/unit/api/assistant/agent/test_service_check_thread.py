@@ -8,6 +8,7 @@ the event loop does meanwhile.
 import asyncio
 import gc
 import logging
+import re
 import threading
 from collections.abc import Callable, Coroutine
 from typing import Any
@@ -335,13 +336,14 @@ class TestCallerLeavesDuringCheck:
         assert run.patched == 1
 
     @_BOTH_WAYS
-    async def test_a_check_that_fails_after_the_caller_left_reports_nothing(
+    async def test_a_check_that_fails_after_the_caller_left_is_logged_once(
         self, hold, read, caplog
     ):
         """
         GIVEN a turn whose number check is held and then raises
         WHEN the task that reads the turn is cancelled, and the check then ends
-        THEN there is no record, and nothing is logged or reported to the event loop
+        THEN there is no turn record, one error names the failure's type and place and not its
+            text, and nothing is reported to the event loop
         """
         held = hold(RuntimeError("late failure"))
         service = AssistantService(_settings(), _model(_say("One two.")))
@@ -358,8 +360,13 @@ class TestCallerLeavesDuringCheck:
             await _let_the_check_end(held)
 
         assert held.released == [True]
-        assert records == []
-        assert caplog.records == []
+        (record,) = records
+        assert record.levelname == "ERROR"
+        assert (record.event, record.reason) == ("assistant_abandoned_check_failed", "RuntimeError")
+        assert re.fullmatch(r"\S+\.py:\d+", record.where)
+        assert "late failure" not in record.getMessage()
+        assert record.exc_info is None
+        assert [r for r in caplog.records if r.name != SERVICE_LOGGER] == []
         assert reported == []
 
     async def test_the_next_turn_is_checked_after_the_abandoned_one(self, hold):

@@ -51,6 +51,7 @@ from api.assistant.agent.generation import (
     CutOffAnswerError,
     DirectGenerator,
     Generated,
+    raised_at,
     user_message,
 )
 from api.assistant.agent.prompt import (
@@ -614,8 +615,8 @@ class AssistantService:
         It has no deadline: a turn whose deadline passes during the check is still answered. A
         cancellation during the check, as when the client leaves the stream, is raised at once:
         the turn's trace is closed with the error and no response is built. The check runs on,
-        and the turn's record, which holds what the turn cost, is written when it ends, unless
-        the check failed.
+        and the turn's record, which holds what the turn cost, is written when it ends. A check
+        that fails then is logged instead, and a process that stops first writes neither.
 
         :param turn: What :meth:`prepare` built.
         :param generated: What the generator produced.
@@ -662,15 +663,8 @@ class AssistantService:
             )
             raise
         checked = check.result()
-        duration_ms = round((loop.time() - turn.started) * 1000)
-        self._record_turn(
-            turn,
-            generated,
-            sources,
-            checked,
-            ttft_ms=ttft_ms,
-            streamed=streamed,
-            duration_ms=duration_ms,
+        duration_ms = self._record_turn(
+            turn, generated, sources, checked, ttft_ms=ttft_ms, streamed=streamed
         )
         numbers = checked.numbers
         citations_valid, unknown = checked.citations_valid, checked.unknown
@@ -707,20 +701,25 @@ class AssistantService:
     ) -> None:
         """Write the record of a turn that was cancelled while its answer was checked.
 
-        The event loop calls it, in the turn's context, when the check ends. Reading the
-        exception of a check that failed keeps asyncio from reporting it.
+        The event loop calls it, in the turn's context, when the check ends. Nobody waits for a
+        check that failed then, so its failure is logged here, by its type and where it was
+        raised, never its text.
         """
-        if check.cancelled() or check.exception() is not None:
+        if check.cancelled():
             return
-        duration_ms = round((asyncio.get_running_loop().time() - turn.started) * 1000)
+        if (exc := check.exception()) is not None:
+            logger.error(
+                "assistant check failed after the client left: %s",
+                type(exc).__name__,
+                extra={
+                    "event": "assistant_abandoned_check_failed",
+                    "reason": type(exc).__name__,
+                    "where": raised_at(exc),
+                },
+            )
+            return
         self._record_turn(
-            turn,
-            generated,
-            sources,
-            check.result(),
-            ttft_ms=ttft_ms,
-            streamed=streamed,
-            duration_ms=duration_ms,
+            turn, generated, sources, check.result(), ttft_ms=ttft_ms, streamed=streamed
         )
 
     def _record_turn(
@@ -732,9 +731,8 @@ class AssistantService:
         *,
         ttft_ms: int | None,
         streamed: bool,
-        duration_ms: int,
-    ) -> None:
-        """Write the ``assistant_turn`` record of a checked answer.
+    ) -> int:
+        """Write the ``assistant_turn`` record of an answer whose check has just ended.
 
         :param turn: What :meth:`prepare` built.
         :param generated: What the generator produced.
@@ -742,9 +740,10 @@ class AssistantService:
         :param checked: What the check of the answer found.
         :param ttft_ms: Milliseconds from the model call to the first piece, when streamed.
         :param streamed: Whether the answer was delivered piece by piece.
-        :param duration_ms: Milliseconds from the start of the turn to the end of the check.
+        :return: Milliseconds from the start of the turn until now, as recorded.
         """
         usage, numbers = generated.usage, checked.numbers
+        duration_ms = round((asyncio.get_running_loop().time() - turn.started) * 1000)
         logger.info(
             "Assistant turn answered",
             extra={
@@ -780,6 +779,7 @@ class AssistantService:
                 "streamed": streamed,
             },
         )
+        return duration_ms
 
     def _first_byte_bound(self, started: float, deadline_at: float) -> tuple[float, TimeoutLimit]:
         """Return the time the work before a response's first byte must be done by.

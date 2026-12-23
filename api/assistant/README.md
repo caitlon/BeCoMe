@@ -486,14 +486,16 @@ event, and the frontend's parser skips it. A keep-alive is sent only between who
 The checks of a finished answer run in one thread of their own, one answer at a time, so that the
 number check, which can take more than a second, does not block the event loop. They have no
 deadline. A client that leaves while they run does not stop them: it gets no response, and the
-turn's `assistant_turn` record, with its token usage, is written when they end.
+turn's `assistant_turn` record, with its token usage, is written when they end, unless the process
+stops first. A check that fails after the client has left is one `assistant_abandoned_check_failed`
+record at ERROR.
 
-A client that goes away stops the work its request started. During `/chat` and during the retrieval
-that precedes a stream, the call in flight is cancelled and one `assistant_client_disconnected`
-record at INFO names the route (`chat` or `chat_stream`) and the time in milliseconds; the turn slot
+A client that goes away stops the work its request started, except for these checks. During `/chat`
+and during the retrieval that precedes a stream, the call in flight is cancelled and one
+`assistant_client_disconnected` record at INFO names the route (`chat` or `chat_stream`) and the time in milliseconds; the turn slot
 is given back, and no timeout or failure is logged. The response written for the vanished client is
 an empty `499`, nginx's "client closed request", which nobody receives. Once a stream is open the
-server cancels it when the client disconnects, with no record of this module. This relies on the
+server cancels it when the client disconnects, with no record of the disconnect. This relies on the
 server reporting ASGI spec 2.3 (uvicorn 0.54 does, so Starlette's `StreamingResponse` listens for
 the disconnect); on a server reporting 2.4 the vanished client is noticed at the next write, a
 keep-alive at the latest. A stream whose body is never read, because the client left before the
