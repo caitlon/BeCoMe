@@ -1,8 +1,9 @@
 // The sessionStorage key of an assistant conversation, and the removal of one project's
-// conversation. Kept apart from useAssistantChat.ts on purpose: pages in the main bundle
-// (the project page and the project list) reach the removal through the gated hook
-// useForgetAssistantProject in components/assistant/index.tsx, and useAssistantChat belongs
-// to the lazy assistant chunk, which a build without VITE_ASSISTANT_ENABLED must not contain.
+// conversation or of all of them. Kept apart from useAssistantChat.ts on purpose: the main
+// bundle reaches both removals through components/assistant/index.tsx (the project page and
+// the project list through the gated hook useForgetAssistantProject, sign-out through the
+// listener it registers), and useAssistantChat belongs to the lazy assistant chunk, which a
+// build without VITE_ASSISTANT_ENABLED must not contain.
 // Nothing assistant-specific (API paths, locale strings) may be imported here.
 
 export const STORAGE_BASE = "assistant-chat";
@@ -19,12 +20,21 @@ export const STORAGE_PREFIX = `${STORAGE_BASE}:v1`;
 // project it was opened for while the page navigates away).
 const keyGenerations = new Map<string, number>();
 
+// Bumped by clearAssistantHistory(). A thread remembers the value it was loaded
+// under and stops writing once that value is out of date, so a sign-out cannot be
+// undone by a hook that is still mounted when it happens.
+let historyEpoch = 0;
+
 export function storageKeyFor(userId: string, projectId: string | null): string {
   return `${STORAGE_PREFIX}:${userId}:${projectId ?? "general"}`;
 }
 
 export function generationOf(key: string): number {
   return keyGenerations.get(key) ?? 0;
+}
+
+export function currentHistoryEpoch(): number {
+  return historyEpoch;
 }
 
 /**
@@ -38,5 +48,21 @@ export function removeAssistantProjectHistory(userId: string, projectId: string)
     window.sessionStorage.removeItem(key);
   } catch {
     // Nothing was stored that could be removed.
+  }
+}
+
+/** Removes the conversations of every user and project, for sign-out. */
+export function clearAssistantHistory(): void {
+  historyEpoch += 1;
+  try {
+    const storage = window.sessionStorage;
+    const keys: string[] = [];
+    for (let i = 0; i < storage.length; i += 1) {
+      const key = storage.key(i);
+      if (key?.startsWith(`${STORAGE_BASE}:`)) keys.push(key);
+    }
+    keys.forEach((key) => storage.removeItem(key));
+  } catch {
+    // Nothing was stored that could be cleared.
   }
 }

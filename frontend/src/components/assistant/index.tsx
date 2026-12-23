@@ -2,9 +2,9 @@ import { useCallback, useEffect, type ComponentType, type ReactNode } from "reac
 import { useLocation } from "react-router";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AssistantUIProvider, useAssistantUI } from "@/contexts/AssistantUIContext";
-import { useAuth } from "@/contexts/AuthContext";
+import { registerSignOutListener, useAuth } from "@/contexts/AuthContext";
 import { retriedChunk } from "@/lib/retried-chunk";
-import { removeAssistantProjectHistory } from "./history-storage";
+import { clearAssistantHistory, removeAssistantProjectHistory } from "./history-storage";
 
 /**
  * Build-time kill switch for the whole assistant feature,
@@ -28,6 +28,9 @@ import { removeAssistantProjectHistory } from "./history-storage";
  * disabled branch below.
  */
 const enabled = import.meta.env.VITE_ASSISTANT_ENABLED === "true";
+
+// Registered here, not only by the panel: the panel may have crashed or not have loaded.
+if (enabled) registerSignOutListener(clearAssistantHistory);
 
 const noChunk = (): null => null;
 

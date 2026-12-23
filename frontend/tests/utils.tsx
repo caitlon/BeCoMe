@@ -148,6 +148,7 @@ export const framerMotionMock = {
  * Usage: vi.mock('@/contexts/AuthContext', () => unauthenticatedAuthMock);
  */
 export const unauthenticatedAuthMock = {
+  registerSignOutListener: () => () => {},
   useAuth: () => ({
     user: null,
     status: 'unauthenticated' as const,

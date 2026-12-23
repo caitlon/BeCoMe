@@ -88,6 +88,7 @@ vi.mock('@/lib/download', () => ({
 
 // Mock useAuth
 vi.mock('@/contexts/AuthContext', () => ({
+  registerSignOutListener: () => () => {},
   useAuth: () => ({
     user: mockUser,
     isLoading: false,

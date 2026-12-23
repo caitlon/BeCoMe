@@ -3,7 +3,7 @@ import { useAuth, registerSignOutListener } from "@/contexts/AuthContext";
 import { useAssistantUI } from "@/contexts/AssistantUIContext";
 import { useAssistantConfig } from "./useAssistantConfig";
 import { AssistantPanel } from "./AssistantPanel";
-import { clearAssistantHistory } from "./useAssistantChat";
+import { clearAssistantHistory } from "./history-storage";
 import "./i18n";
 
 /**
@@ -48,13 +48,12 @@ export default function AssistantRoot() {
 
   useEffect(() => registerSignOutListener(resetForUser), [resetForUser]);
 
-  // The sign-out listener does not fire when another tab swaps the session and this tab re-reads
-  // it (refreshUser), so a change from one user id to another resets here. The panel is rendered
-  // only for the user this effect has caught up with: the reset and the new user's panel then land
-  // in one render, so that panel starts closed, without the old project, under the bumped history
-  // epoch. The first sign-in and a re-read of the same user reset nothing. A sign-out in between
-  // (A, then nobody, then B) sets this back to null, because the sign-out listener has already
-  // reset everything and B must not wipe what it stored since.
+  // A change from one user id to another resets here too; the sign-out listener has also fired for
+  // it. The panel is rendered only for the user this effect has caught up with: the reset and the
+  // new user's panel then land in one render, so that panel starts closed, without the old project,
+  // under the bumped history epoch. The first sign-in and a re-read of the same user reset nothing.
+  // A sign-out in between (A, then nobody, then B) sets this back to null, because the sign-out
+  // listener has already reset everything and B must not wipe what it stored since.
   const [panelUserId, setPanelUserId] = useState<string | null>(null);
   const userId = user?.id ?? null;
   useEffect(() => {
