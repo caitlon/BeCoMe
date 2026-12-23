@@ -566,6 +566,7 @@ class TestModes:
                 "ungrounded_numbers": [],
                 "project_name_numbers": [],
                 "expert_name_numbers": [],
+                "scale_unit_numbers": [],
             },
             "usage": {
                 "input_tokens": 10,

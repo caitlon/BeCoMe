@@ -60,6 +60,7 @@ from api.assistant.agent.tools import (
     project_values,
     render_opinions,
     render_project,
+    scale_unit_copies,
 )
 from api.assistant.agent.tracing import (
     end_turn,
@@ -97,44 +98,55 @@ _ROSTER_FETCH_SECONDS = 5.0
 
 
 def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> NumberCheck:
-    """Find the numbers of a text that its grounds do not support, and sort out the names.
+    """Find the numbers of a text that its grounds do not support, and sort out the copies.
 
-    A number is ungrounded when it is unsupported even with every name this turn showed read
-    as a copy. A number that is unsupported only because of a copy is from a name: from a
-    project's when at least one occurrence needs a project name to be explained (also when an
-    expert has the same name), otherwise from an expert's. It is shown as from a name only
-    when a name of that kind that the text repeats holds it (see
+    A number is ungrounded when it is unsupported even with every name and unit this turn
+    showed read as a copy. A number that is unsupported only because of a copy is from a name or
+    a unit: from the first kind (a project's name, an expert's name, a scale unit) that at least
+    one occurrence needs to be explained, also when a later kind has the same text. It is shown
+    as from a kind only when a text of that kind that the answer repeats holds it (see
     :func:`~api.assistant.agent.checks.numbers_in` and
     :func:`~api.assistant.agent.checks.repeated_names`); a number that a copy only changed the
-    reading of stays ungrounded. Nothing is hidden: a name number goes to a line of its own.
+    reading of stays ungrounded. Nothing is hidden: such a number goes to a line of its own.
 
     :param text: The answer, as written or as shown.
     :param grounds: The texts that support a number.
-    :param ctx: The turn's context, with the names the model was shown.
-    :return: The three lists, which share no number. Each is in order of first appearance,
+    :param ctx: The turn's context, with the names and units the model was shown.
+    :return: The four lists, which share no number. Each is in order of first appearance,
         except that an ungrounded number the plain scan did not read comes last.
     """
+    kinds = [ctx.project_name_copies, ctx.expert_name_copies, ctx.scale_unit_copies]
+    shown = [each for kind in kinds for each in kind]
     unsupported = find_ungrounded_numbers(text, grounds)
-    explained = find_ungrounded_numbers(
-        text, grounds, copies=[*ctx.project_name_copies, *ctx.expert_name_copies]
-    )
-    named = [number for number in unsupported if number not in explained]
-    if not named:
-        return NumberCheck(explained, [], [])
-    # The experts' names mask, the projects' only take their place in the longest-first match, so
-    # a number that is still there sits in an occurrence a project name covers.
-    needs_project = find_ungrounded_numbers(
-        text, grounds, copies=ctx.expert_name_copies, kept=ctx.project_name_copies
-    )
-    repeated = set(repeated_names(text, [*ctx.project_name_copies, *ctx.expert_name_copies]))
-    held_by_projects = numbers_in(n for n in ctx.project_name_copies if n in repeated)
-    held_by_experts = numbers_in(n for n in ctx.expert_name_copies if n in repeated)
-    project = [n for n in named if n in needs_project and n in held_by_projects]
-    expert = [n for n in named if n not in needs_project and n in held_by_experts]
-    placed = {*project, *expert}
-    ungrounded = [n for n in unsupported if n not in placed]
+    explained = find_ungrounded_numbers(text, grounds, copies=shown, units=ctx.scale_unit_copies)
+    left = [number for number in unsupported if number not in explained]
+    if not left:
+        return NumberCheck(explained, [], [], [])
+    repeated = set(repeated_names(text, shown, ctx.scale_unit_copies))
+    placed: list[list[str]] = []
+    for place, kind in enumerate(kinds):
+        if not kind:
+            placed.append([])
+            continue
+        # The later kinds mask, this one and the earlier ones only take their place in the
+        # longest-first match, so a number that is still there and that no earlier kind took
+        # sits in an occurrence a text of this kind covers.
+        later = [each for other in kinds[place + 1 :] for each in other]
+        here = [each for other in kinds[: place + 1] for each in other]
+        covered = (
+            find_ungrounded_numbers(
+                text, grounds, copies=later, kept=here, units=ctx.scale_unit_copies
+            )
+            if later
+            else unsupported
+        )
+        held = numbers_in(each for each in kind if each in repeated)
+        placed.append([number for number in left if number in covered and number in held])
+        left = [number for number in left if number not in covered]
+    named = {number for numbers in placed for number in numbers}
+    ungrounded = [number for number in unsupported if number not in named]
     return NumberCheck(
-        [*ungrounded, *(n for n in explained if n not in unsupported)], project, expert
+        [*ungrounded, *(number for number in explained if number not in unsupported)], *placed
     )
 
 
@@ -573,6 +585,7 @@ class AssistantService:
                 "ungrounded_number_count": len(ungrounded),
                 "project_name_number_count": len(numbers.project_name),
                 "expert_name_number_count": len(numbers.expert_name),
+                "scale_unit_number_count": len(numbers.scale_unit),
                 "input_tokens": usage.input_tokens,
                 "output_tokens": usage.output_tokens,
                 "total_tokens": usage.total_tokens,
@@ -597,6 +610,7 @@ class AssistantService:
                 ungrounded_numbers=ungrounded,
                 project_name_numbers=numbers.project_name,
                 expert_name_numbers=numbers.expert_name,
+                scale_unit_numbers=numbers.scale_unit,
             ),
             usage=usage,
             timing=TurnTiming(ttft_ms=ttft_ms, total_ms=duration_ms),
@@ -698,8 +712,9 @@ class AssistantService:
         no opinions, simply has no such block. The project blocks are written by the same
         functions the tools use. They are kept in ``ctx.tool_outputs``, which the fallback call
         shows the model again, their structured values in ``ctx.data_values``, which ground
-        the numbers check, and the names they show in ``ctx.project_name_copies`` and
-        ``ctx.expert_name_copies``, whose digits an answer may repeat.
+        the numbers check, and the names and the unit they show in ``ctx.project_name_copies``,
+        ``ctx.expert_name_copies`` and ``ctx.scale_unit_copies``, whose digits an answer may
+        repeat.
 
         :param request: The chat request; its message is the search query.
         :param ctx: The turn's context.
@@ -722,6 +737,7 @@ class AssistantService:
             project_blocks.append(render_project(project))
             ctx.data_values.extend(project_values(project))
             ctx.project_name_copies.extend(project_copies(project))
+            ctx.scale_unit_copies.extend(scale_unit_copies(project))
             if result is not None:
                 project_blocks.append(render_context_block([], result))
                 ctx.data_values.extend(result_values(result))

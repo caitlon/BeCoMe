@@ -57,6 +57,12 @@ _CASES = [
     _case("after-narrow-no-break-space", "Budget 2027\u202f5 is open.", (_B,), ["2027"], ["5"]),
     _case("after-en-dash", "Budget 2027\u20135 is open.", (_B,), ["2027"], ["5"]),
     _case("after-minus", "Budget 2027\u22125 is open.", (_B,), ["2027"], ["5"]),
+    # An underscore run and a comma after the copy leave the number after them to be read.
+    _case("after-underscore-and-comma", "Alpha 500_,5. (1)", ("Alpha 500",), ["5", "1"]),
+    _case("after-underscore-run-and-comma", "Plan 5___,1 000", ("Plan 5",), ["1 000"]),
+    # A copy may end inside a longer word, whose digit tail the scan drops with or without it.
+    _case("inside-a-word-with-a-tail", "Team A1__b,5 is open.", ("Team A1",), []),
+    _case("inside-a-word-with-an-open-run", "See Team A1_x___,5 now.", ("Team A1_x",), []),
     # A digit and a joiner right before the copy cancel it; so does a letter or a digit.
     _case("before-space", "It costs 7 Budget 2027.", (_B,), ["2027"], ["7"]),
     _case("before-hyphen", "It is 7-Budget 2027.", (_B,), ["2027"], ["7"]),
@@ -150,19 +156,30 @@ class TestCopies:
 
 
 def _merge(name, first, second, expected):
-    """Build a row from three-list tuples: ungrounded, from a project name, from an expert name."""
+    """Build a row from four-list tuples: ungrounded, from a project name, an expert name, a unit."""
     return pytest.param(NumberCheck(*first), NumberCheck(*second), NumberCheck(*expected), id=name)
 
 
 # fmt: off
 _MERGE_CASES = [
-    _merge("disjoint-join-in-order", (["1"], ["2"], ["3"]), (["4"], ["5"], ["6"]),
-           (["1", "4"], ["2", "5"], ["3", "6"])),
-    _merge("ungrounded-once", (["1"], [], []), (["1", "2"], [], []), (["1", "2"], [], [])),
-    _merge("real-only-in-the-second", ([], ["7"], []), (["7"], [], []), (["7"], [], [])),
-    _merge("real-only-in-the-first", (["7"], [], []), ([], ["7"], []), (["7"], [], [])),
-    _merge("real-leaves-the-expert-list", ([], [], ["7"]), (["7"], [], []), (["7"], [], [])),
-    _merge("project-wins-over-expert", ([], ["7"], []), ([], [], ["7", "8"]), ([], ["7"], ["8"])),
+    _merge("disjoint-join-in-order", (["1"], ["2"], ["3"], ["7"]), (["4"], ["5"], ["6"], ["8"]),
+           (["1", "4"], ["2", "5"], ["3", "6"], ["7", "8"])),
+    _merge("ungrounded-once", (["1"], [], [], []), (["1", "2"], [], [], []),
+           (["1", "2"], [], [], [])),
+    _merge("real-only-in-the-second", ([], ["7"], [], []), (["7"], [], [], []),
+           (["7"], [], [], [])),
+    _merge("real-only-in-the-first", (["7"], [], [], []), ([], ["7"], [], []),
+           (["7"], [], [], [])),
+    _merge("real-leaves-the-expert-list", ([], [], ["7"], []), (["7"], [], [], []),
+           (["7"], [], [], [])),
+    _merge("real-leaves-the-unit-list", ([], [], [], ["7"]), (["7"], [], [], []),
+           (["7"], [], [], [])),
+    _merge("project-wins-over-expert", ([], ["7"], [], []), ([], [], ["7", "8"], []),
+           ([], ["7"], ["8"], [])),
+    _merge("project-wins-over-unit", ([], [], [], ["7", "8"]), ([], ["7"], [], []),
+           ([], ["7"], [], ["8"])),
+    _merge("expert-wins-over-unit", ([], [], ["7"], []), ([], [], [], ["7", "8"]),
+           ([], [], ["7"], ["8"])),
 ]
 # fmt: on
 
@@ -217,18 +234,18 @@ class TestNumberCheckMerge:
     """The two passes of a turn (the text and the text as shown) merge into one check."""
 
     @pytest.mark.parametrize(("first", "second", "expected"), _MERGE_CASES)
-    def test_the_passes_merge_into_three_disjoint_lists(self, first, second, expected):
+    def test_the_passes_merge_into_four_disjoint_lists(self, first, second, expected):
         """
         GIVEN the checks of two passes (the table above: disjoint lists, a repeat, a number
               real in only one of the passes, a number named for different sources)
         WHEN they merge
-        THEN a number real in either pass is reported as ungrounded only, a number named by
-             both a project and an expert is the project's, and no number repeats or sits in
-             two lists
+        THEN a number real in either pass is reported as ungrounded only, a number that two
+             kinds name goes to the first of project, expert and unit, and no number repeats or
+             sits in two lists
         """
         merged = first.merge(second)
 
         assert merged == expected
-        lists = [merged.ungrounded, merged.project_name, merged.expert_name]
+        lists = [merged.ungrounded, merged.project_name, merged.expert_name, merged.scale_unit]
         flat = [number for numbers in lists for number in numbers]
         assert len(flat) == len(set(flat))

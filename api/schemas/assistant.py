@@ -126,10 +126,12 @@ class AnswerChecks(BaseModel):
 
     ``ungrounded_numbers`` are the numbers no source supports, and ``numbers_grounded`` is
     true when there are none. The numbers that appear only inside the verbatim name of a
-    project (``project_name_numbers``) or of an expert (``expert_name_numbers``) are not
-    in that list: they come from a name, not from the data, and the client shows them on a
-    line of their own. A number is listed in either name list only when a name of that kind
-    that the answer repeats holds it. The three lists share no number.
+    project (``project_name_numbers``), the verbatim name of an expert
+    (``expert_name_numbers``) or the verbatim scale unit of a project
+    (``scale_unit_numbers``) are not in that list: they come from a name or a unit, not from
+    the data, and the client shows them on a line of their own. A number is listed in one of
+    these lists only when a text of that kind that the answer repeats holds it. The four lists
+    share no number.
     """
 
     citations_valid: bool
@@ -137,6 +139,7 @@ class AnswerChecks(BaseModel):
     ungrounded_numbers: list[str]
     project_name_numbers: list[str] = Field(default_factory=list)
     expert_name_numbers: list[str] = Field(default_factory=list)
+    scale_unit_numbers: list[str] = Field(default_factory=list)
 
 
 class TurnUsage(BaseModel):

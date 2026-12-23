@@ -84,7 +84,7 @@ class TestASignAfterACopy:
 
 
 class TestTheSignedNumberInTheService:
-    """The three lists of a turn keep a signed number grounded after a name ending in a minus."""
+    """The lists of a turn keep a signed number grounded after a name ending in a minus."""
 
     @pytest.mark.parametrize(
         ("answer", "name", "named"),
