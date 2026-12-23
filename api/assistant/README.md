@@ -312,8 +312,8 @@ streamed piece, so the panel and an API client read the same text
 stands, in code and HTML too. A reference to a form feed or a carriage return becomes a space, a name
 that also has a visible character, such as `&caps;`, keeps that character, and any other reference,
 such as `&amp;`, `&#9;` or `&#10;`, stays as written. Where the text around a removed one could form
-another such reference, a space stays between the two halves, and a reference that only the removal
-of a tag or a citation completes leaves U+FFFD. The stream holds back only what may still become
+another such reference, a space stays between the two halves, and such a reference that only the
+removal of a tag or a citation completes leaves U+FFFD. The stream holds back only what may still become
 such a reference.
 
 The model reads reference text inside the tags `<docs>`, `<project_data>` and `<earlier_answer>`,

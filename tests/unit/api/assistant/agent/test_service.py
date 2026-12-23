@@ -3236,6 +3236,7 @@ _REFERENCE_TEXTS = [
     "[&#8203;1] and [1&#8203;] and [&shy;2]",
     "&#8<docs>203;",
     "&#8[1]203;",
+    "[1&#8<docs>203;] and <&#8<docs>203;docs>",
     "&#8<d[1]ocs>203; [2]",
     "<d&#8203;ocs>a</d&#8203;ocs> b",
     "[<docs>1]&#x202E;&#x&shy;202E;",
@@ -3272,10 +3273,13 @@ class TestInvisibleReferences:
         GIVEN an answer with partial references, references, tags and citations
         WHEN it is cut in two at every index, and into single characters, with sources shown
              and hidden
-        THEN the pieces join to the whole answer as shown, which holds no invisible reference
+        THEN the pieces join to the whole answer as shown, which holds no invisible reference, no
+             wrapper tag and, with sources hidden, no citation
         """
         expected = service_module._shown_text(text, hidden)
         assert not _holds_an_invisible_reference(expected)
+        assert not WRAPPER_TAG_PATTERN.search(expected)
+        assert hidden is None or remove_citations(expected, hidden) == expected
         cuts = [[text[:index], text[index:]] for index in range(len(text) + 1)]
         for pieces in [*cuts, list(text)]:
             assert _shown_in_stream(pieces, hidden) == expected, pieces
@@ -3295,8 +3299,6 @@ class TestInvisibleReferences:
             pieces = [text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)], strict=True)]
             expected = service_module._shown_text(text, hidden)
             assert not _holds_an_invisible_reference(expected), text
-            assert not WRAPPER_TAG_PATTERN.search(expected), text
-            assert hidden is None or remove_citations(expected, hidden) == expected, text
             assert _shown_in_stream(pieces, hidden) == expected, (text, pieces)
 
     @pytest.mark.parametrize(
