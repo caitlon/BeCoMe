@@ -1809,9 +1809,9 @@ class TestUnitsThatHoldDigits:
         assert find_ungrounded_numbers(answer, ["nothing"]) == reported
 
     @pytest.mark.parametrize("amount", ["EUR_5", "usd_2024.12.31", "kc_v1.5.2"])
-    def test_an_amount_after_a_name_that_is_not_listed_stays_unread(self, amount: str):
+    def test_the_digits_of_an_identifier_that_starts_like_a_currency_stay_unread(self, amount: str):
         """
-        GIVEN a number glued to an underscore, or to a currency in a spelling that is not listed
+        GIVEN an identifier that joins the name of a currency and digits with an underscore
         WHEN the grounding has nothing
         THEN nothing is flagged, and no part of the number is read
         """
