@@ -452,48 +452,86 @@ class _SilentAfter(httpx.AsyncByteStream):
         await asyncio.Event().wait()
 
 
+def _stalling_answer_model(opened: bool) -> ChatOpenAI:
+    """An answer model whose server goes silent, before the headers or after one chunk."""
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if not opened:
+            await asyncio.Event().wait()
+        return httpx.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            stream=_SilentAfter(_CHUNK.encode()),
+        )
+
+    model = make_answer_model(
+        _settings().model_copy(update={"assistant_llm_timeout_seconds": 0.05})
+    )
+    client = openai.AsyncOpenAI(
+        api_key="unused",  # pragma: allowlist secret
+        base_url="http://model.test/v1",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        max_retries=0,
+    )
+    model.root_async_client = client
+    model.async_client = client.chat.completions
+    return model
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("opened", [False, True], ids=["before the headers", "after a chunk"])
 class TestAStreamThatStalls:
     """A model server that goes silent failed to answer, whichever client noticed it."""
 
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize("opened", [False, True], ids=["before the headers", "after a chunk"])
     async def test_it_is_a_failure_of_the_server_tagged_with_the_role(self, opened):
         """
         GIVEN an answer model whose server goes silent before it answers or in mid-answer
         WHEN the reply is streamed
         THEN the failure is an error of the model server and carries the role
         """
+        model = _stalling_answer_model(opened)
 
-        # GIVEN
-        async def handler(request: httpx.Request) -> httpx.Response:
-            if not opened:
-                await asyncio.Event().wait()
-            return httpx.Response(
-                200,
-                headers={"content-type": "text/event-stream"},
-                stream=_SilentAfter(_CHUNK.encode()),
-            )
-
-        model = make_answer_model(
-            _settings().model_copy(update={"assistant_llm_timeout_seconds": 0.05})
-        )
-        client = openai.AsyncOpenAI(
-            api_key="unused",  # pragma: allowlist secret
-            base_url="http://model.test/v1",
-            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
-            max_retries=0,
-        )
-        model.root_async_client = client
-        model.async_client = client.chat.completions
-
-        # WHEN
         with pytest.raises(StalledStreamError) as caught:
             async with asyncio.timeout(5):
                 async for _chunk in model.astream("hi"):
                     pass
 
-        # THEN
         assert tagged_role(caught.value) == "answer"
+
+    async def test_a_streamed_turn_is_unavailable_and_the_record_names_the_server(self, opened):
+        """
+        GIVEN a chat service whose answer model goes silent well before the turn's deadline
+        WHEN a turn is streamed
+        THEN AssistantUnavailableError is raised and one warning names the reason and the role
+        """
+        settings = _settings().model_copy(update={"assistant_mode": "workflow"})
+        service = AssistantService(settings, _stalling_answer_model(opened))
+        request = AssistantChatRequest(message="hi", history=[])
+        ctx = AssistantContext(
+            client=UserApiClient.__new__(UserApiClient),
+            retriever=DocsRetriever(
+                store=_Store(DeterministicFakeEmbedding(size=8)),
+                config=RetrievalConfig(mode="dense", k=1, rerank=False, query_transform="none"),
+                reranker=None,
+                llm=None,
+            ),
+            sources=SourceRegistry(),
+            tool_outputs=[],
+            current_project_id=None,
+            locale="en",
+        )
+
+        with (
+            captured_log_records("api.assistant.agent.service") as records,
+            pytest.raises(AssistantUnavailableError),
+        ):
+            async with asyncio.timeout(5):
+                async for _item in service.stream(await service.prepare(request, ctx)):
+                    pass
+
+        assert [(r.event, r.reason, r.role) for r in records] == [
+            ("assistant_dependency_unavailable", "StalledStreamError", "answer")
+        ]
 
 
 _EMBEDDING_BODIES = {
