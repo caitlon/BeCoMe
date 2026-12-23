@@ -181,7 +181,7 @@ DOM while the pages change. A click on a link that stays in its place still coun
 arrives between the press and the release. The `guard` prop names the wrapper the pages of the group
 use, `ProtectedRoute` or `GuestRoute`: while the wrapper holds a page back, the bar is absent too.
 On a change of pathname `Navbar` closes the mobile menu and the profile menu, drops the scrolled
-look and gives an assistant button that threw while rendering a new try.
+look and gives an assistant button that failed to load or to render a new try.
 `PageShell` draws the rest of a page's frame: the background, `main` and the footer.
 
 ## Open tabs and deploys
@@ -210,9 +210,17 @@ The error screen with its reload button appears instead in these cases:
   screen through a navigation and use `useReloadHold` (`src/lib/reload-hold.ts`). Any other part that
   outlives a page and holds unsaved input should do the same.
 
-Sentry gets an event only when the error screen appears. Only pages reload the document. A chunk that
-belongs to no navigation, such as the assistant's, uses `React.lazy` or a plain `import()`, because
-the person is still on the page and may be typing.
+For a page, Sentry gets an event only when the error screen appears.
+
+Only pages reload the document. A chunk that belongs to no navigation must not, because the person is
+still on the page and may be typing. The assistant's chunks use `retriedChunk`
+(`src/lib/retried-chunk.ts`) instead. A chunk that failed to load leaves its button, card or section
+out and is tried again on the next page. `React.lazy` would keep the failure until a reload.
+Chromium, Firefox and WebKit ask the server again for the chunk that the assistant imports (the
+browser tests show it). A module that this chunk imports itself, such as its texts, is different:
+once the server has answered it with an error, WebKit does not ask again, and the button stays absent
+until a reload. After a deploy the old name stays gone in every browser, so the button stays absent
+until the next page chunk that fails brings a fresh document. Attempts that fail in a row are one event in Sentry.
 
 ## Assistant
 

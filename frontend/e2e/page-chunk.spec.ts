@@ -17,8 +17,9 @@ test.afterAll(async () => {
 });
 
 /** Opens a page of the built app as a signed-out visitor and counts the full loads after it. */
-async function openApp(page: Page, path: string) {
+async function openApp(page: Page, path: string, signIn = async () => {}) {
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
+  await signIn();
   // Firefox and WebKit can hold the load event back until a chunk that is still on its way arrives.
   await page.goto(`${app.origin}${path}`, { waitUntil: 'domcontentloaded' });
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -81,25 +82,74 @@ test.describe('A page whose chunk is gone', () => {
   });
 });
 
-test('a chunk of the assistant that is gone loads nothing and leaves the page alone', async ({ page }) => {
-  // Held back until the page is on screen: before that no failure reloads anything.
-  let pageShown = () => {};
-  const shown = new Promise<void>((resolve) => {
-    pageShown = resolve;
-  });
-  await page.route(/\/assets\/triggers-[^/]+\.js$/, async (route) => {
-    await shown;
-    await route.fulfill({ status: 404, contentType: 'text/html', body: 'Not found' });
-  });
-  const loads = await openApp(page, '/faq');
-  const caught = page.waitForEvent('console', (message) => message.text().includes('React rendering error'));
+test.describe('A chunk of the assistant', () => {
+  /** Signs the app in, with the assistant switched on. */
+  async function openSignedIn(page: Page) {
+    const loads = await openApp(page, '/faq', async () => {
+      await page.route('**/api/v1/auth/me', (route) =>
+        route.fulfill({ json: { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: null, photo_url: null } }),
+      );
+      await page.route('**/api/v1/assistant/config', (route) =>
+        route.fulfill({ json: { enabled: true, mode: 'workflow' } }),
+      );
+    });
+    await expect(page.getByRole('button', { name: /Ada/ })).toBeVisible();
+    return loads;
+  }
+  const goTo = async (page: Page, name: string, heading: string) => {
+    await page.getByRole('navigation').getByRole('link', { name }).click();
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+  };
+  const button = (page: Page) => page.getByRole('navigation').getByRole('button', { name: 'Assistant' });
 
-  pageShown();
-  await caught;
-  await page.getByRole('navigation').getByRole('link', { name: 'About' }).click();
+  for (const [chunk, name] of [
+    ['triggers', 'Assistant buttons'],
+    ['AssistantRoot', 'Assistant panel'],
+  ]) {
+    test(`(${chunk}) that failed once is tried again on the next page`, async ({ page }) => {
+      await removeChunk(page, chunk, 1);
+      // The next page has to come after the failure, or it would only join the first try.
+      const failed = page.waitForEvent('console', (message) => message.text().includes(`${name} failed to load`));
+      const loads = await openSignedIn(page);
+      await failed;
+      await expect(button(page)).toBeHidden();
 
-  await expect(page).toHaveURL(`${app.origin}/about`);
-  await expect(page.getByRole('heading', { level: 1, name: 'About BeCoMe' })).toBeVisible();
-  await expect(errorScreen(page)).toBeHidden();
-  expect(loads).toEqual([]);
+      await goTo(page, 'About', 'About BeCoMe');
+
+      await expect(button(page)).toBeVisible();
+      expect(loads).toEqual([]);
+    });
+  }
+
+  test('that is gone leaves the pages alone, loads nothing and is reported once', async ({ page }) => {
+    // Held back until the first page is on screen: before that no failure reloads anything.
+    let pageShown = () => {};
+    const shown = new Promise<void>((resolve) => {
+      pageShown = resolve;
+    });
+    let missed = 0;
+    await page.route(/\/assets\/triggers-[^/]+\.js$/, async (route) => {
+      await shown;
+      missed += 1;
+      await route.fulfill({ status: 404, contentType: 'text/html', body: 'Not found' });
+    });
+    const reports: string[] = [];
+    page.on('console', (message) => {
+      if (message.text().includes('Assistant buttons failed to load')) reports.push(message.text());
+    });
+    const loads = await openSignedIn(page);
+
+    pageShown();
+    await expect.poll(() => reports.length).toBe(1);
+    await goTo(page, 'About', 'About BeCoMe');
+    await expect.poll(() => missed).toBe(2);
+    await goTo(page, 'FAQ', 'Frequently Asked Questions');
+    await expect.poll(() => missed).toBe(3);
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Frequently Asked Questions' })).toBeVisible();
+    await expect(button(page)).toBeHidden();
+    await expect(errorScreen(page)).toBeHidden();
+    expect(reports).toHaveLength(1);
+    expect(loads).toEqual([]);
+  });
 });

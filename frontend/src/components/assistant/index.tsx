@@ -1,9 +1,9 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ComponentType, type LazyExoticComponent, type ReactNode } from "react";
-import * as Sentry from "@sentry/react";
+import { useCallback, useEffect, type ComponentType, type ReactNode } from "react";
+import { useLocation } from "react-router";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AssistantUIProvider, useAssistantUI } from "@/contexts/AssistantUIContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { logger } from "@/lib/logger";
+import { retriedChunk } from "@/lib/retried-chunk";
 import { removeAssistantProjectHistory } from "./history-storage";
 
 /**
@@ -29,10 +29,20 @@ import { removeAssistantProjectHistory } from "./history-storage";
  */
 const enabled = import.meta.env.VITE_ASSISTANT_ENABLED === "true";
 
+const noChunk = (): null => null;
+
+const useRoot: (attempt?: string) => typeof import("./AssistantRoot") | null = enabled
+  ? retriedChunk("Assistant panel", () => import("./AssistantRoot"))
+  : noChunk;
+
+/** The panel, which App.tsx mounts once, outside the routes. */
+function Entry() {
+  const Root = useRoot(useLocation().pathname)?.default;
+  return Root ? <Root /> : null;
+}
+
 // eslint-disable-next-line react-refresh/only-export-components -- null is the disabled-build state
-export const AssistantEntry: LazyExoticComponent<ComponentType> | null = enabled
-  ? lazy(() => import("./AssistantRoot"))
-  : null;
+export const AssistantEntry: ComponentType | null = enabled ? Entry : null;
 
 /**
  * `AssistantUIProvider` is imported statically (not via `import()`) on
@@ -48,14 +58,14 @@ export const AssistantProvider: ComponentType<{ children: ReactNode }> = enabled
   ? AssistantUIProvider
   : ({ children }) => <>{children}</>;
 
-const LazyHeaderTrigger: LazyExoticComponent<ComponentType> | null = enabled
-  ? lazy(() => import("./triggers").then((m) => ({ default: m.HeaderTrigger })))
-  : null;
+const useTriggers: (attempt?: string) => typeof import("./triggers") | null = enabled
+  ? retriedChunk("Assistant buttons", () => import("./triggers"))
+  : noChunk;
 
 export interface AssistantHeaderSlotProps {
   /**
-   * The page the slot is on. A button that threw while rendering on one page is rendered again on
-   * the next. A chunk that failed to load is not: React.lazy keeps the failure until a reload.
+   * The page the slot is on. A button that failed on one page, to load or to render, gets a new
+   * try on the next.
    */
   readonly resetKey?: string;
 }
@@ -68,19 +78,14 @@ export interface AssistantHeaderSlotProps {
  * the assistant.json key names.
  */
 export function AssistantHeaderSlot({ resetKey }: AssistantHeaderSlotProps) {
-  if (!LazyHeaderTrigger) return null;
+  const Trigger = useTriggers(resetKey)?.HeaderTrigger;
+  if (!Trigger) return null;
   return (
     <ErrorBoundary fallback={null} resetKey={resetKey}>
-      <Suspense fallback={null}>
-        <LazyHeaderTrigger />
-      </Suspense>
+      <Trigger />
     </ErrorBoundary>
   );
 }
-
-const LazyResultTrigger: LazyExoticComponent<ComponentType<{ projectId: string }>> | null = enabled
-  ? lazy(() => import("./triggers").then((m) => ({ default: m.ResultTrigger })))
-  : null;
 
 export interface AssistantResultSlotProps {
   readonly projectId: string;
@@ -88,80 +93,32 @@ export interface AssistantResultSlotProps {
 
 /** Same reasoning as AssistantHeaderSlot, for ResultsSection.tsx. */
 export function AssistantResultSlot({ projectId }: AssistantResultSlotProps) {
-  if (!LazyResultTrigger) return null;
+  const Trigger = useTriggers()?.ResultTrigger;
+  if (!Trigger) return null;
   return (
     <ErrorBoundary fallback={null}>
-      <Suspense fallback={null}>
-        <LazyResultTrigger projectId={projectId} />
-      </Suspense>
+      <Trigger projectId={projectId} />
     </ErrorBoundary>
   );
 }
 
-const LazyProfileCard: LazyExoticComponent<ComponentType> | null = enabled
-  ? lazy(() => import("./AssistantPrivacyCard").then((m) => ({ default: m.AssistantPrivacyCard })))
-  : null;
+const usePrivacyCard: () => typeof import("./AssistantPrivacyCard") | null = enabled
+  ? retriedChunk("Assistant privacy card", () => import("./AssistantPrivacyCard"))
+  : noChunk;
 
 /** Same reasoning as AssistantHeaderSlot, for Profile.tsx: the privacy card and its copy. */
 export function AssistantProfileSlot() {
-  if (!LazyProfileCard) return null;
+  const Card = usePrivacyCard()?.AssistantPrivacyCard;
+  if (!Card) return null;
   return (
     <ErrorBoundary fallback={null}>
-      <Suspense fallback={null}>
-        <LazyProfileCard />
-      </Suspense>
+      <Card />
     </ErrorBoundary>
   );
 }
 
 /** The module behind the documentation section and the guide's other parts, as the hook below hands it out. */
 export type AssistantGuideModule = typeof import("./AssistantGuide");
-
-let guideLoaded: AssistantGuideModule | null = null;
-let guideLoad: Promise<AssistantGuideModule> | null = null;
-
-function loadGuide(): Promise<AssistantGuideModule> {
-  guideLoad ??= import("./AssistantGuide").then(
-    (loaded) => {
-      guideLoaded = loaded;
-      return loaded;
-    },
-    (error: unknown) => {
-      // A stale hashed chunk after a deploy lands here. Forgetting the promise lets
-      // the next mount retry; callers that share this attempt see one report.
-      guideLoad = null;
-      logger.error("Assistant guide failed to load", {
-        error: error instanceof Error ? error.message : String(error),
-      });
-      Sentry.captureException(error);
-      throw error;
-    },
-  );
-  return guideLoad;
-}
-
-function useGuide(): AssistantGuideModule | null {
-  // Seeded from the module that already resolved, so a revisit paints the full page at once.
-  const [guide, setGuide] = useState<AssistantGuideModule | null>(guideLoaded);
-
-  useEffect(() => {
-    let active = true;
-    loadGuide().then(
-      (loaded) => {
-        if (active) setGuide(loaded);
-      },
-      () => {
-        // Already reported by loadGuide. The guide simply stays absent, so a
-        // page that waits on it never shows half of it.
-      },
-    );
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  return guide;
-}
 
 /**
  * The assistant's guide copy and its components, loaded from their own chunk,
@@ -173,7 +130,9 @@ function useGuide(): AssistantGuideModule | null {
  * `null` and the `import()` is dropped.
  */
 // eslint-disable-next-line react-refresh/only-export-components -- a hook gated by the same build flag as the exports above
-export const useAssistantGuide: () => AssistantGuideModule | null = enabled ? useGuide : () => null;
+export const useAssistantGuide: () => AssistantGuideModule | null = enabled
+  ? retriedChunk("Assistant guide", () => import("./AssistantGuide"))
+  : noChunk;
 
 function useProjectScope(projectId: string | undefined): void {
   const { setPageProjectId } = useAssistantUI();

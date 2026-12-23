@@ -108,9 +108,7 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
                 </Suspense>
                 {AssistantEntry && (
                   <ErrorBoundary fallback={null}>
-                    <Suspense fallback={null}>
-                      <AssistantEntry />
-                    </Suspense>
+                    <AssistantEntry />
                   </ErrorBoundary>
                 )}
               </Router>
