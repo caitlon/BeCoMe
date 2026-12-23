@@ -309,11 +309,12 @@ The answer loses its invisible characters (`api/utils/invisible.py`), and also t
 references to them, such as `&#8203;`, `&#x202E;` or `&shy;`, in the finished answer and in every
 streamed piece, so the panel and an API client read the same text
 (`api/assistant/agent/character_references.py`). The server removes such a reference wherever it
-stands, in code and HTML too. A reference to a whitespace control becomes a space, a name that also
-has a visible character, such as `&caps;`, keeps that character, and one to a visible character,
-such as `&amp;` or `&#9;`, stays as written. Where the text around a removed one could form another
-such reference, a space stays between the two halves. The stream holds back only what may still
-become such a reference.
+stands, in code and HTML too. A reference to a form feed or a carriage return becomes a space, a name
+that also has a visible character, such as `&caps;`, keeps that character, and any other reference,
+such as `&amp;`, `&#9;` or `&#10;`, stays as written. Where the text around a removed one could form
+another such reference, a space stays between the two halves, and a reference that only the removal
+of a tag or a citation completes leaves U+FFFD. The stream holds back only what may still become
+such a reference.
 
 The model reads reference text inside the tags `<docs>`, `<project_data>` and `<earlier_answer>`,
 and sometimes writes them into its answer. Whatever the setting, the tags are removed from the

@@ -113,9 +113,9 @@ class InvisibleReferenceFilter:
     reference. The pieces let out joined are exactly :func:`remove_invisible_references` of the
     whole text, however it was cut, in time that grows with its length.
 
-    :param keeps_apart: Whether a removed reference always leaves a space, so that the text on its
-        two sides does not run together. A tag and a citation may hold blanks, so the space does
-        not keep the two sides from reading as one of those.
+    :param keeps_apart: Whether a removed reference leaves U+FFFD in place of nothing or a space.
+        A wrapper tag and a citation may hold blanks but not that character, so the text on its
+        two sides cannot read as one of those.
     """
 
     def __init__(self, *, keeps_apart: bool = False) -> None:
@@ -152,9 +152,11 @@ class InvisibleReferenceFilter:
             if decoded is None or (cleaned := strip_invisible(decoded)) == decoded:
                 continue
             self._let(pieces, text[end : match.start()])
+            if not cleaned.strip() and self._keeps_apart:
+                cleaned = _REPLACEMENT
             # A space, never a line break, which would change the blocks of the markdown.
-            if cleaned.isspace() or (
-                not cleaned and (self._keeps_apart or _unfinished_at(self._tail) < len(self._tail))
+            elif cleaned.isspace() or (
+                not cleaned and _unfinished_at(self._tail) < len(self._tail)
             ):
                 cleaned = " "
             self._let(pieces, cleaned)
@@ -172,7 +174,7 @@ def remove_invisible_references(text: str, *, keeps_apart: bool = False) -> str:
     """Remove the references to invisible characters from a whole text.
 
     :param text: The answer, with the invisible characters already removed.
-    :param keeps_apart: Whether a removed reference always leaves a space.
+    :param keeps_apart: Whether a removed reference leaves U+FFFD.
     :return: The text as :class:`InvisibleReferenceFilter` lets it out.
     """
     words = InvisibleReferenceFilter(keeps_apart=keeps_apart)

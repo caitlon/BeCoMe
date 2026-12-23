@@ -279,17 +279,17 @@ def test_no_space_stays_where_the_halves_could_only_show_something(text, expecte
     assert remove_invisible_references(text) == expected
 
 
-def test_a_filter_that_keeps_apart_always_leaves_a_space():
+def test_a_filter_that_keeps_apart_leaves_a_replacement_character():
     """
-    GIVEN a filter whose removed references always leave a space
+    GIVEN a filter whose removed references keep the text around them apart
     WHEN it reads references to invisible characters, whitespace and visible ones
-    THEN only the removed ones become a space, and a name keeps its visible characters
+    THEN only the removed ones become U+FFFD, and a name keeps its visible characters
     """
     words = InvisibleReferenceFilter(keeps_apart=True)
 
     shown = words.feed("a&#8203;b&#12;c&amp;d&caps;e") + words.finish()
 
-    assert shown == "a b c&amp;d\u2229e"
+    assert shown == f"a{_FFFD}b{_FFFD}c&amp;d\u2229e"
 
 
 @pytest.mark.parametrize("keeps_apart", [False, True])

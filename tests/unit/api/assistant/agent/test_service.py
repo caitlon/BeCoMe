@@ -3295,6 +3295,8 @@ class TestInvisibleReferences:
             pieces = [text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)], strict=True)]
             expected = service_module._shown_text(text, hidden)
             assert not _holds_an_invisible_reference(expected), text
+            assert not WRAPPER_TAG_PATTERN.search(expected), text
+            assert hidden is None or remove_citations(expected, hidden) == expected, text
             assert _shown_in_stream(pieces, hidden) == expected, (text, pieces)
 
     @pytest.mark.parametrize(

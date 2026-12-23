@@ -161,8 +161,7 @@ def _shown_text(text: str, source_numbers: Collection[int] | None) -> str:
     :param source_numbers: The source numbers of the turn when sources are hidden, else None.
     :return: The text without invisible characters, references to them and wrapper tags and,
         when sources are hidden, without citations, and without the tags and references that
-        removing them joined. The space left for such a reference can itself complete a tag or a
-        citation, which may hold blanks.
+        removing them joined. Such a joined reference leaves U+FFFD.
     """
     tagless = remove_wrapper_tags(remove_invisible_references(strip_invisible(text)))
     if source_numbers is not None:
@@ -256,9 +255,9 @@ class _StreamText:
     break, exactly as for the whole answer. The text then goes through the filter that removes
     the references to invisible characters, the filter that removes the wrapper tags, then the
     citation filter, when there is one, and then, because removing a citation can join the two
-    halves of a tag (``<d[1]ocs>``), the tag filter again. Last comes a second reference filter
-    that always leaves a space, because removing a tag or a citation can join the two halves of
-    a reference (``&#8[1]203;``).
+    halves of a tag (``<d[1]ocs>``), the tag filter again. Last comes a second reference filter,
+    because removing a tag or a citation can join the two halves of a reference
+    (``&#8[1]203;``). It leaves U+FFFD, which cannot complete a tag or a citation in turn.
 
     :param citation_filter: The filter that removes citations, or None when sources are shown.
     """
