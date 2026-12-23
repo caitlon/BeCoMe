@@ -1613,7 +1613,11 @@ class TestUnitsThatHoldDigits:
         "glued",
         [
             *("5,737bc", "5 000km", "12 250m2", "1\u00a0000kg", "Qwen3,5", "v1,2,3", "3,5x2"),
-            *("CZK5 000", "EUR250 000", "CZK1 250 000", "K\u010d12 500", "x10 000", "A1 050"),
+            *("CZK5 000", "CZK1 250 000", "x10 000", "A1 050"),
+            *("K\u010d12 500", "k\u010d12 500", "Kc12 500", "z\u014212 500", "zl12 500"),
+            *("CZK12 500", "czk12 500", "EUR12 500", "USD12 500", "GBP12 500", "PLN12 500"),
+            *("HUF12 500", "CHF12 500", "SEK12 500", "NOK12 500", "DKK12 500", "UAH12 500"),
+            *("RUB12 500", "JPY12 500", "CNY12 500"),
         ],
     )
     def test_a_grouped_or_comma_number_glued_to_letters_is_not_cut_in_pieces(self, glued: str):

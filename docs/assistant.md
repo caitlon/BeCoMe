@@ -338,7 +338,7 @@ that a link splits is read in pieces, as one split by emphasis is.
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
 such a word and a space is checked (`Q3 250 000`), but an amount written right after its currency
-(`CZK5 000`) is one number next to a letter. One kind of
+(`CZK5 000`, for the currencies that `_CURRENCY_NAMES` lists) is one number next to a letter. One kind of
 underscore is the exception, a run outside a word that could open or close emphasis by CommonMark's
 rules, with a digit right after a run that can open (or a minus sign and then a digit) or right
 before a run that can close. The panel shows `__7000__` as bold 7000 and `_7000_` as italic 7000,

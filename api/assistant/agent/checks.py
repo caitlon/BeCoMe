@@ -251,18 +251,18 @@ _LINK_AFTER = re.compile(r"\([^()\[\]\s]*\)")
 # The spaces that may group thousands: a space, a no-break space, a narrow no-break space.
 _SPACE = "[ \u00a0\u202f]"
 _ZERO_LED_GROUP = re.compile(r"0\d\d")
-# The currencies that are written with letters, a closed list. ``Euro`` is left out, as ``Euro-6``
-# is a name.
+# The currencies that are written with letters, a closed list, read in any case. ``Euro`` is left
+# out, as ``Euro 6`` is a name.
 _CURRENCY_NAMES = (
-    *("K\u010d", "k\u010d", "z\u0142", "CZK", "EUR", "USD", "GBP", "PLN", "HUF", "CHF"),
+    *("K\u010d", "Kc", "z\u0142", "zl", "CZK", "EUR", "USD", "GBP", "PLN", "HUF", "CHF"),
     *("SEK", "NOK", "DKK", "UAH", "RUB", "JPY", "CNY"),
 )
 # Where a number with groups of thousands may start. The digits that end a word (``Q3 250 000``)
 # are no part of the number after it, unless the word is a currency (``CZK5 000``) or the next group
 # starts with 0, as no number does (``x10 000``): the whole is then one number glued to a word.
 _GROUPS_START = (
-    rf"(?:(?<![^\W\d])|(?=\d{{1,3}}{_SPACE}0)|"
-    + "|".join(f"(?<={name})" for name in _CURRENCY_NAMES)
+    rf"(?=\d)(?:(?<![^\W\d])|(?=\d{{1,3}}{_SPACE}0)|"
+    + "|".join(f"(?<=(?i:{name}))" for name in _CURRENCY_NAMES)
     + ")"
 )
 _LETTER_OR_UNDERSCORE = re.compile(r"[^\W\d]")
