@@ -871,6 +871,8 @@ Sentry events hold no client address. The backend leaves it out, including the `
 the log records the SDK turns into breadcrumbs and event extras (`api/sentry_filter.py`,
 below). The browser SDK runs with `userInfo` off (`reportingOptions` in
 `frontend/src/lib/sentry.ts`), which tells Sentry not to infer the address of the sender.
+Sentry would still look up the city of that address, so the browser's events carry an empty
+`user.geo`, which stops the lookup.
 
 Retention depends on the provider, not on this code. Better Stack keeps log records for 3
 days, a setting on each of the two backend sources. The backend also writes those records to

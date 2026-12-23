@@ -140,6 +140,19 @@ describe('what the SDK sends', () => {
     },
   );
 
+  it('leaves Sentry no place to look up with an error event', async () => {
+    // GIVEN
+    const sent = startSdk();
+
+    // WHEN
+    Sentry.captureException(new Error('boom'));
+    await Sentry.flush();
+
+    // THEN
+    const event = sent.find((envelope) => envelope.includes('boom'));
+    expect(event).toContain('"user":{"geo":{}}');
+  });
+
   it('asks for no IP address with an error event', async () => {
     // GIVEN
     const sent = startSdk();
