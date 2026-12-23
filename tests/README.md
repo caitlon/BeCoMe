@@ -61,6 +61,14 @@ whole suite are most of them: 130 ms for one full collection on an M3 Max. The r
 `tests/unit/test_timing.py`, which collects before each of its 480 timed runs, takes 4 s
 instead of 67 s. `tests/unit/test_frozen_heap.py` checks it.
 
+An API test signs up and signs in, and one bcrypt hash or check at the application's
+cost of 12 takes 0.2 s. The root `tests/conftest.py` gives `bcrypt.gensalt` the lowest
+cost, 4, as its default (`tests/password_cost.py`), which takes 0.001 s.
+`tests/integration/api/test_eval_answers.py` takes 17 s instead of 86 s. A cost that the
+code names still counts, and `tests/unit/api/auth/test_password.py` checks that the
+application itself hashes at 12. A server that a test starts in another process, as the
+end-to-end tests do, keeps that cost.
+
 Two more things shape these numbers. Nothing is byte-compiled unless you ask:
 `uv sync` does not do it, so every worker recompiles all of site-packages on every
 run, worth about a tenth of the wall clock (eight workers: 42s against 36s). CI
