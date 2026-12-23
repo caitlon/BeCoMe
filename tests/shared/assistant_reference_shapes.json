@@ -60,6 +60,7 @@
   {"id": "no-break-space-tag", "markdown": "<a\u00a0b=\"&#55;000\">", "shown": "<a\u00a0b=\"7000\">", "reported": ["7000"]},
   {"id": "tag-under-a-paragraph", "markdown": "x\n<div>\n&#55;000", "shown": "x\n<div>\n&#55;000", "reported": ["55", "000", "7000"]},
   {"id": "far-quote-after-an-empty-one", "markdown": ">\n    >&#55;000", "shown": ">&#55;000", "reported": ["7000", "55", "000"]},
+  {"id": "far-quote-after-an-empty-one-in-a-list-item", "markdown": "1. a\n\n    >\n        >&#55;000", "shown": "a\n\n\n >&#55;000", "reported": ["7000", "55", "000"]},
   {"id": "far-quote-after-a-quoted-heading", "markdown": "> # h\n    > &#55;000", "shown": "h\n\n> &#55;000", "reported": ["7000", "55", "000"]},
   {"id": "quote-in-a-list-item", "markdown": "1. a\n\n    > b\n\nTotal 5&nbsp;000", "shown": "a\n\nb\n\n\n\nTotal 5\u00a0000", "reported": ["5\u00a0000"]},
   {"id": "far-quote-after-a-no-break-space-tag", "markdown": "<a\u00a0>\n>\n    >&#55;000", "shown": "<a\u00a0>\n\n\n>&#55;000", "reported": ["7000", "55", "000"]},
