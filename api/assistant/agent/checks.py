@@ -660,20 +660,14 @@ def _decode(text: str, every: bool = False) -> _Reading:
 _UNDERSCORE_RUN = re.compile(r"_+")
 # An amount that a currency sign after it belongs to: a digit, the ``,-`` of a whole price, what
 # closes around it, a word for thousands, millions or billions, and blanks.
-_CLOSING = "[*_`\"'\u201c\u201d\u00bb)\\]]{0,6}"
+_CLOSERS = "*_`\"'\u201c\u201d\u00bb)]"
+_CLOSING = rf"[{re.escape(_CLOSERS)}]{{0,6}}"
 _LARGE = (
     r"(?:tis|tis[i\u00ed]c\w{0,3}|ml[nd]|mrd|mio|mil|m?bn|[km]|thousands?"
     r"|(?:mil|bil)l?i[o\u00f3]n\w{0,3}|miliard\w{0,3})\.?"
 )
 _AMOUNT_END = rf"(?:,[-\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
 _AMOUNT_BEFORE = re.compile(rf"\d{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
-# The second amount of such a range, from its digit to its own currency sign, which does not start
-# the next amount (``\u20ac-7 \u20ac-9``).
-_SECOND_AMOUNT = re.compile(
-    rf"\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}[^\S\n]{{0,8}}(\S)"
-    rf"(?![{_MINUS_SIGNS}]?[*_`]{{0,6}}\d)",
-    re.IGNORECASE,
-)
 _AMOUNT_LENGTH = 48
 _MINUS = re.compile(rf"[{_MINUS_SIGNS}]")
 # What may stand between a minus and its digit, besides the hidden parts of a link.
@@ -1004,19 +998,34 @@ class _Signed(NamedTuple):
     blank: bool
 
 
+@lru_cache(maxsize=64)
+def _second_amount(currency: str) -> re.Pattern[str]:
+    """Build the pattern of an amount from its first digit to the currency sign it ends in.
+
+    :param currency: The currency sign.
+    :return: The pattern. A sign that starts the next amount (``7 \u20ac-9``) does not end this one.
+    """
+    return re.compile(
+        rf"\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}[^\S\n]{{0,8}}{re.escape(currency)}"
+        rf"(?![{_MINUS_SIGNS}]?[*_`]{{0,6}}\d)",
+        re.IGNORECASE,
+    )
+
+
 def _parts_amounts(text: str, at: int, number: _Signed) -> bool:
     """Tell whether a character is a currency sign that ends the first of two amounts.
 
     :param text: The text.
-    :param at: Index of the character, with nothing that decides a sign from it to the minus.
+    :param at: Index of the character, with nothing but closing marks from it to the minus.
     :param number: The number after the minus.
     :return: True for the first currency sign of ``5 \u20ac-7 \u20ac`` and of ``5 \u20ac-\u20ac7``.
     """
-    if unicodedata.category(text[at]) != "Sc":
-        return False
-    second = _SECOND_AMOUNT.match(text, number.digit)
-    same = text[at] == number.currency or (second is not None and second[1] == text[at])
-    return same and bool(_AMOUNT_BEFORE.search(text, max(0, at - _AMOUNT_LENGTH), at))
+    currency = text[at]
+    return bool(
+        unicodedata.category(currency) == "Sc"
+        and _AMOUNT_BEFORE.search(text, max(0, at - _AMOUNT_LENGTH), at)
+        and (currency == number.currency or _second_amount(currency).match(text, number.digit))
+    )
 
 
 def _is_signed(read: _Reading, minus: int, number: _Signed) -> bool:
@@ -1041,12 +1050,15 @@ def _is_signed(read: _Reading, minus: int, number: _Signed) -> bool:
     text = read.text
     if text[minus - 1 : minus] == text[minus]:
         return False
-    after_comma = False
+    after_comma, closed = False, True
     for at, char in _shown_before(read, minus):
         if not char:
             return True
-        if (char == "/" and text[at - 1 : at] == "+") or _parts_amounts(text, at, number):
+        if char == "/" and text[at - 1 : at] == "+":
             return False
+        if closed and _parts_amounts(text, at, number):
+            return False
+        closed = closed and char in _CLOSERS
         signed = _sign_after(char)
         if char == "," and number.blank and not after_comma:
             after_comma = True
@@ -1120,18 +1132,18 @@ def _mark_cuts(
     read = _decode(text, every)
     parts = _link_parts(read)
     text = read.text
-    addresses = _address_mask(read, parts) if address_rule else bytearray(len(text))
+    addresses = _address_mask(read, parts)
     cuts = {
         end: (start, end, _DROPPED)
         for start, end in _underscore_marks(read.written, every)
-        if addresses[start] != _HIDDEN
+        if not address_rule or addresses[start] != _HIDDEN
     }
     cuts |= {
         end: (start, end, _DROPPED)
         for start, (end, opens) in parts.items()
         if opens or address_rule
     }
-    for minus, digit in _signs(read, parts, addresses):
+    for minus, digit in _signs(read, parts, addresses, address_rule):
         after = minus + 1
         # A grounding keeps what stood between the sign and its digit, in front of the sign.
         kept = "" if address_rule else text[after:digit].replace("_", _DROPPED)
@@ -1147,42 +1159,28 @@ def _mark_cuts(
 
 
 def _signs(
-    read: _Reading, parts: dict[int, tuple[int, bool]], addresses: bytearray
+    read: _Reading, parts: dict[int, tuple[int, bool]], addresses: bytearray, address_rule: bool
 ) -> Iterator[tuple[int, int]]:
     """Find the minus signs of numbers.
 
     :param read: The text (see :func:`_decode`).
     :param parts: The hidden parts (see :func:`_link_parts`).
-    :param addresses: The characters to pass over (see :func:`_address_mask`).
+    :param addresses: The characters of addresses (see :func:`_address_mask`).
+    :param address_rule: Whether to pass over them (see :func:`_mark_cuts`). Without it a minus
+        that ends an address still signs no number after the blank that ends it.
     :return: The index of each sign and of the digit after it. A sign between the two is none.
     """
     passed = 0
     for found in _MINUS.finditer(read.text):
         minus = found.start()
-        if addresses[minus] or minus < passed:
+        if minus < passed or (address_rule and addresses[minus]):
             continue
         number = _number_after(read.text, parts, minus + 1)
-        if number is None or (number.blank and _in_address(read.text, minus)):
+        if number is None or (number.blank and addresses[minus]):
             continue
         if _is_signed(read, minus, number):
             passed = number.digit
             yield minus, number.digit
-
-
-def _in_address(text: str, at: int) -> bool:
-    """Tell whether a character is part of a bare URL, which the next blank ends.
-
-    A grounding text is read with its addresses, and a number after the blank is no part of one, so
-    the last minus of the address signs nothing there either.
-
-    :param text: The shown text.
-    :param at: Index of the character.
-    :return: True when a URL starts before it with no blank in between.
-    """
-    start = at
-    while start and not text[start - 1].isspace():
-        start -= 1
-    return _BARE_URL.search(text, start, at) is not None
 
 
 def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Signed | None:
@@ -1208,7 +1206,7 @@ def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Si
             blanks += char
         elif not currency and unicodedata.category(char) == "Sc":
             currency = char
-        elif char not in _SIGN_MARKS and not (char == "\\" and not currency):
+        elif char not in _SIGN_MARKS and not text.startswith("\\$", at):
             break
         at += 1
     if not text[at : at + 1].isdecimal():

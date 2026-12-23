@@ -155,6 +155,11 @@
   {"id": "linked-second-amount", "markdown": "3 \u20ac-[\u20ac5](u)", "shown": "3 \u20ac-\u20ac5", "reported": ["3", "5"]},
   {"id": "linked-first-amount", "markdown": "[3 \u20ac](u)-\u20ac5", "shown": "3 \u20ac-\u20ac5", "reported": ["3", "5"]},
   {"id": "en-dash-before-a-hyphen", "markdown": "x \u2013-5", "shown": "x \u2013-5", "reported": ["-5"]},
-  {"id": "hyphen-before-an-en-dash", "markdown": "x -\u20135", "shown": "x -\u20135", "reported": ["5"]}
+  {"id": "hyphen-before-an-en-dash", "markdown": "x -\u20135", "shown": "x -\u20135", "reported": ["5"]},
+  {"id": "pipes-between-amounts", "markdown": "|3 \u20ac|-7 \u20ac|", "shown": "|3 \u20ac|-7 \u20ac|", "reported": ["3", "-7"]},
+  {"id": "minus-after-a-bold-link-label", "markdown": "**[Change](https://example.com):**-\u20ac 5", "shown": "Change:-\u20ac 5", "reported": ["-5"]},
+  {"id": "euro-after-an-image", "markdown": "![](https://example.com/p.png)-\u20ac 5", "shown": "-\u20ac 5", "reported": ["-5"]},
+  {"id": "amounts-with-a-long-magnitude", "markdown": "3 million \u20ac-7 million \u20ac", "shown": "3 million \u20ac-7 million \u20ac", "reported": ["3", "7"]},
+  {"id": "second-amount-as-a-whole-price", "markdown": "3 \u20ac-7,- \u20ac", "shown": "3 \u20ac-7,- \u20ac", "reported": ["3", "7"]}
  ]
 }

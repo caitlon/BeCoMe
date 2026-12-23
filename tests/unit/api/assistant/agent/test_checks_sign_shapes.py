@@ -37,6 +37,7 @@ _AMOUNT_ENDS = [
     "", ",-", ",\u2013", ",\u2014", "*", "_", "`", '"', "'", "\u201c", "\u201d", "\u00bb", ")",
     "]", " tis.", " tis\u00edc", " mil.", " milion\u016f", " mili\u00f3ny", "M", " mln", " mld.",
     " mrd", " mio", " miliard", " bn", " k", " thousand", " millions", " Billion", " mil.**",
+    ",- ", ",\u2013 ", " million",
 ]
 # fmt: on
 
@@ -180,13 +181,15 @@ class TestACurrencySignBeforeTheNumber:
             "x -$$5",
             "x -$\n\n5",
             "x -$ \n \n 5",
+            "x -\\5",
+            "x -\\\u20ac5",
         ],
         ids=ascii,
     )
-    def test_a_blank_before_it_two_of_them_or_an_empty_line_leave_no_sign(self, answer):
+    def test_a_blank_a_backslash_two_signs_or_an_empty_line_leave_no_sign(self, answer):
         """
-        GIVEN a blank between the minus and the currency sign, two currency signs, or an empty
-              line before the number
+        GIVEN a blank between the minus and the currency sign, two currency signs, an empty
+              line before the number, or a backslash that the panel shows
         WHEN the numbers are checked
         THEN the number has no sign
         """
@@ -238,6 +241,16 @@ class TestACurrencySignBeforeTheNumber:
         text = "https://a.b/-\u20ac 7"
 
         assert find_ungrounded_numbers(text, [text]) == []
+
+    def test_a_grounding_with_a_link_before_the_minus_states_the_sign(self):
+        """
+        GIVEN a grounding with a link, a colon and a signed amount
+        WHEN an answer states the same signed amount
+        THEN it is supported, so a link in a grounding does not hide the sign after it
+        """
+        grounding = "[Cost](https://a.b):-\u20ac 5"
+
+        assert find_ungrounded_numbers("x -\u20ac 5", [grounding]) == []
 
     def test_brackets_with_a_signed_amount_are_no_citation(self):
         """
@@ -308,14 +321,16 @@ class TestWhatTheSignRuleLeaves:
     def test_a_range_of_amounts_in_one_currency_has_no_sign(self, end):
         """
         GIVEN two amounts that each end in the same currency sign, with what may close an amount
-              between the first number and its sign
+              between each number and its sign
         WHEN the numbers are checked, and checked again without the last currency sign
         THEN the minus is a range, and a sign when only the first currency sign is there
         """
-        amount = f"3{end} \u20ac-5"
+        # A number glued to a letter is not read, so ``5M`` says nothing about its sign.
+        for second in (each for each in _AMOUNT_ENDS if each != "M"):
+            amount = f"3{end} \u20ac-5{second}"
 
-        assert find_ungrounded_numbers(f"{amount} \u20ac", [])[-1:] == ["5"]
-        assert find_ungrounded_numbers(amount, [])[-1:] == ["-5"]
+            assert find_ungrounded_numbers(f"{amount} \u20ac", [])[-1:] == ["5"], second
+            assert find_ungrounded_numbers(amount, [])[-1:] == ["-5"], second
 
     @pytest.mark.parametrize("between", ["\n", "\n\n", " and ", " gave ", " $", ". "])
     def test_amounts_apart_make_no_range(self, between):
