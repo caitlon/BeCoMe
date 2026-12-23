@@ -17,8 +17,12 @@ identifier fails the test that emitted it (``tests/log_field_guard.py``).
 ``api.main`` replaces the thread and unraisable hooks for the life of its process. pytest warns
 about a lost thread and a failing finaliser through the same two hooks, so its own are put back
 around every test.
+
+Once the tests are collected, the heap is frozen: the modules and items of the whole suite live
+until the run ends, so no garbage collection has to walk them again.
 """
 
+import gc
 import logging
 import os
 import sys
@@ -95,6 +99,18 @@ def pytest_configure(config: pytest.Config) -> None:
     :param config: The configuration of the run.
     """
     config.stash[_PYTEST_HOOKS] = (threading.excepthook, sys.unraisablehook)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_finish() -> None:
+    """Take everything the collection of the tests built out of later garbage collections.
+
+    A full collection walks every tracked object. With the whole suite collected that takes a
+    tenth of a second or more, and the growth check (``tests/shared/timing.py``) runs one before
+    each timed run. What a test makes is tracked and collected as before.
+    """
+    gc.collect()
+    gc.freeze()
 
 
 @pytest.fixture(autouse=True)
