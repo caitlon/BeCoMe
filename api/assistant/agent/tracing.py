@@ -20,16 +20,23 @@ of them into the roster, then masks and sends the runs in order. That work runs 
 thread of the client, not on the event loop. Two layers apply: the roster mask, then the
 opinions-block mask by shape (see :func:`~api.assistant.agent.tools.mask_opinion_names`),
 which also runs in the client's anonymizer. A call that cannot be tied to a turn, or that
-cannot be masked, is dropped and never sent as it is. The mask looks for a name as it is
-stored, so a turn that has participants and holds a letter of a script other than Latin is
-not sent at all (see :func:`~api.assistant.agent.masking.holds_other_script`). What this
-costs and leaves open:
+cannot be masked, is dropped and never sent as it is.
+
+The chat panel decodes character references and draws nothing for invisible characters, so a
+string is also read as it is shown (see
+:func:`~api.assistant.agent.character_references.as_shown`). When that reading hides
+something, the trace holds the decoded text with the labels in it; otherwise the string stays
+as it was written. The mask looks for a name as it is stored, so a turn that has participants
+and holds, in either reading, a letter of a script other than Latin is not sent at all (see
+:func:`~api.assistant.agent.masking.holds_other_script`). What this costs and leaves open:
 
 - A turn that has participants and is held in another script leaves no trace.
 - A trace appears in LangSmith only after the turn ends. A process that dies mid-turn loses
   that trace, and so does :func:`shutdown_tracing` for a turn still running.
 - A name is found in its Czech cases and without diacritics. A typo, a diminutive and a form
   that changes the stem (Kupka, Kupce) are not found.
+- A name split between two strings of a run is not found, nor one behind a reference encoded
+  twice.
 - A name in the history that belongs to a project this turn did not fetch is not found,
   unless it sits in an opinions block, which the shape mask handles.
 - A run that ends after its turn, such as one cut off by a disconnecting client, is masked
@@ -43,6 +50,7 @@ import contextlib
 import functools
 import json
 import logging
+import re
 import threading
 import uuid
 from collections import OrderedDict
@@ -57,7 +65,13 @@ import langsmith as ls
 from langsmith.anonymizer import CallableNodeProcessor, create_anonymizer
 from langsmith.run_trees import RunTree
 
-from api.assistant.agent.masking import TurnRoster, holds_other_script, mask_participants
+from api.assistant.agent.character_references import as_shown
+from api.assistant.agent.masking import (
+    TurnRoster,
+    holds_other_script,
+    mask_as_shown,
+    read_as_shown,
+)
 from api.assistant.agent.tools import mask_opinion_names, mask_opinion_rows
 from api.config import Settings
 
@@ -85,6 +99,9 @@ _MASKED_FIELDS = (
     *("name", "inputs", "outputs", "error", "extra"),
     *("events", "tags", "serialized", "attachments"),
 )
+
+# A control character that strip_invisible drops, as JSON writes it.
+_ESCAPED_CONTROL = re.compile(r"\\(?:u000[0-8ef]|u001[0-9ab]|b)")
 
 # The one client of the process. It batches traces on a background thread, so building
 # one per turn would start a thread per turn and lose the batching.
@@ -156,11 +173,17 @@ def _mask_text(text: str, roster: TurnRoster) -> str:
     of the block's layout, such as ``lower``, would otherwise break the layout before the
     shape mask could read it.
 
+    The string is then masked as it is written and as the panel shows it (see
+    :func:`~api.assistant.agent.masking.mask_as_shown`). The rows are read as written first,
+    because a reference to a line break inside a position would break a block apart once
+    decoded and leave the rows below it unread.
+
     :param text: Any string of a run.
     :param roster: The turn's participants.
-    :return: The masked string.
+    :return: The masked string: decoded when it holds something to hide, otherwise as written.
     """
-    return mask_participants(mask_opinion_rows(text, roster), roster)
+    written = mask_opinion_rows(text, roster)
+    return mask_as_shown(written, roster, functools.partial(mask_opinion_rows, roster=roster))
 
 
 def _map_strings(value: Any, change: Callable[[str], str]) -> Any:
@@ -178,8 +201,14 @@ def _map_strings(value: Any, change: Callable[[str], str]) -> Any:
 
 
 def _note_experts(text: str, roster: TurnRoster) -> str:
-    """Add the experts of the opinions blocks in a string to the roster; change nothing."""
-    mask_opinion_rows(text, roster)
+    """Add the experts of the opinions blocks in a string to the roster; change nothing.
+
+    The rows are read in the order :func:`_mask_text` reads them.
+    """
+    written = mask_opinion_rows(text, roster)
+    shown = read_as_shown(written)
+    if shown != written:
+        mask_opinion_rows(shown, roster)
     return text
 
 
@@ -204,6 +233,16 @@ def _masked(op: _Op, roster: TurnRoster) -> _Op:
     return _Op(op.kind, kwargs)
 
 
+def _reads_other_script(dumped: str) -> bool:
+    """Whether a JSON text holds another script, as written or as the panel shows it.
+
+    JSON escapes a control character, which the panel does not show and which may stand inside
+    a reference, so the escapes are taken out before the references are decoded.
+    """
+    shown = as_shown(_ESCAPED_CONTROL.sub("", dumped))
+    return holds_other_script(dumped) or holds_other_script(shown)
+
+
 def _holds_other_script(ops: Sequence[_Op], roster: TurnRoster) -> bool:
     """Whether the mask could miss a participant because of the script a turn is written in.
 
@@ -219,7 +258,7 @@ def _holds_other_script(ops: Sequence[_Op], roster: TurnRoster) -> bool:
         return True
     try:
         return any(
-            holds_other_script(json.dumps(op.kwargs[name], default=_plain, ensure_ascii=False))
+            _reads_other_script(json.dumps(op.kwargs[name], default=_plain, ensure_ascii=False))
             for op in ops
             for name in _MASKED_FIELDS
             if op.kwargs.get(name)

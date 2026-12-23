@@ -638,7 +638,8 @@ shows other members who objected. Tracing sends the text of questions, history, 
 answers to LangSmith, but the names and positions of the turn's participants are replaced before
 anything leaves the process, and a trace is dropped rather than sent unmasked when the roster of the
 turn's project cannot be read. A turn that has participants and holds writing in a script other than
-Latin is not sent either. The mask does not find a stored name in another alphabet. The mask misses
+Latin is not sent either. The mask does not find a stored name in another alphabet. It also reads
+text with its character references decoded, as the chat panel shows it. The mask misses
 typos, diminutives, forms that change a word's stem, a position the model translates or paraphrases
 and names inside e-mail addresses, and the drop for an unread roster does not cover a project of more
 than 100 experts, nor a turn with no current project whose text names

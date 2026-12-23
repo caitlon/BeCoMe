@@ -8,10 +8,16 @@ from unittest.mock import patch
 import pytest
 
 from api.assistant.agent import masking
-from api.assistant.agent.masking import TurnRoster, holds_other_script, mask_participants
+from api.assistant.agent.masking import (
+    TurnRoster,
+    holds_other_script,
+    mask_as_shown,
+    mask_participants,
+)
 from api.assistant.agent.prompt import clean_text
 from api.assistant.agent.tools import mask_opinion_names, mask_opinion_rows, render_opinions
 from api.assistant.views import OpinionView
+from tests.shared.timing import assert_linear_time
 
 
 def _opinion(name: str, position: str = "Hydrologist") -> OpinionView:
@@ -558,6 +564,19 @@ class TestBlockRows:
 
         assert masked == "Expert 1 and Expert 2"
 
+    def test_a_row_head_with_a_stored_reference_finds_its_own_expert(self):
+        """
+        GIVEN two experts whose long names are cut alike, the second with a reference in the
+            stored position
+        WHEN the head of the second's row is looked up
+        THEN it has the second's label
+        """
+        stem = "Bartholomew Alexander Montgomery Featherstonehaugh Horvat"
+        second = _opinion(f"{stem} Novotny", "R&amp;D")
+        roster = _roster(f"{stem} Svobodova", second)
+
+        assert roster.label_for(masking.opinion_head(second)) == "Expert 2"
+
     def test_a_cut_row_gives_its_label_to_one_of_two_fetched_experts_with_alike_cut_names(self):
         """
         GIVEN a stranger met as a row with a long name cut with dots, and then two experts
@@ -806,3 +825,47 @@ def test_a_roster_has_participants_once_it_met_one_in_either_way():
     assert TurnRoster().has_participants is False
     assert _roster("Karel Beneš").has_participants is True
     assert met.has_participants is True
+
+
+def test_a_text_that_names_nobody_comes_back_as_it_was_given():
+    """
+    GIVEN a roster with a participant, and a text with a full-width letter and an ellipsis
+        that names nobody
+    WHEN the participants are masked
+    THEN the text is not rewritten into the form names are compared in
+    """
+    text = "Wait\u2026 \uff38"
+
+    assert mask_participants(text, _roster("Alice Moore")) == text
+
+
+def test_a_position_of_one_shown_character_is_not_searched_for():
+    """
+    GIVEN a position that is one letter and a space written as a reference
+    WHEN a text holds that letter alone
+    THEN it stays
+    """
+    assert mask_participants("n = 5", _roster(("Alice Moore", "n&nbsp;"))) == "n = 5"
+
+
+@pytest.mark.parametrize(
+    ("unit", "size"),
+    [
+        ("&#90;", 100_000),
+        ("&", 200_000),
+        ("\u200b", 200_000),
+        ("\u2122", 100_000),
+        ("Jan&trade; ", 40_000),
+    ],
+)
+def test_masking_a_text_as_shown_takes_linear_time(unit, size):
+    """
+    GIVEN a text of many references, ampersands, invisible characters, signs or glued names
+    WHEN it grows sixteen times
+    THEN the time per character stays about the same
+    """
+    roster = _roster("Jan Novak")
+
+    assert_linear_time(
+        lambda n: unit * n, size, lambda text: mask_as_shown(text, roster, lambda same: same)
+    )

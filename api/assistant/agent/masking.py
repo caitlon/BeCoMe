@@ -29,17 +29,25 @@ name: the words before the cut, and the last word as the block shows it when it 
 or more, even if the cut fell inside it. A roster registers at most 100 participants. Past that
 an expert is still masked wherever a block shows the name in a row, but the name is not searched
 for anywhere else in the text.
+
+A trace reads a string as the chat panel shows it (see
+:func:`~api.assistant.agent.character_references.as_shown`). So a position is registered both as
+stored and as shown, and a row head is read as shown. :func:`mask_as_shown` searches several
+readings of a string, which differ in where a name may end, and hides what any of them finds.
 """
 
 import re
 import threading
 import unicodedata
-from collections.abc import Iterable, Sequence
+from bisect import bisect_left, bisect_right
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Protocol
 
+from api.assistant.agent.character_references import as_shown, find_references
 from api.assistant.agent.prompt import clean_text
+from api.utils.invisible import strip_invisible
 
 # The longest an expert's name and the longest position are in a data block, in characters.
 # Fifty rows must stay small in a 16k-token window, so a position is cut as tight as a name.
@@ -219,6 +227,76 @@ def other_script_letters(text: str) -> set[str]:
 def _is_greek_word(run: str) -> bool:
     """Whether a run of Greek letters is a word: a long one, or one with an acute accent."""
     return len(run) >= _MIN_GREEK_WORD or "\u0301" in unicodedata.normalize("NFD", run)
+
+
+def read_as_shown(text: str) -> str:
+    """Write a text as the panel shows it, in the form names are compared in.
+
+    :param text: Any text.
+    :return: The text with its references decoded (see
+        :func:`~api.assistant.agent.character_references.as_shown`), then folded as
+        :func:`_comparable` folds it.
+    """
+    return _comparable(as_shown(text))
+
+
+# Marks for the places where a name may end or begin although a letter stands there. They are
+# noncharacters, which neither ``\w`` nor ``\s`` matches. A sign that folds into letters or digits
+# stands between two ``_SIGN``, what draws nothing is ``_INVISIBLE``, and what any other reference
+# decodes to stands between two ``_EDGE``.
+_SIGN = "\ufdd0"
+_INVISIBLE = "\ufdd1"
+_EDGE = "\ufdd2"
+_MARK = re.compile(f"[{_SIGN}{_INVISIBLE}{_EDGE}]")
+# What :func:`_comparable` drops. It stays until then, so that it keeps an accent from composing.
+_DROPPED = "".join(chr(code) for code, folded in _FOLDED.items() if folded is None)
+_UNSEEN = re.compile(f"[{_INVISIBLE}{_DROPPED}]")
+# What may be a character reference, with what draws nothing inside it.
+_MARKED_REFERENCE = re.compile(f"&{_UNSEEN.pattern}*(?:[#0-9A-Za-z]{_UNSEEN.pattern}*){{1,32}};")
+# The readings of a marked text, each the marks that stay in it. ``_AS_WRITTEN`` is how a text is
+# read with each reference left as it is, and the only one that keeps an accent that follows a mark.
+_AS_WRITTEN = _INVISIBLE + _EDGE
+_READINGS = ("", _SIGN, _SIGN + _INVISIBLE, _AS_WRITTEN, _SIGN + _INVISIBLE + _EDGE)
+_LINE_BREAK = re.compile(r"(\n|\\+n)")
+
+
+def _as_drawn(char: str) -> str:
+    """Write a raw character as the panel draws it, with a mark for one that draws nothing."""
+    if char in _DROPPED:
+        return char
+    return _INVISIBLE if _MARK.match(char) else strip_invisible(char) or _INVISIBLE
+
+
+def _decoded_between_edges(match: re.Match[str]) -> str:
+    """Decode a match of ``_MARKED_REFERENCE``; what is no reference stays."""
+    found = find_references(_UNSEEN.sub("", match.group(0)), every=True)
+    if not found:
+        return match.group(0)
+    shown = strip_invisible(found[0].shown)
+    return f"{_EDGE}{shown}{_EDGE}" if shown else _INVISIBLE
+
+
+def _set_apart(char: str) -> str:
+    """Mark a sign that folds into letters or digits, such as the trade mark sign."""
+    category = unicodedata.category(char)
+    if category in _LETTER_CATEGORIES or category == "Nd" or category.startswith("M"):
+        return char
+    folded = unicodedata.normalize("NFKC", char)
+    return f"{_SIGN}{folded}{_SIGN}" if folded != char and re.search(r"\w", folded) else char
+
+
+def _marked(text: str) -> str:
+    """Write a text as the panel shows it, in the compared form, with marks where a name may end.
+
+    :param text: Any text.
+    :return: The text decoded as :func:`read_as_shown` decodes it, with marks. An accent that
+        follows a mark stays apart from the letter before it.
+    """
+    unified = text.replace("\r\n", "\n").replace("\r", "\n")
+    drawn = {ord(char): _as_drawn(char) for char in set(unified)}
+    decoded = _MARKED_REFERENCE.sub(_decoded_between_edges, unified.translate(drawn))
+    signs = {ord(char): _set_apart(char) for char in set(decoded)}
+    return _comparable(decoded.translate(signs))
 
 
 def holds_other_script(text: str) -> bool:
@@ -564,12 +642,22 @@ class TurnRoster:
             self._note_position(participant, position)
 
     def _note_position(self, participant: _Participant, position: str) -> None:
-        """Record that a participant holds a position; the caller holds the lock."""
-        position = _comparable(position)
-        if len(position) >= _MIN_POSITION:
-            key = position if _is_acronym(position) else position.casefold()
-            _, holders = self._positions.setdefault(key, (position, set()))
-            holders.add(participant.number)
+        """Record that a participant holds a position; the caller holds the lock.
+
+        It is recorded as given and as the panel shows it, because a stored position may hold
+        a character reference (``R&amp;D``) that a model quotes either way.
+        """
+        written, shown = _comparable(position), read_as_shown(position)
+        # ``R&amp;D`` is found in any case as written, so ``R&D`` is too. An acronym of letters
+        # alone, such as IT, stays as it is shown, or it would hit ordinary words.
+        loose = shown != written and not "".join(shown.split()).isalpha()
+        for form in (written, shown, *([shown.casefold()] if loose else [])):
+            # A space written as a reference must not lengthen a one-letter position.
+            spaced = " ".join(form.split())
+            if len(spaced) >= _MIN_POSITION:
+                key = spaced if _is_acronym(spaced) else spaced.casefold()
+                _, holders = self._positions.setdefault(key, (spaced, set()))
+                holders.add(participant.number)
 
     def _note_name_forms(self, owner: _Participant, name: str) -> None:
         """Record the forms of a new participant's name that the trace is searched for.
@@ -600,13 +688,16 @@ class TurnRoster:
         in the rest of the trace under that label. A name the roster knows keeps its label,
         whatever position the row gives it.
 
-        :param head: What stands between ``- `` and ``: `` in an opinion row.
-        :return: The label.
+        :param head: What stands between ``- `` and ``: `` in an opinion row. The name is read
+            as the panel shows it, the position both so and as written.
+        :return: The label, or the head itself when it is shown as one.
         """
-        text = _comparable(head)
+        text, written = read_as_shown(head), _comparable(head)
+        if EXPERT_LABEL.fullmatch(text):
+            return head
         with self._lock:
             for participant in self._by_name.values():
-                if text in participant.heads or text in participant.names:
+                if {text, written} & participant.heads or text in participant.names:
                     return expert_label(participant.number)
             name, position = split_head(text)
             owner = self._find(name)
@@ -617,9 +708,10 @@ class TurnRoster:
                 owner = self._by_name[name] = _Participant(self._count)
                 self._note_name_forms(owner, name)
             owner.heads.add(text)
-            self._note_position(owner, position)
-            if _looks_cut(position, POSITION_LIMIT):
-                self._note_position(owner, position.removesuffix("..."))
+            for each in (position, split_head(written)[1]):
+                self._note_position(owner, each)
+                if _looks_cut(each, POSITION_LIMIT):
+                    self._note_position(owner, each.removesuffix("..."))
             self._matcher = None
             return expert_label(owner.number)
 
@@ -710,6 +802,11 @@ def _assemble(heads: dict[str, _Alt], alts: dict[str, _Alt]) -> _Matcher:
     return _Matcher(re.compile("|".join(pieces)), replacements)
 
 
+def _replacement(matcher: _Matcher, match: re.Match[str]) -> str | None:
+    """Give what takes the place of a match, or None for a label that is passed over."""
+    return matcher.replacements[(match.lastindex or 1) - 1]
+
+
 def mask_participants(text: str, roster: TurnRoster) -> str:
     """Replace the participants' names and positions in a text with their labels.
 
@@ -719,19 +816,169 @@ def mask_participants(text: str, roster: TurnRoster) -> str:
 
     :param text: Any text. It is read in the form names are compared in (see
         :func:`_comparable`), so a name typed with a combining accent, in full-width letters
-        or with an invisible character in it is found, and the text comes back in that form.
+        or with an invisible character in it is found.
     :param roster: The turn's participants.
     :return: The text with every name replaced by ``Expert N`` and every position by
-        ``[position of Expert N]``, or by ``[position]`` when several hold it.
+        ``[position of Expert N]``, or by ``[position]`` when several hold it, in the form it
+        was read in. When nothing is replaced, the text as it was given.
     """
     matcher = roster.matcher()
     if matcher is None or not text:
         return text
-    text = _comparable(text)
-    replacements = matcher.replacements
+    read = _comparable(text)
 
     def replace(match: re.Match[str]) -> str:
-        replacement = replacements[(match.lastindex or 1) - 1]
+        replacement = _replacement(matcher, match)
         return match.group(0) if replacement is None else replacement
 
-    return matcher.pattern.sub(replace, text)
+    masked = matcher.pattern.sub(replace, read)
+    return text if masked == read else masked
+
+
+def _accented(marked: str) -> str:
+    """Put each accent that follows a mark on the letter before the marks too.
+
+    So ``Mu&#776;ller`` is read with its umlaut. Where no single character is both, the letter
+    stays. The length is kept.
+    """
+
+    def compose(match: re.Match[str]) -> str:
+        both = unicodedata.normalize("NFC", match[1] + match[3])
+        return (both if len(both) == 1 else match[1]) + match[2] + match[3]
+
+    accents = re.escape("".join(c for c in set(marked) if unicodedata.category(c) == "Mn"))
+    pattern = f"(\\w)({_MARK.pattern}+)([{accents}])"
+    return re.sub(pattern, compose, marked) if accents else marked
+
+
+def _reading(marked: str, kept: str) -> tuple[str, list[int]]:
+    """Write one reading of a marked text, with some marks left in it.
+
+    The other marks are taken out, and an accent that follows a mark too, unless the reading
+    is ``_AS_WRITTEN``.
+
+    :param marked: A text from :func:`_marked`.
+    :param kept: The marks that stay.
+    :return: The reading, and for each character taken out the index in it before which it stood.
+    """
+    taken = [f"[{mark}]" for mark in (_SIGN, _INVISIBLE, _EDGE) if mark not in kept]
+    accents = "".join(c for c in set(marked) if unicodedata.category(c).startswith("M"))
+    if accents and kept != _AS_WRITTEN:
+        taken.append(f"(?<={_MARK.pattern})[{re.escape(accents)}]")
+    out = re.compile("|".join(taken) or "(?!)")
+    gaps = [found.start() - order for order, found in enumerate(out.finditer(marked))]
+    return out.sub("", marked), gaps
+
+
+def _spans(marked: str, matcher: _Matcher) -> list[tuple[int, int, str]]:
+    """Find what to hide in any reading of a marked text.
+
+    :param marked: A text from :func:`_marked`.
+    :param matcher: The pattern of the roster.
+    :return: ``(start, end, replacement)`` in the text without marks, in order.
+    """
+    marks = [mark.start() for mark in _MARK.finditer(marked)]
+    found: list[tuple[int, int, str]] = []
+    # A dict, so that a reading that several sets of marks give is searched once.
+    texts = dict.fromkeys((marked, _accented(marked)))
+    for reading, gaps in dict(_reading(t, kept) for t in texts for kept in _READINGS).items():
+        for match in matcher.pattern.finditer(reading):
+            replacement = _replacement(matcher, match)
+            if replacement is None:
+                continue
+            first, last = (at + bisect_right(gaps, at) for at in (match.start(), match.end() - 1))
+            start, end = first - bisect_left(marks, first), last - bisect_left(marks, last) + 1
+            found.append((start, end, replacement))
+    return _merged(found)
+
+
+def _merged(found: Iterable[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
+    """Join the spans that overlap, each with the replacement of the longest one in it."""
+    spans: list[tuple[int, int, str]] = []
+    longest = 0
+    for start, end, replacement in sorted(found):
+        if spans and start < spans[-1][1]:
+            first, last, chosen = spans[-1]
+            if end - start > longest:
+                longest, chosen = end - start, replacement
+            spans[-1] = (first, max(last, end), chosen)
+        else:
+            longest = end - start
+            spans.append((start, end, replacement))
+    return spans
+
+
+def _same_start(one: str, other: str) -> int:
+    """Count the characters two texts begin with alike."""
+    pairs = enumerate(zip(one, other, strict=False))
+    return next((at for at, (a, b) in pairs if a != b), min(len(one), len(other)))
+
+
+def _with_rows(marked: str, shown: str, rowed: str) -> str:
+    """Put what the rows changed in a line into the marked line, the other marks kept.
+
+    :param marked: A line of a marked text.
+    :param shown: The line without marks.
+    :param rowed: The line with the rows of ``shown`` masked.
+    """
+    if shown == rowed:
+        return marked
+    head = _same_start(shown, rowed)
+    tail = _same_start(shown[head:][::-1], rowed[head:][::-1])
+    # Where each character of ``shown`` stands in the marked line.
+    at = [at for at, char in enumerate(marked) if not _MARK.match(char)] + [len(marked)]
+    start = at[head]
+    end = at[len(shown) - tail - 1] + 1 if len(shown) - tail > head else start
+    return marked[:start] + rowed[head : len(rowed) - tail] + marked[end:]
+
+
+def _with_rows_by_line(marked: str, shown: str, rowed: str) -> str:
+    """Put what the rows changed in a text into the marked text (see :func:`_with_rows`).
+
+    The lines end as they do in ``repr(exc)`` too. A reference inside an escaped break, or an
+    escaped break inside a head, leaves the texts with different numbers of such lines, and then
+    only the real line breaks count.
+    """
+    texts = (marked, shown, rowed)
+    lines = [_LINE_BREAK.split(text) for text in texts]
+    if len({len(each) for each in lines}) > 1:
+        lines = [re.split("(\n)", text) for text in texts]
+    return "".join(_with_rows(*line) for line in zip(*lines, strict=True))
+
+
+def mask_as_shown(text: str, roster: TurnRoster, rows: Callable[[str], str]) -> str:
+    """Hide the participants in a string as it is written and as the chat panel shows it.
+
+    No single reading finds everything: a decoded letter completes a name, and a decoded or
+    folded sign can glue one to the letters beside it. So several readings are searched (see
+    ``_READINGS``), and everything any of them finds is hidden.
+
+    :param text: Any string, its opinions rows already masked as written.
+    :param roster: The turn's participants.
+    :param rows: Masks the rows of the opinions blocks of a text; it is given the shown form,
+        in which a block may stand that the written one does not.
+    :return: The shown form with labels, or, when it holds nothing to hide, what
+        :func:`mask_participants` makes of the text as written.
+    """
+    marked = _marked(text)
+    shown = _MARK.sub("", marked)
+    rowed = rows(shown)
+    if rowed != shown:
+        marked = _with_rows_by_line(marked, shown, rowed)
+    elif marked == shown == _comparable(text):
+        return mask_participants(text, roster)
+    # Fetched after the rows, which may have added a participant.
+    matcher = roster.matcher()
+    spans = _spans(marked, matcher) if matcher else []
+    if not spans and rowed == shown:
+        return mask_participants(text, roster)
+    shown = _MARK.sub("", marked)
+    pieces: list[str] = []
+    done = 0
+    for start, end, replacement in spans:
+        # A digit right after a label would read as another participant's.
+        gap = " " if replacement[-1].isdecimal() and shown[end : end + 1].isdecimal() else ""
+        pieces += (shown[done:start], replacement, gap)
+        done = end
+    pieces.append(shown[done:])
+    return "".join(pieces)

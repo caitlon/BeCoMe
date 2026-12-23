@@ -63,7 +63,8 @@ project. Its roster includes every expert of the project the turn is about, also
 objected to the assistant.
 
 A name is replaced as the whole name and as each of its words, in the Czech case forms and without
-diacritics. A position is replaced only as the whole phrase.
+diacritics. A position is replaced only as the whole phrase. A name or a position written with
+HTML character references, which the chat panel shows decoded, is replaced too.
 
 These pass unmasked:
 
@@ -74,6 +75,8 @@ These pass unmasked:
 - a few words of a long position, quoted alone
 - names of people who are not experts of that project
 - a name inside an e-mail address, where a short lower-case part stays
+- a name behind an HTML character reference that is encoded twice
+- a name split between two separate pieces of text in a trace
 - in a project of more than 100 experts, the names of the rest outside the opinions block
 - everything that is not an expert's name or position: the question's own text, the project
   description and the documents
