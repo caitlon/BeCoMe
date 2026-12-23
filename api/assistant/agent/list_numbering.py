@@ -201,10 +201,13 @@ _LONG_HTML = tuple(
         (r"<(?:script|pre|style|textarea)\b", "</(?:script|pre|style|textarea)>"),
     )
 )
-# A line with a quote mark four columns in, after a line that only quotes nothing: code for the
-# panel, and the quote again for markdown-it.
+# A line with a quote mark four columns in, after a line of a quote: the quote again for
+# markdown-it, and code for the panel when the quote has no paragraph open (it is empty, or the line
+# is a heading, a thematic break or the end of a block).
 _FAR_QUOTE = re.compile(
-    r"^[ \t>*+\-0-9.)]*>[ \t]*(?:\r\n|\r|\n)((?: {0,3}>)*(?: {4}| {0,3}\t)[ \t]*>)", re.MULTILINE
+    r"^(?:[ \t>*+\-0-9.)]*>[ \t]*|(?:[ \t]*(?:[-*+]|[0-9]{1,9}[.)]))* {0,3}>[^\n]*)\n"
+    r"((?: {0,3}>)*(?: {4}| {0,3}\t)[ \t]*>)",
+    re.MULTILINE,
 )
 # A declaration four columns in, and a quote in a quote, see ``_has_misread_prefix``.
 _FAR_DECLARATION = re.compile(r"(?:[ \t]*>)*(?: {4}| {0,3}\t)[ \t]*<!")
