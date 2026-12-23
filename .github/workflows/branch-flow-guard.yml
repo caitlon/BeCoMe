@@ -16,7 +16,7 @@ permissions:
 
 jobs:
   enforce-flow:
-    name: Enforce promotion chain
+    name: PR / Promotion chain
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

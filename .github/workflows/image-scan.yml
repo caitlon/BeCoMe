@@ -45,7 +45,7 @@ concurrency:
 
 jobs:
   scan:
-    name: Image scan (${{ matrix.image }})
+    name: Dependencies / Image scan (${{ matrix.image }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

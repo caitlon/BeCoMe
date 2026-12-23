@@ -5,7 +5,7 @@ name: Docs
 # is waiting for a promotion. The cost is accepted and worth stating, because it
 # surprises people: a typo fix in the documentation also waits for a promotion.
 #
-# The pull-request gate lives in ci.yml as the `Docs Site` job, which runs the
+# The pull-request gate lives in ci.yml as the `Quality / Docs site` job, which runs the
 # same `mkdocs build --strict` without any credentials. Two jobs rather than one
 # because they answer different questions: that one asks whether the site still
 # builds, this one puts it online. Keeping them apart also keeps the PR gate free

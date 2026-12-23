@@ -1274,19 +1274,19 @@ rotation steps, is in [`secrets.md`](secrets.md).
 
 What watches the dependencies and the code, as read from `.github/` and the GitHub API on 11
 November 2026, with the exact-pins row added on 23 November 2026, the pip-audit row updated on
-24 November 2026 and the CodeQL and Semgrep rows updated on 22 December 2026. Some of it blocks a
+24 November 2026 and the CodeQL and Semgrep rows updated on 23 December 2026. Some of it blocks a
 merge and some only reports, so the last column says which.
 
 | Check | What it covers | Where it runs | Blocks a merge |
 |-------|----------------|---------------|----------------|
-| Bandit | `src` and `api`, medium severity and above | `Lint (Python)` in `ci.yml` | Yes |
-| detect-secrets | Tracked files against `.secrets.baseline`, except migrations, translation files and the two lock files | `Lint (Python)` in `ci.yml` | Yes |
-| Exact pins | The dependency arrays of `pyproject.toml` (project, optional, dependency groups and the `[tool.uv]` lists, not the build backend in `[build-system]`; any `[tool.uv.sources]` entry is refused) and the two `package.json` files must each name one exact version, with no range, tag or URL, so a refresh cannot widen what is installed | `Lint (Python)` in `ci.yml` | Yes |
-| pip-audit | An export of every locked extra, which includes the notebook and viz extras that CI does not install | `Dependency Audit` in `ci.yml` | Yes |
-| npm audit | The production dependencies of `frontend`, moderate severity and above | `Dependency Audit` in `ci.yml` | Yes |
+| Bandit | `src` and `api`, medium severity and above | `Quality / Lint Python` in `ci.yml` | Yes |
+| detect-secrets | Tracked files against `.secrets.baseline`, except migrations, translation files and the two lock files | `Quality / Lint Python` in `ci.yml` | Yes |
+| Exact pins | The dependency arrays of `pyproject.toml` (project, optional, dependency groups and the `[tool.uv]` lists, not the build backend in `[build-system]`; any `[tool.uv.sources]` entry is refused) and the two `package.json` files must each name one exact version, with no range, tag or URL, so a refresh cannot widen what is installed | `Quality / Lint Python` in `ci.yml` | Yes |
+| pip-audit | An export of every locked extra, which includes the notebook and viz extras that CI does not install | `Dependencies / Audit` in `ci.yml` | Yes |
+| npm audit | The production dependencies of `frontend`, moderate severity and above | `Dependencies / Audit` in `ci.yml` | Yes |
 | Trivy | Fixable high and critical vulnerabilities in the operating system and language packages of the built API and web images, reported to code scanning | `image-scan.yml`, on pull requests into `dev` that change a Dockerfile, a lock file or the workflow, and weekly | No. A pull request shows the alerts it adds, and the weekly run fails while any is open |
-| CodeQL | Python, JavaScript/TypeScript and Actions, extended query suite | GitHub default setup, on pull requests and weekly | On `dev` only |
-| SonarCloud | Code quality and security issues | `SonarCloud Analysis` in `ci.yml`, on pull requests and pushes to `prod` | Not on the quality gate |
+| CodeQL | Python, JavaScript/TypeScript and Actions, extended query suite | GitHub default setup, on pull requests and weekly | On an alert of High or above, or at error level |
+| SonarCloud | Code quality and security issues | `Quality / SonarCloud` in `ci.yml`, on pull requests and pushes to `prod` | Not on the quality gate |
 | Semgrep | The diff on a pull request, the whole tree on the weekly and manual runs | `semgrep.yml`, on pull requests into `dev` and `prod` | On a new code finding of high or critical severity with high confidence, or a malicious dependency. Other findings only report |
 | Dependabot version updates | uv (the application and the scanner tooling in `scripts/dast`), npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the Node and nginx images of the frontend, weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
 | Dependabot alerts and security updates | Known advisories in the dependency graph | GitHub repository settings | No |
@@ -1298,14 +1298,13 @@ the step gives the reason, and the task tracker holds an item for its removal.
 `tests/unit/scripts/ci/test_audit_exceptions.py` ties each exception to the pinned version it was
 accepted for, so an update of the package fails the test until someone reviews the exception.
 
-`ci.yml` runs on every pull request into `dev` and `prod` and on every push to them. On
-`dev` the required check `Check` demands that every job pass or skip, the SonarCloud job
-included. On `prod`, `Code Quality Checks` and `Dependency Audit` are among the
-checks required by name. `semgrep/ci` is required by name on both branches; on a promotion
-it covers the Dependabot changes that Semgrep skips on `dev`. No branch requires the SonarCloud
-quality gate.
+`ci.yml` runs on every pull request into `dev` and `prod` and on every push to them. On both
+branches the required check `Check` demands that every job pass or skip, the SonarCloud job
+included. `PR / Merge guard` and `SAST / Semgrep` are required by name as well, and `prod` also
+requires `PR / Promotion chain`. On a promotion the Semgrep check covers the Dependabot changes that
+it skips on `dev`. No branch requires the SonarCloud quality gate.
 
-Two policies on the Semgrep platform decide which findings fail `semgrep/ci`. One blocks a pull
+Two policies on the Semgrep platform decide which findings fail `SAST / Semgrep`. One blocks a pull
 request whose diff adds a code finding of high or critical severity with high confidence. The
 other blocks a malicious dependency. The scan only reports every other finding, and policies block
 diff scans only, so the weekly and manual runs do not fail on a finding. The summary comment says
@@ -1326,9 +1325,8 @@ reason, and run the failed workflow again. That needs no push, and the triage al
 finding on other branches. A reply to the app's comment does not triage anything, because Semgrep
 does not accept that in a public repository. Only the repository owner accepts a real finding.
 
-The ruleset `dev code scanning` covers `dev` and has no bypass actors. It refuses a merge when
-CodeQL reports a security alert of High or above, or an alert at error level. `prod`
-carries no such rule, and code reaches it only through `dev`.
+The ruleset `dev code scanning` covers `dev` and `prod` and has no bypass actors. It refuses a merge
+when CodeQL reports a security alert of High or above, or an alert at error level.
 
 The summary comment on a pull request counts Semgrep's findings and CodeQL's alerts apart, each by
 severity. For CodeQL it counts the alerts that the pull request adds, not the ones already known on

@@ -13,8 +13,8 @@ name: Merge Guard
 # end-to-end, SonarCloud) every time someone sets a label or corrects a title. This job takes
 # seconds and starts nothing else.
 #
-# Listed among the required status checks on `dev`, it makes both rules block the merge itself,
-# not only the reader's attention.
+# Listed among the required status checks on `dev` and `prod`, it makes both rules block the
+# merge itself, not only the reader's attention.
 #
 # Safety. The job reads the pull request through the API with a read-only token and nothing else:
 # no checkout, no third-party action. The pull request number and repository reach the script
@@ -40,7 +40,7 @@ permissions:
 
 jobs:
   merge-guard:
-    name: Merge guard
+    name: PR / Merge guard
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
