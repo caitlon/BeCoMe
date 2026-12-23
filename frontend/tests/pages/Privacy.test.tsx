@@ -162,11 +162,13 @@ describe('Privacy', () => {
  *
  * "30 days" is Sentry's, and it follows the billing plan rather than any setting we chose:
  * on the free Developer plan every kind of data this service sends — errors and performance
- * traces — is kept 30 days, while a Team plan would keep errors 90. With a release set,
- * either SDK also sends session records, and the notice has to name them.
+ * traces — is kept 30 days, while a Team plan would keep errors 90.
  * Confirmed against the subscription page and the published retention table on 2026-09-08.
  * So an upgrade silently makes this sentence wrong, which is exactly what a failing test is
  * for: it turns a change of plan into a change the notice has to acknowledge.
+ *
+ * No test covers a second case: with a release set, either SDK also sends session records,
+ * and the notice has to name them.
  */
 describe.each([
   ['en', enPrivacy, enAssistant, {
