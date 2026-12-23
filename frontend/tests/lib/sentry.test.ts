@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import * as Sentry from '@sentry/react';
 import type { Breadcrumb, ErrorEvent } from '@sentry/react';
 import { scrubBreadcrumb, scrubEvent, scrubUrl } from '@/lib/sentry';
 
@@ -94,4 +95,42 @@ describe('scrubBreadcrumb', () => {
 
     expect(scrubBreadcrumb(crumb)).toBe(crumb);
   });
+});
+
+describe('an event sent through the SDK', () => {
+  afterEach(async () => {
+    await Sentry.close();
+    vi.restoreAllMocks();
+  });
+
+  // scrubEvent leaves the Referer header alone: the SDK filters it before the event gets there.
+  it.each(['/reset-password', '/verify-email'])(
+    'carries no token of a page opened before at %s',
+    async (path) => {
+      // GIVEN
+      const sent: string[] = [];
+      vi.spyOn(document, 'referrer', 'get').mockReturnValue(
+        `${window.location.origin}${path}?token=${RESET_TOKEN}`,
+      );
+      Sentry.init({
+        dsn: 'https://public@sentry.invalid/1',
+        beforeSend: scrubEvent,
+        beforeBreadcrumb: scrubBreadcrumb,
+        transport: (options) =>
+          Sentry.createTransport(options, async ({ body }) => {
+            sent.push(typeof body === 'string' ? body : new TextDecoder().decode(body));
+            return { statusCode: 200 };
+          }),
+      });
+
+      // WHEN
+      Sentry.captureException(new Error('boom'));
+      await Sentry.flush();
+
+      // THEN
+      const event = sent.find((envelope) => envelope.includes('boom'));
+      expect(event).toContain(`"Referer":"${window.location.origin}${path}?token=`);
+      expect(event).not.toContain(RESET_TOKEN);
+    },
+  );
 });
