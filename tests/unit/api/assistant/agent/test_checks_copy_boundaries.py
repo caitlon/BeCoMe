@@ -182,6 +182,33 @@ class TestAUnitThatFollowsANumber:
         assert reported == ["14.19", "1000"]
 
 
+class TestACopyBesideARaisedDigit:
+    """A raised digit beside a name is no letter, so the name beside it is still a copy."""
+
+    @pytest.mark.parametrize("answer", ["Budget 2027\u00b9", "\u00b9Budget 2027"], ids=ascii)
+    def test_the_name_is_dropped(self, answer):
+        """
+        GIVEN a repeated name with a footnote mark right after it or right before it
+        WHEN the answer is checked with the name as a copy
+        THEN nothing is reported
+        """
+        assert find_ungrounded_numbers(answer, [], copies=[_B]) == []
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [("Budget 2027\u00bd", ["2027\u00bd"]), ("3\u00bdBudget 2027", ["2027"])],
+        ids=ascii,
+    )
+    def test_a_fraction_beside_it_belongs_to_a_number(self, answer, reported):
+        """
+        GIVEN a repeated name with a fraction glued to it
+        WHEN the answer is checked with the name as a copy and without it
+        THEN both report the same number, as the name is no copy there
+        """
+        assert find_ungrounded_numbers(answer, [], copies=[_B]) == reported
+        assert find_ungrounded_numbers(answer, []) == reported
+
+
 def _sorted_out(answer, *, project=(), expert=()):
     """Run the number check of a turn that was shown the given project and expert names."""
     ctx = _ctx()

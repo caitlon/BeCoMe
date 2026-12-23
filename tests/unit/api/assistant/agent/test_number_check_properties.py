@@ -656,6 +656,68 @@ class TestACopyThatEndsInsideAWord:
         assert masked == [number for number in plain if number not in held], (plain, masked)
 
 
+# What may be glued behind a number (superscripts, raised letters, fractions, a circled digit), and
+# the names and units drawn with such numbers. No number here is one that a name holds, so a number
+# the answer states is never one a copy explains.
+_GLUED_BEHIND = [
+    "", "\u00b9", "\u00b2", "\u207b\u2075", "\u207f", "\u1d43", "\u1d57\u02b0", "\u00bd", "\u2153",
+    "\u00bc", "\u2460",
+]  # fmt: skip
+_GLUED_NUMBERS = ["3", "5", "9", "42", "100", "250 000"]
+_GLUED_NAMES = ["Budget 2027", "Plan 7", "Team A1", "Jana Novak"]
+_GLUED_UNITS = ["per 1000 people", "1000 CZK"]
+_GLUED_WORDS = ["and", "total", "CZK", "m", "COVID-19", "Q3"]
+# A footnote mark may stand between two pieces too.
+_GLUED_SEPARATORS = [" ", "; ", ", ", "-", "", "\u00b9", "\u00b9 "]
+
+
+@st.composite
+def _glued_turns(draw: st.DrawFn) -> tuple[str, list[str], list[str]]:
+    """Draw an answer of numbers with marks glued behind them, before names and words.
+
+    :return: The answer, the names shown to the model and, among them, the units.
+    """
+    names = draw(st.lists(st.sampled_from(_GLUED_NAMES + _GLUED_UNITS), min_size=1, unique=True))
+    number = st.builds(
+        "{}{}".format, st.sampled_from(_GLUED_NUMBERS), st.sampled_from(_GLUED_BEHIND)
+    )
+    before = st.builds(
+        "{}{}{}".format,
+        number,
+        st.sampled_from([" ", "\u00a0", ""]),
+        st.sampled_from(names + _GLUED_WORDS),
+    )
+    pieces = draw(
+        st.lists(st.one_of(number, before, st.sampled_from(names)), min_size=1, max_size=6)
+    )
+    answer = pieces[0]
+    for piece in pieces[1:]:
+        answer += draw(st.sampled_from(_GLUED_SEPARATORS)) + piece
+    return answer, names, [name for name in names if name in _GLUED_UNITS]
+
+
+class TestNumbersWithAGluedMark:
+    """A mark glued behind a number changes nothing in how copies explain numbers."""
+
+    @_SETTINGS
+    @given(_glued_turns())
+    def test_the_masked_scan_reads_outside_the_copies_what_the_plain_scan_reads(self, drawn):
+        """
+        GIVEN numbers with superscripts, raised letters or fractions behind them, before names,
+              units and words
+        WHEN the answer is checked with the names as copies and without them
+        THEN the masked scan reports nothing the plain scan does not, and every number of it that no
+             name holds (a name after a number is no copy, so the number of a name may stay)
+        """
+        answer, names, units = drawn
+
+        masked = find_ungrounded_numbers(answer, [], copies=names, units=units)
+
+        plain = find_ungrounded_numbers(answer, [])
+        assert set(masked) <= set(plain), (plain, masked)
+        assert set(plain) - numbers_in(names) <= set(masked), (plain, masked)
+
+
 # The parts of a name that ends in a minus sign, and what an answer puts around such a name and the
 # number after it. The words hold no digit, so that the only numbers are the name's own and the
 # stated one.
