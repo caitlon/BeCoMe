@@ -8,7 +8,7 @@ describe('OpinionLandscape - Best compromise marker', () => {
     const project = createProjectWithRole({ scale_min: 0, scale_max: 100 });
     const result = createCalculationResult({
       best_compromise: { lower: 35, peak: 52, upper: 68, centroid: 51.67 },
-      max_error: 12.5,
+      max_error: 2.5,
     });
     const opinions = [createOpinion()];
 
@@ -16,7 +16,7 @@ describe('OpinionLandscape - Best compromise marker', () => {
 
     const label = screen.getByTestId('landscape-best-label');
     expect(label.textContent).toContain('51.67');
-    expect(label.textContent).toContain('12.50');
+    expect(label.textContent).toContain('2.50');
   });
 
   it('still renders the best compromise marker when there are no opinions', () => {

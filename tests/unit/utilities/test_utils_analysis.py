@@ -60,15 +60,19 @@ class TestExampleAndApplicationAgree:
     """The example scripts and the application read one rule."""
 
     @pytest.mark.parametrize(
-        ("example", "data_name"),
+        ("example", "data_name", "expected_level"),
         [
-            (analyze_budget_case, "budget_case.txt"),
-            (analyze_floods_case, "floods_case.txt"),
-            (analyze_pendlers_case, "pendlers_case.txt"),
+            (analyze_budget_case, "budget_case.txt", "high"),
+            (analyze_floods_case, "floods_case.txt", "moderate"),
+            (analyze_pendlers_case, "pendlers_case.txt", "moderate"),
         ],
     )
     def test_the_example_prints_the_level_the_application_shows(
-        self, example: ModuleType, data_name: str, capsys: pytest.CaptureFixture[str]
+        self,
+        example: ModuleType,
+        data_name: str,
+        expected_level: str,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         """The same data gives the same level in the script and in the app."""
         # GIVEN the panel of the case in a project on its 0-100 scale
@@ -81,5 +85,7 @@ class TestExampleAndApplicationAgree:
         example.main()
         level = derive_agreement(project, result.max_error)
 
-        # THEN the example prints that level
+        # THEN the example prints that level, read on the width of the same scale
+        assert project.scale_max - project.scale_min == example.SCALE_WIDTH
+        assert level.value == expected_level
         assert f"Confidence: {level.value.upper()}\n" in capsys.readouterr().out

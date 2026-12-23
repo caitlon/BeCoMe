@@ -37,6 +37,23 @@ class TestDeriveAgreement:
         # THEN it reads as high, exactly as it would from 0 to 100
         assert level is AgreementLevel.HIGH
 
+    @pytest.mark.parametrize(
+        ("max_error", "expected"),
+        [(1.5, AgreementLevel.HIGH), (3.0, AgreementLevel.MODERATE), (3.01, AgreementLevel.LOW)],
+    )
+    def test_the_bounds_follow_a_scale_from_10_to_40(
+        self, max_error: float, expected: AgreementLevel
+    ):
+        """On a scale 30 wide, 5 percent is 1.5 and 10 percent is 3."""
+        # GIVEN a scale from 10 to 40
+        project = _project(scale_min=10.0, scale_max=40.0)
+
+        # WHEN the error is read
+        level = derive_agreement(project, max_error)
+
+        # THEN the level follows the width of that scale
+        assert level is expected
+
     def test_a_negative_error_reaches_the_caller_as_an_error(self):
         """The refusal of the rule is not swallowed on the way out."""
         # GIVEN a project on a 0-100 scale

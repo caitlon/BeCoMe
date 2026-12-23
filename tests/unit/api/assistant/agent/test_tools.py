@@ -102,7 +102,7 @@ def _result() -> ResultView:
         median=FuzzyView(lower=6.0, peak=8.0, upper=11.0, centroid=8.33),
         max_error=5.974358974358974,
         num_experts=13,
-        agreement_level="high",
+        agreement_level="moderate",
         likert_value=None,
         likert_decision=None,
         calculated_at=datetime.now(UTC),

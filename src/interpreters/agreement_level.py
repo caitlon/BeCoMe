@@ -1,11 +1,12 @@
 """Read a compromise's max error against the width of the scale it was measured on."""
 
+import math
 from enum import StrEnum
 from typing import Final
 
 # Shares of the scale width, not of the value. Both bounds are inclusive.
-HIGH_SHARE: Final = 0.20
-MODERATE_SHARE: Final = 0.40
+HIGH_SHARE: Final = 0.05
+MODERATE_SHARE: Final = 0.10
 
 
 class AgreementLevel(StrEnum):
@@ -14,6 +15,11 @@ class AgreementLevel(StrEnum):
     HIGH = "high"
     MODERATE = "moderate"
     LOW = "low"
+
+
+def _within(share: float, bound: float) -> bool:
+    # Float division can put a share that sits exactly on a bound in decimals a hair above it.
+    return share <= bound or math.isclose(share, bound, rel_tol=1e-9)
 
 
 def interpret_agreement(max_error: float, scale_width: float) -> AgreementLevel:
@@ -26,7 +32,8 @@ def interpret_agreement(max_error: float, scale_width: float) -> AgreementLevel:
 
     :param max_error: Max error of the compromise, in the units of the scale.
     :param scale_width: Upper bound of the scale minus its lower bound, in the same units.
-    :return: The level, with both bounds inclusive.
+    :return: The level, with both bounds inclusive. A share within float rounding of a bound
+        (relative tolerance 1e-9) counts as on it.
     :raises ValueError: If max error is negative or the width is not positive. A result
         never has a negative max error, so a negative value means that something upstream
         broke, and it would otherwise pass the first bound and read as high.
@@ -38,8 +45,8 @@ def interpret_agreement(max_error: float, scale_width: float) -> AgreementLevel:
         msg = f"scale_width must be positive, got {scale_width}"
         raise ValueError(msg)
     share = max_error / scale_width
-    if share <= HIGH_SHARE:
+    if _within(share, HIGH_SHARE):
         return AgreementLevel.HIGH
-    if share <= MODERATE_SHARE:
+    if _within(share, MODERATE_SHARE):
         return AgreementLevel.MODERATE
     return AgreementLevel.LOW

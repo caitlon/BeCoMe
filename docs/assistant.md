@@ -187,8 +187,8 @@ The instructions tell the model to state a fact only when a passage or the proje
 it, to say so when it does not know, and never to compute a number itself. They also pin three
 facts about the method that are easy to misread. One of them is that a small maximum error does
 not mean the experts agree: every model tested made that mistake. The instructions also give the
-agreement levels, which follow from the maximum error as a share of the scale width: up to 20% is
-high and up to 40% is moderate.
+agreement levels, which follow from the maximum error as a share of the scale width: up to 5% is
+high and up to 10% is moderate.
 
 The answer is in the language of the question. When the server is sure the question is Czech or
 English, it adds a line that names the language, because the passages are mostly English and pull
@@ -219,7 +219,7 @@ without calling any model.
   whole price, a run of ordinals, the end of a repeated name), it may also be U+2010 or the
   non-breaking U+2011.
 - **Numbers.** Every number in the answer must appear in the passages, in your own messages, or
-  among the few constants the instructions pin (the 20% and 40% thresholds and the divisors of the
+  among the few constants the instructions pin (the 5% and 10% thresholds and the divisors of the
   formulas). A project number counts only when it is one of the project's calculated or entered
   values: the result, the opinions' values, the scale bounds and the counts the assistant is
   shown. A number that appears only in the project's name, description or unit, or in an

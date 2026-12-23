@@ -36,7 +36,7 @@ def _data(agreement: AgreementLevel = AgreementLevel.HIGH) -> ResultExportData:
         scale_unit="%",
         generated_at=datetime(2026, 9, 9, tzinfo=UTC),
         num_experts=13,
-        max_error=5.97,
+        max_error=3.97,
         best_compromise=FuzzyTriple(11.54, 14.19, 17.19),
         arithmetic_mean=FuzzyTriple(10.0, 13.0, 16.0),
         median=FuzzyTriple(12.0, 15.0, 18.0),
