@@ -15,7 +15,7 @@ from sqlmodel import Session, col, select
 from api.auth.password import verify_password
 from api.config import get_settings
 from api.db.models import EmailVerificationToken, User
-from api.db.utils import ensure_utc, utc_now
+from api.db.utils import utc_now
 from api.exceptions import (
     InvalidVerificationTokenError,
     VerificationPasswordMismatchError,
@@ -301,9 +301,7 @@ class EmailVerificationService(BaseService):
 
         if record is None or record.used_at is not None:
             raise InvalidVerificationTokenError(_INVALID_MESSAGE)
-        # expires_at is a naive TIMESTAMP WITHOUT TIME ZONE; comparing it raw against an
-        # aware utc_now() raises TypeError, so it has to be made aware first.
-        if ensure_utc(record.expires_at) < utc_now():
+        if record.expires_at < utc_now():
             raise VerificationTokenExpiredError(_INVALID_MESSAGE)
         return record
 

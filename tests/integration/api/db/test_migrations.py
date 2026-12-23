@@ -5,12 +5,14 @@ models, so a reversible schema change is proven end to end. Skipped when
 PostgreSQL is not installed.
 """
 
+import io
 import logging
 import shutil
 from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
@@ -22,7 +24,7 @@ from sqlalchemy import (
     inspect,
     text,
 )
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from api.data.example_project import EXAMPLE_EXPERTS
 from api.db.models import Project, ProjectMember
@@ -1438,6 +1440,306 @@ class TestProjectAdminIndexMigration:
             assert self._INDEX in indexes()
         finally:
             engine.dispose()
+
+
+class TestTimestampTimeZoneMigration:
+    """The migration storing every timestamp as timestamp with time zone."""
+
+    # Pinned to the revision ids, so a later migration cannot change what is tested.
+    BEFORE = "7c2e9d4b6a13"  # pragma: allowlist secret
+    REVISION = "b4f81d6e2c95"  # pragma: allowlist secret
+
+    @classmethod
+    def _columns(cls) -> tuple:
+        """Return the (table, ((column, nullable), ...)) list written into the migration."""
+        script = ScriptDirectory.from_config(Config("alembic.ini"))
+        return script.get_revision(cls.REVISION).module._COLUMNS
+
+    @classmethod
+    def _migrated(cls, postgresql, monkeypatch, revision: str):
+        """Point Alembic at the clean database, upgrade it to ``revision``, return (config, engine).
+
+        The database's sessions, the migration's included, run in a zone that is not UTC, so
+        a conversion that leans on the session's TimeZone moves every value.
+        """
+        url = _url(postgresql)
+        monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
+        config = Config("alembic.ini")
+        engine = create_engine(url)
+        with engine.begin() as conn:
+            conn.execute(
+                text(f"ALTER DATABASE \"{postgresql.info.dbname}\" SET timezone TO 'Asia/Tokyo'")
+            )
+        engine.dispose()
+        command.upgrade(config, revision)
+        return config, engine
+
+    @staticmethod
+    def _seed(engine) -> dict[tuple[str, str], dict[str, datetime | None]]:
+        """Insert rows into every table, naive UTC as stored before this migration.
+
+        The values differ by the microsecond and sit around both European clock changes of
+        2026. Every nullable column holds one NULL and one value.
+
+        :return: The timestamps of each row, keyed by (table, row id).
+        """
+        clock_changes = (
+            datetime(2026, 3, 29, 0, 59, 59, 999999),
+            datetime(2026, 3, 29, 2, 30, 0, 1),
+            datetime(2026, 10, 25, 0, 59, 59, 999999),
+            datetime(2026, 10, 25, 2, 30, 0, 1),
+        )
+        written: dict[tuple[str, str], dict[str, datetime | None]] = {}
+        stamps = iter(
+            moment.replace(microsecond=(moment.microsecond + step) % 1_000_000)
+            for step in range(20)
+            for moment in clock_changes
+        )
+
+        def insert(conn, table: str, values: dict, times: dict) -> str:
+            row_id = str(uuid4())
+            row = {"id": row_id, **values, **times}
+            conn.execute(sa.insert(sa.table(table, *map(sa.column, row))), row)
+            written[(table, row_id)] = times
+            return row_id
+
+        def user(conn, name: str, verified_at: datetime | None) -> str:
+            return insert(
+                conn,
+                "users",
+                {
+                    "email": f"{name}@example.com",
+                    "hashed_password": "hash",
+                    "first_name": name,
+                    "last_name": "User",
+                },
+                {"created_at": next(stamps), "email_verified_at": verified_at},
+            )
+
+        with engine.begin() as conn:
+            admin_id = user(conn, "admin", next(stamps))
+            expert_id = user(conn, "expert", None)
+            project_id = insert(
+                conn,
+                "projects",
+                {
+                    "name": "Zones",
+                    "admin_id": admin_id,
+                    "scale_min": 0,
+                    "scale_max": 100,
+                    "scale_unit": "",
+                },
+                {"created_at": next(stamps), "updated_at": next(stamps)},
+            )
+            for member_id, role in ((admin_id, "ADMIN"), (expert_id, "EXPERT")):
+                insert(
+                    conn,
+                    "project_members",
+                    {"project_id": project_id, "user_id": member_id, "role": role},
+                    {"joined_at": next(stamps)},
+                )
+            insert(
+                conn,
+                "invitations",
+                {"project_id": project_id, "invitee_id": expert_id, "inviter_id": admin_id},
+                {"created_at": next(stamps)},
+            )
+            insert(
+                conn,
+                "expert_opinions",
+                {
+                    "project_id": project_id,
+                    "user_id": expert_id,
+                    "position": "Expert",
+                    "lower_bound": 1,
+                    "peak": 2,
+                    "upper_bound": 3,
+                },
+                {"created_at": next(stamps), "updated_at": next(stamps)},
+            )
+            for index, used_at in enumerate((next(stamps), None)):
+                insert(
+                    conn,
+                    "password_reset_tokens",
+                    {"user_id": admin_id, "token_hash": f"{index}" * 64},
+                    {"created_at": next(stamps), "expires_at": next(stamps), "used_at": used_at},
+                )
+            for index, used_at in enumerate((next(stamps), None)):
+                insert(
+                    conn,
+                    "email_verification_tokens",
+                    {
+                        "user_id": admin_id,
+                        "token_hash": f"{index}" * 64,
+                        "hashed_password": "hash",
+                        "first_name": "Ada",
+                        "last_name": "Admin",
+                    },
+                    {"created_at": next(stamps), "expires_at": next(stamps), "used_at": used_at},
+                )
+            results = {
+                f"{kind}_{part}": 1
+                for kind in ("best_compromise", "arithmetic_mean", "median")
+                for part in ("lower", "peak", "upper")
+            }
+            insert(
+                conn,
+                "calculation_results",
+                {"project_id": project_id, **results, "max_error": 0, "num_experts": 1},
+                {"calculated_at": next(stamps)},
+            )
+        return written
+
+    def _read(self, engine, *, as_text: bool = False) -> dict[tuple[str, str], dict]:
+        """Read every timestamp of every row, as the driver returns it or as stored text."""
+        rows = {}
+        with engine.connect() as conn:
+            for table_name, columns in self._columns():
+                names = [column for column, _ in columns]
+                table = sa.table(table_name, *map(sa.column, ["id", *names]))
+                selected = [
+                    sa.cast(table.c[name], sa.Text).label(name) if as_text else table.c[name]
+                    for name in names
+                ]
+                for row in conn.execute(sa.select(table.c.id, *selected)):
+                    values = dict(row._mapping)
+                    rows[(table_name, str(values.pop("id")))] = values
+        return rows
+
+    def _column_types(self, engine) -> dict[tuple[str, str], tuple[bool, bool]]:
+        """Report (has a time zone, is nullable) for every column the migration lists."""
+        inspector = inspect(engine)
+        found = {}
+        for table, columns in self._columns():
+            actual = {column["name"]: column for column in inspector.get_columns(table)}
+            for column, _ in columns:
+                found[(table, column)] = (
+                    actual[column]["type"].timezone,
+                    actual[column]["nullable"],
+                )
+        return found
+
+    def _expected_types(self, *, with_zone: bool) -> dict[tuple[str, str], tuple[bool, bool]]:
+        """The types and nullability the listed columns have on one side of the migration."""
+        return {
+            (table, column): (with_zone, nullable)
+            for table, columns in self._columns()
+            for column, nullable in columns
+        }
+
+    def test_upgrade_and_downgrade_keep_every_instant(self, postgresql, monkeypatch):
+        """
+        GIVEN naive UTC values in every table, on sessions whose TimeZone is not UTC
+        WHEN the migration is applied, rolled back and applied again
+        THEN each value is the same instant to the microsecond, NULL stays NULL, nullability is
+        unchanged, and the downgrade leaves the stored text as it was
+        """
+        # GIVEN
+        config, engine = self._migrated(postgresql, monkeypatch, self.BEFORE)
+
+        try:
+            with engine.connect() as conn:
+                assert conn.execute(text("SHOW timezone")).scalar() == "Asia/Tokyo"
+            written = self._seed(engine)
+            assert {table for table, _ in written} == {table for table, _ in self._columns()}
+            # The migrations themselves add rows (the example experts), checked as well.
+            stored = self._read(engine)
+            assert {key: stored[key] for key in written} == written
+            originals = self._read(engine, as_text=True)
+            assert self._column_types(engine) == self._expected_types(with_zone=False)
+            instants = {
+                key: {
+                    column: None if value is None else value.replace(tzinfo=UTC)
+                    for column, value in times.items()
+                }
+                for key, times in stored.items()
+            }
+
+            # WHEN
+            command.upgrade(config, self.REVISION)
+
+            # THEN
+            assert self._column_types(engine) == self._expected_types(with_zone=True)
+            assert self._read(engine) == instants
+
+            # WHEN
+            command.downgrade(config, self.BEFORE)
+
+            # THEN
+            assert self._column_types(engine) == self._expected_types(with_zone=False)
+            assert self._read(engine, as_text=True) == originals
+
+            # WHEN
+            command.upgrade(config, self.REVISION)
+
+            # THEN
+            assert self._read(engine) == instants
+        finally:
+            engine.dispose()
+
+    def test_upgrade_gives_up_on_a_locked_table_and_changes_nothing(self, postgresql, monkeypatch):
+        """
+        GIVEN another transaction that has read the last table the migration alters
+        WHEN the migration runs
+        THEN it fails with a lock timeout, and the tables altered before are rolled back too
+        """
+        # GIVEN
+        config, engine = self._migrated(postgresql, monkeypatch, self.BEFORE)
+        last_table = self._columns()[-1][0]
+        with engine.begin() as conn:
+            # Ends a migration that waits without a limit, with an error of another name.
+            conn.execute(
+                text(f"ALTER DATABASE \"{postgresql.info.dbname}\" SET statement_timeout TO '30s'")
+            )
+        engine.dispose()
+
+        try:
+            with engine.connect() as blocker:
+                blocker.execute(text(f"LOCK TABLE {last_table} IN ACCESS SHARE MODE"))
+
+                # WHEN / THEN
+                with pytest.raises(OperationalError, match="lock timeout"):
+                    command.upgrade(config, self.REVISION)
+
+            assert self._column_types(engine) == self._expected_types(with_zone=False)
+            with engine.connect() as conn:
+                version = conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+            assert version == self.BEFORE
+        finally:
+            engine.dispose()
+
+    def test_offline_sql_limits_the_lock_wait_around_the_changes_only(self, monkeypatch):
+        """
+        GIVEN Alembic in offline mode, where no result can be read back
+        WHEN the SQL of this migration is written
+        THEN the lock timeout is set before the first ALTER and reset after the last one
+        """
+        # GIVEN
+        monkeypatch.setenv("ALEMBIC_DATABASE_URL", "postgresql://u:p@localhost:5432/app")
+        output = io.StringIO()
+        config = Config("alembic.ini", output_buffer=output)
+
+        # WHEN
+        command.upgrade(config, f"{self.BEFORE}:{self.REVISION}", sql=True)
+
+        # THEN
+        sql = output.getvalue()
+        assert sql.count("ALTER TABLE") == sum(len(columns) for _, columns in self._columns())
+        assert sql.index("SET LOCAL lock_timeout = '5s'") < sql.index("ALTER TABLE")
+        assert sql.rindex("ALTER TABLE") < sql.index("SET LOCAL lock_timeout TO DEFAULT")
+
+    def test_the_migrated_schema_matches_the_models(self, postgresql, monkeypatch):
+        """
+        GIVEN a database migrated to head
+        WHEN ``alembic check`` compares it with the models
+        THEN it finds no difference, so no timestamp column was left without a time zone
+        """
+        # GIVEN
+        config, engine = self._migrated(postgresql, monkeypatch, "head")
+        engine.dispose()
+
+        # WHEN / THEN: check raises when it finds a difference
+        command.check(config)
 
 
 class TestMigrationsKeepAppLoggers:

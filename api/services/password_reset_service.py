@@ -13,7 +13,7 @@ from sqlmodel import Session, col, select
 from api.auth.password import hash_password
 from api.config import get_settings
 from api.db.models import PasswordResetToken, User
-from api.db.utils import ensure_utc, utc_now
+from api.db.utils import utc_now
 from api.exceptions import InvalidResetTokenError, ResetTokenExpiredError
 from api.services.base import BaseService
 from api.services.query_helpers import select_account_by_email
@@ -204,7 +204,7 @@ class PasswordResetService(BaseService):
 
         if record is None or record.used_at is not None:
             raise InvalidResetTokenError(_INVALID_MESSAGE)
-        if ensure_utc(record.expires_at) < utc_now():
+        if record.expires_at < utc_now():
             raise ResetTokenExpiredError(_INVALID_MESSAGE)
         return record
 
