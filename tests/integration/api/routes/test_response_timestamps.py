@@ -1,4 +1,4 @@
-"""Every ``date-time`` field of the API reaches the client with an explicit offset.
+"""Every ``date-time`` field of the API reaches the client in UTC, with the offset written as ``Z``.
 
 The operations and fields to check are read from the OpenAPI document, so a new endpoint or
 timestamp field fails here until the scenario calls it and sees a value.
@@ -6,7 +6,6 @@ timestamp field fails here until the scenario calls it and sees a value.
 The PostgreSQL run needs pg_ctl and is skipped without it.
 """
 
-import re
 from collections.abc import Iterator, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -20,7 +19,6 @@ from tests.integration.api.tenant_helpers import Account, invite, register_accou
 from tests.shared.helpers import auth_header
 from tests.shared.pgvector import PG_CTL
 
-_OFFSET = re.compile(r"(Z|[+-]\d{2}:\d{2})\Z")
 # Far below the smallest time zone offset, so a value shifted by one fails.
 _MAX_AGE = timedelta(minutes=5)
 _PROJECTS = "/api/v1/projects"
@@ -30,7 +28,9 @@ _PROJECT = "/api/v1/projects/{project_id}"
 def _date_time_fields(
     schema: dict[str, Any], components: dict[str, Any], path: tuple[str, ...] = ()
 ) -> Iterator[tuple[str, ...]]:
-    """Yield the path of every ``date-time`` value a response schema can hold.
+    """Yield the path of every ``date-time`` value in the objects, arrays and unions of a schema.
+
+    Maps with free keys and tuples are not followed, because no response has one.
 
     :param schema: Schema node of the OpenAPI document
     :param components: Named schemas that ``$ref`` points into
@@ -139,7 +139,7 @@ def _call_every_timestamped_operation(client: TestClient) -> list[tuple[str, str
     return calls
 
 
-def _assert_every_timestamp_has_an_offset(client: TestClient) -> None:
+def _assert_every_timestamp_is_utc(client: TestClient) -> None:
     """Check each declared ``date-time`` field against the raw strings the API sends.
 
     :param client: Test client instance
@@ -155,7 +155,7 @@ def _assert_every_timestamp_has_an_offset(client: TestClient) -> None:
             for value in _values_at(body, entry[3]):
                 if value is None:
                     continue
-                assert _OFFSET.search(value), f"{entry}: {value!r} has no offset"
+                assert value.endswith("Z"), f"{entry}: {value!r} is not written in UTC"
                 age = datetime.now(UTC) - datetime.fromisoformat(value)
                 assert abs(age) < _MAX_AGE, f"{entry}: {value!r} is not the current time"
                 checked.add(entry)
@@ -166,13 +166,13 @@ def _assert_every_timestamp_has_an_offset(client: TestClient) -> None:
 class TestResponseTimestamps:
     """Timestamps on the SQLite database of the integration tests."""
 
-    def test_every_date_time_field_is_sent_with_an_offset(self, client):
+    def test_every_date_time_field_is_sent_in_utc(self, client):
         """
         GIVEN accounts with projects, opinions, a result and invitations
         WHEN every operation that declares a date-time field is called
-        THEN each such field is a current time with an explicit offset
+        THEN each such field is the current time in UTC, ending in Z
         """
-        _assert_every_timestamp_has_an_offset(client)
+        _assert_every_timestamp_is_utc(client)
 
 
 @pytest.mark.skipif(PG_CTL is None, reason="PostgreSQL not installed (pg_ctl not found in PATH)")
@@ -190,13 +190,13 @@ class TestResponseTimestampsOnPostgreSQL:
         yield engine
         engine.dispose()
 
-    def test_every_date_time_field_is_sent_with_an_offset(self, client, test_engine):
+    def test_every_date_time_field_is_sent_in_utc(self, client, test_engine):
         """
         GIVEN a PostgreSQL database whose sessions run in Asia/Tokyo
         WHEN every operation that declares a date-time field is called
-        THEN each such field is a current time with an explicit offset
+        THEN each such field is the current time in UTC, ending in Z
         """
         with test_engine.connect() as connection:
             assert connection.execute(text("SHOW timezone")).scalar() == "Asia/Tokyo"
 
-        _assert_every_timestamp_has_an_offset(client)
+        _assert_every_timestamp_is_utc(client)
