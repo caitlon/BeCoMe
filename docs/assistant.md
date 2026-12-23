@@ -153,7 +153,8 @@ instructions. The full list of what is sent is in
 
 Your earlier messages go along with the question, up to the last 20 and about 6,000 characters in
 total. The server keeps no conversation history to answer from. The conversation lives in your
-browser tab, and a sign-out in any tab of the browser erases it in all of them. Turns, the answers
+browser tab, and a sign-out in any tab of the browser erases it in every open one. A tab opened
+again later under another account removes what the earlier account left in it. Turns, the answers
 included, are also recorded in a trace store in the EU and kept there for 14 days, with member names
 and positions replaced by labels. Some turns are not recorded:
 [Assistant traces and the name mask](data-location.md#assistant-traces-and-the-name-mask) says which.

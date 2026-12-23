@@ -134,11 +134,11 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // when the probe started.
   const settleSignedIn = useCallback((userData: User, writeSeq: number) => {
     const held = userRef.current;
-    if (held !== null && held.id !== userData.id) {
-      queryClient.clear();
-      notifySignOutListeners();
-    }
     if (held?.id !== userData.id) {
+      if (held !== null) {
+        queryClient.clear();
+        notifySignOutListeners();
+      }
       notifyListeners(signInListeners, 'Sign-in listener failed', userData.id);
     }
     // The probe settles at an arbitrary moment, possibly while a prerendered page

@@ -342,10 +342,11 @@ Tabs of one browser also follow each other's sign-out. A sign-out, a refused ses
 an expired session once a probe has confirmed that the session ended, posts a `signed-out`
 message in one tab on a same-origin `BroadcastChannel` (`frontend/src/lib/auth-broadcast.ts`),
 and every other open tab drops its user, clears its query cache and the assistant's conversation
-without a request. A sign-in posts
-`signed-in`, and the other tabs re-read the session. A message carries its type and nothing
-else, never a user id, email or token. A browser without `BroadcastChannel` falls back to each
-tab noticing at its own next request.
+without a request. A sign-in posts `signed-in`, and the other tabs re-read the session. A message
+carries its type and nothing else, never a user id, email or token. A browser without
+`BroadcastChannel` falls back to each tab noticing at its own next request. A tab that was not open
+hears nothing. When it is opened again and finds another account signed in, it removes the
+assistant's conversations of every other account from its storage.
 
 Reading the `sid` deliberately skips expiry, revocation, and the per-user cutoff
 (`session_id_from_access_token`). It still verifies the signature, but the rest is the

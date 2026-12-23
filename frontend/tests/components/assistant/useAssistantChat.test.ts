@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { Storage } from 'happy-dom';
 import i18n from '@/i18n';
@@ -1590,11 +1590,11 @@ describe('clearAssistantHistory', () => {
     const blocked = vi.spyOn(window.sessionStorage, 'key').mockImplementation(() => {
       throw new DOMException('blocked', 'SecurityError');
     });
+    // An instance-level spy outlives restoreAllMocks here, so it is undone by hand.
+    onTestFinished(() => blocked.mockRestore());
     seed([storedMessage(0, 'user')]);
 
     expect(() => clearAssistantHistory()).not.toThrow();
-    // An instance-level spy outlives restoreAllMocks here, so it is undone by hand.
-    blocked.mockRestore();
   });
 });
 
@@ -1633,11 +1633,11 @@ describe('keepAssistantHistoryOf', () => {
     const blocked = vi.spyOn(window.sessionStorage, method).mockImplementation(() => {
       throw new DOMException('blocked', 'SecurityError');
     });
+    // An instance-level spy outlives restoreAllMocks here, so it is undone by hand.
+    onTestFinished(() => blocked.mockRestore());
 
     expect(() => keepAssistantHistoryOf('u1')).not.toThrow();
     expect(blocked).toHaveBeenCalled();
-    // An instance-level spy outlives restoreAllMocks here, so it is undone by hand.
-    blocked.mockRestore();
   });
 
   it("does not stop the user's own mounted thread from writing", async () => {
