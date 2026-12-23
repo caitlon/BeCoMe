@@ -80,8 +80,8 @@ test.describe('Public Pages', () => {
       .locator('section', { has: page.getByRole('heading', { level: 1 }) })
       .getByRole('link', { name: 'Create Account' });
     await expect(cta).toBeVisible({ timeout: 10000 });
-    // The button slides in. While it moves, its edge can leave the pointer between the press and the
-    // release, and then there is no click.
+    // The button waits its turn 20 px lower and then slides in. A click aimed at it before that
+    // lands at the very edge of its final place.
     await expect(cta.locator('..')).toHaveCSS('transform', 'none', { timeout: 10000 });
     await cta.click();
 
