@@ -1385,18 +1385,21 @@ count.
 
 A warning does not block. The kinds that stay, and why:
 
-- Requests a schema cannot call invalid: a password without the required kinds of character, or a
-  scale whose minimum is not below its maximum. The scanner counts the refusal as a rejection of
-  valid input.
-- A value such as `"5"` for a number. The API reads it as 5, and the scanner expects a refusal.
+- Schemathesis, "Schema-valid request rejected": the API refuses a request for a rule it checks in
+  code and the OpenAPI document does not state. These are the kinds of character a password needs
+  and a name may have, the full length of an email address, the order of the bounds of a scale or
+  an opinion and their limit of 1e15, and a link that is unknown or expired.
+- Schemathesis, "Schema-violating request accepted": the API reads `false` for a number as 0 and
+  `0` for a boolean as false.
 - ZAP's informational alerts.
 - ZAP's "Unexpected Content-Type was returned" on the export (rule 100001). The script behind it
   accepts JSON, YAML, XML, plain text and an octet stream, and does not read the schema, so the
   declared `application/pdf` and `text/csv` do not change its answer.
 
-ZAP's alert for a client error answer is ignored in `rules-api.conf`, because the scanner sends
-invalid input on purpose and a 4xx is the right answer. Its server error alert, which shares the
-rule id, is still counted.
+ZAP's informational alert for a client error answer is not counted, because the scanner sends
+invalid input on purpose and a 4xx is the right answer. It shares the rule id 100000 with the
+server error alert, so `rules-api.conf` ignores the rule and `BY_DESIGN` in `gate.py` narrows that
+to the client alert. The server error alert is still counted.
 
 A new refusal is declared on its route with `refusals(...)` from `api/openapi_responses.py`.
 The API integration tests compare the answers of the app's routes with the OpenAPI document

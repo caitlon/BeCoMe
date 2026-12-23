@@ -239,22 +239,30 @@ def test_ignore_rule_of_the_web_scan_drops_the_style_src_alert_only(run, tool, a
 
 CLIENT_ERROR = "A Client Error response code was returned by the server"
 SERVER_ALERT = "A Server Error response code was returned by the server"
-CLIENT_PRINT = f"zap-api:100000:{HEALTH_PRINT}"
+ERROR_PRINT = f"zap-api:100000:{HEALTH_PRINT}"
 
 
 @pytest.mark.parametrize(
     ("risk", "name", "blocking", "warnings"),
     [
         (0, CLIENT_ERROR, [], []),
-        (1, SERVER_ALERT, [], [CLIENT_PRINT]),
-        (2, SERVER_ALERT, [CLIENT_PRINT], []),
+        (1, CLIENT_ERROR, [], [ERROR_PRINT]),
+        (2, CLIENT_ERROR, [ERROR_PRINT], []),
+        (1, SERVER_ALERT, [], [ERROR_PRINT]),
+        (2, SERVER_ALERT, [ERROR_PRINT], []),
     ],
-    ids=["client-dropped", "server-counted", "medium-server-blocks"],
+    ids=[
+        "client-dropped",
+        "low-client-counted",
+        "medium-client-blocks",
+        "server-counted",
+        "medium-server-blocks",
+    ],
 )
 def test_ignore_rule_of_the_api_scan_drops_the_client_error_alert_only(
     run, risk, name, blocking, warnings
 ):
-    """Plugin 100000 also reports server errors, and only the client one is by design."""
+    """Plugin 100000 also reports server errors; only an informational client one is by design."""
     alert = _alert("100000", risk, name=name)
 
     tool = run(zap_api=_zap_report(alert))["tools"]["zap-api"]
