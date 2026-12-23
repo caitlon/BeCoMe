@@ -64,15 +64,15 @@ async function dismissToasts(page: Page) {
 // is exactly what happened to the first set, and it survived review because the shots
 // were checked by eye rather than measured.
 //
-// framer-motion writes `style="opacity: 0.42"` while it works and leaves a clean 0 or 1
-// when it is done, so anything strictly between the two means something is still moving.
+// framer-motion writes `style="opacity: 0.42"` while it works, 0.001 before it starts and 1
+// when it is done, so anything strictly between the last two means something is still moving.
 async function settled(page: Page) {
   await page.waitForFunction(
     () => {
       const moving = [...document.querySelectorAll<HTMLElement>('[style*="opacity"]')];
       return moving.every((el) => {
         const o = parseFloat(el.style.opacity);
-        return Number.isNaN(o) || o === 0 || o === 1;
+        return Number.isNaN(o) || o <= 0.001 || o === 1;
       });
     },
     undefined,
