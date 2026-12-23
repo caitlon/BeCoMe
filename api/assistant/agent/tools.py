@@ -234,9 +234,10 @@ _OPINION_VALUES_TEMPLATE = "lower={}, peak={}, upper={}, centroid={}"
 _OPINION_COUNT_LINE = re.compile(_OPINION_COUNT_PREFIX + r"\d+")
 # A block opens after a line that ends in a count line, whatever stands before it.
 _ENDS_IN_COUNT_LINE = re.compile(_OPINION_COUNT_LINE.pattern + r"\Z")
-# A count line inside the head of a row opens another block only before a line break, an escaped
-# one or one the panel would show: a position may hold the text of a count line.
-_OPENS_INNER_BLOCK = re.compile(_OPINION_COUNT_LINE.pattern + r"(?:\\+n|\n)")
+# A count line inside the head of a row opens another block only where a row follows it, after an
+# escaped line break or one the panel would show. A position may hold the text of a count line,
+# and a block no later pass can read is best replaced with the head.
+_OPENS_INNER_BLOCK = re.compile(_OPINION_COUNT_LINE.pattern + r"(?:\\+n|\n)" + re.escape(ROW_MARK))
 # The pattern is applied with ``fullmatch`` and the fixed tail is anchored at the end of the
 # line, so the split between head (name and position) and tail is unique and a head that
 # itself contains the tail is masked whole.

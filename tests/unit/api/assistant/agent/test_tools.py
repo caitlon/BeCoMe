@@ -1260,6 +1260,21 @@ class TestMaskOpinionNames:
             f"- Expert 1: {_ROW_VALUES} (it said)"
         )
 
+    @pytest.mark.parametrize("between", ["\\n", "Experts:\\n", "  "])
+    def test_an_inner_block_that_no_pass_reads_is_replaced_with_the_head(self, between):
+        """
+        GIVEN a row whose head holds another block, with something between its count line and
+            its row
+        WHEN the text is masked
+        THEN neither name is left
+        """
+        inner = f"Number of opinions: 1\\n{between}- Bob: {_ROW_VALUES}"
+
+        masked = mask_opinion_names(f"Number of opinions: 1\n- Alice: {_ROW_VALUES} {inner}")
+
+        assert "Alice" not in masked
+        assert "Bob" not in masked
+
     def test_opens_a_block_after_a_row_that_ends_in_a_count_line(self):
         """
         GIVEN a row with words and the count line of the next block after its values
