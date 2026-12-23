@@ -44,7 +44,8 @@ def document_of(app: FastAPI) -> dict[str, Any]:
 
     Nearly every API test makes an app of its own from the same route objects, and building the
     document takes longer than most requests. A test that changes a declaration empties
-    ``_documents`` first. Arguments of ``include_router`` are not told apart: no app passes any.
+    ``_documents`` first. Arguments of ``include_router`` and dependencies of the app are not told
+    apart: no app has any that changes the document.
     """
     from tests.unit.api.route_table import iter_api_routes
 
