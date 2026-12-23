@@ -317,7 +317,9 @@ and the panel shows an orange warning under it: numbers not confirmed, or a cita
 invalid. The citation warning quotes the brackets it means ("A citation points to no source:
 [1, 9]"); the answer and its markers stay as they are. The numbers from a name or the unit are not a
 failed check: they come on their own neutral line and do not raise the warning. With sources hidden,
-as on production, only the number warning can appear.
+as on production, only the number warning can appear, and it covers the numbers of a bracket that is
+still shown (see
+[Sources on production and on the dev environment](#sources-on-production-and-on-the-dev-environment)).
 Answering again would cost another model call and could fail the same way, while the warning tells
 you what to verify. On the sealed set, 3% of the answers had a number the check could not confirm,
 and 1% cited a passage that did not exist. That figure was measured before numbers from names got
@@ -515,11 +517,24 @@ source.
 Production does not show sources for now. The setting `ASSISTANT_SHOW_SOURCES` is off there, and it
 works on the server, not only in the panel. The server removes the `[n]` markers that name a source
 of the turn from the answer, also while it streams, and sends an empty list of sources, so no title
-or excerpt reaches the browser at all. A bracket with a number that is no source of the turn, such
-as a range of values, stays as written, and the panel shows it as plain text. The search, the
-instructions and both checks stay the same. The citation flag is always reported as valid there, and
-`unknown_citations` is empty, because a warning about a link you cannot see would only confuse. The
-server log still records which sources each answer used.
+or excerpt reaches the browser at all. Three kinds of bracket stay as written, and the panel shows
+them as plain text:
+
+- a bracket with a number that is no source of the turn, such as `[25 000]`, `[500]` or `[0, 1]`;
+- several numbers that are a value: right after a word or a sign that a value follows, from a fixed
+  list in English and Czech (`The scale is [1-5]`, `hodnoty [1, 2, 3]`, `x = [1, 2]`), or with a
+  number written twice (`[1, 1, 2]`);
+- a bracket in code, in a span between backticks or in a block fenced with them.
+
+The numbers of a bracket that stays are checked like any other number, because the reader sees a
+number there and no citation. That holds for a citation of a source that does not exist too, so
+`[4]` in a turn with three sources is reported when nothing in the data says 4. One limit is left: a
+bracket with a single number that is also a source, such as `The value is [3]` in a turn with three
+sources, reads as a citation and is taken out, and so are several such numbers after any other word.
+
+The search, the instructions and the citation check stay the same. The citation flag is always
+reported as valid there, and `unknown_citations` is empty, because a warning about a link you cannot
+see would only confuse. The server log still records which sources each answer used.
 
 ## How the panel displays an answer
 

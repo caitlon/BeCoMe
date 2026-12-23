@@ -772,6 +772,7 @@ class _Reading:
         stands right after a reference that is shown as nothing, else 0.
     :ivar every: Whether the references that are shown as they are written are decoded too.
     :ivar links: How its links are read (see :func:`_how_links_read`).
+    :ivar cites: Whether a bracket of numbers is a citation, whose numbers are no values.
     """
 
     written: str
@@ -780,6 +781,7 @@ class _Reading:
     decoded: bytes
     every: bool
     links: _Links
+    cites: bool
 
     def at(self, position: int) -> int:
         """Find the character of ``text`` that comes from a position of ``written``, or the next."""
@@ -853,11 +855,12 @@ def _how_links_read(text: str, second: bool) -> _Links:
 
 
 @lru_cache(maxsize=32)
-def _decode(text: str, every: bool = False) -> _Reading:
+def _decode(text: str, every: bool = False, cites: bool = True) -> _Reading:
     """Decode the character references of a text that the panel decodes, each once.
 
     :param text: The text, with the invisible characters already removed.
     :param every: Whether to decode the references too that are shown as they are written.
+    :param cites: Whether a bracket of numbers in the text is a citation.
     :return: The text as it is shown (see :func:`find_references` for which references are).
     """
     pieces: list[str] = []
@@ -877,7 +880,7 @@ def _decode(text: str, every: bool = False) -> _Reading:
         after_nothing = not shown
         position = end
     links = _how_links_read(text, every)
-    return _Reading(text, "".join(pieces), index, bytes(decoded), every, links)
+    return _Reading(text, "".join(pieces), index, bytes(decoded), every, links, cites)
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
@@ -1632,9 +1635,9 @@ class _DropStep(NamedTuple):
     :ivar filler: What stands for each range.
     :ivar is_drop: Whether the range is a citation or a date (what a copy that overlaps one must
         leave as written).
-    :ivar reads: ``markup`` and ``address`` look at the text as it is written, where a decoded
-        character is no part of a citation or an address (a decoded blank ends an address);
-        ``shown`` looks at it as it is shown.
+    :ivar reads: ``markup``, for the citations, and ``address`` look at the text as it is written,
+        where a decoded character is no part of a citation or an address (a decoded blank ends an
+        address); ``shown`` looks at it as it is shown.
     """
 
     find: Callable[[str], list[tuple[int, int]]]
@@ -1666,6 +1669,8 @@ def _step_ranges(
     step: _DropStep, read: _Reading, text: str, index: list[int]
 ) -> list[tuple[int, int]]:
     """Find the ranges a drop step takes out of a text derived from the shown one."""
+    if step.reads == "markup" and not read.cites:
+        return []
     if step.reads != "shown":
         text = read.as_written(text, index, blanks=step.reads == "address")
     return step.find(text)
@@ -1707,6 +1712,27 @@ _NAME_SEPARATORS = str.maketrans(dict.fromkeys(f"_{_HYPHENS}", " "))
 # Spaces and tabs, not line breaks: what is dropped along with a citation.
 _BLANKS = " \t\u00a0\u202f"
 _OPENERS = {"]": "[", "\u3011": "\u3010"}
+# What stands right before several numbers in brackets that are a value, a range or a list and no
+# citation (``The scale is [1-5]``, ``hodnoty [1, 2, 3]``, ``x \in [1, 5]``): a closed list of
+# words that a value follows, in English and Czech, or an equals or element sign. One number after
+# such a word is a citation still, as in ``how close the mean and the median are [1]``.
+_VALUE_WORDS = (
+    *("is", "are", "was", "were", "equals?", "of", "between"),
+    *("scales?", "ranges?", "intervals?", "values?", "number"),
+    *("je", "jsou", "byl[aoiy]?", "mezi"),
+    *("\u0161k\u00e1l(?:a|y|e|u|ou)", "stupnic(?:e|i|\u00ed)", "interval(?:u|em|y)"),
+    *("rozsah(?:u|em)?", "rozmez\u00ed", "hodnot(?:a|y|\u011b|u|ou|\u00e1ch|ami)?"),
+    "\u010d\u00edsl(?:o|u|em)",
+)
+_VALUE_BEFORE = re.compile(
+    rf"(?:(?<![^\W_])(?:{'|'.join(_VALUE_WORDS)})[*_]*:?|[=\u2208]|\\in)[\s*_]*\Z", re.IGNORECASE
+)
+_VALUE_BEFORE_LENGTH = 24
+# A run of backticks, or a line break with the blanks after it and, in group 1, the next one.
+_CODE_MARK = re.compile(r"`+|\n[ \t\r]*(\n)?")
+_FENCE_LENGTH = 3
+# What may stand on a line before the backticks that fence a block: blanks, quote and list marks.
+_FENCE_BEFORE = re.compile(r"(?:\A|\n)(?:[ \t>]|(?:[-*+]|\d+[.)])[ \t])*\Z")
 # What a link target is read in: not yet started, waiting for its parenthesis, inside it.
 # ``_NAME_AHEAD``: an internal name has just closed, and a ``(`` right after it keeps it as the
 # text of a markdown link.
@@ -1727,21 +1753,22 @@ def remove_citations(text: str, source_numbers: Collection[int]) -> str:
     """Remove citation-like brackets, with the link target and the blanks around them.
 
     A bracket that writes numbers (``[2]``, ``[source 2]``, ``\u30103\u3011``, ``[1, 2]``,
-    ``[1-3]``) is a citation and goes only when every number in it is one of
-    ``source_numbers``, so that ``[4]`` with three sources, ``[0, 1]``, ``[1, 5]``,
-    ``[5, 5, 5]`` and the fuzzy number ``[6, 8, 11]`` stay, and so does every number when
-    the turn has no source. Brackets are taken innermost first, so ``[[1]2]`` goes whole. Each
-    citation goes together with the spaces and tabs before it and with a markdown link target
-    right after it, so that ``The midpoint [1].`` reads ``The midpoint.``. A citation that
-    opens a line keeps the indent before it instead, and takes the blanks after it. A bracket
-    whose whole content is one of a fixed set of internal names that models write as if they
-    were sources (``[project_data]``, ``[Tool Result]``, ``[search_docs]``, ``[System
-    Instruction]``, ``[source]``, ``[data]``; case, ``_``, hyphens and whitespace are alike)
-    goes the same way as a citation, except that a name followed at once by ``(`` is the
-    text of a markdown link and stays with it. A bracket that is neither, such as
-    ``[11.54, 14.19]``, ``[a_ij]`` or ``[TODO]``, stays. Unlike :func:`strip_citations`,
-    which leaves a space, this returns text meant to be shown. The result has none of them
-    left, so removing again changes nothing.
+    ``[1-3]``) is a citation and goes only when every number in it is one of ``source_numbers``, so
+    that ``[4]`` with three sources, ``[0, 1]``, ``[1, 5]``, ``[5, 5, 5]`` and the fuzzy number
+    ``[6, 8, 11]`` stay, and so does every number when the turn has no source. Several numbers
+    without a label stay as well where they are a value: right after a word or a sign that a value
+    follows (``The scale is [1-3]``, see ``_VALUE_WORDS``), or with a number written twice (``[1, 1,
+    2]``). Nothing in code is removed, in a span between backticks or in a block fenced with them.
+    Brackets are taken innermost first, so ``[[1]2]`` goes whole. Each citation goes together with
+    the spaces and tabs before it and with a markdown link target right after it, so that ``The
+    midpoint [1].`` reads ``The midpoint.``. A citation that opens a line keeps the indent before it
+    instead, and takes the blanks after it. A bracket whose whole content is one of a fixed set of
+    internal names that models write as if they were sources (``[project_data]``, ``[Tool Result]``,
+    ``[search_docs]``, ``[System Instruction]``, ``[source]``, ``[data]``; case, ``_``, hyphens and
+    whitespace are alike) goes the same way as a citation, except that a name followed at once by
+    ``(`` is the text of a markdown link and stays with it. A bracket that is neither, such as
+    ``[11.54, 14.19]``, ``[a_ij]`` or ``[TODO]``, stays. Unlike :func:`strip_citations`, which
+    leaves a space, this returns text meant to be shown. The result has none of them left.
 
     :param text: The text to clean.
     :param source_numbers: The source numbers handed out this turn, one-based.
@@ -1760,9 +1787,10 @@ class CitationStreamFilter:
     with its length. Text is held back while a later character may still take it away: from
     a bracket nothing has closed yet, the spaces at the end, which a citation after them
     would take, a link target that has not closed, and a closed internal name until the next
-    character shows whether it is the text of a link. A bracket that never closes holds the
-    rest of the answer until :meth:`finish`. Each character is read a bounded number of
-    times, so the work grows with the length of the text.
+    character shows whether it is the text of a link. A backtick holds the text after it until the
+    code it opens ends, or until the paragraph does. A bracket that never closes holds the
+    rest of the answer until :meth:`finish`, and so does a fenced block. Outside code each character
+    is read a bounded number of times, so the work grows with the length of the text.
     """
 
     def __init__(self, source_numbers: Collection[int]) -> None:
@@ -1773,7 +1801,9 @@ class CitationStreamFilter:
         self._source_numbers = frozenset(source_numbers)
         self._out: list[str] = []  # What is kept and not yet let out.
         self._base = 0  # How many characters were let out.
-        self._last = ""  # The last one of them.
+        self._last = ""  # The last few of them.
+        self._raw = ""  # What is not read yet: a backtick, and what may be code after it.
+        self._searched = 0  # How far the end of that code was looked for.
         self._text_end = 0  # Just past the last kept character that is not a blank.
         self._kept_at = -1  # Where the last closing bracket that stayed in the text is.
         # Unclosed brackets of each kind: position, and the text end before it.
@@ -1791,7 +1821,8 @@ class CitationStreamFilter:
         :param piece: The raw text that arrived.
         :return: The text that can now be shown, empty while it is held back.
         """
-        self._read(deque(piece))
+        self._raw += piece
+        self._read_raw()
         # What may still change starts at the blanks before the outermost open bracket, or
         # at the blanks that end the text.
         opened = [stack[0] for stack in self._open.values() if stack]
@@ -1805,6 +1836,7 @@ class CitationStreamFilter:
 
         :return: The rest of the answer without citations.
         """
+        self._read_raw(final=True)
         pending: deque[str] = deque()
         while True:
             if self._link == _NAME_AHEAD:
@@ -1820,11 +1852,71 @@ class CitationStreamFilter:
     def _take(self, count: int) -> str:
         """Let out the first ``count`` kept characters."""
         text = "".join(self._out[:count])
-        if text:
-            self._last = text[-1]
+        self._last = (self._last + text)[-_VALUE_BEFORE_LENGTH:]
         del self._out[:count]
         self._base += count
         return text
+
+    def _read_raw(self, final: bool = False) -> None:
+        """Read what has arrived, and leave what may be code while its end is not known.
+
+        :param final: Whether nothing more arrives.
+        """
+        while self._raw:
+            start = self._raw.find("`")
+            if start < 0:
+                start = len(self._raw)
+            self._read(deque(self._raw[:start]))
+            self._raw = self._raw[start:]
+            ticks = len(self._raw) - len(self._raw.lstrip("`"))
+            before = self._text_before(len(self._out))
+            fence = ticks >= _FENCE_LENGTH and _FENCE_BEFORE.search(before) is not None
+            end = self._code_end(ticks, fence, final)
+            if end is None:
+                return
+            self._place_code(self._raw[: end or ticks])
+            self._raw, self._searched = self._raw[end or ticks :], 0
+
+    def _code_end(self, ticks: int, fence: bool, final: bool) -> int | None:
+        """Find where the code that starts the unread text ends.
+
+        A run of as many backticks ends a span, which does not go on past its paragraph. A fenced
+        block ends at as many or more, holds blank lines, and goes on to the end of the answer when
+        nothing closes it.
+
+        :param ticks: How many backticks open it.
+        :param fence: Whether they fence a block.
+        :param final: Whether nothing more arrives.
+        :return: The index after it, 0 when the backticks open no code, None while it is not known.
+        """
+        for mark in _CODE_MARK.finditer(self._raw, max(self._searched, ticks)):
+            if mark.end() == len(self._raw) and not final:
+                self._searched = mark.start()
+                return None
+            if mark[1] and not fence:
+                return 0
+            run = mark[0].count("`")
+            if run == ticks or (fence and run > ticks):
+                return mark.end()
+        self._searched = len(self._raw)
+        if not final:
+            return None
+        return len(self._raw) if fence else 0
+
+    def _text_before(self, end: int) -> str:
+        """Give the last few characters before a place in the kept text, let out or not."""
+        kept = "".join(self._out[max(0, end - _VALUE_BEFORE_LENGTH) : end])
+        return (self._last + kept)[-_VALUE_BEFORE_LENGTH:]
+
+    def _place_code(self, code: str) -> None:
+        """Keep code as it is written, whatever brackets it holds."""
+        # The first backtick settles a link or a name before it. Inside a target, all is target.
+        self._read(deque(code[:1]))
+        if self._link == _LINK_OPEN:
+            self._read(deque(code[1:]))
+            return
+        for char in code[1:]:
+            self._append(char)
 
     def _read(self, queue: deque[str]) -> None:
         """Read characters until the queue is empty; a failed link target is queued again."""
@@ -1893,10 +1985,21 @@ class CitationStreamFilter:
         self._kept_at = self._base + len(self._out)
         self._append(closer)
 
-    def _is_removable(self, content: str) -> bool:
-        """Tell whether the text inside a bracket is a citation that has to go."""
+    def _is_removable(self, content: str, before: int) -> bool:
+        """Tell whether the text inside a bracket is a citation that has to go.
+
+        :param content: The text between the brackets.
+        :param before: The text end before the bracket.
+        """
         numbers = _cited_numbers(content)
-        return numbers is not None and numbers <= self._source_numbers
+        if numbers is None or not numbers <= self._source_numbers:
+            return False
+        written = re.findall(r"\d+", content)
+        if len(written) == 1 or _LABEL_WORD.search(content):
+            return True
+        if len(set(map(int, written))) < len(written):
+            return False
+        return not _VALUE_BEFORE.search(self._text_before(before - self._base))
 
     def _close(self, closer: str) -> None:
         """Close the innermost open bracket of the closer's kind, dropping it if a citation."""
@@ -1917,7 +2020,7 @@ class CitationStreamFilter:
             self._keep(closer)
             self._link = _NAME_AHEAD
             return
-        if content is None or not self._is_removable(content):
+        if content is None or not self._is_removable(content, before):
             self._keep(closer)
             return
         self._remove(start, before)
@@ -1925,7 +2028,7 @@ class CitationStreamFilter:
 
     def _remove(self, start: int, before: int) -> None:
         """Remove the kept text from a citation's opening bracket on, and the blanks before it."""
-        previous = self._out[before - self._base - 1] if before > self._base else self._last
+        previous = self._out[before - self._base - 1] if before > self._base else self._last[-1:]
         self._skip_blanks = previous in ("", "\n", "\r")
         del self._out[(start if self._skip_blanks else before) - self._base :]
         self._text_end = before
@@ -2390,6 +2493,7 @@ def _strip_answer(
     units: Collection[str] = (),
     every: bool = False,
     listed: str | None = None,
+    cites: bool = True,
 ) -> str:
     """Remove what is not a data point from an answer, before its numbers are scanned.
 
@@ -2424,10 +2528,11 @@ def _strip_answer(
     :param units: Those of the copies and the kept fields that are scale units.
     :param every: Whether to decode the references too that are shown as they are written.
     :param listed: The text to find the list markers in, of the same length; the answer by default.
+    :param cites: Whether a bracket of numbers is a citation.
     :return: The cleaned text.
     """
     written = strip_invisible(answer)
-    read = _decode(written, every)
+    read = _decode(written, every, cites)
     breaks = [(read.at(start), read.at(end)) for start, end in _list_breaks(listed or written)]
     cuts = _mark_cuts(written, every=every)
     text, index, words = _mask_copies(read, copies, kept, units)
@@ -2632,6 +2737,7 @@ def find_ungrounded_numbers(
     copies: Iterable[str] = (),
     kept: Iterable[str] = (),
     units: Iterable[str] = (),
+    cites: bool = True,
 ) -> list[str]:
     """Return the numbers in the answer that no grounding text supports.
 
@@ -2714,9 +2820,9 @@ def find_ungrounded_numbers(
     texts, quantized to ``d`` decimals, equals it under round-half-up or under
     truncation: the data says ``14.1923076923``, so ``14.19``, ``14.2`` and ``14`` are
     grounded and ``15`` is not. Percentages are compared as written: ``0.2`` does not
-    ground ``20 %``. Known limits: a square-bracketed group of bare integers, or of
-    integers each labelled with a source word, is read as a citation and skipped, so a
-    fuzzy number written ``[6, 8, 11]`` is not checked.
+    ground ``20 %``. Known limits: unless ``cites`` is false, a square-bracketed group of bare
+    integers, or of integers each labelled with a source word, is read as a citation and
+    skipped, so a fuzzy number written ``[6, 8, 11]`` is not checked.
 
     Other known limits: a number spelled as a word is not checked; the check matches a
     bag of numbers, so a grounded number attached to the wrong quantity passes; a
@@ -2754,6 +2860,8 @@ def find_ungrounded_numbers(
     :param kept: Names found like the copies, among them and longest first, but whose digits
         stay in the scan. They tell a caller which copy covers an occurrence.
     :param units: Those of the copies and the kept names that are scale units.
+    :param cites: Whether a bracket of numbers is a citation. When it is not, as in a text whose
+        citations were taken out, the numbers in it are checked.
     :return: Each ungrounded number as written in the answer, sign included, once, in
         order of first appearance, those that only a later reading holds last.
         Every number of an answer with too many quotes to read its blocks, whatever the sources and
@@ -2774,13 +2882,13 @@ def find_ungrounded_numbers(
         )
         grounds = (strip_invisible(each).replace("]:", colon) for each in grounding_texts)
         grounding = _Grounding(grounds, every)
-        stripped = _strip_answer(text, masked, found, of_scale, every, written)
+        stripped = _strip_answer(text, masked, found, of_scale, every, written, cites)
         for token in _scan_numbers(stripped):
             ungrounded.update(dict.fromkeys(grounding.missing(token)))
     return list(ungrounded)
 
 
-def numbers_in(names: Iterable[str]) -> set[str]:
+def numbers_in(names: Iterable[str], cites: bool = True) -> set[str]:
     """Read the numbers that names hold, each name on its own, with the answer's drops.
 
     A name goes through the answer's reading, underscore marks included, because the answer holds
@@ -2788,12 +2896,13 @@ def numbers_in(names: Iterable[str]) -> set[str]:
     holds 2027 here as it does where the answer repeats it.
 
     :param names: Names as the model was shown them.
+    :param cites: Whether a bracket of numbers is a citation, as in the answer.
     :return: The numbers the scan finds in them, as written.
     """
     return {
         spelling
         for name in names
-        for token in _scan_numbers(_strip_answer(name))
+        for token in _scan_numbers(_strip_answer(name, cites=cites))
         for spelling in token.spellings
     }
 

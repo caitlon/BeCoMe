@@ -2794,6 +2794,47 @@ class TestShowSourcesSetting:
 
         assert response.checks.ungrounded_numbers == reported
 
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("The budget is [25 000] CZK.", ["25 000"]),
+            ("A scenario costs [500] billion.", ["500"]),
+            ("The values are [64, 85, 97] [1].", ["64", "85", "97"]),
+            ("The value is \u3010500\u3011 [1].", ["500"]),
+            ("Read `opinions[64]` [1].", ["64"]),
+            ("The midpoint [1] of 7 opinions [7].", []),
+        ],
+    )
+    async def test_the_numbers_of_a_bracket_that_stays_are_checked_with_the_sources_hidden(
+        self, answer: str, reported: list[str]
+    ):
+        """
+        GIVEN the setting off, one source that holds a 7, and an answer with a bracket that
+              names no source
+        WHEN the turn is answered
+        THEN the bracket is shown, and each number in it that nothing supports is reported
+        """
+        service = AssistantService(_settings(assistant_show_sources=False), _model(_say(answer)))
+
+        response = await service.answer(_request(), _ctx(chunks=[_chunk("Of 7 experts.")]))
+
+        assert response.answer == answer.replace(" [1]", "")
+        assert response.checks.ungrounded_numbers == reported
+        assert response.checks.numbers_grounded is (not reported)
+
+    async def test_the_numbers_of_a_citation_are_no_values_with_the_sources_shown(self):
+        """
+        GIVEN the setting on and an answer whose bracket names no source
+        WHEN the turn is answered
+        THEN the citation check names it, and the number check does not
+        """
+        service = AssistantService(_settings(), _model(_say("A scenario costs [500] billion.")))
+
+        response = await service.answer(_request(), _ctx(chunks=[_chunk()]))
+
+        assert response.checks.unknown_citations == ["[500]"]
+        assert response.checks.ungrounded_numbers == []
+
     async def test_answer_with_the_setting_on_keeps_sources_and_markers(self):
         """
         GIVEN the setting on

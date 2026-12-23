@@ -30,7 +30,13 @@ _ANSWERS = [
     "No citations here at all, only 5 experts and 11.54.",
     "Nested [[1]2] and [1[2]] and [[1]1] and [ [1] 2] here.",
     "A list:\n  [1] indented item\n\t[2]\ttabbed item\n  [3]\n[1]  x",
-    "Crisp [5, 5, 5], [0, 0, 0] and [0, 0] stay; [1, 1], [2] go, [7] stays.",
+    "Crisp [5, 5, 5], [0, 0, 0], [0, 0] and [1, 1] stay; [2] goes, [7] stays.",
+    "The scale is [1-3] [1]. The values: [1, 2] and [3], twice [2, 2].",
+    "Code `opinions[1]`, ``x`[2]`` [2] and `[1] never closed\n\n[3] ends.",
+    "Fence [1]:\n```python\nopinions[1]\n\nx = [1, 2]\n```\nafter [2].",
+    "An open fence [1]\n```\nopinions[1]\n\nrow[2]",
+    f"Far{' ' * 30}```\n\na[1]\n```",
+    "Link [1](https://x/`[2]`) and [docs]`[1]` and [`[1]`] and ` [1] ``.",
     "A fuzzy number [6, 8, 11], a scale [1, 5], [0, 1], a value [4] and a pair [1, 2] [7].",
     "Mixed [ \u30101\u3011 2] and \u3010 [1] 2\u3011 and [1](\u30102\u3011) here.",
     "Names [project_data] and [Project Data](https://x/y) and [a_ij] and [TODO] stay or go.",
@@ -78,7 +84,7 @@ class TestRemoveCitations:
             ("first\n[1] second", "first\nsecond"),
             ("a\n  [1] b", "a\n  b"),
             ("  [1] b", "  b"),
-            ("[1, 1] and [2] and [7]", "and and [7]"),
+            ("[1, 2] and [2] and [7]", "and and [7]"),
             ("a\n  [1]\n[2]  c", "a\n  \nc"),
             ("a [1-3] b [1, 2] c [source 2] d", "a b c d"),
             ("\u30101\u3011 x \u30102, 3\u3011", "x"),
@@ -121,6 +127,89 @@ class TestRemoveCitations:
         THEN the text is unchanged
         """
         assert remove_citations(text, SOURCES) == text
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "The scale is [1-3].",
+            "the values are [1, 2, 3]",
+            "A value between [1, 3] is low.",
+            "**Values:** [1, 2, 3]",
+            "x = [1, 2]",
+            "x \u2208 [1, 3] and $x \\in [1, 3]$ and $x\\in[1, 3]$",
+            "The interval\n[1, 3]",
+            "\u0160k\u00e1la je [1-3].",
+            "pokud by byly hodnoty [1, 2, 3], pak",
+            "na stupnici [1\u20133]",
+            "mezi fuzzy \u010d\u00edslem [1, 2, 3] a st\u0159edem",
+            "They gave [1, 1, 1, 3, 3] in the end.",
+        ],
+    )
+    def test_keeps_several_numbers_that_are_a_value(self, text: str):
+        """
+        GIVEN a bracket of numbers that all name a source, right after a word that a value
+              follows, or with a number written twice
+        WHEN the citations are removed
+        THEN the text is unchanged
+        """
+        assert remove_citations(text, SOURCES) == text
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("how close the mean and median are [1].", "how close the mean and median are."),
+            ("on a five-point scale [3]", "on a five-point scale"),
+            ("within a given range [1][3].", "within a given range."),
+            ("The values are low [1, 2].", "The values are low."),
+            (
+                "It works with triangular fuzzy numbers [1, 2].",
+                "It works with triangular fuzzy numbers.",
+            ),
+            ("The analysis [1, 2] and the upscale [1, 2].", "The analysis and the upscale."),
+            ("The scale [Source 1, Source 1] is wide.", "The scale is wide."),
+        ],
+    )
+    def test_removes_a_citation_near_such_a_word(self, text: str, expected: str):
+        """
+        GIVEN one number or a labelled one after a word that a value may follow, and several
+              numbers after a word that only looks like one
+        WHEN the citations are removed
+        THEN each goes
+        """
+        assert remove_citations(text, SOURCES) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Read `opinions[1]` first [1].", "Read `opinions[1]` first."),
+            ("Read ``a`[1]`` first [1].", "Read ``a`[1]`` first."),
+            ("A `[docs]` stays, [docs] goes.", "A `[docs]` stays, goes."),
+            ("```\na[1]\n\nb[2]\n```\nThen [1].", "```\na[1]\n\nb[2]\n```\nThen."),
+            ("Open:\n```\na[1]\n\nb[2]", "Open:\n```\na[1]\n\nb[2]"),
+            ("A stray ` sign [1].\n\nThen ` again [2].", "A stray ` sign.\n\nThen ` again."),
+            ("A stray `` sign [1] and ` one [2].", "A stray `` sign and ` one."),
+            (
+                "A stray ` sign [1].\n \t\r\nThen ` again [2].",
+                "A stray ` sign.\n \t\r\nThen ` again.",
+            ),
+            ("Use ``` to fence [1].\n\nThen [2].", "Use ``` to fence.\n\nThen."),
+            ("```\na[1]\n````\nThen [1].", "```\na[1]\n````\nThen."),
+            ("- ```\n  a[1]\n\n  b[2]\n  ```\n- c [1]", "- ```\n  a[1]\n\n  b[2]\n  ```\n- c"),
+            ("> ```\n> a[1]\n>\n\n> b[2]\n> ```\nc [1]", "> ```\n> a[1]\n>\n\n> b[2]\n> ```\nc"),
+            (
+                "1. ```\n   a[1]\n\n   b[2]\n   ```\n2. c [1]",
+                "1. ```\n   a[1]\n\n   b[2]\n   ```\n2. c",
+            ),
+            ("[1]`[2]`", "`[2]`"),
+        ],
+    )
+    def test_leaves_a_bracket_in_code_alone(self, text: str, expected: str):
+        """
+        GIVEN brackets inside a code span or a fenced block, and beside a backtick that opens none
+        WHEN the citations are removed
+        THEN those in code stay as written and the others go
+        """
+        assert remove_citations(text, SOURCES) == expected
 
     @pytest.mark.parametrize(
         "name",
@@ -356,9 +445,9 @@ class TestRemoveCitations:
         rng = random.Random(7)
         alphabet = [
             *["[", "]", "\u3010", "\u3011", "1", "2", "7", " ", ",", "-", "(", ")", "x", "\n"],
-            *["docs", "data", "project_data", "\u00a0"],
+            *["docs", "data", "project_data", "\u00a0", "`", "``", "```", "\n\n", "is", "="],
         ]
-        for _ in range(3000):
+        for _ in range(6000):
             text = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 24)))
             whole = remove_citations(text, SOURCES)
             assert remove_citations(whole, SOURCES) == whole, text
@@ -628,3 +717,18 @@ class TestCitationStreamFilter:
 
         assert feed_in_pieces(" " * 64000) == " " * 64000 + "end"
         assert_linear_time(lambda n: " " * n, 64000, feed_in_pieces)
+
+    @pytest.mark.parametrize("piece", ["a ", "`a[1]` ", "`a\n\n"])
+    def test_a_backtick_is_read_in_time_that_grows_with_the_answer(self, piece: str):
+        """
+        GIVEN a backtick and a long text after it: code that never ends, many spans, and many
+              paragraphs with a backtick that opens none
+        WHEN it is fed one character at a time
+        THEN the time grows with the length of the answer
+        """
+
+        def feed_each(answer: str) -> str:
+            stream = CitationStreamFilter(SOURCES)
+            return "".join([*map(stream.feed, answer), stream.finish()])
+
+        assert_linear_time(lambda n: "`" + piece * (n // len(piece)), 64000, feed_each)
