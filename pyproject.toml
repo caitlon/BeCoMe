@@ -112,7 +112,7 @@ assistant = [
     # The list numbering reader (api/assistant/agent/list_numbering.py) reads an answer's block
     # structure with it, as the chat panel's markdown parser does. It needs only mdurl, which
     # comes with it.
-    "markdown-it-py==4.0.0",
+    "markdown-it-py==4.4.0",
 ]
 
 [build-system]
