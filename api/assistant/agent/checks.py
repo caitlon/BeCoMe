@@ -319,11 +319,17 @@ _SIZES = {
     **dict.fromkeys(("M", "mil", "mio", "mln", "mn"), 6),
     **dict.fromkeys(("bn", "mld", "mrd"), 9),
 }
-# Such a mark, or the ``x`` of a multiple before a word (``7x higher``), which changes no value.
-_SIZE_BEHIND = re.compile(rf"(?:{'|'.join(_SIZES)})(?!{_WORD_CHAR})|x(?=[^\S\n]+{_PURE_LETTER})")
+# Such a mark, also before the name of a currency (``250kEUR``), or the ``x`` of a multiple before a
+# word (``7x higher``), which changes no value.
+_SIZE_BEHIND = re.compile(
+    rf"(?:{'|'.join(_SIZES)})(?:(?!{_WORD_CHAR})|(?={_CURRENCY_BESIDE}(?!{_PURE_LETTER}|\d)))"
+    rf"|x(?=[^\S\n]+{_PURE_LETTER})"
+)
 # A word and a hyphen before a number with such a letter: a name (``GPT-4k``), and no range, whose
-# first part starts with a digit (``250k-300k``).
-_NAME_AND_HYPHEN = re.compile(rf"(?<!{_WORD_CHAR}){_LETTER}{_WORD_CHAR}*[{_HYPHENS}]\Z")
+# first part starts with a digit (``250k-300k``) or with a currency (``CZK250k-300k``).
+_NAME_AND_HYPHEN = re.compile(
+    rf"(?<!{_WORD_CHAR})(?!{_CURRENCY_BESIDE}\d){_LETTER}{_WORD_CHAR}*[{_HYPHENS}]\Z"
+)
 # The units with a capital first that stand between a number and a hyphen (``5 MW-7``). A unit that
 # is not here is one when the second number has it too.
 _CAPITAL_UNITS = frozenset(
@@ -2591,6 +2597,8 @@ def _places(number: Decimal) -> int:
 
 def _shifted(value: Decimal, power: int) -> Decimal:
     """Multiply a value by a power of ten without rounding it, as ``scaleb`` does to 28 digits."""
+    if not power:
+        return value
     sign, digits, exponent = value.as_tuple()
     return Decimal((sign, digits, int(exponent) + power))
 

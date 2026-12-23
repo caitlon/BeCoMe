@@ -2646,6 +2646,7 @@ class TestSizeMarks:
             ("It costs \u20ac7.5bn.", "7.5bn", "7500000000"),
             ("It costs 7,5mld. K\u010d.", "7,5mld", "7500000000"),
             ("It costs 2mrd CZK.", "2mrd", "2000000000"),
+            ("It costs 250kEUR.", "250k", "250 000"),
         ],
     )
     def test_the_number_or_the_value_it_stands_for_supports_it(
@@ -2662,6 +2663,15 @@ class TestSizeMarks:
         assert find_ungrounded_numbers(answer, [written]) == []
         assert find_ungrounded_numbers(answer, [value]) == []
         assert find_ungrounded_numbers(answer, [f"{value}0".replace(" ", "")]) == [reported]
+
+    @pytest.mark.parametrize("answer", ["250k-300k CZK", "CZK250k-300k", "250k\u2013300k"])
+    def test_both_numbers_of_a_range_are_read(self, answer: str):
+        """
+        GIVEN a range of two numbers with a mark of size, also with a currency in front
+        WHEN it is checked against nothing
+        THEN both are reported, and neither has a sign
+        """
+        assert find_ungrounded_numbers(answer, []) == ["250k", "300k"]
 
     def test_a_rounded_value_supports_it(self):
         """

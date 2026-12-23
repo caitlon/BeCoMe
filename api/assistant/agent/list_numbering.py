@@ -120,10 +120,29 @@ _INDENTED_CODE = re.compile(r"(?: {4}|\t)")
 _BEFORE_MARKER = re.compile(r"[ \t>]*")
 _BULLET_MARKER = re.compile(r"[-+*](?=[ \t]|\Z)")
 _ORDERED_MARKER = re.compile(r"([0-9]{1,9})([.)])(?=[ \t]|\Z)")
-# The number of a section below the first level, at the start of a heading: ``1.2``, ``1.2.``, ``1.2.3``.
+# The number of a section below the first level, at the start of a heading: ``1.2``, ``1.2.`` or
+# ``1.2.3``.
 _SECTION_NUMBER = re.compile(r"([0-9]{1,2}(?:\.[0-9]{1,2}){1,2})\.?(?=[ \t]|\Z)")
-# The text after it starts with a word, so that a value (``### 1.1 %``) is no number of a section.
-_SECTION_TEXT = re.compile(r"[ \t*_\"'(\u201c\u201e\u00ab]*[^\W\d_]")
+# The text after it starts with a word that is no size, unit or currency, so that a value
+# (``### 1.1 %``, ``## 1.1 million``) is no number of a section.
+_QUANTITY_WORDS = (
+    *("thousand", "million", "billion", "times", "percent", "pp"),
+    *(
+        "tis",
+        "tis\u00edc",
+        "mil",
+        "milion[u\u016fy]?",
+        "mld",
+        "miliard[ay]?",
+        "kr\u00e1t",
+        "procent[ao]?",
+    ),
+    *("CZK", "K\u010d", "EUR", "USD"),
+)
+_SECTION_TEXT = re.compile(
+    r"[ \t*_\"'(\u201c\u201e\u00ab]*"
+    rf"(?!(?:{'|'.join(_QUANTITY_WORDS)})(?!\w))[^\W\d_]"
+)
 _MARK_OR_INDENT = re.compile(
     rf" {{4}}| *(?:\t|>|{_BULLET_MARKER.pattern}|{_ORDERED_MARKER.pattern})"
 )
