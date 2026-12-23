@@ -288,6 +288,7 @@ _LINK_AFTER = re.compile(r"\([^()\[\]\s]*\)")
 # The spaces that may group thousands: a space, a no-break space, a narrow no-break space.
 _SPACE = "[ \u00a0\u202f]"
 _ZERO_LED_GROUP = re.compile(r"0\d\d")
+_THOUSANDS_BEHIND = re.compile(rf"(?<!\d{{4}}){_SPACE}0\d\d(?!\d)")
 # The currencies that are written with letters, a closed list of spellings. ``Euro``, ``KC`` and
 # ``sek`` are left out: ``Euro 6`` and ``KC-135`` are names, and ``sek`` stands for seconds.
 _CURRENCY_NAMES = (
@@ -327,6 +328,12 @@ _GROUPS_START = (
     + ")"
 )
 _LETTER_OR_UNDERSCORE = re.compile(_LETTER)
+# A word and a hyphen before a number that starts with a digit of its own and goes on with two or
+# more groups. The first digits may end the word (``gpt-4 128 000``), but not before a group that
+# starts with 0, as no number does (``peak-3 000 000``).
+_WORD_AND_HYPHEN = re.compile(rf"({_WORD_CHAR}*{_LETTER})\d*[{_HYPHENS}]\Z")
+_WORD_AND_HYPHEN_LENGTH = 24
+_DIGITS_AND_GROUPS = re.compile(rf"(\d{{1,3}}){_SPACE}((?!0)\d{{3}}{_SPACE}.*)", re.DOTALL)
 # The raised endings of an English ordinal (``5\u1d57\u02b0``), part of the word as those of ``5th``.
 _RAISED_ORDINAL = re.compile("\u02e2\u1d57|\u207f\u1d48|\u02b3\u1d48|\u1d57\u02b0")
 # What a reader takes for a minus right before a number: the hyphen-minus, the minus sign, and the
@@ -477,10 +484,18 @@ class _Token:
     :ivar written: The token as it appears in the text, sign included.
     :ivar readings: Each reading is the list of numbers the token stands for; the token
         is grounded when all numbers of any one reading are.
+    :ivar parts: The two numbers that the token is when its first digits end the word before it
+        (see :func:`_parts_after_word`), or nothing.
     """
 
     written: str
     readings: list[list[Decimal]]
+    parts: "tuple[_Token, ...]" = ()
+
+    @property
+    def spellings(self) -> list[str]:
+        """Give each number that a report may name for the token, as written."""
+        return [self.written, *(part.written for part in self.parts)]
 
 
 def _read_spaced(text: str) -> list[list[Decimal]]:
@@ -666,6 +681,30 @@ def _is_glued(text: str, start: int) -> bool:
     return not _CURRENCY_BEFORE.search(text, max(0, start - _CURRENCY_NAME_LENGTH), start)
 
 
+def _parts_after_word(text: str, match: re.Match[str]) -> tuple[_Token, ...]:
+    """Read a number whose first digits may end the word before it, as in ``gpt-4 128 000``.
+
+    Nothing in the text tells that shape from ``peak-3 500 000``, so the number is read whole as
+    well. With one group behind the digits (``peak-3 500``) it is only read whole, and so is one
+    after the name of a currency or after a word that follows a number, which may be its unit
+    (``5 mil-7 500 000``).
+
+    :param text: The scanned text.
+    :param match: The number, a match of ``_NUMBER``.
+    :return: The digits after the hyphen and the number behind them, or nothing.
+    """
+    number = _DIGITS_AND_GROUPS.fullmatch(match[0])
+    if not number:
+        return ()
+    start = match.start()
+    word = _WORD_AND_HYPHEN.search(text, max(0, start - _WORD_AND_HYPHEN_LENGTH), start)
+    if not word or _CURRENCY_BEFORE.search(text, word.start(), word.end(1)):
+        return ()
+    if _AMOUNT_BEFORE.search(text, max(0, word.start() - _AMOUNT_LENGTH), word.start()):
+        return ()
+    return tuple(_scan_numbers("\n".join(number.groups())))
+
+
 def _scan_numbers(text: str) -> list[_Token]:
     """Find the numbers in a text.
 
@@ -675,7 +714,8 @@ def _scan_numbers(text: str) -> list[_Token]:
     emphasis marks already taken out (see :func:`_underscore_marks`), so the underscore that is
     left next to a number is one that cannot be one: ``a_1``, ``x_2027``, ``foo_7000_bar``. The
     number after such a word and a space is one of its own (``Q3 250 000``, see
-    ``_GROUPS_START``).
+    ``_GROUPS_START``), and may be one after a word with a hyphen and digits (``gpt-4 128 000``,
+    see :func:`_parts_after_word`).
 
     A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered
     letter are no such letters (``100\u00b2`` is 100, see ``_NOTE_MARKS``), but a raised
@@ -701,6 +741,7 @@ def _scan_numbers(text: str) -> list[_Token]:
             _Token(
                 written=text[start - 1 : end] if negative else match[0],
                 readings=_readings(form, match[0], negative),
+                parts=_parts_after_word(text, match),
             )
         )
     return tokens
@@ -1924,7 +1965,8 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
     A word made of letters that starts with a capital, a hyphen and a digit run
     (``COVID-19``, ``GPT-4``, ``ISO-8601``, ``\u010cSN-73``) is a name and goes whole, unless it is a
     currency or the unit of the number before it (see :func:`_is_unit`), or the end of a word that a
-    raised or lowered character joins (``W/m\u00b2K-0.30``). A
+    raised or lowered character joins (``W/m\u00b2K-0.30``), or its digits go on with a group that
+    starts with 0, as no number does (``Change-5 000``). A
     lowercase word before a hyphen (``error-15.3``, ``peak-3``, ``n-1``) is not a name.
     A word that starts right after a word character (``84.3W-1``, ``12.5m2``) is left
     alone: the number glued to it is judged by the neighbour rule. A name after a dot
@@ -1942,7 +1984,8 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
         elif hyphen and word.isalpha() and word[0].isupper():
             start = match.start()
             joined = _WORD_AND_MARKS.search(text, max(0, start - 5), start)
-            if not joined and not _is_unit(text, match):
+            thousands = not tail and _THOUSANDS_BEHIND.match(text, match.end())
+            if not joined and not thousands and not _is_unit(text, match):
                 drops.append(match.span())
     return drops
 
@@ -2322,6 +2365,24 @@ def _list_breaks(text: str) -> tuple[tuple[int, int], ...]:
         return ()
 
 
+def _drop_dates(text: str) -> str:
+    """Put a filler for each date of a text."""
+    for date in (_DATE_ISO, _DATE_DOTTED):
+        text = date.sub(_DROPPED, text)
+    return text
+
+
+def _drop_names(text: str, others: Iterable[tuple[int, int]] = ()) -> str:
+    """Put a filler for the digits of names and for other ranges, then drop the Czech ordinals.
+
+    :param text: The text, with its dates already taken out.
+    :param others: The ranges to take out with the names.
+    :return: The text that is scanned for numbers.
+    """
+    drops = _joined([*_word_drops(text), *others])
+    return _drop_ordinals(_replace_ranges(text, drops, _DROPPED))
+
+
 def _strip_answer(
     answer: str,
     copies: Iterable[str] = (),
@@ -2338,7 +2399,7 @@ def _strip_answer(
     list markers (see :func:`break_ranges`), and with them what the panel hides of links and images
     (see :func:`_link_parts`); then bare URLs, citation-like brackets, dates, the digits of
     identifiers and names (see :func:`_word_drops`: a word that mixes letters and digits stays, only
-    its digit tail goes, and a capitalised name before a hyphen and digits goes whole), and last
+    its digit tail goes, and a name such as ``COVID-19`` goes whole), and last
     Czech ordinals (one or two digits and a dot before a Czech word that follows an ordinal, see
     :func:`_drop_ordinals`). Invisible characters go before everything else so that no pattern is
     cut by one. What is a marker depends on the lines around it, which a later drop would change, so
@@ -2377,8 +2438,7 @@ def _strip_answer(
     for step in _DROP_STEPS:
         ranges = _step_ranges(step, read, text, index)
         text, index = _replace_mapped(text, index, ranges, step.filler)
-    drops = _joined([*_word_drops(text), *_moved(words, index)])
-    return _drop_ordinals(_replace_ranges(text, drops, _DROPPED))
+    return _drop_names(text, _moved(words, index))
 
 
 def _places(number: Decimal) -> int:
@@ -2439,10 +2499,16 @@ class _Grounding:
             :func:`_mark_cuts`), as the answer's text is, but without the address rule, so
             a run before a minus inside a URL keeps its sign. A text that writes ``_7000_``
             states 7000, and one text read the same way as an answer or as grounding grounds
-            itself. One with too many quotes to read its blocks grounds nothing.
+            itself. One whose HTML may go on for the panel is read both ways, as an answer is
+            (see :func:`_with_open_html`). One with too many quotes to read its blocks grounds
+            nothing.
         :param every: Whether to decode the references too that are shown as they are written.
         """
-        cleaned = filter(_is_source, map(strip_invisible, texts))
+        cleaned = (
+            way
+            for text in filter(_is_source, map(strip_invisible, texts))
+            for way in dict.fromkeys((text, _with_open_html(text)))
+        )
         unmarked = (
             _take_out_marks(
                 read.text,
@@ -2455,7 +2521,8 @@ class _Grounding:
             number
             for text in unmarked
             for token in _scan_numbers(text)
-            for reading in token.readings
+            for each in (token, *token.parts)
+            for reading in each.readings
             for number in reading
         }
         self._by_places: dict[int, set[Decimal]] = {}
@@ -2477,6 +2544,23 @@ class _Grounding:
             }
         return number in self._by_places[places]
 
+    def _holds(self, token: _Token) -> bool:
+        """Tell whether the texts hold every number of some reading of a token."""
+        return any(all(map(self.covers, reading)) for reading in token.readings)
+
+    def missing(self, token: _Token) -> list[str]:
+        """List what no text supports of a number of the answer.
+
+        :param token: The number.
+        :return: Nothing when some reading of it is grounded, else the number as written. Of
+            ``gpt-4 128 000`` only the 4 is missing when the texts hold 128 000.
+        """
+        if self._holds(token):
+            return []
+        if token.parts and self._holds(token.parts[-1]):
+            return [part.written for part in token.parts if not self._holds(part)]
+        return [token.written]
+
 
 # Stands for the ``&`` of a reference that is read as written: a sign as well, but it starts none.
 _WRITTEN_AMPERSAND = "\uff06"
@@ -2492,6 +2576,8 @@ def _with_open_html(text: str) -> str:
     :param text: The answer, with the invisible characters already removed.
     :return: A text of the same length, or the text itself when it has no such block or reference.
     """
+    if "&" not in text:
+        return text
     start = open_html_start(text)
     after = REFERENCE.sub(lambda found: _WRITTEN_AMPERSAND + found[0][1:], text[start:])
     return text[:start] + after
@@ -2519,19 +2605,24 @@ def _every_number(text: str) -> tuple[str, ...]:
     one, and no source is asked. The stars and underscores are taken out in two ways, so that they
     neither join two numbers (``5*6``) nor part one (``7**0**0``), and the bare addresses in one, as
     an address joined to a number would hide it. A number that only one of these ways makes (56) is
-    listed too.
+    listed too. Each text is also read with the dates, names and ordinals taken out, as
+    :func:`_strip_answer` does, because a number beside one is another number without it: the 12 of
+    ``1. 2. 2027.12`` is a part of 2027.12 while the date stands.
 
     :param text: The answer, with the invisible characters already removed.
     :return: The numbers of the text and of the text with its references decoded, each once.
     """
     _log_too_many_quotes(text, "too_many_quotes")
     readings = (text, _decode(text).text, _decode(text, True).text)
-    numbers: dict[str, None] = {}
-    for shown, addresses, filler in product(readings, (False, True), (_DROPPED, "")):
+    texts: dict[str, None] = {}
+    for shown, addresses, filler in product(dict.fromkeys(readings), (False, True), (_DROPPED, "")):
         plain = _BARE_URL.sub(_DROPPED, shown) if addresses else shown
-        for token in _scan_numbers(_EMPHASIS_MARKS.sub(filler, plain)):
-            numbers[token.written] = None
-    return tuple(numbers)
+        whole = _EMPHASIS_MARKS.sub(filler, plain)
+        texts.update(dict.fromkeys((whole, _drop_names(_drop_dates(whole)))))
+    spellings = (
+        number for each in texts for token in _scan_numbers(each) for number in token.spellings
+    )
+    return tuple(dict.fromkeys(spellings))
 
 
 def find_ungrounded_numbers(
@@ -2562,7 +2653,7 @@ def find_ungrounded_numbers(
     brackets (see :func:`strip_citations`), dates, the dot- or comma-joined digit tail of an
     identifier (``v1.2.3``, ``Qwen3,5``), names that start with a capital of any script before a
     hyphen and digits (``COVID-19``, but not a currency such as ``EUR-5`` or the unit of the number
-    before it, as in ``5 MW-7``; see :func:`_is_unit`), list numbering and Czech ordinals; the
+    before it, as in ``5 MW-7``; see :func:`_word_drops`), list numbering and Czech ordinals; the
     order is in ``_strip_answer``. An ordinal is one or two digits and a dot before one of the Czech words that
     follow an ordinal (``Ve 2. kroku``, ``5. listopadu``; see ``_ORDINAL_WORDS`` and
     ``_ORDINAL_ABBREVIATIONS``), or each number of a run (``11. a 12. hodnota``); the same number
@@ -2685,10 +2776,7 @@ def find_ungrounded_numbers(
         grounding = _Grounding(grounds, every)
         stripped = _strip_answer(text, masked, found, of_scale, every, written)
         for token in _scan_numbers(stripped):
-            if not any(
-                all(grounding.covers(number) for number in reading) for reading in token.readings
-            ):
-                ungrounded[token.written] = None
+            ungrounded.update(dict.fromkeys(grounding.missing(token)))
     return list(ungrounded)
 
 
@@ -2702,7 +2790,12 @@ def numbers_in(names: Iterable[str]) -> set[str]:
     :param names: Names as the model was shown them.
     :return: The numbers the scan finds in them, as written.
     """
-    return {token.written for name in names for token in _scan_numbers(_strip_answer(name))}
+    return {
+        spelling
+        for name in names
+        for token in _scan_numbers(_strip_answer(name))
+        for spelling in token.spellings
+    }
 
 
 @dataclass(frozen=True)

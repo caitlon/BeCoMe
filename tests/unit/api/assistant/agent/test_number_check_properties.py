@@ -168,6 +168,12 @@ _MINUS_SIGNS = [
 ]
 _GAPS = [" ", "\t", "\n", "   ", " \n "]
 _GROUNDS = ["", "values: 7, 5 and 42", "totals 100 and 2027", "rows 1, 2, 3 and 12", "9 17 99"]
+# Pieces written one right after another, so that dates, names and numbers run into each other.
+_JOINED_PIECES = [
+    "1. 2. 2027", "12. 11. 2026", "2027-05-17", "GPT-4", "gpt-4", "Q3", "v1.2.3", "COVID-19",
+    "128 000", "5 000", "3,5", "2. kroku", ".", " ", ",", "-", "Change-5 000",
+]
+_JOINED_GROUNDS = [[], ["128000"], ["5000 and 128000"]]
 # fmt: on
 
 _MAX_EXAMPLES = 300
@@ -1335,6 +1341,22 @@ def _unsigned(number: str) -> str:
     return number.lstrip("".join(_MINUS_SIGNS))
 
 
+def _assert_the_bounded_reading_holds_the_full_one(answer: str, grounds: list[str]) -> None:
+    """Check an answer as it is, and as if its quotes cost too much, and compare the reports.
+
+    :param answer: The answer, with a quote.
+    :param grounds: The grounding texts.
+    """
+    full = find_ungrounded_numbers(answer, grounds)
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(list_numbering, "_QUOTE_LINES_LIMIT", 0)
+        clear_text_caches()
+        bounded = find_ungrounded_numbers(answer, grounds)
+    clear_text_caches()
+
+    assert {_unsigned(number) for number in full} <= {_unsigned(number) for number in bounded}
+
+
 class TestATextWithTooManyQuotes:
     """The reading of a text whose quotes cost too much leaves no number out."""
 
@@ -1346,12 +1368,19 @@ class TestATextWithTooManyQuotes:
         WHEN its numbers are checked as they are, and as if its quotes cost too much
         THEN the second report holds every number of the first, with its sign or without it
         """
-        answer = f"{before}{turn.answer}\n\n> x"
-        full = find_ungrounded_numbers(answer, turn.grounds)
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(list_numbering, "_QUOTE_LINES_LIMIT", 0)
-            clear_text_caches()
-            bounded = find_ungrounded_numbers(answer, turn.grounds)
-        clear_text_caches()
+        _assert_the_bounded_reading_holds_the_full_one(
+            f"{before}{turn.answer}\n\n> x", turn.grounds
+        )
 
-        assert {_unsigned(number) for number in full} <= {_unsigned(number) for number in bounded}
+    @_SETTINGS
+    @given(
+        st.lists(st.sampled_from(_JOINED_PIECES), min_size=2, max_size=7).map("".join),
+        st.sampled_from(_JOINED_GROUNDS),
+    )
+    def test_it_reports_every_number_of_joined_pieces(self, joined, grounds):
+        """
+        GIVEN a quote of dates, names and numbers written one right after another
+        WHEN its numbers are checked as they are, and as if its quotes cost too much
+        THEN the second report holds every number of the first, with its sign or without it
+        """
+        _assert_the_bounded_reading_holds_the_full_one(f"> {joined}\n\n> x", grounds)

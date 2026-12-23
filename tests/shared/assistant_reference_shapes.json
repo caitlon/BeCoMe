@@ -75,6 +75,12 @@
   {"id": "after-a-small-doctype-in-code", "markdown": "```\n<!doctype html>\n```\nTotal 7&nbsp;000 CZK", "shown": "<!doctype html>\n\nTotal 7\u00a0000 CZK", "reported": ["7\u00a0000"]},
   {"id": "in-a-small-doctype", "markdown": "<!doctype html\n\n&#55;000", "shown": "<!doctype html\n\n&#55;000", "reported": ["55", "000", "7000"]},
   {"id": "numbered-link-after-an-open-comment-in-an-item", "markdown": "- <!--\n\nNotes:\n\n- details\n\n    [1]: u\n\nThe budget is [57][1] CZK.", "shown": "<!--\n\n\n\nNotes:\n\n\ndetails\n\n\nThe budget is 57 CZK.", "reported": ["57"]},
-  {"id": "numbered-link-after-a-small-doctype", "markdown": "<!doctype html>\n\nNotes:\n\n- details\n\n    [1]: u\n\nThe budget is [57][1] CZK.\n\n \tx", "shown": "<!doctype html>\nNotes:\n\n\ndetails\n\n\nThe budget is 57 CZK.\nx", "reported": ["57"]}
+  {"id": "numbered-link-after-a-small-doctype", "markdown": "<!doctype html>\n\nNotes:\n\n- details\n\n    [1]: u\n\nThe budget is [57][1] CZK.\n\n \tx", "shown": "<!doctype html>\nNotes:\n\n\ndetails\n\n\nThe budget is 57 CZK.\nx", "reported": ["57"]},
+  {"id": "cdata-with-three-brackets", "markdown": "<![CDATA[]]]>\n\n&#55;000", "shown": "<![CDATA[]]]>\n\n&#55;000", "reported": ["7000", "55", "000"]},
+  {"id": "cdata-with-three-brackets-in-an-item", "markdown": "- <![CDATA[]]]>\n\n  &#55;000", "shown": "<![CDATA[]]]>\n\n&#55;000", "reported": ["7000", "55", "000"]},
+  {"id": "cdata-with-four-brackets", "markdown": "<![CDATA[]]]]>\n\n&#55;000", "shown": "<![CDATA[]]]]>\n7000", "reported": ["7000"]},
+  {"id": "declaration-before-a-deeper-quote", "markdown": "> > x <!a &#55;\n    > > > a z>", "shown": "x <!a &#55;\n > > > a z>", "reported": ["7", "55"]},
+  {"id": "comment-with-a-closing-angle-before-a-deeper-quote", "markdown": "> > x <!-- > &#55;\n    > > > -->", "shown": "x <!-- > &#55;\n > > > -->", "reported": ["7", "55"]},
+  {"id": "declaration-after-a-tab-behind-list-marks", "markdown": "> - > > \t-<!a  &#55;<b a=\"<b a=\"", "shown": "-<!a  &#55;<b a=\"<b a=\"", "reported": ["7", "55"]}
  ]
 }

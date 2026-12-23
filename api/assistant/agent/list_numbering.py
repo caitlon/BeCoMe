@@ -154,13 +154,15 @@ _HTML_START = re.compile(rf"<(?:[/!?]|(?!{_AUTOLINK})[A-Za-z])")
 # capital letter there. Written with one, it is parsed as the panel parses it.
 _LOWER_DECLARATION = re.compile(r"^([ \t>*+\-0-9.)]*<!)([a-z])", re.MULTILINE)
 # The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item the
-# panel looks for the mark past a blank line too, and markdown-it does not.
+# panel looks for the mark past a blank line too, and markdown-it does not. The mark of a CDATA block
+# is the panel's: it reads the brackets in pairs, so ``]]]>`` ends none, though it does for
+# markdown-it.
 _LONG_HTML = tuple(
     (re.compile(opening, re.IGNORECASE), re.compile(mark, re.IGNORECASE))
     for opening, mark in (
         ("<!--", "-->"),
         (r"<\?", r"\?>"),
-        (r"<!\[CDATA\[", r"\]\]>"),
+        (r"<!\[CDATA\[", r"(?<!\])(?:\]\])+>"),
         (r"<![a-z]", ">"),
         (r"<(?:script|pre|style|textarea)\b", "</(?:script|pre|style|textarea)>"),
     )
@@ -177,6 +179,9 @@ _MISREAD_PREFIX = re.compile(
     r"|(?:[ \t]|[-*+]|[0-9]{1,9}[.)])*(?:>[ \t]*){3,}\t"
     r"|[ \t>]*>[ ]{1,3}\t[ \t]*>"
 )
+# A tab after three quote marks with list marks between them, which counts for HTML only.
+_TAB_AFTER_QUOTES = re.compile(r"(?:(?:[-*+0-9.)]*[ \t])*>){3}[ \t*+\-0-9.)>]*\t")
+_TAG_START = re.compile(r"<[A-Za-z/!?]")
 # What follows the label of a definition: an address alone, or what may go on over the next lines
 # (nothing yet, an address in angle brackets, an address and the start of a title).
 _WHOLE_TARGET = re.compile(r"[ \t]*[^ \t<][^ \t]*[ \t]*\Z")
@@ -1485,20 +1490,39 @@ def open_html_start(text: str) -> int:
     except ValueError:  # a lone surrogate
         return len(text)
     places = [len(text)]
+    lines = _NEWLINE.split(text)
     items = 0
     for token in tokens or ():
         if token.type in ("list_item_open", "list_item_close"):
             items += token.nesting
-        elif token.map and (
-            (items and token.type == "html_block" and _lacks_its_end(token.content))
-            # Text of the paragraph above for the panel, where a quote inside a quote ends here.
-            or (token.type == "code_block" and _lacks_its_end(token.content, anywhere=True))
-        ):
+        elif token.map and _may_go_on(token, token.map[1], lines, items > 0):
             places.append(starts[token.map[0]])
             break
     if _has_misread_prefix(text) and (declaration := _LOWER_DECLARATION.search(text)):
         places.append(declaration.start())
     return min(places)
+
+
+def _may_go_on(token: Token, end: int, lines: list[str], in_item: bool) -> bool:
+    """Tell whether HTML in a block may go on for the panel after the block ends here.
+
+    :param token: The token of the block.
+    :param end: The line after the block.
+    :param lines: The lines of the answer.
+    :param in_item: Whether the block stands in a list item.
+    """
+    if token.type == "html_block":
+        return (in_item or "]]>" in token.content) and _lacks_its_end(token.content)
+    # Text of the paragraph above for the panel, where a quote inside a quote ends here.
+    if token.type == "code_block":
+        return _lacks_its_end(token.content, anywhere=True)
+    if token.type != "inline" or end >= len(lines) or not _MISREAD_PREFIX.match(lines[end]):
+        return False
+    # The next line is a deeper quote here, and the panel goes on with the paragraph and its tag.
+    after = token.content.rfind(">") + 1
+    return bool(_TAG_START.search(token.content, after)) or _lacks_its_end(
+        token.content, anywhere=True
+    )
 
 
 def _lacks_its_end(html: str, *, anywhere: bool = False) -> bool:
@@ -1524,7 +1548,7 @@ def _has_misread_prefix(text: str) -> bool:
     for text of the paragraph above, and markdown-it cuts the paragraph there.
     """
     lines = _NEWLINE.split(text)
-    if any(map(_MISREAD_PREFIX.match, lines)):
+    if any(_MISREAD_PREFIX.match(line) or _TAB_AFTER_QUOTES.match(line) for line in lines):
         return True
     return any(map(_FAR_DECLARATION.match, lines)) and any(map(_NESTED_QUOTE.match, lines))
 

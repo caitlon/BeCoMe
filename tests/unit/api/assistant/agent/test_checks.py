@@ -425,6 +425,47 @@ class TestFindUngroundedNumbers:
         assert find_ungrounded_numbers("It is 250 000", ["Q3 250 000"]) == []
         assert find_ungrounded_numbers("It is 3250000", ["Q3 250 000"]) == ["3250000"]
 
+    @pytest.mark.parametrize(
+        ("answer", "grounding", "reported"),
+        [
+            ("gpt-4 128 000 tokens", ["128000"], ["4"]),
+            ("gpt-4 128 000 tokens", [], ["4 128 000"]),
+            ("gpt-4 128 000 tokens", ["4 and 128000"], []),
+            ("gpt-4 128 000 tokens", ["gpt-4 128 000 tokens"], []),
+            ("It takes 128000", ["gpt-4 128 000 tokens"], []),
+            ("Q3-4 250 000 CZK", ["250000"], ["4"]),
+            ("peak-3 500", ["3500"], []),
+            ("peak-3 500", ["500"], ["3 500"]),
+            ("peak-3 500 000", ["3500000"], []),
+            ("peak-3 000 000", ["3 and 0"], ["3 000 000"]),
+            ("phase-4 000 500", ["4 and 500"], ["4 000 500"]),
+            ("Change-5 000 000", ["5 and 0"], ["5 000 000"]),
+            ("EUR-4 128 000", ["128000"], ["-4 128 000"]),
+            ("EUR-CZK-4 128 000", ["128000"], ["4 128 000"]),
+            ("5 mil-7 500 000", ["5, 7, 500000"], ["7 500 000"]),
+            ("20-4 128 000", ["20 and 128000"], ["4 128 000"]),
+        ],
+    )
+    def test_a_digit_after_a_word_and_a_hyphen_may_be_a_number_of_its_own(
+        self, answer: str, grounding: list[str], reported: list[str]
+    ):
+        """
+        GIVEN a word, a hyphen, a digit and groups of thousands, and a grounding
+        WHEN the numbers are checked
+        THEN the number is supported as a whole or as two, when two or more groups follow the
+             digit, the first of them does not start with 0, the word is no currency and no number
+             stands before it
+        """
+        assert find_ungrounded_numbers(answer, grounding) == reported
+
+    def test_the_numbers_of_a_name_hold_the_whole_and_both_parts(self):
+        """
+        GIVEN a name that holds a word, a hyphen, a digit and a group of thousands
+        WHEN the numbers the name holds are read
+        THEN the whole and both numbers that it may be are listed
+        """
+        assert checks.numbers_in(["gpt-4 128 000"]) == {"4 128 000", "4", "128 000"}
+
     def test_a_glued_amount_grounds_its_whole_and_no_part_beside_a_zero_led_group(self):
         """
         GIVEN a grounding that writes an amount right after its currency, with a last group that
@@ -1018,6 +1059,28 @@ class TestCompoundNames:
         THEN the second number is flagged only when the same word follows it
         """
         assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize(
+        ("answer", "grounding", "reported"),
+        [
+            ("Change-5 000 CZK", ["5000"], []),
+            ("Change-5 000 CZK", [], ["5 000"]),
+            ("GPT-4 128 000 tokens", ["128000"], []),
+            ("GPT-4 128 000", [], ["128 000"]),
+            ("ISO-8601 000", ["0"], []),
+            ("GPT-4.5 000 tokens", ["0"], []),
+        ],
+    )
+    def test_no_name_stands_before_a_group_that_starts_with_zero(
+        self, answer: str, grounding: list[str], reported: list[str]
+    ):
+        """
+        GIVEN a capital word, a hyphen, a digit and a group of thousands
+        WHEN the numbers are checked
+        THEN a group that starts with zero keeps the word from being a name, so the digit is
+             read with it, while GPT-4 before 128 000 stays a name
+        """
+        assert find_ungrounded_numbers(answer, grounding) == reported
 
     def test_no_pattern_is_built_for_a_word_that_does_not_come_again(self):
         """
