@@ -6,10 +6,11 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable
-from typing import Any, override
+from typing import Any, cast, override
 from uuid import UUID
 
 from fastapi import Request
+from limits.strategies import RateLimiter
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from starlette.responses import Response
@@ -176,15 +177,28 @@ _limiter_log = LimiterLog()
 class FallbackLimiter(Limiter):
     """slowapi's limiter, which counts a request in memory whenever its store fails under it.
 
-    slowapi moves to its fallback at the first failed count and repeats that one request there. The
-    count of a request sent at the same time fails a moment later, finds the move made and raises.
-    This class counts it once more, on the fallback. A request that cannot be counted there either
-    passes, so a failure of the limiter never answers a client. slowapi's own ``swallow_errors``
-    would let both kinds pass, and is off.
+    slowapi moves to its fallback at the first failed count and repeats that one request, which
+    can take it back to the store when a PING succeeds in between. The count of a request sent at
+    the same time fails a moment later, finds the move made and raises. This class repeats either
+    count once, in memory only. A request that cannot be counted there passes, so a failure of the
+    limiter never answers a client. slowapi's own ``swallow_errors`` would let the second kind pass
+    too, and is off.
 
-    ``_check_request_limit`` is private to slowapi. Its decorator and
-    :func:`enforce_default_limits` both go through it, so it is the one place to stand in.
+    ``_check_request_limit`` and ``_fallback_limiter`` are private to slowapi. Its decorator, its
+    own repeat and :func:`enforce_default_limits` all go through the method, so it is the one place
+    to stand in.
     """
+
+    # What the current thread is doing: a check runs from start to end in one thread.
+    _check = threading.local()
+
+    @property
+    @override
+    def limiter(self) -> RateLimiter:
+        """The counters in use: the store's, or those in memory while a count is repeated."""
+        if getattr(self._check, "repeating", False):
+            return cast("RateLimiter", self._fallback_limiter)
+        return super().limiter
 
     @override
     def _check_request_limit(
@@ -202,19 +216,35 @@ class FallbackLimiter(Limiter):
         """
         # slowapi reads it once the route has run, and sets it only for a request it has counted.
         request.state.view_rate_limit = None
+        if getattr(self._check, "running", False):
+            # slowapi's own repeat, from inside its ``except``.
+            self._repeat_in_memory(request, endpoint_func, in_middleware)
+            return
+        self._check.running, self._check.failed = True, False
         try:
-            try:
-                super()._check_request_limit(request, endpoint_func, in_middleware)
-            except RateLimitExceeded:
-                raise
-            except Exception:
-                super()._check_request_limit(request, endpoint_func, in_middleware)
+            super()._check_request_limit(request, endpoint_func, in_middleware)
+        except RateLimitExceeded:
+            raise
+        except Exception:
+            self._repeat_in_memory(request, endpoint_func, in_middleware)
+        finally:
+            self._check.running = False
+            if not self._check.failed:
+                _limiter_log.write_store_change()
+
+    def _repeat_in_memory(
+        self, request: Request, endpoint_func: Callable[..., Any] | None, in_middleware: bool
+    ) -> None:
+        """Count a request whose count has just failed, without the store."""
+        self._check.repeating = self._check.failed = True
+        try:
+            super()._check_request_limit(request, endpoint_func, in_middleware)
         except RateLimitExceeded:
             raise
         except Exception:
             _limiter_log.write_uncounted()
         finally:
-            _limiter_log.write_store_change()
+            self._check.repeating = False
 
 
 def build_limiter(settings: Settings) -> Limiter:

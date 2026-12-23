@@ -99,6 +99,35 @@ def _lines(records: list[logging.LogRecord]) -> str:
 class TestAStoreThatIsDown:
     """An outage of the store counts every request in memory and is one record."""
 
+    def test_a_failed_count_is_repeated_in_memory_also_when_a_ping_succeeds_in_between(
+        self, client, limiter, records, monkeypatch
+    ):
+        """
+        GIVEN a store that answers every PING and takes two seconds to fail each write
+        WHEN one client sends a request
+        THEN the store gets one write, the request is counted once in memory
+        AND the log has the start of the outage and no end
+        """
+        now = [time.time() + 3600]
+        writes: list[str] = []
+
+        def time_out(key: str, *_args: object, **_kwargs: object) -> int:
+            writes.append(key)
+            now[0] += 2
+            raise redis.TimeoutError(MARKER)
+
+        monkeypatch.setattr("slowapi.extension.time", SimpleNamespace(time=lambda: now[0]))
+        monkeypatch.setattr(limiter._storage, "check", lambda: True)
+        monkeypatch.setattr(limiter._storage, "incr", time_out)
+
+        status = client.get("/ping").status_code
+
+        assert status == 200
+        assert len(writes) == 1
+        # Both default limits, because slowapi took the store for recovered.
+        assert sorted(limiter._fallback_storage.storage.values()) == [1, 1]
+        assert _events(records) == ["rate_limit_store_down"]
+
     @pytest.mark.parametrize(
         ("path", "dropped"), [("/ping", "/300/1/minute"), ("/limited", "/5/1/minute")]
     )
@@ -230,6 +259,32 @@ class TestTheEndOfAnOutage:
             (logging.WARNING, "rate_limit_store_down"),
             (logging.INFO, "rate_limit_store_recovered"),
         ]
+
+    def test_a_thread_that_repeated_a_count_in_memory_counts_in_the_store_again(
+        self, client, limiter, records, monkeypatch
+    ):
+        """
+        GIVEN a thread whose count failed in the store and was repeated in memory
+        WHEN the store is back and the same thread counts another request
+        THEN that request is counted in the store
+        """
+
+        def count() -> None:
+            scope = {"type": "http", "method": "GET", "path": "/ping", "headers": []}
+            scope |= {"client": (ADDRESS, 50000), "app": client.app, "endpoint": count}
+            enforce_default_limits(Request(scope))
+
+        count()
+        self._switch(limiter, monkeypatch, up=True)
+        writes: list[str] = []
+        monkeypatch.setattr(
+            limiter._storage, "incr", lambda key, *_a, **_k: writes.append(key) or 1
+        )
+
+        count()
+
+        assert len(writes) == 2
+        assert _events(records) == ["rate_limit_store_down", "rate_limit_store_recovered"]
 
     def test_a_second_outage_within_the_minute_is_written_later_if_it_lasts(
         self, client, limiter, records, monkeypatch, clock
