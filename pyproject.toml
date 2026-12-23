@@ -84,10 +84,11 @@ api = [
     "dnspython==2.9.2",
 ]
 assistant = [
-    # Newest mutually compatible releases, audited with pip-audit: the agent stack
-    # (langchain, langgraph, openai) on 2026-09-29, langsmith on 2026-12-11, the rest on
-    # 2026-09-23.
-    # pgvector is intentionally absent: langchain-postgres 0.0.18 requires pgvector<0.4 and pulls it
+    # langgraph is intentionally absent: langchain allows only one minor version of it, so with an
+    # exact pin of each Dependabot, which moves one package at a time, cannot take the next minor.
+    # langchain pulls it in, uv.lock pins it, and our code never imports it directly. Its version
+    # stays until a langchain update no longer allows it; uv then takes the newest one allowed.
+    # pgvector is intentionally absent: langchain-postgres requires pgvector<0.4 and pulls it
     # in transitively; our code never imports it directly.
     # Keep this order: each package comes after the packages it depends on. Dependabot
     # bumps a group one package at a time in the order listed here, so a package listed
@@ -99,8 +100,7 @@ assistant = [
     "langchain-openai==1.8.10",
     "psycopg[binary]==3.3.10",
     "langchain-postgres==0.0.19",
-    "langgraph==1.2.25",
-    "langchain==1.5.2",
+    "langchain==1.7.0",
     "pypdf==7.4.0",  # security fixes
     "pylatexenc==2.11",
     # langchain_core.embeddings.fake wraps its own `import numpy as np` in
