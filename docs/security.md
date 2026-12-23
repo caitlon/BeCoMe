@@ -877,8 +877,8 @@ Sentry would still look up the city of that address, so the browser's events car
 Retention depends on the provider, not on this code. Better Stack keeps log records for 3
 days, a setting on each of the two backend sources. The backend also writes those records to
 stdout, and Railway makes that copy available for 7 days on the Hobby plan. It publishes no
-fixed date for deleting that copy. Sentry keeps crash reports, session records and
-performance traces for 30 days, which comes with the free Developer plan. A plan change moves
+fixed date for deleting that copy. Sentry keeps crash reports and performance
+traces for 30 days, which comes with the free Developer plan. A plan change moves
 Railway's period or Sentry's. All three were checked on 2 November 2026, Railway's against its
 documentation and the age of the records `railway logs` returned. The privacy notice states the
 same periods, and `frontend/tests/pages/Privacy.test.tsx` pins its wording to them. Nothing pins
