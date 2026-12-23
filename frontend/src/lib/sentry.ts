@@ -1,4 +1,4 @@
-import type { Breadcrumb, ErrorEvent } from "@sentry/react";
+import type { Breadcrumb, BrowserOptions, ErrorEvent } from "@sentry/react";
 
 /**
  * Query parameters that carry a credential and must never reach the error tracker.
@@ -38,8 +38,14 @@ export function scrubUrl(raw: string): string {
   return isAbsolute ? parsed.toString() : `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
-/** Strip credentials from the URL an event reports. */
+/**
+ * Strip credentials from the URL an event reports, and stop the lookup of the sender's city.
+ *
+ * Sentry looks up the city of the connection's address even when it does not store the
+ * address, unless the event brings a `geo` of its own.
+ */
 export function scrubEvent(event: ErrorEvent): ErrorEvent {
+  event.user = { ...event.user, geo: {} };
   if (event.request?.url) {
     event.request.url = scrubUrl(event.request.url);
   }
@@ -64,3 +70,15 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
   }
   return breadcrumb;
 }
+
+/**
+ * What the browser SDK collects, and how an event is cleaned before it leaves.
+ *
+ * Unless `userInfo` is off, the SDK asks Sentry to store the sender's IP address with
+ * every error event, session record, and span.
+ */
+export const reportingOptions = {
+  dataCollection: { userInfo: false },
+  beforeSend: scrubEvent,
+  beforeBreadcrumb: scrubBreadcrumb,
+} satisfies BrowserOptions;
