@@ -19,7 +19,7 @@ export function mountApp(rootElement: HTMLElement, tree: ReactNode, language: Su
     hydrateRoot(rootElement, tree, {
       // A callback makes Sentry record the error as handled. Without one, a recoverable
       // hydration error (a browser extension or a page translator changing the DOM)
-      // is recorded as an unhandled crash, and React's default console report is lost.
+      // is recorded as unhandled, and React's default console report is lost.
       onRecoverableError: Sentry.reactErrorHandler((error) => {
         logger.error("Recoverable hydration error", {
           error: error instanceof Error ? error.message : String(error),
