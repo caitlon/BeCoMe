@@ -40,7 +40,7 @@ interface Thread {
   readonly key: string;
   readonly messages: AssistantMessage[];
   readonly epoch: number;
-  // Which removal of this key (removeAssistantProjectHistory) the thread was loaded after.
+  // Which removal of this key's project (removeAssistantProjectHistory) the thread was loaded after.
   readonly generation: number;
   // How many times an action (append, settle, clear) asked for the thread to be
   // stored. It travels inside the state with the change it belongs to, so no render

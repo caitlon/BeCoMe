@@ -119,15 +119,21 @@ describe('AssistantRoot and a project that is left', () => {
     expect(screen.queryByText('Who disagrees?')).not.toBeInTheDocument();
   });
 
-  it('posts a 404 of the feed once, and keeps the not-found message in the tab that posted', async () => {
+  // An API redeployed with the assistant switched off answers 404 too, and the failed turn stays
+  // in memory, so the feed finds it again each time the panel is opened.
+  it('removes on a 404 of the feed in its own tab only, also when the panel is opened again', async () => {
     mockStream.mockRejectedValue(new HttpError('Not found', 404));
 
     await ask();
 
     expect(await screen.findByText('This project is not available.')).toBeInTheDocument();
     await waitFor(() => expect(window.sessionStorage.getItem(STORED)).toBeNull());
-    expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
     expect(screen.getByRole('status', { name: 'panel project' })).toHaveTextContent(PROJECT);
-    expect(screen.getByText('This project is not available.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('log')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'open' }));
+
+    expect(await screen.findByText('This project is not available.')).toBeInTheDocument();
+    expect(FakeBroadcastChannel.posted).toEqual([]);
   });
 });

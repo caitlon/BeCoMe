@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -53,6 +53,10 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useMediaQuery } from "@/hooks/use-media-query";
+
+// The 404 answers already acted on. Outside the component: the query cache keeps the error
+// after the page unmounts.
+const forgottenErrors = new WeakSet<Error>();
 
 const ProjectDetail = () => {
   const { id } = useParams<{ id: string }>();
@@ -149,17 +153,17 @@ const ProjectDetail = () => {
   // A 404 on the project means it was deleted or the user is no longer a member (the API
   // answers both the same way), on the first load or on a refetch of a page already open. A
   // 403 does not mean lost access here: this route needs membership only, no admin level, so a
-  // 403 comes only from the origin lock. Once per failure: a later change of the forget
-  // callback must not clear a conversation started since.
+  // 403 comes only from the origin lock. Once per failure: neither a later change of the
+  // forget callback nor the page opened anew on the cached error may clear a conversation
+  // started since.
   const projectError = projectQuery.error;
-  const forgottenError = useRef<unknown>(null);
   useEffect(() => {
     if (
       projectError instanceof HttpError &&
       projectError.status === 404 &&
-      forgottenError.current !== projectError
+      !forgottenErrors.has(projectError)
     ) {
-      forgottenError.current = projectError;
+      forgottenErrors.add(projectError);
       forgetAssistantProject(projectId);
     }
   }, [projectError, projectId, forgetAssistantProject]);

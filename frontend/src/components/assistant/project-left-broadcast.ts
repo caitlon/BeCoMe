@@ -1,8 +1,7 @@
 // Tells the other tabs of this browser that the user left or deleted a project, or lost access
-// to it, so that each of them erases its own stored conversation about it. Like
-// history-storage.ts, the main bundle reaches this through components/assistant/index.tsx and
-// the lazy chunk through AssistantFeed.tsx, so nothing assistant-specific (API paths, locale
-// strings) may be imported here.
+// to it, so that each of them erases its stored conversation about it. The main bundle
+// reaches this through components/assistant/index.tsx, so nothing assistant-specific (API
+// paths, locale strings) may be imported here.
 
 import { openTabBroadcast, type TabBroadcast } from "@/lib/tab-broadcast";
 
@@ -23,9 +22,9 @@ function parseProjectLeft(data: unknown): ProjectLeft | null {
   return { type, projectId };
 }
 
-// The tab posts through the instance it listens on. A channel never delivers to the instance
-// that posted but does deliver to a second one in the same tab, which would make the tab that
-// got a 404 drop the not-found message it is showing.
+// The tab posts through the instance it listens on, because a tab must not act on its own
+// message: a channel delivers to every instance but the one that posted, a second one in the
+// same tab included.
 let listening: TabBroadcast<ProjectLeft> | null = null;
 
 /** Opens this tab's channel and calls `onLeft` for each project another tab reports. Returns the close. */

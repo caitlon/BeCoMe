@@ -609,6 +609,20 @@ describe('components/assistant build gate', () => {
       stopListening();
     });
 
+    it('is not heard by the tab that announced it', async () => {
+      const { announceProjectLeft, listenForProjectsLeft } = await import(
+        '@/components/assistant/project-left-broadcast'
+      );
+      const heard = vi.fn();
+      const stopListening = listenForProjectsLeft(heard);
+
+      announceProjectLeft(PROJECT);
+
+      expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
+      expect(heard).not.toHaveBeenCalled();
+      stopListening();
+    });
+
     it('keeps one channel while the panel changes its project, and closes it with the listener', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       const Harness = await importHarness();

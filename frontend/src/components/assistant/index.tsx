@@ -2,13 +2,12 @@ import { useCallback, useEffect, useRef, type ComponentType, type ReactNode } fr
 import { useLocation } from "react-router";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AssistantUIProvider, useAssistantUI } from "@/contexts/AssistantUIContext";
-import { registerSignInListener, registerSignOutListener, useAuth } from "@/contexts/AuthContext";
+import { registerSignInListener, registerSignOutListener } from "@/contexts/AuthContext";
 import { retriedChunk } from "@/lib/retried-chunk";
 import {
   clearAssistantHistory,
   keepAssistantHistoryOf,
   removeAssistantProjectHistory,
-  signedInUserId,
 } from "./history-storage";
 import { announceProjectLeft, listenForProjectsLeft } from "./project-left-broadcast";
 
@@ -166,13 +165,13 @@ export const useAssistantProjectScope: (projectId: string | undefined) => void =
   ? useProjectScope
   : () => {};
 
-/** This tab's own part of forgetting a project, for the user it is given. */
-function useForgetProjectHere(): (userId: string | undefined, projectId: string) => void {
+/** This tab's own part of forgetting a project. */
+function useForgetProjectHere(): (projectId: string) => void {
   const { projectId: panelProjectId, forgetProject } = useAssistantUI();
 
   return useCallback(
-    (userId: string | undefined, projectId: string) => {
-      if (userId) removeAssistantProjectHistory(userId, projectId);
+    (projectId: string) => {
+      removeAssistantProjectHistory(projectId);
       if (panelProjectId === projectId) forgetProject();
     },
     [panelProjectId, forgetProject]
@@ -180,16 +179,14 @@ function useForgetProjectHere(): (userId: string | undefined, projectId: string)
 }
 
 function useForgetProject(): (projectId: string) => void {
-  const { user } = useAuth();
-  const userId = user?.id;
   const forgetHere = useForgetProjectHere();
 
   return useCallback(
     (projectId: string) => {
-      forgetHere(userId, projectId);
+      forgetHere(projectId);
       announceProjectLeft(projectId);
     },
-    [userId, forgetHere]
+    [forgetHere]
   );
 }
 
@@ -217,10 +214,7 @@ function useLeftElsewhere(): void {
     forgetHereRef.current = forgetHere;
   }, [forgetHere]);
 
-  useEffect(
-    () => listenForProjectsLeft((projectId) => forgetHereRef.current(signedInUserId(), projectId)),
-    []
-  );
+  useEffect(() => listenForProjectsLeft((projectId) => forgetHereRef.current(projectId)), []);
 }
 
 /**

@@ -37,7 +37,6 @@ function props(overrides: Partial<AssistantFeedProps> = {}): AssistantFeedProps 
     onRetry: vi.fn(),
     projectScoped: true,
     projectId: 'p1',
-    userId: 'user-1',
     ...overrides,
   };
 }
@@ -409,7 +408,7 @@ describe('AssistantFeed', () => {
     it('is removed on a 404, and every other conversation stays', () => {
       renderFeed({ messages: [user('Q?'), failure(404)] });
 
-      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]);
+      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]);
     });
 
     it('is removed when the 404 arrives after the feed was showing the question', () => {
@@ -418,7 +417,7 @@ describe('AssistantFeed', () => {
 
       rerender({ isPending: false, messages: [user('Q?'), failure(404)] });
 
-      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]);
+      expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]);
     });
 
     it('still shows the not-found message and its two actions', () => {

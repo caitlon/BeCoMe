@@ -924,13 +924,13 @@ describe('Projects - assistant history of a deleted project', () => {
     vi.unstubAllGlobals();
   });
 
-  it('removes that project\'s history for the current user and keeps every other one', async () => {
+  it('removes that project\'s history, whoever\'s, and keeps every other one', async () => {
     mockApi.deleteProject.mockResolvedValue({});
 
     await deleteFromList();
 
     await waitFor(() => expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Project deleted' })));
-    expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL, OTHER_USER]);
+    expect(storedKeys()).toEqual([OTHER_PROJECT, GENERAL]);
     expect(FakeBroadcastChannel.posted).toEqual([{ type: 'project-left', projectId: 'proj-del' }]);
   });
 

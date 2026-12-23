@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
 import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createUser } from '@tests/factories/user';
+import { deferred } from '@tests/support/deferred';
 import { settleImports } from '@tests/support/lazy-chunk';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 import { framerMotionMock } from '@tests/utils';
@@ -34,12 +36,13 @@ function mockPageAndPanel(state: Panel) {
   vi.doMock('@/pages/Landing', async () => {
     const { useAuth } = await import('@/contexts/AuthContext');
     function Landing() {
-      const { user, status } = useAuth();
+      const { user, status, refreshUser } = useAuth();
       return (
         <main id="main-content" tabIndex={-1}>
           <p>
             {status}: {user?.id ?? 'nobody'}
           </p>
+          <button type="button" onClick={() => void refreshUser()}>check again</button>
         </main>
       );
     }
@@ -85,6 +88,8 @@ function seedConversations() {
 }
 
 const storedKeys = () => ALL_KEYS.filter((key) => window.sessionStorage.getItem(key) !== null);
+// What is left once every conversation of the project is gone, whoever it belongs to.
+const KEPT = [GENERAL, OTHER_PROJECT, UNRELATED];
 
 describe('a project left or deleted in another tab', () => {
   let consoleError: MockInstance;
@@ -118,7 +123,7 @@ describe('a project left or deleted in another tab', () => {
   });
 
   it.each(['is on screen', 'threw', 'did not load'] as const)(
-    "has this user's conversation of it erased, when the panel %s",
+    'has its conversation erased, when the panel %s',
     async (state) => {
       await renderApp(state);
       await waitFor(() => expect(reached[state]()).toBeGreaterThan(0));
@@ -126,7 +131,7 @@ describe('a project left or deleted in another tab', () => {
 
       await fromTheOtherTab(LEFT);
 
-      expect(storedKeys()).toEqual([GENERAL, OTHER_PROJECT, OTHER_USER, UNRELATED]);
+      expect(storedKeys()).toEqual(KEPT);
       // This tab only heard about it: it has one channel open and told nobody.
       expect(FakeBroadcastChannel.openCount('become-assistant')).toBe(2);
       expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
@@ -154,7 +159,7 @@ describe('a project left or deleted in another tab', () => {
     expect(storedKeys()).not.toContain(OWN);
   });
 
-  it('changes nothing with nobody signed in', async () => {
+  it('has its conversation erased with nobody signed in', async () => {
     const { UnauthorizedError } = await import('@/lib/errors');
     transport.getCurrentUser.mockRejectedValue(new UnauthorizedError());
     await renderApp('is on screen', 'unauthenticated: nobody');
@@ -162,8 +167,37 @@ describe('a project left or deleted in another tab', () => {
 
     await fromTheOtherTab(LEFT);
 
-    expect(FakeBroadcastChannel.openCount('become-assistant')).toBe(2);
-    expect(storedKeys()).toEqual(ALL_KEYS);
+    expect(storedKeys()).toEqual(KEPT);
     expect(FakeBroadcastChannel.posted).toEqual([LEFT]);
+  });
+
+  // The tab holds nobody yet, and the message does not come a second time.
+  it('has its conversation erased while the first session check is still out', async () => {
+    const check = deferred<ReturnType<typeof createUser>>();
+    transport.getCurrentUser.mockReturnValue(check.promise);
+    await renderApp('is on screen', 'loading: nobody');
+    seedConversations();
+
+    await fromTheOtherTab(LEFT);
+    expect(storedKeys()).toEqual(KEPT);
+    await act(async () => check.resolve(createUser({ id: 'user-a' })));
+
+    await screen.findByText('authenticated: user-a');
+    expect(storedKeys()).toEqual(KEPT);
+  });
+
+  it('has its conversation erased after a session check that could not reach the server', async () => {
+    const { NetworkError } = await import('@/lib/errors');
+    transport.getCurrentUser.mockRejectedValue(new NetworkError());
+    await renderApp('is on screen', 'serviceUnavailable: nobody');
+    seedConversations();
+
+    await fromTheOtherTab(LEFT);
+    expect(storedKeys()).toEqual(KEPT);
+    transport.getCurrentUser.mockResolvedValue(createUser({ id: 'user-a' }));
+    await userEvent.click(screen.getByRole('button', { name: 'check again' }));
+
+    await screen.findByText('authenticated: user-a');
+    expect(storedKeys()).toEqual(KEPT);
   });
 });
