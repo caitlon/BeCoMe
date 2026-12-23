@@ -191,6 +191,9 @@
   {"id": "minus-before-a-currency-name", "markdown": "x -K\u010d 5", "shown": "x -K\u010d 5", "reported": ["-5"]},
   {"id": "minus-before-a-dollar-with-letters", "markdown": "x -US$5", "shown": "x -US$5", "reported": ["-5"]},
   {"id": "dollar-with-letters-before-a-minus", "markdown": "x US$-5", "shown": "x US$-5", "reported": ["-5"]},
-  {"id": "minus-before-a-glued-currency-code", "markdown": "x -CZK5", "shown": "x -CZK5", "reported": ["-5"]}
+  {"id": "minus-before-a-glued-currency-code", "markdown": "x -CZK5", "shown": "x -CZK5", "reported": ["-5"]},
+  {"id": "pair-of-currency-names", "markdown": "EUR-CZK 5", "shown": "EUR-CZK 5", "reported": ["5"]},
+  {"id": "minus-before-an-escaped-dollar-with-letters", "markdown": "x -US\\$5", "shown": "x -US$5", "reported": ["-5"]},
+  {"id": "bold-currency-name-before-a-minus", "markdown": "__K\u010d__-5", "shown": "K\u010d-5", "reported": ["-5"]}
  ]
 }

@@ -265,9 +265,9 @@ _CURRENCY_NAMES = (
 # read as a currency sign is.
 _CURRENCY_LETTERS = f"[kmt]?(?:{'|'.join(_CURRENCY_NAMES)})"
 _CURRENCY_NAME = re.compile(
-    rf"(?<!\w)(?:{_CURRENCY_LETTERS}(?![^\W\d])|(?:US|CA|AU|NZ|HK|A|C|R|S)\$)"
+    rf"(?<![^\W\d_])(?:{_CURRENCY_LETTERS}(?![^\W\d_])|(?:US|CA|AU|NZ|HK|A|C|R|S)\\?\$)"
 )
-_CURRENCY_BEHIND = re.compile(rf"{_CURRENCY_LETTERS}(?!\w)")
+_CURRENCY_BEHIND = re.compile(rf"{_CURRENCY_LETTERS}(?![^\W_])")
 _CURRENCY_NAME_LENGTH = 4
 # The units with a capital first that stand between a number and a hyphen (``5 MW-7``). A unit that
 # is not here is one when the second number has it too.
@@ -280,7 +280,7 @@ _CAPITAL_UNITS = frozenset(
 _GROUPS_START = (
     rf"(?=\d)(?:(?<![^\W\d])|(?=\d{{1,3}}{_SPACE}0)|"
     + "|".join(
-        rf"(?<=(?<![^\W\d_]){prefix}{name})"
+        rf"(?<=(?<![^\W\d_]){prefix}(?i:{name}))"
         for prefix, name in product(("", "[kmt]"), _CURRENCY_NAMES)
     )
     + ")"
@@ -569,6 +569,19 @@ def _has_minus_sign(text: str, start: int) -> bool:
     return start == 1 or text[start - 2].isspace() or text[start - 2] in _SIGN_PREFIXES
 
 
+def _is_glued(text: str, start: int) -> bool:
+    """Tell whether a number is part of the word before it, which is no currency.
+
+    :param text: The scanned text.
+    :param start: Index of the number's first digit.
+    :return: True for the 3 of ``Q3``, false for the 5 of ``CZK5``.
+    """
+    if not start or not _LETTER_OR_UNDERSCORE.match(text[start - 1]):
+        return False
+    name = _CURRENCY_NAME.search(text, max(0, start - _CURRENCY_NAME_LENGTH), start)
+    return name is None or name.end() < start
+
+
 def _scan_numbers(text: str) -> list[_Token]:
     """Find the numbers in a text.
 
@@ -586,10 +599,8 @@ def _scan_numbers(text: str) -> list[_Token]:
     tokens: list[_Token] = []
     for match in _NUMBER.finditer(text):
         start, end = match.span()
-        if start > 0 and _LETTER_OR_UNDERSCORE.match(text[start - 1]):
-            name = _CURRENCY_NAME.search(text, max(0, start - _CURRENCY_NAME_LENGTH), start)
-            if name is None or name.end() < start:
-                continue
+        if _is_glued(text, start):
+            continue
         glued = end < len(text) and _LETTER_OR_UNDERSCORE.match(text[end])
         if glued and not _CURRENCY_BEHIND.match(text, end):
             continue
@@ -1099,8 +1110,9 @@ def _amount_in(unit: str) -> re.Pattern[str]:
     :param unit: The currency sign, or the name of a currency or a unit.
     :return: The pattern. A sign that starts the next amount (``7 \u20ac-9``) does not end this one.
     """
+    sign = re.escape(unit).replace(r"\$", r"\\?\$")
     return re.compile(
-        rf"\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}[^\S\n]{{0,8}}\\?{re.escape(unit)}"
+        rf"\d(?:[\d., \u00a0\u202f]{{0,23}}\d)?{_AMOUNT_END}[^\S\n]{{0,8}}\\?{sign}"
         rf"{r'(?!\w)' if unit[-1].isalpha() else ''}"
         rf"(?![*_`\\]{{0,6}}[{_MINUS_SIGNS}]?[*_`\\]{{0,6}}\d)",
         re.IGNORECASE,
@@ -1108,7 +1120,7 @@ def _amount_in(unit: str) -> re.Pattern[str]:
 
 
 def _parts_amounts(read: _Reading, at: int, currency: str, number: _Signed) -> bool:
-    """Tell whether a currency sign ends the first of two amounts.
+    """Tell whether a currency ends the first of two amounts, or is one of a pair of names.
 
     :param read: The text (see :func:`_decode`).
     :param at: Index of the sign, with nothing but closing marks from it to the minus.
@@ -1117,8 +1129,10 @@ def _parts_amounts(read: _Reading, at: int, currency: str, number: _Signed) -> b
     :return: True for the first currency of ``5 \u20ac-7 \u20ac``, ``5 K\u010d-7 K\u010d`` and
         ``5 \u20ac-\u20ac7``.
         A dash that writes ranges needs no second one (``5 \u20ac\u20137 per month``), except after a
-        citation (``[1] \u20ac\u20137``).
+        citation (``[1] \u20ac\u20137``). The minus of ``EUR-CZK 25.3`` parts the names of a rate.
     """
+    if min(len(currency), len(number.currency)) > 1:
+        return True
     if not _is_currency(currency) or number.currency not in ("", currency):
         return False
     before = islice(_shown_before(read, at, all_runs=True), _AMOUNT_LENGTH)
@@ -1205,7 +1219,7 @@ def _shown_before(read: _Reading, end: int, *, all_runs: bool = False) -> Iterat
         name = _CURRENCY_NAME.search(read.text, max(0, at - _CURRENCY_NAME_LENGTH), at)
         if name and name.end() == at:
             at = name.start()
-            yield at, name[0]
+            yield at, name[0].replace("\\", "")
             continue
         run = _emphasis_runs(read.written, read.every).get(at) if char in marks else None
         if not run:
@@ -1362,7 +1376,7 @@ def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Si
         if currency and char.isspace():
             blank = True
         elif not currency and (name := _CURRENCY_NAME.match(text, at)):
-            currency = name[0]
+            currency = name[0].replace("\\", "")
             at = name.end()
             continue
         elif not currency and unicodedata.category(char) == "Sc":
@@ -1824,7 +1838,12 @@ def _is_unit(text: str, match: re.Match[str]) -> bool:
         return True
     if not _AMOUNT_BEFORE.search(text, max(0, match.start() - _AMOUNT_LENGTH), match.start()):
         return False
-    return word in _CAPITAL_UNITS or _amount_in(word).match(text, match.start(2) + 1) is not None
+    if word in _CAPITAL_UNITS:
+        return True
+    second = match.start(2) + 1
+    # The look for the word comes first, because each word needs a pattern of its own.
+    near = word in text[second : second + _AMOUNT_LENGTH]
+    return near and _amount_in(word).match(text, second) is not None
 
 
 def _mask_copies(
@@ -1986,7 +2005,7 @@ def _drop_marks(read: _Reading) -> _PlainScan:
     numbers = [
         (index[found.start()], index[found.end() - 1] + 1)
         for found in _NUMBER.finditer(text)
-        if not (found.start() and _LETTER_OR_UNDERSCORE.match(text[found.start() - 1]))
+        if not _is_glued(text, found.start())
     ]
     return _PlainScan(marks, words, numbers)
 

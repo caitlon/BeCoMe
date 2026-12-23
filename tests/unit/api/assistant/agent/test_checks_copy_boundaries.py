@@ -139,6 +139,16 @@ class TestAUnitThatFollowsANumber:
         """
         assert find_ungrounded_numbers(answer, [], copies=[unit], units=[unit]) == expected
 
+    def test_a_group_glued_to_its_currency_takes_no_unit_from_it(self):
+        """
+        GIVEN an amount glued to its currency, whose last group and the currency spell the unit
+        WHEN it is checked with the unit as a unit copy, against the whole amount
+        THEN nothing is reported, as the whole is one number
+        """
+        answer, unit = "Total CZK12 500 CZK", "500 CZK"
+
+        assert find_ungrounded_numbers(answer, ["12500"], copies=[unit], units=[unit]) == []
+
     def test_a_unit_inside_a_refused_one_is_still_found(self):
         """
         GIVEN two units, where the answer writes the second from the last word of the first, and
