@@ -92,18 +92,21 @@ So Δmax is not a margin of error in the usual sense. It is the price of the dis
 as the distance you had to travel from either honest answer to reach the compromise.
 
 And here is the trap this panel was made for. The app divides Δmax by the width of the scale, and
-5.97 on a scale of 0 to 100 is six percent, which it labels **High Confidence** in green. That label
-is correct by its own rule and the rule is a reasonable one. The panel is still split into two
-camps forty points apart.
+5.97 on a scale of 0 to 100 is six percent, past the bound of five, so the app labels it
+**Moderate Confidence** in orange. That label is correct by its own rule. It tells me that the mean
+and the median stand some way apart, not why: on a small panel, one expert far from everybody else
+can give the same label. Here the reason is two camps forty points apart, and the label does not
+name it.
 
-Both things are true because Δmax does not measure how spread out the panel is. It measures how
-far apart the mean and the median landed, and on a two-camp panel those two can end up close: the
-mean settles between the camps, the median settles inside the larger one. Six points apart on a
-hundred-point scale is not much. Two camps at 2 and at 43 is a great deal.
+Δmax does not measure how spread out the panel is. It measures how far apart the mean and the
+median landed. Make the two camps equal and mirror images of each other, and both land in the
+middle between them. Δmax is zero and the badge turns green, **High Confidence**, on a panel that
+disagrees just as much.
 
 Never read the badge without looking at the chart underneath it. With every opinion drawn, the
-argument takes one glance: the grey triangles stand in two clusters with a gap between them, and
-all three aggregate curves sit inside the left one.
+argument takes one glance: the grey triangles stand in two clusters with a gap between them. The
+median sits inside the left cluster, the compromise at its right edge, where only the economist's
+triangle reaches, and the mean just past it, at the start of the gap.
 
 ![The triangle chart with all thirteen individual opinions shown, in two separated clusters](img/project-triangle-individual.png)
 

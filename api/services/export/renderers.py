@@ -541,7 +541,7 @@ class PdfResultRenderer(ResultRenderer):
         text = (
             f"<b>{_escape(labels.max_error)}:</b> {_mono(_n2(data.max_error))}"
             f'<font color="{self._palette.subtitle.hexval()}"> '
-            f"({_escape(labels.confidence_share).format(percent=f'{share * 100:.0f}')})</font>"
+            f"({_escape(labels.confidence_share).format(percent=f'{round(share * 100, 2):g}')})</font>"
         )
         row = Table(
             [[Paragraph(text, caption), drawing]],

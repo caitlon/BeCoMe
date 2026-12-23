@@ -156,11 +156,11 @@ describe('ResultsSection - Results Display', () => {
   });
 
   it('shows the level the server sent, not one it recomputes', () => {
-    // max_error=12.5 on a 0-100 scale would read as high if this component still did
+    // max_error=2.5 on a 0-100 scale would read as high if this component still did
     // the arithmetic. The server says low, and the server is the one place the rule
     // lives now — so low is what must appear.
     const { project, opinions } = setup();
-    const result = createCalculationResult({ max_error: 12.5, agreement_level: 'low' });
+    const result = createCalculationResult({ max_error: 2.5, agreement_level: 'low' });
 
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
@@ -298,14 +298,14 @@ describe('ResultsSection - Best Compromise Hero', () => {
 
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
-    // Factory defaults: best_compromise centroid 51.67, max_error 12.5.
+    // Factory defaults: best_compromise centroid 51.67, max_error 2.5.
     expect(screen.getByText('51.67')).toBeInTheDocument();
-    expect(screen.getByText('± 12.50')).toBeInTheDocument();
+    expect(screen.getByText('± 2.50')).toBeInTheDocument();
   });
 
   it('shows the agreement level as a confidence pill next to the hero value', () => {
     const { project, opinions } = setup();
-    const result = createCalculationResult({ max_error: 12.5 });
+    const result = createCalculationResult({ max_error: 2.5 });
 
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
@@ -372,16 +372,16 @@ describe('ResultsSection - Confidence Card', () => {
 
   it('keeps the Delta_max number visible', () => {
     const { project, opinions } = setup();
-    const result = createCalculationResult({ max_error: 12.5 });
+    const result = createCalculationResult({ max_error: 2.5 });
 
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
-    expect(screen.getByText('12.50')).toBeInTheDocument();
+    expect(screen.getByText('2.50')).toBeInTheDocument();
   });
 
   it('does not put an agreement badge beside the Delta_max number', () => {
     const { project, opinions } = setup();
-    const result = createCalculationResult({ max_error: 12.5, agreement_level: 'high' });
+    const result = createCalculationResult({ max_error: 2.5, agreement_level: 'high' });
 
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
@@ -391,7 +391,7 @@ describe('ResultsSection - Confidence Card', () => {
 
   it('keeps the experts count unchanged', () => {
     const { project, opinions } = setup();
-    const result = createCalculationResult({ max_error: 12.5, num_experts: 5 });
+    const result = createCalculationResult({ max_error: 2.5, num_experts: 5 });
 
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 

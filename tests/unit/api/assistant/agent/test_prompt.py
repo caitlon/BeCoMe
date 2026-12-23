@@ -65,7 +65,7 @@ def _result(
         median=FuzzyView(lower=6.0, peak=8.0, upper=11.0, centroid=8.33),
         max_error=max_error,
         num_experts=13,
-        agreement_level="high",
+        agreement_level="moderate",
         likert_value=likert_value,
         likert_decision=likert_decision,
         calculated_at=datetime(2026, 9, 1, tzinfo=UTC),
@@ -778,11 +778,11 @@ class TestRenderContextBlock:
 
     def test_shows_the_agreement_level(self):
         """
-        GIVEN a project result with agreement level "high"
+        GIVEN a project result with agreement level "moderate"
         WHEN the block is rendered
         THEN the level is in the block
         """
-        assert "Agreement level: high" in render_context_block([], _result())
+        assert "Agreement level: moderate" in render_context_block([], _result())
 
     def test_the_enumerated_strings_cannot_close_the_data_block(self):
         """

@@ -121,7 +121,7 @@ def _result() -> ResultView:
         median=FuzzyView(lower=6.0, peak=8.0, upper=11.0, centroid=8.33),
         max_error=5.974358974358974,
         num_experts=13,
-        agreement_level="high",
+        agreement_level="moderate",
         likert_value=None,
         likert_decision=None,
         calculated_at=datetime.now(UTC),
@@ -2059,11 +2059,11 @@ class TestChecks:
 
     async def test_the_pinned_thresholds_and_formula_divisors_are_grounded(self):
         """
-        GIVEN an answer that names the agreement thresholds 20 and 40 and the divisors 2 and 3
+        GIVEN an answer that names the agreement thresholds 5 and 10 and the divisors 2 and 3
         WHEN a turn is answered
         THEN none is reported
         """
-        model = _model(_say("Up to 20 percent, then 40; divide by 2 or by 3."))
+        model = _model(_say("Up to 5 percent, then 10; divide by 2 or by 3."))
 
         response = await AssistantService(_settings(), model).answer(_request(), _ctx())
 

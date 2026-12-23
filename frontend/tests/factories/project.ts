@@ -115,7 +115,7 @@ export function createCalculationResult(
     best_compromise: createFuzzyNumber({ lower: 35, peak: 52, upper: 68, centroid: 51.67 }),
     arithmetic_mean: createFuzzyNumber({ lower: 32, peak: 50, upper: 70, centroid: 50.67 }),
     median: createFuzzyNumber({ lower: 38, peak: 54, upper: 66, centroid: 52.67 }),
-    max_error: 12.5,
+    max_error: 2.5,
     num_experts: 5,
     agreement_level: 'high',
     likert_value: null,

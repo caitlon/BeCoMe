@@ -48,7 +48,7 @@ def _export_data() -> ResultExportData:
         generated_at=datetime(2026, 9, 8, tzinfo=UTC),
         num_experts=1,
         max_error=5.97,
-        agreement=AgreementLevel.HIGH,
+        agreement=AgreementLevel.MODERATE,
         best_compromise=FuzzyTriple(11.54, 14.19, 17.19),
         arithmetic_mean=FuzzyTriple(10.0, 13.0, 16.0),
         median=FuzzyTriple(12.0, 15.0, 18.0),
