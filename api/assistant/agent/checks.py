@@ -1633,7 +1633,7 @@ def _step_ranges(
 # ``tools.py``), the system prompt, the tool results and the tool names themselves, and the
 # source words with no number. They are the forms found in recorded answers; a fixed list, so
 # that a formula such as ``[a_ij]`` or a placeholder such as ``[TODO]`` stays. Written in
-# lowercase with one space between words: :func:`_is_internal_name` reads ``_``, ``-`` and any
+# lowercase with one space between words: :func:`_is_internal_name` reads ``_``, a hyphen and any
 # run of whitespace as one.
 _INTERNAL_NAMES = frozenset(
     {
@@ -1674,7 +1674,7 @@ def _is_internal_name(content: str) -> bool:
     """Tell whether the text inside a bracket is one of the fixed internal names.
 
     :param content: The text between the brackets.
-    :return: True when, in lowercase, with ``_`` and ``-`` read as a space and each run of
+    :return: True when, in lowercase, with ``_`` and the hyphens read as a space and each run of
         whitespace as one space, it is in ``_INTERNAL_NAMES``.
     """
     return " ".join(content.translate(_NAME_SEPARATORS).split()).lower() in _INTERNAL_NAMES
@@ -1693,7 +1693,7 @@ def remove_citations(text: str, source_numbers: Collection[int]) -> str:
     opens a line keeps the indent before it instead, and takes the blanks after it. A bracket
     whose whole content is one of a fixed set of internal names that models write as if they
     were sources (``[project_data]``, ``[Tool Result]``, ``[search_docs]``, ``[System
-    Instruction]``, ``[source]``, ``[data]``; case, ``_``, ``-`` and whitespace are alike)
+    Instruction]``, ``[source]``, ``[data]``; case, ``_``, hyphens and whitespace are alike)
     goes the same way as a citation, except that a name followed at once by ``(`` is the
     text of a markdown link and stays with it. A bracket that is neither, such as
     ``[11.54, 14.19]``, ``[a_ij]`` or ``[TODO]``, stays. Unlike :func:`strip_citations`,

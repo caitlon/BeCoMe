@@ -215,9 +215,9 @@ without calling any model.
   that does not exist fails the check. The check reads more brackets than the panel draws as
   markers, such as `[1, 9]`, `[1-3]`, `[09]`, `[Source 9]` or a `[9]` in code, so the response
   also carries `checks.unknown_citations`: each bracket that names a number with no source, as
-  written, once. In a
-  citation, an ISO date, a name, a unit range and a run of ordinals, the hyphen may also be U+2010
-  or the non-breaking U+2011.
+  written, once. Wherever the checks read a hyphen (a citation, an ISO date, a name, a unit range, a
+  whole price, a run of ordinals, the end of a repeated name), it may also be U+2010 or the
+  non-breaking U+2011.
 - **Numbers.** Every number in the answer must appear in the passages, in your own messages, or
   among the few constants the instructions pin (the 20% and 40% thresholds and the divisors of the
   formulas). A project number counts only when it is one of the project's calculated or entered
