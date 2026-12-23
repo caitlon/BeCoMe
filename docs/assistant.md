@@ -245,7 +245,9 @@ without calling any model.
   such as a lone `**7.** Million`, is checked. A dotted date that starts at a list marker or at a
   number the check reads is kept whole, so `9. 11. 1989 padla zeď`, `1. 2. 2027 Kickoff`,
   `## 12. 3. 2027 Kickoff` and `**12. 3. 2027** zahájení` report nothing, as the date does in a
-  sentence.
+  sentence. A date, dotted or ISO, has a day up to 31, a month up to 12 and a year from 1000 to
+  2199. Digits outside that are numbers to check: `1. 1. 7001` is a list inside a list and reports
+  7001, and so does `on 1. 1. 7001`, along with the 1.
 
   The check reads as text, and so checks, whatever the panel shows as text: a line that joins the
   paragraph above it (`The total is`, then `3. Million` on the next line, because a number other

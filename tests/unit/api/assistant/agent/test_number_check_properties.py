@@ -95,7 +95,11 @@ _CITATIONS = [
     "[1]", "[2, 3]", "[Source 1, 3]", "[doc 2, 5]", "[1-3]", "\u30102\u3011", "[ref 3]",
     "[Source 1]", "[2, 3](https://x.y/z?9)",
 ]
-_DATES = ["1. 2. 2027", "12. 11. 2026", "1.2.2027", "2027-05-17", "2027-5-1", "1. 2.", "3. 4. 2028"]
+_DATES = [
+    "1. 2. 2027", "12. 11. 2026", "1.2.2027", "2027-05-17", "2027-5-1", "1. 2.", "3. 4. 2028",
+    # Digits laid out as a date that no calendar holds.
+    "1. 1. 7001", "1. 13. 2027", "32. 1. 2027", "7001-01-01", "2027-13-01",
+]
 _MARKERS = [
     # Shapes that may be a list marker, a title's number or text, as the parser reads the lines
     # around them (the pieces come in any order, so which of these a draw accepts is not fixed).

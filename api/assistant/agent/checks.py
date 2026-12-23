@@ -68,14 +68,18 @@ _CITED_RANGE = re.compile(r"(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?")
 
 # What is dropped from an answer before its numbers are scanned.
 _BARE_URL = re.compile(r"https?://\S+")
-_ISO_REST = r"-\d{2}-\d{2}(?!\d)"
-_DOTTED_HEAD = r"(?<![\w.])\d{1,2}\. ?\d{1,2}\."
-_DATE_ISO = re.compile(rf"(?<![\w.])\d{{4}}{_ISO_REST}")
-_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD} ?\d{{4}}(?!\d)")
+# A date is one a calendar holds: a day up to 31, a month up to 12 and a year from 1000 to 2199.
+# Any other digits laid out as one (``1. 1. 7001``, ``7001-01-01``) are numbers to check, because
+# the chat panel shows the first as a list inside a list whose text is 7001.
+_YEAR = r"(?:1\d|2[01])\d{2}"
+_ISO_REST = r"-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])(?!\d)"
+_DOTTED_HEAD = r"(?<![\w.])(?:0?[1-9]|[12]\d|3[01])\. ?(?:0?[1-9]|1[0-2])\."
+_DATE_ISO = re.compile(rf"(?<![\w.]){_YEAR}{_ISO_REST}")
+_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD} ?{_YEAR}(?!\d)")
 # A dotted date as it stands when the scan reaches it: no ISO date takes its year (``2027-05-17``),
 # which the scan drops first. The list reader leaves a list marker alone where such a date starts.
 # A year joined to its dot (``1.2027-05-17``) is no ISO date: the scan's own lookbehind refuses it.
-_DATE_AT_MARKER = re.compile(rf"{_DOTTED_HEAD}(?: \d{{4}}(?!\d|{_ISO_REST})|\d{{4}}(?!\d))")
+_DATE_AT_MARKER = re.compile(rf"{_DOTTED_HEAD}(?: {_YEAR}(?!\d|{_ISO_REST})|{_YEAR}(?!\d))")
 # A word, its hyphen-joined digit run, and its dot- or comma-joined digit tail (v1.2.3,
 # Qwen3,5, COVID-19.5). Whether the word holds a digit and a letter, or is a capitalised
 # name before a hyphen and digits, is decided in _word_drops. A word never starts right
