@@ -353,11 +353,12 @@ message without a project's id in the right form is ignored. The id stands in th
 and in the storage key already. A tab that was not open also misses this message, and a removal
 by a project's admin posts none to any tab of the member. For both, a tab that holds a project's
 conversation reads the whole project list, page by page, when a session starts and again when the
-person comes back to the tab, at most once in five minutes, and erases the conversations of
-projects missing from the list. An incomplete list erases nothing: a page failed, or there are
-5,000 projects or more. Such a conversation then stays until the project's page or the assistant
-answers 404 for the project, the person signs out, or a later look gets a complete list. A tab
-that nobody comes back to keeps it until then.
+person comes back to the tab, and erases the conversations of projects missing from the list. A
+return within five minutes of the last read asks for nothing, unless the network failed that read.
+An incomplete list erases nothing: a page failed, or there are 5,000 projects or more. Such a
+conversation then stays until the project's page or the assistant answers 404 for the project, the
+person signs out, or a later look gets a complete list. A tab that nobody comes back to keeps it
+until then.
 
 Reading the `sid` deliberately skips expiry, revocation, and the per-user cutoff
 (`session_id_from_access_token`). It still verifies the signature, but the rest is the
