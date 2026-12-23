@@ -244,7 +244,7 @@ def read_as_shown(text: str) -> str:
 # noncharacters, which neither ``\w`` nor ``\s`` matches. A sign that folds into letters or digits
 # stands between two ``_SIGN``, what draws nothing is ``_INVISIBLE``, what any other reference
 # decodes to stands between two ``_EDGE``, and underscores at the edge of a word between two
-# ``_EMPHASIS``.
+# ``_EMPHASIS``. ``_EMPHASIS`` also follows an escaped line break or tab, which joins a word too.
 _SIGN = "\ufdd0"
 _INVISIBLE = "\ufdd1"
 _EDGE = "\ufdd2"
@@ -256,10 +256,13 @@ _OUTER_UNDERSCORES = re.compile(r"(?<!\w)_+|_+(?!\w)")
 # What :func:`_comparable` drops. It stays until then, so that it keeps an accent from composing.
 _DROPPED = "".join(chr(code) for code, folded in _FOLDED.items() if folded is None)
 _UNSEEN = re.compile(f"[{_INVISIBLE}{_DROPPED}]")
+# A line break or a tab as a repr writes it, before a word: its letter would join that word. The
+# match starts only where a run of backslashes does, which keeps it linear.
+_ESCAPED_BREAK = re.compile(rf"(?<!\\)\\+[nrt](?=[{''.join(_MARKS)}{_DROPPED}]*\w)")
 # What may be a character reference, with what draws nothing inside it.
 _MARKED_REFERENCE = re.compile(f"&{_UNSEEN.pattern}*(?:[#0-9A-Za-z]{_UNSEEN.pattern}*){{1,32}};")
 # The readings of a marked text, each the marks that stay in it. ``_AS_WRITTEN`` is how a text is
-# read with each reference left as it is, and the only one that keeps an accent that follows a mark.
+# read with each reference left as it is; only it and its emphasis pair keep an accent after a mark.
 _AS_WRITTEN = _INVISIBLE + _EDGE
 _UNPARTED = ("", _SIGN, _SIGN + _INVISIBLE, _AS_WRITTEN, _SIGN + _INVISIBLE + _EDGE)
 # Emphasis is parted from a word in readings of their own: a position may hold underscores.
@@ -302,7 +305,9 @@ def _marked(text: str) -> str:
     drawn = {ord(char): _as_drawn(char) for char in set(unified)}
     decoded = _MARKED_REFERENCE.sub(_decoded_between_edges, unified.translate(drawn))
     signs = {ord(char): _set_apart(char) for char in set(decoded)}
-    apart = _OUTER_UNDERSCORES.sub(rf"{_EMPHASIS}\g<0>{_EMPHASIS}", decoded.translate(signs))
+    # The breaks go first: an underscore right after one is at the edge of its word.
+    broken = _ESCAPED_BREAK.sub(rf"\g<0>{_EMPHASIS}", decoded.translate(signs))
+    apart = _OUTER_UNDERSCORES.sub(rf"{_EMPHASIS}\g<0>{_EMPHASIS}", broken)
     return _comparable(apart)
 
 
@@ -862,7 +867,7 @@ def _reading(marked: str, kept: str) -> tuple[str, list[int]]:
     """Write one reading of a marked text, with some marks left in it.
 
     The other marks are taken out, and an accent that follows a mark too, unless the reading
-    is ``_AS_WRITTEN``.
+    is ``_AS_WRITTEN``, with or without ``_EMPHASIS``.
 
     :param marked: A text from :func:`_marked`.
     :param kept: The marks that stay.
@@ -870,7 +875,7 @@ def _reading(marked: str, kept: str) -> tuple[str, list[int]]:
     """
     taken = [f"[{mark}]" for mark in _MARKS if mark not in kept]
     accents = "".join(c for c in set(marked) if unicodedata.category(c).startswith("M"))
-    if accents and kept != _AS_WRITTEN:
+    if accents and kept.replace(_EMPHASIS, "") != _AS_WRITTEN:
         taken.append(f"(?<={_MARK.pattern})[{re.escape(accents)}]")
     out = re.compile("|".join(taken) or "(?!)")
     gaps = [found.start() - order for order, found in enumerate(out.finditer(marked))]
@@ -918,11 +923,16 @@ def _merged(found: Iterable[tuple[int, int, str]]) -> list[tuple[int, int, str]]
     return spans
 
 
+# What stands for a backslash in a head the recorder gives back, so that no later pass finds a
+# line break inside it. A shown text holds no mark, so the backslash can be put back.
+_HELD_BACKSLASH = _SIGN
+
+
 class _HeadRecorder(TurnRoster):
     """A stand-in for a roster while rows are read, which notes the label of each row head.
 
-    It gives every head back as it is, so that the rows stay unchanged and each pass over the
-    line breaks reads the heads the text holds.
+    It gives every head back at its own length with the backslashes held, so that the rows
+    stay where they are and a later pass does not split a head, as no label would be split.
     """
 
     def __init__(self, roster: TurnRoster) -> None:
@@ -932,10 +942,11 @@ class _HeadRecorder(TurnRoster):
         self.labels: dict[str, str] = {}
 
     def label_for(self, head: str) -> str:
-        """Ask the roster for the head's label, once; the head itself comes back."""
-        if head not in self.labels:
-            self.labels[head] = self._roster.label_for(head)
-        return head
+        """Ask the roster for the head's label, once; the head comes back with no break in it."""
+        held = head.replace("\\", _HELD_BACKSLASH)
+        if held not in self.labels:
+            self.labels[held] = self._roster.label_for(held.replace(_HELD_BACKSLASH, "\\"))
+        return held
 
 
 def _head_spans(shown: str, labels: dict[str, str]) -> Iterator[tuple[int, int, str]]:
@@ -944,7 +955,7 @@ def _head_spans(shown: str, labels: dict[str, str]) -> Iterator[tuple[int, int, 
     Each row mark is looked up by the lengths of the heads. One pattern of all the heads would
     slow down with their number, which the roster's cap does not bound.
 
-    :param shown: A text as the panel shows it.
+    :param shown: A text as the panel shows it, its backslashes held as the heads' are.
     :param labels: The label of each row head.
     :return: ``(start, end, label)``.
     """
@@ -984,7 +995,7 @@ def mask_as_shown(text: str, roster: TurnRoster, rows: Callable[[str, TurnRoster
     # Fetched after the rows, which may have added a participant.
     matcher = roster.matcher()
     # The heads go first, so that a row keeps its own label where its head is also a name.
-    found = list(_head_spans(shown, recorder.labels))
+    found = list(_head_spans(shown.replace("\\", _HELD_BACKSLASH), recorder.labels))
     if matcher:
         found += _spans(marked, matcher)
     spans = _merged(found)

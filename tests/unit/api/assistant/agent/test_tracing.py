@@ -1433,6 +1433,15 @@ class TestShownText:
                 "Expert 1Expert 1",
                 id="reference inside, raw mark",
             ),
+            pytest.param(
+                [_ZDENKA],
+                "_Zd&#101;nka\u200eVymyslena_",
+                "_Expert 1Expert 1_",
+                id="italic, reference and raw mark",
+            ),
+            pytest.param(
+                [_ZDENKA], "_Zdenk\u24d0\u0301x_", "_Expert 1\u0301x_", id="italic, accented sign"
+            ),
             pytest.param([_ZDENKA], "\u2122Zdenka&#65;", "TMExpert 1A", id="sign and letter"),
             pytest.param(
                 [("Jan Horak", "CO\u2082 Analyst")],
@@ -1477,6 +1486,42 @@ class TestShownText:
         THEN it holds the label where the panel shows the name, and the rest decoded
         """
         assert tracing._mask_text(text, _experts(*experts)) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            pytest.param("a\\nZdenka said", "a\\nExpert 1 said", id="one backslash"),
+            pytest.param("a\\\\nZdenka said", "a\\\\nExpert 1 said", id="two backslashes"),
+            pytest.param("a\\\\\\\\nZdenka said", "a\\\\\\\\nExpert 1 said", id="four backslashes"),
+            pytest.param("a\\tZdenka", "a\\tExpert 1", id="tab"),
+            pytest.param("a\\rZdenka", "a\\rExpert 1", id="carriage return"),
+            pytest.param("\\nZdenka", "\\nExpert 1", id="at the start"),
+            pytest.param("C:\\new Zdenka", "C:\\new Expert 1", id="typed backslash and n"),
+            pytest.param("a\\n_Zdenka_", "a\\n_Expert 1_", id="italic after a break"),
+            pytest.param("a\\n&#90;denka", "a\\nExpert 1", id="reference after a break"),
+            pytest.param("a\\n\u00adZdenka", "a\\nExpert 1", id="soft hyphen after a break"),
+        ],
+    )
+    def test_a_name_right_after_an_escaped_line_break_is_hidden(self, text, expected):
+        """
+        GIVEN a roster, and a string whose line breaks are escaped, as in a repr, so that the
+            letter of a break stands right before a name
+        WHEN the string is masked
+        THEN the name has a label and nothing else changes
+        """
+        assert tracing._mask_text(text, _experts(_ZDENKA)) == expected
+
+    def test_a_position_that_holds_a_typed_backslash_and_n_is_still_found(self):
+        """
+        GIVEN a position that holds a typed backslash and n, written beside a sign
+        WHEN the string is masked
+        THEN the whole position has its placeholder
+        """
+        roster = _experts(("Jan Novak", "Unit\\nbeta"))
+
+        masked = tracing._mask_text("Unit\\nbeta&trade;", roster)
+
+        assert masked == "[position of Expert 1]TM"
 
     @pytest.mark.parametrize(
         "text",
@@ -1606,7 +1651,7 @@ class TestShownText:
             break is escaped twice, and after it, escaped once, a second block, both blocks
             only once decoded
         WHEN the string is masked
-        THEN the row that the deeper break gives, which holds the other one, has one label
+        THEN each row has a label of its own
         """
         text = (
             f"Number of opinions:&#32;1\\\\n- Stranger Unknown: {_VALUES}"
@@ -1615,7 +1660,36 @@ class TestShownText:
 
         masked = tracing._mask_text(text, _full_roster())
 
-        assert masked == f"Number of opinions: 1\\\\n- Expert 102: {_VALUES}"
+        assert masked == (
+            f"Number of opinions: 1\\\\n- Expert 102: {_VALUES}"
+            f"\\nNumber of opinions: 1\\n- Expert 101: {_VALUES}"
+        )
+
+    @pytest.mark.parametrize(
+        "roster", [TurnRoster, _full_roster], ids=["empty roster", "full roster"]
+    )
+    @pytest.mark.parametrize(
+        ("shallow", "deep"),
+        [("\\n", "\\\\n"), ("\n", "\\n")],
+        ids=["escaped breaks", "real shallow breaks"],
+    )
+    def test_the_rows_after_a_decoded_block_of_another_depth_are_read(self, roster, shallow, deep):
+        """
+        GIVEN blocks that are blocks only once decoded: one of the deeper depth, inside it one
+            of the shallower depth whose head holds a deeper break, and then the deeper
+            block's next row
+        WHEN the string is masked
+        THEN that row has a label
+        """
+        count = "Number of opinions:&#32;"
+        text = (
+            f"{count}2{deep}- foo{shallow}{count}1{shallow}- Al{deep}pha: {_VALUES}"
+            f"{shallow}junk: {_VALUES}{deep}- Zemlak: {_VALUES}"
+        )
+
+        masked = tracing._mask_text(text, roster())
+
+        assert "Zemlak" not in masked
 
     def test_a_row_past_the_roster_cap_in_a_decoded_block_is_labelled(self):
         """
