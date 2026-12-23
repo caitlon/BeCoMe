@@ -203,10 +203,21 @@ class TestConfidenceBar:
         # THEN only the track is present
         assert len(row._cellvalues[0][1].contents) == 1
 
-    def test_the_caption_states_the_share_as_a_percentage(self):
-        """The reader gets the share in words as well as in bar length."""
-        # GIVEN an error of a fifth of the scale
-        data = replace(_data(), max_error=20.0)
+    @pytest.mark.parametrize(
+        ("max_error", "agreement", "caption"),
+        [
+            (5.0, AgreementLevel.HIGH, "(5% of the scale)"),
+            (5.4, AgreementLevel.MODERATE, "(5.4% of the scale)"),
+            (10.4, AgreementLevel.LOW, "(10.4% of the scale)"),
+            (20.0, AgreementLevel.LOW, "(20% of the scale)"),
+        ],
+    )
+    def test_the_caption_states_the_share_as_a_percentage(
+        self, max_error: float, agreement: AgreementLevel, caption: str
+    ):
+        """The share is not rounded onto a bound, where it would contradict the badge."""
+        # GIVEN an error with the level it reads as on a 0-100 scale
+        data = replace(_data(agreement), max_error=max_error)
 
         # WHEN the bar is built
         row = PdfResultRenderer(get_palette(ReportTheme.LIGHT))._confidence_bar(
@@ -214,4 +225,4 @@ class TestConfidenceBar:
         )
 
         # THEN the caption names that share
-        assert "20%" in row._cellvalues[0][0].text
+        assert caption in row._cellvalues[0][0].text
