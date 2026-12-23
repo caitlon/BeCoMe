@@ -216,7 +216,7 @@ class TestConfidenceBar:
     def test_the_caption_states_the_share_as_a_percentage(
         self, max_error: float, agreement: AgreementLevel, caption: str
     ):
-        """The share carries two decimals, as the other numbers of the report do."""
+        """The share keeps at most two decimals and drops trailing zeros."""
         # GIVEN an error with the level it reads as on a 0-100 scale
         data = replace(_data(agreement), max_error=max_error)
 
