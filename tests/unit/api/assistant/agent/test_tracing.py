@@ -1772,6 +1772,32 @@ class TestShownText:
         assert "Alice" not in masked
         assert "Bob" not in masked
 
+    @pytest.mark.parametrize(
+        ("count_line", "line_break", "outer_break"),
+        [
+            ("Number of opinions:&#32;", "\\n", "\n"),
+            ("Number of opinions: ", "&#10;", "\\n"),
+        ],
+        ids=["count line shown as one", "line breaks shown as such"],
+    )
+    def test_a_decoded_block_with_text_after_its_last_row_is_masked_whole(
+        self, count_line, line_break, outer_break
+    ):
+        """
+        GIVEN a line under a count line that quotes a block of two rows with words after them,
+            where only the shown text has the count line or the line breaks
+        WHEN the string is masked
+        THEN both rows are hidden
+        """
+        quoted = _rows("Alice Moore", "Bob Green", count_line=count_line)
+        quoted = f"{quoted}\n... and 3 more opinions".replace("\n", line_break)
+        text = f"Number of opinions: 1{outer_break}- note{line_break}{quoted}"
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert "Alice" not in masked
+        assert "Bob" not in masked
+
     def test_the_text_between_a_row_mark_and_values_on_another_line_stays(self):
         """
         GIVEN an escaped line break in a block, and after it a line of real ones whose last
