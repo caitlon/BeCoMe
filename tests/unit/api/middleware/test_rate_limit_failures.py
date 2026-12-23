@@ -332,6 +332,32 @@ class TestTheEndOfAnOutage:
         assert len(returns) > 100
         assert _events(records) == ["rate_limit_store_down"]
 
+    def test_a_count_that_ends_after_the_store_has_dropped_is_no_end_of_the_outage(
+        self, client, limiter, records, monkeypatch
+    ):
+        """
+        GIVEN a request whose count the store has taken, and whose answer is still on its way
+        WHEN the store fails for another request before that answer arrives
+        THEN the log has the start of the outage and no end
+        """
+        waiting = [True]
+
+        def count(*_args: object, **_kwargs: object) -> int:
+            if not waiting:
+                raise redis.ConnectionError(MARKER)
+            waiting.clear()
+            with ThreadPoolExecutor(1) as pool:
+                pool.submit(client.get, "/ping").result()
+            return 1
+
+        monkeypatch.setattr(limiter._storage, "incr", count)
+        # One limit, so the answer that was on its way is the last count of its request.
+        monkeypatch.setattr(limiter, "_default_limits", limiter._default_limits[:1])
+
+        client.get("/ping")
+
+        assert _events(records) == ["rate_limit_store_down"]
+
     def test_a_store_that_comes_and_goes_every_second_writes_two_records_a_minute(self, records):
         """
         GIVEN a store that fails and counts again every second for two and a half minutes
@@ -343,8 +369,8 @@ class TestTheEndOfAnOutage:
 
         for second in range(150):
             now[0] = float(second)
-            log.store_changed(down=True)
-            log.store_changed(down=False)
+            log.store_failed()
+            log.store_counted(log.failures)
 
         pair = ["rate_limit_store_down", "rate_limit_store_recovered"]
         assert _events(records) == pair * 3

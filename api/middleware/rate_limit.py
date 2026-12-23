@@ -66,6 +66,8 @@ class LimiterLog(logging.Filter):
         self._happened: Counter[str] = Counter()
         self._store_down = False
         self._written_store_down = False
+        # How often the store has failed since the process started.
+        self.failures = 0
 
     def _take(self, kind: str) -> int | None:
         """Ask to write a record of one kind. The caller holds the lock.
@@ -85,20 +87,30 @@ class LimiterLog(logging.Filter):
             self._happened[kind] += 1
             return self._take(kind)
 
-    def store_changed(self, *, down: bool) -> None:
-        """Remember where the limits are counted from now on, and write it.
+    def _turn(self, *, down: bool) -> None:
+        """Remember where the limits are counted from now on. The caller holds the lock."""
+        if down != self._store_down:
+            self._store_down = down
+            self._happened[self._store_event(down)] += 1
 
-        :param down: True, inside the ``except`` that handles it, when the store has failed; false
-            when it has counted a request.
-        """
-        if not down and not self._store_down:
-            self.write_store_change()
-            return
+    def store_failed(self) -> None:
+        """Write that the store has failed. Call it while handling the exception."""
         with self._lock:
-            if down != self._store_down:
-                self._store_down = down
-                self._happened[self._store_event(down)] += 1
-        self.write_store_change(failing=down)
+            self.failures += 1
+            self._turn(down=True)
+        self.write_store_change(failing=True)
+
+    def store_counted(self, failures_before: int) -> None:
+        """Write that the store counts again, if it has just been down.
+
+        :param failures_before: What ``failures`` was before the count. When it has grown since,
+            the store failed after it took this count, and the count says nothing about it now.
+        """
+        if self._store_down:
+            with self._lock:
+                if self.failures == failures_before:
+                    self._turn(down=False)
+        self.write_store_change()
 
     @staticmethod
     def _store_event(down: bool) -> str:
@@ -153,7 +165,7 @@ class LimiterLog(logging.Filter):
             return False
         if record.msg == _SLOWAPI_STORE_DOWN:
             # slowapi logs it inside its ``except`` and leaves the exception out.
-            self.store_changed(down=True)
+            self.store_failed()
             return False
         reported = str(reduce_foreign_record(record).msg)
         if (unwritten := self._due(reported)) is not None:
@@ -220,6 +232,7 @@ class FallbackLimiter(Limiter):
             # slowapi's own repeat, from inside its ``except``.
             self._repeat_in_memory(request, endpoint_func, in_middleware)
             return
+        failures_before = _limiter_log.failures
         self._check.running, self._check.in_store = True, False
         try:
             super()._check_request_limit(request, endpoint_func, in_middleware)
@@ -231,7 +244,7 @@ class FallbackLimiter(Limiter):
             self._check.running = False
             # False after a repeat in memory, and for an exempt route, which counts nothing.
             if self._check.in_store:
-                _limiter_log.store_changed(down=False)
+                _limiter_log.store_counted(failures_before)
             else:
                 _limiter_log.write_store_change()
 
