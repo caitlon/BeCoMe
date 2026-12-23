@@ -305,6 +305,17 @@ a marker may still be forming in it, and a bracket that never closes holds the r
 until the end, so a marker is never sent in part. The checks still run on the text the model wrote,
 and the system prompt is the same in both states.
 
+The answer loses its invisible characters (`api/utils/invisible.py`), and also the HTML character
+references to them, such as `&#8203;`, `&#x202E;` or `&shy;`, in the finished answer and in every
+streamed piece, so the panel and an API client read the same text
+(`api/assistant/agent/character_references.py`). The server removes such a reference wherever it
+stands, in code and HTML too. A reference to a form feed or a carriage return becomes a space, a name
+that also has a visible character, such as `&caps;`, keeps that character, and any other reference,
+such as `&amp;`, `&#9;` or `&#10;`, stays as written. Where the text around a removed one could form
+another such reference, a space stays between the two halves, and such a reference that only the
+removal of a tag or a citation completes leaves U+FFFD. The stream holds back only what may still become
+such a reference.
+
 The model reads reference text inside the tags `<docs>`, `<project_data>` and `<earlier_answer>`,
 and sometimes writes them into its answer. Whatever the setting, the tags are removed from the
 answer and from every streamed piece (`api/assistant/agent/wrapper_tags.py`), and the text between
@@ -660,7 +671,8 @@ a position the model translates or paraphrases; a few words of a long position q
 position is found only as a whole phrase); of a stranger's name that a block shows cut, a last
 word of fewer than four letters and whatever the cut hid (the rest of a word, or the words after
 it); a name split between two strings of a run; a name behind a reference that is encoded twice
-(`&amp;#90;`); a name typed as one word with other letters or digits (`Novakx`); a name inside an e-mail
+(`&amp;#90;`); a name or a position typed as one word with other
+letters or digits (`Novakx`); a name inside an e-mail
 address, where a lower-case word of fewer than five letters stays (a name stored as `Jana` is
 matched only with its capital, so `jana.novakova@example.com` becomes
 `jana.Expert 1@example.com`); a name in the history that belongs to a project the turn did not

@@ -1,8 +1,17 @@
 """Tests for the character references of an answer that the chat panel decodes."""
 
+from html.entities import html5
+
 import pytest
 
-from api.assistant.agent.character_references import Reference, as_shown, find_references
+from api.assistant.agent.character_references import (
+    InvisibleReferenceFilter,
+    Reference,
+    as_shown,
+    find_references,
+    remove_invisible_references,
+)
+from api.utils.invisible import strip_invisible
 from tests.shared.timing import assert_linear_time
 
 _FFFD = "\ufffd"
@@ -165,3 +174,231 @@ def test_writing_a_text_as_shown_takes_linear_time(unit):
     THEN the time per character stays about the same
     """
     assert_linear_time(lambda size: unit * size, 160_000, as_shown)
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("&#8238;91.41&#8236;", "91.41"),
+        ("&#x202E;91.41&#x202C;", "91.41"),
+        ("a&#8294;b&#8297;", "ab"),
+        ("a&#x2066;b&#X2069;", "ab"),
+        ("a&#8203;b", "ab"),
+        ("a&#x200B;b", "ab"),
+        ("a&ZeroWidthSpace;b", "ab"),
+        ("a&#173;b", "ab"),
+        ("a&#xAD;b", "ab"),
+        ("a&shy;b", "ab"),
+        ("a&lrm;b&rlm;c", "abc"),
+        ("`x&#x200B;y`", "`xy`"),
+        ("```\n&shy;\n```", "```\n\n```"),
+        ('<b title="&shy;">', '<b title="">'),
+        ("\\&#8203;x", "\\x"),
+        ("a&#12;b", "a b"),
+        ("a&#13;b", "a b"),
+        ("a&#xD;b", "a b"),
+        ("A &caps; B &vsubne;", "A \u2229 B \u228a"),
+    ],
+)
+def test_a_reference_to_an_invisible_character_is_taken_out(text, expected):
+    """
+    GIVEN a reference to a character that renders as nothing, in text, in code, in HTML or after
+          a backslash
+    WHEN the references are removed
+    THEN it goes, a whitespace control becomes a space and a name keeps its visible characters
+    """
+    assert remove_invisible_references(text) == expected
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "&#9;",
+        "&#10;",
+        "&NewLine;",
+        "&Tab;",
+        "&amp;",
+        "&amp;#8203;",
+        "&#133;",
+        "&#0;",
+        "&#55;",
+        "&nbsp;",
+        "&ThickSpace;",
+        "&foo;",
+        "&#8203",
+        "&#00000008203;",
+        "&#x000000AD;",
+        "a & b",
+    ],
+)
+def test_a_reference_that_shows_something_stays_as_written(text):
+    """
+    GIVEN a reference to a character that strip_invisible leaves, or a text that is no reference
+    WHEN the references are removed
+    THEN it stays as it was written
+    """
+    assert remove_invisible_references(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("&#8&#8203;203;", "&#8 203;"),
+        ("&#x&shy;200B;", "&#x 200B;"),
+        ("&#&#8203;8203;", "&# 8203;"),
+        ("&&shy;#8203;", "& #8203;"),
+        ("&NegativeVeryThinSpace&shy;;", "&NegativeVeryThinSpace ;"),
+        ("&#8&#8203;&#8203;203;", "&#8 203;"),
+        ("&#8&#8&#8203;203;203;", "&#8&#8 203;203;"),
+        ("&#8&#12;203;", "&#8 203;"),
+        ("&sh&ZeroWidthSpace;y;", "&sh y;"),
+        ("&ampersand;&#8203;x", "&ampersand;x"),
+        ("R&D &#8203;x", "R&D x"),
+    ],
+)
+def test_taking_a_reference_out_leaves_no_reference_to_an_invisible_character(text, expected):
+    """
+    GIVEN a reference to an invisible character inside an unfinished one, nested ones too
+    WHEN the references are removed
+    THEN a space keeps the two halves apart where they could still make such a reference
+    """
+    assert remove_invisible_references(text) == expected
+    assert remove_invisible_references(expected) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [("R&D&shy;s", "R&Ds"), ("AT&T&#8203;s", "AT&Ts"), ("&am&shy;p;", "&amp;")],
+)
+def test_no_space_stays_where_the_halves_could_only_show_something(text, expected):
+    """
+    GIVEN a reference to an invisible character after text that can make no reference to one
+    WHEN the references are removed
+    THEN its two sides join with nothing between them
+    """
+    assert remove_invisible_references(text) == expected
+
+
+def test_a_filter_that_keeps_apart_leaves_a_replacement_character():
+    """
+    GIVEN a filter whose removed references keep the text around them apart
+    WHEN it reads references to invisible characters, whitespace and visible ones
+    THEN only the removed ones become U+FFFD, and a name keeps its visible characters
+    """
+    words = InvisibleReferenceFilter(keeps_apart=True)
+
+    shown = words.feed("a&#8203;b&#12;c&amp;d&caps;e") + words.finish()
+
+    assert shown == f"a{_FFFD}b{_FFFD}c&amp;d\u2229e"
+
+
+@pytest.mark.parametrize("keeps_apart", [False, True])
+def test_no_reference_left_shows_an_invisible_character(keeps_apart):
+    """
+    GIVEN each HTML name whose text holds an invisible character
+    WHEN its reference is removed, alone and around a partial reference
+    THEN no invisible character is left, and reading the text again changes nothing
+    """
+    for name, value in html5.items():
+        if not name.endswith(";") or strip_invisible(value) == value:
+            continue
+        for text in (f"&{name}", f"a&#8&{name}203;", f"&{name[:2]}&shy;{name[2:]}&{name}"):
+            shown = remove_invisible_references(text, keeps_apart=keeps_apart)
+            assert not [r for r in find_references(shown, every=True) if _changes(r.shown)], text
+            assert remove_invisible_references(shown, keeps_apart=keeps_apart) == shown, text
+
+
+def _changes(characters: str) -> bool:
+    """Tell whether strip_invisible changes characters."""
+    return strip_invisible(characters) != characters
+
+
+_ADVERSARIAL = [
+    "&#8&#8203;203;",
+    "&#8&#8&#8203;203;203;",
+    "&am&shy;p;",
+    "&sh&ZeroWidthSpace;y;",
+    "R&D&shy;s &NegativeVeryThinSpace&shy;;",
+    "x&#13;&#x202E;y&caps;z",
+    "a&ZeroWidthSpace;b R&D &",
+    "&#0000008203;&#x0000AD;&#8203",
+]
+
+
+@pytest.mark.parametrize("keeps_apart", [False, True])
+@pytest.mark.parametrize("text", _ADVERSARIAL)
+def test_the_pieces_of_a_cut_text_join_to_the_whole(text, keeps_apart):
+    """
+    GIVEN a text with partial references and references to invisible characters
+    WHEN it is cut in two at every index, and into single characters
+    THEN the pieces let out join to what the whole text gives
+    """
+    whole = remove_invisible_references(text, keeps_apart=keeps_apart)
+    cuts = [[text[:index], text[index:]] for index in range(len(text) + 1)]
+    for pieces in [*cuts, list(text)]:
+        words = InvisibleReferenceFilter(keeps_apart=keeps_apart)
+        shown = "".join(words.feed(piece) for piece in pieces) + words.finish()
+        assert shown == whole, pieces
+
+
+@pytest.mark.parametrize(
+    ("pieces", "returned", "rest"),
+    [
+        (["a &", " b"], ["a ", "& b"], ""),
+        (["R&D", " is"], ["R&D", " is"], ""),
+        (["x &amp", "; y"], ["x &amp", "; y"], ""),
+        (["x &amp; y"], ["x &amp; y"], ""),
+        (["&nb", "sp;"], ["&nb", "sp;"], ""),
+        (["x &#", "82", "03; y"], ["x ", "", " y"], ""),
+        (["x &sh", "y; y"], ["x ", " y"], ""),
+        (["x &#x2", " y"], ["x ", "&#x2 y"], ""),
+        (["x &#12345678"], ["x &#12345678"], ""),
+        (["x &z", "wj"], ["x ", ""], "&zwj"),
+    ],
+)
+def test_text_is_held_back_only_while_it_may_still_change(pieces, returned, rest):
+    """
+    GIVEN an answer whose pieces end in ampersands and partial references
+    WHEN they are fed in turn
+    THEN each feed returns all that a later character cannot change
+    """
+    words = InvisibleReferenceFilter()
+
+    assert [words.feed(piece) for piece in pieces] == returned
+    assert words.finish() == rest
+
+
+@pytest.mark.parametrize(
+    ("unit", "size"),
+    [
+        ("&", 160_000),
+        ("&#8", 80_000),
+        ("&#8203;", 40_000),
+        ("&#8&#8203;", 30_000),
+        ("a" * 100 + "&shy;", 20_000),
+    ],
+    ids=["ampersands", "partial", "removed", "joining", "long-gaps"],
+)
+def test_removing_references_takes_linear_time(unit, size):
+    """
+    GIVEN a text of many ampersands, partial references or references to invisible characters
+    WHEN it grows sixteen times
+    THEN the time per character stays about the same
+    """
+    assert_linear_time(lambda n: unit * n, size, remove_invisible_references)
+
+
+def _fed_one_by_one(text: str) -> str:
+    """Feed a text one character at a time and return what comes out."""
+    words = InvisibleReferenceFilter()
+    return "".join([words.feed(char) for char in text]) + words.finish()
+
+
+@pytest.mark.parametrize("unit", ["&", "&#8", "&#8203;", "&aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
+def test_removing_references_piece_by_piece_takes_linear_time(unit):
+    """
+    GIVEN a text fed to the filter one character at a time
+    WHEN it grows sixteen times
+    THEN the time per character stays about the same
+    """
+    assert_linear_time(lambda n: unit * (n // len(unit)), 80_000, _fed_one_by_one)

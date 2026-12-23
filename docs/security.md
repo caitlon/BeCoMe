@@ -596,7 +596,8 @@ Text a model writes reaches the browser only through the optional assistant pane
 renders answers with react-markdown limited to an element allowlist (`p`, `strong`, `em`,
 `ul`, `ol`, `li`, `code`, `br`, and `h1` to `h6` re-rendered as semibold paragraphs, with
 `unwrapDisallowed`), loads no raw-HTML plugin, and turns a source into a link only when its URL
-is `https://`.
+is `https://`. The server removes invisible formatting characters from an answer, also those
+written as HTML character references, before the panel or an API client gets it.
 
 ## Configuration and profiles
 

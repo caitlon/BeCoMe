@@ -24,6 +24,10 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AnyMessage, HumanMessage
 from langsmith.run_trees import RunTree
 
+from api.assistant.agent.character_references import (
+    InvisibleReferenceFilter,
+    remove_invisible_references,
+)
 from api.assistant.agent.checks import (
     CitationStreamFilter,
     NumberCheck,
@@ -155,13 +159,14 @@ def _shown_text(text: str, source_numbers: Collection[int] | None) -> str:
 
     :param text: The answer as the generator wrote it.
     :param source_numbers: The source numbers of the turn when sources are hidden, else None.
-    :return: The text without invisible characters and wrapper tags and, when sources are
-        hidden, without citations, and without the tags that removing them joined.
+    :return: The text without invisible characters, references to them and wrapper tags and,
+        when sources are hidden, without citations, and without the tags and references that
+        removing them joined. Such a joined reference leaves U+FFFD.
     """
-    tagless = remove_wrapper_tags(strip_invisible(text))
-    if source_numbers is None:
-        return tagless
-    return remove_wrapper_tags(remove_citations(tagless, source_numbers))
+    tagless = remove_wrapper_tags(remove_invisible_references(strip_invisible(text)))
+    if source_numbers is not None:
+        tagless = remove_wrapper_tags(remove_citations(tagless, source_numbers))
+    return remove_invisible_references(tagless, keeps_apart=True)
 
 
 def _is_blank_answer(text: str, source_numbers: Collection[int] | None = None) -> bool:
@@ -248,8 +253,11 @@ class _StreamText:
     Each piece loses its invisible characters. A carriage return that ends a piece is held
     back and put before the next one, so that a ``\\r\\n`` cut in two still gives one line
     break, exactly as for the whole answer. The text then goes through the filter that removes
-    the wrapper tags, then the citation filter, when there is one, and then, because removing
-    a citation can join the two halves of a tag (``<d[1]ocs>``), the tag filter again.
+    the references to invisible characters, the filter that removes the wrapper tags, then the
+    citation filter, when there is one, and then, because removing a citation can join the two
+    halves of a tag (``<d[1]ocs>``), the tag filter again. Last comes a second reference filter,
+    because removing a tag or a citation can join the two halves of a reference
+    (``&#8[1]203;``). It leaves U+FFFD, which cannot complete a tag or a citation in turn.
 
     :param citation_filter: The filter that removes citations, or None when sources are shown.
     """
@@ -257,6 +265,8 @@ class _StreamText:
     def __init__(self, citation_filter: CitationStreamFilter | None) -> None:
         """Start with no text read."""
         self._filter = citation_filter
+        self._references = InvisibleReferenceFilter()
+        self._references_again = InvisibleReferenceFilter(keeps_apart=True)
         self._tags = WrapperTagStreamFilter()
         self._tags_again = WrapperTagStreamFilter()  # Used only after the citation filter.
         self._held_return = ""  # A raw carriage return that ended the last piece.
@@ -279,19 +289,25 @@ class _StreamText:
             nothing, so it releases nothing here.
         """
         text = self._pass("\n") if self._held_return else ""
-        if self._filter is None:
-            return text + self._tags.finish()
-        text += self._again(self._filter.feed(self._tags.finish()))
-        return text + self._again(self._filter.finish()) + self._tags_again.finish()
+        text += self._after_references(self._references.finish())
+        rest = self._tags.finish()
+        if self._filter is not None:
+            rest = self._again(self._filter.feed(rest))
+            rest += self._again(self._filter.finish()) + self._tags_again.finish()
+        return text + self._references_again.feed(rest) + self._references_again.finish()
 
     def _pass(self, text: str) -> str:
-        """Run text through the tag filter, then the citation filter and the tag filter again."""
+        """Run text through every filter, in order."""
+        return self._after_references(self._references.feed(text)) if text else text
+
+    def _after_references(self, text: str) -> str:
+        """Run text that left the first reference filter through the filters after it."""
         if not text:
             return text
         text = self._tags.feed(text)
-        if self._filter is None:
-            return text
-        return self._again(self._filter.feed(text))
+        if self._filter is not None:
+            text = self._again(self._filter.feed(text))
+        return self._references_again.feed(text)
 
     def _again(self, text: str) -> str:
         """Run text that left the citation filter through the second tag filter."""
@@ -433,9 +449,9 @@ class AssistantService:
         The `hybrid` and `agent` modes yield no text, only the final response. The time of the first
         piece is the turn's time to first token. The deadline bounds each wait for the model's
         next piece, and the turn as a whole, because it is one point in time. Every piece goes
-        through :class:`_StreamText` before it is shown: it loses its invisible characters, a
-        carriage return that ends it waits for the next piece, and the citation filter and the
-        wrapper tag filter read it.
+        through :class:`_StreamText` before it is shown: it loses its invisible characters and
+        the references to them, a carriage return that ends it waits for the next piece, and the
+        citation filter and the wrapper tag filter read it.
 
         :param turn: What :meth:`prepare` built.
         :return: Pieces of answer text, then the response as the last item.
@@ -539,7 +555,7 @@ class AssistantService:
         """
         ctx, usage = turn.ctx, generated.usage
         # The tags go first, so that the checks read what the user reads: ``2<docs>3`` is 23.
-        text = remove_wrapper_tags(strip_invisible(generated.text))
+        text = _shown_text(generated.text, None)
         sources = ctx.sources.refs()
         cited = cited_numbers(text)
         source_numbers = {source.n for source in sources}

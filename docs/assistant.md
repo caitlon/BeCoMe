@@ -292,7 +292,9 @@ without calling any model.
 
 Invisible formatting characters, such as zero-width spaces and text-direction overrides, are
 removed from the answer before the checks and before it is shown, and from the passages and the
-project data the model reads, so that they cannot hide a number or split one in two.
+project data the model reads, so that they cannot hide a number or split one in two. The answer
+loses them also when it writes them as HTML character references, such as `&#8203;` or `&#x202E;`,
+both in the panel and for a client of the API.
 
 The tags that mark reference text for the model (`<docs>`, `<project_data>`, `<earlier_answer>`)
 are removed from the answer as well, wherever the model wrote them, and the text between them
