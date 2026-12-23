@@ -389,9 +389,9 @@ A minus is a hyphen, the minus sign U+2212 or one of the dashes and hyphens that
 it: U+2010 to U+2015 (the en and em dash among them), U+02D7, U+207B, U+2796, U+FE58, U+FE63 and
 U+FF0D. One currency may stand between it and the number: a sign (an escaped `\$` included), a
 listed name, or a dollar with its letters (`US$`, and the same with CA, AU, NZ, HK, A, C, R and S).
-Blanks may follow it, a line break within one paragraph among them, so `-$5`, `-€ 5`, `-Kč 5`,
-`-US$5` and `**-$5**` report -5. A blank right after the minus makes it punctuation, so `x – 5` and
-`x - $5` hold no sign.
+Blanks may follow it, a line break within one paragraph or HTML block among them, so `-$5`, `-€ 5`,
+`-Kč 5`, `-US$5` and `**-$5**` report -5. A blank right after the minus makes it punctuation, so
+`x – 5` and `x - $5` hold no sign.
 
 The name of a currency is read as a currency sign is: `Kč-5`, `EUR-5`, `[1] EUR-5` and `US$-5` are
 -5; `5 Kč-7 Kč`, `5 Kč–7`, `3 Kč-Kč 5` and `US$3-US$5` are ranges; `5 Kč-7` reads -7, as `5 €-7`
@@ -425,8 +425,9 @@ tag or an autolink and after a backslash. A decoded character is text for the ch
 check, not a citation, so the panel draws no marker for it. An answer that shows a reference as
 written is also read with every reference decoded, and a number that either reading finds
 unsupported is reported. markdown-it and the panel read a few odd shapes differently, and this way a
-reference that only the panel decodes is still checked. The cost is a warning about a number that is
-shown as a reference, in code for example. A reference to a character that changes the direction of
+reference that only the panel decodes is still checked. After an HTML block that has no end of its own
+and may go on further for the panel (`<!--` in a list item), the references are read as written too.
+The cost is a warning about a number that is shown as a reference, in code for example. A reference to a character that changes the direction of
 text is read both ways too, because the browser may draw the digits around it as one number or in
 another order.
 

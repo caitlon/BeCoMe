@@ -187,6 +187,7 @@ class TestReferencesAfterAnOpenBlockOfHtml:
             "- <!a\n\n  ",
             "- <!A\n\n  ",
             "- <!--\n\n  ",
+            "- <![CDATA[\n\n  ",
             "- <pre>\n\n  ",
             "- <pre></b>\n\n  ",
             "1. <?a\n\n   ",

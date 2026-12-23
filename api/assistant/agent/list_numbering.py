@@ -141,7 +141,7 @@ _ONLY_MARKERS = re.compile(r"(?:[ \t]*(?:>|[-+*]|[0-9]{1,9}[.)]))+\Z")
 # What a line starts with, once its quote and list marks are off, when a parser may take it for the
 # start of an HTML block of any kind: ``<`` and a letter, ``/``, ``!`` or ``?``, but not an
 # autolink that starts with a letter (``<https://a.example>``, ``<a@b.c>``), which is a paragraph
-# with a link for both parsers.
+# for both parsers.
 _AUTOLINK = (
     r"[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\x00-\x20<>]*>"
     r"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
