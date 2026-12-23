@@ -35,9 +35,9 @@ jobs:
   # mypy reports zero off its cache; the rest was setup and the frontend checks.
   # Split, the two run side by side and the gate is as long as the slower one.
   #
-  # Every job carries timeout-minutes, at least three times its longest run over the
-  # last 27 runs (`Tests / Python` 6.3 min, the rest under 4), so a stalled step fails in
-  # minutes instead of holding the runner and the required Check for six hours.
+  # Every job carries timeout-minutes, at least three times its longest run over the last
+  # 27 green runs (2026-12-23: `Tests / Python` 17.7 min, the rest under 6), so a stalled
+  # step fails within the hour instead of holding the required Check for six hours.
   lint-python:
     name: Quality / Lint Python
     runs-on: ubuntu-24.04
@@ -208,7 +208,7 @@ jobs:
     name: Tests / Python
     runs-on: ubuntu-24.04
     needs: lint
-    timeout-minutes: 20
+    timeout-minutes: 60
     env:
       SECRET_KEY: test-secret-key-for-ci
 
