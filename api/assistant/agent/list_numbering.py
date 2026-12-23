@@ -1168,14 +1168,15 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
     A number is numbering where the panel shows list numbering (see :class:`_ListReader`), and a
     title number is numbering by the same kind of rule on a chain of its own: it is 1, or equals
     or is one more than the number of the last title that counted (see :func:`_title_number`).
-    Only a title that counted moves the chain, so a number the check reports (``**7.** Million``)
-    never makes the next one numbering, and neither does a number kept whole because a dotted
-    date starts at it (``## 1. 2. 2027``), which is left for the check like any other. There is
-    one title chain for the whole answer: headings and bold titles share it, whatever they sit
-    in, and the list chains never mix with it. A block too long to be read for a title ends it. A list chain is keyed by the number of quotes and
-    of items around a list, not by the item it sits in, so lists in two items of the same depth
-    share one. Both are design choices: what a shared chain can wrongly skip is a number equal to
-    the last one or one more.
+    Only a title that counted moves the chain, so a number the check reports
+    (``**7.** Million``) never makes the next one numbering, and neither does a number kept
+    whole because a dotted date starts at it (``## 1. 2. 2027``), which is left for the check
+    like any other. There is one title chain for the whole answer: headings and bold titles
+    share it, whatever they sit in, and the list chains never mix with it. A block too long to
+    be read for a title ends it. A list chain is keyed by the number of quotes and of items
+    around a list, not by the item it sits in, so lists in two items of the same depth share
+    one. Both are design choices: what a shared chain can wrongly skip is a number equal to the
+    last one or one more.
 
     From the first line that may start an HTML block (``<`` and a letter, ``/``, ``!`` or ``?``,
     after the quote and list marks) to the end of the answer, nothing is numbering. The two
