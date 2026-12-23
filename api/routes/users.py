@@ -48,6 +48,7 @@ from api.openapi_responses import (
     STORE_UNAVAILABLE,
     UNREADABLE_BODY,
     Refusal,
+    binary_content,
     refusals,
 )
 from api.schemas.auth import (
@@ -96,10 +97,7 @@ _PASSWORD_CONFIRMATION = (
 )
 
 # The photo is served as it was uploaded, so as one of the types an upload may have.
-_PHOTO_CONTENT: dict[str, dict[str, object]] = {
-    content_type: {"schema": {"type": "string", "format": "binary"}}
-    for content_type in sorted(validation.ALLOWED_CONTENT_TYPES)
-}
+_PHOTO_CONTENT = binary_content(sorted(validation.ALLOWED_CONTENT_TYPES))
 
 
 def _verify_current_password(

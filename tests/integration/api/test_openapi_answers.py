@@ -1,7 +1,6 @@
 """The observer of ``tests/api_answer_guard.py`` sees what the document leaves out.
 
-Each test makes the app answer something the document does not declare and reads the violation,
-which it takes itself, so the fixture that would fail the test finds nothing.
+A test takes the violation it provokes, so the fixture that would fail it finds nothing.
 """
 
 from uuid import uuid4
@@ -11,10 +10,12 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.testclient import TestClient
 
 from api.dependencies import require_project_member
+from api.exceptions import InvitationNotFoundError
 from tests import api_answer_guard
 from tests.integration.api.conftest import auth_header, register_and_login
 from tests.unit.api.route_table import iter_api_routes
 
+pytest_plugins = ["pytester"]
 _PROJECT_PATH = "/api/v1/projects/{project_id}"
 
 
@@ -52,8 +53,9 @@ def test_an_answer_of_a_removed_declaration_is_a_violation(client, monkeypatch):
         (HTTPException(404, detail={"reason": "gone"}), "none of the declared shapes"),
         (HTTPException(404, detail="gone", headers={"content-type": "text/plain"}), "content type"),
         (HTTPException(418, detail="teapot"), "status not declared"),
+        (InvitationNotFoundError(), "code 'invitation_not_found' not declared"),
     ],
-    ids=["wrong-body", "wrong-content-type", "undeclared-status"],
+    ids=["wrong-body", "wrong-content-type", "undeclared-status", "undeclared-code"],
 )
 def test_an_answer_the_document_does_not_describe_is_a_violation(client, answer, problem):
     """
@@ -95,3 +97,37 @@ def test_a_route_of_a_test_is_not_checked():
     # THEN
     assert status == 418
     assert api_answer_guard.take_violations() == []
+
+
+_INNER_CONFTEST = "from tests.integration.api.conftest import _every_answer_is_declared  # noqa\n"
+_INNER_TESTS = """
+from fastapi import HTTPException
+from fastapi.testclient import TestClient
+
+from api.current_user import get_current_user
+from tests.integration.api.conftest import create_test_app
+
+def teapot():
+    raise HTTPException(418)
+
+def test_bad():
+    app = create_test_app()
+    app.dependency_overrides[get_current_user] = teapot
+    TestClient(app).get("/api/v1/users/me")
+
+def test_clean():
+    TestClient(create_test_app()).get("/api/v1/health")
+"""
+
+
+def test_a_test_that_got_an_undeclared_answer_fails(pytester):
+    """GIVEN a bad and a clean test, WHEN they run with the fixture, THEN only the bad one fails."""
+    pytester.makeconftest(_INNER_CONFTEST)
+    pytester.makepyfile(_INNER_TESTS)
+
+    result = pytester.runpytest_inprocess(
+        "-p", "no:cacheprovider", "-o", "asyncio_default_fixture_loop_scope=function"
+    )
+
+    result.assert_outcomes(passed=2, errors=1)
+    result.stdout.fnmatch_lines(["*undeclared answer(s):*", "GET /api/v1/users/me -> 418: *"])

@@ -1,6 +1,7 @@
 """Pytest fixtures and helpers for API integration tests."""
 
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
 
 # The suite never inherits a developer's local switch from .env or the shell; a test
@@ -41,6 +42,7 @@ from api.services.email_policy import EmailAddressPolicy
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
 from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
+from tests import api_answer_guard
 from tests.shared.helpers import (  # noqa: F401
     DEFAULT_TEST_PASSWORD,
     auth_header,
@@ -61,6 +63,18 @@ _OFFLINE_EMAIL_POLICY = EmailAddressPolicy(
     resolver=dns.asyncresolver.Resolver(configure=False),
     mx_check_enabled=False,
 )
+
+
+api_answer_guard.install()
+
+
+@pytest.fixture(autouse=True)
+def _every_answer_is_declared() -> Iterator[None]:
+    """Fail a test whose client got an answer the OpenAPI document does not declare."""
+    api_answer_guard.take_violations()  # What a unit test left behind is not this tier's.
+    yield
+    if found := api_answer_guard.take_violations():
+        pytest.fail("undeclared answer(s):\n" + "\n".join(found), pytrace=False)
 
 
 def create_test_app() -> FastAPI:

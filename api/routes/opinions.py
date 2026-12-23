@@ -21,7 +21,14 @@ from api.dependencies import (
 )
 from api.exceptions import OpinionNotFoundError, ProjectNotFoundError, ValuesOutOfRangeError
 from api.middleware.rate_limit import LIMIT_STANDARD, LIMIT_WRITE, limiter
-from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, Refusal, refusals
+from api.openapi_responses import (
+    CSRF_REFUSED,
+    RATE_LIMITED,
+    UNREADABLE_BODY,
+    Refusal,
+    binary_content,
+    refusals,
+)
 from api.pagination import PaginationParams
 from api.schemas.calculation import CalculationResultResponse, FuzzyNumberOutput
 from api.schemas.opinion import OpinionCreate, OpinionResponse
@@ -43,11 +50,8 @@ router = APIRouter(prefix="/api/v1/projects", tags=["opinions"], responses=refus
 
 _NOTHING_TO_EXPORT = "No calculation result to export"
 
-# One schema per format of ExportFormat, the media types its renderers answer with.
-_EXPORT_CONTENT: dict[str, dict[str, object]] = {
-    media_type: {"schema": {"type": "string", "format": "binary"}}
-    for media_type in ("application/pdf", "text/csv")
-}
+# The media types the renderers of ExportFormat answer with.
+_EXPORT_CONTENT = binary_content(("application/pdf", "text/csv"))
 
 
 @router.get(

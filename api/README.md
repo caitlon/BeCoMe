@@ -319,7 +319,7 @@ so responses stay bounded. `offset` must be at most 2147483647 (`MAX_OFFSET`); a
 answers 422, while an oversized `limit` is clamped to the page maximum. The GDPR export is the
 one exception: it always returns the full dataset.
 
-**Errors.** A refusal is `{"detail": "..."}`, with a `code` where a client has to branch on it. A request that fails validation gets a list under `detail`, and the rate limiter's 429 is `{"error": "..."}`. The OpenAPI document declares every answer of every operation, a 500 aside.
+**Errors.** A refusal is `{"detail": "..."}`, with a `code` where a client has to branch on it. A request the schema rejects gets a 422 with a list under `detail`, a domain 422 sends a string there like any refusal, and the rate limiter's 429 is `{"error": "..."}`. The OpenAPI document declares every answer of every operation, a 500 aside.
 
 **Timestamps.** Every timestamp in a response is UTC in ISO 8601 with an offset (`Z`).
 

@@ -1,14 +1,11 @@
 """Check that the OpenAPI document declares every answer a test client gets from the app.
 
-The observer reads the answers themselves, as ``tests/log_field_guard.py`` reads the records:
-which routes can raise what is not visible in the source of one route, and an answer nobody
-declared is what a scanner, or a client, meets first. For each answer of an app route, the
-status must be declared for that operation, the content type must be declared for that status,
-and the body of a refusal must have a declared shape.
+Which routes can raise what is not visible in the source of one route, so the answers are read,
+as ``tests/log_field_guard.py`` reads the records. The status and the content type of an app
+route's answer must be declared, and a refusal must have a declared shape and ``code``.
 
-Out of scope: a 500, which is a fault; a 405 and a path no route matches, which belong to no
-operation; 499, which is logged for a client that has gone away and reaches nobody; and routes
-a test builds itself, told apart by the module of the endpoint.
+Out of scope: a 500, which is a fault; a 405 or an unmatched path, which belong to no operation;
+499, for a client that has gone away; and a test's own routes, told apart by the endpoint.
 """
 
 import functools
@@ -89,11 +86,7 @@ def _body_problem(content: bytes, schema: dict[str, Any]) -> str | None:
 
 
 def answer_problem(response: httpx.Response, entry: dict[str, Any]) -> str | None:
-    """Say what the document leaves out about an answer, or return None.
-
-    :param response: The answer, with its body read.
-    :param entry: The operation that gave it.
-    """
+    """Say what the operation leaves out about an answer, body read, or return None."""
     status = response.status_code
     declared = entry["responses"].get(str(status))
     if declared is None:
@@ -106,7 +99,11 @@ def answer_problem(response: httpx.Response, entry: dict[str, Any]) -> str | Non
     if media_type not in content:
         return f"content type {media_type!r} not declared, only {sorted(content)}"
     if status >= 400:
-        return _body_problem(response.content, content[media_type].get("schema", {}))
+        if problem := _body_problem(response.content, content[media_type].get("schema", {})):
+            return problem
+        code = response.json().get("code")
+        if code and f"(code: {code})" not in declared.get("description", ""):
+            return f"code {code!r} not declared"
     return None
 
 

@@ -1,9 +1,7 @@
 """The OpenAPI document declares the refusals the routes can give.
 
-``tests/integration`` checks the answers the tests get against the document
-(``tests/api_answer_guard.py``). Here the document is compared with what is knowable without a
-request: the tables of the exception handlers, the dependency tree of each route and the
-middleware.
+``tests/integration/api`` checks real answers. Here the document is compared with the handler
+tables, each route's dependency tree and the middleware.
 """
 
 from collections.abc import Iterator
