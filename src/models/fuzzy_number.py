@@ -1,6 +1,7 @@
 """Fuzzy number representations."""
 
 import statistics
+from dataclasses import dataclass
 
 
 def triangular_centroid(lower_bound: float, peak: float, upper_bound: float) -> float:
@@ -25,6 +26,7 @@ def triangular_centroid(lower_bound: float, peak: float, upper_bound: float) -> 
     return (lower_bound + peak + upper_bound) / 3.0
 
 
+@dataclass(frozen=True, slots=True)
 class FuzzyTriangleNumber:
     """
     Immutable fuzzy triangular number.
@@ -36,65 +38,26 @@ class FuzzyTriangleNumber:
 
     Constraint: lower_bound <= peak <= upper_bound
 
-    :ivar lower_bound: Minimum value of the fuzzy number (read-only property)
-    :ivar peak: Most likely value of the fuzzy number (read-only property)
-    :ivar upper_bound: Maximum value of the fuzzy number (read-only property)
+    :ivar lower_bound: Minimum value of the fuzzy number
+    :ivar peak: Most likely value of the fuzzy number
+    :ivar upper_bound: Maximum value of the fuzzy number
     :ivar centroid: Center of gravity of the fuzzy number (computed property)
+    :raises ValueError: If the constraint lower_bound <= peak <= upper_bound is violated
     """
 
-    _lower_bound: float
-    _peak: float
-    _upper_bound: float
+    lower_bound: float
+    peak: float
+    upper_bound: float
 
-    __slots__ = ("_lower_bound", "_peak", "_upper_bound")
-
-    def __init__(self, lower_bound: float, peak: float, upper_bound: float) -> None:
-        """
-        Initialize a fuzzy triangular number with validation.
-
-        :param lower_bound: Minimum value of the fuzzy number
-        :param peak: Most likely value of the fuzzy number
-        :param upper_bound: Maximum value of the fuzzy number
-        :raises ValueError: If the constraint lower_bound <= peak <= upper_bound is violated
-        """
-        if not (lower_bound <= peak <= upper_bound):
+    def __post_init__(self) -> None:
+        """Reject bounds that are out of order."""
+        if not (self.lower_bound <= self.peak <= self.upper_bound):
             raise ValueError(
                 f"Invalid fuzzy triangular number: must satisfy "
                 f"lower_bound <= peak <= upper_bound. "
-                f"Got: lower_bound={lower_bound}, peak={peak}, "
-                f"upper_bound={upper_bound}"
+                f"Got: lower_bound={self.lower_bound}, peak={self.peak}, "
+                f"upper_bound={self.upper_bound}"
             )
-
-        object.__setattr__(self, "_lower_bound", lower_bound)
-        object.__setattr__(self, "_peak", peak)
-        object.__setattr__(self, "_upper_bound", upper_bound)
-
-    @property
-    def lower_bound(self) -> float:
-        """
-        Lower bound of the fuzzy triangular number.
-
-        :return: The lower bound value
-        """
-        return self._lower_bound
-
-    @property
-    def peak(self) -> float:
-        """
-        Peak of the fuzzy triangular number.
-
-        :return: The peak value
-        """
-        return self._peak
-
-    @property
-    def upper_bound(self) -> float:
-        """
-        Upper bound of the fuzzy triangular number.
-
-        :return: The upper bound value
-        """
-        return self._upper_bound
 
     @property
     def centroid(self) -> float:
@@ -113,7 +76,7 @@ class FuzzyTriangleNumber:
         >>> fuzzy.centroid
         10.0
         """
-        return triangular_centroid(self._lower_bound, self._peak, self._upper_bound)
+        return triangular_centroid(self.lower_bound, self.peak, self.upper_bound)
 
     @staticmethod
     def average(fuzzy_numbers: list["FuzzyTriangleNumber"]) -> "FuzzyTriangleNumber":
@@ -145,52 +108,6 @@ class FuzzyTriangleNumber:
             upper_bound=avg_upper,
         )
 
-    def __setattr__(self, name: str, value: object) -> None:
-        """
-        Prevent attribute modification to ensure immutability.
-
-        :raises AttributeError: Always, as this object is immutable
-        """
-        raise AttributeError(f"Cannot modify immutable FuzzyTriangleNumber attribute '{name}'")
-
-    def __delattr__(self, name: str) -> None:
-        """
-        Prevent attribute deletion to ensure immutability.
-
-        :raises AttributeError: Always, as this object is immutable
-        """
-        raise AttributeError(f"Cannot delete immutable FuzzyTriangleNumber attribute '{name}'")
-
-    def __eq__(self, other: object) -> bool:
-        """
-        Compare two fuzzy numbers by value.
-
-        :param other: Another object to compare with
-        :return: True if both objects are FuzzyTriangleNumber with same values
-        """
-        if not isinstance(other, FuzzyTriangleNumber):
-            return False
-        return (
-            self._lower_bound == other._lower_bound
-            and self._peak == other._peak
-            and self._upper_bound == other._upper_bound
-        )
-
-    def __hash__(self) -> int:
-        """
-        Return hash for use in sets and dicts.
-
-        :return: Hash value based on the three characteristic values
-        """
-        return hash((self._lower_bound, self._peak, self._upper_bound))
-
     def __str__(self) -> str:
         """Return human-readable string representation."""
-        return f"({self._lower_bound:.2f}, {self._peak:.2f}, {self._upper_bound:.2f})"
-
-    def __repr__(self) -> str:
-        """Return technical string representation."""
-        return (
-            f"FuzzyTriangleNumber(lower_bound={self._lower_bound}, "
-            f"peak={self._peak}, upper_bound={self._upper_bound})"
-        )
+        return f"({self.lower_bound:.2f}, {self.peak:.2f}, {self.upper_bound:.2f})"
