@@ -304,9 +304,20 @@ _DATA = [
     _case("a-date-after-a-heading-number", "## 12. 3. 2027 Kickoff", []),
     _case("a-date-in-a-bold-title", "**12. 3. 2027** zah\u00e1jen\u00ed", []),
     _case("a-dotted-date-at-the-start-of-a-line-is-the-date", "3. 5. 2027", []),
+    # A date has a year from 1000 to 2199, a day up to 31 and a month up to 12. Outside them the line
+    # is a list inside a list, whose text is a number to check.
+    _case("a-nested-list-before-an-amount", "1. 1. 7001", ["7001"]),
+    _case("a-nested-list-that-opens-at-two-before-an-amount", "1. 2. 7001", ["2", "7001"]),
+    _case("a-nested-list-that-opens-at-nine-before-an-amount", "9. 9. 7001", ["9", "7001"]),
+    _case("a-nested-list-in-a-later-item-before-an-amount", "1. a\n2. 3. 7001", ["3", "7001"]),
+    _case("a-nested-list-before-an-amount-with-zeros", "1. 1. 0001", ["0001"]),
+    _case("a-nested-list-in-a-heading-before-an-amount", "## 1. 1. 7001", ["1", "7001"]),
+    _case("a-nested-list-that-opens-past-the-months", "1. 13. 2027", ["13", "2027"]),
+    _case("a-list-that-opens-past-the-days", "32. 1. 2027", ["32", "2027"]),
     # A year behind a blank is eaten by an ISO date that starts there, and a year joined to its dot
     # is not.
     _case("an-iso-date-eats-the-year-of-a-dotted-one", "1. 3. 2027-05-17 Plan", ["3"]),
+    _case("an-iso-form-outside-the-calendar-eats-no-year", "1. 3. 2027-13-17 Plan", ["13", "17"]),
     _case("a-year-joined-to-its-dot-is-no-iso-date", "1. 1.2027-05-17", ["05", "17"]),
     _case("a-year-joined-to-its-dot-after-an-opening", "3. 5.2027-05-17", ["05", "17"]),
     # A fifth digit makes the year no year, joined to its dot or after a blank.

@@ -615,7 +615,22 @@ class TestFindUngroundedNumbers:
 
     @pytest.mark.parametrize(
         "date",
-        ["2026-09-29", "29.09.2026", "29. 9. 2026", "1.10.2025"],
+        [
+            "2026-09-29",
+            "29.09.2026",
+            "29. 9. 2026",
+            "1.10.2025",
+            # The first and the last day of the years, months and days a date can hold.
+            "1. 1. 1000",
+            "31. 12. 2199",
+            "01.01.1000",
+            "1000-01-01",
+            "2199-12-31",
+            # The digits of other scripts: full-width, then Arabic-Indic.
+            "\uff11\uff17. \uff15. \uff12\uff10\uff12\uff17",
+            "\uff12\uff10\uff12\uff17-\uff10\uff15-\uff11\uff17",
+            "\u0663\u0661.\u0661\u0662.\u0662\u0660\u0662\u0666",
+        ],
     )
     def test_a_date_is_not_a_number(self, date: str):
         """
@@ -624,6 +639,35 @@ class TestFindUngroundedNumbers:
         THEN no part of the date is flagged
         """
         assert find_ungrounded_numbers(f"Calculated on {date} by the panel.", ["nothing"]) == []
+
+    @pytest.mark.parametrize(
+        ("written", "reported"),
+        [
+            ("1. 1. 7001", ["1", "7001"]),
+            ("1. 1. 0999", ["1", "0999"]),
+            ("1. 1. 2200", ["1", "2200"]),
+            ("0. 1. 2027", ["0", "1", "2027"]),
+            ("32. 1. 2027", ["32", "1", "2027"]),
+            ("1. 0. 2027", ["1", "0", "2027"]),
+            ("1. 13. 2027", ["1", "13", "2027"]),
+            ("7001-01-01", ["7001", "01"]),
+            ("0999-01-02", ["0999", "01", "02"]),
+            ("2200-01-02", ["2200", "01", "02"]),
+            ("2027-00-02", ["2027", "00", "02"]),
+            ("2027-13-02", ["2027", "13", "02"]),
+            ("2027-01-00", ["2027", "01", "00"]),
+            ("2027-01-32", ["2027", "01", "32"]),
+            ("\uff11. \uff11. \uff17\uff10\uff10\uff11", ["\uff11", "\uff17\uff10\uff10\uff11"]),
+        ],
+    )
+    def test_digits_outside_the_calendar_are_no_date(self, written: str, reported: list[str]):
+        """
+        GIVEN digits laid out as a date whose year, month or day no date in an answer holds
+        WHEN the numbers are checked against a grounding with no digits
+        THEN each of them is reported
+        """
+        answer = f"Calculated on {written} by the panel."
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
 
     def test_a_minus_after_an_equals_sign_is_a_sign(self):
         """
@@ -1223,6 +1267,9 @@ class TestAdversarialInputs:
             "[_1_](",
             "1_a_",
             "1_ 1",
+            "1. 1. 7001\n",
+            "1. 1. 700 ",
+            "7001-01-0 ",
         ],
     )
     def test_a_text_of_one_shape_takes_time_in_proportion_to_its_length(self, unit: str):

@@ -7,6 +7,7 @@ evaluation script can use them wherever that extra is installed.
 
 import logging
 import re
+import sys
 import unicodedata
 from bisect import bisect_left
 from collections import deque
@@ -68,14 +69,34 @@ _CITED_RANGE = re.compile(r"(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?")
 
 # What is dropped from an answer before its numbers are scanned.
 _BARE_URL = re.compile(r"https?://\S+")
-_ISO_REST = r"-\d{2}-\d{2}(?!\d)"
-_DOTTED_HEAD = r"(?<![\w.])\d{1,2}\. ?\d{1,2}\."
-_DATE_ISO = re.compile(rf"(?<![\w.])\d{{4}}{_ISO_REST}")
-_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD} ?\d{{4}}(?!\d)")
+# The decimal digits of every script, which ``\d`` matches: a date in full-width digits is a date.
+_DECIMALS = re.findall(r"\d", "".join(map(chr, range(sys.maxunicode + 1))))
+
+
+def _digit(low: int, high: int) -> str:
+    """Give the pattern of one digit, in any script, whose value lies in a range.
+
+    :param low: The smallest value.
+    :param high: The largest value.
+    :return: A character class.
+    """
+    return f"[{''.join(c for c in _DECIMALS if low <= unicodedata.decimal(c) <= high)}]"
+
+
+# A date has a day up to 31, a month up to 12 and a year from 1000 to 2199, each looked at on its
+# own (``31. 4. 2027`` is a date). Other digits laid out as one (``1. 1. 7001``, ``7001-01-01``)
+# are numbers to check: the chat panel shows the first as a list inside a list whose text is 7001.
+_YEAR = rf"(?:{_digit(1, 1)}\d|{_digit(2, 2)}{_digit(0, 1)})\d{{2}}"
+_MONTH = rf"(?:{_digit(0, 0)}{_digit(1, 9)}|{_digit(1, 1)}{_digit(0, 2)})"
+_DAY = rf"(?:{_digit(0, 0)}{_digit(1, 9)}|{_digit(1, 2)}\d|{_digit(3, 3)}{_digit(0, 1)})"
+_ISO_REST = rf"-{_MONTH}-{_DAY}(?!\d)"
+_DOTTED_HEAD = rf"(?<![\w.])(?:{_DAY}|{_digit(1, 9)})\. ?(?:{_MONTH}|{_digit(1, 9)})\."
+_DATE_ISO = re.compile(rf"(?<![\w.]){_YEAR}{_ISO_REST}")
+_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD} ?{_YEAR}(?!\d)")
 # A dotted date as it stands when the scan reaches it: no ISO date takes its year (``2027-05-17``),
 # which the scan drops first. The list reader leaves a list marker alone where such a date starts.
 # A year joined to its dot (``1.2027-05-17``) is no ISO date: the scan's own lookbehind refuses it.
-_DATE_AT_MARKER = re.compile(rf"{_DOTTED_HEAD}(?: \d{{4}}(?!\d|{_ISO_REST})|\d{{4}}(?!\d))")
+_DATE_AT_MARKER = re.compile(rf"{_DOTTED_HEAD}(?: {_YEAR}(?!\d|{_ISO_REST})|{_YEAR}(?!\d))")
 # A word, its hyphen-joined digit run, and its dot- or comma-joined digit tail (v1.2.3,
 # Qwen3,5, COVID-19.5). Whether the word holds a digit and a letter, or is a capitalised
 # name before a hyphen and digits, is decided in _word_drops. A word never starts right
