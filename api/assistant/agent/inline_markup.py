@@ -147,11 +147,20 @@ def without_prefixes(text: str, blocks: Iterable[InlineBlock]) -> str:
             at = start
             for room in rooms:
                 mark = _QUOTE_MARK.match(text, at, stop)
-                if mark is None or len(mark[1].expandtabs(4)) > room:
+                # A tab goes on to the next column of four, counted from the start of the line.
+                if (
+                    mark is None
+                    or _width(text[start : mark.end(1)]) - _width(text[start:at]) > room
+                ):
                     break
                 at = mark.end()
             chars[start:at] = " " * (at - start)
     return "".join(chars)
+
+
+def _width(text: str) -> int:
+    """Count the columns that the start of a line takes."""
+    return len(text.expandtabs(4))
 
 
 def inline_markup(

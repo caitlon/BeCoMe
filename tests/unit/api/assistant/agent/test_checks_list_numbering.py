@@ -327,6 +327,8 @@ _DATA = [
     _case("an-amount-after-a-reference-to-a-space", "1. 1.&nbsp;7001", ["1", "7001"]),
     _case("a-reference-that-is-not-finished", "17. 5.&nbsp2027 x", ["17", "5"]),
     _case("numbering-before-a-reference-that-is-not-finished", "1. 5.&nbsp2027 x", ["5"]),
+    _case("a-name-that-ends-late-is-no-reference", "1. 5.&nbsp2027; x", ["5"]),
+    _case("a-reference-to-a-control-is-no-space", "1. 5.&#1;2027 x", ["5", "2027"]),
     _case("a-list-after-a-date-with-a-reference", "1. 5.&nbsp;2027\n\np\n\n2. x", ["2"]),
     _case("a-title-after-a-date-in-emphasis", "_1. 2. 2027_ a\n\n**2. X** b", ["2"]),
     _case("a-date-that-opens-an-underscore-emphasis", "_4. 11. 1989 a_", []),

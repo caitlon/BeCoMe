@@ -27,7 +27,6 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import lru_cache
-from html import unescape
 from itertools import accumulate, pairwise
 from typing import Literal, NamedTuple
 
@@ -36,6 +35,7 @@ from markdown_it.rules_block import StateBlock, blockquote
 from markdown_it.token import Token
 from markdown_it.utils import EnvType
 
+from api.assistant.agent.reference_characters import REFERENCE, decode_reference
 from api.utils.invisible import strip_invisible
 
 # The block structure of an answer, read as the chat panel reads it: CommonMark, as micromark
@@ -153,6 +153,18 @@ _HTML_START = re.compile(rf"<(?:[/!?]|(?!{_AUTOLINK})[A-Za-z])")
 # A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
 # capital letter there. Written with one, it is parsed as the panel parses it.
 _LOWER_DECLARATION = re.compile(r"^([ \t>*+\-0-9.)]*<!)([a-z])", re.MULTILINE)
+# The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item the
+# panel looks for the mark past a blank line too, and markdown-it does not.
+_LONG_HTML = tuple(
+    (re.compile(opening, re.IGNORECASE), mark)
+    for opening, mark in (
+        (r"\s*<!--", "-->"),
+        (r"\s*<\?", "?>"),
+        (r"\s*<!\[CDATA\[", "]]>"),
+        (r"\s*<![a-z]", ">"),
+        (r"\s*<(?:script|pre|style|textarea)\b", "</"),
+    )
+)
 # What a line starts with when the parsers measure its columns differently: a tab beside a space
 # in the indentation; a quote mark behind four columns; a tab after three quote marks, whatever
 # stands before them, with blanks or tabs between them; a tab after one to three spaces that
@@ -166,8 +178,7 @@ _MISREAD_PREFIX = re.compile(
 # (nothing yet, an address in angle brackets, an address and the start of a title).
 _WHOLE_TARGET = re.compile(r"[ \t]*[^ \t<][^ \t]*[ \t]*\Z")
 _OPEN_TARGET = re.compile(r"[ \t]*(?:\Z|<|[^ \t]+[ \t]+[\"'(])")
-# A character reference, and the most characters of a line that a date with such parts may take.
-_REFERENCE = re.compile(r"&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z0-9]{1,31});")
+# The most characters of a line that a date with character references in it may take.
 _DATE_LENGTH = 200
 # A bracket that may open or close a label, once the escaped characters are read past.
 _LABEL_BRACKET = re.compile(r"\\.|[\[\]]")
@@ -1177,7 +1188,9 @@ def _starts_date(date: re.Pattern[str], line: str, start: int) -> bool:
     """
     piece = line[start : start + _DATE_LENGTH]
     if "&" in piece:
-        piece = strip_invisible(_REFERENCE.sub(lambda found: unescape(found[0]), piece))
+        piece = strip_invisible(
+            REFERENCE.sub(lambda found: decode_reference(found) or found[0], piece)
+        )
     return bool(date.match(piece))
 
 
@@ -1445,15 +1458,33 @@ def literal_ranges(text: str) -> list[tuple[int, int]]:
     """Find the blocks of code and HTML of a text, whose text is shown as it is written.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: The ``(start, end)`` range of the lines of each, in order; none in a text with too many
-        quotes.
+    :return: The ``(start, end)`` range of the lines of each, in order of their starts; none in a
+        text with too many quotes. Where the end of a block of HTML is in doubt, it is the end of
+        the text.
     """
     starts, tokens = _parsed_blocks(text)
-    return [
-        (starts[token.map[0]], starts[token.map[1]])
-        for token in tokens or ()
-        if token.type in ("fence", "code_block", "html_block") and token.map
-    ]
+    ranges: list[tuple[int, int]] = []
+    items = 0
+    for token in tokens or ():
+        if token.type in ("list_item_open", "list_item_close"):
+            items += token.nesting
+        elif token.type in ("fence", "code_block", "html_block") and token.map:
+            runs_on = items and token.type == "html_block" and _lacks_its_end(token.content)
+            ranges.append((starts[token.map[0]], len(text) if runs_on else starts[token.map[1]]))
+    declaration = _LOWER_DECLARATION.search(text) if _has_misread_prefix(text) else None
+    if declaration:
+        ranges.append((declaration.start(), len(text)))
+    return sorted(ranges)
+
+
+def _lacks_its_end(html: str) -> bool:
+    """Tell whether a block of HTML that ends at a mark of its own is without it."""
+    return any(opening.match(html) and mark not in html for opening, mark in _LONG_HTML)
+
+
+def _has_misread_prefix(text: str) -> bool:
+    """Tell whether the parsers may measure the columns before some line of a text differently."""
+    return any(map(_MISREAD_PREFIX.match, _NEWLINE.split(text)))
 
 
 @lru_cache(maxsize=8)
@@ -1467,9 +1498,12 @@ def _parsed_blocks(text: str) -> tuple[list[int], list[Token] | None]:
     neutral = _neutralise_definitions(text)
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    # A small letter is parsed as its capital, see ``_LOWER_DECLARATION``.
-    capital = _LOWER_DECLARATION.sub(lambda found: found[1] + found[2].upper(), neutral)
+    # A small letter is parsed as its capital, see ``_LOWER_DECLARATION``. Not where markdown-it may
+    # take a line for one of a quote that the panel takes for text of the paragraph above, which the
+    # block would cut in two.
+    if not _has_misread_prefix(neutral):
+        neutral = _LOWER_DECLARATION.sub(lambda found: found[1] + found[2].upper(), neutral)
     try:
-        return starts, _BLOCKS.parse(capital)
+        return starts, _BLOCKS.parse(neutral)
     except _TooManyQuotesError:
         return starts, None

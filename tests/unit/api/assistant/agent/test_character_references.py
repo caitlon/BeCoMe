@@ -90,6 +90,14 @@ def test_a_reference_covers_its_ampersand_and_semicolon():
         "x\n> <!a &#55;",
         "<!a\n\n&#55;",
         "<!doctype &#55;\nhtml &#55;>",
+        "- <!a\n\n  &#55;",
+        "- <!A\n\n  &#55;",
+        "- <!--\n\n  &#55;",
+        "- <pre>\n\n  &#55;",
+        "1. <?a\n\n   &#55;",
+        "> - <!a\n>\n>   &#55;",
+        "> x `&#55;\n    > <!b`",
+        "> <!a>\n\t> &#55;",
     ],
 )
 def test_a_reference_shown_as_written_is_not_decoded(text):
@@ -109,6 +117,9 @@ def test_a_reference_shown_as_written_is_not_decoded(text):
         "```\n<!doctype html\n```\n&#55;",
         "> <!doctype html\n\n&#55;",
         "x\n\n    <!doctype html\n\n&#55;",
+        "- <!-- a -->\n\n  &#55;",
+        "- <!a>\n\n  &#55;",
+        "- <div>\n\n  &#55;",
     ],
 )
 def test_a_reference_after_the_end_of_a_declaration_is_decoded(text):

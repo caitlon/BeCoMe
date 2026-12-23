@@ -128,6 +128,8 @@ def test_a_defined_label_makes_a_link(text, pieces):
         (">   > a\n>    > b\n>     > c", "      a\n       b\n      > c"),
         (">- > a\n>      > b\n>       > c", "     a\n         b\n        > c"),
         ("> - > a\n>      > b\n>       > c", "      a\n         b\n        > c"),
+        (">  > a\n>\t > b", "     a\n     b"),
+        (">  > a\n>\t  > b", "     a\n \t  > b"),
         ("> a\n> b > c", "  a\n  b > c"),
         ("a > b", "a > b"),
     ],
