@@ -1,9 +1,8 @@
 """Expert opinion schemas."""
 
-from datetime import datetime
 from typing import TYPE_CHECKING, Self
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from api.schemas.validators import validate_fuzzy_constraints
 from api.utils.sanitization import sanitize_text
@@ -59,8 +58,8 @@ class OpinionResponse(BaseModel):
     peak: float
     upper_bound: float
     centroid: float
-    created_at: datetime
-    updated_at: datetime
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
 
     @classmethod
     def from_model(

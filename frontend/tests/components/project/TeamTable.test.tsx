@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { TeamTable } from '@/components/project';
 import { createMember, createProjectInvitation } from '@tests/factories/project';
+import { setLanguage, setTimeZone } from '@tests/support/reader-settings';
 
 const baseProps = {
   isAdmin: true,
@@ -46,6 +47,19 @@ describe('TeamTable - Rendering', () => {
     // Spelled-out month, not a bare numeric date (AUD-031): unambiguous
     // regardless of DD/MM vs MM/DD locale conventions.
     expect(screen.getByText('Mar 15, 2024')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['en', 'Jul 19, 2026'],
+    ['cs', '19. 7. 2026'],
+  ] as const)('shows the joined date of the reader\'s time zone in %s', async (language, shown) => {
+    setTimeZone('Europe/Prague');
+    await setLanguage(language);
+    const members = [createMember({ joined_at: '2026-07-18T22:30:00.123456Z' })];
+
+    render(<TeamTable {...baseProps} members={members} pendingInvitations={[]} />);
+
+    expect(screen.getByText(shown)).toBeInTheDocument();
   });
 });
 

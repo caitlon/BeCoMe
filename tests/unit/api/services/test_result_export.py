@@ -1,11 +1,13 @@
 """Unit tests for the result-export renderers and service."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
+from io import BytesIO
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from pypdf import PdfReader
 
 from api.db.models import CalculationResult, ExpertOpinion, Project, User
 from api.schemas.calculation import AgreementLevel
@@ -126,6 +128,31 @@ class TestPdfResultRenderer:
             data, get_labels(ReportLang.CS)
         )
         assert content.startswith(b"%PDF")
+
+    @pytest.mark.parametrize("lang", list(ReportLang))
+    @pytest.mark.parametrize(
+        ("offset_hours", "local"),
+        [(0, (2026, 6, 28, 16, 30)), (9, (2026, 6, 29, 1, 30)), (-5, (2026, 6, 28, 11, 30))],
+    )
+    def test_generated_at_is_printed_as_utc_time(
+        self,
+        export_data: ResultExportData,
+        lang: ReportLang,
+        offset_hours: int,
+        local: tuple[int, int, int, int, int],
+    ):
+        """The time labelled UTC is the UTC time, whatever zone the value arrives in."""
+        # GIVEN one instant, 16:30 UTC, written in a given zone
+        zone = timezone(timedelta(hours=offset_hours))
+        data = replace(export_data, generated_at=datetime(*local, tzinfo=zone))
+        labels = get_labels(lang)
+
+        # WHEN
+        content = PdfResultRenderer(get_palette(ReportTheme.LIGHT)).render(data, labels)
+
+        # THEN
+        text = "\n".join(page.extract_text() for page in PdfReader(BytesIO(content)).pages)
+        assert f"{labels.generated_at}: 2026-06-28 16:30 UTC" in text
 
     def test_dark_report_paints_the_page_in_the_dark_background(
         self, export_data: ResultExportData

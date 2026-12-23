@@ -318,6 +318,8 @@ so responses stay bounded. `offset` must be at most 2147483647 (`MAX_OFFSET`); a
 answers 422, while an oversized `limit` is clamped to the page maximum. The GDPR export is the
 one exception: it always returns the full dataset.
 
+**Timestamps.** Every timestamp in a response is UTC in ISO 8601 with an offset (`Z`).
+
 ## Configuration
 
 Environment variables (a `.env` file works too):

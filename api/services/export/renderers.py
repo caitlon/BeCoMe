@@ -8,6 +8,7 @@ import csv
 import io
 import threading
 from abc import ABC, abstractmethod
+from datetime import UTC
 
 from reportlab.graphics.shapes import Drawing, Rect
 from reportlab.lib import colors
@@ -340,7 +341,7 @@ class PdfResultRenderer(ResultRenderer):
                 f"<b>{_escape(labels.experts)}:</b> {_mono(str(data.num_experts))}", body_style
             )
         )
-        generated = data.generated_at.strftime("%Y-%m-%d %H:%M UTC")
+        generated = data.generated_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
         story.extend(
             [
                 Paragraph(f"<b>{_escape(labels.generated_at)}:</b> {generated}", body_style),
