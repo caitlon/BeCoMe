@@ -30,10 +30,10 @@ from api.utils.invisible import strip_invisible
 
 logger = logging.getLogger(__name__)
 
-# A bracket group: square brackets, or the full-width lenticular ones some models emit. The
-# full-width ones hold no square bracket: a ``[9]`` inside them is read on its own, as the chat
-# panel draws it.
-_BRACKET = re.compile(r"\[([^\[\]]*)\]|\u3010([^\u3010\u3011\[\]]*)\u3011")
+# A bracket group: square brackets, or the full-width lenticular ones some models emit. A group
+# holds no bracket of either kind: a ``[9]`` inside full-width ones is read on its own, as the chat
+# panel draws it, and an unmatched ``[`` does not swallow a full-width citation after it.
+_BRACKET = re.compile(r"\[([^\[\]\u3010\u3011]*)\]|\u3010([^\[\]\u3010\u3011]*)\u3011")
 
 # The words that may label a citation, in any case: source, document, reference,
 # excerpt and passage in English and Czech, and source in Russian, each with the short
@@ -291,13 +291,12 @@ _COPY_AFTER = rf"(?![^\W_])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 # In a scale unit a currency sign does for the letter: ``1000 \u20ac``.
 _COPY_MIN_LENGTH = 4
 _CUT_MARK = "..."
-# A run of a copy that neither a bare URL nor a link's target runs on through. The brackets,
-# the full-width ones that ``_BRACKET`` pairs included, the characters ``> # * _ -`` of a line's
-# markdown decoration and the other minus signs stay as they are, as the plain scan reads them: a
-# hyphen or a minus sign that ends a copy is the sign of a number after it (see
-# ``_has_minus_sign``). The ordinals stay whole where the plain scan drops them (see
-# ``_drop_marks``).
-_COPY_RUN = re.compile(rf"[^{_MINUS_SIGNS}\s()\[\]\u3010\u3011>#*_]+")
+# A run of a copy that neither a bare URL nor a link's target runs on through. The round and the
+# square brackets, the characters ``> # * _ -`` of a line's markdown decoration and the other
+# minus signs stay as they are, as the plain scan reads them: a hyphen or a minus sign that ends a
+# copy is the sign of a number after it (see ``_has_minus_sign``). The ordinals stay whole where
+# the plain scan drops them (see ``_drop_marks``).
+_COPY_RUN = re.compile(rf"[^{_MINUS_SIGNS}\s()\[\]>#*_]+")
 # The start of a bare URL; split with it, a copy gives its schemes and the parts between them.
 # A scheme cut by the copy counts too: its first part at the copy's end (``http:``), its
 # slashes at the copy's start (``//x.y``), so that a URL the copy cuts still reads as one.

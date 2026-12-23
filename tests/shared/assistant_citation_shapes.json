@@ -40,6 +40,8 @@
   {"id": "zero", "markdown": "a [0]", "sources": [1], "markers": [], "cited": [0], "unknown": ["[0]"]},
   {"id": "labelled-number", "markdown": "a [Source 9]", "sources": [1], "markers": [], "cited": [9], "unknown": ["[Source 9]"]},
   {"id": "full-width-brackets", "markdown": "a \u30109\u3011", "sources": [1], "markers": [], "cited": [9], "unknown": ["\u30109\u3011"]},
+  {"id": "full-width-brackets-inside-square-ones", "markdown": "a [\u30109\u3011]", "sources": [1], "markers": [], "cited": [9], "unknown": ["\u30109\u3011"]},
+  {"id": "full-width-brackets-after-an-unmatched-square-one", "markdown": "[0; 1) see \u30109\u3011 then a]", "sources": [1], "markers": [], "cited": [9], "unknown": ["\u30109\u3011"]},
   {"id": "marker-in-code", "markdown": "a `[9]`", "sources": [1], "markers": [], "cited": [9], "unknown": ["[9]"]},
   {"id": "repeated-brackets", "markdown": "[9] and [1, 9] and [9]", "sources": [1], "markers": [9, 9], "cited": [1, 9], "unknown": ["[9]", "[1, 9]"]}
  ]

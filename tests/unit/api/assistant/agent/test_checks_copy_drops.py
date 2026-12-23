@@ -51,8 +51,8 @@ _AS_PLAIN = [
     # The plain scan drops a link's target first: `9)1. 2. 2027` is no date there, and the copy
     # reaches from the target into the text after it, so it must read what the plain scan reads.
     _case("copy-reaches-out-of-a-link-target", "[x](https://x.y/z?9)1. 2. 2027", "/x.y/z?9)1. 2", []),
-    # A full-width bracket pairs with another as it stands, so a copy keeps it. A square bracket
-    # inside full-width ones is a citation, as the panel draws it, so its number is not reported.
+    # A square bracket inside full-width ones is a citation, as the panel draws it, so its number is
+    # not reported, whether a copy hides one of the full-width marks or not.
     _case("copy-ends-in-a-fullwidth-bracket", "\u3010[1] Plan\u3010 x\u3011", "Plan\u3010", []),
     _case("copy-ends-in-a-closing-fullwidth-bracket", "\u3010doc[1] Plan\u3011 x", "Plan\u3011", []),
     _case("copy-starts-in-a-citation-and-ends-in-a-fullwidth-bracket",
