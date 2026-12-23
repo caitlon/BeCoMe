@@ -551,9 +551,11 @@ jobs:
       - name: Check the E2E report
         id: report
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}
+        env:
+          MIN_TESTS: ${{ matrix.min_tests }}
         run: >-
           uv run python scripts/ci/check_e2e_report.py
-          ${{ matrix.min_tests && format('--min-tests {0}', matrix.min_tests) || '' }}
+          ${MIN_TESTS:+--min-tests "$MIN_TESTS"}
           --summary "$GITHUB_STEP_SUMMARY" --output "$GITHUB_OUTPUT"
           frontend/test-results/e2e-report.json
 
