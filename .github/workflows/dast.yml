@@ -321,7 +321,7 @@ jobs:
           done
           echo "reports: not stored after 10 attempts"
 
-      - name: Fail on blocking findings
+      - name: Fail on blocking findings or a lost weekly report
         if: always()
         env:
           BLOCKING: ${{ steps.gate.outputs.blocking }}
