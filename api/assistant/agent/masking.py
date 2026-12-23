@@ -40,7 +40,7 @@ import re
 import threading
 import unicodedata
 from bisect import bisect_left, bisect_right
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Protocol
@@ -257,7 +257,6 @@ _MARKED_REFERENCE = re.compile(f"&{_UNSEEN.pattern}*(?:[#0-9A-Za-z]{_UNSEEN.patt
 # read with each reference left as it is, and the only one that keeps an accent that follows a mark.
 _AS_WRITTEN = _INVISIBLE + _EDGE
 _READINGS = ("", _SIGN, _SIGN + _INVISIBLE, _AS_WRITTEN, _SIGN + _INVISIBLE + _EDGE)
-_LINE_BREAK = re.compile(r"(\n|\\+n)")
 
 
 def _as_drawn(char: str) -> str:
@@ -875,7 +874,7 @@ def _spans(marked: str, matcher: _Matcher) -> list[tuple[int, int, str]]:
 
     :param marked: A text from :func:`_marked`.
     :param matcher: The pattern of the roster.
-    :return: ``(start, end, replacement)`` in the text without marks, in order.
+    :return: ``(start, end, replacement)`` in the text without marks; they may overlap.
     """
     marks = [mark.start() for mark in _MARK.finditer(marked)]
     found: list[tuple[int, int, str]] = []
@@ -889,7 +888,7 @@ def _spans(marked: str, matcher: _Matcher) -> list[tuple[int, int, str]]:
             first, last = (at + bisect_right(gaps, at) for at in (match.start(), match.end() - 1))
             start, end = first - bisect_left(marks, first), last - bisect_left(marks, last) + 1
             found.append((start, end, replacement))
-    return _merged(found)
+    return found
 
 
 def _merged(found: Iterable[tuple[int, int, str]]) -> list[tuple[int, int, str]]:
@@ -908,45 +907,49 @@ def _merged(found: Iterable[tuple[int, int, str]]) -> list[tuple[int, int, str]]
     return spans
 
 
-def _same_start(one: str, other: str) -> int:
-    """Count the characters two texts begin with alike."""
-    pairs = enumerate(zip(one, other, strict=False))
-    return next((at for at, (a, b) in pairs if a != b), min(len(one), len(other)))
+class _HeadRecorder(TurnRoster):
+    """A stand-in for a roster while rows are read, which notes the label of each row head.
 
-
-def _with_rows(marked: str, shown: str, rowed: str) -> str:
-    """Put what the rows changed in a line into the marked line, the other marks kept.
-
-    :param marked: A line of a marked text.
-    :param shown: The line without marks.
-    :param rowed: The line with the rows of ``shown`` masked.
+    It gives every head back as it is, so that the rows stay unchanged and each pass over the
+    line breaks reads the heads the text holds.
     """
-    if shown == rowed:
-        return marked
-    head = _same_start(shown, rowed)
-    tail = _same_start(shown[head:][::-1], rowed[head:][::-1])
-    # Where each character of ``shown`` stands in the marked line.
-    at = [at for at, char in enumerate(marked) if not _MARK.match(char)] + [len(marked)]
-    start = at[head]
-    end = at[len(shown) - tail - 1] + 1 if len(shown) - tail > head else start
-    return marked[:start] + rowed[head : len(rowed) - tail] + marked[end:]
+
+    def __init__(self, roster: TurnRoster) -> None:
+        """Note the labels that ``roster`` gives."""
+        super().__init__()
+        self._roster = roster
+        self.labels: dict[str, str] = {}
+
+    def label_for(self, head: str) -> str:
+        """Ask the roster for the head's label, once; the head itself comes back."""
+        if head not in self.labels:
+            self.labels[head] = self._roster.label_for(head)
+        return head
 
 
-def _with_rows_by_line(marked: str, shown: str, rowed: str) -> str:
-    """Put what the rows changed in a text into the marked text (see :func:`_with_rows`).
+def _head_spans(shown: str, labels: dict[str, str]) -> Iterator[tuple[int, int, str]]:
+    """Find every place where a noted head stands as a row has it.
 
-    The lines end as they do in ``repr(exc)`` too. A reference inside an escaped break, or an
-    escaped break inside a head, leaves the texts with different numbers of such lines, and then
-    only the real line breaks count.
+    Each row mark is looked up by the lengths of the heads. One pattern of all the heads would
+    slow down with their number, which the roster's cap does not bound.
+
+    :param shown: A text as the panel shows it.
+    :param labels: The label of each row head.
+    :return: ``(start, end, label)``.
     """
-    texts = (marked, shown, rowed)
-    lines = [_LINE_BREAK.split(text) for text in texts]
-    if len({len(each) for each in lines}) > 1:
-        lines = [re.split("(\n)", text) for text in texts]
-    return "".join(_with_rows(*line) for line in zip(*lines, strict=True))
+    lengths = {len(head) for head in labels}
+    for mark in re.finditer(re.escape(ROW_MARK), shown):
+        start = mark.end()
+        for end in (start + length for length in lengths):
+            # A head that is a label already is its own label, and stays.
+            if (
+                shown.startswith(ROW_HEAD_END, end)
+                and labels.get(head := shown[start:end], head) != head
+            ):
+                yield start, end, labels[head]
 
 
-def mask_as_shown(text: str, roster: TurnRoster, rows: Callable[[str], str]) -> str:
+def mask_as_shown(text: str, roster: TurnRoster, rows: Callable[[str, TurnRoster], object]) -> str:
     """Hide the participants in a string as it is written and as the chat panel shows it.
 
     No single reading finds everything: a decoded letter completes a name, and a decoded or
@@ -955,24 +958,26 @@ def mask_as_shown(text: str, roster: TurnRoster, rows: Callable[[str], str]) -> 
 
     :param text: Any string, its opinions rows already masked as written.
     :param roster: The turn's participants.
-    :param rows: Masks the rows of the opinions blocks of a text; it is given the shown form,
-        in which a block may stand that the written one does not.
+    :param rows: Asks a roster for the label of every row head in the opinions blocks of a
+        text. It is given the shown form, in which a block may stand that the written one does
+        not, and only what it asks is used.
     :return: The shown form with labels, or, when it holds nothing to hide, what
         :func:`mask_participants` makes of the text as written.
     """
     marked = _marked(text)
     shown = _MARK.sub("", marked)
-    rowed = rows(shown)
-    if rowed != shown:
-        marked = _with_rows_by_line(marked, shown, rowed)
-    elif marked == shown == _comparable(text):
+    recorder = _HeadRecorder(roster)
+    rows(shown, recorder)
+    if not recorder.labels and marked == shown == _comparable(text):
         return mask_participants(text, roster)
     # Fetched after the rows, which may have added a participant.
     matcher = roster.matcher()
-    spans = _spans(marked, matcher) if matcher else []
-    if not spans and rowed == shown:
+    found = list(_head_spans(shown, recorder.labels))
+    if matcher:
+        found += _spans(marked, matcher)
+    spans = _merged(found)
+    if not spans:
         return mask_participants(text, roster)
-    shown = _MARK.sub("", marked)
     pieces: list[str] = []
     done = 0
     for start, end, replacement in spans:

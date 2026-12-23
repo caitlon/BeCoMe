@@ -21,6 +21,7 @@ from api.assistant.views import OpinionView
 from api.config import Settings
 from tests.shared.assistant_fakes import NoNetworkAdapter
 from tests.shared.helpers import captured_log_records
+from tests.shared.timing import assert_linear_time
 
 _ENDPOINT = "https://eu.api.smith.langchain.com"
 _API_KEY = "lsv2_test"  # pragma: allowlist secret
@@ -1247,6 +1248,11 @@ def _rows(*heads: str, count_line: str = "Number of opinions: ") -> str:
     return "\n".join(lines)
 
 
+def _full_roster() -> TurnRoster:
+    """Build a roster that holds as many participants as it registers."""
+    return _experts(*((f"Person Nr{number}", "") for number in range(100)))
+
+
 class TestShownText:
     """A string is masked as the chat panel shows it, character references decoded."""
 
@@ -1556,6 +1562,68 @@ class TestShownText:
 
         assert masked == _rows("Expert 2", "Expert 3") + "\nExpert 1"
 
+    def test_a_name_between_the_rows_of_two_decoded_blocks_is_masked(self):
+        """
+        GIVEN escaped line breaks, rows that write their dash as a reference, a head that holds
+            a typed backslash and n, and between two blocks a name glued to a letter that a
+            reference writes
+        WHEN the string is masked
+        THEN every row has a label and no part of the name is left
+        """
+        text = (
+            f"Number of opinions: 2\\n&#45; Al\\\\npha: {_VALUES}\\n&#45; Beta: {_VALUES}"
+            f"\\n Zdenka&#115; \\nNumber of opinions: 1\\n&#45; Gamma: {_VALUES}"
+        )
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        blocks = [_rows("Expert 2", "Expert 3"), " Expert 1s ", _rows("Expert 4")]
+        assert masked == "\n".join(blocks).replace("\n", "\\n")
+
+    def test_decoded_rows_under_breaks_of_two_depths_are_hidden(self):
+        """
+        GIVEN a roster that registers nobody more, a stranger's row below a count line whose
+            break is escaped twice, and after it, escaped once, a second block, both blocks
+            only once decoded
+        WHEN the string is masked
+        THEN the row that the deeper break gives, which holds the other one, has one label
+        """
+        text = (
+            f"Number of opinions:&#32;1\\\\n- Stranger Unknown: {_VALUES}"
+            f"\\nNumber of opinions:&#32;1\\n- Other Person: {_VALUES}"
+        )
+
+        masked = tracing._mask_text(text, _full_roster())
+
+        assert masked == f"Number of opinions: 1\\\\n- Expert 102: {_VALUES}"
+
+    def test_a_row_past_the_roster_cap_in_a_decoded_block_is_labelled(self):
+        """
+        GIVEN a roster that holds as many participants as it registers, and a stranger's row in
+            a block that is one only once decoded
+        WHEN the string is masked
+        THEN the row has the next label
+        """
+        roster = _full_roster()
+        text = _rows("Stranger Unknown (Hydrologist)", count_line="Number of opinions:&#32;")
+
+        masked = tracing._mask_text(text, roster)
+
+        assert masked == _rows("Expert 101")
+
+    def test_a_head_that_holds_a_glued_name_gets_one_label(self):
+        """
+        GIVEN a row in a block that is one only once decoded, whose head glues a letter that a
+            reference writes to a known expert's first name
+        WHEN the string is masked
+        THEN the whole head has one label, the row's own
+        """
+        text = _rows("Zdenka&#115; Vymyslena", count_line="Number of opinions:&#32;")
+
+        masked = tracing._mask_text(text, _experts(_ZDENKA))
+
+        assert masked == _rows("Expert 2")
+
     def test_a_name_between_two_blocks_on_one_escaped_line_is_masked(self):
         """
         GIVEN two blocks that are blocks only once decoded, with escaped line breaks, and
@@ -1664,6 +1732,23 @@ class TestShownText:
 
         assert tracing._mask_text(text, roster) == text
         assert roster.label_for("Somebody Else") == "Expert 2"
+
+    def test_masking_many_decoded_rows_takes_linear_time(self):
+        """
+        GIVEN a roster that registers nobody more, and many strangers' rows in blocks that are
+            blocks only once decoded
+        WHEN their number grows sixteen times
+        THEN the time per character stays about the same
+        """
+        roster = _full_roster()
+
+        assert_linear_time(
+            lambda n: "".join(
+                f"Number of opinions:&#32;1\n- Name{number}: {_VALUES}\n" for number in range(n)
+            ),
+            600,
+            lambda text: tracing._mask_text(text, roster),
+        )
 
 
 class TestShutdownTracing:
