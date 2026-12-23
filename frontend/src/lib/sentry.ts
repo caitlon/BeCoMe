@@ -39,7 +39,7 @@ export function scrubUrl(raw: string): string {
 }
 
 /**
- * Strip credentials from the URL an event reports, and keep the sender's place out of it.
+ * Strip credentials from the URL an event reports, and stop the lookup of the sender's city.
  *
  * Sentry looks up the city of the connection's address even when it does not store the
  * address, unless the event brings a `geo` of its own.
