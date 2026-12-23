@@ -23,6 +23,7 @@ from api.assistant.agent.inline_markup import Markup, read_paragraphs
 from api.assistant.agent.list_numbering import (
     break_ranges,
     definition_labels,
+    has_too_many_quotes,
     inline_ranges,
     may_read_otherwise,
 )
@@ -714,6 +715,10 @@ def _decode(text: str, every: bool = False) -> _Reading:
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
+_EMPHASIS_MARKS = re.compile(r"[*_]+")
+# The end of the label of a definition, and what stands for it when the text is read as if it defined
+# nothing.
+_COLONS = ("]:", "];")
 # An amount that a currency sign after it belongs to: a digit, the ``,-`` of a whole price, what
 # closes around it, a word for thousands, millions or billions, and blanks.
 _CLOSERS = "*_`\"'\u201c\u201d\u00bb)]"
@@ -2199,6 +2204,31 @@ def _quantized(value: Decimal, places: int, rounding: str) -> Decimal:
     return value.quantize(Decimal(1).scaleb(-places), context=context)
 
 
+@lru_cache(maxsize=8)
+def _log_too_many_quotes(text: str, reason: str) -> None:
+    """Log that the blocks of a text are not read, once while the text is among the last few.
+
+    :param text: The text, which is not logged.
+    :param reason: What the record says.
+    """
+    logger.warning(
+        "assistant text has too many quotes to read its blocks",
+        extra={"event": "assistant_list_numbering_unread", "reason": reason},
+    )
+
+
+def _is_source(text: str) -> bool:
+    """Tell whether a text can ground numbers: one with too many quotes to read cannot.
+
+    :param text: The grounding text, with the invisible characters already removed.
+    :return: Whether its quotes are under the limit. One over it is logged.
+    """
+    if not has_too_many_quotes(text):
+        return True
+    _log_too_many_quotes(text, "too_many_quotes_in_source")
+    return False
+
+
 class _Grounding:
     """The values a text collection states, and what a written number may round from."""
 
@@ -2210,10 +2240,10 @@ class _Grounding:
             :func:`_mark_cuts`), as the answer's text is, but without the address rule, so
             a run before a minus inside a URL keeps its sign. A text that writes ``_7000_``
             states 7000, and one text read the same way as an answer or as grounding grounds
-            itself.
+            itself. One with too many quotes to read its blocks grounds nothing.
         :param every: Whether to decode the references too that are shown as they are written.
         """
-        cleaned = (strip_invisible(text) for text in texts)
+        cleaned = filter(_is_source, map(strip_invisible, texts))
         unmarked = (
             _take_out_marks(
                 read.text,
@@ -2247,6 +2277,29 @@ class _Grounding:
                 for rounding in (ROUND_HALF_UP, ROUND_DOWN)
             }
         return number in self._by_places[places]
+
+
+@lru_cache(maxsize=8)
+def _every_number(text: str) -> tuple[str, ...]:
+    """List every number of an answer whose quotes cost too much to read its blocks.
+
+    What is a link, a list, a citation or code there is not known, so nothing is left out for being
+    one, and no source is asked. The stars and underscores are taken out in two ways, so that they
+    neither join two numbers (``5*6``) nor part one (``7**0**0``), and the bare addresses in one, as
+    an address joined to a number would hide it. A number that only one of these ways makes (56) is
+    listed too.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The numbers of the text and of the text with its references decoded, each once.
+    """
+    _log_too_many_quotes(text, "too_many_quotes")
+    readings = (text, _decode(text).text, _decode(text, True).text)
+    numbers: dict[str, None] = {}
+    for shown, addresses, filler in product(readings, (False, True), (_DROPPED, "")):
+        plain = _BARE_URL.sub(_DROPPED, shown) if addresses else shown
+        for token in _scan_numbers(_EMPHASIS_MARKS.sub(filler, plain)):
+            numbers[token.written] = None
+    return tuple(numbers)
 
 
 def find_ungrounded_numbers(
@@ -2366,14 +2419,20 @@ def find_ungrounded_numbers(
     :param units: Those of the copies and the kept names that are scale units.
     :return: Each ungrounded number as written in the answer, sign included, once, in
         order of first appearance, those that only the second reading holds last.
+        Every number of an answer with too many quotes to read its blocks, whatever the sources and
+        the copies hold (see :func:`_every_number`).
     """
     copies, kept, units = list(copies), list(kept), list(units)
     written = strip_invisible(answer)
+    # The loop below reads the answer with its definitions and as if it had none, and the quotes that
+    # one of them has may stand in a block of HTML in the other.
+    if any(has_too_many_quotes(written.replace("]:", colon)) for colon in _COLONS):
+        return list(_every_number(written))
     first, second = _decode(written), _decode(written, True)
     defines = bool(definition_labels(written))
     differ = first.text != second.text or first.links != second.links
     ungrounded: dict[str, None] = {}
-    for every, colon in product((False, True)[: 1 + differ], ("]:", "];")[: 1 + defines]):
+    for every, colon in product((False, True)[: 1 + differ], _COLONS[: 1 + defines]):
         # With another mark for its colon a definition is text. The lists stay as they were.
         text = written.replace("]:", colon)
         masked, found, of_scale = (

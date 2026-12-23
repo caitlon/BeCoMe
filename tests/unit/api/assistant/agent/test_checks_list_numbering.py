@@ -17,7 +17,7 @@ import logging
 
 import pytest
 
-from api.assistant.agent import checks
+from api.assistant.agent import checks, list_numbering
 from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in, repeated_names
 from tests.shared.emitted_records import _STANDARD_ATTRIBUTES
 from tests.shared.helpers import captured_log_records
@@ -466,6 +466,149 @@ class TestALongBlockHasNoTitle:
         assert find_ungrounded_numbers("\n\n".join(titles), []) == reported
 
 
+class TestTooManyQuotes:
+    """A text whose quotes cost too much to read has every number of it checked."""
+
+    @pytest.mark.parametrize(
+        ("text", "number"),
+        [
+            ("1. A\n2. Million", "2"),
+            ("The budget is [700](\nu).", "700"),
+            ("The budget is [700][\na].", "700"),
+            ("The range is [20-30](\nu).", "30"),
+            ("The total is [see](7000).", "7000"),
+            ("Paid on 9. 11. 1989.", "1989"),
+            ("Paid on 2027-05-17.", "2027"),
+            ("Ve 2. kroku", "2"),
+            ("42. - 1. kroku", "42"),
+            ("COVID-19", "19"),
+            ("&#55;000", "7000"),
+            ("`&#55;000`", "55"),
+            ("_7000_", "7000"),
+            ("7**0**0", "700"),
+            ("5*6", "6"),
+            ("**-5**", "-5"),
+            ("7000http://a.b/", "7000"),
+            ("&#55;000http://a.b/", "7000"),
+            ("&#55;000&#8238;x", "7000"),
+        ],
+    )
+    def test_each_of_its_numbers_is_reported(self, text, number):
+        """
+        GIVEN an answer with many short quotes, and a number that the check leaves out elsewhere, as
+              the text of a link, a citation, a date or numbering, or that marks stand in
+        WHEN the numbers are checked against a source that holds it
+        THEN the number is reported
+        """
+        answer = f"{text}\n\n" + "> #\na\n" * 100
+
+        assert number in find_ungrounded_numbers(answer, [f"values: {number}"])
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "[a]: b\n<a>\nThe budget is [700](\nu).\n",
+            "- [a]: b\n<a>\nThe budget is [700](\nu).\n",
+        ],
+    )
+    def test_quotes_that_only_one_reading_of_a_definition_has_count_too(self, text):
+        """
+        GIVEN an answer whose definition, read as one, puts the quotes after it in a block of HTML,
+              and read as text does not
+        WHEN the numbers are checked
+        THEN the number in it is reported
+        """
+        assert "700" in find_ungrounded_numbers(text + "> #\n#\n" * 100, [])
+
+    def test_a_copy_of_a_name_hides_none_of_them(self):
+        """
+        GIVEN an answer with many short quotes that repeats a name with a number
+        WHEN the numbers are checked with the name as a copy
+        THEN the number is reported
+        """
+        answer = "Plan 7\n\n" + "> #\na\n" * 100
+
+        assert find_ungrounded_numbers(answer, [], copies=["Plan 7"]) == ["7"]
+
+    @pytest.mark.parametrize(
+        ("quotes", "too_many"),
+        [
+            ("> a\n" * 6, False),
+            ("> a\n" * 7, True),
+            ("> #\na\n> #\na\n", False),
+            ("> #\na\n> #\na\n> #\n", True),
+            ("> a\n\n" * 6, False),
+            ("> a\n\n" * 7, True),
+            ("- a > b\n" * 9, False),
+        ],
+    )
+    def test_the_lines_that_its_quotes_look_through_are_counted(
+        self, quotes, too_many, monkeypatch
+    ):
+        """
+        GIVEN a limit of six lines, and quotes that look through as many or through more, each up to
+              the next blank line
+        WHEN the text is asked about
+        THEN it has too many quotes only over the limit, and a mark inside a line opens none
+        """
+        monkeypatch.setattr(list_numbering, "_QUOTE_LINES_LIMIT", 6)
+        clear_text_caches()
+
+        assert list_numbering.has_too_many_quotes(quotes) is too_many
+        clear_text_caches()
+
+    def test_as_grounding_it_supports_no_number(self):
+        """
+        GIVEN a source text that holds 7000, alone and with many short quotes under it
+        WHEN an answer with 7000 is checked against it
+        THEN the first supports the number and the second does not
+        """
+        source = "The total is 7000.\n\n"
+
+        assert find_ungrounded_numbers("7000", [source + "> #\na\n"]) == []
+        assert find_ungrounded_numbers("7000", [source + "> #\na\n" * 100]) == ["7000"]
+
+    def test_a_source_with_them_is_logged_once(self):
+        """
+        GIVEN a source text with many short quotes
+        WHEN an answer is checked against it twice
+        THEN one warning names the event and says that it is a source
+        """
+        clear_text_caches()
+        with captured_log_records("api.assistant.agent.checks") as records:
+            for _ in range(2):
+                find_ungrounded_numbers("7000", ["7000\n\n" + "> #\na\n" * 102])
+
+        (record,) = records
+        assert vars(record)["event"] == "assistant_list_numbering_unread"
+        assert vars(record)["reason"] == "too_many_quotes_in_source"
+
+    def test_long_quotes_are_no_such_text(self):
+        """
+        GIVEN an answer with long quotes, some of them nested or with lines that lack the mark
+        WHEN the numbers are checked
+        THEN the list in it is read as numbering
+        """
+        quotes = "> a\n> b\nc\n>> d\n\n" * 300 + "> a\n" * 2000
+
+        assert find_ungrounded_numbers(f"{quotes}\n1. A\n2. B", []) == []
+
+    def test_it_is_logged_once(self):
+        """
+        GIVEN an answer with many short quotes
+        WHEN the numbers are checked three times, as the service does
+        THEN one warning names the event and the reason
+        """
+        clear_text_caches()
+        with captured_log_records("api.assistant.agent.checks") as records:
+            for _ in range(3):
+                find_ungrounded_numbers("> #\na\n" * 101, [])
+
+        (record,) = records
+        assert vars(record)["event"] == "assistant_list_numbering_unread"
+        assert vars(record)["reason"] == "too_many_quotes"
+
+
 class TestNumberingIsReadInLinearTime:
     """Long lists of one shape are read in time that grows with their length."""
 
@@ -492,6 +635,13 @@ class TestNumberingIsReadInLinearTime:
             ),
             pytest.param(
                 lambda n: "1. " * n + ">>", 33_000, id="a-long-run-of-markers-before-quote-marks"
+            ),
+            pytest.param(lambda n: "> #\na\n" * n, 2_000, id="short-quotes-of-a-heading"),
+            pytest.param(lambda n: "> - ***\na\n" * n, 1_500, id="short-quotes-of-a-list"),
+            pytest.param(lambda n: "[a]: b\n    a\n" * n, 4_000, id="definitions-before-code"),
+            pytest.param(lambda n: "1. [a]: b\n[a]: b\n" * n, 3_000, id="definitions-in-lists"),
+            pytest.param(
+                lambda n: "- x\n" + "\n" * n + "[a]: b\n- x\n" * n, 6_000, id="lists-after-blanks"
             ),
         ],
     )

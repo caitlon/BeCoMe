@@ -424,6 +424,11 @@ answer the parser cannot read at all (a lone surrogate) has every number at the 
 checked, and the check logs `assistant_list_numbering_unread` once for that text while its reading
 stays in the small cache of recent texts.
 
+The check reads the blocks of a text only while its quotes stay under a limit (`_QUOTE_LINES_LIMIT`
+in `list_numbering.py`), far above what an answer holds. In an answer over it every number is
+reported, a date, a citation and one that the data holds among them, and the same event is logged. As
+grounding, such a text supports no number, and the event says that it is a source.
+
 The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
 than 1, or nothing after the marker) does so when it is nested in the first item of its line, comes
 after indented code, or follows a link reference definition. So does such an item at the start of
