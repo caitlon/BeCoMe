@@ -348,7 +348,14 @@ A word of letters that starts with a capital, a hyphen and digits is a name (`CO
 `Euro-6`) and is not checked. It is not a name when the word is a listed currency (`EUR-5`), or the
 unit of the number before it: one that `_CAPITAL_UNITS` lists, such as MW, GWh or MB (`5 MW-7`), or
 a word that follows both numbers (`5 Points-7 Points`). The end of a word that a raised or lowered
-character joins is no name either, so `W/m²K-0.30` reports 0.30.
+character joins is no name either, so `W/m²K-0.30` reports 0.30. Nor is it a name when a space and a
+group that starts with 0 follow the digits, as such a group is no number of its own: `Change-5 000`
+is read as 5 000.
+
+After a word, a hyphen and digits, two or more groups of thousands may be one number with those
+digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, and when only
+128 000 is supported, the report names the 4 alone. With one group (`peak-3 500`), after the name of
+a currency, or after the unit of a number (`5 mil-7 500 000`), the number is only read whole.
 
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
@@ -429,12 +436,14 @@ tag or an autolink and after a backslash. A decoded character is text for the ch
 check, not a citation, so the panel draws no marker for it. An answer that shows a reference as
 written is also read with every reference decoded, and a number that either reading finds
 unsupported is reported. markdown-it and the panel read a few odd shapes differently, and this way a
-reference that only the panel decodes is still checked. After an HTML block that has no end of its own
-and may go on further for the panel (`<!--` in a list item or in a quote inside a quote), the
-references are read as written too. The cost is a warning about a number that is shown as a
-reference, in code for example. A reference to a character that changes the direction of text is
-read both ways too, because the browser may draw the digits around it as one number or in another
-order.
+reference that only the panel decodes is still checked. After an HTML block that has no end of its
+own and may go on further for the panel (`<!--` in a list item or in a quote inside a quote), the
+references are read as written too. The same holds for a CDATA section closed after an odd number of
+brackets (`]]]>`), which the panel reads as still open, and for a tag or a declaration in nested
+quotes and lists that the two parsers may end in different places. The cost is a warning about a
+number that is shown as a reference, in code for example. A reference to a character that changes
+the direction of text is read both ways too, because the browser may draw the digits around it as
+one number or in another order.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
@@ -456,8 +465,10 @@ stays in the small cache of recent texts.
 
 The check reads the blocks of a text only while its quotes stay under a limit (`_QUOTE_LINES_LIMIT`
 in `list_numbering.py`), far above what an answer holds. In an answer over it every number is
-reported, a date, a citation and one that the data holds among them, and the same event is logged. As
-grounding, such a text supports no number, and the event says that it is a source.
+reported, a date, a citation and one that the data holds among them, and the same event is logged.
+The numbers are read from the text as it stands and once more with dates, names and ordinals taken
+out, so a number that runs into one of them is reported on its own as well. As grounding, such a
+text supports no number, and the event says that it is a source.
 
 The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
 than 1, or nothing after the marker) does so when it is nested in the first item of its line, comes

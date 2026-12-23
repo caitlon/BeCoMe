@@ -506,12 +506,17 @@ class TestTooManyQuotes:
             ("7000http://a.b/", "7000"),
             ("&#55;000http://a.b/", "7000"),
             ("&#55;000&#8238;x", "7000"),
+            ("1. 2. 2027.12. 11. 2026", "12"),
+            ("GPT-4 128 000", "128 000"),
+            ("v1.2.35 000", "000"),
+            ("gpt-4 128 000", "4"),
         ],
     )
     def test_each_of_its_numbers_is_reported(self, text, number):
         """
         GIVEN an answer with many short quotes, and a number that the check leaves out elsewhere, as
-              the text of a link, a citation, a date or numbering, or that marks stand in
+              the text of a link, a citation, a date or numbering, or that marks, a date or a name
+              stand beside or around
         WHEN the numbers are checked against a source that holds it
         THEN the number is reported
         """
