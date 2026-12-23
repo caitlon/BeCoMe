@@ -329,10 +329,11 @@ _GROUPS_START = (
 )
 _LETTER_OR_UNDERSCORE = re.compile(_LETTER)
 # A word and a hyphen before a number that starts with a digit of its own and goes on with two or
-# more groups. The first digits may end the word (``gpt-4 128 000``).
+# more groups. The first digits may end the word (``gpt-4 128 000``), but not before a group that
+# starts with 0, as no number does (``peak-3 000 000``).
 _WORD_AND_HYPHEN = re.compile(rf"({_WORD_CHAR}*{_LETTER})\d*[{_HYPHENS}]\Z")
 _WORD_AND_HYPHEN_LENGTH = 24
-_DIGITS_AND_GROUPS = re.compile(rf"(\d{{1,3}}){_SPACE}(\d{{3}}{_SPACE}.*)", re.DOTALL)
+_DIGITS_AND_GROUPS = re.compile(rf"(\d{{1,3}}){_SPACE}((?!0)\d{{3}}{_SPACE}.*)", re.DOTALL)
 # The raised endings of an English ordinal (``5\u1d57\u02b0``), part of the word as those of ``5th``.
 _RAISED_ORDINAL = re.compile("\u02e2\u1d57|\u207f\u1d48|\u02b3\u1d48|\u1d57\u02b0")
 # What a reader takes for a minus right before a number: the hyphen-minus, the minus sign, and the
@@ -684,8 +685,9 @@ def _parts_after_word(text: str, match: re.Match[str]) -> tuple[_Token, ...]:
     """Read a number whose first digits may end the word before it, as in ``gpt-4 128 000``.
 
     Nothing in the text tells that shape from ``peak-3 500 000``, so the number is read whole as
-    well. With one group behind the digits (``peak-3 500``) it is only read whole, and so is one after
-    the name of a currency or after the unit of a number (``5 mil-7 500 000``).
+    well. With one group behind the digits (``peak-3 500``) it is only read whole, and so is one
+    after the name of a currency or after a word that follows a number, which may be its unit
+    (``5 mil-7 500 000``).
 
     :param text: The scanned text.
     :param match: The number, a match of ``_NUMBER``.
@@ -2397,7 +2399,7 @@ def _strip_answer(
     list markers (see :func:`break_ranges`), and with them what the panel hides of links and images
     (see :func:`_link_parts`); then bare URLs, citation-like brackets, dates, the digits of
     identifiers and names (see :func:`_word_drops`: a word that mixes letters and digits stays, only
-    its digit tail goes, and a capitalised name before a hyphen and digits goes whole), and last
+    its digit tail goes, and a name such as ``COVID-19`` goes whole), and last
     Czech ordinals (one or two digits and a dot before a Czech word that follows an ordinal, see
     :func:`_drop_ordinals`). Invisible characters go before everything else so that no pattern is
     cut by one. What is a marker depends on the lines around it, which a later drop would change, so
@@ -2651,7 +2653,7 @@ def find_ungrounded_numbers(
     brackets (see :func:`strip_citations`), dates, the dot- or comma-joined digit tail of an
     identifier (``v1.2.3``, ``Qwen3,5``), names that start with a capital of any script before a
     hyphen and digits (``COVID-19``, but not a currency such as ``EUR-5`` or the unit of the number
-    before it, as in ``5 MW-7``; see :func:`_is_unit`), list numbering and Czech ordinals; the
+    before it, as in ``5 MW-7``; see :func:`_word_drops`), list numbering and Czech ordinals; the
     order is in ``_strip_answer``. An ordinal is one or two digits and a dot before one of the Czech words that
     follow an ordinal (``Ve 2. kroku``, ``5. listopadu``; see ``_ORDINAL_WORDS`` and
     ``_ORDINAL_ABBREVIATIONS``), or each number of a run (``11. a 12. hodnota``); the same number

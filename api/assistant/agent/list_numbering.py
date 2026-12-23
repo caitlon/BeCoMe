@@ -154,8 +154,9 @@ _HTML_START = re.compile(rf"<(?:[/!?]|(?!{_AUTOLINK})[A-Za-z])")
 # capital letter there. Written with one, it is parsed as the panel parses it.
 _LOWER_DECLARATION = re.compile(r"^([ \t>*+\-0-9.)]*<!)([a-z])", re.MULTILINE)
 # The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item the
-# panel looks for the mark past a blank line too, and markdown-it does not. The mark of a CDATA block is
-# the panel's: it reads the brackets in pairs, so ``]]]>`` ends none, and markdown-it ends it there.
+# panel looks for the mark past a blank line too, and markdown-it does not. The mark of a CDATA block
+# is the panel's: it reads the brackets in pairs, so ``]]]>`` ends none, though it does for
+# markdown-it.
 _LONG_HTML = tuple(
     (re.compile(opening, re.IGNORECASE), re.compile(mark, re.IGNORECASE))
     for opening, mark in (
@@ -1505,7 +1506,7 @@ def open_html_start(text: str) -> int:
 
 
 def _may_go_on(token: Token, end: int, lines: list[str], in_item: bool) -> bool:
-    """Tell whether HTML in a block may go on for the panel under the line where the block ends here.
+    """Tell whether HTML in a block may go on for the panel after the block ends here.
 
     :param token: The token of the block.
     :param end: The line after the block.
@@ -1517,10 +1518,13 @@ def _may_go_on(token: Token, end: int, lines: list[str], in_item: bool) -> bool:
     # Text of the paragraph above for the panel, where a quote inside a quote ends here.
     if token.type == "code_block":
         return _lacks_its_end(token.content, anywhere=True)
-    # The panel goes on with a paragraph whose next line is a deeper quote here, and with a tag in it.
-    if token.type != "inline" or not _TAG_START.search(token.content, token.content.rfind(">") + 1):
+    if token.type != "inline" or end >= len(lines) or not _MISREAD_PREFIX.match(lines[end]):
         return False
-    return end < len(lines) and bool(_MISREAD_PREFIX.match(lines[end]))
+    # The next line is a deeper quote here, and the panel goes on with the paragraph and its tag.
+    after = token.content.rfind(">") + 1
+    return bool(_TAG_START.search(token.content, after)) or _lacks_its_end(
+        token.content, anywhere=True
+    )
 
 
 def _lacks_its_end(html: str, *, anywhere: bool = False) -> bool:

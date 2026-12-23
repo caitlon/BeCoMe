@@ -353,9 +353,10 @@ group that starts with 0 follow the digits, as such a group is no number of its 
 is read as 5 000.
 
 After a word, a hyphen and digits, two or more groups of thousands may be one number with those
-digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, and when only
-128 000 is supported, the report names the 4 alone. With one group (`peak-3 500`), after the name of
-a currency, or after the unit of a number (`5 mil-7 500 000`), the number is only read whole.
+digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, in the answer
+and in a source, and when only 128 000 is supported, the report names the 4 alone. The number is
+only read whole with one group (`peak-3 500`), before a group that starts with 0 (`peak-3 000 000`),
+after the name of a currency, and after a word that follows a number (`5 mil-7 500 000`).
 
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after

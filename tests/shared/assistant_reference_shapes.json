@@ -80,6 +80,7 @@
   {"id": "cdata-with-three-brackets-in-an-item", "markdown": "- <![CDATA[]]]>\n\n  &#55;000", "shown": "<![CDATA[]]]>\n\n&#55;000", "reported": ["7000", "55", "000"]},
   {"id": "cdata-with-four-brackets", "markdown": "<![CDATA[]]]]>\n\n&#55;000", "shown": "<![CDATA[]]]]>\n7000", "reported": ["7000"]},
   {"id": "declaration-before-a-deeper-quote", "markdown": "> > x <!a &#55;\n    > > > a z>", "shown": "x <!a &#55;\n > > > a z>", "reported": ["7", "55"]},
+  {"id": "comment-with-a-closing-angle-before-a-deeper-quote", "markdown": "> > x <!-- > &#55;\n    > > > -->", "shown": "x <!-- > &#55;\n > > > -->", "reported": ["7", "55"]},
   {"id": "declaration-after-a-tab-behind-list-marks", "markdown": "> - > > \t-<!a  &#55;<b a=\"<b a=\"", "shown": "-<!a  &#55;<b a=\"<b a=\"", "reported": ["7", "55"]}
  ]
 }
