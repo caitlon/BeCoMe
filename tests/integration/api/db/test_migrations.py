@@ -35,16 +35,6 @@ pytestmark = pytest.mark.skipif(
 
 _TOKENS = "email_verification_tokens"
 
-# A clean database with no schema preloaded, so Alembic owns every table.
-try:
-    from pytest_postgresql import factories
-
-    migration_pg_proc = factories.postgresql_proc()
-    migration_pg = factories.postgresql("migration_pg_proc")
-except ImportError:
-    migration_pg_proc = None
-    migration_pg = None
-
 
 def _url(pg) -> str:
     """Build a psycopg2 URL for the temporary database."""
@@ -66,10 +56,10 @@ def _delete_rule(engine, constraint_name: str) -> str | None:
 class TestProjectAdminRestrictMigration:
     """The migration switching projects.admin_id to ON DELETE RESTRICT."""
 
-    def test_upgrade_sets_restrict_and_downgrade_restores_cascade(self, migration_pg, monkeypatch):
+    def test_upgrade_sets_restrict_and_downgrade_restores_cascade(self, postgresql, monkeypatch):
         """upgrade applies RESTRICT, downgrade reverts to CASCADE, and it is reversible."""
         # GIVEN: a clean database with Alembic aimed at it
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         engine = create_engine(url)
@@ -102,12 +92,10 @@ class TestProjectAdminRestrictMigration:
 class TestEmailVerificationMigration:
     """The migration adding email_verified_at and email_verification_tokens."""
 
-    def test_upgrade_backfills_existing_users_and_downgrade_reverts(
-        self, migration_pg, monkeypatch
-    ):
+    def test_upgrade_backfills_existing_users_and_downgrade_reverts(self, postgresql, monkeypatch):
         """A pre-existing user is backfilled to verified, and the migration reverses cleanly."""
         # GIVEN: a database migrated up to the revision just before this one
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         engine = create_engine(url)
@@ -177,11 +165,11 @@ class TestEmailVerificationCredentialsMigration:
     these columns once the code that writes and reads them lands.
     """
 
-    def test_upgrade_adds_not_null_columns_and_downgrade_reverts(self, migration_pg, monkeypatch):
+    def test_upgrade_adds_not_null_columns_and_downgrade_reverts(self, postgresql, monkeypatch):
         """The credential columns land as NOT NULL, and the migration reverses cleanly."""
         # GIVEN: a database migrated up to the table-creation revision only, the
         # state PR 1 leaves behind
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         engine = create_engine(url)
@@ -221,7 +209,7 @@ class TestEmailVerificationCredentialsMigration:
         finally:
             engine.dispose()
 
-    def test_a_token_cannot_exist_without_a_submission(self, migration_pg, monkeypatch):
+    def test_a_token_cannot_exist_without_a_submission(self, postgresql, monkeypatch):
         """All three credential columns are required, not merely written together.
 
         Redemption checks the posted password against ``hashed_password`` and writes
@@ -229,7 +217,7 @@ class TestEmailVerificationCredentialsMigration:
         authenticate against, which is the takeover the whole flow closes.
         """
         # GIVEN: a database at this migration, holding one account
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         engine = create_engine(url)
 
@@ -268,7 +256,7 @@ class TestEmailVerificationCredentialsMigration:
 class TestExampleProjectSupportMigration:
     """The migration adding is_example, is_demo and the demo expert pool."""
 
-    def test_upgrade_creates_the_pool_and_downgrade_removes_it(self, migration_pg, monkeypatch):
+    def test_upgrade_creates_the_pool_and_downgrade_removes_it(self, postgresql, monkeypatch):
         """The pool lands already verified, and the migration reverses cleanly.
 
         The downgrade's project deletion is exercised here too, not left to run
@@ -287,7 +275,7 @@ class TestExampleProjectSupportMigration:
         must not survive even though the project does.
         """
         # GIVEN: a clean database with Alembic aimed at it
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         engine = create_engine(url)
@@ -610,7 +598,7 @@ class TestClearStaleLikertVerdictsMigration:
     """
 
     def test_upgrade_clears_verdict_only_where_the_new_rule_disagrees(
-        self, migration_pg, monkeypatch
+        self, postgresql, monkeypatch
     ):
         """A stored verdict is cleared for exactly the rows the new rule rejects.
 
@@ -627,7 +615,7 @@ class TestClearStaleLikertVerdictsMigration:
         non-empty and wrongly clear a verdict the application rule calls genuine.
         """
         # GIVEN: a database migrated up to the revision just before this one
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         engine = create_engine(url)
@@ -835,11 +823,11 @@ class TestAssistantObjectionMigration:
     REVISION = "e7b3d2a94c18"  # pragma: allowlist secret
 
     def test_upgrade_defaults_existing_users_to_no_objection_and_downgrade_drops_it(
-        self, migration_pg, monkeypatch
+        self, postgresql, monkeypatch
     ):
         """A user that predates the column gets False, and the column is NOT NULL."""
         # GIVEN: a database one revision before this one, holding a user
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         engine = create_engine(url)
@@ -929,11 +917,11 @@ class TestProjectScaleBoundsMigration:
             )
 
     def test_upgrade_refuses_non_finite_and_huge_bounds_and_downgrade_lifts_it(
-        self, migration_pg, monkeypatch
+        self, postgresql, monkeypatch
     ):
         """The constraint refuses NaN, infinities and 1e16, and the migration reverses cleanly."""
         # GIVEN: a database one revision before this one, holding an admin user
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         engine = create_engine(url)
@@ -982,10 +970,10 @@ class TestProjectScaleBoundsMigration:
         finally:
             engine.dispose()
 
-    def test_upgrade_downgrade_upgrade_round_trips(self, migration_pg, monkeypatch):
+    def test_upgrade_downgrade_upgrade_round_trips(self, postgresql, monkeypatch):
         """Applying, reverting and re-applying leaves the constraint in force."""
         # GIVEN
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         engine = create_engine(url)
@@ -1022,9 +1010,9 @@ class TestOneAdminPerProjectMigration:
     _FOREIGN_KEY = "fk_projects_admin_membership"
 
     @classmethod
-    def _migrated(cls, migration_pg, monkeypatch, revision: str):
+    def _migrated(cls, postgresql, monkeypatch, revision: str):
         """Point Alembic at the clean database, upgrade it to ``revision``, return (config, engine)."""
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         command.upgrade(config, revision)
@@ -1183,7 +1171,7 @@ class TestOneAdminPerProjectMigration:
         ],
     )
     def test_upgrade_refuses_a_project_that_breaks_the_rule_and_changes_nothing(
-        self, migration_pg, monkeypatch, admin_role, expert_role
+        self, postgresql, monkeypatch, admin_role, expert_role
     ):
         """
         GIVEN a project whose memberships break the one-admin rule
@@ -1191,7 +1179,7 @@ class TestOneAdminPerProjectMigration:
         THEN it aborts with an integrity error and leaves none of its objects behind
         """
         # GIVEN
-        config, engine = self._migrated(migration_pg, monkeypatch, self.BEFORE)
+        config, engine = self._migrated(postgresql, monkeypatch, self.BEFORE)
 
         try:
             self._seed_project(engine, admin_role=admin_role, expert_role=expert_role)
@@ -1204,7 +1192,7 @@ class TestOneAdminPerProjectMigration:
             engine.dispose()
 
     def test_upgrade_accepts_a_valid_project_and_fills_the_admin_role(
-        self, migration_pg, monkeypatch
+        self, postgresql, monkeypatch
     ):
         """
         GIVEN a project with one ADMIN membership that belongs to admin_id
@@ -1212,7 +1200,7 @@ class TestOneAdminPerProjectMigration:
         THEN it succeeds, every object exists and the project reads admin_role ADMIN
         """
         # GIVEN
-        config, engine = self._migrated(migration_pg, monkeypatch, self.BEFORE)
+        config, engine = self._migrated(postgresql, monkeypatch, self.BEFORE)
 
         try:
             self._seed_project(engine)
@@ -1251,7 +1239,7 @@ class TestOneAdminPerProjectMigration:
         ],
     )
     def test_the_database_refuses_a_change_that_breaks_the_rule(
-        self, migration_pg, monkeypatch, statement
+        self, postgresql, monkeypatch, statement
     ):
         """
         GIVEN a migrated database holding a valid project
@@ -1259,7 +1247,7 @@ class TestOneAdminPerProjectMigration:
         THEN the commit fails and the project keeps its admin
         """
         # GIVEN
-        _, engine = self._migrated(migration_pg, monkeypatch, self.REVISION)
+        _, engine = self._migrated(postgresql, monkeypatch, self.REVISION)
 
         try:
             project_id, admin_id, expert_id = self._seed_project(engine)
@@ -1282,7 +1270,7 @@ class TestOneAdminPerProjectMigration:
             engine.dispose()
 
     def test_a_project_without_an_admin_membership_is_refused_at_commit(
-        self, migration_pg, monkeypatch
+        self, postgresql, monkeypatch
     ):
         """
         GIVEN a migrated database
@@ -1290,7 +1278,7 @@ class TestOneAdminPerProjectMigration:
         THEN the commit fails
         """
         # GIVEN
-        _, engine = self._migrated(migration_pg, monkeypatch, self.REVISION)
+        _, engine = self._migrated(postgresql, monkeypatch, self.REVISION)
 
         try:
             with engine.begin() as conn:
@@ -1302,7 +1290,7 @@ class TestOneAdminPerProjectMigration:
         finally:
             engine.dispose()
 
-    def test_a_valid_project_a_swap_and_a_delete_pass(self, migration_pg, monkeypatch):
+    def test_a_valid_project_a_swap_and_a_delete_pass(self, postgresql, monkeypatch):
         """
         GIVEN a migrated database
         WHEN a project is created with its membership in one transaction, ownership is swapped
@@ -1310,7 +1298,7 @@ class TestOneAdminPerProjectMigration:
         THEN each commit succeeds and the delete cascades to the memberships
         """
         # GIVEN
-        _, engine = self._migrated(migration_pg, monkeypatch, self.REVISION)
+        _, engine = self._migrated(postgresql, monkeypatch, self.REVISION)
 
         try:
             # WHEN: created with its membership
@@ -1353,7 +1341,7 @@ class TestOneAdminPerProjectMigration:
             engine.dispose()
 
     def test_downgrade_removes_all_five_objects_and_keeps_the_role_type(
-        self, migration_pg, monkeypatch
+        self, postgresql, monkeypatch
     ):
         """
         GIVEN a migrated database
@@ -1362,7 +1350,7 @@ class TestOneAdminPerProjectMigration:
         memberrole type stays, and a project without an admin row is accepted again
         """
         # GIVEN
-        config, engine = self._migrated(migration_pg, monkeypatch, self.REVISION)
+        config, engine = self._migrated(postgresql, monkeypatch, self.REVISION)
 
         try:
             assert all(self._objects(engine).values())
@@ -1384,10 +1372,10 @@ class TestOneAdminPerProjectMigration:
         finally:
             engine.dispose()
 
-    def test_upgrade_downgrade_upgrade_round_trips(self, migration_pg, monkeypatch):
+    def test_upgrade_downgrade_upgrade_round_trips(self, postgresql, monkeypatch):
         """Applying, reverting and re-applying leaves all five objects in force."""
         # GIVEN
-        config, engine = self._migrated(migration_pg, monkeypatch, self.REVISION)
+        config, engine = self._migrated(postgresql, monkeypatch, self.REVISION)
 
         try:
             # WHEN
@@ -1403,7 +1391,7 @@ class TestOneAdminPerProjectMigration:
 class TestMigrationsKeepAppLoggers:
     """Running Alembic in process leaves the application's own loggers working."""
 
-    def test_an_api_logger_created_before_a_migration_still_emits(self, migration_pg, monkeypatch):
+    def test_an_api_logger_created_before_a_migration_still_emits(self, postgresql, monkeypatch):
         """
         GIVEN an api.* logger that already exists when Alembic runs
         WHEN a migration runs through the project's alembic.ini
@@ -1415,7 +1403,7 @@ class TestMigrationsKeepAppLoggers:
         in the test process used to silence them for the rest of the session.
         """
         # GIVEN
-        url = _url(migration_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         records: list[logging.LogRecord] = []
 

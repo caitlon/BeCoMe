@@ -18,16 +18,6 @@ pytestmark = pytest.mark.skipif(
     reason="PostgreSQL not installed (pg_ctl not found in PATH)",
 )
 
-# A clean database with no schema preloaded, so Alembic owns every table.
-try:
-    from pytest_postgresql import factories
-
-    unescape_pg_proc = factories.postgresql_proc()
-    unescape_pg = factories.postgresql("unescape_pg_proc")
-except ImportError:
-    unescape_pg_proc = None
-    unescape_pg = None
-
 # Pinned to the revision ids, so a later migration cannot change what is tested.
 BEFORE = "9b2f6c4d1a87"  # pragma: allowlist secret
 REVISION = "3d7a9e5c1f42"  # pragma: allowlist secret
@@ -122,15 +112,15 @@ class TestUnescapeStoredTextMigration:
     """The data migration decoding the entities bleach used to store."""
 
     @staticmethod
-    def _migrated(unescape_pg, monkeypatch):
+    def _migrated(postgresql, monkeypatch):
         """Point Alembic at the clean database, upgrade it to BEFORE, return (config, engine)."""
-        url = _url(unescape_pg)
+        url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         command.upgrade(config, BEFORE)
         return config, create_engine(url)
 
-    def test_upgrade_decodes_and_downgrade_escapes_again(self, unescape_pg, monkeypatch):
+    def test_upgrade_decodes_and_downgrade_escapes_again(self, postgresql, monkeypatch):
         """
         GIVEN rows that hold the escaped form in all four columns and a row of plain text
         WHEN the migration is applied and then rolled back
@@ -138,7 +128,7 @@ class TestUnescapeStoredTextMigration:
         and the NULL description stay unchanged, and the downgrade escapes the characters again
         """
         # GIVEN
-        config, engine = self._migrated(unescape_pg, monkeypatch)
+        config, engine = self._migrated(postgresql, monkeypatch)
 
         try:
             with engine.begin() as conn:
@@ -177,7 +167,7 @@ class TestUnescapeStoredTextMigration:
         finally:
             engine.dispose()
 
-    def test_downgrade_leaves_a_value_that_would_not_fit_its_column(self, unescape_pg, monkeypatch):
+    def test_downgrade_leaves_a_value_that_would_not_fit_its_column(self, postgresql, monkeypatch):
         """
         GIVEN a name of 255 ampersands and a position of 255 of them, as the new code may store
         WHEN the migration is rolled back
@@ -185,7 +175,7 @@ class TestUnescapeStoredTextMigration:
         while a short value in the same column is still escaped
         """
         # GIVEN
-        config, engine = self._migrated(unescape_pg, monkeypatch)
+        config, engine = self._migrated(postgresql, monkeypatch)
         command.upgrade(config, REVISION)
 
         try:
@@ -211,7 +201,7 @@ class TestUnescapeStoredTextMigration:
             engine.dispose()
 
     def test_upgrade_leaves_an_ampersand_that_is_not_one_of_the_three_entities(
-        self, unescape_pg, monkeypatch
+        self, postgresql, monkeypatch
     ):
         """
         GIVEN a project named `AT&T;`, which bleach kept as it is because it looks like an entity
@@ -219,7 +209,7 @@ class TestUnescapeStoredTextMigration:
         THEN the value stays unchanged, since only the three exact entities are replaced
         """
         # GIVEN
-        config, engine = self._migrated(unescape_pg, monkeypatch)
+        config, engine = self._migrated(postgresql, monkeypatch)
 
         try:
             with engine.begin() as conn:
@@ -235,7 +225,7 @@ class TestUnescapeStoredTextMigration:
         finally:
             engine.dispose()
 
-    def test_downgrade_checks_the_scale_unit_limit_at_its_boundary(self, unescape_pg, monkeypatch):
+    def test_downgrade_checks_the_scale_unit_limit_at_its_boundary(self, postgresql, monkeypatch):
         """
         GIVEN a scale unit of 11 ampersands (55 characters escaped) and one of 10 (exactly 50)
         WHEN the migration is rolled back
@@ -243,7 +233,7 @@ class TestUnescapeStoredTextMigration:
         and the second is escaped
         """
         # GIVEN
-        config, engine = self._migrated(unescape_pg, monkeypatch)
+        config, engine = self._migrated(postgresql, monkeypatch)
         command.upgrade(config, REVISION)
 
         try:
@@ -264,7 +254,7 @@ class TestUnescapeStoredTextMigration:
             engine.dispose()
 
     def test_downgrade_escapes_a_row_with_angle_brackets_and_no_ampersand(
-        self, unescape_pg, monkeypatch
+        self, postgresql, monkeypatch
     ):
         """
         GIVEN a position `a>b` and a name `x<y`, stored after the upgrade, with no ampersand
@@ -272,7 +262,7 @@ class TestUnescapeStoredTextMigration:
         THEN they are escaped to `a&gt;b` and `x&lt;y`
         """
         # GIVEN
-        config, engine = self._migrated(unescape_pg, monkeypatch)
+        config, engine = self._migrated(postgresql, monkeypatch)
         command.upgrade(config, REVISION)
 
         try:
