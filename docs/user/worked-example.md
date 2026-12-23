@@ -93,7 +93,7 @@ as the distance you had to travel from either honest answer to reach the comprom
 
 And here is the trap this panel was made for. The app divides Δmax by the width of the scale, and
 5.97 on a scale of 0 to 100 is six percent, past the bound of five, so the app labels it
-**Moderate Confidence** in yellow. That label is correct by its own rule. It tells me that the mean
+**Moderate Confidence** in orange. That label is correct by its own rule. It tells me that the mean
 and the median stand some way apart, not why: one expert far from everybody else can give the same
 label. Here the reason is two camps forty points apart, and the label does not name it.
 
