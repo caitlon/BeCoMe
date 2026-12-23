@@ -92,7 +92,7 @@ api/
 │   ├── stored_object.py    # Chunked read handle over a stored object
 │   └── streaming.py        # Streaming response that releases a stored object
 ├── config.py           # Settings (Pydantic Settings) + deploy invariants
-├── pagination.py       # Shared limit/offset params (cap 100)
+├── pagination.py       # Shared limit/offset params (cap 100) and the list cursor
 ├── logging_config.py   # Centralized logging + JSON formatter (test/prod)
 ├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
@@ -318,6 +318,11 @@ An invitation is not emailed. The invitee finds it in their list of pending invi
 so responses stay bounded. `offset` must be at most 2147483647 (`MAX_OFFSET`); a larger value
 answers 422, while an oversized `limit` is clamped to the page maximum. The GDPR export is the
 one exception: it always returns the full dataset.
+
+The project list comes newest first and can also be paged by cursor. Each row has a `cursor`
+field; send the last row's value back as `?cursor=` to get the rows after it. A project created or
+deleted between two pages then repeats or skips no row, which paging by `offset` cannot promise. A
+cursor that cannot be read, or one sent with a non-zero `offset`, answers 422.
 
 **Errors.** A refusal is `{"detail": "..."}`, with a `code` where a client has to branch on it. A request the schema rejects gets a 422 with a list under `detail`, a domain 422 sends a string there like any refusal, and the rate limiter's 429 is `{"error": "..."}`. The OpenAPI document declares every answer of every operation, a 500 aside.
 

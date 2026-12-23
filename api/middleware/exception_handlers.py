@@ -27,10 +27,12 @@ from api.exceptions import (
     BeCoMeAPIError,
     CurrentPasswordIncorrectError,
     CurrentPasswordThrottledError,
+    CursorWithOffsetError,
     DisposableEmailDomainError,
     EmailNotVerifiedError,
     ExampleProjectInvitationError,
     InvalidCredentialsError,
+    InvalidCursorError,
     InvalidProjectDispositionError,
     InvalidResetTokenError,
     InvalidVerificationTokenError,
@@ -290,6 +292,11 @@ EXCEPTION_MAP: dict[type[BeCoMeAPIError], tuple[int, str | None]] = {
     # 422 Unprocessable Content
     ValuesOutOfRangeError: (status.HTTP_422_UNPROCESSABLE_CONTENT, None),  # Use exception message
     ScaleRangeError: (status.HTTP_422_UNPROCESSABLE_CONTENT, None),  # Use exception message
+    InvalidCursorError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "The cursor cannot be read"),
+    CursorWithOffsetError: (
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        "A cursor cannot be combined with an offset",
+    ),
     # 503 Service Unavailable, for storage faults.
     # No storage exception's text may reach the caller, whichever service raised it: the
     # error behind one can name the bucket host and object key. The lookup below matches

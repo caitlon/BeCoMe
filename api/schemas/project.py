@@ -5,6 +5,7 @@ from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from api.pagination import ListCursor
 from api.schemas.validators import MAX_ABS_FUZZY_VALUE
 from api.utils.photo_links import build_photo_url
 from api.utils.sanitization import sanitize_text, sanitize_text_or_none
@@ -226,6 +227,25 @@ class ProjectWithRoleResponse(ProjectResponse):
         """
         base = ProjectResponse.from_model(project, member_count)
         return cls(**base.model_dump(), role=role)
+
+
+class ProjectListItem(ProjectWithRoleResponse):
+    """One row of the project list, which also names its own place in that list."""
+
+    cursor: str
+
+    @classmethod
+    def from_list_row(cls, project: "Project", member_count: int, role: str) -> "ProjectListItem":
+        """Create a list row from database model with role.
+
+        :param project: Project database model
+        :param member_count: Number of project members
+        :param role: User's role in the project (admin/expert)
+        :return: ProjectListItem instance
+        """
+        base = ProjectWithRoleResponse.from_model_with_role(project, member_count, role)
+        cursor = ListCursor(project.created_at, project.id).encode()
+        return cls(**base.model_dump(), cursor=cursor)
 
 
 class MemberResponse(BaseModel):

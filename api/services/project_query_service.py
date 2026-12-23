@@ -4,9 +4,11 @@ import logging
 from time import perf_counter
 from uuid import UUID
 
+from sqlalchemy import tuple_
 from sqlmodel import col, select
 
 from api.db.models import MemberRole, Project, ProjectMember
+from api.pagination import ListCursor
 from api.schemas.internal import ProjectWithMemberCountAndRole
 from api.services.base import BaseService
 from api.services.query_helpers import member_count_subquery
@@ -50,15 +52,21 @@ class ProjectQueryService(BaseService):
     """
 
     def get_user_projects_with_roles(
-        self, user_id: UUID, limit: int | None = None, offset: int = 0
+        self,
+        user_id: UUID,
+        limit: int | None = None,
+        offset: int = 0,
+        after: ListCursor | None = None,
     ) -> list[ProjectWithMemberCountAndRole]:
         """Get projects where user is a member, with member counts and role.
 
-        Uses a single query with subquery to avoid N+1 problem.
+        Uses a single query with subquery to avoid N+1 problem. Projects come newest first,
+        and those created at one instant by id, so every page border is well defined.
 
         :param user_id: User ID
         :param limit: Max rows to return; ``None`` returns every project.
         :param offset: Rows to skip when a limit is set.
+        :param after: Return only the projects that follow this position.
         :return: List of ProjectWithMemberCountAndRole instances
         """
         counts = member_count_subquery()
@@ -71,13 +79,25 @@ class ProjectQueryService(BaseService):
                 counts.c.project_id == Project.id,
             )
             .where(ProjectMember.user_id == user_id)
-            .order_by(col(Project.created_at).desc())
+            .order_by(col(Project.created_at).desc(), col(Project.id).desc())
         )
+        if after is not None:
+            # A plain tuple binds with the column types; tuple_() around the values would not.
+            position = tuple_(col(Project.created_at), col(Project.id))
+            statement = statement.where(position < (after.created_at, after.id))
         if limit is not None:
             statement = statement.limit(limit).offset(offset)
         start = perf_counter()
         results = self._session.exec(statement).all()
-        _log_query("with_roles", user_id, len(results), start, limit=limit, offset=offset)
+        _log_query(
+            "with_roles",
+            user_id,
+            len(results),
+            start,
+            limit=limit,
+            offset=offset,
+            after_cursor=after is not None,
+        )
         return [
             ProjectWithMemberCountAndRole(
                 project=project,
