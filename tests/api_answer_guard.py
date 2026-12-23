@@ -10,7 +10,6 @@ Out of scope: a 500, which is a fault; a 405 or an unmatched path, which belong 
 
 import functools
 import json
-import weakref
 from typing import Any
 
 import httpx
@@ -25,7 +24,7 @@ _INSTALLED_MARK = "_become_answer_guard"
 
 # One line for each undeclared answer that no test has reported yet.
 violations: list[str] = []
-_documents: "weakref.WeakKeyDictionary[FastAPI, dict[str, Any]]" = weakref.WeakKeyDictionary()
+_documents: dict[tuple[int, ...], tuple[list[Any], dict[str, Any]]] = {}
 
 
 class _Item(BaseModel):
@@ -41,10 +40,21 @@ class _ValidationList(BaseModel):
 
 
 def document_of(app: FastAPI) -> dict[str, Any]:
-    """Return the OpenAPI document of an app, built once and not cached on the app."""
-    if app not in _documents:
-        _documents[app] = get_openapi(title="t", version="1", routes=app.routes)
-    return _documents[app]
+    """Return the OpenAPI document of an app, shared by apps of the same routes and ``responses``.
+
+    Nearly every API test makes an app of its own from the same route objects, and building the
+    document takes longer than most requests. A test that changes a declaration empties
+    ``_documents`` first. Arguments of ``include_router`` and dependencies of the app are not told
+    apart: no app has any that changes the document.
+    """
+    from tests.unit.api.route_table import iter_api_routes
+
+    parts = [app.router.responses, *iter_api_routes(app.routes)]
+    key = tuple(map(id, parts))
+    if key not in _documents:
+        # The parts are kept too, so that no other object can get one of their ids.
+        _documents[key] = parts, get_openapi(title="t", version="1", routes=app.routes)
+    return _documents[key][1]
 
 
 def _operation(app: FastAPI, method: str, path: str) -> tuple[str, dict[str, Any]] | None:
