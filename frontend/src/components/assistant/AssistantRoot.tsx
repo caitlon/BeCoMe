@@ -1,4 +1,4 @@
-import { startTransition, useCallback, useEffect, useState } from "react";
+import { startTransition, useCallback, useEffect } from "react";
 import { useAuth, registerSignOutListener } from "@/contexts/AuthContext";
 import { useAssistantUI } from "@/contexts/AssistantUIContext";
 import { useAssistantConfig } from "./useAssistantConfig";
@@ -38,8 +38,8 @@ export default function AssistantRoot() {
     [setAvailable, closeAssistant]
   );
 
-  // One reset for sign-out and for a switch between two users, so a later user in the same tab
-  // never sees these answers.
+  // Runs at a sign-out and at a switch to another account, before the new user is set, so a later
+  // user in the same tab never sees these answers and starts with a closed panel and no project.
   const resetForUser = useCallback(() => {
     clearAssistantHistory();
     closeAssistant();
@@ -48,24 +48,8 @@ export default function AssistantRoot() {
 
   useEffect(() => registerSignOutListener(resetForUser), [resetForUser]);
 
-  // A change from one user id to another resets here too; the sign-out listener has also fired for
-  // it. The panel is rendered only for the user this effect has caught up with: the reset and the
-  // new user's panel then land in one render, so that panel starts closed, without the old project,
-  // under the bumped history epoch. The first sign-in and a re-read of the same user reset nothing.
-  // A sign-out in between (A, then nobody, then B) sets this back to null, because the sign-out
-  // listener has already reset everything and B must not wipe what it stored since.
-  const [panelUserId, setPanelUserId] = useState<string | null>(null);
-  const userId = user?.id ?? null;
-  useEffect(() => {
-    if (panelUserId !== null && userId !== null && panelUserId !== userId) {
-      resetForUser();
-    }
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- must land with resetForUser's updates
-    setPanelUserId(userId);
-  }, [userId, panelUserId, resetForUser]);
-
   // `available` implies a signed-in user; the check is for the type, which cannot know it.
-  if (!available || !user || panelUserId !== user.id) {
+  if (!available || !user) {
     return null;
   }
 

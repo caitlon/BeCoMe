@@ -6,7 +6,7 @@
 // build without VITE_ASSISTANT_ENABLED must not contain.
 // Nothing assistant-specific (API paths, locale strings) may be imported here.
 
-export const STORAGE_BASE = "assistant-chat";
+const STORAGE_BASE = "assistant-chat";
 /**
  * sessionStorage keys are `${STORAGE_PREFIX}:${userId}:${projectId ?? "general"}`. The
  * version is bumped when the stored shape changes, e.g. SourceRef; a key of an older

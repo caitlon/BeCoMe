@@ -109,7 +109,7 @@ async function openWithDraft() {
   expect(screen.getByTestId('ui')).toHaveTextContent('"projectId":"project-of-a"');
 }
 
-describe('AssistantRoot when the signed-in user changes with no sign-out event', () => {
+describe('AssistantRoot when the session turns out to be another account', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
     window.sessionStorage.setItem(STORED_A, JSON.stringify([]));
@@ -129,7 +129,7 @@ describe('AssistantRoot when the signed-in user changes with no sign-out event',
     render(<Tree />);
     await openWithDraft();
 
-    // The session cookie now belongs to B; this tab never saw a sign-out.
+    // The session cookie now belongs to B; nobody signed out in this tab.
     await userEvent.click(screen.getByRole('button', { name: 'refresh' }));
     await waitFor(() => expect(screen.getByTestId('ui')).toHaveTextContent('"user":"user-b"'));
 
