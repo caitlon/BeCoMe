@@ -22,7 +22,7 @@ def upgrade() -> None:
 
     The index serves the lookup of the projects a user administers and the RESTRICT check
     PostgreSQL runs on projects when a user is deleted. It is built without CONCURRENTLY
-    because the table is small, so writes to projects wait only for the build.
+    because the table is small; writes to projects wait until the migration commits.
     """
     op.create_index(op.f("ix_projects_admin_id"), "projects", ["admin_id"], unique=False)
 
