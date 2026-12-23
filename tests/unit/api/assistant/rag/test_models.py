@@ -127,6 +127,7 @@ class TestMakeAnswerModel:
         assert model.max_retries == 0
         assert model.stream_usage is True
         assert model.request_timeout == settings.assistant_llm_timeout_seconds
+        assert model.stream_chunk_timeout == settings.assistant_llm_timeout_seconds
 
     def test_follows_the_answer_settings_not_the_query_model_ones(self):
         """

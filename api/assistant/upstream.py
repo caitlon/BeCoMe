@@ -17,7 +17,7 @@ from sqlalchemy.exc import InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from api.assistant.errors import AssistantUpstreamError
-from api.assistant.rag.models import MalformedModelResponseError
+from api.assistant.rag.models import MalformedModelResponseError, StalledStreamError
 from api.assistant.rag.store import CollectionUnavailableError
 from api.assistant.roles import UpstreamRole, tagged_role
 
@@ -32,7 +32,8 @@ from api.assistant.roles import UpstreamRole, tagged_role
 #: and the builtin ``ConnectionError``, which some database drivers raise bare for a refused
 #: connection, and a collection whose table is missing or unreadable
 #: (``CollectionUnavailableError``, raised by ``open_store``), and a model, embedding or
-#: rerank server whose 200 holds no reply (``MalformedModelResponseError``). ``DBAPIError``
+#: rerank server whose 200 holds no reply (``MalformedModelResponseError``), and a model server
+#: that goes silent in a stream (``StalledStreamError``). ``DBAPIError``
 #: as a whole is left out on purpose: it also holds data errors such as ``IntegrityError``,
 #: which are bugs, not outages.
 UNAVAILABLE_ERRORS: tuple[type[Exception], ...] = (
@@ -45,6 +46,7 @@ UNAVAILABLE_ERRORS: tuple[type[Exception], ...] = (
     ConnectionError,
     CollectionUnavailableError,
     MalformedModelResponseError,
+    StalledStreamError,
 )
 
 _VECTOR_DB_ERRORS = (OperationalError, InterfaceError, PoolTimeoutError, CollectionUnavailableError)

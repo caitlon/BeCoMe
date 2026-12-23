@@ -6,7 +6,7 @@ with the role of the server it came from, and leave a bug of our own as it is.
 """
 
 import asyncio
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 import httpx
@@ -26,6 +26,7 @@ from api.assistant.errors import AssistantUnavailableError
 from api.assistant.rag.models import (
     LlamaServerReranker,
     MalformedModelResponseError,
+    StalledStreamError,
     make_answer_model,
     make_chat_model,
     make_embeddings,
@@ -438,6 +439,61 @@ def _embeddings_for(response: httpx.Response | Exception):
         max_retries=0,
     ).embeddings
     return embeddings
+
+
+class _SilentAfter(httpx.AsyncByteStream):
+    """A response body that sends its opening bytes and then nothing."""
+
+    def __init__(self, opening: bytes) -> None:
+        self._opening = opening
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self._opening
+        await asyncio.Event().wait()
+
+
+class TestAStreamThatStalls:
+    """A model server that goes silent failed to answer, whichever client noticed it."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("opened", [False, True], ids=["before the headers", "after a chunk"])
+    async def test_it_is_a_failure_of_the_server_tagged_with_the_role(self, opened):
+        """
+        GIVEN an answer model whose server goes silent before it answers or in mid-answer
+        WHEN the reply is streamed
+        THEN the failure is an error of the model server and carries the role
+        """
+
+        # GIVEN
+        async def handler(request: httpx.Request) -> httpx.Response:
+            if not opened:
+                await asyncio.Event().wait()
+            return httpx.Response(
+                200,
+                headers={"content-type": "text/event-stream"},
+                stream=_SilentAfter(_CHUNK.encode()),
+            )
+
+        model = make_answer_model(
+            _settings().model_copy(update={"assistant_llm_timeout_seconds": 0.05})
+        )
+        client = openai.AsyncOpenAI(
+            api_key="unused",  # pragma: allowlist secret
+            base_url="http://model.test/v1",
+            http_client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+            max_retries=0,
+        )
+        model.root_async_client = client
+        model.async_client = client.chat.completions
+
+        # WHEN
+        with pytest.raises(StalledStreamError) as caught:
+            async with asyncio.timeout(5):
+                async for _chunk in model.astream("hi"):
+                    pass
+
+        # THEN
+        assert tagged_role(caught.value) == "answer"
 
 
 _EMBEDDING_BODIES = {
