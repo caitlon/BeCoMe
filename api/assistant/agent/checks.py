@@ -81,6 +81,8 @@ _NOTE_MARKS = "".join(
     if (unicodedata.category(char) == "No" and not re.match(f"[{_FRACTIONS}]", char))
     or (char.isalpha() and unicodedata.decomposition(char).startswith(("<super>", "<sub>")))
 )
+# The same outside the first plane, as ranges, which a character class reads fast.
+_NOTE_MARKS += "\U00010780-\U000107ba\U0001f100-\U0001f10c"
 # What makes a number a part of a word when it stands beside it: a letter or an underscore, or a
 # letter alone. A fraction makes none, as it belongs to the number (``5\u00bd``).
 _LETTER = rf"[^\W\d{_NOTE_MARKS}{_FRACTIONS}]"
@@ -117,7 +119,7 @@ _HOUR = rf"(?:{_digit(0, 1)}\d|{_digit(2, 2)}{_digit(0, 3)})"
 _SIXTY = rf"{_digit(0, 5)}\d"
 _ZONE = rf"(?:Z|[+-](?:{_digit(0, 0)}\d|{_digit(1, 1)}{_digit(0, 4)})(?::?{_SIXTY})?)"
 _TIME_END = (
-    r"(?!_*[^\W_]|[.,:+\-]\d"
+    rf"(?!_*[^\W_{_NOTE_MARKS}]|[.,:+\-]\d"
     r"|(?<=\d)(?:[ \u00a0\u202f]?[%\u2030]|[ \u00a0\u202f]\d{3}(?!\d)))"
 )
 _ISO_TIME = rf"T{_HOUR}:{_SIXTY}(?::{_SIXTY})?{_ZONE}?{_TIME_END}"
@@ -145,6 +147,8 @@ _DATE_AT_MARKER = re.compile(
 _WORD = re.compile(
     rf"(?<!{_WORD_CHAR})([^\W{_NOTE_MARKS}{_FRACTIONS}]+)(-\d+(?!{_WORD_CHAR}))?((?:[.,]\d+)*)"
 )
+# What stands before the second part of a word that such marks join (``H\u2082O``).
+_WORD_AND_MARKS = re.compile(rf"{_WORD_CHAR}[{_NOTE_MARKS}]{{1,4}}\Z")
 # What replaces a dropped token: neither whitespace nor a letter, so that a hyphen right
 # after it does not read as a sign, and the digits around it do not run together.
 _DROPPED = "\x00"
@@ -559,7 +563,8 @@ def _read_fraction(text: str) -> list[list[Decimal]]:
     part = Decimal(str(unicodedata.numeric(text[-1])))
     if part != round(part, 3):
         part = round(part, 2)
-    return [[Decimal(re.sub(_SPACE, "", text[:-1])) + part]]
+    # The digits are joined and not added, because a sum is rounded to 28 of them.
+    return [[Decimal(re.sub(_SPACE, "", text[:-1]) + str(part)[1:])]]
 
 
 def _read_plain(text: str) -> list[list[Decimal]]:
@@ -1886,7 +1891,8 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
     number of its own. A hyphen-joined digit run after such a word stays and is checked.
     A word made of letters that starts with a capital, a hyphen and a digit run
     (``COVID-19``, ``GPT-4``, ``ISO-8601``, ``\u010cSN-73``) is a name and goes whole, unless it is a
-    currency or the unit of the number before it (see :func:`_is_unit`). A
+    currency or the unit of the number before it (see :func:`_is_unit`), or the end of a word that a
+    raised or lowered character joins (``W/m\u00b2K-0.30``). A
     lowercase word before a hyphen (``error-15.3``, ``peak-3``, ``n-1``) is not a name.
     A word that starts right after a word character (``84.3W-1``, ``12.5m2``) is left
     alone: the number glued to it is judged by the neighbour rule. A name after a dot
@@ -1901,8 +1907,11 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
         if not word.isdecimal() and any(char.isdecimal() for char in word):
             if not hyphen and tail and not _CURRENCY_AND_DIGITS.fullmatch(word):
                 drops.append((match.start() + len(word), match.end()))
-        elif hyphen and word.isalpha() and word[0].isupper() and not _is_unit(text, match):
-            drops.append(match.span())
+        elif hyphen and word.isalpha() and word[0].isupper():
+            start = match.start()
+            joined = _WORD_AND_MARKS.search(text, max(0, start - 5), start)
+            if not joined and not _is_unit(text, match):
+                drops.append(match.span())
     return drops
 
 
