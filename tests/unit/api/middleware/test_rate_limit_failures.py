@@ -292,12 +292,14 @@ class TestTheEndOfAnOutage:
         self, client, limiter, records, monkeypatch
     ):
         """
-        GIVEN a thread whose last count was in the store
-        WHEN the store fails for another thread and the first one serves a route without a limit
-        THEN the log has the start of the outage and no end
+        GIVEN a thread that counted in the store and then served a route without a limit
+        WHEN the store fails for another thread and the first one serves that route again
+        THEN nothing was written before, and then the start of the outage and no end
         """
         self._switch(limiter, monkeypatch, up=True)
         _count_here(client)
+        _count_here(client, "/exempt")
+        assert records == []
         self._switch(limiter, monkeypatch, up=False)
         client.get("/ping")
 
