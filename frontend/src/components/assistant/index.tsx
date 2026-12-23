@@ -47,14 +47,19 @@ const useRoot: (attempt?: string) => typeof import("./AssistantRoot") | null = e
   ? retriedChunk("Assistant panel", () => import("./AssistantRoot"))
   : noChunk;
 
+export interface AssistantEntryProps {
+  /** Whether the panel may render; its chunk starts loading either way. */
+  readonly pageReady: boolean;
+}
+
 /** The panel, which App.tsx mounts once, outside the routes. */
-function Entry() {
+function Entry({ pageReady }: AssistantEntryProps) {
   const Root = useRoot(useLocation().pathname)?.default;
-  return Root ? <Root /> : null;
+  return Root && pageReady ? <Root /> : null;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- null is the disabled-build state
-export const AssistantEntry: ComponentType | null = enabled ? Entry : null;
+export const AssistantEntry: ComponentType<AssistantEntryProps> | null = enabled ? Entry : null;
 
 /**
  * `AssistantUIProvider` is imported statically (not via `import()`) on

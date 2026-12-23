@@ -1,4 +1,4 @@
-import { Suspense, type ComponentType, type ReactNode } from "react";
+import { Suspense, useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -11,6 +11,7 @@ import { AppLayout } from "@/components/layout/AppLayout";
 import { RouteAnnouncer } from "@/components/RouteAnnouncer";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageLoader } from "@/components/PageLoader";
+import { isHydrating } from "@/lib/hydration";
 import { lazyPage } from "@/lib/lazy-page";
 import { createQueryClient } from "@/lib/queryClient";
 import { AssistantProvider, AssistantEntry, useProjectsLeftElsewhere } from "@/components/assistant";
@@ -37,7 +38,7 @@ const NotFound = lazyPage(() => import("./pages/NotFound"));
 const queryClient = createQueryClient();
 
 /** The assistant's mount outside the routes. A panel that failed to render is tried again on the next page. */
-function AssistantMount() {
+function AssistantMount({ pageReady }: { readonly pageReady: boolean }) {
   const { pathname } = useLocation();
   // Outside the boundary: a project left in another tab is also erased here when the panel has
   // crashed or did not load.
@@ -47,8 +48,34 @@ function AssistantMount() {
   // and its running answer.
   return (
     <ErrorBoundary fallback={null} resetKey={pathname}>
-      <AssistantEntry />
+      <AssistantEntry pageReady={pageReady} />
     </ErrorBoundary>
+  );
+}
+
+/** Its effect runs only once the Suspense boundary it sits in has hydrated or rendered. */
+function BoundaryMounted({ onMount }: { readonly onMount: () => void }) {
+  useEffect(onMount, [onMount]);
+  return null;
+}
+
+/**
+ * The page and, beside it, the assistant's panel, which renders only after the page's boundary has
+ * hydrated. The panel reads the session outside that boundary, and with such a reader React 19.3.1
+ * can commit a new session without passing it into a boundary that is still dehydrated: the page
+ * then hydrates signed in over signed-out HTML, and React drops the server HTML.
+ */
+function PageWithAssistant({ children }: { readonly children: ReactNode }) {
+  const [pageReady, setPageReady] = useState(() => !isHydrating());
+  const markPageReady = useCallback(() => setPageReady(true), []);
+  return (
+    <>
+      <Suspense fallback={<PageLoader />}>
+        {children}
+        <BoundaryMounted onMount={markPageReady} />
+      </Suspense>
+      <AssistantMount pageReady={pageReady} />
+    </>
   );
 }
 
@@ -68,7 +95,7 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
               <Toaster />
               <Router>
                 <RouteAnnouncer />
-                <Suspense fallback={<PageLoader />}>
+                <PageWithAssistant>
                   <ErrorBoundary>
                     <Routes>
                       <Route element={<AppLayout />}>
@@ -121,8 +148,7 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
                       </Route>
                     </Routes>
                   </ErrorBoundary>
-                </Suspense>
-                <AssistantMount />
+                </PageWithAssistant>
               </Router>
             </AssistantProvider>
           </TooltipProvider>

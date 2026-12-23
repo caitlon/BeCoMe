@@ -60,8 +60,15 @@ export interface HydrationOptions {
   readonly matchingQueries?: readonly string[];
   /** Keeps the About chunk from loading until this promise settles, so the page stays dehydrated meanwhile. */
   readonly holdAboutChunk?: Promise<unknown>;
+  /** The same for the chunk of the assistant's panel. */
+  readonly holdPanelChunk?: Promise<unknown>;
   /** What the session probe waits on; left out, it answers "not signed in" once `hydrated()` is called. */
   readonly probe?: Probe;
+}
+
+/** React puts its fiber on a node it hydrates; a node still dehydrated has none. */
+export function hasFiber(node: Element): boolean {
+  return Object.keys(node).some((key) => key.startsWith('__reactFiber$'));
 }
 
 function stubMatchMedia(matching: readonly string[]): void {
@@ -96,13 +103,18 @@ export async function hydrate(options: HydrationOptions) {
   // A mock registered with doMock is evaluated again for this module graph, which a plain
   // vi.mock result is not after vi.resetModules: it would hand back the previous test's page,
   // bound to the previous test's AuthContext.
-  vi.doUnmock('@/pages/About');
-  const hold = options.holdAboutChunk;
-  if (hold) {
-    vi.doMock('@/pages/About', async () => {
-      await hold;
-      return vi.importActual('@/pages/About');
-    });
+  const holds = [
+    ['@/pages/About', options.holdAboutChunk],
+    ['@/components/assistant/AssistantRoot', options.holdPanelChunk],
+  ] as const;
+  for (const [module, hold] of holds) {
+    vi.doUnmock(module);
+    if (hold) {
+      vi.doMock(module, async () => {
+        await hold;
+        return vi.importActual(module);
+      });
+    }
   }
 
   await import('@/i18n');
@@ -150,8 +162,8 @@ export async function hydrate(options: HydrationOptions) {
       await waitFor(
         () => {
           expect(heading).not.toBeNull();
-          // React puts its fiber on a node it hydrated; a node it threw away never gets one.
-          expect(Object.keys(heading as Element).some((key) => key.startsWith('__reactFiber$'))).toBe(true);
+          // A node React threw away may never get a fiber, so its removal ends the wait too.
+          expect(!(heading as Element).isConnected || hasFiber(heading as Element)).toBe(true);
         },
         { timeout: 5000 },
       );
@@ -160,6 +172,12 @@ export async function hydrate(options: HydrationOptions) {
         if (!options.probe) probe.reject(new UnauthorizedError('Not authenticated'));
         await probe.promise.catch(() => {});
       });
+      // Checked last: React can put a fiber on a node and throw the node away afterwards.
+      if (!heading?.isConnected) {
+        const [first] = errors;
+        const cause = first instanceof Error ? first.message : (consoleErrors[0] ?? 'no error reported');
+        throw new Error(`React dropped the server HTML: ${cause}`);
+      }
     },
   };
 }

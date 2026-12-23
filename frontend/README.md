@@ -302,8 +302,10 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   match the server's HTML: `ThemeProvider` starts from its default theme
   and applies the stored one afterwards, inside `startTransition`. Updates that can arrive while a lazy
   page is still hydrating, such as the session probe in `AuthContext`, are transitions too, because a
-  plain update makes React discard the server HTML of that page. The copyright year in the footer is
-  the one text allowed to differ (`suppressHydrationWarning`).
+  plain update makes React discard the server HTML of that page. A component outside the page's
+  Suspense boundary must not read the session while the page hydrates, or React can discard that HTML
+  anyway, so the assistant's panel mounts only after the page has hydrated. The copyright year in the
+  footer is the one text allowed to differ (`suppressHydrationWarning`).
 - A small inline script in `index.html` runs before first paint. It adds the stored (or system) theme
   class to `<html>` and, for Czech visitors, a `lang-pending` class that `index.css` uses to hide `#root`
   until React has committed its first render (`RevealOnCommit` removes it; a CSS animation reveals the
