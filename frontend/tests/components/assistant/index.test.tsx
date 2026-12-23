@@ -8,7 +8,7 @@ const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
 vi.mock('@sentry/react', () => sentry);
 
 // The slots import ./triggers lazily; a stand-in with a real button makes
-// "the slot rendered its lazy child" observable instead of "did not throw".
+// "the slot rendered what its chunk holds" observable instead of "did not throw".
 // `threw` names the ones that reached a render that throws.
 const triggers = vi.hoisted(() => ({
   throws: false,
@@ -87,7 +87,7 @@ describe('components/assistant build gate', () => {
       expect(AssistantEntry).toBeNull();
     });
 
-    it('is a lazy component when VITE_ASSISTANT_ENABLED is exactly "true"', async () => {
+    it('is a component when VITE_ASSISTANT_ENABLED is exactly "true"', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       const { AssistantEntry } = await import('@/components/assistant');
@@ -160,18 +160,16 @@ describe('components/assistant build gate', () => {
       expect(result).toBeEmptyDOMElement();
     });
 
-    it('mount the lazy trigger inside a Suspense boundary when enabled', async () => {
+    it('show their buttons once the chunk has loaded when enabled', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       const { AssistantHeaderSlot, AssistantResultSlot } = await import('@/components/assistant');
-      // One at a time: React Testing Library drops the retry of a second root
-      // that suspends while the first one is still pending.
       render(<AssistantHeaderSlot />);
-      await settleImports();
-      expect(screen.getByRole('button', { name: 'header trigger' })).toBeInTheDocument();
-
       render(<AssistantResultSlot projectId="p1" />);
+      expect(screen.queryByRole('button')).not.toBeInTheDocument();
       await settleImports();
+
+      expect(screen.getByRole('button', { name: 'header trigger' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'result trigger p1' })).toBeInTheDocument();
     });
   });
@@ -195,7 +193,7 @@ describe('components/assistant build gate', () => {
       expect(container).toBeEmptyDOMElement();
     });
 
-    it('mounts the lazy privacy card inside a Suspense boundary when enabled', async () => {
+    it('shows the privacy card once its chunk has loaded when enabled', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
       const { AssistantProfileSlot } = await import('@/components/assistant');

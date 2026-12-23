@@ -102,11 +102,16 @@ test.describe('A chunk of the assistant', () => {
   };
   const button = (page: Page) => page.getByRole('navigation').getByRole('button', { name: 'Assistant' });
 
-  for (const chunk of ['triggers', 'AssistantRoot']) {
+  for (const [chunk, name] of [
+    ['triggers', 'Assistant buttons'],
+    ['AssistantRoot', 'Assistant panel'],
+  ]) {
     test(`(${chunk}) that failed once is tried again on the next page`, async ({ page }) => {
-      const missed = await removeChunk(page, chunk, 1);
+      await removeChunk(page, chunk, 1);
+      // The next page has to come after the failure, or it would only join the first try.
+      const failed = page.waitForEvent('console', (message) => message.text().includes(`${name} failed to load`));
       const loads = await openSignedIn(page);
-      await expect.poll(() => missed.length).toBe(1);
+      await failed;
       await expect(button(page)).toBeHidden();
 
       await goTo(page, 'About', 'About BeCoMe');
@@ -137,6 +142,7 @@ test.describe('A chunk of the assistant', () => {
     pageShown();
     await expect.poll(() => reports.length).toBe(1);
     await goTo(page, 'About', 'About BeCoMe');
+    await expect.poll(() => missed).toBe(2);
     await goTo(page, 'FAQ', 'Frequently Asked Questions');
     await expect.poll(() => missed).toBe(3);
 

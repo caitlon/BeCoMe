@@ -6,7 +6,8 @@ import { logger } from "@/lib/logger";
  * Makes a hook that hands out a lazy chunk that is no page: `null` until it has loaded, and after
  * a failure too. A failed import is forgotten, so it is tried again on the next mount and
  * whenever `attempt` changes, which `React.lazy` never does. Nothing is thrown, and a failure
- * leaves the page alone.
+ * leaves the page alone. Whether a new try asks the server again is up to the browser: WebKit keeps
+ * the failure of a module that the chunk itself imports.
  *
  * The attempts that fail in a row are reported once. A chunk that a deploy has removed fails on
  * every page, and that is one event, not one for each navigation.
