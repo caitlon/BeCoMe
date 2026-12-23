@@ -4,11 +4,13 @@ import logging
 import math
 import threading
 import time
+from collections import Counter
 from collections.abc import Callable
-from typing import override
+from typing import Any, cast, override
 from uuid import UUID
 
 from fastapi import Request
+from limits.strategies import RateLimiter
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from starlette.responses import Response
@@ -26,36 +28,31 @@ LIMIT_DEFAULT_BURST = "20/second"
 # per-instance in-memory limiting instead of letting requests through unthrottled.
 LIMIT_FALLBACK = "60/minute"
 
-# One record for each kind of limiter failure in this many seconds, from each process.
-_FAILURE_RECORD_INTERVAL = 60.0
+# One record of each kind in this many seconds, from each process.
+_RECORD_INTERVAL = 60.0
 
 # What slowapi logs when it refuses a request; rate_limit_handler logs the same refusal.
 _SLOWAPI_REFUSAL = "ratelimit %s (%s) exceeded at endpoint: %s"
-
-# What slowapi logs when it cannot count: its message, then the event and the message written here.
-_SLOWAPI_FAILURES = {
-    "Rate limit storage unreachable - falling back to in-memory storage": (
-        "rate_limit_store_down",
-        "Rate limit store unreachable, counting in this process",
-    ),
-    "Failed to rate limit. Swallowing error": (
-        "rate_limit_unavailable",
-        "Rate limit could not be counted",
-    ),
-}
+# What it logs when it leaves its store for the memory of the process.
+_SLOWAPI_STORE_DOWN = "Rate limit storage unreachable - falling back to in-memory storage"
 
 
-class LimiterFailureFilter(logging.Filter):
-    """Write what slowapi reports about its own failures as records of ``api.ratelimit``.
+class LimiterLog(logging.Filter):
+    """Write what happens to the rate limiter itself as records of ``api.ratelimit``.
 
     slowapi gives its logger a handler that writes nothing. This filter sits on that logger, so it
     sees a record before any handler and before the error tracker, and holds back what it has dealt
-    with: a failure is one record and one event. The two failures of ``_SLOWAPI_FAILURES`` get an
-    event name each. Any other record at WARNING or above becomes ``rate_limiter_record`` with
-    slowapi's own template and place, without the values, so none holds the key of a limit.
+    with: a failure is one record and one event. The start and the end of an outage of the store
+    get an event name each. Any other record at WARNING or above becomes ``rate_limiter_record``
+    with slowapi's own template and place, without the values, so none holds the key of a limit.
 
-    An outage can fail every request, so each kind is written once in ``_FAILURE_RECORD_INTERVAL``
-    seconds. ``unwritten`` on the next record counts the ones in between.
+    An outage can fail every request, so each kind is written once in ``_RECORD_INTERVAL`` seconds,
+    and ``unwritten`` counts the ones held back before it. A change of the store that was held back
+    is written later if it still holds.
+
+    slowapi takes a PING for the end of an outage, and a store that is full answers one and refuses
+    to write. So its own message about the end is not used: :class:`FallbackLimiter` reports the end
+    when it has counted a request in the store.
 
     :param clock: Returns a time in seconds that never goes back.
     """
@@ -64,23 +61,107 @@ class LimiterFailureFilter(logging.Filter):
         super().__init__()
         self._clock = clock
         self._lock = threading.Lock()
-        # Each kind of failure: when it was last written, and how many were held back since.
-        self._written: dict[str, tuple[float, int]] = {}
+        self._last_written: dict[str, float] = {}
+        # What happened since the last record, by kind.
+        self._happened: Counter[str] = Counter()
+        self._store_down = False
+        self._written_store_down = False
+        # How often the store has failed since the process started.
+        self.failures = 0
 
-    def _due(self, kind: str) -> int | None:
-        """Count one failure.
+    def _take(self, kind: str) -> int | None:
+        """Ask to write a record of one kind. The caller holds the lock.
 
-        :param kind: What tells this kind of failure from the others.
-        :return: The number held back since the last record, or ``None`` to hold this one back too.
+        :param kind: What tells this kind from the others.
+        :return: The number held back since the last record, or ``None`` when it is too early.
         """
         now = self._clock()
+        if now - self._last_written.get(kind, -math.inf) < _RECORD_INTERVAL:
+            return None
+        self._last_written[kind] = now
+        return self._happened.pop(kind) - 1
+
+    def _due(self, kind: str) -> int | None:
+        """Count one happening and ask to write it, as :meth:`_take` does."""
         with self._lock:
-            last, unwritten = self._written.get(kind, (-math.inf, 0))
-            if now - last < _FAILURE_RECORD_INTERVAL:
-                self._written[kind] = (last, unwritten + 1)
-                return None
-            self._written[kind] = (now, 0)
-            return unwritten
+            self._happened[kind] += 1
+            return self._take(kind)
+
+    def _turn(self, *, down: bool) -> None:
+        """Remember where the limits are counted from now on. The caller holds the lock."""
+        if down != self._store_down:
+            self._store_down = down
+            self._happened[self._store_event(down)] += 1
+
+    def store_failed(self) -> None:
+        """Write that the store has failed. Call it while handling the exception."""
+        with self._lock:
+            self.failures += 1
+            self._turn(down=True)
+        self.write_store_change(failing=True)
+
+    def store_is_down(self) -> None:
+        """Write that the store is down, if the last record says anything else.
+
+        A count that the store takes in the moment between its failure and slowapi's move to memory
+        can hide that failure, and slowapi reports it once.
+        """
+        if not self._store_down:
+            with self._lock:
+                self._turn(down=True)
+        self.write_store_change()
+
+    def store_counted(self, failures_before: int) -> None:
+        """Write that the store counts again, if it has just been down.
+
+        :param failures_before: What ``failures`` was before the count. When it has grown since,
+            the store failed after it took this count, and the count says nothing about it now.
+        """
+        if self._store_down:
+            with self._lock:
+                if self.failures == failures_before:
+                    self._turn(down=False)
+        self.write_store_change()
+
+    @staticmethod
+    def _store_event(down: bool) -> str:
+        return "rate_limit_store_down" if down else "rate_limit_store_recovered"
+
+    def write_store_change(self, *, failing: bool = False) -> None:
+        """Write the state of the store, unless the last record says it or it is too early.
+
+        :param failing: True inside the ``except`` that handles the failure of the store.
+        """
+        if self._store_down == self._written_store_down:
+            return
+        with self._lock:
+            down = self._store_down
+            if down == self._written_store_down:
+                return
+            unwritten = self._take(self._store_event(down))
+            if unwritten is None:
+                return
+            self._written_store_down = down
+        if down:
+            logger.warning(
+                "Rate limit store unreachable, counting in this process",
+                exc_info=failing,
+                extra={"event": "rate_limit_store_down", "unwritten": unwritten},
+            )
+        else:
+            logger.info(
+                "Rate limit store is back",
+                extra={"event": "rate_limit_store_recovered", "unwritten": unwritten},
+            )
+
+    def write_uncounted(self) -> None:
+        """Write that a request was counted nowhere. Call it while handling the exception."""
+        if (unwritten := self._due("rate_limit_unavailable")) is not None:
+            logger.error(
+                "Rate limit could not be counted",
+                exc_info=True,
+                extra={"event": "rate_limit_unavailable", "unwritten": unwritten},
+            )
 
     @override
     def filter(self, record: logging.LogRecord) -> bool:
@@ -93,17 +174,9 @@ class LimiterFailureFilter(logging.Filter):
             return True
         if record.msg == _SLOWAPI_REFUSAL:
             return False
-        known = _SLOWAPI_FAILURES.get(str(record.msg))
-        if known is not None:
-            event, message = known
-            if (unwritten := self._due(event)) is not None:
-                logger.log(
-                    record.levelno,
-                    message,
-                    # slowapi logs both inside its ``except``, the fallback without the exception.
-                    exc_info=True,
-                    extra={"event": event, "unwritten": unwritten},
-                )
+        if record.msg == _SLOWAPI_STORE_DOWN:
+            # slowapi logs it inside its ``except`` and leaves the exception out.
+            self.store_failed()
             return False
         reported = str(reduce_foreign_record(record).msg)
         if (unwritten := self._due(reported)) is not None:
@@ -120,27 +193,106 @@ class LimiterFailureFilter(logging.Filter):
         return False
 
 
-_limiter_failures = LimiterFailureFilter()
+_limiter_log = LimiterLog()
+
+
+class FallbackLimiter(Limiter):
+    """slowapi's limiter, which counts a request in memory whenever its store fails under it.
+
+    slowapi moves to its fallback at the first failed count and repeats that one request, which
+    can take it back to the store when a PING succeeds in between. The count of a request sent at
+    the same time fails a moment later, finds the move made and raises. This class repeats either
+    count once, in memory only. A request that cannot be counted there passes, so a failure of the
+    limiter never answers a client. slowapi's own ``swallow_errors`` would let the second kind pass
+    too, and is off.
+
+    ``_check_request_limit``, ``_fallback_limiter`` and ``_storage_dead`` are private to slowapi.
+    Its decorator, its own repeat and :func:`enforce_default_limits` all go through the method, so
+    it is the one place to stand in.
+    """
+
+    # What the current thread is doing: a check runs from start to end in one thread.
+    _check = threading.local()
+
+    @property
+    @override
+    def limiter(self) -> RateLimiter:
+        """The counters in use: the store's, or those in memory while a count is repeated."""
+        in_memory = cast("RateLimiter", self._fallback_limiter)
+        counters = in_memory if getattr(self._check, "repeating", False) else super().limiter
+        self._check.in_store = counters is not in_memory
+        return counters
+
+    @override
+    def _check_request_limit(
+        self,
+        request: Request,
+        endpoint_func: Callable[..., Any] | None,
+        in_middleware: bool = True,
+    ) -> None:
+        """Count a request against its limits.
+
+        :param request: The incoming request.
+        :param endpoint_func: The route function.
+        :param in_middleware: True for the default limits, false for the route's own.
+        :raises RateLimitExceeded: When the client has used its allowance.
+        """
+        # slowapi reads it once the route has run, and sets it only for a request it has counted.
+        request.state.view_rate_limit = None
+        if getattr(self._check, "running", False):
+            # slowapi's own repeat, from inside its ``except``.
+            self._repeat_in_memory(request, endpoint_func, in_middleware)
+            return
+        failures_before = _limiter_log.failures
+        self._check.running, self._check.in_store = True, False
+        try:
+            super()._check_request_limit(request, endpoint_func, in_middleware)
+        except RateLimitExceeded:
+            raise
+        except Exception:
+            self._repeat_in_memory(request, endpoint_func, in_middleware)
+        finally:
+            self._check.running = False
+            # False after a repeat in memory, and for an exempt route, which counts nothing.
+            if self._check.in_store:
+                _limiter_log.store_counted(failures_before)
+            elif self._storage_dead:
+                _limiter_log.store_is_down()
+            else:
+                _limiter_log.write_store_change()
+
+    def _repeat_in_memory(
+        self, request: Request, endpoint_func: Callable[..., Any] | None, in_middleware: bool
+    ) -> None:
+        """Count a request whose count has just failed, without the store."""
+        self._check.repeating, self._check.in_store = True, False
+        try:
+            super()._check_request_limit(request, endpoint_func, in_middleware)
+        except RateLimitExceeded:
+            raise
+        except Exception:
+            _limiter_log.write_uncounted()
+        finally:
+            self._check.repeating = False
 
 
 def build_limiter(settings: Settings) -> Limiter:
-    """Create the slowapi Limiter, backed by Redis when configured.
+    """Create the limiter, backed by Redis when configured.
 
     Uses ``settings.redis_url`` as the storage backend so counters are shared across
     replicas (M6); without it slowapi falls back to in-memory. The Redis client times out
     after 2 seconds on connect and on read, like the other Redis clients, so an unreachable
     store cannot hold a request. ``default_limits`` are set on the Limiter and applied by
     :func:`enforce_default_limits`, which ``create_app`` registers as an app-level dependency.
-    ``in_memory_fallback`` keeps limiting working during a Redis outage. It is checked before
-    ``swallow_errors``, so a store failure degrades to per-instance in-memory limits rather
-    than disabling limiting entirely. ``swallow_errors`` remains a last-resort guard so a
-    store hiccup cannot turn into a 500. Limiting is disabled only under the TESTING flag.
-    Both failures are logged through :class:`LimiterFailureFilter`.
+    ``in_memory_fallback`` keeps limiting working during a Redis outage: a store failure degrades
+    to per-instance in-memory limits rather than disabling limiting entirely, and
+    :class:`FallbackLimiter` keeps a failure from turning into a 500. Limiting is disabled only
+    under the TESTING flag. :class:`LimiterLog` writes the start and the end of an outage.
 
     :param settings: Application settings.
-    :return: A configured slowapi Limiter.
+    :return: A configured limiter.
     """
-    limiter = Limiter(
+    limiter = FallbackLimiter(
         key_func=get_client_ip,
         enabled=not settings.testing,
         storage_uri=settings.redis_url or None,
@@ -149,10 +301,9 @@ def build_limiter(settings: Settings) -> Limiter:
         default_limits=[LIMIT_DEFAULT, LIMIT_DEFAULT_BURST],
         in_memory_fallback_enabled=True,
         in_memory_fallback=[LIMIT_FALLBACK],
-        swallow_errors=True,
     )
     # The logger is one for every Limiter, and a second add of the same filter does nothing.
-    limiter.logger.addFilter(_limiter_failures)
+    limiter.logger.addFilter(_limiter_log)
     return limiter
 
 

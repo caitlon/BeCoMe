@@ -9,6 +9,7 @@ expected status, never an exact count of 429s.
 """
 
 import time
+from collections.abc import Iterator
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
@@ -25,6 +26,7 @@ from api.dependencies import get_turnstile_verifier
 from api.exceptions import TurnstileVerificationError
 from api.main import create_app
 from api.middleware.rate_limit import build_limiter, limiter
+from tests.shared.limiter_log import own_limiter_log
 
 ADDRESS = "203.0.113.5"
 OTHER_ADDRESS = "198.51.100.7"
@@ -324,6 +326,12 @@ class TestScopeOfTheCount:
 
 class TestStorageOutage:
     """With the Redis store unreachable the default limits fall back to memory."""
+
+    @pytest.fixture(autouse=True)
+    def own_log(self) -> Iterator[None]:
+        """Keep the outage out of the log that the other tests of the process share."""
+        with own_limiter_log():
+            yield
 
     def test_requests_are_still_answered(self, app: FastAPI, client: TestClient):
         """
