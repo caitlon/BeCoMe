@@ -1380,9 +1380,9 @@ finished and each reports a blocking finding on that route. A finding on another
 count.
 
 A new refusal is declared on its route with `refusals(...)` from `api/openapi_responses.py`.
-The API integration tests compare every answer of the app with the OpenAPI document, and fail on
-an undeclared status, content type, body shape or `code` (`tests/api_answer_guard.py`). A text
-without a `code` is not compared.
+The API integration tests compare the answers of the app's routes with the OpenAPI document
+(`tests/api_answer_guard.py`). They fail on an undeclared status or content type and, for a
+refusal, on an undeclared body shape or `code`. The `detail` texts are not compared.
 
 A finding that is already known and tracked can be let through by its fingerprint, which
 `gate.json` in the private report gives. The secret `DAST_OPEN_FINGERPRINTS` lists them, one per
