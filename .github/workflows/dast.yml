@@ -17,8 +17,8 @@ name: DAST
 # A manual run with `control` set starts control_app:app instead of the real application. That
 # app has one planted fault. The run passes only when both API scanners, Schemathesis and the
 # ZAP API scan, finish and report it, by its route, as blocking: it proves the scans can
-# still find something. A normal run fails on any blocking item. The scans alone decide the
-# result, and reports that could not be stored give a warning.
+# still find something. A normal run fails on any blocking item. On the weekly run, reports
+# that could not be stored fail the job; in every other run they give a warning.
 on:
   workflow_call:
     inputs:
@@ -242,8 +242,8 @@ jobs:
       # its base64 form are masked before anything runs.
       # Several runs can push at the same time, so a rejected push is rebased onto the store and
       # tried again, ten times in all, after a short random wait. The run counts as stored only
-      # when the store lists its meta.json, since a push can exit 0 with nothing sent. The scans
-      # decide the result of the check, so a failure here does not fail the job.
+      # when the store lists its meta.json, since a push can exit 0 with nothing sent. This step
+      # never fails the job: the last step decides what a lost report means.
       - name: Store the reports in the private repository
         id: reports
         if: always()
@@ -326,6 +326,7 @@ jobs:
         env:
           BLOCKING: ${{ steps.gate.outputs.blocking }}
           PUSHED: ${{ steps.reports.outputs.push }}
+          EVENT_NAME: ${{ github.event_name }}
           FAULT_ROUTE: /api/v1/dast-control/fault
         run: |
           echo "blocking: ${BLOCKING:-unknown}, reports stored: ${PUSHED:-no}"
@@ -345,7 +346,11 @@ jobs:
             echo "::error::DAST blocking items: ${BLOCKING:-unknown}"
             failed=1
           fi
-          if [ "$PUSHED" != "ok" ]; then
+          # Nobody reads a green weekly run, so a broken store would go unnoticed there.
+          if [ "$PUSHED" != "ok" ] && [ "$EVENT_NAME" = "schedule" ]; then
+            echo "::error::the weekly run could not store its DAST reports, check the Store step and DAST_REPORTS_TOKEN"
+            failed=1
+          elif [ "$PUSHED" != "ok" ]; then
             echo "::warning::DAST reports were not stored, only the totals of this run are left"
           fi
           exit "$failed"

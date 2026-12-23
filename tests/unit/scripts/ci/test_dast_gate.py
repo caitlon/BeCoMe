@@ -45,6 +45,10 @@ FAULT_ROUTE = "/api/v1/dast-control/fault"
 FAULT = f"GET {FAULT_ROUTE}"
 MISSED = "::error::control run: a scanner did not finish or missed the planted fault"
 NOT_STORED = "::warning::DAST reports were not stored, only the totals of this run are left"
+WEEKLY_NOT_STORED = (
+    "::error::the weekly run could not store its DAST reports, "
+    "check the Store step and DAST_REPORTS_TOKEN"
+)
 
 
 def _schemathesis_report(failures: list[Any], **overrides: Any) -> dict[str, Any]:
@@ -660,7 +664,9 @@ def last_step(tmp_path, tmp_path_factory):
     job_dir = tmp_path_factory.mktemp("job")
     (job_dir / "dast-out").symlink_to(tmp_path)
 
-    def run_step(*, control: bool, pushed: str = "ok") -> tuple[int, list[str]]:
+    def run_step(
+        *, control: bool, pushed: str = "ok", event: str = "pull_request"
+    ) -> tuple[int, list[str]]:
         step = _dast_job()["steps"][-1]
         (job_dir / "step.sh").write_text(step["run"])
         output = tmp_path / "github_output"
@@ -670,6 +676,7 @@ def last_step(tmp_path, tmp_path_factory):
             "CONTROL": "true" if control else "false",
             "BLOCKING": blocking.removeprefix("blocking="),
             "PUSHED": pushed,
+            "EVENT_NAME": event,
         }
         done = subprocess.run(  # noqa: S603 - fixed argv, no shell; the workflow's own step
             [bash, "-e", "step.sh"],
@@ -769,11 +776,48 @@ def test_control_run_with_unstored_reports_is_judged_by_the_scans(
 
 @pytest.mark.parametrize(("overrides", "pushed", "errors"), NORMAL_CASES.values(), ids=NORMAL_CASES)
 def test_normal_run_fails_on_blocking_items_only(run, last_step, overrides, pushed, errors):
-    """Outside the control run any blocking item fails, and a lost store only warns."""
+    """On a pull request any blocking item fails, and a lost store only warns."""
     run(**overrides)
 
     code = int(any(line.startswith("::error::") for line in errors))
     assert last_step(control=False, pushed=pushed) == (code, errors)
+
+
+SCANS = {
+    "clean": ({}, []),
+    "findings": (_findings(HEALTH_PRINT, HEALTH_PRINT), ["::error::DAST blocking items: 2"]),
+}
+
+
+@pytest.mark.parametrize("pushed", ["failed", ""])
+@pytest.mark.parametrize(("overrides", "verdict"), SCANS.values(), ids=SCANS)
+def test_weekly_run_with_unstored_reports_fails_after_the_verdict(
+    run, last_step, overrides, verdict, pushed
+):
+    """Nobody reads a green weekly run, so a lost store fails it."""
+    run(**overrides)
+
+    done = last_step(control=False, pushed=pushed, event="schedule")
+
+    assert done == (1, [*verdict, WEEKLY_NOT_STORED])
+
+
+@pytest.mark.parametrize(("overrides", "verdict"), SCANS.values(), ids=SCANS)
+def test_weekly_run_with_stored_reports_is_judged_by_the_scans(run, last_step, overrides, verdict):
+    """A weekly run that stored its reports keeps the verdict of its scans."""
+    run(**overrides)
+
+    done = last_step(control=False, event="schedule")
+
+    assert done == (int(bool(verdict)), verdict)
+
+
+@pytest.mark.parametrize("event", ["workflow_dispatch", "pull_request"])
+def test_other_runs_with_unstored_reports_only_warn(run, last_step, event):
+    """A run started by hand or by a pull request is read by whoever started it."""
+    run()
+
+    assert last_step(control=False, pushed="failed", event=event) == (0, [NOT_STORED])
 
 
 def test_normal_run_without_a_gate_verdict_fails(last_step):
@@ -789,6 +833,7 @@ def test_last_step_reads_the_gate_and_the_store_step():
 
     assert steps[-1]["env"]["BLOCKING"] == "${{ steps.gate.outputs.blocking }}"
     assert steps[-1]["env"]["PUSHED"] == "${{ steps.reports.outputs.push }}"
+    assert steps[-1]["env"]["EVENT_NAME"] == "${{ github.event_name }}"
     assert steps[-1]["if"] == "always()"
     assert ".github/dast/gate.py" in by_id["gate"]["run"]
     assert 'echo "push=ok" >> "$GITHUB_OUTPUT"' in by_id["reports"]["run"]
