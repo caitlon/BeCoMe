@@ -911,6 +911,9 @@ class TestTheReaderIsReadInLinearTime:
                 lambda n: "> \t" * n + "7. a", 33_000, id="a-long-run-of-tabbed-quote-marks"
             ),
             pytest.param(lambda n: "> " * n + "1. a", 50_000, id="a-long-run-of-quote-marks"),
+            pytest.param(
+                lambda n: "- [a]: b\nx\n" * n, 20_000, id="text-after-definitions-in-items"
+            ),
             pytest.param(lambda n: "_x " * n, 200_000, id="unpaired-underscores-between-words"),
             pytest.param(lambda n: "_1" * n, 300_000, id="unpaired-underscores-between-digits"),
             pytest.param(lambda n: "_" + "<!--" * n, 8_000, id="open-comments-in-a-paragraph"),
