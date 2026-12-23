@@ -34,6 +34,14 @@ if (typeof Animation !== 'undefined') {
     this.finished.catch(() => {})
     originalCancel.call(this)
   }
+
+  // happy-dom calls an `on*` handler without a receiver, while a browser calls it with the event's
+  // target as `this`. framer-motion 15 reads the finished animation from `this` in `onfinish`.
+  const originalFinish = Animation.prototype.finish
+  Animation.prototype.finish = function finish(this: Animation) {
+    this.onfinish = this.onfinish?.bind(this) ?? null
+    originalFinish.call(this)
+  }
 }
 
 // No test may send a request over the network: see tests/support/network-guard.ts. Installed
