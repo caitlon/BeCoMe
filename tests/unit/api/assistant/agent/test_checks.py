@@ -975,6 +975,7 @@ class TestCompoundNames:
             "5 SARS-2.1",
             "5 N-95 masks",
             "5 A-4 a day",
+            "5 A-4 a jedna A-3",
             "5 Euro-6",
             "5 RON-95",
             "5 Points-7",
@@ -1901,6 +1902,155 @@ class TestUnitsThatHoldDigits:
         THEN 5.5 is not reported, because it is glued to its unit
         """
         assert find_ungrounded_numbers("It is 12-5.5mm", ["12"]) == []
+
+
+class TestCharactersBesideANumber:
+    """Raised and lowered characters, fractions and circled digits are no letters beside a number."""
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("It is 100\u00b2 in all", ["100"]),
+            ("It costs 7000\u00b9 CZK", ["7000"]),
+            ("It is \u00b27000 in all", ["7000"]),
+            ("It is 10\u207b\u2075 in all", ["10"]),
+            ("It is 2\u207f in all", ["2"]),
+            ("It is 7000\u1d43 in all", ["7000"]),
+            ("It is 7000\u2090 in all", ["7000"]),
+            ("It is 7000\u2460 in all", ["7000"]),
+            ("It is \u00bd7000 in all", ["7000"]),
+            ("Points (3\u00b2,4\u00b2) here", ["3", "4"]),
+            ("It is \u00b9250 000 in all", ["250 000"]),
+            ("It costs 5000CZK\u00b9", ["5000"]),
+            ("It is 100\u2082 in all", ["100"]),
+            ("It is 100\U0001f10b in all", ["100"]),
+            ("U is 0.15 W/m\u00b2K-0.30 W/m\u00b2K", ["0.15", "0.30"]),
+            ("The H\u2082O-2030 plan", ["2030"]),
+            ("Note\u00b9Total-7000 CZK", ["7000"]),
+        ],
+        ids=ascii,
+    )
+    def test_a_number_beside_one_is_read(self, answer: str, reported: list[str]):
+        """
+        GIVEN a number beside a superscript or subscript digit, a fraction, a digit in a circle or
+              a raised or lowered letter, on either side
+        WHEN the grounding has nothing
+        THEN the number is flagged without the mark
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            *("m\u00b2", "H\u2082O", "CO\u2082", "CN\u2085", "8mm\u00b2"),
+            *("5\u1d57\u02b0", "1\u02e2\u1d57", "2\u207f\u1d48", "3\u02b3\u1d48", "5th", "1st"),
+            *("COVID-19\u00b2", "\u00b92027-05-17", "2027-05-17T10:30\u00b2"),
+        ],
+        ids=ascii,
+    )
+    def test_a_mark_a_unit_an_ordinal_a_name_or_a_date_holds_no_number(self, text: str):
+        """
+        GIVEN a formula, a unit, an ordinal, or a name or a date beside a raised digit
+        WHEN the grounding has nothing
+        THEN nothing is flagged
+        """
+        assert find_ungrounded_numbers(f"It is {text} here", ["nothing"]) == []
+
+    def test_a_grounding_number_with_a_footnote_mark_supports_it(self):
+        """
+        GIVEN a grounding that writes 7000 with a footnote mark
+        WHEN an answer states 7000
+        THEN nothing is flagged
+        """
+        assert find_ungrounded_numbers("It is 7000 here", ["total 7000\u00b9"]) == []
+
+
+class TestFractions:
+    """A fraction right after a whole number belongs to it, and one alone is no number."""
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("It is 5\u00bd in all", ["5\u00bd"]),
+            ("It is 1 000\u00bd in all", ["1 000\u00bd"]),
+            ("It costs 5\u00bd CZK", ["5\u00bd"]),
+            ("It is -5\u00bd in all", ["-5\u00bd"]),
+            ("It is _5\u00bd_ in all", ["5\u00bd"]),
+            ("From 5\u00bd \u20ac-7\u00bd \u20ac", ["5\u00bd", "7\u00bd"]),
+            ("It is 5\u00bd MW-7", ["5\u00bd", "7"]),
+        ],
+        ids=ascii,
+    )
+    def test_the_whole_number_and_the_fraction_are_one(self, answer: str, reported: list[str]):
+        """
+        GIVEN a fraction right after a whole number, alone, signed, emphasised or in a range
+        WHEN the grounding has nothing
+        THEN the two are flagged as one number, as written
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    @pytest.mark.parametrize(
+        ("answer", "grounding"),
+        [
+            ("5\u00bd", "5.5"),
+            ("5.5", "5\u00bd"),
+            ("1 000\u00bd", "1000.5"),
+            ("-5\u00bd", "-5.5"),
+            ("3\u2153", "3.3333"),
+            ("3\u2153", "3.33"),
+            ("1\u2154", "1.6667"),
+            ("5\u2159", "5.17"),
+            ("5\u2150", "5.14"),
+            ("5\u2151", "5.11"),
+            ("5\u215b", "5.125"),
+            ("1" + "0" * 39 + "\u00bd", "1" + "0" * 39 + ".5"),
+        ],
+        ids=ascii,
+    )
+    def test_its_decimal_supports_it(self, answer: str, grounding: str):
+        """
+        GIVEN a number with a fraction on one side and its decimal form on the other
+        WHEN the numbers are checked
+        THEN nothing is flagged; a third or a sixth is read with two decimals
+        """
+        assert find_ungrounded_numbers(answer, [grounding]) == []
+
+    def test_the_whole_number_alone_does_not_support_it(self):
+        """
+        GIVEN an answer that states five and a half, and a grounding that holds 5
+        WHEN the numbers are checked
+        THEN the number with its fraction is flagged
+        """
+        assert find_ungrounded_numbers("5\u00bd", ["5"]) == ["5\u00bd"]
+
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("\u00bd", []),
+            ("5 \u00bd", ["5"]),
+            ("x \u00bc 0.26", ["0.26"]),
+            ("j\u00bc1", ["1"]),
+            ("2\u00bc1", ["2", "1"]),
+        ],
+        ids=ascii,
+    )
+    def test_a_fraction_that_joins_no_whole_number_is_no_number(
+        self, answer: str, reported: list[str]
+    ):
+        """
+        GIVEN a fraction that stands alone, or between two digits, as a damaged equals sign does
+        WHEN the grounding has nothing
+        THEN no number is read from the fraction
+        """
+        assert find_ungrounded_numbers(answer, ["nothing"]) == reported
+
+    def test_a_damaged_equals_sign_in_a_grounding_supports_no_quarter(self):
+        """
+        GIVEN a grounding whose text writes the quarter sign where an equals sign was
+        WHEN an answer states 0.25
+        THEN it is flagged
+        """
+        assert find_ungrounded_numbers("It is 0.25", ["MaxAgM \u00bc 0.26"]) == ["0.25"]
 
 
 class TestCitationLabelSet:

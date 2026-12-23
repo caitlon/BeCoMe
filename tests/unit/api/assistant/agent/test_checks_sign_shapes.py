@@ -119,7 +119,7 @@ class TestGroundingOfSignedShapes:
         WHEN it is checked against its numbers written without a sign
         THEN nothing is reported
         """
-        assert find_ungrounded_numbers(shape["markdown"], ["3", "5", "7"]) == []
+        assert find_ungrounded_numbers(shape["markdown"], ["3", "5", "5.5", "7"]) == []
 
 
 @pytest.mark.parametrize("dash", _MINUS_SIGNS, ids=ascii)
@@ -437,6 +437,9 @@ class TestWhatTheSignRuleLeaves:
             (lambda n: "5 Points-" * n + "5", 10_000),
             (lambda n: "CZK" * n + "5", 40_000),
             (lambda n: " ".join(f"5 W{_letters(i)}-5" for i in range(n)), 8_000),
+            (lambda n: "5\u00bd" * n, 40_000),
+            (lambda n: "\u00b2" * n + "5", 100_000),
+            (lambda n: "1 000\u00bd " * n, 20_000),
         ],
         ids=[
             "stars-digits-minuses",
@@ -469,6 +472,9 @@ class TestWhatTheSignRuleLeaves:
             "numbers-with-a-capital-unit",
             "letters-before-a-digit",
             "a-word-per-number",
+            "fractions",
+            "raised-digits",
+            "grouped-fractions",
         ],
     )
     def test_the_time_grows_with_the_length(self, build, size):

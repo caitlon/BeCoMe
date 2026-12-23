@@ -350,8 +350,8 @@ a word that follows both numbers (`5 Points-7 Points`).
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
 such a word and a space is checked (`Q3 250 000`). The name of a currency is one exception (the ones
-`_CURRENCY_NAMES` lists, with k, m or t before them, in any case beside a digit): an amount glued to it is checked, so
-`CZK5 000` is 5 000 and `5000CZK` is 5000, while `CZK5a`, `XCZK5` and `úsek3` stay unread. One kind
+`_CURRENCY_NAMES` lists, with k, m or t before them, in any case beside a digit, except `sek` in
+small letters, which stands for seconds): an amount glued to it is checked, so `CZK5 000` is 5 000 and `5000CZK` is 5000, while `CZK5a`, `XCZK5` and `úsek3` stay unread. One kind
 of underscore is the other exception, a run outside a word that could open or close emphasis by
 CommonMark's rules, with a digit right after a run that can open (or a minus sign and then a digit)
 or right before a run that can close. The panel shows `__7000__` as bold 7000 and `_7000_` as italic
@@ -375,6 +375,15 @@ when no name is repeated. The texts the answer is checked against (the passages,
 values and the user's own messages) are read the same way, except that their URLs, link targets and
 images are read too, so a passage that writes `_7000_` states 7000 and a run before a minus inside a
 URL keeps its sign.
+
+A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered letter
+are no letters for this rule, on either side of a number: `100²` is 100, `7000¹ CZK` is 7000 and
+`10⁻⁵` reads 10, while `m²`, `H₂O` and `CO₂` hold no number. A raised ordinal ending is part of the
+word, so `5ᵗʰ` is not checked, as `5th` is not, and a name or a date stays one beside these marks
+(`COVID-19²`, `¹2027-05-17`, a repeated name with `¹` after it). A fraction right after a whole
+number belongs to it: `5½` is 5.5 and `1 000½` is 1000.5, and a third, a sixth, a seventh or a
+ninth is read with two decimals. A fraction that stands alone is no number, because in the text of
+some PDF files the quarter sign is a damaged equals sign: `x ¼ 0.26` reads 0.26, and `5 ½` reads 5.
 
 A minus is a hyphen, the minus sign U+2212 or one of the dashes and hyphens that a reader takes for
 it: U+2010 to U+2015 (the en and em dash among them), U+02D7, U+207B, U+2796, U+FE58, U+FE63 and

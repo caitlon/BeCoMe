@@ -71,6 +71,24 @@ _CITATION_CONTENT = re.compile(
 _LABEL_WORD = re.compile(_LABEL, re.IGNORECASE)
 _CITED_RANGE = re.compile(r"(\d{1,3})(?:\s*[-\u2013]\s*(\d{1,3}))?")
 
+_FRACTIONS = "\u00bc-\u00be\u2150-\u215e\u2189"
+# The characters that ``\w`` holds and that end a word or a number without being a part of it:
+# superscript and subscript digits and digits in a circle (category No), and raised or lowered
+# letters, which mark a footnote or a power (``7000\u00b9``, ``10\u207f``).
+_NOTE_MARKS = "".join(
+    char
+    for char in map(chr, range(0x10000))
+    if (unicodedata.category(char) == "No" and not re.match(f"[{_FRACTIONS}]", char))
+    or (char.isalpha() and unicodedata.decomposition(char).startswith(("<super>", "<sub>")))
+)
+# The same outside the first plane, as ranges, which a character class reads fast.
+_NOTE_MARKS += "\U00010780-\U000107ba\U0001f100-\U0001f10c"
+# What makes a number a part of a word when it stands beside it: a letter or an underscore, or a
+# letter alone. A fraction makes none, as it belongs to the number (``5\u00bd``).
+_LETTER = rf"[^\W\d{_NOTE_MARKS}{_FRACTIONS}]"
+_PURE_LETTER = rf"[^\W\d_{_NOTE_MARKS}{_FRACTIONS}]"
+# What no word, date or name starts or ends beside: a letter, a digit, an underscore or a fraction.
+_WORD_CHAR = rf"[^\W{_NOTE_MARKS}]"
 # What is dropped from an answer before its numbers are scanned.
 _BARE_URL = re.compile(r"https?://\S+")
 # The decimal digits of every script, which ``\d`` matches: a date in full-width digits is a date.
@@ -101,14 +119,17 @@ _HOUR = rf"(?:{_digit(0, 1)}\d|{_digit(2, 2)}{_digit(0, 3)})"
 _SIXTY = rf"{_digit(0, 5)}\d"
 _ZONE = rf"(?:Z|[+-](?:{_digit(0, 0)}\d|{_digit(1, 1)}{_digit(0, 4)})(?::?{_SIXTY})?)"
 _TIME_END = (
-    r"(?!_*[^\W_]|[.,:+\-]\d"
+    rf"(?!_*[^\W_{_NOTE_MARKS}]|[.,:+\-]\d"
     r"|(?<=\d)(?:[ \u00a0\u202f]?[%\u2030]|[ \u00a0\u202f]\d{3}(?!\d)))"
 )
 _ISO_TIME = rf"T{_HOUR}:{_SIXTY}(?::{_SIXTY})?{_ZONE}?{_TIME_END}"
 # A dotted date may hold a space after a dot, a no-break one included.
 _DATE_SPACE = "[ \u00a0\u202f]"
-_DOTTED_HEAD = rf"(?<![\w.])(?:{_DAY}|{_digit(1, 9)})\.{_DATE_SPACE}?(?:{_MONTH}|{_digit(1, 9)})\."
-_DATE_ISO = re.compile(rf"(?<![\w.]){_YEAR}{_ISO_REST}(?:{_ISO_TIME})?")
+_DATE_START = rf"(?<!{_WORD_CHAR})(?<!\.)"
+_DOTTED_HEAD = (
+    rf"{_DATE_START}(?:{_DAY}|{_digit(1, 9)})\.{_DATE_SPACE}?(?:{_MONTH}|{_digit(1, 9)})\."
+)
+_DATE_ISO = re.compile(rf"{_DATE_START}{_YEAR}{_ISO_REST}(?:{_ISO_TIME})?")
 _DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD}{_DATE_SPACE}?{_YEAR}(?!\d)")
 # A dotted date as it stands when the scan reaches it: no ISO date takes its year (``2027-05-17``),
 # which the scan drops first. The list reader leaves a list marker alone where such a date starts.
@@ -123,7 +144,11 @@ _DATE_AT_MARKER = re.compile(
 # neighbour rule of _scan_numbers; a name after a dot (docs.GPT-4) is still a name. A
 # hyphen-joined digit run is left out when a word character follows it (870-14cm.104),
 # so that the mixed word 14cm.104 is found whole.
-_WORD = re.compile(r"(?<!\w)(\w+)(-\d+(?!\w))?((?:[.,]\d+)*)")
+_WORD = re.compile(
+    rf"(?<!{_WORD_CHAR})([^\W{_NOTE_MARKS}{_FRACTIONS}]+)(-\d+(?!{_WORD_CHAR}))?((?:[.,]\d+)*)"
+)
+# What stands before the second part of a word that such marks join (``H\u2082O``).
+_WORD_AND_MARKS = re.compile(rf"{_WORD_CHAR}[{_NOTE_MARKS}]{{1,4}}\Z")
 # What replaces a dropped token: neither whitespace nor a letter, so that a hyphen right
 # after it does not read as a sign, and the digits around it do not run together.
 _DROPPED = "\x00"
@@ -267,13 +292,13 @@ _CURRENCY_NAMES = (
 # read as a currency sign is.
 _CURRENCY_LETTERS = f"[kmt]?(?:{'|'.join(_CURRENCY_NAMES)})"
 _CURRENCY_NAME = re.compile(
-    rf"(?<![^\W\d_])(?:{_CURRENCY_LETTERS}(?![^\W\d_])|(?:US|CA|AU|NZ|HK|A|C|R|S)\\?\$)"
+    rf"(?<!{_PURE_LETTER})(?:{_CURRENCY_LETTERS}(?!{_PURE_LETTER})|(?:US|CA|AU|NZ|HK|A|C|R|S)\\?\$)"
 )
 # The same right before and right after a digit, where no name looks like it: in any case but that of
 # the seconds.
 _CURRENCY_BESIDE = rf"(?![kmt]?sek)(?i:{_CURRENCY_LETTERS})"
-_CURRENCY_BEFORE = re.compile(rf"(?<![^\W\d_]){_CURRENCY_BESIDE}\Z")
-_CURRENCY_BEHIND = re.compile(rf"{_CURRENCY_BESIDE}(?![^\W_])")
+_CURRENCY_BEFORE = re.compile(rf"(?<!{_PURE_LETTER}){_CURRENCY_BESIDE}\Z")
+_CURRENCY_BEHIND = re.compile(rf"{_CURRENCY_BESIDE}(?!{_PURE_LETTER}|\d)")
 _CURRENCY_AND_DIGITS = re.compile(rf"{_CURRENCY_BESIDE}\d+")
 _CURRENCY_NAME_LENGTH = 4
 # The units with a capital first that stand between a number and a hyphen (``5 MW-7``). A unit that
@@ -285,14 +310,16 @@ _CAPITAL_UNITS = frozenset(
 # are no part of the number after it, unless the word is a currency (``CZK5 000``) or the next group
 # starts with 0, as no number does (``x10 000``).
 _GROUPS_START = (
-    rf"(?=\d)(?:(?<![^\W\d])|(?=\d{{1,3}}{_SPACE}0)|"
+    rf"(?=\d)(?:(?<!{_LETTER})|(?=\d{{1,3}}{_SPACE}0)|"
     + "|".join(
-        rf"(?<=(?<![^\W\d_])(?i:{prefix}{name}))"
+        rf"(?<=(?<!{_PURE_LETTER})(?i:{prefix}{name}))"
         for prefix, name in product(("", "[kmt]"), sorted(set(map(str.lower, _CURRENCY_NAMES))))
     )
     + ")"
 )
-_LETTER_OR_UNDERSCORE = re.compile(r"[^\W\d]")
+_LETTER_OR_UNDERSCORE = re.compile(_LETTER)
+# The raised endings of an English ordinal (``5\u1d57\u02b0``), part of the word as those of ``5th``.
+_RAISED_ORDINAL = re.compile("\u02e2\u1d57|\u207f\u1d48|\u02b3\u1d48|\u1d57\u02b0")
 # What a reader takes for a minus right before a number: the hyphen-minus, the minus sign, and the
 # dashes and hyphens that look like one (U+2010 to U+2015, the small, full-width, raised, modifier
 # and heavy forms). What stands before it still decides whether it is one (see ``_is_signed``), so
@@ -318,13 +345,13 @@ _NUMBER_JOINERS = "[ \u00a0\u202f.,/:\\-\u2013\u2212]"
 # A copy is a whole word sequence: no letter or digit right before or after it (an underscore
 # counts as a boundary, so ``_Budget 2027_`` is a copy), no digit and joiner before it, no
 # joiner and digit after it, and no percent or per-mille sign after it (``Budget 2027%``).
-_WORD_BEFORE = r"(?<![^\W_])"
+_WORD_BEFORE = rf"(?<![^\W_{_NOTE_MARKS}])"
 _COPY_BEFORE = rf"(?<!\d{_NUMBER_JOINERS})"
 # A scale unit is written right after a value (``14.19 per 1000 people``, ``14.19 1000 CZK``), so a
 # copy of one may follow a digit and a space, unless one number runs over the space (see
 # ``_find_copies``).
 _UNIT_BEFORE = r"(?<!\d[.,/:\-\u2013\u2212])"
-_COPY_AFTER = rf"(?![^\W_])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
+_COPY_AFTER = rf"(?![^\W_{_NOTE_MARKS}])(?!{_NUMBER_JOINERS}\d)(?!\s*[%\u2030])"
 # A field is a name, and its digits part of the name, only when it has this many characters
 # and a letter: ``Budget 2027``, ``7351 CZK``. A bare number (``2027``, ``12.5``) is never a copy.
 # In a scale unit a currency sign does for the letter: ``1000 \u20ac``.
@@ -522,6 +549,24 @@ def _read_commas(text: str) -> list[list[Decimal]]:
     return readings
 
 
+def _read_fraction(text: str) -> list[list[Decimal]]:
+    """Read ``5\u00bd``: a whole number and a fraction of one, side by side.
+
+    A fraction that stands alone is no number: in the text of some PDF files the quarter sign is a
+    damaged equals sign (``x \u00bc 0.26``), and as a value it would support an invented 0.25.
+
+    A fraction that no three decimals write (a third, a sixth) is read with two.
+
+    :param text: The matched text.
+    :return: The one reading.
+    """
+    part = Decimal(str(unicodedata.numeric(text[-1])))
+    if part != round(part, 3):
+        part = round(part, 2)
+    # The digits are joined and not added, because a sum is rounded to 28 of them.
+    return [[Decimal(re.sub(_SPACE, "", text[:-1]) + str(part)[1:])]]
+
+
 def _read_plain(text: str) -> list[list[Decimal]]:
     """Read ``14`` or ``14.19``.
 
@@ -534,6 +579,10 @@ def _read_plain(text: str) -> list[list[Decimal]]:
 # The forms of a number, tried in this order at each position (the first that matches
 # wins): the pattern of each, and the function that reads what it matched.
 _NUMBER_FORMS: dict[str, tuple[str, Callable[[str], list[list[Decimal]]]]] = {
+    "fraction": (
+        rf"(?:{_GROUPS_START}\d{{1,3}}(?:{_SPACE}\d{{3}})+|\d+)[{_FRACTIONS}](?!\d)",
+        _read_fraction,
+    ),
     "spaced": (
         rf"{_GROUPS_START}\d{{1,3}}(?:{_SPACE}\d{{3}})+(?!\d)(?:[.,]\d+)?",
         _read_spaced,
@@ -619,6 +668,11 @@ def _scan_numbers(text: str) -> list[_Token]:
     number after such a word and a space is one of its own (``Q3 250 000``, see
     ``_GROUPS_START``).
 
+    A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered
+    letter are no such letters (``100\u00b2`` is 100, see ``_NOTE_MARKS``), but a raised
+    ordinal ending is part of the word (``5\u1d57\u02b0``). A fraction right after a whole number
+    belongs to it (see :func:`_read_fraction`), and one that stands alone is no number.
+
     :param text: The text to scan.
     :return: The number tokens, in reading order.
     """
@@ -629,6 +683,8 @@ def _scan_numbers(text: str) -> list[_Token]:
             continue
         glued = end < len(text) and _LETTER_OR_UNDERSCORE.match(text[end])
         if glued and not _CURRENCY_BEHIND.match(text, end):
+            continue
+        if _RAISED_ORDINAL.match(text, end):
             continue
         negative = _has_minus_sign(text, start)
         form = str(match.lastgroup)
@@ -775,6 +831,7 @@ def _decode(text: str, every: bool = False) -> _Reading:
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
+_ENDS_NUMBER = re.compile(rf"[\d{_FRACTIONS}]")
 _EMPHASIS_MARKS = re.compile(r"[*_]+")
 # The end of the label of a definition, and what stands for it when the text is read as if it defined
 # nothing.
@@ -788,7 +845,7 @@ _LARGE = (
     r"|(?:mil|bil)l?i[o\u00f3]n\w{0,3}|miliard\w{0,3})\.?"
 )
 _AMOUNT_END = rf"(?:,[-\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
-_AMOUNT_BEFORE = re.compile(rf"\d{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
+_AMOUNT_BEFORE = re.compile(rf"[\d{_FRACTIONS}]{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
 _AMOUNT_LENGTH = 48
 _MINUS = re.compile(rf"[{_MINUS_SIGNS}]")
 # What may stand between a minus and its digit, besides the hidden parts of a link.
@@ -891,7 +948,9 @@ def _underscore_marks(text: str, every: bool = False) -> list[tuple[int, int]]:
         else:
             can_open, can_close = _flanks(read.written, read.index[start], read.index[end - 1] + 1)
         number_after = text[end : end + 1].isdecimal() or _SIGN_THEN_DIGIT.match(text, end)
-        if (can_open and number_after) or (can_close and start and text[start - 1].isdecimal()):
+        if (can_open and number_after) or (
+            can_close and start and _ENDS_NUMBER.match(text, start - 1)
+        ):
             marks.append((start, end))
     return marks
 
@@ -1138,7 +1197,8 @@ def _amount_in(unit: str) -> re.Pattern[str]:
     """
     sign = re.escape(unit).replace(r"\$", r"\\?\$")
     return re.compile(
-        rf"\d(?:[\d., \u00a0\u202f]{{0,23}}\d)?{_AMOUNT_END}[^\S\n]{{0,8}}\\?{sign}"
+        rf"\d(?:[\d., \u00a0\u202f]{{0,23}}\d)?[{_FRACTIONS}]?{_AMOUNT_END}"
+        rf"[^\S\n]{{0,8}}\\?{sign}"
         rf"{r'(?!\w)' if unit[-1].isalpha() else ''}"
         rf"(?![*_`\\]{{0,6}}[{_MINUS_SIGNS}]?[*_`\\]{{0,6}}\d)",
         re.IGNORECASE,
@@ -1831,7 +1891,8 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
     number of its own. A hyphen-joined digit run after such a word stays and is checked.
     A word made of letters that starts with a capital, a hyphen and a digit run
     (``COVID-19``, ``GPT-4``, ``ISO-8601``, ``\u010cSN-73``) is a name and goes whole, unless it is a
-    currency or the unit of the number before it (see :func:`_is_unit`). A
+    currency or the unit of the number before it (see :func:`_is_unit`), or the end of a word that a
+    raised or lowered character joins (``W/m\u00b2K-0.30``). A
     lowercase word before a hyphen (``error-15.3``, ``peak-3``, ``n-1``) is not a name.
     A word that starts right after a word character (``84.3W-1``, ``12.5m2``) is left
     alone: the number glued to it is judged by the neighbour rule. A name after a dot
@@ -1846,8 +1907,11 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
         if not word.isdecimal() and any(char.isdecimal() for char in word):
             if not hyphen and tail and not _CURRENCY_AND_DIGITS.fullmatch(word):
                 drops.append((match.start() + len(word), match.end()))
-        elif hyphen and word.isalpha() and word[0].isupper() and not _is_unit(text, match):
-            drops.append(match.span())
+        elif hyphen and word.isalpha() and word[0].isupper():
+            start = match.start()
+            joined = _WORD_AND_MARKS.search(text, max(0, start - 5), start)
+            if not joined and not _is_unit(text, match):
+                drops.append(match.span())
     return drops
 
 
@@ -2448,6 +2512,14 @@ def find_ungrounded_numbers(
     (``8mm``, ``5 000km``, ``12.5m2``) is not checked. The name of a currency
     (``_CURRENCY_NAMES``) is the exception: ``CZK5 000`` is 5 000 and ``5000CZK`` is
     5000.
+    A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered letter
+    are no letters beside a number, on either side: ``100\u00b2`` is 100, ``7000\u00b9 CZK`` 7000
+    and ``10\u207b\u2075`` 10, while ``m\u00b2`` and ``H\u2082O`` hold no number. A raised ordinal
+    ending is part of the word, as ``th`` is, and a name or a date stays one beside these marks
+    (``COVID-19\u00b2``, ``\u00b92027-05-17``). A fraction right after a whole number belongs to
+    it: ``5\u00bd`` is 5.5 and ``1 000\u00bd`` 1000.5, and a third, a sixth, a seventh or a
+    ninth is read with two decimals. A fraction that stands alone is no number (``x \u00bc 0.26``
+    reads 0.26, ``5 \u00bd`` reads 5).
     A minus is a hyphen, U+2212 or a dash that looks like one (``_MINUS_SIGNS``), and one currency,
     a sign or a name, may stand between it and the digit (see :func:`_number_after`). The name of a
     currency is read as a currency sign is: ``K\u010d-5`` is -5 and ``5 K\u010d-7 K\u010d`` a range.
