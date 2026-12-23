@@ -111,6 +111,7 @@ _AFTER_A_NUMBER = [
                  id="a-copy-after-a-refused-one"),
     pytest.param("Since 2027-01-05 500 CZK.", _UNIT_500, [], id="after-a-date"),
     pytest.param("COVID-19 500 CZK", _UNIT_500, [], id="after-a-name-with-a-number"),
+    pytest.param("In Q3 500 CZK per 1000", "500 CZK per 1000", [], id="after-a-glued-digit"),
     pytest.param("v2.1.1 500 CZK", _UNIT_500, [], id="after-an-identifier"),
     pytest.param("See https://x.y/7 500 CZK.", _UNIT_500, [], id="after-an-address"),
     pytest.param("1,5,7 500 CZK", _UNIT_500, ["1,5,7"], id="a-list-takes-no-group"),

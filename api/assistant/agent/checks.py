@@ -1729,8 +1729,11 @@ def _drop_marks(read: _Reading) -> _PlainScan:
     words = [(index[start], index[end - 1] + 1) for start, end in drops]
     text, index = _replace_mapped(text, index, drops, _DROPPED)
     _mark_spans(marks, index, [found.span() for found in _ORDINAL.finditer(text)])
+    # A number glued to a letter before it (``Q3``) is not read, whatever follows it.
     numbers = [
-        (index[found.start()], index[found.end() - 1] + 1) for found in _NUMBER.finditer(text)
+        (index[found.start()], index[found.end() - 1] + 1)
+        for found in _NUMBER.finditer(text)
+        if not (found.start() and _LETTER_OR_UNDERSCORE.match(text[found.start() - 1]))
     ]
     return _PlainScan(marks, words, numbers)
 

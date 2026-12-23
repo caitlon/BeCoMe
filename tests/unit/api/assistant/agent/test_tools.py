@@ -1249,8 +1249,8 @@ class TestScaleUnitCopies:
     )
     def test_lists_the_unit_as_the_scale_line_shows_it(self, unit, expected):
         """
-        GIVEN a project with a unit (short, long, too long, with a tag, invisible characters and line
-              breaks, empty, blank or with nothing visible)
+        GIVEN a project with a unit (short, long, too long, with a tag, invisible characters and
+              line breaks, empty, blank or with nothing visible)
         WHEN its unit copies are listed
         THEN they are the cleaned and cut unit, or nothing, and the Scale line of the block
              ends in exactly that text

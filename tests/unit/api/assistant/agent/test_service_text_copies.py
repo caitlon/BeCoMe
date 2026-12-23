@@ -308,8 +308,8 @@ class TestNamesInTheNumberCheck:
         """
         GIVEN a turn in workflow, hybrid or agent mode (the table above: a project name, a
               name that reads as a claim, a unit (after a value, also in a name or an expert's
-              name, long, empty, with a currency sign and no letter), a description, expert names, positions, a
-              cut name, a tool called twice, a list or opinions past the fiftieth, a refused
+              name, long, empty, with a currency sign and no letter), a description, expert
+              names, positions, a cut name, a tool called twice, a list or opinions past the fiftieth, a refused
               tool) whose answer repeats it
         WHEN the turn is answered
         THEN the response lists exactly the ungrounded numbers, the numbers from the project
