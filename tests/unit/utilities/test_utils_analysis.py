@@ -1,12 +1,14 @@
 """Unit tests for examples.utils.analysis module."""
 
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
+import examples
 from api.db.models import Project
 from api.services.agreement_level import derive_agreement
-from examples import analyze_floods_case
+from examples import analyze_budget_case, analyze_floods_case, analyze_pendlers_case
 from examples.utils.analysis import calculate_agreement_level
 from examples.utils.data_loading import load_data_from_txt
 from examples.utils.labels import AnalysisLabels
@@ -55,20 +57,28 @@ class TestCalculateAgreementLevel:
 
 
 class TestExampleAndApplicationAgree:
-    """The flood example and the application read one rule."""
+    """The example scripts and the application read one rule."""
 
-    def test_the_flood_example_prints_the_level_the_application_shows(
-        self, capsys: pytest.CaptureFixture[str]
+    @pytest.mark.parametrize(
+        ("example", "data_name"),
+        [
+            (analyze_budget_case, "budget_case.txt"),
+            (analyze_floods_case, "floods_case.txt"),
+            (analyze_pendlers_case, "pendlers_case.txt"),
+        ],
+    )
+    def test_the_example_prints_the_level_the_application_shows(
+        self, example: ModuleType, data_name: str, capsys: pytest.CaptureFixture[str]
     ) -> None:
         """The same data gives the same level in the script and in the app."""
-        # GIVEN the flood panel in a project on its 0-100 scale
-        data_file = Path(analyze_floods_case.__file__).parent / "data" / "floods_case.txt"
+        # GIVEN the panel of the case in a project on its 0-100 scale
+        data_file = Path(examples.__file__).parent / "data" / data_name
         opinions, _ = load_data_from_txt(str(data_file))
         result = BeCoMeCalculator().calculate_compromise(opinions)
-        project = Project(name="Floods", scale_min=0.0, scale_max=100.0, scale_unit="%")
+        project = Project(name="Case", scale_min=0.0, scale_max=100.0, scale_unit="%")
 
         # WHEN the example runs and the application reads the same error
-        analyze_floods_case.main()
+        example.main()
         level = derive_agreement(project, result.max_error)
 
         # THEN the example prints that level

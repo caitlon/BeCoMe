@@ -156,7 +156,7 @@ BeCoMe/
 ├── src/                    # Core library
 │   ├── models/                 # Fuzzy number, expert opinion
 │   ├── calculators/            # BeCoMe algorithm
-│   └── interpreters/           # Likert scale support
+│   └── interpreters/           # Likert scale, confidence level
 ├── tests/                  # Test suite (unit, integration, end-to-end; counts in quality-report.md)
 │   ├── unit/                   # Unit tests (models, calculators, API)
 │   ├── integration/            # Integration tests (Excel validation, API routes, DB)
