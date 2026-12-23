@@ -30,7 +30,7 @@ def _date_time_fields(
 ) -> Iterator[tuple[str, ...]]:
     """Yield the path of every ``date-time`` value in the objects, arrays and unions of a schema.
 
-    Maps with free keys and tuples are not followed, because no response has one.
+    Maps with free keys and tuples are not followed, because none in a response holds a timestamp.
 
     :param schema: Schema node of the OpenAPI document
     :param components: Named schemas that ``$ref`` points into

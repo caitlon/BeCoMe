@@ -1,6 +1,6 @@
 """A schema may hold a timestamp only as pydantic's ``AwareDatetime``.
 
-A plain ``datetime`` field takes a value without an offset and sends it as it is, which breaks
+Every other timestamp type takes a value without an offset and sends it as it is, which breaks
 the ``date-time`` format the OpenAPI document declares.
 """
 
@@ -11,9 +11,19 @@ from datetime import datetime
 from typing import Any, get_args
 
 import pytest
-from pydantic import AwareDatetime, BaseModel, create_model
+from pydantic import (
+    AwareDatetime,
+    BaseModel,
+    FutureDatetime,
+    NaiveDatetime,
+    PastDatetime,
+    computed_field,
+    create_model,
+)
 
 import api.schemas
+
+_ZONELESS = (datetime, NaiveDatetime, PastDatetime, FutureDatetime)
 
 
 def _types(annotation: Any) -> Iterator[Any]:
@@ -23,13 +33,16 @@ def _types(annotation: Any) -> Iterator[Any]:
         yield from _types(argument)
 
 
-def _fields_holding(kind: Any, models: list[type[BaseModel]]) -> list[str]:
-    """Name the fields of the models whose annotation contains a type."""
+def _fields_holding(kinds: tuple[Any, ...], models: list[type[BaseModel]]) -> list[str]:
+    """Name the fields of the models, computed ones included, whose type contains one of the kinds."""
     return [
         f"{model.__name__}.{name}"
         for model in models
-        for name, field in model.model_fields.items()
-        if any(found is kind for found in _types(field.annotation))
+        for name, annotation in [
+            *((name, field.annotation) for name, field in model.model_fields.items()),
+            *((name, field.return_type) for name, field in model.model_computed_fields.items()),
+        ]
+        if any(found in kinds for found in _types(annotation))
     ]
 
 
@@ -49,25 +62,43 @@ def _schema_models() -> list[type[BaseModel]]:
     ]
 
 
-def test_no_schema_holds_a_plain_datetime():
+def test_every_timestamp_of_a_schema_is_an_aware_datetime():
     """
     GIVEN every model under api/schemas
     WHEN the types of its fields are read
-    THEN timestamps are AwareDatetime and none is a plain datetime
+    THEN timestamps are AwareDatetime and none has a type that takes a value without a zone
     """
     models = _schema_models()
 
-    assert _fields_holding(AwareDatetime, models)
-    assert _fields_holding(datetime, models) == []
+    assert _fields_holding((AwareDatetime,), models)
+    assert _fields_holding(_ZONELESS, models) == []
 
 
-@pytest.mark.parametrize("annotation", [datetime, datetime | None, dict[str, list[datetime]]])
-def test_the_check_sees_a_plain_datetime(annotation):
+@pytest.mark.parametrize(
+    "annotation", [*_ZONELESS, datetime | None, NaiveDatetime | None, dict[str, list[datetime]]]
+)
+def test_the_check_sees_a_timestamp_without_a_zone(annotation):
     """
-    GIVEN a model with a plain datetime, bare, optional or nested
+    GIVEN a model with a zoneless timestamp type, bare, optional or nested
     WHEN it is checked
     THEN the field is named
     """
     model = create_model("Probe", moment=(annotation, ...))
 
-    assert _fields_holding(datetime, [model]) == ["Probe.moment"]
+    assert _fields_holding(_ZONELESS, [model]) == ["Probe.moment"]
+
+
+def test_the_check_sees_a_computed_field():
+    """
+    GIVEN a model that computes a plain datetime
+    WHEN it is checked
+    THEN the field is named
+    """
+
+    class Probe(BaseModel):
+        @computed_field
+        @property
+        def moment(self) -> datetime:
+            return datetime(2026, 1, 2)
+
+    assert _fields_holding(_ZONELESS, [Probe]) == ["Probe.moment"]
