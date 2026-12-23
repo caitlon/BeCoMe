@@ -111,7 +111,7 @@ class Project(SQLModel, table=True):
     # at the DB level, so account erasure cannot silently wipe other experts' work.
     # The API rejects such deletes with 409 first (see delete_current_user); this is
     # the defense-in-depth backstop. Ownership transfer keeps admin_id in sync.
-    admin_id: UUID = Field(foreign_key=_USERS_FK, ondelete="RESTRICT")
+    admin_id: UUID = Field(foreign_key=_USERS_FK, index=True, ondelete="RESTRICT")
     # Always ADMIN: the CHECK pins it, and the composite foreign key to project_members
     # (id, admin_id, admin_role) then requires admin_id to hold that project's ADMIN
     # membership. The column exists only to carry that tie, so the API never exposes it.

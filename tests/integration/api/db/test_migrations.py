@@ -1388,6 +1388,58 @@ class TestOneAdminPerProjectMigration:
             engine.dispose()
 
 
+class TestProjectAdminIndexMigration:
+    """The migration indexing projects.admin_id."""
+
+    # Pinned to the revision ids, so a later migration cannot change what is tested.
+    BEFORE = "3d7a9e5c1f42"  # pragma: allowlist secret
+    REVISION = "7c2e9d4b6a13"  # pragma: allowlist secret
+
+    _INDEX = "ix_projects_admin_id"
+
+    def test_upgrade_adds_the_index_of_the_model_and_downgrade_drops_it(
+        self, postgresql, monkeypatch
+    ):
+        """The index matches the model's, is not unique, and the change is reversible."""
+        # GIVEN: a database one revision before this one, without the index
+        url = _url(postgresql)
+        monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
+        config = Config("alembic.ini")
+        engine = create_engine(url)
+
+        def indexes() -> dict:
+            return {index["name"]: index for index in inspect(engine).get_indexes("projects")}
+
+        try:
+            command.upgrade(config, self.BEFORE)
+            assert self._INDEX not in indexes()
+
+            # WHEN
+            command.upgrade(config, self.REVISION)
+
+            # THEN: the index is there, on the columns the model declares
+            index = indexes()[self._INDEX]
+            model_index = next(i for i in Project.__table__.indexes if i.name == self._INDEX)
+            model_columns = [column.name for column in model_index.columns]
+            assert not index["unique"]
+            assert index["column_names"] == model_columns
+            assert model_columns == ["admin_id"]
+
+            # WHEN: rolled back
+            command.downgrade(config, self.BEFORE)
+
+            # THEN
+            assert self._INDEX not in indexes()
+
+            # WHEN: applied again
+            command.upgrade(config, self.REVISION)
+
+            # THEN
+            assert self._INDEX in indexes()
+        finally:
+            engine.dispose()
+
+
 class TestMigrationsKeepAppLoggers:
     """Running Alembic in process leaves the application's own loggers working."""
 
