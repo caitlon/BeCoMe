@@ -35,6 +35,7 @@ from api.middleware.csrf import CSRFMiddleware
 from api.middleware.exception_handlers import register_exception_handlers
 from api.middleware.rate_limit import limiter, rate_limit_handler
 from api.middleware.request_logging import RequestLoggingMiddleware
+from api.openapi_responses import APP_RESPONSES
 from api.routes import auth, calculate, health, invitations, opinions, projects, users
 from api.services.email_policy import EmailAddressPolicy
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
@@ -74,6 +75,7 @@ def create_test_app() -> FastAPI:
     app = FastAPI(
         title="BeCoMe API Test",
         version=settings.api_version,
+        responses=APP_RESPONSES,
     )
 
     app.dependency_overrides[get_email_address_policy] = lambda: _OFFLINE_EMAIL_POLICY

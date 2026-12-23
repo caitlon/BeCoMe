@@ -12,13 +12,16 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response,
 
 from api.current_user import CurrentUser
 from api.dependencies import (
+    MEMBER_REFUSALS,
     ProjectMember,
     get_calculation_service,
     get_opinion_service,
     get_project_membership_service,
     get_result_export_service,
 )
+from api.exceptions import OpinionNotFoundError, ProjectNotFoundError, ValuesOutOfRangeError
 from api.middleware.rate_limit import LIMIT_STANDARD, LIMIT_WRITE, limiter
+from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, Refusal, refusals
 from api.pagination import PaginationParams
 from api.schemas.calculation import CalculationResultResponse, FuzzyNumberOutput
 from api.schemas.opinion import OpinionCreate, OpinionResponse
@@ -36,10 +39,20 @@ from api.services.project_membership_service import ProjectMembershipService
 # result_export_service.
 logger = logging.getLogger("api.route.opinions")
 
-router = APIRouter(prefix="/api/v1/projects", tags=["opinions"])
+router = APIRouter(prefix="/api/v1/projects", tags=["opinions"], responses=refusals(RATE_LIMITED))
+
+_NOTHING_TO_EXPORT = "No calculation result to export"
+
+# One schema per format of ExportFormat, the media types its renderers answer with.
+_EXPORT_CONTENT: dict[str, dict[str, object]] = {
+    media_type: {"schema": {"type": "string", "format": "binary"}}
+    for media_type in ("application/pdf", "text/csv")
+}
 
 
-@router.get("/{project_id}/opinions", summary="List project opinions")
+@router.get(
+    "/{project_id}/opinions", summary="List project opinions", responses=refusals(*MEMBER_REFUSALS)
+)
 def list_opinions(
     project_id: UUID,
     project: ProjectMember,
@@ -101,6 +114,9 @@ def list_opinions(
     "/{project_id}/opinions",
     status_code=status.HTTP_201_CREATED,
     summary="Submit or update opinion",
+    responses=refusals(
+        *MEMBER_REFUSALS, CSRF_REFUSED, UNREADABLE_BODY, ProjectNotFoundError, ValuesOutOfRangeError
+    ),
 )
 @limiter.limit(LIMIT_WRITE)
 def submit_opinion(
@@ -145,6 +161,7 @@ def submit_opinion(
     "/{project_id}/opinions",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete own opinion",
+    responses=refusals(*MEMBER_REFUSALS, CSRF_REFUSED, ProjectNotFoundError, OpinionNotFoundError),
 )
 @limiter.limit(LIMIT_WRITE)
 def delete_opinion(
@@ -169,7 +186,9 @@ def delete_opinion(
     opinion_service.delete_opinion(project.id, current_user.id, calculation_service)
 
 
-@router.get("/{project_id}/result", summary="Get calculation result")
+@router.get(
+    "/{project_id}/result", summary="Get calculation result", responses=refusals(*MEMBER_REFUSALS)
+)
 def get_result(
     project_id: UUID,
     project: ProjectMember,
@@ -230,6 +249,11 @@ def get_result(
 @router.get(
     "/{project_id}/result/export",
     summary="Export calculation result as PDF or CSV",
+    response_class=Response,
+    responses={
+        200: {"content": _EXPORT_CONTENT},
+        **refusals(*MEMBER_REFUSALS, Refusal(404, _NOTHING_TO_EXPORT)),
+    },
 )
 @limiter.limit(LIMIT_STANDARD)
 def export_result(
@@ -273,7 +297,7 @@ def export_result(
         )
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail="No calculation result to export",
+            detail=_NOTHING_TO_EXPORT,
         )
     return Response(
         content=exported.content,

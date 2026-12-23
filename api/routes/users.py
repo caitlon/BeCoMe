@@ -11,7 +11,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, 
 from api.auth.logging import log_account_deletion, log_data_export, log_password_change
 from api.auth.login_throttle import LoginThrottle, get_current_password_throttle
 from api.auth.revocation_store import RevocationStore, get_revocation_store
-from api.current_user import CurrentUser, CurrentUserFresh
+from api.current_user import SIGNED_IN, CurrentUser, CurrentUserFresh
 from api.db.models import Project, User
 from api.dependencies import (
     get_calculation_service,
@@ -26,11 +26,14 @@ from api.exceptions import (
     CurrentPasswordIncorrectError,
     CurrentPasswordThrottledError,
     InvalidProjectDispositionError,
+    MemberNotFoundError,
     PhotoContentMismatchError,
     PhotoDimensionsTooLargeError,
     PhotoTooLargeError,
     PhotoTypeNotAllowedError,
     PhotoUnreadableError,
+    ProjectNotFoundError,
+    ProjectOwnershipChangedError,
 )
 from api.middleware.rate_limit import (
     LIMIT_PHOTO,
@@ -38,6 +41,14 @@ from api.middleware.rate_limit import (
     LIMIT_STANDARD,
     LIMIT_UPLOAD,
     limiter,
+)
+from api.openapi_responses import (
+    CSRF_REFUSED,
+    RATE_LIMITED,
+    STORE_UNAVAILABLE,
+    UNREADABLE_BODY,
+    Refusal,
+    refusals,
 )
 from api.schemas.auth import (
     ChangePasswordRequest,
@@ -55,6 +66,7 @@ from api.services.storage.base import StorageService
 from api.services.storage.exceptions import (
     StorageDeleteError,
     StorageError,
+    StorageUploadError,
 )
 from api.services.user_service import UserService
 from api.utils.photo_links import photo_version
@@ -67,9 +79,27 @@ from api.utils.upload import UploadTooLarge, read_within_limit
 # which it logs itself before raising, since the exception handler records only the type.
 logger = logging.getLogger("api.route.users")
 
-router = APIRouter(prefix="/api/v1/users", tags=["users"])
+router = APIRouter(prefix="/api/v1/users", tags=["users"], responses=refusals(RATE_LIMITED))
 
 _PHOTO_NOT_FOUND = "Photo not found"
+_PHOTO_UPLOAD_UNAVAILABLE = "Photo upload is not available"
+
+# Both routes that confirm the current password can answer these.
+_PASSWORD_CONFIRMATION = (
+    *SIGNED_IN,
+    CSRF_REFUSED,
+    CurrentPasswordIncorrectError,
+    CurrentPasswordThrottledError,
+    RATE_LIMITED,
+    STORE_UNAVAILABLE,
+    UNREADABLE_BODY,
+)
+
+# The photo is served as it was uploaded, so as one of the types an upload may have.
+_PHOTO_CONTENT: dict[str, dict[str, object]] = {
+    content_type: {"schema": {"type": "string", "format": "binary"}}
+    for content_type in sorted(validation.ALLOWED_CONTENT_TYPES)
+}
 
 
 def _verify_current_password(
@@ -149,7 +179,7 @@ _VERSIONED_PHOTO_CACHE_CONTROL = "public, max-age=31536000, immutable"
 _UNVERSIONED_PHOTO_CACHE_CONTROL = "public, max-age=300"
 
 
-@router.get("/me", summary="Get current user profile")
+@router.get("/me", summary="Get current user profile", responses=refusals(*SIGNED_IN))
 def get_current_user_profile(current_user: CurrentUser) -> UserResponse:
     """Return the authenticated user's profile.
 
@@ -162,6 +192,7 @@ def get_current_user_profile(current_user: CurrentUser) -> UserResponse:
 @router.get(
     "/me/export",
     summary="Export current user's personal data (GDPR Article 20)",
+    responses=refusals(*SIGNED_IN),
 )
 @limiter.limit(LIMIT_STANDARD)
 def export_current_user_data(
@@ -185,7 +216,11 @@ def export_current_user_data(
     return export
 
 
-@router.put("/me", summary="Update current user profile")
+@router.put(
+    "/me",
+    summary="Update current user profile",
+    responses=refusals(*SIGNED_IN, CSRF_REFUSED, UNREADABLE_BODY),
+)
 def update_current_user(
     current_user: CurrentUserFresh,
     request: UpdateUserRequest,
@@ -229,6 +264,7 @@ def update_current_user(
     "/me/password",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Change current user password",
+    responses=refusals(*_PASSWORD_CONFIRMATION),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 def change_password(
@@ -271,6 +307,14 @@ def change_password(
     "/me",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete current user account",
+    responses=refusals(
+        *_PASSWORD_CONFIRMATION,
+        AccountHasOwnedProjectsError,
+        InvalidProjectDispositionError,
+        ProjectNotFoundError,
+        MemberNotFoundError,
+        ProjectOwnershipChangedError,
+    ),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 def delete_current_user(
@@ -381,10 +425,18 @@ def delete_current_user(
 @router.post(
     "/me/photo",
     summary="Upload profile photo",
-    responses={
-        400: {"description": "Invalid file type or file too large"},
-        503: {"description": "Storage service unavailable"},
-    },
+    responses=refusals(
+        *SIGNED_IN,
+        CSRF_REFUSED,
+        PhotoTypeNotAllowedError,
+        PhotoTooLargeError,
+        PhotoContentMismatchError,
+        PhotoUnreadableError,
+        PhotoDimensionsTooLargeError,
+        UNREADABLE_BODY,
+        StorageUploadError,
+        Refusal(503, _PHOTO_UPLOAD_UNAVAILABLE),
+    ),
 )
 @limiter.limit(LIMIT_UPLOAD)
 async def upload_photo(
@@ -409,7 +461,7 @@ async def upload_photo(
         _photo_upload_rejected("storage_unavailable", current_user.id)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Photo upload is not available",
+            detail=_PHOTO_UPLOAD_UNAVAILABLE,
         )
 
     # Validate content type
@@ -468,6 +520,7 @@ async def upload_photo(
     "/me/photo",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete profile photo",
+    responses=refusals(*SIGNED_IN, CSRF_REFUSED),
 )
 def delete_photo(
     current_user: CurrentUserFresh,
@@ -503,7 +556,8 @@ def delete_photo(
 @router.get(
     "/{user_id}/photo",
     summary="Get a user's profile photo",
-    responses={404: {"description": "No photo for this user"}},
+    response_class=Response,
+    responses={200: {"content": _PHOTO_CONTENT}, **refusals(Refusal(404, _PHOTO_NOT_FOUND))},
 )
 @limiter.limit(LIMIT_PHOTO)
 def get_user_photo(

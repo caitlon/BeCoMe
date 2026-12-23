@@ -22,12 +22,21 @@ from api.assistant.errors import (
     AssistantUnavailableError,
     AssistantUpstreamError,
 )
+from api.openapi_responses import Refusal
 
 logger = logging.getLogger(__name__)
 
 UNAVAILABLE_DETAIL = "The assistant is temporarily unavailable"
 NOT_FOUND_DETAIL = "Project not found"
 INTERNAL_ERROR_DETAIL = "Internal server error"
+RATE_LIMITED_DETAIL = "Too many assistant messages. Please try again later."
+
+# What the handlers below can answer. AssistantError itself is a 500, which is not declared.
+ASSISTANT_REFUSALS = (
+    Refusal(404, NOT_FOUND_DETAIL),
+    Refusal(429, RATE_LIMITED_DETAIL),
+    Refusal(503, UNAVAILABLE_DETAIL),
+)
 
 
 def _log(
@@ -83,7 +92,7 @@ def assistant_rate_limited_handler(
     )
     return JSONResponse(
         status_code=status_code,
-        content={"detail": "Too many assistant messages. Please try again later."},
+        content={"detail": RATE_LIMITED_DETAIL},
         headers={"Retry-After": str(exc.retry_after)},
     )
 

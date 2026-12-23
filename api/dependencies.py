@@ -15,9 +15,10 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlmodel import Session
 
 from api.config import get_settings
-from api.current_user import CurrentUser
+from api.current_user import SIGNED_IN, CurrentUser
 from api.db.models import Project
 from api.db.session import get_session
+from api.openapi_responses import Refusal
 from api.services.calculation_service import CalculationService
 from api.services.data_export_service import DataExportService
 from api.services.email.base import EmailLanguage, EmailSender
@@ -50,6 +51,11 @@ logger = logging.getLogger("api.security")
 
 # One text for a missing project and for one the caller is no member of.
 _PROJECT_NOT_FOUND_DETAIL = "Project not found"
+_ADMIN_ONLY_DETAIL = "Only project admin can perform this action"
+
+# What the routes that take ProjectMember and ProjectAdmin can answer before they run.
+MEMBER_REFUSALS = (*SIGNED_IN, Refusal(404, _PROJECT_NOT_FOUND_DETAIL))
+ADMIN_REFUSALS = (*MEMBER_REFUSALS, Refusal(403, _ADMIN_ONLY_DETAIL))
 
 # Bounds on the untrusted Accept-Language header: whatever lies past them is never read.
 _LANGUAGE_HEADER_MAX_CHARS = 200
@@ -381,7 +387,7 @@ class RequireProjectAccess:
             self._log_denied(project_id, current_user.id, "insufficient_level")
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only project admin can perform this action",
+                detail=_ADMIN_ONLY_DETAIL,
             )
         return project
 
