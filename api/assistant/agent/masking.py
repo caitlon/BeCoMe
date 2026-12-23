@@ -241,13 +241,16 @@ def read_as_shown(text: str) -> str:
 
 
 # Marks for the places where a name may end or begin although a letter stands there. They are
-# noncharacters, which neither ``\w`` nor ``\s`` matches. A sign that folds into letters or digits
-# stands between two ``_SIGN``, what draws nothing is ``_INVISIBLE``, and what any other reference
+# noncharacters, which neither ``\w`` nor ``\s`` matches. A sign that folds into letters or digits,
+# and an underscore at the edge of a word, stands between two ``_SIGN``, what draws nothing is ``_INVISIBLE``, and what any other reference
 # decodes to stands between two ``_EDGE``.
 _SIGN = "\ufdd0"
 _INVISIBLE = "\ufdd1"
 _EDGE = "\ufdd2"
 _MARK = re.compile(f"[{_SIGN}{_INVISIBLE}{_EDGE}]")
+# Underscores at the edge of a word, where markdown reads them as emphasis. Inside a word, as in
+# ``assistant_turn``, they join it.
+_OUTER_UNDERSCORES = re.compile(r"(?<![^\W_])_+|_+(?![^\W_])")
 # What :func:`_comparable` drops. It stays until then, so that it keeps an accent from composing.
 _DROPPED = "".join(chr(code) for code, folded in _FOLDED.items() if folded is None)
 _UNSEEN = re.compile(f"[{_INVISIBLE}{_DROPPED}]")
@@ -295,7 +298,8 @@ def _marked(text: str) -> str:
     drawn = {ord(char): _as_drawn(char) for char in set(unified)}
     decoded = _MARKED_REFERENCE.sub(_decoded_between_edges, unified.translate(drawn))
     signs = {ord(char): _set_apart(char) for char in set(decoded)}
-    return _comparable(decoded.translate(signs))
+    apart = _OUTER_UNDERSCORES.sub(rf"{_SIGN}\g<0>{_SIGN}", decoded.translate(signs))
+    return _comparable(apart)
 
 
 def holds_other_script(text: str) -> bool:

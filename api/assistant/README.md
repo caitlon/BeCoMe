@@ -671,8 +671,8 @@ a position the model translates or paraphrases; a few words of a long position q
 position is found only as a whole phrase); of a stranger's name that a block shows cut, a last
 word of fewer than four letters and whatever the cut hid (the rest of a word, or the words after
 it); a name split between two strings of a run; a name behind a reference that is encoded twice
-(`&amp;#90;`); a name or a position typed as one word with other
-letters or digits (`Novakx`); a name inside an e-mail
+(`&amp;#90;`); a name or a position typed as one word with other letters, digits or an underscore
+(`Novakx`, `jan_novak`); a name inside an e-mail
 address, where a lower-case word of fewer than five letters stays (a name stored as `Jana` is
 matched only with its capital, so `jana.novakova@example.com` becomes
 `jana.Expert 1@example.com`); a name in the history that belongs to a project the turn did not

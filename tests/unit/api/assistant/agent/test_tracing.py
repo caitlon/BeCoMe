@@ -1314,6 +1314,14 @@ class TestShownText:
             ),
             pytest.param([("Jan Novak", "I&#84;")], "it is an item", "it is an item", id="acronym"),
             pytest.param([_ZDENKA], "Zdenka Vymyslena&trade;", "Expert 1TM", id="trade mark after"),
+            pytest.param([_ZDENKA], "_Zdenka Vymyslena_ said", "_Expert 1_ said", id="italic"),
+            pytest.param(
+                [_ZDENKA],
+                "__Zdenka__, (_Chief Tester_)",
+                "__Expert 1__, (_[position of Expert 1]_)",
+                id="bold",
+            ),
+            pytest.param([_ZDENKA], "_&#90;denka_", "_Expert 1_", id="italic with a reference"),
             pytest.param([("Jan Novak", "")], "Jan Novak&sup1;", "Expert 1 1", id="note after"),
             pytest.param(
                 [_ZDENKA, ("Jan Novak", "")],
@@ -1466,6 +1474,7 @@ class TestShownText:
             "Č 5&nbsp;%\u2026",
             "Č &amp;\u2026",
             "&amp;#90;denka",
+            "zdenka_vymyslena chief_tester",
             "\u010c a\ufdd0b &shy; 5\u2122",
         ],
     )
@@ -1610,6 +1619,9 @@ class TestShownText:
         masked = tracing._mask_text(text, roster)
 
         assert masked == _rows("Expert 101")
+        # Also where the head is a word of a registered name.
+        shared = f"Number of opinions:&#32;1\n- Person&#58; {_VALUES}"
+        assert tracing._mask_text(shared, roster) == _rows("Expert 102")
 
     def test_a_strangers_row_does_not_take_the_label_of_a_name_it_shares(self):
         """
