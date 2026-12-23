@@ -252,18 +252,37 @@ _LINK_AFTER = re.compile(r"\([^()\[\]\s]*\)")
 # The spaces that may group thousands: a space, a no-break space, a narrow no-break space.
 _SPACE = "[ \u00a0\u202f]"
 _ZERO_LED_GROUP = re.compile(r"0\d\d")
-# The currencies that are written with letters, a closed list, read in any case. ``Euro`` is left
-# out, as ``Euro 6`` is a name.
+# The currencies that are written with letters, a closed list of spellings. ``Euro``, ``KC`` and
+# ``sek`` are left out: ``Euro 6`` and ``KC-135`` are names, and ``sek`` stands for seconds.
 _CURRENCY_NAMES = (
-    *("K\u010d", "Kc", "z\u0142", "zl", "CZK", "EUR", "USD", "GBP", "PLN", "HUF", "CHF"),
+    *("K\u010d", "k\u010d", "K\u010c", "Kc", "kc", "z\u0142", "zl"),
+    *("CZK", "EUR", "USD", "GBP", "PLN", "HUF", "CHF"),
+    *("czk", "eur", "usd", "gbp", "pln", "huf", "chf"),
     *("SEK", "NOK", "DKK", "UAH", "RUB", "JPY", "CNY"),
+)
+# The name of a currency as a word of its own (``K\u010d-5``) or beside a digit (``CZK5 000``), with
+# the letter of thousands or millions (``kEUR``), and a dollar with its letters (``US$5``). It is
+# read as a currency sign is.
+_CURRENCY_LETTERS = f"[kmt]?(?:{'|'.join(_CURRENCY_NAMES)})"
+_CURRENCY_NAME = re.compile(
+    rf"(?<!\w)(?:{_CURRENCY_LETTERS}(?![^\W\d])|(?:US|CA|AU|NZ|HK|A|C|R|S)\$)"
+)
+_CURRENCY_BEHIND = re.compile(rf"{_CURRENCY_LETTERS}(?!\w)")
+_CURRENCY_NAME_LENGTH = 4
+# The units with a capital first that stand between a number and a hyphen (``5 MW-7``). A unit that
+# is not here is one when the second number has it too.
+_CAPITAL_UNITS = frozenset(
+    {"MW", "GW", "TW", "MWh", "GWh", "TWh", "MB", "GB", "TB", "MHz", "GHz", "MPa", "GPa"}
 )
 # Where a number with groups of thousands may start. The digits that end a word (``Q3 250 000``)
 # are no part of the number after it, unless the word is a currency (``CZK5 000``) or the next group
-# starts with 0, as no number does (``x10 000``): the whole is then one number glued to a word.
+# starts with 0, as no number does (``x10 000``).
 _GROUPS_START = (
     rf"(?=\d)(?:(?<![^\W\d])|(?=\d{{1,3}}{_SPACE}0)|"
-    + "|".join(rf"(?<=(?<![^\W\d_])(?i:{name}))" for name in _CURRENCY_NAMES)
+    + "|".join(
+        rf"(?<=(?<![^\W\d_]){prefix}{name})"
+        for prefix, name in product(("", "[kmt]"), _CURRENCY_NAMES)
+    )
     + ")"
 )
 _LETTER_OR_UNDERSCORE = re.compile(r"[^\W\d]")
@@ -553,7 +572,8 @@ def _has_minus_sign(text: str, start: int) -> bool:
 def _scan_numbers(text: str) -> list[_Token]:
     """Find the numbers in a text.
 
-    A token next to a letter or an underscore (``Qwen3``, ``1st``, ``H2O``) is not a
+    A token next to a letter or an underscore (``Qwen3``, ``1st``, ``H2O``), unless the letter
+    belongs to the name of a currency (``CZK5 000``, ``5000CZK``), is not a
     number. The answer reaches this scan with the underscores that the chat panel takes for
     emphasis marks already taken out (see :func:`_underscore_marks`), so the underscore that is
     left next to a number is one that cannot be one: ``a_1``, ``x_2027``, ``foo_7000_bar``. The
@@ -567,8 +587,11 @@ def _scan_numbers(text: str) -> list[_Token]:
     for match in _NUMBER.finditer(text):
         start, end = match.span()
         if start > 0 and _LETTER_OR_UNDERSCORE.match(text[start - 1]):
-            continue
-        if end < len(text) and _LETTER_OR_UNDERSCORE.match(text[end]):
+            name = _CURRENCY_NAME.search(text, max(0, start - _CURRENCY_NAME_LENGTH), start)
+            if name is None or name.end() < start:
+                continue
+        glued = end < len(text) and _LETTER_OR_UNDERSCORE.match(text[end])
+        if glued and not _CURRENCY_BEHIND.match(text, end):
             continue
         negative = _has_minus_sign(text, start)
         form = str(match.lastgroup)
@@ -1025,6 +1048,11 @@ def _close_run(
     return size
 
 
+def _is_currency(shown: str) -> bool:
+    """Tell whether a piece that :func:`_shown_before` gives is a currency sign or name."""
+    return len(shown) > 1 or (bool(shown) and unicodedata.category(shown) == "Sc")
+
+
 def _sign_after(char: str) -> bool | None:
     """Tell whether a minus right after a character is a sign, as far as the character says.
 
@@ -1034,7 +1062,7 @@ def _sign_after(char: str) -> bool | None:
         True after anything else: whitespace, an opening bracket, a separator, an operator. A sign
         made of others (``\u2103``, ``\u33a1``, a full-width ``%``) counts as the last of them.
     """
-    if unicodedata.category(char) == "Sc":
+    if _is_currency(char):
         return None
     char = unicodedata.normalize("NFKC", char)[-1]
     if char in _NO_SIGN_AFTER:
@@ -1065,31 +1093,33 @@ class _Signed(NamedTuple):
 
 
 @lru_cache(maxsize=64)
-def _second_amount(currency: str) -> re.Pattern[str]:
-    """Build the pattern of an amount from its first digit to the currency sign it ends in.
+def _amount_in(unit: str) -> re.Pattern[str]:
+    """Build the pattern of an amount from its first digit to the currency or unit it ends in.
 
-    :param currency: The currency sign.
+    :param unit: The currency sign, or the name of a currency or a unit.
     :return: The pattern. A sign that starts the next amount (``7 \u20ac-9``) does not end this one.
     """
     return re.compile(
-        rf"\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}[^\S\n]{{0,8}}\\?{re.escape(currency)}"
+        rf"\d[\d., \u00a0\u202f]{{0,24}}{_AMOUNT_END}[^\S\n]{{0,8}}\\?{re.escape(unit)}"
+        rf"{r'(?!\w)' if unit[-1].isalpha() else ''}"
         rf"(?![*_`\\]{{0,6}}[{_MINUS_SIGNS}]?[*_`\\]{{0,6}}\d)",
         re.IGNORECASE,
     )
 
 
-def _parts_amounts(read: _Reading, at: int, number: _Signed) -> bool:
-    """Tell whether a character is a currency sign that ends the first of two amounts.
+def _parts_amounts(read: _Reading, at: int, currency: str, number: _Signed) -> bool:
+    """Tell whether a currency sign ends the first of two amounts.
 
     :param read: The text (see :func:`_decode`).
-    :param at: Index of the character, with nothing but closing marks from it to the minus.
+    :param at: Index of the sign, with nothing but closing marks from it to the minus.
+    :param currency: The sign, or the name of a currency, or any other character.
     :param number: The number after the minus.
-    :return: True for the first currency sign of ``5 \u20ac-7 \u20ac`` and of ``5 \u20ac-\u20ac7``.
+    :return: True for the first currency of ``5 \u20ac-7 \u20ac``, ``5 K\u010d-7 K\u010d`` and
+        ``5 \u20ac-\u20ac7``.
         A dash that writes ranges needs no second one (``5 \u20ac\u20137 per month``), except after a
         citation (``[1] \u20ac\u20137``).
     """
-    currency = read.text[at]
-    if unicodedata.category(currency) != "Sc" or number.currency not in ("", currency):
+    if not _is_currency(currency) or number.currency not in ("", currency):
         return False
     before = islice(_shown_before(read, at, all_runs=True), _AMOUNT_LENGTH)
     amount = "".join(char for _at, char in before if char not in _HIDDEN_MARKS)[::-1]
@@ -1098,7 +1128,7 @@ def _parts_amounts(read: _Reading, at: int, number: _Signed) -> bool:
         and (
             number.currency
             or (number.minus in _RANGE_DASHES and not amount.rstrip().endswith("]"))
-            or _second_amount(currency).match(read.text, number.digit)
+            or _amount_in(currency).match(read.text, number.digit)
         )
     )
 
@@ -1148,7 +1178,7 @@ def _follows_amount(read: _Reading, minus: int, number: _Signed) -> bool:
     :return: True for the minus of ``5 \u20ac-7 \u20ac`` and of ``**5 \u20ac**-\u20ac7``.
     """
     for at, char in _shown_before(read, minus):
-        if _parts_amounts(read, at, number):
+        if _parts_amounts(read, at, char, number):
             return True
         # A star that is no emphasis mark is shown, as in a product.
         if char in ("", "*") or char not in _CLOSERS + "\\":
@@ -1162,15 +1192,21 @@ def _shown_before(read: _Reading, end: int, *, all_runs: bool = False) -> Iterat
     :param read: The text (see :func:`_decode`).
     :param end: Index of the place in the shown text, such as a minus.
     :param all_runs: Whether to pass over the runs too that make a minus after them a sign.
-    :return: The index of each character and the character, or nothing in its place for a run that
-        makes a minus a sign (see :func:`_emphasis_runs`), which is the last. With ``all_runs``
-        every run and link passed over gives nothing in its place, so that a caller can count steps.
+    :return: The index of each character and the character, the name of a currency in one piece
+        (``K\u010d``, ``US$``), or nothing in its place for a run that makes a minus a sign (see
+        :func:`_emphasis_runs`), which is the last. With ``all_runs`` every run and link passed over
+        gives nothing in its place, so that a caller can count steps.
     """
     # In a doubtful text the bracket before a minus may be shown, and the minus is a sign after it.
     marks = {"none": "*_>", "hidden": "*_>)[]", "doubted": "*_>)]"}[read.links]
     at = end
     while at:
         char = read.text[at - 1]
+        name = _CURRENCY_NAME.search(read.text, max(0, at - _CURRENCY_NAME_LENGTH), at)
+        if name and name.end() == at:
+            at = name.start()
+            yield at, name[0]
+            continue
         run = _emphasis_runs(read.written, read.every).get(at) if char in marks else None
         if not run:
             at -= 1
@@ -1306,11 +1342,11 @@ def _in_one_paragraph(read: _Reading, minus: int, digit: int) -> bool:
 
 
 def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Signed | None:
-    """Find the number that follows a minus over marks, hidden parts of links and a currency sign.
+    """Find the number that follows a minus over marks, hidden parts of links and a currency.
 
-    One currency sign may stand before the digit, escaped or not, with blanks after it (``-$5``,
-    ``-\u20ac 5``, ``-\\$5``). A blank right after the minus ends the search: the minus is then a
-    dash.
+    One currency may stand before the digit, a sign, escaped or not, or a name, with blanks after it
+    (``-$5``, ``-\u20ac 5``, ``-\\$5``, ``-CZK 5``). A blank right after the minus ends the
+    search: the minus is then a dash.
 
     :param text: The shown text.
     :param parts: The hidden parts (see :func:`_link_parts`).
@@ -1325,6 +1361,10 @@ def _number_after(text: str, parts: dict[int, tuple[int, bool]], at: int) -> _Si
             continue
         if currency and char.isspace():
             blank = True
+        elif not currency and (name := _CURRENCY_NAME.match(text, at)):
+            currency = name[0]
+            at = name.end()
+            continue
         elif not currency and unicodedata.category(char) == "Sc":
             currency = char
         elif char not in _SIGN_MARKS and not text.startswith("\\$", at):
@@ -1750,7 +1790,8 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
     (``v1.2.3``, ``Qwen3,5``) is found, so that the tail is not read as a
     number of its own. A hyphen-joined digit run after such a word stays and is checked.
     A word made of letters that starts with a capital, a hyphen and a digit run
-    (``COVID-19``, ``GPT-4``, ``ISO-8601``, ``\u010cSN-73``) is a name and goes whole. A
+    (``COVID-19``, ``GPT-4``, ``ISO-8601``, ``\u010cSN-73``) is a name and goes whole, unless it is a
+    currency or the unit of the number before it (see :func:`_is_unit`). A
     lowercase word before a hyphen (``error-15.3``, ``peak-3``, ``n-1``) is not a name.
     A word that starts right after a word character (``84.3W-1``, ``12.5m2``) is left
     alone: the number glued to it is judged by the neighbour rule. A name after a dot
@@ -1763,11 +1804,27 @@ def _word_drops(text: str) -> list[tuple[int, int]]:
     for match in _WORD.finditer(text):
         word, hyphen, tail = match.groups()
         if not word.isdecimal() and any(char.isdecimal() for char in word):
-            if not hyphen and tail:
+            if not hyphen and tail and not _CURRENCY_NAME.match(word):
                 drops.append((match.start() + len(word), match.end()))
-        elif hyphen and word.isalpha() and word[0].isupper():
+        elif hyphen and word.isalpha() and word[0].isupper() and not _is_unit(text, match):
             drops.append(match.span())
     return drops
+
+
+def _is_unit(text: str, match: re.Match[str]) -> bool:
+    """Tell whether the word before a hyphen and digits is a currency or the unit of a number.
+
+    :param text: The text to scan.
+    :param match: The word with its hyphen and digits, a match of ``_WORD``.
+    :return: True for ``EUR-5``, for ``5 MW-7`` and for a word that follows both numbers
+        (``5 Points-7 Points``); false for ``5 GPT-4 runs``.
+    """
+    word = match[1]
+    if _CURRENCY_NAME.fullmatch(word):
+        return True
+    if not _AMOUNT_BEFORE.search(text, max(0, match.start() - _AMOUNT_LENGTH), match.start()):
+        return False
+    return word in _CAPITAL_UNITS or _amount_in(word).match(text, match.start(2) + 1) is not None
 
 
 def _mask_copies(
@@ -2327,8 +2384,9 @@ def find_ungrounded_numbers(
     ``](7000)`` that ends no link, which is text (see :func:`_link_parts`); bare URLs, citation-like
     brackets (see :func:`strip_citations`), dates, the dot- or comma-joined digit tail of an
     identifier (``v1.2.3``, ``Qwen3,5``), names that start with a capital of any script before a
-    hyphen and digits (``COVID-19``), list numbering and Czech ordinals; the order is in
-    ``_strip_answer``. An ordinal is one or two digits and a dot before one of the Czech words that
+    hyphen and digits (``COVID-19``, but not a currency such as ``EUR-5`` or the unit of the number
+    before it, as in ``5 MW-7``; see :func:`_is_unit`), list numbering and Czech ordinals; the
+    order is in ``_strip_answer``. An ordinal is one or two digits and a dot before one of the Czech words that
     follow an ordinal (``Ve 2. kroku``, ``5. listopadu``; see ``_ORDINAL_WORDS`` and
     ``_ORDINAL_ABBREVIATIONS``), or each number of a run (``11. a 12. hodnota``); the same number
     before any other word (``57. million``, ``12. units``) is checked. List numbering is what the
@@ -2341,9 +2399,12 @@ def find_ungrounded_numbers(
     minus opens the text or follows anything that ends no number and no word (whitespace, an opening
     bracket, a separator, an operator, a run that opens emphasis; see :func:`_is_signed`), and
     never one that sits next to a letter or an underscore, so a number glued to a unit
-    (``8mm``, ``5 000km``, ``12.5m2``) is not checked.
-    A minus is a hyphen, U+2212 or a dash that looks like one (``_MINUS_SIGNS``), and one currency
-    sign may stand between it and the digit (see :func:`_number_after`).
+    (``8mm``, ``5 000km``, ``12.5m2``) is not checked. The name of a currency
+    (``_CURRENCY_NAMES``) is the exception: ``CZK5 000`` is 5 000 and ``5000CZK`` is
+    5000.
+    A minus is a hyphen, U+2212 or a dash that looks like one (``_MINUS_SIGNS``), and one currency,
+    a sign or a name, may stand between it and the digit (see :func:`_number_after`). The name of a
+    currency is read as a currency sign is: ``K\u010d-5`` is -5 and ``5 K\u010d-7 K\u010d`` a range.
     An underscore run that the chat panel can
     show as emphasis is no such underscore: a run with a digit right after it (or a minus sign
     and a digit) that CommonMark's flanking rules let open emphasis, or with a digit right before

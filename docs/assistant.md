@@ -337,12 +337,18 @@ any reading finds unsupported is reported. The cost is a warning about a number 
 hide. The line of a definition itself is always read as text, though the panel hides it. A number
 that a link splits is read in pieces, as one split by emphasis is.
 
+A word of letters that starts with a capital, a hyphen and digits is a name (`COVID-19`, `GPT-4`,
+`Euro-6`) and is not checked. It is not a name when the word is a listed currency (`EUR-5`), or the
+unit of the number before it: MW, GWh, MB and the like (`5 MW-7`), or a word that follows both
+numbers (`5 Points-7 Points`).
+
 A number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
-such a word and a space is checked (`Q3 250 000`), but an amount written right after its currency
-(`CZK5 000`, for the currencies that `_CURRENCY_NAMES` lists) is one number next to a letter. One kind of
-underscore is the exception, a run outside a word that could open or close emphasis by CommonMark's
-rules, with a digit right after a run that can open (or a minus sign and then a digit) or right
+such a word and a space is checked (`Q3 250 000`). The name of a currency is one exception (the ones
+`_CURRENCY_NAMES` lists, with k, m or t before them): an amount glued to it is checked,
+so `CZK5 000` is 5 000 and `5000CZK` is 5000, while `CZK5a`, `XCZK5` and `úsek3` stay unread.
+One kind of underscore is the other, a run outside a word that could open or close emphasis by
+CommonMark's rules, with a digit right after a run that can open (or a minus sign and then a digit) or right
 before a run that can close. The panel shows `__7000__` as bold 7000 and `_7000_` as italic 7000,
 so the check takes the whole run out before it reads the numbers, and the number is checked, with
 its sign: `_-5_` reports -5. It does not pair runs or parse the text for this, and it takes out a
@@ -368,10 +374,15 @@ messages) are read the same way, except that their URLs, link targets and images
 
 A minus is a hyphen, the minus sign U+2212 or one of the dashes and hyphens that a reader takes for
 it: U+2010 to U+2015 (the en and em dash among them), U+02D7, U+207B, U+2796, U+FE58, U+FE63 and
-U+FF0D. One currency sign, an escaped `\$` included, may stand between it and the number. Blanks may
-follow the currency sign, a line break within one paragraph among them, so `-$5`, `-€ 5` and
-`**-$5**` report -5. A blank right after the minus makes it punctuation, so `x – 5` and `x - $5`
-hold no sign.
+U+FF0D. One currency may stand between it and the number: a sign (an escaped `\$` included), a
+listed name, or a dollar with its letters (`US$`, and the same with CA, AU, NZ, HK, A, C, R and S).
+Blanks may follow it, a line break within one paragraph among them, so `-$5`, `-€ 5`, `-Kč 5`,
+`-US$5` and `**-$5**` report -5. A blank right after the minus makes it punctuation, so `x – 5` and
+`x - $5` hold no sign.
+
+The name of a currency is read as a currency sign is: `Kč-5`, `EUR-5`, `[1] EUR-5` and `US$-5` are
+-5; `5 Kč-7 Kč`, `5 Kč–7`, `3 Kč-Kč 5` and `US$3-US$5` are ranges; `5 Kč-7` reads -7, as `5 €-7`
+does.
 
 Whether a minus before a number is its sign is decided once, on the text as shown. It is a sign at
 the start of the text and after whitespace, an opening bracket, a separator or an operator (`x -5`,
@@ -379,7 +390,7 @@ the start of the text and after whitespace, an opening bracket, a separator or a
 of a sentence or an ordinal, after a unit such as `%` or `°`, or after a hyphen, a plus or a minus
 sign (`+-5`, `+/-5`, `-–5`). The same character twice is a dash (`5--7`, `––5`), while an en dash
 before a hyphen leaves the hyphen a sign (`–-5`). Quotes, pipes, tildes, backticks, backslashes,
-currency signs and pictures decide nothing by themselves, so what stands before them does: `"-5"` is
+currencies and pictures decide nothing by themselves, so what stands before them does: `"-5"` is
 signed and `"3"-5` is a range. Two amounts that each end in the same currency sign are a range
 (`5 €-7 €`, `5 mil. €-7 mil. €`, `3 €-€5`), while `[1] €-5` is signed. An en or em dash, a figure dash
 or a horizontal bar after any number with a currency sign makes a range without a second one
