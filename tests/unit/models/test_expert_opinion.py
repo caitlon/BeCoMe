@@ -1,5 +1,6 @@
 """Unit tests for ExpertOpinion class."""
 
+import dataclasses
 import operator
 
 import pytest
@@ -203,18 +204,14 @@ class TestExpertOpinionImmutability:
     def test_frozen_attributes(self, expert_opinion_e1, attribute_name, new_value):
         """Test that all attributes cannot be modified after creation."""
         # WHEN/THEN
-        with pytest.raises((AttributeError, TypeError)) as exc_info:
+        with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(expert_opinion_e1, attribute_name, new_value)
-
-        assert exc_info.value is not None
 
     def test_delattr_raises_error(self, expert_opinion_e1):
         """Test that deleting attributes is prevented."""
         # WHEN/THEN
-        with pytest.raises(AttributeError) as exc_info:
+        with pytest.raises(dataclasses.FrozenInstanceError):
             del expert_opinion_e1.expert_id
-
-        assert "Cannot delete immutable ExpertOpinion attribute" in str(exc_info.value)
 
     def test_immutable_value_object(self, standard_fuzzy):
         """Test that ExpertOpinion behaves as immutable value object."""
