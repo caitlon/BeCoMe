@@ -461,11 +461,12 @@ unsupported is reported. markdown-it and the panel read a few odd shapes differe
 reference that only the panel decodes is still checked. After an HTML block that has no end of its
 own and may go on further for the panel (`<!--` in a list item or in a quote inside a quote), the
 references are read as written too. The same holds for a CDATA section closed after an odd number of
-brackets (`]]]>`), which the panel reads as still open, and for a tag or a declaration in nested
-quotes and lists that the two parsers may end in different places. The cost is a warning about a
-number that is shown as a reference, in code for example. A reference to a character that changes
-the direction of text is read both ways too, because the browser may draw the digits around it as
-one number or in another order.
+brackets (`]]]>`), which the panel reads as still open, for a tag or a declaration in nested
+quotes and lists that the two parsers may end in different places, and from a quote mark four
+columns in on the line after a quoted one, which the panel may read as code. The cost is a warning
+about a number that is shown as a reference, in code for example. A reference to a character that
+changes the direction of text is read both ways too, because the browser may draw the digits around
+it as one number or in another order.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
