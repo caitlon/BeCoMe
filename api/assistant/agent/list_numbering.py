@@ -1025,6 +1025,12 @@ def _opens_and_closes_on_one_line(children: list[Token], start: int) -> bool:
     return True
 
 
+def _number_at_start(text: str, heading: bool) -> re.Match[str] | None:
+    """Match the number that opens a title: ``1.``, or in a heading that of a section, ``1.2``."""
+    found = _ORDERED_MARKER.match(text)
+    return found if found or not heading else _SECTION_NUMBER.match(text)
+
+
 def _title_number(block: _TitleBlock) -> tuple[int, str, int] | None:
     """Read the number a title starts with.
 
@@ -1060,9 +1066,7 @@ def _title_number(block: _TitleBlock) -> tuple[int, str, int] | None:
         return None
     if offset and not _opens_and_closes_on_one_line(children, index):
         return None
-    found = _ORDERED_MARKER.match(children[index].content)
-    section = None if found or not block.heading else _SECTION_NUMBER.match(children[index].content)
-    found = found or section
+    found = _number_at_start(children[index].content, block.heading)
     if not found:
         return None
     ends = found.end() == len(children[index].content)
@@ -1071,7 +1075,7 @@ def _title_number(block: _TitleBlock) -> tuple[int, str, int] | None:
     text = tail.rstrip().removesuffix("\\")
     if tail[:1] not in (" ", "\t") or all(char in "*_" or char.isspace() for char in text):
         return None
-    if section and not _SECTION_TEXT.match(text):
+    if found.re is _SECTION_NUMBER and not _SECTION_TEXT.match(text):
         return None
     return offset, found[1], len(found[0])
 
