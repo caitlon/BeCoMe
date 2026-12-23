@@ -167,8 +167,8 @@ describe('Privacy', () => {
  * So an upgrade silently makes this sentence wrong, which is exactly what a failing test is
  * for: it turns a change of plan into a change the notice has to acknowledge.
  *
- * No test covers a second case: with a release set, either SDK also sends session records,
- * and the notice has to name them.
+ * A release set on either SDK also starts session records, which the notice would then have
+ * to name.
  */
 describe.each([
   ['en', enPrivacy, enAssistant, {
