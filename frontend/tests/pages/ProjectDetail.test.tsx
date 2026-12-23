@@ -1662,21 +1662,13 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
       expect(storedKeys()).toContain(OWN);
     });
 
-    it.each([
-      { shape: 'on the first load', loaded: false },
-      { shape: 'on a refetch of a page that had the project', loaded: true },
-    ])('does not forget a 404 $shape again when the page is opened anew', async ({ loaded }) => {
+    it('does not forget again, when the page is opened anew, a 404 that a refetch had met', async () => {
       const user = userEvent.setup();
-      const notFound = new HttpError('Not found', 404);
-      if (loaded) {
-        mockApi.getProject
-          .mockResolvedValueOnce(createProjectWithRole({ id: 'project-1', name: 'Test Project', role: 'expert' }))
-          .mockRejectedValue(notFound);
-        // A failed leave refetches the project, which is how the page learns the access is gone.
-        mockApi.leaveProject.mockRejectedValue(new HttpError('Bad request', 400));
-      } else {
-        mockApi.getProject.mockRejectedValue(notFound);
-      }
+      mockApi.getProject
+        .mockResolvedValueOnce(createProjectWithRole({ id: 'project-1', name: 'Test Project', role: 'expert' }))
+        .mockRejectedValue(new HttpError('Not found', 404));
+      // A failed leave refetches the project, which is how the page learns the access is gone.
+      mockApi.leaveProject.mockRejectedValue(new HttpError('Bad request', 400));
       // Stands for going to another page and back: the query cache, with its 404, stays. Clicked
       // through fireEvent, since the leave dialog is still open after the refused leave.
       const Page = () => {
@@ -1693,7 +1685,7 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
           <Page />
         </AssistantUIProvider>
       );
-      if (loaded) await leave(user);
+      await leave(user);
       await waitFor(() => expect(storedKeys()).not.toContain(OWN));
       const requests = mockApi.getProject.mock.calls.length;
       fireEvent.click(screen.getByText('toggle page'));

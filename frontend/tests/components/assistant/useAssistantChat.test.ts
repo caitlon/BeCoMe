@@ -1510,6 +1510,16 @@ describe('removeAssistantProjectHistory', () => {
     kept.forEach(([userId, projectId]) => expect(stored(userId, projectId)).not.toBeNull());
   });
 
+  it('takes a project id typed in capitals for the same project', async () => {
+    seed([storedMessage(0, 'user')], 'u1', 'ab-1');
+    const { result } = setup({ projectId: 'AB-1', userId: 'u1' });
+    expect(result.current.messages).toHaveLength(1);
+
+    removeAssistantProjectHistory('AB-1');
+
+    expect(stored('u1', 'ab-1')).toBeNull();
+  });
+
   it('does not throw when storage is blocked', () => {
     seed([storedMessage(0, 'user')], 'u1', 'p1');
     const removeItem = vi.spyOn(window.sessionStorage, 'removeItem').mockImplementation(() => {
