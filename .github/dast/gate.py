@@ -68,8 +68,12 @@ CHECK_BY_CODE = {
     "ST402": "object_level_authorization",
 }
 # ZAP ignores a rule by plugin id, which drops every alert of that plugin. For a plugin listed
-# here the gate drops only the alerts whose name holds the text (in lower case).
-BY_DESIGN = {("zap-web", "10055"): "style-src unsafe-inline"}
+# here the gate drops only the alerts whose name holds the text (in lower case) and whose risk is
+# not above the one beside it.
+BY_DESIGN = {
+    ("zap-web", "10055"): ("style-src unsafe-inline", UNKNOWN_RISK),
+    ("zap-api", "100000"): ("a client error response code", RISK_INFO),
+}
 ID_SEGMENT = re.compile(r"^(?:[0-9a-fA-F-]{32,36}|\d+)$")
 # Static routes of the frontend image (pages, nginx.conf routes, assets, frontend/public files).
 WEB_ROUTES = frozenset(
@@ -394,11 +398,11 @@ def judge_zap(
         for alert in read(site, "alerts", list):
             plugin = str(alert.get("pluginid", ""))
             alert_name = str(alert.get("name") or alert.get("alert") or "")
-            needle = BY_DESIGN.get((name, plugin))
-            if plugin in ignored and (needle is None or needle in alert_name.lower()):
+            risk = parse_risk(alert.get("riskcode"))
+            needle, highest = BY_DESIGN.get((name, plugin), ("", UNKNOWN_RISK))
+            if plugin in ignored and needle in alert_name.lower() and risk <= highest:
                 continue
             reference = str(alert.get("alertRef") or plugin)
-            risk = parse_risk(alert.get("riskcode"))
             # An alert without an instance is still an alert: it keeps its risk.
             instances = read(alert, "instances", list)
             for instance in instances or [None]:

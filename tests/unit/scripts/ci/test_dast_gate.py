@@ -237,6 +237,40 @@ def test_ignore_rule_of_the_web_scan_drops_the_style_src_alert_only(run, tool, a
     assert detail["blocking"] == len(blocking)
 
 
+CLIENT_ERROR = "A Client Error response code was returned by the server"
+SERVER_ALERT = "A Server Error response code was returned by the server"
+ERROR_PRINT = f"zap-api:100000:{HEALTH_PRINT}"
+
+
+@pytest.mark.parametrize(
+    ("risk", "name", "blocking", "warnings"),
+    [
+        (0, CLIENT_ERROR, [], []),
+        (1, CLIENT_ERROR, [], [ERROR_PRINT]),
+        (2, CLIENT_ERROR, [ERROR_PRINT], []),
+        (1, SERVER_ALERT, [], [ERROR_PRINT]),
+        (2, SERVER_ALERT, [ERROR_PRINT], []),
+    ],
+    ids=[
+        "client-dropped",
+        "low-client-counted",
+        "medium-client-blocks",
+        "server-counted",
+        "medium-server-blocks",
+    ],
+)
+def test_ignore_rule_of_the_api_scan_drops_the_client_error_alert_only(
+    run, risk, name, blocking, warnings
+):
+    """Plugin 100000 also reports server errors; only an informational client one is by design."""
+    alert = _alert("100000", risk, name=name)
+
+    tool = run(zap_api=_zap_report(alert))["tools"]["zap-api"]
+
+    assert tool["blocking"] == blocking
+    assert tool["warnings"] == warnings
+
+
 def _with(key: str, value: Any, base: dict[str, Any]) -> dict[str, Any]:
     """Put a value under a key of a report object, or leave the key out for ``MISSING``."""
     if value is MISSING:
@@ -532,7 +566,7 @@ def test_parsers_and_shipped_rules(tmp_path):
     assert gate.open_fingerprints("\n  \n# note\n a \nb\n") == {"a", "b"}
     assert gate.ignored_plugins(rules) == {"10055"}
     assert gate.ignored_plugins(tmp_path / "missing.conf") == set()
-    assert gate.ignored_plugins(dast / "rules-api.conf") == {"10062"}
+    assert gate.ignored_plugins(dast / "rules-api.conf") == {"10062", "100000"}
     assert gate.ignored_plugins(dast / "rules-web.conf") == {"10055"}
 
 

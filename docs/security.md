@@ -1383,6 +1383,25 @@ A manual run with `control` set starts an app with one planted fault,
 finished and each reports a blocking finding on that route. A finding on another route does not
 count.
 
+A warning does not block. The kinds that stay, and why:
+
+- Schemathesis, "Schema-valid request rejected": the API refuses a request for a rule it checks in
+  code and the OpenAPI document does not state. These include the kinds of character a password
+  needs and a name may have, the full length of an email address, the order of the bounds of a
+  scale or an opinion, the limit of 1e15 on an opinion's values, and a link that is unknown or
+  expired.
+- Schemathesis, "Schema-violating request accepted": the API reads `false` and `true` for a number
+  as 0 and 1, and `0` for a boolean as false.
+- ZAP's informational alerts.
+- ZAP's "Unexpected Content-Type was returned" on the export (rule 100001). The script behind it
+  accepts JSON, YAML, XML, plain text and an octet stream, and does not read the schema, so the
+  declared `application/pdf` and `text/csv` do not change its answer.
+
+ZAP's informational alert for a client error answer is not counted, because the scanner sends
+invalid input on purpose and a 4xx is the right answer. It shares the rule id 100000 with the
+server error alert, so `rules-api.conf` ignores the rule and `BY_DESIGN` in `gate.py` narrows that
+to the client alert. The server error alert is still counted.
+
 A new refusal is declared on its route with `refusals(...)` from `api/openapi_responses.py`.
 The API integration tests compare the answers of the app's routes with the OpenAPI document
 (`tests/api_answer_guard.py`). They fail on an undeclared status or content type and, for a
