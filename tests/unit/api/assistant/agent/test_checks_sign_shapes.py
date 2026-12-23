@@ -54,6 +54,7 @@ _THIN_SPACES = [
     "\\:",
     "\\;",
     "\\ ",
+    "{\\,}",
 ]
 
 
@@ -546,6 +547,24 @@ class TestPartedDigits:
         """
         assert find_ungrounded_numbers(f"$6{comma}45$", ["6.45"]) == []
         assert find_ungrounded_numbers(f"$6{comma}45$", ["6.5"]) == ["6,45"]
+
+    def test_a_thin_space_in_the_second_amount_keeps_a_range(self):
+        """
+        GIVEN a range of two amounts with their currency, the second with a thin space
+        WHEN it is checked against both amounts
+        THEN the hyphen is no sign and nothing is reported
+        """
+        assert find_ungrounded_numbers("5 \u20ac-7\u2009000 \u20ac", ["5, 7000"]) == []
+
+    def test_a_name_ends_in_the_middle_of_no_number(self):
+        """
+        GIVEN a repeated name whose digits run on over a thin space
+        WHEN the numbers are checked
+        THEN the name is no copy there, and its number is reported with the rest
+        """
+        found = find_ungrounded_numbers("Budget 2027\u2009500 CZK", [], copies=["Budget 2027"])
+
+        assert found == ["2027", "500"]
 
     def test_latex_in_a_bracket_makes_no_citation(self):
         """

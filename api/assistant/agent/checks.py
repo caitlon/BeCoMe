@@ -285,7 +285,7 @@ _LINK_AFTER = re.compile(r"\([^()\[\]\s]*\)")
 
 # How LaTeX parts the digits of one number: a thin space, or a wider one, groups thousands, and
 # ``{,}`` is a comma. The panel renders no LaTeX and shows ``6\,45`` as 6,45.
-_LATEX_SPACE = re.compile(r"(?<=\d)\\[,;: ](?=\d{3}(?!\d))")
+_LATEX_SPACE = re.compile(r"(?<=\d)(?:\\[,;: ]|\{\\,\})(?=\d{3}(?!\d))")
 _LATEX_COMMA = re.compile(r"(?<=\d)(?:\\,|\{,\})(?=\d)")
 _ZERO_LED_GROUP = re.compile(r"0\d\d")
 _THOUSANDS_BEHIND = re.compile(rf"(?<!\d{{4}}){_SPACE}0\d\d(?!\d)")

@@ -357,9 +357,9 @@ is read as 5 000.
 A space may group thousands: the plain one, a no-break one, or one of a fixed width such as the
 thin, the figure or the punctuation space (U+2000 to U+200A and U+205F), also when it is written as
 a character reference (`40&thinsp;000`). The panel renders no LaTeX, but the check reads how LaTeX
-parts the digits of a number. Before a group of three digits `\,`, `\:`, `\;` and a backslash with a
-space are such a space, so `$40\,000$` is 40 000. `{,}` is a comma and follows the rules of a plain
-one, so `$6{,}45$` is 6.45, and `$40{,}000$` passes when the data holds 40 000 or, as `40,000` does,
+parts the digits of a number. Before a group of three digits `\,`, `{\,}`, `\:`, `\;` and a backslash
+with a space are such a space, so `$40\,000$` is 40 000. `{,}` is a comma, and the number has the
+values that a plain one gives it, so `$6{,}45$` is 6.45, and `$40{,}000$` passes when the data holds 40 000 or, as `40,000` does,
 40. A `\,` before other digits is a comma too, as the panel shows it. The warning names such a number
 with a plain space or comma.
 
