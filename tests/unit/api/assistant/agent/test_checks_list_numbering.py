@@ -466,6 +466,69 @@ class TestALongBlockHasNoTitle:
         assert find_ungrounded_numbers("\n\n".join(titles), []) == reported
 
 
+class TestTooManyQuotes:
+    """A text whose quotes cost too much to read has every number of it checked."""
+
+    @pytest.mark.parametrize(
+        ("line", "reported"),
+        [
+            ("2. Million", ["1", "2"]),
+            ("*3*-5", ["1", "3", "-5", "5"]),
+            ("[see](7000)", ["1", "7000"]),
+            ("[5](u)", ["1", "5"]),
+            ("&#55;000", ["1", "55", "000", "7000"]),
+            ("-$\n5", ["1", "5", "-5"]),
+            ("-![x](u)5", ["1", "5", "-5"]),
+            ("9. 11. 1989", ["1"]),
+        ],
+    )
+    def test_its_numbers_are_read_both_as_code_and_as_text(self, line, reported):
+        """
+        GIVEN an answer with a list, a line, and many short quotes with no blank line between them
+        WHEN the numbers are checked
+        THEN no number is taken for numbering or for the target of a link, and a sign and a
+             reference are read as code shows them and as a paragraph does
+        """
+        answer = f"1. A\n{line}\n\n" + "> #\na\n" * 100
+
+        assert set(find_ungrounded_numbers(answer, [])) == set(reported)
+
+    def test_as_grounding_it_supports_no_number(self):
+        """
+        GIVEN a source text that holds 7000, alone and with many short quotes under it
+        WHEN an answer with 7000 is checked against it
+        THEN the first supports the number and the second does not
+        """
+        source = "The total is 7000.\n\n"
+
+        assert find_ungrounded_numbers("7000", [source + "> #\na\n"]) == []
+        assert find_ungrounded_numbers("7000", [source + "> #\na\n" * 100]) == ["7000"]
+
+    def test_long_quotes_are_no_such_text(self):
+        """
+        GIVEN an answer with long quotes, some of them nested or with lines that lack the mark
+        WHEN the numbers are checked
+        THEN the list in it is read as numbering
+        """
+        quotes = "> a\n> b\nc\n>> d\n\n" * 300 + "> a\n" * 2000
+
+        assert find_ungrounded_numbers(f"{quotes}\n1. A\n2. B", []) == []
+
+    def test_it_is_logged(self):
+        """
+        GIVEN an answer with many short quotes
+        WHEN the numbers are checked
+        THEN one warning names the event and the reason
+        """
+        clear_text_caches()
+        with captured_log_records("api.assistant.agent.checks") as records:
+            find_ungrounded_numbers("> #\na\n" * 101, [])
+
+        (record,) = records
+        assert vars(record)["event"] == "assistant_list_numbering_unread"
+        assert vars(record)["reason"] == "_TooManyQuotesError"
+
+
 class TestNumberingIsReadInLinearTime:
     """Long lists of one shape are read in time that grows with their length."""
 
@@ -492,6 +555,13 @@ class TestNumberingIsReadInLinearTime:
             ),
             pytest.param(
                 lambda n: "1. " * n + ">>", 33_000, id="a-long-run-of-markers-before-quote-marks"
+            ),
+            pytest.param(lambda n: "> #\na\n" * n, 2_000, id="short-quotes-of-a-heading"),
+            pytest.param(lambda n: "> - ***\na\n" * n, 1_500, id="short-quotes-of-a-list"),
+            pytest.param(lambda n: "[a]: b\n    a\n" * n, 4_000, id="definitions-before-code"),
+            pytest.param(lambda n: "1. [a]: b\n[a]: b\n" * n, 3_000, id="definitions-in-lists"),
+            pytest.param(
+                lambda n: "- x\n" + "\n" * n + "[a]: b\n- x\n" * n, 6_000, id="lists-after-blanks"
             ),
         ],
     )

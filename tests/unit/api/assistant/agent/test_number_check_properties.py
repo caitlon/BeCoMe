@@ -21,12 +21,15 @@ The name lists of a turn are named in ``_LISTS`` and the names the answers repea
 import re
 from dataclasses import dataclass
 
+import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from api.assistant.agent import list_numbering
 from api.assistant.agent import service as service_module
 from api.assistant.agent.checks import find_ungrounded_numbers, numbers_in
 from tests.unit.api.assistant.agent.test_service import _ctx
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 # Each list of copies the number check knows: the context field that holds the names or units the
 # model was shown, and the field of the check that holds the numbers those copies explain. The
@@ -1245,3 +1248,25 @@ class TestNumbersInLinks:
         plain, linked = drawn
 
         assert find_ungrounded_numbers(linked, grounds) == find_ungrounded_numbers(plain, grounds)
+
+
+class TestATextWithTooManyQuotes:
+    """The reading of a text whose quotes cost too much leaves no number out."""
+
+    @_SETTINGS
+    @given(_turns(), st.sampled_from(["> ", ">", "\n\n    ", "1. ", "```\n"]))
+    def test_it_reports_every_number_that_the_full_reading_reports(self, turn, before):
+        """
+        GIVEN an answer, after a quote, code or a list
+        WHEN its numbers are checked as they are, and as if its quotes cost too much
+        THEN the second report holds every number of the first
+        """
+        answer = f"{before}{turn.answer}\n\n> x"
+        full = find_ungrounded_numbers(answer, turn.grounds)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(list_numbering, "_QUOTE_LINES_LIMIT", 0)
+            clear_text_caches()
+            bounded = find_ungrounded_numbers(answer, turn.grounds)
+        clear_text_caches()
+
+        assert set(full) <= set(bounded)

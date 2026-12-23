@@ -23,6 +23,7 @@ from api.assistant.agent.inline_markup import Markup, read_paragraphs
 from api.assistant.agent.list_numbering import (
     break_ranges,
     definition_labels,
+    has_too_many_quotes,
     inline_ranges,
     may_read_otherwise,
 )
@@ -569,7 +570,9 @@ def _scan_numbers(text: str) -> list[_Token]:
 _FROM_REFERENCE = "\ufffc"
 
 
-_Links = Literal["none", "hidden", "doubted"]
+_Links = Literal["none", "hidden", "doubted", "lines"]
+# The readings that take each line for a paragraph of its own.
+_BY_LINE = ("doubted", "lines")
 
 
 @dataclass(frozen=True)
@@ -662,8 +665,12 @@ def _how_links_read(text: str, second: bool) -> _Links:
 
     :param text: The text, with the invisible characters already removed.
     :param second: Whether this is the second reading.
-    :return: ``none`` for a text without a target and without a definition.
+    :return: ``none`` for a text without a target and without a definition. One with too many quotes
+        is read as code first, where nothing is a link, and then by ``lines``, with its links hidden
+        whole.
     """
+    if has_too_many_quotes(text):
+        return "lines" if second else "none"
     if "](" not in text and "]:" not in text:
         return "none"
     return "doubted" if second and may_read_otherwise(text) else "hidden"
@@ -830,14 +837,14 @@ def _link_parts(read: _Reading) -> dict[int, tuple[int, bool]]:
     if read.links == "none":
         return {}
     try:
-        paragraphs = read_paragraphs(read.written, read.links == "doubted").markup
+        paragraphs = read_paragraphs(read.written, read.links in _BY_LINE).markup
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
     spans: list[tuple[int, int, bool]] = []
     for kind, start, end, text_end in (piece for markup in paragraphs for piece in markup):
         if kind == "link":
             spans.append((start, start + 1, True))
-        if kind in ("link", "image") and read.links == "hidden":
+        if kind in ("link", "image") and read.links != "doubted":
             spans.append((start if kind == "image" else text_end, end, False))
     parts: dict[int, tuple[int, bool]] = {}
     position = 0
@@ -907,7 +914,7 @@ def _emphasis_runs(text: str, every: bool) -> dict[int, tuple[int, bool]]:
     """
     read = _decode(text, every)
     try:
-        unmarked, paragraphs = read_paragraphs(text, read.links == "doubted")
+        unmarked, paragraphs = read_paragraphs(text, read.links in _BY_LINE)
     except ValueError:  # a lone surrogate, which ``_list_breaks`` logs
         return {}
     return {
@@ -1146,7 +1153,7 @@ def _shown_before(read: _Reading, end: int, *, all_runs: bool = False) -> Iterat
         every run and link passed over gives nothing in its place, so that a caller can count steps.
     """
     # In a doubtful text the bracket before a minus may be shown, and the minus is a sign after it.
-    marks = {"none": "*_>", "hidden": "*_>)[]", "doubted": "*_>)]"}[read.links]
+    marks = {"none": "*_>", "doubted": "*_>)]"}.get(read.links, "*_>)[]")
     at = end
     while at:
         char = read.text[at - 1]
@@ -1275,9 +1282,10 @@ def _in_one_paragraph(read: _Reading, minus: int, digit: int) -> bool:
     :param read: The text (see :func:`_decode`).
     :param minus: Index of the minus in the shown text.
     :param digit: Index of the first digit of the number.
-    :return: True on one line, and across a line break that the panel shows as a space.
+    :return: True on one line, and across a line break that the panel shows as a space, which any may
+        be in a text read by ``lines``.
     """
-    if "\n" not in read.text[minus:digit]:
+    if "\n" not in read.text[minus:digit] or read.links == "lines":
         return True
     blocks = _paragraph_ranges(read.written)
     at = bisect_left(blocks, (read.index[minus] + 1,)) - 1
@@ -2194,10 +2202,10 @@ class _Grounding:
             :func:`_mark_cuts`), as the answer's text is, but without the address rule, so
             a run before a minus inside a URL keeps its sign. A text that writes ``_7000_``
             states 7000, and one text read the same way as an answer or as grounding grounds
-            itself.
+            itself. One with too many quotes to read its blocks grounds nothing.
         :param every: Whether to decode the references too that are shown as they are written.
         """
-        cleaned = (strip_invisible(text) for text in texts)
+        cleaned = (text for text in map(strip_invisible, texts) if not has_too_many_quotes(text))
         unmarked = (
             _take_out_marks(
                 read.text,

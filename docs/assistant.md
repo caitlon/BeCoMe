@@ -422,6 +422,11 @@ answer the parser cannot read at all (a lone surrogate) has every number at the 
 checked, and the check logs `assistant_list_numbering_unread` once for that text while its reading
 stays in the small cache of recent texts.
 
+Many short quotes with no blank line between them would hold the parser for seconds, so the check
+gives up on the blocks of such a text, about a hundred quotes in a row, and logs the same event. It
+then reads the answer twice, once as if all of it were code and once line by line, and reports what
+either reading finds. As grounding, such a text supports no number.
+
 The shapes that read as text are these. An item that cannot interrupt a paragraph (a number other
 than 1, or nothing after the marker) does so when it is nested in the first item of its line, comes
 after indented code, or follows a link reference definition. So does such an item at the start of
