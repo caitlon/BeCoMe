@@ -86,8 +86,8 @@ api = [
 assistant = [
     # langgraph is intentionally absent: langchain allows only one minor version of it, so with an
     # exact pin of each Dependabot, which moves one package at a time, cannot take the next minor.
-    # langchain pulls it in, uv.lock pins it, and our code never imports it directly. It moves with
-    # langchain, to the newest version langchain allows.
+    # langchain pulls it in, uv.lock pins it, and our code never imports it directly. Its version
+    # stays until a langchain update no longer allows it; uv then takes the newest one allowed.
     # pgvector is intentionally absent: langchain-postgres requires pgvector<0.4 and pulls it
     # in transitively; our code never imports it directly.
     # Keep this order: each package comes after the packages it depends on. Dependabot
