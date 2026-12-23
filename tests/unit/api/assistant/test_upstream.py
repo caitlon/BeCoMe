@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError, InterfaceError, OperationalError
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from api.assistant.errors import AssistantUpstreamError
-from api.assistant.rag.models import MalformedModelResponseError
+from api.assistant.rag.models import MalformedModelResponseError, StalledStreamError
 from api.assistant.rag.store import CollectionUnavailableError
 from api.assistant.roles import tag_role
 from api.assistant.upstream import UNAVAILABLE_ERRORS, role_of
@@ -39,6 +39,7 @@ class TestUnavailableErrors:
             ConnectionResetError("reset"),
             CollectionUnavailableError("collection 'docs' cannot be opened"),
             MalformedModelResponseError("the answer server answered with a malformed body"),
+            StalledStreamError("the answer server stopped streaming"),
         ],
         ids=lambda e: type(e).__name__,
     )
