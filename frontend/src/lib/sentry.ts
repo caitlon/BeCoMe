@@ -1,4 +1,4 @@
-import type { Breadcrumb, ErrorEvent } from "@sentry/react";
+import type { Breadcrumb, BrowserOptions, ErrorEvent } from "@sentry/react";
 
 /**
  * Query parameters that carry a credential and must never reach the error tracker.
@@ -64,3 +64,15 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
   }
   return breadcrumb;
 }
+
+/**
+ * What the browser SDK collects, and how an event is cleaned before it leaves.
+ *
+ * With `userInfo` left out the SDK asks Sentry to store the sender's IP address with
+ * every error event, session record, and span.
+ */
+export const reportingOptions = {
+  dataCollection: { userInfo: false },
+  beforeSend: scrubEvent,
+  beforeBreadcrumb: scrubBreadcrumb,
+} satisfies BrowserOptions;

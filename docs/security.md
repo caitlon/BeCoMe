@@ -866,9 +866,11 @@ The client `ip` is logged on purpose. Every API request except the health check 
 preflights writes it to its access record (`api/middleware/request_logging.py`), and the auth,
 CSRF and rate-limit events carry it too.
 The value comes from `get_client_ip`, so a request without the origin secret logs the
-`unverified-origin` constant instead of an address. The privacy notice discloses this. The
-backend's Sentry events leave the address out, including the `ip` field of the log records the
-SDK turns into breadcrumbs and event extras (`api/sentry_filter.py`, below).
+`unverified-origin` constant instead of an address. The privacy notice discloses this.
+Sentry events hold no client address. The backend leaves it out, including the `ip` field of
+the log records the SDK turns into breadcrumbs and event extras (`api/sentry_filter.py`,
+below). The browser SDK runs with `userInfo` off (`reportingOptions` in
+`frontend/src/lib/sentry.ts`), which tells Sentry not to infer the address of the sender.
 
 Retention depends on the provider, not on this code. Better Stack keeps log records for 3
 days, a setting on each of the two backend sources. The backend also writes those records to
@@ -1233,9 +1235,9 @@ process, and for a thread and a finaliser before, inside and after the lifespan,
 application under uvicorn in a process of its own.
 
 The browser SDK needs its own guard, since the reset link carries its token in the query
-string: `frontend/src/main.tsx` installs `beforeSend` and `beforeBreadcrumb` hooks
-(`frontend/src/lib/sentry.ts`) that redact `token`, `access_token`, and `refresh_token` from
-event URLs and from navigation and fetch breadcrumbs.
+string: `reportingOptions` in `frontend/src/lib/sentry.ts`, which `frontend/src/main.tsx`
+passes to the SDK, holds `beforeSend` and `beforeBreadcrumb` hooks that redact `token`,
+`access_token`, and `refresh_token` from event URLs and from navigation and fetch breadcrumbs.
 
 Those hooks were inert until a 2026 fix. `frontend/Dockerfile` declared only `ARG
 VITE_API_URL`, so `VITE_SENTRY_DSN` never reached the Vite build even though every
