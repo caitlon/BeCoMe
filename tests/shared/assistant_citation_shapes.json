@@ -1,0 +1,33 @@
+{
+ "about": "Shapes of citation brackets in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_citation_shapes.py asserts the source numbers the server's citation check reads, and frontend/tests/components/assistant/AssistantMarkdown.citationShapes.test.tsx renders each shape with the chat panel. sources: the source numbers the answer has. markers: the numbers the panel draws as markers, which are the numbers the check reads; a number that is not a source is drawn struck through.",
+ "shapes": [
+  {"id": "written-marker", "markdown": "a [1] b", "sources": [1], "markers": [1]},
+  {"id": "two-markers-side-by-side", "markdown": "[1][2]", "sources": [1, 2], "markers": [1, 2]},
+  {"id": "bold-marker", "markdown": "**[1]**", "sources": [1], "markers": [1]},
+  {"id": "italic-marker", "markdown": "*[1]*", "sources": [1], "markers": [1]},
+  {"id": "marker-in-a-list-item", "markdown": "- a [1]\n- b", "sources": [1], "markers": [1]},
+  {"id": "marker-in-a-heading", "markdown": "## Title [1]", "sources": [1], "markers": [1]},
+  {"id": "marker-after-a-soft-line-break", "markdown": "a\n[1] b", "sources": [1], "markers": [1]},
+  {"id": "marker-in-a-quote-of-several-lines", "markdown": "> a\n> [1] b\n> c [2]", "sources": [1, 2], "markers": [1, 2]},
+  {"id": "escaped-opening-bracket", "markdown": "\\[1]", "sources": [1], "markers": [1]},
+  {"id": "escaped-opening-bracket-after-text", "markdown": "a \\[1] b", "sources": [1], "markers": [1]},
+  {"id": "escaped-backslash-before-a-marker", "markdown": "a\\\\[1]", "sources": [1], "markers": [1]},
+  {"id": "definition-line", "markdown": "[1]: https://x.y", "sources": [1], "markers": [1]},
+  {"id": "reference-before-a-marker", "markdown": "a &amp; b [1]", "sources": [1], "markers": [1]},
+  {"id": "no-break-space-before-a-marker", "markdown": "&nbsp;[1]", "sources": [1], "markers": [1]},
+  {"id": "no-break-space-after-a-marker", "markdown": "[1]&nbsp;x", "sources": [1], "markers": [1]},
+  {"id": "reference-right-after-a-marker", "markdown": "[1]&#46;", "sources": [1], "markers": [1]},
+  {"id": "unknown-source", "markdown": "a [9]", "sources": [1], "markers": [9]},
+  {"id": "three-digits", "markdown": "a [999]", "sources": [1], "markers": [999]},
+  {"id": "four-digits", "markdown": "a [2027]", "sources": [1], "markers": []},
+  {"id": "both-brackets-as-numeric-references", "markdown": "&#91;1&#93;", "sources": [1], "markers": []},
+  {"id": "both-brackets-as-named-references", "markdown": "&lbrack;1&rbrack;", "sources": [1], "markers": []},
+  {"id": "opening-bracket-as-a-reference", "markdown": "&lsqb;1]", "sources": [1], "markers": []},
+  {"id": "closing-bracket-as-a-reference", "markdown": "[1&#93;", "sources": [1], "markers": []},
+  {"id": "digit-as-a-reference", "markdown": "[&#49;]", "sources": [1], "markers": []},
+  {"id": "second-digit-as-a-reference", "markdown": "[1&#48;]", "sources": [1], "markers": []},
+  {"id": "hexadecimal-brackets-around-an-unknown-number", "markdown": "&#x5B;99&#x5D;", "sources": [1], "markers": []},
+  {"id": "escaped-closing-bracket", "markdown": "[1\\]", "sources": [1], "markers": []},
+  {"id": "both-brackets-escaped", "markdown": "\\[1\\]", "sources": [1], "markers": []}
+ ]
+}

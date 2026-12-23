@@ -10,6 +10,7 @@ import {
 } from "react";
 import Markdown, { type Components } from "react-markdown";
 import { useTranslation } from "react-i18next";
+import { keepDecodedTextApart } from "./citation-source";
 import { sourceAnchorId } from "./message-shape";
 
 // No a, img, table, blockquote or pre: with `unwrapDisallowed` the text of a dropped
@@ -19,7 +20,10 @@ import { sourceAnchorId } from "./message-shape";
 // bare text node that skips the citation handling and runs into the block after it.
 const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"] as const;
 const ALLOWED_ELEMENTS = ["p", "strong", "em", "ul", "ol", "li", "code", "br", ...HEADINGS];
-const CITATION = /\[([1-9]\d*)\]/g;
+// At most three digits, as in the server's citation check: a longer number, a year for example, is
+// a value.
+const CITATION = /\[([1-9]\d{0,2})\]/g;
+const REMARK_PLUGINS = [keepDecodedTextApart];
 // A reference-style definition ("[1]: url") starts a line, behind any quote or list markers, and
 // markdown trims spaces inside its label. Markdown would swallow the definition and turn every
 // "[1]" in the answer into a link reference, which loses the brackets.
@@ -49,7 +53,7 @@ function Citation({ digits }: { readonly digits: string }) {
   const n = Number(digits);
 
   if (!known) return <>[{digits}]</>;
-  if (!Number.isSafeInteger(n) || !known.has(n)) {
+  if (!known.has(n)) {
     return (
       <s className={UNKNOWN_CITE_CLASS}>
         <span>[{digits}]</span>
@@ -175,7 +179,12 @@ export function AssistantMarkdown({ content, messageId, sourceNumbers, onCite }:
     <CitationContext value={citation}>
       {/* No rehype-raw here, so raw HTML stays text; adding one parses HTML into elements,
           so it must be paired with rehype-sanitize. */}
-      <Markdown allowedElements={ALLOWED_ELEMENTS} unwrapDisallowed components={COMPONENTS}>
+      <Markdown
+        remarkPlugins={REMARK_PLUGINS}
+        allowedElements={ALLOWED_ELEMENTS}
+        unwrapDisallowed
+        components={COMPONENTS}
+      >
         {text}
       </Markdown>
     </CitationContext>

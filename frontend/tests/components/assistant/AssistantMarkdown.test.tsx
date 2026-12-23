@@ -218,12 +218,11 @@ describe('AssistantMarkdown', () => {
       expect(cls).not.toContain('no-underline');
     });
 
-    it('shows a huge marker literally and struck through, even when it is in the sources', () => {
-      const { container } = renderMarkdown('Claim [99999999999999999999].', { sourceNumbers: [1e20] });
+    it('leaves a number of more than three digits as plain text, even when it is in the sources', () => {
+      const { container } = renderMarkdown('Built in [2027].', { sourceNumbers: [1, 2027] });
 
-      expect(screen.queryByRole('link')).not.toBeInTheDocument();
-      expect(screen.getByText('[99999999999999999999]').closest('s')).not.toBeNull();
-      expect(container.textContent).not.toContain('e+20');
+      expect(container.querySelector('a, s')).toBeNull();
+      expect(container).toHaveTextContent('Built in [2027].');
     });
 
     it.each(['***[1]***', '**bold *[1]***'])('makes a citation inside nested emphasis (%s) the anchor', (content) => {
