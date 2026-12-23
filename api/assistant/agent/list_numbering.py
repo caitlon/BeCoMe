@@ -1458,23 +1458,36 @@ def literal_ranges(text: str) -> list[tuple[int, int]]:
     """Find the blocks of code and HTML of a text, whose text is shown as it is written.
 
     :param text: The answer, with the invisible characters already removed.
-    :return: The ``(start, end)`` range of the lines of each, in order of their starts; none in a
-        text with too many quotes. Where the end of a block of HTML is in doubt, it is the end of
-        the text.
+    :return: The ``(start, end)`` range of the lines of each, in order; none in a text with too many
+        quotes.
     """
     starts, tokens = _parsed_blocks(text)
-    ranges: list[tuple[int, int]] = []
+    return [
+        (starts[token.map[0]], starts[token.map[1]])
+        for token in tokens or ()
+        if token.type in ("fence", "code_block", "html_block") and token.map
+    ]
+
+
+def open_html_start(text: str) -> int:
+    """Find where a block of HTML starts that may go on further for the panel than it does here.
+
+    :param text: The answer, with the invisible characters already removed.
+    :return: The first such place, from which all may be shown as it is written, or the length of
+        the text. A definition after it may still be one, so it bounds no code.
+    """
+    starts, tokens = _parsed_blocks(text)
+    places = [len(text)]
     items = 0
     for token in tokens or ():
         if token.type in ("list_item_open", "list_item_close"):
             items += token.nesting
-        elif token.type in ("fence", "code_block", "html_block") and token.map:
-            runs_on = items and token.type == "html_block" and _lacks_its_end(token.content)
-            ranges.append((starts[token.map[0]], len(text) if runs_on else starts[token.map[1]]))
-    declaration = _LOWER_DECLARATION.search(text) if _has_misread_prefix(text) else None
-    if declaration:
-        ranges.append((declaration.start(), len(text)))
-    return sorted(ranges)
+        elif items and token.type == "html_block" and token.map and _lacks_its_end(token.content):
+            places.append(starts[token.map[0]])
+            break
+    if _has_misread_prefix(text) and (declaration := _LOWER_DECLARATION.search(text)):
+        places.append(declaration.start())
+    return min(places)
 
 
 def _lacks_its_end(html: str) -> bool:

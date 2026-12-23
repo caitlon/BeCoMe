@@ -19,7 +19,7 @@ from html.entities import html5
 from typing import NamedTuple
 
 from api.assistant.agent.inline_markup import read_paragraphs
-from api.assistant.agent.list_numbering import literal_ranges
+from api.assistant.agent.list_numbering import literal_ranges, open_html_start
 from api.assistant.agent.reference_characters import REFERENCE, REPLACEMENT, decode_reference
 from api.utils.invisible import strip_invisible
 
@@ -201,8 +201,9 @@ def _literal_ranges(text: str) -> Iterator[tuple[int, int]]:
     """Find the ranges of a text in which the panel shows a reference as it is written.
 
     :param text: The answer. One the parser cannot read has none.
-    :return: ``(start, end)`` ranges: the blocks of code and HTML, then for each paragraph and
-        heading an escaped ``&``, the code spans, the tags and the autolinks.
+    :return: ``(start, end)`` ranges: the blocks of code and HTML, all that follows the start of a
+        block of HTML whose end is in doubt, then for each paragraph and heading an escaped ``&``,
+        the code spans, the tags and the autolinks.
     """
     try:
         blocks = literal_ranges(text)
@@ -210,6 +211,7 @@ def _literal_ranges(text: str) -> Iterator[tuple[int, int]]:
     except ValueError:  # a lone surrogate
         return
     yield from blocks
+    yield open_html_start(text), len(text)
     for paragraph in paragraphs:
         for piece in paragraph:
             if piece.kind in ("literal", "autolink"):

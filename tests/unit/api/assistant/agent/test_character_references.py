@@ -13,6 +13,7 @@ from api.assistant.agent.character_references import (
 )
 from api.utils.invisible import strip_invisible
 from tests.shared.timing import assert_linear_time
+from tests.unit.api.assistant.agent.text_caches import clear_text_caches
 
 _FFFD = "\ufffd"
 # The code points at the edges of what micromark replaces by U+FFFD.
@@ -130,6 +131,20 @@ def test_a_reference_after_the_end_of_a_declaration_is_decoded(text):
     THEN it is decoded
     """
     assert _shown(text) == ["7"]
+
+
+def test_many_blocks_with_no_end_take_time_in_proportion_to_the_length():
+    """
+    GIVEN a list of many items, each with a block of HTML that does not end, and one reference
+    WHEN the references are found at a sixteenth of the length and at the full one
+    THEN the time per character stays about the same
+    """
+
+    def read(text):
+        clear_text_caches()
+        find_references(text)
+
+    assert_linear_time(lambda n: "- <!--\n\n" * n + "&#55;", 10_000, read)
 
 
 def test_a_label_takes_the_backtick_in_it():
