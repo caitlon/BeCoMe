@@ -77,7 +77,9 @@ describe('AssistantMarkdown citation shapes', () => {
   // A blank written as a reference is trimmed at a line end like a typed one.
   it.each([
     ['a\n&#32;b', 'a\nb'],
+    ['a\n&#9;b', 'a\nb'],
     ['a &#10; b', 'a\nb'],
+    ['a &#13; b', 'a\rb'],
     ['a&#32;\nb', 'a\nb'],
     ['&amp;&#10; b', '&\nb'],
     ['**a**&#32;&#10;b', 'a\nb'],

@@ -433,7 +433,8 @@ On the development environment, the answer shows its sources. With sources on, e
 becomes a link to a list under the answer, where every source shows its document title and section
 and opens a short excerpt. A source from the local layer is marked as a local copy. No source links
 to its original document yet. When the answer has sources, a `[n]` that points at none of them is
-shown struck through; an answer without sources shows every `[n]` as plain text.
+shown struck through; an answer without sources shows every `[n]` as plain text. A marker is one to
+three digits between brackets as the answer writes them, so `[2027]` and `[1\]` stay plain text.
 
 Production does not show sources for now. The setting `ASSISTANT_SHOW_SOURCES` is off there, and it
 works on the server, not only in the panel. The server removes the `[n]` markers that name a source

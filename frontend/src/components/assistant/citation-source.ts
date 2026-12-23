@@ -67,10 +67,10 @@ const EXTENSION = {
 };
 
 /**
- * A remark plugin that leaves a decoded character in a text node of its own. The server counts a
- * citation only where the answer writes "[", the digits and "]" side by side, and the reader
- * would otherwise join a "&#91;" or a "\]" to the text around it, where it reads as a marker.
- * After an escape the text goes on in the same node, so that "\[1]" stays a marker.
+ * A remark plugin that leaves a decoded character in a text node of its own. The server looks for
+ * citations in the answer as it is written, where a bracket spelled "&#91;" or "\]" makes none,
+ * and the reader would otherwise join it to the text around it, where it reads as a marker. After
+ * an escape the text goes on in the same node, so that "\[1]" stays a marker.
  */
 export function keepDecodedTextApart(this: { data(): object }) {
   const data: { fromMarkdownExtensions?: unknown[] } = this.data();
