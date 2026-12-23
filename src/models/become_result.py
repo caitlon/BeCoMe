@@ -44,10 +44,7 @@ class BeCoMeResult(BaseModel):
         description="Number of expert opinions",
     )
 
-    model_config = ConfigDict(
-        arbitrary_types_allowed=True,
-        frozen=True,
-    )
+    model_config = ConfigDict(frozen=True)
 
     @computed_field  # type: ignore[prop-decorator]
     @property

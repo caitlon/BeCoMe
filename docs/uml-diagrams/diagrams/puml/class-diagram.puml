@@ -16,9 +16,9 @@ top to bottom direction
 ' ==================== CORE CLASSES ====================
 
 class FuzzyTriangleNumber <<immutable>> {
-    - _lower_bound: float
-    - _peak: float
-    - _upper_bound: float
+    + lower_bound: float
+    + peak: float
+    + upper_bound: float
     __
     + centroid: float <<property>>
     + {static} average(fuzzy_numbers): FuzzyTriangleNumber

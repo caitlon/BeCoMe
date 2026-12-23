@@ -72,7 +72,7 @@ ones above it.
 #### [fuzzy_number.py](https://github.com/caitlon/BeCoMe/blob/prod/src/models/fuzzy_number.py)
 
 `FuzzyTriangleNumber` represents a triangular fuzzy number (lower_bound, peak, upper_bound). The class validates that lower ≤ peak ≤ upper and calculates the centroid as
-(lower + peak + upper) / 3. `__slots__` and an overridden `__setattr__` enforce immutability.
+(lower + peak + upper) / 3. It is a frozen dataclass, so assigning to a field raises `FrozenInstanceError`.
 
 ```python
 from src.models.fuzzy_number import FuzzyTriangleNumber
@@ -182,9 +182,9 @@ except EmptyOpinionsError as e:
 ## Design patterns
 
 **Value object.** `FuzzyTriangleNumber`, `ExpertOpinion`, and `LikertDecision` are immutable.
-The first two use `__slots__` and override `__setattr__` to block modification, and
-`LikertDecision` is a frozen dataclass. All three are hashable, so they can serve as dictionary
-keys.
+`FuzzyTriangleNumber` and `LikertDecision` are frozen dataclasses, and `ExpertOpinion` uses
+`__slots__` and overrides `__setattr__` to block modification. All three are hashable, so they can
+serve as dictionary keys.
 
 **Factory method.** `BeCoMeResult.from_calculations()` takes the arithmetic mean and the
 median, then derives the best compromise and the maximum error. It keeps the construction logic

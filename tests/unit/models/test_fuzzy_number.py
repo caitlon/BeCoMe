@@ -1,5 +1,7 @@
 """Unit tests for FuzzyTriangleNumber class."""
 
+import dataclasses
+
 import pytest
 
 from src.models.fuzzy_number import FuzzyTriangleNumber
@@ -212,10 +214,8 @@ class TestFuzzyTriangleNumberImmutability:
     def test_delattr_raises_error(self, standard_fuzzy):
         """Test that deleting attributes is prevented."""
         # WHEN/THEN
-        with pytest.raises(AttributeError) as exc_info:
+        with pytest.raises(dataclasses.FrozenInstanceError):
             del standard_fuzzy.lower_bound
-
-        assert "Cannot delete immutable FuzzyTriangleNumber attribute" in str(exc_info.value)
 
     def test_immutable_value_object(self):
         """Test that FuzzyTriangleNumber behaves as immutable value object."""
