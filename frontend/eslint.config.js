@@ -43,12 +43,11 @@ export default tseslint.config(
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
     },
   },
-  // shadcn/ui primitives export variants alongside components and use
-  // {...props} spread: both patterns trigger false positives
+  // shadcn/ui primitives take their content through a {...props} spread,
+  // which the content rules cannot see
   {
     files: ["src/components/ui/**/*.{ts,tsx}"],
     rules: {
-      "react-refresh/only-export-components": "off",
       "jsx-a11y-x/heading-has-content": "off",
       "jsx-a11y-x/anchor-has-content": "off",
       // shadcn/ui boilerplate trips React Compiler rules that do not apply here
