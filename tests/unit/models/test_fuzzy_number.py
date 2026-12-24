@@ -87,6 +87,17 @@ class TestFuzzyTriangleNumberCentroid:
         # THEN
         assert abs(centroid - 8.666666666666666) < 1e-10
 
+    def test_centroid_with_skewed_negative_values(self):
+        """Test centroid of a lopsided triangle below zero."""
+        # GIVEN
+        fuzzy = FuzzyTriangleNumber(lower_bound=-100.0, peak=-90.0, upper_bound=-20.0)
+
+        # WHEN
+        centroid = fuzzy.centroid
+
+        # THEN
+        assert centroid == -70.0
+
     def test_centroid_from_excel_example(self):
         """Test centroid with values from Excel reference."""
         # GIVEN

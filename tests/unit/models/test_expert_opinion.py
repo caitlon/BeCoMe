@@ -19,16 +19,6 @@ def expert_opinion_e1(standard_fuzzy):
     return ExpertOpinion(expert_id="E1", opinion=standard_fuzzy)
 
 
-@pytest.fixture
-def expert_opinion_e2():
-    """Fixture providing an ExpertOpinion with ID 'E2'.
-
-    :return: ExpertOpinion instance with ID 'E2' and fuzzy(9.0, 12.0, 15.0)
-    """
-    fuzzy = FuzzyTriangleNumber(lower_bound=9.0, peak=12.0, upper_bound=15.0)
-    return ExpertOpinion(expert_id="E2", opinion=fuzzy)
-
-
 class TestExpertOpinionCreation:
     """Test cases for ExpertOpinion object creation."""
 
