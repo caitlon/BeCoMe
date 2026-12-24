@@ -82,8 +82,11 @@ test.describe('Mobile Responsive', () => {
 
     const profile = page.getByRole('dialog');
     await expect(profile.getByRole('cell', { name: '3500000.00' })).toBeAttached();
-    const overflow = await profile.evaluate((element) => element.scrollWidth - element.clientWidth);
-    expect(overflow).toBe(0);
+    // Neither the dialog nor the box around the table scrolls sideways: the keyboard cannot reach
+    // a scrolling box that holds nothing to focus.
+    for (const box of [profile, profile.getByRole('table').locator('..')]) {
+      expect(await box.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
 
     await page.close();
     await context.close();
