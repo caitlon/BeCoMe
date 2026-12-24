@@ -327,7 +327,7 @@ field; send the last row's value back as `?cursor=` to get the rows after it. A 
 deleted between two pages then repeats or skips no row, which paging by `offset` cannot promise. A
 cursor that cannot be read, or one sent with a non-zero `offset`, answers 422.
 
-**Errors.** A refusal is `{"detail": "..."}`, with a `code` where a client has to branch on it. A request the schema rejects gets a 422 with a list under `detail`, a domain 422 sends a string there like any refusal, and the rate limiter's 429 is `{"error": "..."}`. The OpenAPI document declares every answer of every operation, a 500 aside.
+**Errors.** A refusal is `{"detail": "..."}`, with a `code` where a client has to branch on it. A request the schema rejects gets a 422 with a list under `detail`; a refused text longer than 1024 characters is quoted there by its start, an object or list with more than that is left out, and the list ends at 64 KB at most. A domain 422 sends a string there like any refusal, and the rate limiter's 429 is `{"error": "..."}`. The OpenAPI document declares every answer of every operation, a 500 aside.
 
 **Timestamps.** Every timestamp in a response is UTC in ISO 8601 with an offset (`Z`).
 
