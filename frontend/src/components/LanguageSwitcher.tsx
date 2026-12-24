@@ -2,8 +2,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 
 const languages = [
-  { code: "en", label: "EN", name: "English" },
-  { code: "cs", label: "CS", name: "Čeština" },
+  { code: "en", name: "English" },
+  { code: "cs", name: "Čeština" },
 ] as const;
 
 export function LanguageSwitcher() {

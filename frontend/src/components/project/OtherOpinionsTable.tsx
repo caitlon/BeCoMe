@@ -11,7 +11,7 @@ import {
 } from "@/components/ui/table";
 import { Opinion, Member } from "@/types/api";
 
-export interface OtherOpinionsTableProps {
+interface OtherOpinionsTableProps {
   opinions: Opinion[];
   members: Member[];
   currentUserId?: string;

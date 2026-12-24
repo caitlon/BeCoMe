@@ -28,6 +28,27 @@ const sectionIdsWithAssistant: readonly string[] = [
   "glossary",
 ];
 
+interface StepListProps {
+  readonly keyPrefix: string;
+  readonly t: (key: string) => string;
+}
+
+/** The four numbered steps of one "getting started" card. */
+function StepList({ keyPrefix, t }: StepListProps) {
+  return (
+    <ol className="space-y-2">
+      {[1, 2, 3, 4].map((step) => (
+        <li key={step} className="flex items-start gap-3 text-muted-foreground">
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-medium">
+            {step}
+          </span>
+          {t(`${keyPrefix}.step${step}`)}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 const Documentation = () => {
   const { t } = useTranslation("docs");
   const { t: tCommon } = useTranslation();
@@ -73,7 +94,6 @@ const Documentation = () => {
     <PageShell variant="content" footer mainClassName="flex-1 flex flex-col">
       <HeroSection title={t("title")} subtitle={t("subtitle")} align="left" spacing="compact" />
 
-      {/* Main Content */}
       <section className="flex-1 py-8 md:py-12">
         <div className="container mx-auto px-6">
           <div className="flex flex-col lg:flex-row gap-8">
@@ -84,9 +104,7 @@ const Documentation = () => {
               onNavigate={scrollToSection}
             />
 
-            {/* Content */}
             <div className="flex-1 max-w-3xl">
-              {/* Getting Started */}
               <section id="getting-started" className="mb-12">
                 <h2 className="text-section-title mb-4">
                   {t("gettingStarted.title")}
@@ -103,19 +121,7 @@ const Documentation = () => {
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <ol className="space-y-2">
-                        {[1, 2, 3, 4].map((step) => (
-                          <li
-                            key={step}
-                            className="flex items-start gap-3 text-muted-foreground"
-                          >
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-medium">
-                              {step}
-                            </span>
-                            {t(`gettingStarted.createProject.step${step}`)}
-                          </li>
-                        ))}
-                      </ol>
+                      <StepList keyPrefix="gettingStarted.createProject" t={t} />
                     </CardContent>
                   </Card>
 
@@ -129,25 +135,12 @@ const Documentation = () => {
                       <p className="text-sm text-muted-foreground mb-4">
                         {t("gettingStarted.inviteExperts.description")}
                       </p>
-                      <ol className="space-y-2">
-                        {[1, 2, 3, 4].map((step) => (
-                          <li
-                            key={step}
-                            className="flex items-start gap-3 text-muted-foreground"
-                          >
-                            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-medium">
-                              {step}
-                            </span>
-                            {t(`gettingStarted.inviteExperts.step${step}`)}
-                          </li>
-                        ))}
-                      </ol>
+                      <StepList keyPrefix="gettingStarted.inviteExperts" t={t} />
                     </CardContent>
                   </Card>
                 </div>
               </section>
 
-              {/* Expert Opinions */}
               <section id="expert-opinions" className="mb-12">
                 <h2 className="text-section-title mb-4">
                   {t("expertOpinions.title")}
@@ -157,7 +150,6 @@ const Documentation = () => {
                 </p>
 
                 <div className="space-y-6">
-                  {/* Crisp */}
                   <Card>
                     <CardHeader>
                       <div className="flex items-center gap-3">
@@ -179,7 +171,6 @@ const Documentation = () => {
                     </CardContent>
                   </Card>
 
-                  {/* Fuzzy */}
                   <Card>
                     <CardHeader>
                       <div className="flex items-center gap-3">
@@ -227,7 +218,6 @@ const Documentation = () => {
                     </CardContent>
                   </Card>
 
-                  {/* Likert */}
                   <Card>
                     <CardHeader>
                       <div className="flex items-center gap-3">
@@ -270,7 +260,6 @@ const Documentation = () => {
                 </div>
               </section>
 
-              {/* Results */}
               <section id="results" className="mb-12">
                 <h2 className="text-section-title mb-4">
                   {t("results.title")}
@@ -340,7 +329,6 @@ const Documentation = () => {
                 </div>
               </section>
 
-              {/* Visualization */}
               <section id="visualization" className="mb-12">
                 <h2 className="text-section-title mb-4">
                   {t("visualization.title")}
@@ -385,7 +373,6 @@ const Documentation = () => {
                 </ErrorBoundary>
               )}
 
-              {/* Glossary */}
               <section id="glossary" className="mb-12">
                 <h2 className="text-section-title mb-4">
                   {t("glossary.title")}

@@ -10,7 +10,7 @@ import { ProjectWithRole, Opinion } from "@/types/api";
 import { scaleToX, trianglePoints } from "./triangle-geometry";
 import { OpinionFormOutput, OpinionFormReturn } from "./use-opinion-form";
 
-export interface OpinionFormProps {
+interface OpinionFormProps {
   form: OpinionFormReturn;
   project: ProjectWithRole;
   myOpinion?: Opinion;
@@ -180,7 +180,6 @@ export const OpinionForm = ({
             </p>
           </fieldset>
 
-          {/* Mini Triangle Preview */}
           {lower && peak && upper && isPreviewValid && (
             <div className="bg-muted rounded p-4">
               <svg viewBox="0 0 200 60" className="w-full h-12" aria-labelledby={previewTitleId}>

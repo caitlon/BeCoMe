@@ -16,7 +16,7 @@ import { ProjectWithRole } from "@/types/api";
 import { useToast } from "@/hooks/use-toast";
 import { toSupportedLanguage } from "@/i18n";
 
-export interface ResultExportMenuProps {
+interface ResultExportMenuProps {
   project: ProjectWithRole;
 }
 

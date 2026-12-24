@@ -12,7 +12,7 @@ import { Separator } from "@/components/ui/separator";
 import { Member, Opinion } from "@/types/api";
 import { formatDate } from "@/lib/formatDate";
 
-export interface MemberProfileDialogProps {
+interface MemberProfileDialogProps {
   member: Member | null;
   opinion: Opinion | null;
   onOpenChange: (open: boolean) => void;
