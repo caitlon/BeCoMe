@@ -6,8 +6,7 @@ numbers still produce the published Floods result.
 """
 
 import pytest
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Session, select
 
 from api.auth.password import hash_password
 from api.data.example_project import EXAMPLE_EXPERTS, EXAMPLE_PROJECT_TEXT
@@ -26,34 +25,18 @@ from tests.shared.helpers import insert_demo_experts
 TOLERANCE = 1e-6
 
 
-def _make_engine():
-    """Build a fresh in-memory engine with the schema created."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    SQLModel.metadata.create_all(engine)
-    return engine
-
-
 @pytest.fixture
-def session():
+def session(session):
     """In-memory SQLite session with the demo pool inserted."""
-    engine = _make_engine()
-    with Session(engine) as db_session:
-        insert_demo_experts(db_session)
-        yield db_session
-    engine.dispose()
+    insert_demo_experts(session)
+    return session
 
 
 @pytest.fixture
-def session_without_pool():
+def session_without_pool(test_engine):
     """In-memory SQLite session whose demo pool was never inserted."""
-    engine = _make_engine()
-    with Session(engine) as db_session:
+    with Session(test_engine) as db_session:
         yield db_session
-    engine.dispose()
 
 
 def _make_owner(session: Session, email: str = "owner@example.com") -> User:
