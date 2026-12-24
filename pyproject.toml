@@ -251,9 +251,10 @@ data_file = ".cache/coverage/.coverage"
 # keeps the `api/` and `src/` prefix and still lists files that no test imports.
 source_dirs = ["api", "src"]
 # The interpreter's own line events (sys.monitoring) instead of a trace function on every
-# line. The API tests then run as fast as without coverage: 57 s against 88 s on four
-# workers. On Python 3.13 this core measures lines only, and it takes no coverage plugin and
-# no dynamic context, so a setting for branches needs the default core or Python 3.14.
+# line. The API tests take 57 s on four workers with it, 88 s with the default core and 56 s
+# without coverage. On Python 3.13 this core measures lines and not branches, and it takes no
+# coverage plugin. It has no contexts either: `--cov-context=test` would credit a line only to
+# the first test that runs it, so such a run needs COVERAGE_CORE=ctrace in the environment.
 core = "sysmon"
 
 [tool.mutmut]
