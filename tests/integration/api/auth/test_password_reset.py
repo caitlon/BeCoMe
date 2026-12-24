@@ -26,15 +26,6 @@ from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header
 NEW_PASSWORD = "BrandNewPass456!"
 
 
-def _register(client, email: str = "user@example.com") -> None:
-    """Register an activated user with the default test password.
-
-    These tests are about the reset flow, not about activation, and reset assumes an
-    account its owner can log into, so the address is marked verified straight away.
-    """
-    register_verified(client, email)
-
-
 def _captured_token(sender: FakeEmailSender) -> str:
     """Extract the raw reset token from the last captured reset URL."""
     reset_url = sender.calls[-1]["reset_url"]
@@ -47,7 +38,7 @@ class TestForgotPassword:
     def test_returns_202_and_sends_for_existing_user(self, client, fake_email):
         """A known email gets a 202 and triggers exactly one send."""
         # GIVEN
-        _register(client, "user@example.com")
+        register_verified(client, "user@example.com")
 
         # WHEN
         response = client.post("/api/v1/auth/forgot-password", json={"email": "user@example.com"})
@@ -60,7 +51,7 @@ class TestForgotPassword:
     def test_second_rapid_request_is_throttled(self, client, fake_email):
         """A second forgot-password for the same address within the cooldown sends no email."""
         # GIVEN
-        _register(client, "user@example.com")
+        register_verified(client, "user@example.com")
 
         # WHEN two requests fire back to back
         first = client.post("/api/v1/auth/forgot-password", json={"email": "user@example.com"})
@@ -82,7 +73,7 @@ class TestForgotPassword:
     def test_response_identical_for_known_and_unknown(self, client, fake_email):
         """Status and body are identical whether or not the email exists."""
         # GIVEN
-        _register(client, "known@example.com")
+        register_verified(client, "known@example.com")
 
         # WHEN
         known = client.post("/api/v1/auth/forgot-password", json={"email": "known@example.com"})
@@ -118,7 +109,7 @@ class TestForgotPassword:
                 raise EmailSendError("send failed")
 
         client.app.dependency_overrides[get_email_service] = lambda: FailingEmailSender()
-        _register(client, "user@example.com")
+        register_verified(client, "user@example.com")
 
         # WHEN
         response = client.post("/api/v1/auth/forgot-password", json={"email": "user@example.com"})
@@ -151,7 +142,7 @@ class TestForgotPasswordEmailLanguage:
         THEN the reset email is sent in the matching language, English by default
         """
         # GIVEN
-        _register(client, "user@example.com")
+        register_verified(client, "user@example.com")
         headers = {} if header is None else {"Accept-Language": header}
 
         # WHEN
@@ -170,7 +161,7 @@ class TestResetPassword:
     def test_full_round_trip(self, client, fake_email):
         """Reset swaps the password: the old one fails and the new one logs in."""
         # GIVEN
-        _register(client, "user@example.com")
+        register_verified(client, "user@example.com")
         client.post("/api/v1/auth/forgot-password", json={"email": "user@example.com"})
         token = _captured_token(fake_email)
 
@@ -196,7 +187,7 @@ class TestResetPassword:
     def test_reset_revokes_existing_access_tokens(self, client, fake_email):
         """A password reset invalidates access tokens issued before it (M1)."""
         # GIVEN a logged-in user with a working access token
-        _register(client, "resetrevoke@example.com")
+        register_verified(client, "resetrevoke@example.com")
         login = client.post(
             "/api/v1/auth/login",
             data={"username": "resetrevoke@example.com", "password": DEFAULT_TEST_PASSWORD},
@@ -224,7 +215,7 @@ class TestResetPassword:
         trying to avoid. Recording the cutoff first makes the fault a clean abort.
         """
         # GIVEN a user holding a valid reset link, and a store that cannot record the cutoff
-        _register(client, "resetfault@example.com")
+        register_verified(client, "resetfault@example.com")
         client.post("/api/v1/auth/forgot-password", json={"email": "resetfault@example.com"})
         token = _captured_token(fake_email)
 
@@ -267,7 +258,7 @@ class TestResetPassword:
     def test_rejects_reused_token(self, client, fake_email):
         """A token cannot be redeemed twice."""
         # GIVEN
-        _register(client, "user@example.com")
+        register_verified(client, "user@example.com")
         client.post("/api/v1/auth/forgot-password", json={"email": "user@example.com"})
         token = _captured_token(fake_email)
         first = client.post(
@@ -288,7 +279,7 @@ class TestResetPassword:
     def test_rejects_weak_password(self, client, fake_email):
         """A weak new password is rejected by schema validation with 422."""
         # GIVEN
-        _register(client, "user@example.com")
+        register_verified(client, "user@example.com")
         client.post("/api/v1/auth/forgot-password", json={"email": "user@example.com"})
         token = _captured_token(fake_email)
 
@@ -305,7 +296,7 @@ class TestResetPassword:
         """An expired token is rejected with 400."""
         # GIVEN
         client, session = client_with_session
-        _register(client, "user@example.com")
+        register_verified(client, "user@example.com")
         user = session.exec(select(User).where(User.email == "user@example.com")).first()
         raw = "expired-integration-token"
         session.add(
@@ -339,7 +330,7 @@ class TestResetPassword:
         throttle = InMemoryLoginThrottle(max_failures=2, window_seconds=3600)
         client.app.dependency_overrides[get_login_throttle] = lambda: throttle
         try:
-            _register(client, "relocked@example.com")
+            register_verified(client, "relocked@example.com")
             for _ in range(2):
                 client.post(
                     "/api/v1/auth/login",
