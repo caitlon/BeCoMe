@@ -130,7 +130,7 @@ const Onboarding = () => {
                 onClick={navigateToProjects}
                 className="text-muted-foreground hover:text-foreground"
               >
-                <X className="h-4 w-4 mr-1" />
+                <X className="icon-sm mr-1" />
                 {t("buttons.skip")}
               </Button>
             </div>
@@ -153,7 +153,7 @@ const Onboarding = () => {
                 disabled={isFirstStep}
                 className="gap-2"
               >
-                <ChevronLeft className="h-4 w-4" />
+                <ChevronLeft className="icon-sm" />
                 {t("buttons.previous")}
               </Button>
 
@@ -179,12 +179,12 @@ const Onboarding = () => {
               {isLastStep ? (
                 <Button onClick={navigateToProjects} className="gap-2">
                   {t("buttons.finish")}
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="icon-sm" />
                 </Button>
               ) : (
                 <Button onClick={goToNext} className="gap-2">
                   {isFirstStep ? t("buttons.getStarted") : t("buttons.next")}
-                  <ChevronRight className="h-4 w-4" />
+                  <ChevronRight className="icon-sm" />
                 </Button>
               )}
             </div>

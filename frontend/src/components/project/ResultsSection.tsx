@@ -172,7 +172,7 @@ export const ResultsSection = ({
             className="w-full justify-between px-2 text-muted-foreground [&[data-state=open]>svg]:rotate-180"
           >
             <span className="text-sm font-medium">{t("detail.supportingCalcs")}</span>
-            <ChevronDown className="h-4 w-4 transition-transform" />
+            <ChevronDown className="icon-sm transition-transform" />
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-4">

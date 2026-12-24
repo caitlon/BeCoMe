@@ -21,7 +21,7 @@ export function ServiceUnavailable({ onRetry }: ServiceUnavailableProps) {
       role="alert"
       className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center"
     >
-      <AlertTriangle className="h-8 w-8 text-muted-foreground" />
+      <AlertTriangle className="icon-lg text-muted-foreground" />
       <p className="text-muted-foreground max-w-sm">{tCommon("errors.serviceUnavailable")}</p>
       <Button onClick={onRetry}>{tCommon("errors.retry")}</Button>
     </main>

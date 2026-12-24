@@ -49,9 +49,9 @@ function PasswordInput({
             aria-pressed={showPassword}
           >
             {showPassword ? (
-              <EyeOff className="h-4 w-4" />
+              <EyeOff className="icon-sm" />
             ) : (
-              <Eye className="h-4 w-4" />
+              <Eye className="icon-sm" />
             )}
           </button>
         </div>

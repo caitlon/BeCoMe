@@ -149,13 +149,13 @@ export function Navbar() {
                   <span className="text-sm max-w-36 truncate" title={displayName}>
                     {displayName}
                   </span>
-                  <ChevronDown className="h-4 w-4" />
+                  <ChevronDown className="icon-sm" />
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-48">
                 <DropdownMenuItem asChild>
                   <Link to="/profile" className="cursor-pointer">
-                    <User className="mr-2 h-4 w-4" />
+                    <User className="mr-2 icon-sm" />
                     {t("nav.profile")}
                   </Link>
                 </DropdownMenuItem>
@@ -164,7 +164,7 @@ export function Navbar() {
                   onClick={handleLogout}
                   className="cursor-pointer text-destructive"
                 >
-                  <LogOut className="mr-2 h-4 w-4" />
+                  <LogOut className="mr-2 icon-sm" />
                   {t("nav.signOut")}
                 </DropdownMenuItem>
               </DropdownMenuContent>
@@ -199,7 +199,7 @@ export function Navbar() {
               aria-controls="mobile-menu"
               aria-label={isMenuOpen ? t("a11y.closeMenu") : t("a11y.openMenu")}
             >
-              {isMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              {isMenuOpen ? <X className="icon-sm" /> : <Menu className="icon-sm" />}
             </Button>
           )}
         </div>

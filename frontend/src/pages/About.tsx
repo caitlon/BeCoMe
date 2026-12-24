@@ -69,7 +69,7 @@ const About = () => {
               </div>
               <Button variant="outline" asChild className="gap-2">
                 <Link to="/docs">
-                  <FileText className="h-4 w-4" />
+                  <FileText className="icon-sm" />
                   {t("method.learnMore")}
                 </Link>
               </Button>
@@ -136,7 +136,7 @@ const About = () => {
                 <CardContent className="pt-6">
                   <div className="flex flex-col items-center gap-4 text-center">
                     <div className="w-12 h-12 rounded-full bg-secondary flex items-center justify-center">
-                      <BookOpen className="h-6 w-6 text-muted-foreground" />
+                      <BookOpen className="icon-md text-muted-foreground" />
                     </div>
                     <div>
                       <p className="font-medium">{t("authors.vrana")}</p>
@@ -188,7 +188,7 @@ const About = () => {
             >
               <Link to={isAuthenticated ? "/projects" : "/register"}>
                 {isAuthenticated ? tCommon("nav.goToProjects") : t("cta.startProject")}
-                <ArrowRight className="h-4 w-4" />
+                <ArrowRight className="icon-sm" />
               </Link>
             </Button>
           </div>

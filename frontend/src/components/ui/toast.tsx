@@ -71,7 +71,7 @@ function ToastClose({ className, ...props }: React.ComponentProps<typeof ToastPr
       toast-close=""
       {...props}
     >
-      <X className="h-4 w-4" />
+      <X className="icon-sm" />
     </ToastPrimitives.Close>
   );
 }

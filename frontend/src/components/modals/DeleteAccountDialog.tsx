@@ -144,7 +144,7 @@ export function DeleteAccountDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
-            <AlertTriangle className="h-5 w-5" />
+            <AlertTriangle className="icon-md" />
             {t("deleteModal.title")}
           </DialogTitle>
           <DialogDescription className="text-muted-foreground">
@@ -159,7 +159,7 @@ export function DeleteAccountDialog({
                 className="flex justify-center py-6"
                 aria-label={tCommon("a11y.loading")}
               >
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                <Loader2 className="icon-md animate-spin text-muted-foreground" />
               </output>
             ) : (
               <>

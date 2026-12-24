@@ -24,8 +24,8 @@ export function StepComplete() {
         transition={{ type: "spring", duration: 0.8, bounce: 0.5 }}
         className="mb-8"
       >
-        <div className="w-24 h-24 rounded-full bg-success/10 flex items-center justify-center">
-          <CheckCircle2 className="h-12 w-12 text-success" role="img" aria-label={t("steps.complete.iconLabel")} />
+        <div className="w-16 h-16 rounded-full bg-success/10 flex items-center justify-center">
+          <CheckCircle2 className="icon-lg text-success" role="img" aria-label={t("steps.complete.iconLabel")} />
         </div>
       </motion.div>
 
@@ -55,7 +55,7 @@ export function StepComplete() {
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors"
         >
           <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-            <Rocket className="h-5 w-5 text-primary" aria-hidden="true" />
+            <Rocket className="icon-md text-primary" aria-hidden="true" />
           </div>
           {t("steps.complete.goToProjects")}
         </Link>

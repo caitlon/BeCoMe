@@ -381,7 +381,7 @@ const ProjectDetail = () => {
             to="/projects"
             className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="icon-sm" />
             {t("detail.projects")}
           </Link>
         </div>
@@ -416,7 +416,7 @@ const ProjectDetail = () => {
                           if (!project.is_example) setInviteModalOpen(true);
                         }}
                       >
-                        <UserPlus className="h-4 w-4" />
+                        <UserPlus className="icon-sm" />
                         {t("detail.inviteExperts")}
                       </Button>
                     </TooltipTrigger>
@@ -433,7 +433,7 @@ const ProjectDetail = () => {
                   className="gap-2 text-destructive hover:text-destructive"
                   onClick={() => setDeleteModalOpen(true)}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="icon-sm" />
                   {t("detail.delete")}
                 </Button>
               </div>
@@ -445,7 +445,7 @@ const ProjectDetail = () => {
                 className="gap-2 text-destructive hover:text-destructive"
                 onClick={() => setLeaveModalOpen(true)}
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="icon-sm" />
                 {t("leaveProject.button")}
               </Button>
             )}
@@ -459,7 +459,7 @@ const ProjectDetail = () => {
 
         {project.is_example && (
           <Alert className="mb-6">
-            <Info className="h-4 w-4" />
+            <Info className="icon-sm" />
             <AlertTitle>{t("detail.exampleBanner.title")}</AlertTitle>
             <AlertDescription>{t("detail.exampleBanner.body")}</AlertDescription>
           </Alert>
@@ -485,13 +485,13 @@ const ProjectDetail = () => {
                     className="w-full justify-between p-4 h-auto bg-muted rounded-lg hover:bg-muted/70"
                   >
                     <span className="flex items-center gap-2">
-                      <Users className="h-4 w-4" />
+                      <Users className="icon-sm" />
                       {t("detail.teamMembers", { count: members.length })}
                     </span>
                     {teamOpen ? (
-                      <ChevronUp className="h-4 w-4" />
+                      <ChevronUp className="icon-sm" />
                     ) : (
-                      <ChevronDown className="h-4 w-4" />
+                      <ChevronDown className="icon-sm" />
                     )}
                   </Button>
                 </CollapsibleTrigger>

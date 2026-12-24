@@ -35,7 +35,7 @@ export function AssistantPending({ mode, seconds, hasProject }: AssistantPending
 
   return (
     <p className="flex items-center gap-2 text-sm text-muted-foreground">
-      <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+      <Loader2 className="icon-sm shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
       <span>{t(`message.pending.${pendingLabel(mode, seconds, hasProject)}`)}</span>
     </p>
   );

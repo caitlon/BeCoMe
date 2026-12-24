@@ -127,7 +127,7 @@ export const TeamTable = ({
                               }}
                               aria-label={t("team.transferOwnershipLabel", { name })}
                             >
-                              <Crown className="h-4 w-4" />
+                              <Crown className="icon-sm" />
                             </Button>
                             <Button
                               variant="ghost"
@@ -139,7 +139,7 @@ export const TeamTable = ({
                               }}
                               aria-label={tCommon("a11y.removeTeamMember", { name })}
                             >
-                              <X className="h-4 w-4" />
+                              <X className="icon-sm" />
                             </Button>
                           </div>
                         )}
@@ -187,7 +187,7 @@ export const TeamTable = ({
                             onClick={() => onRevokeInvitation(inv.id)}
                             aria-label={tCommon("a11y.revokeInvitation", { name })}
                           >
-                            <X className="h-4 w-4" />
+                            <X className="icon-sm" />
                           </Button>
                         </div>
                       )}

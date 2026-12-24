@@ -74,7 +74,7 @@ const Landing = () => {
               <Button size="lg" className="group gap-2 shadow-md hover:shadow-xl hover:scale-[1.03] transition-all duration-300" asChild>
                 <Link to={isAuthenticated ? "/projects" : "/register"}>
                   {isAuthenticated ? t("hero.goToProjects") : t("hero.startProject")}
-                  <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                  <ArrowRight className="icon-sm transition-transform duration-300 group-hover:translate-x-1" />
                 </Link>
               </Button>
             </motion.div>
@@ -138,7 +138,7 @@ const Landing = () => {
                 <Card className="h-full border-border/50">
                   <CardContent className="pt-8 pb-8 text-center">
                     <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-6">
-                      <step.icon className="h-6 w-6" />
+                      <step.icon className="icon-md" />
                     </div>
                     <h3 className="font-display text-xl font-medium mb-3">
                       {t(step.titleKey)}
@@ -224,7 +224,7 @@ const Landing = () => {
             <Button variant="secondary" size="lg" className="group gap-2 shadow-md hover:shadow-xl hover:scale-[1.03] transition-all duration-300" asChild>
               <Link to={isAuthenticated ? "/projects" : "/register"}>
                 {isAuthenticated ? t("hero.goToProjects") : t("cta.button")}
-                <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                <ArrowRight className="icon-sm transition-transform duration-300 group-hover:translate-x-1" />
               </Link>
             </Button>
           </motion.div>
