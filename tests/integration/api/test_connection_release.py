@@ -432,6 +432,31 @@ def test_no_connection_is_held_while_redis_is_asked(
     assert held == [0] * flow.asked
 
 
+def test_no_connection_is_held_after_the_account_could_not_be_read(
+    pool_client, engine, monkeypatch
+):
+    """The sign-in gives its throttle slot back with the failed transaction closed."""
+    # GIVEN a lookup that fails after its transaction began
+    held: list[int] = []
+
+    def failing_lookup(service: UserService, _email: str) -> None:
+        service.session.connection()
+        assert engine.pool.checkedout() == 1
+        raise RuntimeError("no answer")
+
+    monkeypatch.setattr(UserService, "get_by_email", failing_lookup)
+    throttle = MagicMock(spec=LoginThrottle)
+    throttle.release.side_effect = lambda _email: held.append(engine.pool.checkedout())
+    pool_client.app.dependency_overrides[get_login_throttle] = lambda: throttle
+
+    # WHEN
+    with pytest.raises(RuntimeError, match="no answer"):
+        _sign_in(_ADDRESS, DEFAULT_TEST_PASSWORD)(pool_client)
+
+    # THEN
+    assert held == [0]
+
+
 class _SendRecorder:
     """ASGI wrapper that records the connections checked out as the answer is sent.
 
