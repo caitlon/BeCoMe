@@ -1,7 +1,7 @@
 # Reading the result
 
-You get four numbers and a chart. Three of the numbers are candidate answers and the fourth tells
-you how far apart they landed.
+You get four numbers and a chart. Three of the numbers are candidate answers, and the fourth is
+half the distance between the mean and the median.
 
 ## The four figures
 
@@ -17,8 +17,8 @@ its virtue and its flaw. One expert at an extreme drags it.
 extremes are, so an outlier cannot drag it. That is its virtue, and its flaw is the same: it also
 ignores a genuine minority.
 
-**Maximum error (Δmax)** is not an error in your data. It is the distance between the centers of the
-mean and the median, halved, which is also exactly how far the compromise had to travel from each of
+**Maximum error (Δmax)** is not an error in your data. It is half the distance between the centers of
+the mean and the median, which is also exactly how far the compromise had to travel from each of
 them. When the panel agrees, both land in the same place and Δmax is near zero. When the two land
 apart, Δmax is the price of reconciling them.
 
@@ -29,7 +29,7 @@ the experts agree. A Δmax of 6 is 6 percent of a 0 to 100 scale and 0.06 percen
 to 10000 one, and those are not the same finding.
 
 Now the part that catches people, including me. **A small Δmax does not mean the panel agreed.**
-Δmax measures how far apart the mean and the median landed, not how far apart the experts are. The
+Δmax is half the distance between the mean and the median, not the distance between the experts. The
 clearest case is two equal camps that mirror each other. The mean and the median both land halfway
 between them, Δmax is zero, and the badge reads High Confidence on a panel that is split down the
 middle. The [worked example](worked-example.md) is an uneven split, eight experts against five,

@@ -939,8 +939,9 @@ class AssistantService:
             ctx.project_name_copies.extend(project_copies(project))
             ctx.scale_unit_copies.extend(scale_unit_copies(project))
             if result is not None:
-                project_blocks.append(render_context_block([], result))
-                ctx.data_values.extend(result_values(result))
+                scale_width = project.scale_max - project.scale_min
+                project_blocks.append(render_context_block([], result, scale_width))
+                ctx.data_values.extend(result_values(result, scale_width))
             ctx.roster.add(opinions)
             if opinions:
                 project_blocks.append(render_opinions(opinions))

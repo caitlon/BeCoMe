@@ -37,6 +37,7 @@ from api.assistant.agent.prompt import (
     PINNED_NUMBERS,
     SYSTEM_PROMPT,
     render_context_block,
+    result_values,
 )
 from api.assistant.agent.service import AssistantService
 from api.assistant.agent.tools import ASSISTANT_TOOLS, render_opinions, render_project
@@ -385,9 +386,11 @@ class TestWorkflowMode:
         ctx = _ctx(
             chunks=[_chunk()], project_id=PROJECT_ID, result=_result(), opinions=[_opinion()]
         )
+        wide = _project().model_copy(update={"scale_min": 50.0, "scale_max": 250.0})
+        ctx.client.get_project.return_value = wide
         blocks = [
-            render_project(_project()),
-            render_context_block([], _result()),
+            render_project(wide),
+            render_context_block([], _result(), 200.0),
             render_opinions([_opinion()]),
         ]
 
@@ -397,6 +400,7 @@ class TestWorkflowMode:
         assert content == "\n\n".join([EXCERPTS, *blocks, f"Question: {QUESTION}"]) + ENGLISH_LINE
         assert "Current project id" not in content
         assert ctx.tool_outputs == blocks
+        assert set(result_values(_result(), 200.0)) <= set(ctx.data_values)
         ctx.client.get_opinions.assert_awaited_once_with(PROJECT_ID)
 
     async def test_leaves_out_the_blocks_that_have_nothing_to_show(self):
@@ -582,7 +586,7 @@ class TestHybridMode:
         ctx = _ctx(
             chunks=[_chunk()], project_id=PROJECT_ID, result=_result(), opinions=[_opinion()]
         )
-        blocks = [render_project(_project()), render_context_block([], _result())]
+        blocks = [render_project(_project()), render_context_block([], _result(), 100.0)]
 
         await AssistantService(_settings("hybrid"), model).answer(_request(), ctx)
 

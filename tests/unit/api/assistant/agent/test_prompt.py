@@ -238,6 +238,21 @@ class TestPinnedThresholds:
         """
         assert set(re.findall(r"[0-9]+", PINNED_FACTS)) == set(PINNED_NUMBERS)
 
+    def test_the_maximum_error_is_half_the_difference_the_facts_speak_of(self):
+        """
+        GIVEN a panel split unevenly, calculated by the real calculator
+        WHEN the pinned facts say that the maximum error is half the difference between the
+            mean and the median
+        THEN that is what the calculator returns
+        """
+        result = BeCoMeCalculator().calculate_compromise(_crisp_opinions([5.0, 5.0, 10.0, 45.0]))
+        difference = abs(result.arithmetic_mean.centroid - result.median.centroid)
+
+        assert "the maximum error is half of it" in PINNED_FACTS
+        assert "the mean and the median are, give the difference" in PINNED_FACTS
+        assert difference > 1
+        assert result.max_error == pytest.approx(difference / 2)
+
     def test_the_level_is_described_as_the_confidence_badge_not_expert_agreement(self):
         """
         GIVEN the pinned facts
@@ -806,6 +821,42 @@ class TestRenderContextBlock:
         assert "peak=8.00" in block
         assert "Number of experts: 13\n" in block
 
+    def test_gives_the_difference_beside_the_error_that_is_half_of_it(self):
+        """
+        GIVEN a project result on a scale 200 wide
+        WHEN the block is rendered
+        THEN the difference between the mean and the median, the maximum error and the
+            error's share of that scale are lines of their own
+        """
+        block = render_context_block([], _result(), scale_width=200.0)
+
+        assert (
+            "Difference between the mean and the median (their centroids): 11.95\n"
+            "Maximum error: 5.97 (half of that difference)\n"
+            "Maximum error as a share of the scale width: 2.99 %\n"
+        ) in block
+
+    def test_the_difference_has_no_sign_when_the_median_is_the_larger(self):
+        """
+        GIVEN a result whose median lies above its mean
+        WHEN the block is rendered
+        THEN the difference is the same positive number
+        """
+        result = _result()
+        swapped = result.model_copy(
+            update={"arithmetic_mean": result.median, "median": result.arithmetic_mean}
+        )
+
+        assert "(their centroids): 11.95\n" in render_context_block([], swapped)
+
+    def test_leaves_the_share_out_when_the_scale_is_not_known(self):
+        """
+        GIVEN a project result and no scale width
+        WHEN the block is rendered
+        THEN there is no line on the share of the scale
+        """
+        assert "share of the scale" not in render_context_block([], _result())
+
     def test_shows_the_centroids_of_the_mean_and_the_median(self):
         """
         GIVEN a project result
@@ -886,18 +937,19 @@ class TestRenderContextBlock:
 class TestResultValues:
     """The numbers of a result, written as the block writes them."""
 
-    def test_lists_the_nine_fuzzy_numbers_the_error_and_the_expert_count(self):
+    def test_lists_the_fuzzy_numbers_the_error_numbers_and_the_expert_count(self):
         """
-        GIVEN a result with no Likert reading
+        GIVEN a result with no Likert reading, on a scale 200 wide
         WHEN its values are listed
         THEN they are the twelve numbers of the three fuzzy numbers in the block's order,
-             then the maximum error and the number of experts, as the block writes them
+             then the difference, the maximum error, its share of the scale and the number
+             of experts, as the block writes them
         """
-        assert result_values(_result()) == [
+        assert result_values(_result(), 200.0) == [
             "11.54", "14.19", "17.19", "14.31",
             "17.08", "20.38", "23.38", "20.28",
             "6.00", "8.00", "11.00", "8.33",
-            "5.97", "13",
+            "11.95", "5.97", "2.99", "13",
         ]  # fmt: skip
 
     def test_every_value_is_written_in_the_block(self):
@@ -907,9 +959,9 @@ class TestResultValues:
         THEN each value appears in the block
         """
         result = _result(likert_value=4, likert_decision="agree")
-        block = render_context_block([], result)
+        block = render_context_block([], result, 200.0)
 
-        assert all(value in block for value in result_values(result))
+        assert all(value in block for value in result_values(result, 200.0))
 
     def test_free_text_is_never_a_value(self):
         """
