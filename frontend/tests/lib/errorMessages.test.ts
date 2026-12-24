@@ -10,27 +10,6 @@ import {
   HttpError,
   TURNSTILE_REFUSED_CODE,
   TurnstileUnfinishedError,
-  CSRF_INVALID_CODE,
-  INVALID_CREDENTIALS_CODE,
-  DISPOSABLE_EMAIL_DOMAIN_CODE,
-  UNRESOLVABLE_EMAIL_DOMAIN_CODE,
-  VALUES_OUT_OF_RANGE_CODE,
-  SCALE_EXCLUDES_OPINIONS_CODE,
-  SCALE_RANGE_INVALID_CODE,
-  INVALID_PROJECT_DISPOSITION_CODE,
-  ACCOUNT_HAS_OWNED_PROJECTS_CODE,
-  CURRENT_PASSWORD_INCORRECT_CODE,
-  INVITEE_NOT_FOUND_CODE,
-  ALREADY_INVITED_CODE,
-  ALREADY_MEMBER_CODE,
-  EXAMPLE_PROJECT_NOT_INVITABLE_CODE,
-  INVITATION_NOT_FOUND_CODE,
-  ADMIN_CANNOT_LEAVE_CODE,
-  PHOTO_TYPE_NOT_ALLOWED_CODE,
-  PHOTO_TOO_LARGE_CODE,
-  PHOTO_CONTENT_MISMATCH_CODE,
-  PHOTO_UNREADABLE_CODE,
-  PHOTO_DIMENSIONS_TOO_LARGE_CODE,
 } from '@/lib/errors';
 
 // Identity translator: makes assertions read as "which key was picked",
@@ -101,88 +80,40 @@ describe('describeError', () => {
   });
 
   it.each([
-    [INVITEE_NOT_FOUND_CODE, 404, 'errors.inviteeNotFound'],
-    [ALREADY_INVITED_CODE, 409, 'errors.alreadyInvited'],
-    [ALREADY_MEMBER_CODE, 409, 'errors.alreadyMember'],
-    [EXAMPLE_PROJECT_NOT_INVITABLE_CODE, 409, 'errors.exampleProjectNotInvitable'],
-    [INVITATION_NOT_FOUND_CODE, 404, 'errors.invitationNotFound'],
-    [ADMIN_CANNOT_LEAVE_CODE, 409, 'errors.adminCannotLeave'],
-    [PHOTO_TYPE_NOT_ALLOWED_CODE, 400, 'errors.photoTypeNotAllowed'],
-    [PHOTO_TOO_LARGE_CODE, 400, 'errors.photoTooLarge'],
-    [PHOTO_CONTENT_MISMATCH_CODE, 400, 'errors.photoContentMismatch'],
-    [PHOTO_UNREADABLE_CODE, 400, 'errors.photoUnreadable'],
-    [PHOTO_DIMENSIONS_TOO_LARGE_CODE, 400, 'errors.photoDimensionsTooLarge'],
-    [CSRF_INVALID_CODE, 403, 'errors.sessionChanged'],
-    [INVALID_CREDENTIALS_CODE, 401, 'errors.invalidCredentials'],
-    [DISPOSABLE_EMAIL_DOMAIN_CODE, 400, 'errors.disposableEmailDomain'],
-    [UNRESOLVABLE_EMAIL_DOMAIN_CODE, 400, 'errors.unresolvableEmailDomain'],
-    [VALUES_OUT_OF_RANGE_CODE, 422, 'errors.valuesOutOfRange'],
-    [SCALE_EXCLUDES_OPINIONS_CODE, 409, 'errors.scaleExcludesOpinions'],
-    [SCALE_RANGE_INVALID_CODE, 422, 'errors.scaleRangeInvalid'],
-    [INVALID_PROJECT_DISPOSITION_CODE, 422, 'errors.invalidProjectDisposition'],
-    [ACCOUNT_HAS_OWNED_PROJECTS_CODE, 409, 'errors.accountHasOwnedProjects'],
-    [CURRENT_PASSWORD_INCORRECT_CODE, 400, 'errors.currentPasswordIncorrect'],
+    ['invitee_not_found', 404, 'errors.inviteeNotFound'],
+    ['already_invited', 409, 'errors.alreadyInvited'],
+    ['already_member', 409, 'errors.alreadyMember'],
+    ['example_project_not_invitable', 409, 'errors.exampleProjectNotInvitable'],
+    ['invitation_not_found', 404, 'errors.invitationNotFound'],
+    ['admin_cannot_leave', 409, 'errors.adminCannotLeave'],
+    ['photo_type_not_allowed', 400, 'errors.photoTypeNotAllowed'],
+    ['photo_too_large', 400, 'errors.photoTooLarge'],
+    ['photo_content_mismatch', 400, 'errors.photoContentMismatch'],
+    ['photo_unreadable', 400, 'errors.photoUnreadable'],
+    ['photo_dimensions_too_large', 400, 'errors.photoDimensionsTooLarge'],
+    ['csrf_invalid', 403, 'errors.sessionChanged'],
+    ['invalid_credentials', 401, 'errors.invalidCredentials'],
+    ['disposable_email_domain', 400, 'errors.disposableEmailDomain'],
+    ['unresolvable_email_domain', 400, 'errors.unresolvableEmailDomain'],
+    ['values_out_of_range', 422, 'errors.valuesOutOfRange'],
+    ['scale_excludes_opinions', 409, 'errors.scaleExcludesOpinions'],
+    ['scale_range_invalid', 422, 'errors.scaleRangeInvalid'],
+    ['invalid_project_disposition', 422, 'errors.invalidProjectDisposition'],
+    ['account_has_owned_projects', 409, 'errors.accountHasOwnedProjects'],
+    ['current_password_incorrect', 400, 'errors.currentPasswordIncorrect'],
   ])('maps the %s code (status %s) to the %s key, not the server sentence', (code, status, key) => {
     expect(
       describeError(new HttpError('English server detail', status, code), t, 'fallback')
     ).toBe(key);
   });
 
-  it('keeps the wire value of each refusal code in step with the API', () => {
-    expect([
-      INVITEE_NOT_FOUND_CODE,
-      ALREADY_INVITED_CODE,
-      ALREADY_MEMBER_CODE,
-      EXAMPLE_PROJECT_NOT_INVITABLE_CODE,
-      INVITATION_NOT_FOUND_CODE,
-      ADMIN_CANNOT_LEAVE_CODE,
-      PHOTO_TYPE_NOT_ALLOWED_CODE,
-      PHOTO_TOO_LARGE_CODE,
-      PHOTO_CONTENT_MISMATCH_CODE,
-      PHOTO_UNREADABLE_CODE,
-      PHOTO_DIMENSIONS_TOO_LARGE_CODE,
-      CSRF_INVALID_CODE,
-      INVALID_CREDENTIALS_CODE,
-      DISPOSABLE_EMAIL_DOMAIN_CODE,
-      UNRESOLVABLE_EMAIL_DOMAIN_CODE,
-      VALUES_OUT_OF_RANGE_CODE,
-      SCALE_EXCLUDES_OPINIONS_CODE,
-      SCALE_RANGE_INVALID_CODE,
-      INVALID_PROJECT_DISPOSITION_CODE,
-      ACCOUNT_HAS_OWNED_PROJECTS_CODE,
-      CURRENT_PASSWORD_INCORRECT_CODE,
-    ]).toEqual([
-      'invitee_not_found',
-      'already_invited',
-      'already_member',
-      'example_project_not_invitable',
-      'invitation_not_found',
-      'admin_cannot_leave',
-      'photo_type_not_allowed',
-      'photo_too_large',
-      'photo_content_mismatch',
-      'photo_unreadable',
-      'photo_dimensions_too_large',
-      'csrf_invalid',
-      'invalid_credentials',
-      'disposable_email_domain',
-      'unresolvable_email_domain',
-      'values_out_of_range',
-      'scale_excludes_opinions',
-      'scale_range_invalid',
-      'invalid_project_disposition',
-      'account_has_owned_projects',
-      'current_password_incorrect',
-    ]);
-  });
-
   it('lets a service failure or rate limit win over a code carried by the same error', () => {
     expect(
-      describeError(new ServerError('boom', 500, INVITEE_NOT_FOUND_CODE), t, 'fallback')
+      describeError(new ServerError('boom', 500, 'invitee_not_found'), t, 'fallback')
     ).toBe('errors.serviceUnavailable');
     expect(
       describeError(
-        new RateLimitError('slow down', undefined, PHOTO_TOO_LARGE_CODE),
+        new RateLimitError('slow down', undefined, 'photo_too_large'),
         t,
         'fallback'
       )

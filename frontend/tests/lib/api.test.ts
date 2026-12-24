@@ -2026,10 +2026,10 @@ describe('ApiClient', () => {
         json: () => Promise.resolve({ detail: 'Too many requests' }),
       });
 
-      await expect(api.requestStream('/some/stream', { method: 'POST' })).rejects.toMatchObject({
-        kind: 'rateLimited',
-        retryAfter: 30,
-      });
+      const { RateLimitError } = await import('@/lib/errors');
+      const error: unknown = await api.requestStream('/some/stream', { method: 'POST' }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(RateLimitError);
+      expect(error).toMatchObject({ retryAfter: 30 });
     });
 
     it('throws a ServerError for a 503 and an HttpError for a 404 before the stream starts', async () => {
@@ -2037,14 +2037,14 @@ describe('ApiClient', () => {
         .mockResolvedValueOnce({ ok: false, status: 503, json: () => Promise.resolve({ detail: 'down' }) })
         .mockResolvedValueOnce({ ok: false, status: 404, json: () => Promise.resolve({ detail: 'Not found' }) });
 
-      await expect(api.requestStream('/some/stream')).rejects.toMatchObject({
-        kind: 'server',
-        status: 503,
-      });
-      await expect(api.requestStream('/some/stream')).rejects.toMatchObject({
-        kind: 'client',
-        status: 404,
-      });
+      const { HttpError, ServerError } = await import('@/lib/errors');
+      const down: unknown = await api.requestStream('/some/stream').catch((e: unknown) => e);
+      expect(down).toBeInstanceOf(ServerError);
+      expect(down).toMatchObject({ status: 503 });
+      const missing: unknown = await api.requestStream('/some/stream').catch((e: unknown) => e);
+      expect(missing).toBeInstanceOf(HttpError);
+      expect(missing).not.toBeInstanceOf(ServerError);
+      expect(missing).toMatchObject({ status: 404 });
     });
   });
 });
