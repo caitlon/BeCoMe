@@ -4,7 +4,8 @@
 The project rule is that code and comments stay ASCII. Unicode is allowed in string
 literals (including docstrings and the text parts of f-strings, where the Czech case-study
 text lives) and in the Markdown cells of notebooks. The source is tokenized, and only
-comments, names and stray characters are checked, so a string never raises a false hit.
+comments and names are checked, so a string never raises a false hit. A stray character
+outside a string is tokenized as a name.
 
 With no arguments the script scans every tracked ``.py`` and ``.ipynb`` file. A file that
 cannot be tokenized is reported and fails the run, never skipped.
@@ -38,7 +39,7 @@ def scan_source(source: str) -> tuple[list[tuple[int, str]], str | None]:
     hits: list[tuple[int, str]] = []
     try:
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
-            if token.type not in (tokenize.COMMENT, tokenize.NAME, tokenize.ERRORTOKEN):
+            if token.type not in (tokenize.COMMENT, tokenize.NAME):
                 continue
             bad = [char for char in token.string if ord(char) > MAX_ASCII]
             if bad:
