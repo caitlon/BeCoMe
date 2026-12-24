@@ -249,6 +249,7 @@ class TestPinnedThresholds:
         difference = abs(result.arithmetic_mean.centroid - result.median.centroid)
 
         assert "the maximum error is half of it" in PINNED_FACTS
+        assert "the mean and the median are, give the difference" in PINNED_FACTS
         assert difference > 1
         assert result.max_error == pytest.approx(difference / 2)
 
