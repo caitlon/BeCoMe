@@ -10,7 +10,6 @@ const { mockUser, mockPathname } = vi.hoisted(() => ({
     first_name: 'John',
     last_name: 'Doe',
     photo_url: null,
-    created_at: '2024-01-01T00:00:00Z',
   },
   mockPathname: { value: '/onboarding' },
 }));

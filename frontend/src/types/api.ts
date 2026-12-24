@@ -4,10 +4,9 @@ export interface User {
   id: string;
   email: string;
   first_name: string;
-  last_name: string | null;
+  last_name: string;
   photo_url: string | null;
   assistant_objection: boolean;
-  created_at: string;
 }
 
 export interface AuthResponse {
@@ -78,6 +77,14 @@ export interface Invitation {
   inviter_email: string;
   inviter_first_name: string;
   current_experts_count: number;
+  invited_at: string;
+}
+
+/** The answer to an invitation being sent, as its sender sees it. */
+export interface SentInvitation {
+  id: string;
+  project_id: string;
+  invitee_email: string;
   invited_at: string;
 }
 

@@ -32,7 +32,7 @@ type FakeWidgetWindow = Window & {
   turnstileWidget: { callback: (token: string) => void; 'error-callback': () => void };
 };
 
-const USER = { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: null, photo_url: null };
+const USER = { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: '', photo_url: null };
 
 /**
  * Opens the sign-in form and fills it the way a password manager does, with the widget drawn

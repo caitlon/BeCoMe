@@ -26,7 +26,6 @@ const USER = {
   first_name: 'Ada',
   last_name: 'Tester',
   photo_url: null,
-  created_at: '2026-01-01T00:00:00Z',
 };
 
 const CONFIG = {
