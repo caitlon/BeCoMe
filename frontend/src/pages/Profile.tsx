@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -27,9 +27,8 @@ import { describeError } from "@/lib/errorMessages";
 import { downloadJson } from "@/lib/download";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { buildPasswordSchema, getPasswordRequirements } from "@/lib/validation";
-
-const NAME_REGEX = /^[\p{L}\s'-]+$/u;
+import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
+import { buildPasswordSchema, NAME_REGEX, requireMatchingPasswords } from "@/lib/validation";
 
 interface ProfileFormData {
   firstName: string;
@@ -86,16 +85,15 @@ const Profile = () => {
 
   const passwordSchema = useMemo(
     () =>
-      z
-        .object({
+      requireMatchingPasswords(
+        z.object({
           currentPassword: z.string().min(1, tAuth("validation.passwordRequired")),
           newPassword: buildPasswordSchema(tAuth),
           confirmPassword: z.string().min(1, tAuth("validation.passwordRequired")),
-        })
-        .refine((data) => data.newPassword === data.confirmPassword, {
-          error: tAuth("validation.passwordsMatch"),
-          path: ["confirmPassword"],
         }),
+        "newPassword",
+        tAuth
+      ),
     [tAuth]
   );
 
@@ -110,9 +108,7 @@ const Profile = () => {
     name: "newPassword",
     defaultValue: "",
   });
-  const passwordRequirements = getPasswordRequirements(newPassword, tAuth);
-  const passwordChecklistId = useId();
-  const passwordChecklistShown = !!newPassword && !passwordRequirements.every((req) => req.met);
+  const passwordChecklist = usePasswordChecklist(newPassword, tAuth);
 
   // Delete account
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -387,14 +383,14 @@ const Profile = () => {
                     label={t("changePassword.newPassword")}
                     autoComplete="new-password"
                     error={passwordForm.formState.errors.newPassword}
-                    aria-describedby={passwordChecklistShown ? passwordChecklistId : undefined}
+                    aria-describedby={passwordChecklist.shown ? passwordChecklist.id : undefined}
                     {...passwordForm.register("newPassword")}
                   />
                   <ValidationChecklist
-                    id={passwordChecklistId}
+                    id={passwordChecklist.id}
                     title={tAuth("passwordRequirements.title")}
-                    requirements={passwordRequirements}
-                    show={passwordChecklistShown}
+                    requirements={passwordChecklist.requirements}
+                    show={passwordChecklist.shown}
                   />
                 </div>
 

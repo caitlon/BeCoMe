@@ -1,5 +1,5 @@
 import { useState, useMemo, useRef, useId } from "react";
-import { useForm } from "react-hook-form";
+import { FieldError, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
@@ -35,6 +35,45 @@ interface CreateProjectModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly onSuccess: () => void;
+}
+
+interface ScaleFieldProps extends React.ComponentProps<"input"> {
+  readonly id: string;
+  readonly label: string;
+  readonly hint?: string;
+  readonly error?: Pick<FieldError, "message">;
+}
+
+function ScaleField({ id, label, hint, error, ...inputProps }: Readonly<ScaleFieldProps>) {
+  const errorId = `${id}-error`;
+  const hintId = `${id}-hint`;
+  const describedBy = [error && errorId, hint && hintId].filter(Boolean).join(" ") || undefined;
+
+  return (
+    <div>
+      <Label htmlFor={id} className="sr-only">{label}</Label>
+      <Input
+        id={id}
+        {...inputProps}
+        className={cn(error && "border-destructive")}
+        aria-invalid={!!error}
+        aria-describedby={describedBy}
+      />
+      <span className="text-xs text-muted-foreground mt-1 block" aria-hidden="true">
+        {label}
+      </span>
+      {hint && (
+        <p id={hintId} className="text-xs text-muted-foreground mt-1">
+          {hint}
+        </p>
+      )}
+      {error && (
+        <p id={errorId} className="text-xs text-destructive mt-1">
+          {error.message}
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function CreateProjectModal({
@@ -153,72 +192,30 @@ export function CreateProjectModal({
           <fieldset className="space-y-2">
             <legend className="text-sm font-medium leading-none">{t("create.scaleSettings")}</legend>
             <div className="grid grid-cols-3 gap-3">
-              <div>
-                <Label htmlFor={`${scaleId}-min`} className="sr-only">{t("create.scaleMin")}</Label>
-                <Input
-                  id={`${scaleId}-min`}
-                  type="number"
-                  placeholder={t("create.scaleMinPlaceholder")}
-                  {...register("scale_min")}
-                  className={cn(/* v8 ignore next */ errors.scale_min && "border-destructive")}
-                  aria-invalid={!!errors.scale_min}
-                  aria-describedby={/* v8 ignore next */ errors.scale_min ? `${scaleId}-min-error` : undefined}
-                />
-                <span className="text-xs text-muted-foreground mt-1 block" aria-hidden="true">
-                  {t("create.scaleMin")}
-                </span>
-                {errors.scale_min && (
-                  <p id={`${scaleId}-min-error`} className="text-xs text-destructive mt-1">
-                    {errors.scale_min.message}
-                  </p>
-                )}
-              </div>
-              <div>
-                <Label htmlFor={`${scaleId}-max`} className="sr-only">{t("create.scaleMax")}</Label>
-                <Input
-                  id={`${scaleId}-max`}
-                  type="number"
-                  placeholder={t("create.scaleMaxPlaceholder")}
-                  {...register("scale_max")}
-                  className={cn(errors.scale_max && "border-destructive")}
-                  aria-invalid={!!errors.scale_max}
-                  aria-describedby={errors.scale_max ? `${scaleId}-max-error` : undefined}
-                />
-                <span className="text-xs text-muted-foreground mt-1 block" aria-hidden="true">
-                  {t("create.scaleMax")}
-                </span>
-                {errors.scale_max && (
-                  <p id={`${scaleId}-max-error`} className="text-xs text-destructive mt-1">
-                    {errors.scale_max.message}
-                  </p>
-                )}
-              </div>
-              <div>
-                <Label htmlFor={`${scaleId}-unit`} className="sr-only">{t("create.scaleUnit")}</Label>
-                <Input
-                  id={`${scaleId}-unit`}
-                  placeholder={t("create.scaleUnitPlaceholder")}
-                  {...register("scale_unit")}
-                  className={cn(errors.scale_unit && "border-destructive")}
-                  aria-invalid={!!errors.scale_unit}
-                  aria-describedby={
-                    errors.scale_unit
-                      ? `${scaleId}-unit-error ${scaleId}-unit-hint`
-                      : `${scaleId}-unit-hint`
-                  }
-                />
-                <span className="text-xs text-muted-foreground mt-1 block" aria-hidden="true">
-                  {t("create.scaleUnit")}
-                </span>
-                <p id={`${scaleId}-unit-hint`} className="text-xs text-muted-foreground mt-1">
-                  {t("create.scaleUnitHint")}
-                </p>
-                {errors.scale_unit && (
-                  <p id={`${scaleId}-unit-error`} className="text-xs text-destructive mt-1">
-                    {errors.scale_unit.message}
-                  </p>
-                )}
-              </div>
+              <ScaleField
+                id={`${scaleId}-min`}
+                label={t("create.scaleMin")}
+                type="number"
+                placeholder={t("create.scaleMinPlaceholder")}
+                error={errors.scale_min}
+                {...register("scale_min")}
+              />
+              <ScaleField
+                id={`${scaleId}-max`}
+                label={t("create.scaleMax")}
+                type="number"
+                placeholder={t("create.scaleMaxPlaceholder")}
+                error={errors.scale_max}
+                {...register("scale_max")}
+              />
+              <ScaleField
+                id={`${scaleId}-unit`}
+                label={t("create.scaleUnit")}
+                hint={t("create.scaleUnitHint")}
+                placeholder={t("create.scaleUnitPlaceholder")}
+                error={errors.scale_unit}
+                {...register("scale_unit")}
+              />
             </div>
           </fieldset>
 

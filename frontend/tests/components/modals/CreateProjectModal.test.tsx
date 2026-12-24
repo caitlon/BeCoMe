@@ -130,6 +130,49 @@ describe('CreateProjectModal', () => {
     });
   });
 
+  it('marks the invalid scale field and describes it by its error', async () => {
+    const user = userEvent.setup();
+    render(<CreateProjectModal {...defaultProps} />);
+    const maxInput = screen.getByRole('spinbutton', { name: 'Maximum' });
+    expect(maxInput).toHaveAttribute('aria-invalid', 'false');
+    expect(maxInput).not.toHaveAttribute('aria-describedby');
+
+    await user.type(getNameInput(), 'Test Project');
+    await user.clear(maxInput);
+    await user.type(maxInput, '-1');
+    await user.click(getSubmitButton());
+
+    await waitFor(() => expect(maxInput).toHaveAccessibleDescription(/max.*greater.*min/i));
+    expect(maxInput).toHaveAttribute('aria-invalid', 'true');
+    expect(maxInput).toHaveClass('border-destructive');
+    expect(screen.getByRole('spinbutton', { name: 'Minimum' })).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  it('describes a too long unit by its error first and its hint second', async () => {
+    const user = userEvent.setup();
+    render(<CreateProjectModal {...defaultProps} />);
+
+    await user.click(getUnitInput());
+    await user.paste('a'.repeat(51));
+    await user.tab();
+
+    await waitFor(() =>
+      expect(getUnitInput()).toHaveAccessibleDescription(
+        /^unit must be at most 50 characters leave the unit empty/i
+      )
+    );
+  });
+
+  it('shows each scale caption right after its field, hidden from a screen reader', () => {
+    render(<CreateProjectModal {...defaultProps} />);
+
+    for (const caption of ['Minimum', 'Maximum', 'Unit']) {
+      const shown = screen.getByLabelText(caption).nextElementSibling;
+      expect(shown).toHaveTextContent(caption);
+      expect(shown).toHaveAttribute('aria-hidden', 'true');
+    }
+  });
+
   // zod's own length text is English whatever the interface language, so a rule
   // without a message of its own shows it in the Czech interface too.
   it.each([
