@@ -279,6 +279,14 @@ jobs:
           timeout 30 docker info > /dev/null || { echo "::error::docker info failed or did not answer within 30 s; the nginx origin-lock tests would silently skip"; exit 1; }
           docker version --format 'Docker server {{.Server.Version}}'
 
+      # Those tests run this image; without the pull they would fetch it on first use.
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Pull the nginx image
+        timeout-minutes: 15
+        run: scripts/ci/pull-image.sh nginxinc/nginx-unprivileged:alpine
+
       # --cov-fail-under lives here and not in pyproject's addopts on purpose: there it
       # would apply to every local run, so `pytest tests/unit/api/services/test_x.py`
       # would measure a few percent of the project and fail on the threshold rather than
@@ -314,7 +322,7 @@ jobs:
     name: Tests / Frontend
     runs-on: ubuntu-24.04
     needs: lint
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -354,6 +362,13 @@ jobs:
       - name: Check the build prerenders the public pages
         run: ./scripts/ci/check-prerender.sh
 
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Pull the base images of the frontend
+        timeout-minutes: 15
+        run: scripts/ci/pull-base-images.sh frontend/Dockerfile
+
       - name: Check nginx serves the prerendered pages
         run: ./scripts/ci/check-prerender.sh --docker
 
@@ -369,22 +384,7 @@ jobs:
     name: Tests / Backend E2E
     runs-on: ubuntu-24.04
     needs: lint
-    timeout-minutes: 15
-
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: become
-          POSTGRES_PASSWORD: become
-          POSTGRES_DB: become_e2e
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -393,6 +393,13 @@ jobs:
       # environment cannot select a live mail provider, a tracing key or a model host.
       - name: Pin the test environment
         run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' tests/test.env >> "$GITHUB_ENV"
+
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Start PostgreSQL
+        timeout-minutes: 15
+        run: scripts/ci/start-postgres.sh postgres:16-alpine become_e2e
 
       - uses: ./.github/actions/setup-python-uv
         with:
@@ -487,21 +494,6 @@ jobs:
       E2E_API_LOG: /tmp/become-e2e-api.log
       SECRET_KEY: test-secret-key-for-ci
 
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: become
-          POSTGRES_PASSWORD: become
-          POSTGRES_DB: become_test
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -510,6 +502,13 @@ jobs:
       # would starve the suite of the link it needs.
       - name: Pin the test environment
         run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' tests/test.env >> "$GITHUB_ENV"
+
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Start PostgreSQL
+        timeout-minutes: 15
+        run: scripts/ci/start-postgres.sh postgres:16-alpine become_test
 
       - uses: ./.github/actions/setup-python-uv
         with:
@@ -520,7 +519,7 @@ jobs:
       # The script retries a slow pull; this limit covers its worst case, and
       # tests/unit/scripts/ci/test_playwright_image.py pins the two together.
       - name: Pull Playwright image
-        timeout-minutes: 14
+        timeout-minutes: 15
         run: scripts/ci/playwright-image.sh pull
 
       - name: Start API server
@@ -598,7 +597,7 @@ jobs:
 
       # Uploaded rather than echoed into the job log: it carries the raw activation
       # tokens the console sender prints. They are single-use, belong to @test.com
-      # accounts, and die with the job's Postgres service container, but there is no
+      # accounts, and die with the job's Postgres container, but there is no
       # reason to publish them when a downloaded artifact debugs the run just as well.
       - name: Upload API log
         if: failure()

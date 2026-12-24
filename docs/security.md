@@ -1581,7 +1581,7 @@ for the Alembic connection too, so the pre-deploy migration follows the same rul
   becomes `require`.
 - With no `sslmode` in the URL, a laptop run outside tests requires TLS unless its database is
   on a loopback host or a Unix socket, where it uses `prefer`, so a local server without TLS
-  still connects. A test run uses `prefer`, since CI's service containers serve no TLS.
+  still connects. A test run uses `prefer`, since the PostgreSQL containers of CI serve no TLS.
 
 The mode is always passed to the driver, `prefer` included, because an explicit `sslmode`
 keyword wins over `PGSSLMODE` and a service file. For that reason a migration or the app run
