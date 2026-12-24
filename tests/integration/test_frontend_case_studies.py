@@ -14,8 +14,9 @@ caseStudies.ts are compared, in order, with the matching data file, so the
 site cannot carry rows the authors never published.
 
 useLocalizedCaseStudies() adds result.interpretation, a translated string from
-frontend/src/i18n/locales/{en,cs}/caseStudies.json, at runtime, so this module also checks that free-text prose for the same numbers: the value
-actually shown to a user can drift from the real calculation even while
+frontend/src/i18n/locales/{en,cs}/caseStudies.json, at runtime, so this module
+also checks that free-text prose for the same numbers: the value actually shown
+to a user can drift from the real calculation even while
 result.bestCompromise/maxError in caseStudies.ts stays correct.
 
 Test coverage is driven by whatever cases caseStudies.ts actually contains,
