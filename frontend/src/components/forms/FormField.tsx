@@ -48,7 +48,7 @@ interface FormFieldProps extends React.ComponentProps<"input"> {
   readonly description?: string;
 }
 
-function FormField({ label, error, description, id, className, name, ...props }: FormFieldProps) {
+function FormField({ label, error, description, id, className, name, ...props }: Readonly<FormFieldProps>) {
   const reactId = React.useId();
   const fieldId = id ?? name ?? reactId;
   const errorId = `${fieldId}-error`;
@@ -75,7 +75,7 @@ interface FormTextareaProps
   readonly description?: string;
 }
 
-function FormTextarea({ label, error, description, id, className, name, ...props }: FormTextareaProps) {
+function FormTextarea({ label, error, description, id, className, name, ...props }: Readonly<FormTextareaProps>) {
   const reactId = React.useId();
   const fieldId = id ?? name ?? reactId;
   const errorId = `${fieldId}-error`;

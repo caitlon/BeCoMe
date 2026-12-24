@@ -22,7 +22,7 @@ function PasswordInput({
   name,
   "aria-describedby": extraDescribedBy,
   ...props
-}: PasswordInputProps) {
+}: Readonly<PasswordInputProps>) {
   const { t } = useTranslation("common");
   const [showPassword, setShowPassword] = useState(false);
 

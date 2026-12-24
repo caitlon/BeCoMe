@@ -17,7 +17,7 @@ function SubmitButton({
   type = "submit",
   onClick,
   ...props
-}: SubmitButtonProps) {
+}: Readonly<SubmitButtonProps>) {
   // A disabled button cannot hold focus, so a keyboard user who pressed Enter on it would
   // fall back to <body> mid-request. While loading the button stays focusable and is marked
   // aria-disabled instead; the click handler swallows activation (a click, Enter or Space,
