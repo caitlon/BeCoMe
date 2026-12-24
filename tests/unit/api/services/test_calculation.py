@@ -273,6 +273,28 @@ class TestCalculationServiceRecalculate:
         mock_session.add.assert_called()
         mock_session.commit.assert_called()
 
+    def test_an_existing_row_gets_every_value_a_new_row_gets(self):
+        """
+        GIVEN a stored result whose every number is stale
+        WHEN the project is recalculated
+        THEN the row holds what a first calculation of the same opinion stores
+        """
+        # GIVEN
+        fields = CalculationResult.model_fields.keys() - {"id", "project_id", "calculated_at"}
+        first, _ = _build_single_opinion_service(20.0, 50.0, 80.0)
+        second, project_id = _build_single_opinion_service(20.0, 50.0, 80.0)
+        stale = CalculationResult(project_id=project_id, **dict.fromkeys(fields, -1))
+        second.session.exec.return_value.first.return_value = stale
+
+        # WHEN
+        created = first.recalculate(uuid4())
+        updated = second.recalculate(project_id)
+
+        # THEN
+        assert updated is stale
+        assert updated.model_dump(include=fields) == created.model_dump(include=fields)
+        assert -1 not in updated.model_dump(include=fields).values()
+
 
 class TestCalculationServiceStageRecalculation:
     """Tests for CalculationService.stage_recalculation method."""

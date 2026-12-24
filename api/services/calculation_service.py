@@ -2,13 +2,13 @@
 
 import logging
 from time import perf_counter
+from typing import Any
 from uuid import UUID
 
 from sqlmodel import Session, select
 
 from api.db.models import CalculationResult, ExpertOpinion, Project
 from api.services.base import BaseService
-from api.services.mappers import BeCoMeResultMapper
 from src.calculators.become_calculator import BeCoMeCalculator
 from src.models.become_result import BeCoMeResult
 from src.models.expert_opinion import ExpertOpinion as DomainExpertOpinion
@@ -123,14 +123,25 @@ class CalculationService(BaseService):
         return list(self._session.exec(statement).all())
 
     def _stage_result(self, project_id: UUID, result: BeCoMeResult) -> CalculationResult:
-        """Add or update calculation result using mapper, without committing."""
-        existing = self.get_result(project_id)
-
-        if existing:
-            BeCoMeResultMapper.update_db_model(existing, result)
-            db_result = existing
+        """Add or update calculation result, without committing."""
+        values: dict[str, Any] = {
+            "best_compromise_lower": result.best_compromise.lower_bound,
+            "best_compromise_peak": result.best_compromise.peak,
+            "best_compromise_upper": result.best_compromise.upper_bound,
+            "arithmetic_mean_lower": result.arithmetic_mean.lower_bound,
+            "arithmetic_mean_peak": result.arithmetic_mean.peak,
+            "arithmetic_mean_upper": result.arithmetic_mean.upper_bound,
+            "median_lower": result.median.lower_bound,
+            "median_peak": result.median.peak,
+            "median_upper": result.median.upper_bound,
+            "max_error": result.max_error,
+            "num_experts": result.num_experts,
+        }
+        db_result = self.get_result(project_id)
+        if db_result:
+            db_result.sqlmodel_update(values)
         else:
-            db_result = BeCoMeResultMapper.to_db_model(project_id, result)
+            db_result = CalculationResult(project_id=project_id, **values)
 
         self._session.add(db_result)
         self._session.flush()
