@@ -380,6 +380,11 @@ local development runs behind the Vite proxy, and stays the fallback. `CORSMiddl
 the header in `expose_headers`. Without that the browser withholds it from cross-origin
 JavaScript.
 
+The app counts the sign-ins and sign-outs it knows of, those of its other tabs included. An
+answer to a request sent before the last one changes neither the token the app holds nor its
+sign-in state, and a refused request of that time is not sent again
+(`frontend/src/lib/api.ts::sessionChanged`).
+
 Handing the value back changes nothing about the guarantee. The client that owns the session
 is meant to read it, and CORS answers against an explicit origin allow-list, so a hostile
 origin can no more read the header than the cookie. Widening the cookie with

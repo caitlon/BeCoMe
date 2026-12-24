@@ -13,6 +13,7 @@ const transport = vi.hoisted(() => ({
   login: vi.fn(),
   logout: vi.fn(),
   setOnSessionExpired: vi.fn(),
+  sessionChanged: vi.fn(),
 }));
 vi.mock('@/lib/api', () => ({ api: transport }));
 vi.mock('framer-motion', () => framerMotionMock);

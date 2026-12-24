@@ -34,6 +34,7 @@ vi.mock('@/lib/api', () => ({
     login: vi.fn(),
     logout: vi.fn(),
     setOnSessionExpired: vi.fn(),
+    sessionChanged: vi.fn(),
   },
 }))
 

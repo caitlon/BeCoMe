@@ -20,6 +20,7 @@ vi.mock('@/lib/api', () => ({
     login: (email: string, password: string, turnstileToken: string | null) =>
       mockLogin(email, password, turnstileToken),
     setOnSessionExpired: vi.fn(),
+    sessionChanged: vi.fn(),
   },
 }))
 
