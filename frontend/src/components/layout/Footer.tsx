@@ -36,7 +36,6 @@ export function Footer() {
   return (
     <footer className="border-t border-border bg-card">
       <div className="container mx-auto px-6 py-12">
-        {/* Logo & Description */}
         <div className="mb-8">
           <Link to="/" className="font-display text-xl font-medium">
             {t("brand.name")}
@@ -58,9 +57,7 @@ export function Footer() {
           </p>
         </div>
 
-        {/* 3-column grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 md:justify-items-center gap-8 mb-8">
-          {/* Product */}
           <div>
             <h4 className="font-medium text-sm mb-4">{t("footer.product")}</h4>
             <ul className="space-y-2">
@@ -83,7 +80,6 @@ export function Footer() {
             </ul>
           </div>
 
-          {/* Method Authors */}
           <div>
             <h4 className="font-medium text-sm mb-4">
               {t("footer.methodAuthors")}
@@ -112,7 +108,6 @@ export function Footer() {
             </ul>
           </div>
 
-          {/* Resources */}
           <div>
             <h4 className="font-medium text-sm mb-4">
               {t("footer.resources")}
@@ -139,7 +134,6 @@ export function Footer() {
           </div>
         </div>
 
-        {/* Feedback section */}
         <div className="text-center mb-8 pb-8 border-b border-border">
           <div className="flex items-center justify-center gap-2 mb-2">
             <MessageSquare className="h-4 w-4 text-muted-foreground" />
@@ -156,7 +150,6 @@ export function Footer() {
           </p>
         </div>
 
-        {/* Copyright */}
         <div className="flex flex-col md:flex-row justify-between items-center gap-4">
           {/* The prerendered year is the build year and may differ from the viewer's. */}
           <p className="text-sm text-muted-foreground">

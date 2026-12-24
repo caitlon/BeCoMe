@@ -116,7 +116,6 @@ export function Navbar() {
       )}
     >
       <div className="container mx-auto px-6 h-16 flex items-center justify-between">
-        {/* Logo */}
         <Link
           to="/"
           className="font-display text-2xl font-medium tracking-tight"
@@ -124,7 +123,6 @@ export function Navbar() {
           {t("brand.name")}
         </Link>
 
-        {/* Desktop Navigation */}
         <div className="hidden xl:flex items-center gap-6">
           {links.map(({ to, label }) => (
             <Button key={to} variant="ghost" size="sm" className={cn(isActive(to) && "text-foreground border-b-2 border-primary rounded-none")} asChild>
@@ -186,7 +184,6 @@ export function Navbar() {
           <ThemeToggle />
         </div>
 
-        {/* Mobile Menu Button */}
         <div className="xl:hidden flex items-center gap-2">
           <AssistantHeaderSlot resetKey={pathname} />
           <LanguageSwitcher />
@@ -207,7 +204,6 @@ export function Navbar() {
         </div>
       </div>
 
-      {/* Mobile Menu */}
       <AnimatePresence>
         {isMenuOpen && !isAuthPage && (
           <motion.div
