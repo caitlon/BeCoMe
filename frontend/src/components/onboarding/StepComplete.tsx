@@ -24,7 +24,7 @@ export function StepComplete() {
         transition={{ type: "spring", duration: 0.8, bounce: 0.5 }}
         className="mb-8"
       >
-        <div className="w-24 h-24 rounded-full bg-success/10 flex items-center justify-center">
+        <div className="w-16 h-16 rounded-full bg-success/10 flex items-center justify-center">
           <CheckCircle2 className="icon-lg text-success" role="img" aria-label={t("steps.complete.iconLabel")} />
         </div>
       </motion.div>
