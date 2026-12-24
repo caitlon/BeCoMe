@@ -12,14 +12,13 @@ from uuid import UUID
 from fastapi import Cookie, Depends, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.security import OAuth2PasswordBearer
-from sqlmodel import Session
 
 from api.auth.cookies import ACCESS_COOKIE
 from api.auth.jwt import TokenError, TokenPayload, decode_access_token, decode_token
 from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import get_settings
 from api.db.models import User
-from api.db.session import get_session
+from api.db.session import DbSession
 from api.logging_context import set_user_id
 from api.openapi_responses import Refusal
 from api.services.user_cache import CachedUserData, UserCacheStore, get_user_cache
@@ -102,7 +101,7 @@ def _user_id_from_token(token: str, store: RevocationStore) -> UUID:
 
 async def get_current_user(
     token: Annotated[str, Depends(_get_access_token)],
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
     store: Annotated[RevocationStore, Depends(get_revocation_store)],
     cache: Annotated[UserCacheStore, Depends(get_user_cache)],
 ) -> User:
@@ -155,18 +154,22 @@ AccessToken = Annotated[str, Depends(_get_access_token)]
 
 async def get_current_user_fresh(
     token: Annotated[str, Depends(_get_access_token)],
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
     store: Annotated[RevocationStore, Depends(get_revocation_store)],
 ) -> User:
     """Return the authenticated user always loaded fresh from the DB (no cache).
 
-    Used by mutating endpoints: they need a session-bound ``User`` to modify and
-    the real ``hashed_password``, neither of which the cache provides.
+    Used by mutating endpoints: they need a ``User`` they can save again and the real
+    ``hashed_password``, neither of which the cache provides.
+
+    The session is closed once the user is loaded, so the request holds no connection while it
+    counts an attempt in Redis, checks a password or asks the storage. The user is detached with
+    its columns loaded; saving it attaches it to the session again.
 
     :param token: JWT access token.
     :param session: Injected database session.
     :param store: Revocation store consulted during token validation.
-    :return: Session-bound authenticated ``User``.
+    :return: Authenticated ``User``, detached from the session.
     :raises HTTPException: 401 if the token is invalid or the user is not found.
     """
     user_id = _user_id_from_token(token, store)
@@ -176,6 +179,7 @@ async def get_current_user_fresh(
     if user is None:
         _log_user_missing(user_id)
         raise unauthorized(INVALID_CREDENTIALS_DETAIL)
+    await run_in_threadpool(session.close)
     set_user_id(str(user.id))
     return user
 

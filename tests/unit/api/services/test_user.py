@@ -651,6 +651,7 @@ class TestUserServiceDeleteUser:
         user = User(id=uuid4(), email="gone@example.com", hashed_password="xxx", first_name="Gone")
         project_ids = [uuid4(), uuid4(), uuid4()]
         mock_session = MagicMock()
+        mock_session.exec.return_value.first.return_value = user
         mock_session.exec.return_value.all.return_value = sorted(project_ids, reverse=True)
         calculation_service = MagicMock(spec=CalculationService)
         service = UserService(mock_session)
@@ -673,6 +674,7 @@ class TestUserServiceDeleteUser:
         user = User(id=uuid4(), email="race@example.com", hashed_password="xxx", first_name="R")
         kept, gone = sorted([uuid4(), uuid4()])
         mock_session = MagicMock()
+        mock_session.exec.return_value.first.return_value = user
         mock_session.exec.return_value.all.return_value = [kept, gone]
         calculation_service = MagicMock(spec=CalculationService)
         calculation_service.lock_project.side_effect = lambda project_id: project_id == kept

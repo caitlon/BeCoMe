@@ -27,7 +27,6 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.concurrency import run_in_threadpool
 from langchain_core.language_models import BaseChatModel
 from langchain_postgres import PGEngine
-from sqlmodel import Session
 
 from api.assistant.agent.context import AssistantContext, SourceRegistry
 from api.assistant.agent.generation import raised_at
@@ -62,7 +61,7 @@ from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import Settings, get_settings
 from api.current_user import AccessToken, get_current_user
 from api.db.models import User
-from api.db.session import get_session
+from api.db.session import DbSession
 from api.exceptions import ValidationError
 from api.middleware.rate_limit import LIMIT_ASSISTANT_CHAT, limiter
 from api.schemas.assistant import AssistantChatRequest
@@ -411,7 +410,7 @@ def get_assistant_service(
 
 async def get_assistant_user(
     token: AccessToken,
-    session: Annotated[Session, Depends(get_session, scope="function")],
+    session: DbSession,
     store: Annotated[RevocationStore, Depends(get_revocation_store)],
     cache: Annotated[UserCacheStore, Depends(get_user_cache)],
 ) -> User:
@@ -421,9 +420,10 @@ async def get_assistant_user(
     and the session is closed as soon as the user is loaded, so no connection stays checked out
     and no transaction stays open while the turn runs. That holds for the streamed route and for
     the one that answers in a single response. ``get_current_user``'s own session lasts until the
-    route's response is done, and on a user-cache miss would keep a pool connection checked out
-    for the whole turn. This dependency is separate, and not a change to that one, because the
-    other routes share the request's session through the dependency cache. The chat dependencies
+    route function returns, and the route that answers in a single response runs the turn inside
+    that function, so on a user-cache miss it would keep a pool connection checked out for the
+    whole turn. This dependency is separate, and not a change to that one, because the other
+    routes share the request's session through the dependency cache. The chat dependencies
     that need the caller all take this one, so they all get the same user. The user is detached
     once the session closes, and its loaded fields stay readable.
 
