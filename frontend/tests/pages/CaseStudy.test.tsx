@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { render, framerMotionMock } from '@tests/utils';
 import CaseStudy from '@/pages/CaseStudy';
+import { caseStudies } from '@/data/caseStudies';
 import i18n from '@/i18n';
 
 const { mockParams } = vi.hoisted(() => ({
@@ -201,18 +202,35 @@ describe('CaseStudy - Opinion Distribution', () => {
     mockParams.value = { id: 'budget' };
   });
 
-  it('renders at most 8 opinion bars', () => {
+  it('draws a bar with a visible role for every expert', () => {
     render(<CaseStudy />);
 
-    const bars = screen.getAllByTestId('opinion-bar');
-    expect(bars.length).toBe(8);
+    const labels = screen
+      .getAllByTestId('opinion-bar')
+      .map((bar) => bar.querySelector('[aria-hidden="true"]:not(.sr-only)')?.textContent);
+    expect(labels).toHaveLength(22);
+    expect(labels).toEqual(caseStudies.find(({ id }) => id === 'budget')!.opinions.map(({ role }) => role));
   });
 
-  it('shows a "shown of total" count when opinions exceed the visible bar limit', () => {
+  it('puts the range and the best proposal at their places on the scale', () => {
     render(<CaseStudy />);
 
-    // Budget has 22 opinions, only 8 bars are rendered
-    expect(screen.getByText(/showing 8 of 22 opinions/i)).toBeInTheDocument();
+    // First budget opinion is the Chairman: 40 to 90, best proposal 70, on a scale of 0 to 100
+    const [range, peak] = Array.from(
+      screen.getAllByTestId('opinion-bar')[0].querySelectorAll<HTMLElement>('[style]'),
+    );
+    expect(range).toHaveStyle({ left: '40%', width: '50%' });
+    expect(peak).toHaveStyle({ left: '70%' });
+    // The dot is centred on its value, not started from it
+    expect(peak).toHaveClass('-translate-x-1/2');
+  });
+
+  it('says what the dot and the band mean', () => {
+    render(<CaseStudy />);
+
+    const figure = screen.getByRole('figure');
+    expect(within(figure).getByText('Best Proposal')).toBeInTheDocument();
+    expect(within(figure).getByText('Lower to upper limit')).toBeInTheDocument();
   });
 
   it('wraps the bar chart in a figure with an sr-only figcaption', () => {

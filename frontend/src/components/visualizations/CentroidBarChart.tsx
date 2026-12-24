@@ -7,6 +7,7 @@ import {
   YAxis,
   ReferenceLine,
   Tooltip,
+  getNiceTickValues,
 } from "recharts";
 import {
   ChartContainer,
@@ -21,9 +22,13 @@ const CHART_COLORS: ChartConfig = {
   compromise: "hsl(var(--primary))",
 };
 
+const AXIS_COLOR = "hsl(var(--muted-foreground))";
+
 interface CentroidBarChartProps {
   readonly opinions: Opinion[];
   readonly result: CalculationResult;
+  readonly scaleMin: number;
+  readonly scaleMax: number;
   readonly scaleUnit?: string;
 }
 
@@ -78,7 +83,37 @@ function usePrefersReducedMotion(): boolean {
   return globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarChartProps) {
+/**
+ * Round ticks around the centroids. The first and the last one bound the axis, inside the scale.
+ *
+ * An opinion older than the guard on scale changes can lie outside the scale; the axis then reaches it.
+ */
+function axisTicks(centroids: number[], scaleMin: number, scaleMax: number): number[] {
+  const min = centroids[0] ?? scaleMin;
+  const max = centroids[centroids.length - 1] ?? scaleMax;
+  const low = Math.min(scaleMin, min);
+  const high = Math.max(scaleMax, max);
+  const clamp = (value: number) => Math.min(Math.max(value, low), high);
+  const padding = (max - min) * 0.15 || 5;
+  const start = clamp(min - padding);
+  const end = clamp(max + padding);
+  const ticks = getNiceTickValues([start, end], 5, true, "snap125");
+  // The library always returns five ticks, so some of them can lie wholly outside the data.
+  const used = ticks.filter(
+    (_, index) =>
+      (index === 0 || ticks[index - 1] < end) &&
+      (index === ticks.length - 1 || ticks[index + 1] > start),
+  );
+  return [...new Set(used.map(clamp))];
+}
+
+export function CentroidBarChart({
+  opinions,
+  result,
+  scaleMin,
+  scaleMax,
+  scaleUnit,
+}: CentroidBarChartProps) {
   const { t: tCommon } = useTranslation();
   const prefersReducedMotion = usePrefersReducedMotion();
 
@@ -96,10 +131,11 @@ export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarCha
     }));
   }, [opinions]);
 
-  const minCentroid = chartData[0]?.x ?? 0;
-  const maxCentroid = chartData[chartData.length - 1]?.x ?? 100;
-  const range = maxCentroid - minCentroid;
-  const padding = range * 0.15 || 5;
+  const ticks = axisTicks(
+    chartData.map((item) => item.x),
+    scaleMin,
+    scaleMax,
+  );
 
   const meanC = result.arithmetic_mean.centroid;
   const medianC = result.median.centroid;
@@ -117,7 +153,7 @@ export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarCha
           compromise: compromiseC.toFixed(2),
         })}
       </p>
-      <ChartContainer config={CHART_COLORS} className="h-[120px] w-full aspect-auto!">
+      <ChartContainer config={CHART_COLORS} className="h-[130px] w-full aspect-auto!">
         <ScatterChart
           margin={{ top: 12, right: 20, left: 20, bottom: 0 }}
           accessibilityLayer
@@ -125,11 +161,24 @@ export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarCha
           <XAxis
             type="number"
             dataKey="x"
-            domain={[minCentroid - padding, maxCentroid + padding]}
+            domain={[ticks[0], ticks[ticks.length - 1]]}
+            ticks={ticks}
+            tick={{ fill: AXIS_COLOR }}
             tickLine={false}
+            axisLine={{ stroke: AXIS_COLOR }}
             fontSize={11}
-            tickFormatter={(v: number) => (v % 1 === 0 ? String(v) : v.toFixed(1))}
-            label={scaleUnit ? { value: scaleUnit, position: "insideBottomRight", offset: -4, fontSize: 10, fill: "hsl(var(--muted-foreground))" } : undefined}
+            height={scaleUnit ? 40 : 30}
+            label={
+              scaleUnit
+                ? {
+                    value: scaleUnit,
+                    position: "insideBottomRight",
+                    offset: 4,
+                    fontSize: 11,
+                    fill: AXIS_COLOR,
+                  }
+                : undefined
+            }
           />
 
           <YAxis

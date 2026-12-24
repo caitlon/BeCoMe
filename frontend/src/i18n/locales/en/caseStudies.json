@@ -48,7 +48,7 @@
     "likertScale": "Likert scale",
     "scale": "Scale",
     "opinionDistribution": "Opinion Distribution",
-    "opinionsShown": "Showing {{shown}} of {{total}} opinions",
+    "opinionRange": "Lower to upper limit",
     "opinionDistributionCaption": "Distribution of expert opinion ranges on the {{min}}-{{max}} {{unit}} scale",
     "opinionBarDescription": "{{role}}: range {{lower}} to {{upper}} {{unit}}, best proposal {{peak}}",
     "ctaTitle": "Try BeCoMe for Your Project",

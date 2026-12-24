@@ -17,10 +17,9 @@ import {
   useLocalizedCaseStudyById,
   useLocalizedLikertLabel,
 } from "@/hooks/useLocalizedCaseStudies";
+import type { IntervalCaseStudy } from "@/data/caseStudies";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-
-const VISIBLE_BARS = 8;
 
 const CaseStudy = () => {
   const { t } = useTranslation("caseStudies");
@@ -301,76 +300,7 @@ const CaseStudy = () => {
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <figure className="space-y-2">
-                        <figcaption className="sr-only">
-                          {t("common.opinionDistributionCaption", {
-                            min: caseStudy.scaleMin,
-                            max: caseStudy.scaleMax,
-                            unit: caseStudy.scaleUnit,
-                          })}
-                        </figcaption>
-                        {caseStudy.opinions.slice(0, VISIBLE_BARS).map((opinion, index) => {
-                          const range =
-                            caseStudy.scaleMax - caseStudy.scaleMin;
-                          const leftPct =
-                            ((opinion.lowerLimit - caseStudy.scaleMin) /
-                              range) *
-                            100;
-                          const widthPct =
-                            ((opinion.upperLimit - opinion.lowerLimit) /
-                              range) *
-                            100;
-                          const peakPct =
-                            ((opinion.bestProposal - caseStudy.scaleMin) /
-                              range) *
-                            100;
-
-                          return (
-                            <div
-                              key={`${opinion.role}-${index}`}
-                              className="relative h-6"
-                              data-testid="opinion-bar"
-                            >
-                              <span className="sr-only">
-                                {t("common.opinionBarDescription", {
-                                  role: opinion.role,
-                                  lower: opinion.lowerLimit,
-                                  upper: opinion.upperLimit,
-                                  unit: caseStudy.scaleUnit,
-                                  peak: opinion.bestProposal,
-                                })}
-                              </span>
-                              <div
-                                className="absolute h-2 bg-primary/30 rounded-full top-2"
-                                style={{
-                                  left: `${leftPct}%`,
-                                  width: `${widthPct}%`,
-                                }}
-                              />
-                              <div
-                                className="absolute w-2 h-2 bg-primary rounded-full top-2"
-                                style={{ left: `${peakPct}%` }}
-                              />
-                            </div>
-                          );
-                        })}
-                        <div className="flex justify-between text-xs mt-2 pt-2 border-t">
-                          <span className="text-muted-foreground">
-                            {caseStudy.scaleMin} {caseStudy.scaleUnit}
-                          </span>
-                          <span className="text-muted-foreground">
-                            {caseStudy.scaleMax} {caseStudy.scaleUnit}
-                          </span>
-                        </div>
-                      </figure>
-                      {caseStudy.opinions.length > VISIBLE_BARS && (
-                        <p className="text-xs text-muted-foreground text-center mt-2">
-                          {t("common.opinionsShown", {
-                            shown: VISIBLE_BARS,
-                            total: caseStudy.opinions.length,
-                          })}
-                        </p>
-                      )}
+                      <OpinionDistribution caseStudy={caseStudy} />
                     </CardContent>
                   </Card>
                 )}
@@ -399,6 +329,72 @@ const CaseStudy = () => {
     </PageShell>
   );
 };
+
+function OpinionDistribution({ caseStudy }: { readonly caseStudy: IntervalCaseStudy }) {
+  const { t } = useTranslation("caseStudies");
+  const { scaleMin, scaleMax, scaleUnit, opinions } = caseStudy;
+  const percent = (value: number) => ((value - scaleMin) / (scaleMax - scaleMin)) * 100;
+
+  return (
+    <figure>
+      <figcaption className="sr-only">
+        {t("common.opinionDistributionCaption", { min: scaleMin, max: scaleMax, unit: scaleUnit })}
+      </figcaption>
+      <div
+        className="flex flex-wrap gap-x-4 gap-y-1 mb-4 text-xs text-muted-foreground"
+        aria-hidden="true"
+      >
+        <div className="flex items-center gap-1.5">
+          <div className="w-2 h-2 rounded-full bg-primary" />
+          <span>{t("common.bestProposal")}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <div className="w-4 h-2 rounded-full bg-primary/50" />
+          <span>{t("common.opinionRange")}</span>
+        </div>
+      </div>
+      <div className="space-y-2">
+        {opinions.map((opinion, index) => (
+          <div key={`${opinion.role}-${index}`} data-testid="opinion-bar">
+            <span className="sr-only">
+              {t("common.opinionBarDescription", {
+                role: opinion.role,
+                lower: opinion.lowerLimit,
+                upper: opinion.upperLimit,
+                unit: scaleUnit,
+                peak: opinion.bestProposal,
+              })}
+            </span>
+            <div className="text-xs mb-1" aria-hidden="true">
+              {opinion.role}
+            </div>
+            <div className="relative h-2 rounded-full bg-primary/10">
+              <div
+                className="absolute h-2 bg-primary/50 rounded-full"
+                style={{
+                  left: `${percent(opinion.lowerLimit)}%`,
+                  width: `${percent(opinion.upperLimit) - percent(opinion.lowerLimit)}%`,
+                }}
+              />
+              <div
+                className="absolute w-2 h-2 -translate-x-1/2 bg-primary rounded-full"
+                style={{ left: `${percent(opinion.bestProposal)}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex justify-between text-xs text-muted-foreground mt-3 pt-2 border-t border-muted-foreground">
+        <span>
+          {scaleMin} {scaleUnit}
+        </span>
+        <span>
+          {scaleMax} {scaleUnit}
+        </span>
+      </div>
+    </figure>
+  );
+}
 
 function LikertRow({ role, value }: { readonly role: string; readonly value: number }) {
   const label = useLocalizedLikertLabel(value);

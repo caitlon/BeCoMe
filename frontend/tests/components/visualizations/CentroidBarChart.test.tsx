@@ -26,15 +26,16 @@ vi.mock('recharts', async (importOriginal) => {
     Scatter: (props: Record<string, unknown>) => (
       <div data-testid="scatter" data-animation-active={String(props.isAnimationActive)} />
     ),
-    XAxis: ({ tickFormatter }: { tickFormatter?: (v: number) => string }) => (
-      <div data-testid="x-axis">
-        {tickFormatter && (
-          <>
-            <span data-testid="tick-integer">{tickFormatter(10)}</span>
-            <span data-testid="tick-decimal">{tickFormatter(10.5)}</span>
-          </>
-        )}
-      </div>
+    XAxis: ({ domain, ticks, tick, label, height }: Record<string, unknown>) => (
+      <div
+        data-testid="x-axis"
+        data-domain={JSON.stringify(domain)}
+        data-ticks={JSON.stringify(ticks)}
+        data-tick-fill={(tick as { fill: string }).fill}
+        data-label={(label as { value: string } | undefined)?.value}
+        data-label-offset={(label as { offset: number } | undefined)?.offset}
+        data-height={String(height)}
+      />
     ),
     YAxis: () => <div data-testid="y-axis" />,
     ReferenceLine: ({ x, stroke }: { x?: number; stroke?: string }) => (
@@ -80,14 +81,14 @@ afterEach(() => {
 
 describe('CentroidBarChart', () => {
   it('renders as a figure with aria-label', () => {
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const figure = screen.getByRole('figure');
     expect(figure).toHaveAttribute('aria-label');
   });
 
   it('has sr-only summary with expert count and centroid range', () => {
-    const { container } = render(<CentroidBarChart opinions={opinions} result={result} />);
+    const { container } = render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const srOnly = container.querySelector('.sr-only');
     expect(srOnly).toBeInTheDocument();
@@ -97,7 +98,7 @@ describe('CentroidBarChart', () => {
   });
 
   it('renders three reference lines for aggregates', () => {
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const referenceLines = screen.getAllByTestId('reference-line');
     expect(referenceLines).toHaveLength(3);
@@ -108,7 +109,7 @@ describe('CentroidBarChart', () => {
   });
 
   it('renders legend with aria-hidden and aggregate values', () => {
-    const { container } = render(<CentroidBarChart opinions={opinions} result={result} />);
+    const { container } = render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const figure = container.querySelector('figure');
     const legend = figure?.querySelector('[aria-hidden="true"]');
@@ -120,7 +121,7 @@ describe('CentroidBarChart', () => {
   });
 
   it('defines the four series colours in one style rule', () => {
-    const { container } = render(<CentroidBarChart opinions={opinions} result={result} />);
+    const { container } = render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const css = container.querySelector('style')?.textContent ?? '';
     expect(css.match(/\{/g)).toHaveLength(1);
@@ -133,7 +134,7 @@ describe('CentroidBarChart', () => {
   });
 
   it('enables accessibilityLayer on ScatterChart', () => {
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const scatterChart = screen.getByTestId('scatter-chart');
     expect(scatterChart).toHaveAttribute('data-accessibility-layer', 'true');
@@ -154,7 +155,7 @@ describe('CentroidBarChart', () => {
       })),
     });
 
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const scatter = screen.getByTestId('scatter');
     expect(scatter).toHaveAttribute('data-animation-active', 'false');
@@ -166,32 +167,75 @@ describe('CentroidBarChart', () => {
       value: undefined,
     });
 
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const scatter = screen.getByTestId('scatter');
     expect(scatter).toHaveAttribute('data-animation-active', 'true');
   });
 });
 
-describe('CentroidBarChart - tickFormatter', () => {
-  it('formats integer values without decimals', () => {
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+describe('CentroidBarChart - axis', () => {
+  const axisFor = (centroids: number[], scaleMin: number, scaleMax: number, scaleUnit?: string) => {
+    render(
+      <CentroidBarChart
+        opinions={centroids.map((centroid) => createOpinion({ centroid }))}
+        result={result}
+        scaleMin={scaleMin}
+        scaleMax={scaleMax}
+        scaleUnit={scaleUnit}
+      />,
+    );
+    const axis = screen.getByTestId('x-axis');
+    return {
+      ticks: JSON.parse(axis.dataset.ticks!) as number[],
+      domain: JSON.parse(axis.dataset.domain!) as number[],
+      label: axis.dataset.label,
+      height: Number(axis.dataset.height),
+    };
+  };
 
-    const tickInteger = screen.getByTestId('tick-integer');
-    expect(tickInteger.textContent).toBe('10');
+  it.each([
+    { name: 'near the lower end', centroids: [7.33, 75.67], scale: [0, 100], ticks: [0, 25, 50, 75, 100] },
+    { name: 'in the middle', centroids: [30, 45, 60], scale: [0, 100], ticks: [20, 40, 60, 80] },
+    { name: 'on a scale that starts between round values', centroids: [1.2, 8], scale: [1, 9], ticks: [1, 2.5, 5, 7.5, 9] },
+    { name: 'when the centroids are almost equal', centroids: [33.31, 33.34], scale: [0, 100], ticks: [33.3, 33.32, 33.34, 33.36] },
+    { name: 'on a scale narrower than the padding', centroids: [0.5], scale: [0, 1], ticks: [0, 0.25, 0.5, 0.75, 1] },
+    { name: 'on a scale below zero', centroids: [-48, -2], scale: [-50, 0], ticks: [-50, -40, -20, 0] },
+    { name: 'at the upper end of a scale below zero', centroids: [-10, -2], scale: [-50, 0], ticks: [-15, -10, -5, 0] },
+    { name: 'above the scale, from an older opinion', centroids: [120, 130], scale: [0, 100], ticks: [115, 120, 125, 130] },
+  ])('has round ticks that stay on the scale: $name', ({ centroids, scale, ticks }) => {
+    const axis = axisFor(centroids, scale[0], scale[1]);
+
+    expect(axis.ticks).toEqual(ticks);
+    expect(axis.domain).toEqual([ticks[0], ticks[ticks.length - 1]]);
   });
 
-  it('formats decimal values to one decimal place', () => {
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+  it('takes the colour of its numbers from the theme', () => {
+    axisFor([30, 60], 0, 100);
 
-    const tickDecimal = screen.getByTestId('tick-decimal');
-    expect(tickDecimal.textContent).toBe('10.5');
+    expect(screen.getByTestId('x-axis')).toHaveAttribute('data-tick-fill', 'hsl(var(--muted-foreground))');
+  });
+
+  it('makes room for the unit under the ticks', () => {
+    const { label, height } = axisFor([30, 60], 0, 100, 'CZK billion');
+
+    expect(label).toBe('CZK billion');
+    expect(height).toBe(40);
+    // Below 4 the tails of letters such as "p" fall outside the drawing
+    expect(Number(screen.getByTestId('x-axis').dataset.labelOffset)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('keeps the plain height when the scale has no unit', () => {
+    const { label, height } = axisFor([30, 60], 0, 100, '');
+
+    expect(label).toBeUndefined();
+    expect(height).toBe(30);
   });
 });
 
 describe('CentroidBarChart - edge cases', () => {
   it('handles empty opinions array', () => {
-    render(<CentroidBarChart opinions={[]} result={result} />);
+    render(<CentroidBarChart opinions={[]} result={result} scaleMin={0} scaleMax={100} />);
 
     const figure = screen.getByRole('figure');
     expect(figure).toBeInTheDocument();
@@ -206,7 +250,7 @@ describe('CentroidBarChart - edge cases', () => {
       createOpinion({ centroid: 50, lower_bound: 45, peak: 50, upper_bound: 55 }),
     ];
 
-    render(<CentroidBarChart opinions={sameOpinions} result={result} />);
+    render(<CentroidBarChart opinions={sameOpinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const figure = screen.getByRole('figure');
     expect(figure).toBeInTheDocument();
@@ -221,7 +265,7 @@ describe('CentroidBarChart - edge cases', () => {
       createOpinion({ user_first_name: 'Solo', user_last_name: null, centroid: 50 }),
     ];
 
-    render(<CentroidBarChart opinions={opWithNullLast} result={result} />);
+    render(<CentroidBarChart opinions={opWithNullLast} result={result} scaleMin={0} scaleMax={100} />);
 
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip.textContent).toContain('Solo');
@@ -238,7 +282,7 @@ describe('CentroidBarChart - CustomTooltip', () => {
       payload: { x: 45, y: 1, centroid: 45, lower: 25, peak: 45, upper: 65, fullName: 'Clara', position: 'Expert' },
     }];
 
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip).toBeInTheDocument();
@@ -251,7 +295,7 @@ describe('CentroidBarChart - CustomTooltip', () => {
       payload: { x: 50, y: 1, centroid: 50, lower: 40, peak: 50, upper: 60, fullName: 'Jane Doe', position: 'Senior Analyst' },
     }];
 
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip.textContent).toContain('Senior Analyst');
@@ -262,7 +306,7 @@ describe('CentroidBarChart - CustomTooltip', () => {
       payload: { x: 50, y: 1, centroid: 50, lower: 40, peak: 50, upper: 60, fullName: 'Jane', position: '' },
     }];
 
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const tooltip = screen.getByRole('tooltip');
     expect(tooltip.textContent).toContain('Jane');
@@ -274,7 +318,7 @@ describe('CentroidBarChart - CustomTooltip', () => {
   it('returns null when payload is empty', () => {
     tooltipFlag.tooltipPayload = [];
 
-    render(<CentroidBarChart opinions={opinions} result={result} />);
+    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
     const tooltipWrapper = screen.getByTestId('tooltip-wrapper');
     expect(tooltipWrapper.querySelector('[role="tooltip"]')).toBeNull();
