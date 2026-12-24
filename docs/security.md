@@ -67,11 +67,10 @@ Changing the password stamps a
 per-user cutoff that rejects every token issued before it. Both the change and the reset
 route record that cutoff *before* they write the new password, so a revocation-store fault
 aborts the operation instead of leaving a fresh password with every old session still alive.
-Once the password is committed they record it again, because the old password still opens a
-session until then. A token carries its issue time to the microsecond, taken before the password
-was checked and kept through every refresh, so a sign-in right after the change works and one that
-ran into it does not. The second record is best effort: the password is changed by then, so a
-store fault does not fail the request.
+They record it again after the write, which covers a session that starts in between; a fault
+there is logged as an error, because the password is changed by then. A token carries its issue
+time to the microsecond, taken before the password was checked and kept through every refresh, so
+its order with the cutoff holds within one second as well.
 The cutoff itself expires an hour after the longest-lived token would have, so the store
 does not keep it forever.
 

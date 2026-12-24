@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -101,14 +101,15 @@ def _issue_times(issued_at: datetime | None, lifetime: timedelta) -> dict[str, f
     """Build the ``iat`` and ``exp`` claims of a token.
 
     PyJWT cuts a ``datetime`` to the whole second, so ``iat`` is passed as a number: the
-    comparison with the user's cutoff needs the order within one second.
+    comparison with the user's cutoff needs the order within one second. The lifetime always
+    runs from now, because a refreshed pair keeps the issue time of the session's sign-in.
 
-    :param issued_at: Moment the token counts from, now when omitted.
-    :param lifetime: How long the token is valid.
+    :param issued_at: Moment the cutoff is compared with, now when omitted.
+    :param lifetime: How long the token is valid from now.
     :return: The two claims.
     """
-    start = issued_at or datetime.now(UTC)
-    return {"iat": start.timestamp(), "exp": start + lifetime}
+    now = datetime.now(UTC)
+    return {"iat": (issued_at or now).timestamp(), "exp": now + lifetime}
 
 
 def create_access_token(
@@ -122,7 +123,7 @@ def create_access_token(
     :param user_id: User's UUID
     :param sid: Session id shared with the paired refresh token (generated if omitted)
     :param jti: Optional JWT ID (generated if not provided)
-    :param issued_at: Moment the token counts from, see :func:`create_token_pair`
+    :param issued_at: Moment the cutoff is compared with, see :func:`create_token_pair`
     :return: Encoded JWT token string
     """
     settings = get_settings()
@@ -144,7 +145,7 @@ def create_refresh_token(
 
     :param user_id: User's UUID
     :param sid: Session id for the rotation family (generated if omitted)
-    :param issued_at: Moment the token counts from, see :func:`create_token_pair`
+    :param issued_at: Moment the cutoff is compared with, see :func:`create_token_pair`
     :return: Tuple of (encoded token, jti)
     """
     settings = get_settings()
@@ -176,7 +177,8 @@ def create_token_pair(
 
     :param user_id: User's UUID
     :param sid: Session id to continue, or ``None`` to start a new family
-    :param issued_at: Moment both tokens count from, now when omitted
+    :param issued_at: Moment the cutoff is compared with, now when omitted. The lifetime of
+        both tokens runs from now whatever it is
     :return: TokenPair with both tokens plus the shared jti and sid
     """
     settings = get_settings()
@@ -389,14 +391,9 @@ def ending_earlier_sessions(user_id: UUID, store: RevocationStore) -> Iterator[N
     """Set the user's cutoff before and after the new password is written in the block.
 
     The first cutoff comes before the write, so a store fault leaves the password as it was.
-    The old password is good until the write is committed, and a sign-in that checks it after
-    the first cutoff is only refused by the second. A store fault there leaves the first
-    cutoff in force and is not raised: the password is changed by then, and an error would say
-    that it is not. A sign-in with the new password that starts before the second cutoff is
-    refused as well.
-
-    The order of a token and a cutoff is as exact as the clocks of the two containers that
-    wrote them agree.
+    The second one covers a session that starts while the password is being written. A store
+    fault there is logged as an error and not raised: the password is changed by then, and an
+    error would say that it is not.
 
     :param user_id: User whose password is being changed
     :param store: Revocation store that holds the cutoff
@@ -406,5 +403,11 @@ def ending_earlier_sessions(user_id: UUID, store: RevocationStore) -> Iterator[N
     try:
         yield
     finally:
-        with suppress(RevocationStoreError):
+        try:
             store.set_user_valid_after(user_id, datetime.now(UTC))
+        except RevocationStoreError:
+            # The store logs its outage as a warning, and only an error reaches Sentry.
+            logger.exception(
+                "Session cutoff not repeated after a password change",
+                extra={"event": "session_cutoff_repeat_failed", "user_id": str(user_id)},
+            )

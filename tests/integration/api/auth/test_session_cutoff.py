@@ -5,22 +5,23 @@ is refused. The order has to hold within one second too, and for a sign-in or a 
 is under way while the password changes.
 """
 
+import logging
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
 
-from api.auth.jwt import create_token_pair
+from api.auth.jwt import create_token_pair, decode_token
 from api.auth.revocation_store import RevocationStoreError, get_revocation_store
 from api.routes import auth as auth_routes
 from api.services.password_reset_service import PasswordResetService
 from api.services.user_service import UserService
 from tests.integration.api.conftest import register_verified
-from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header
+from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, mock_datetime_offset
 
 EMAIL = "cutoff@example.com"
 NEW_PASSWORD = "BrandNewPass456!"  # pragma: allowlist secret
@@ -31,6 +32,11 @@ def _sign_in(client: TestClient, password: str) -> dict[str, str]:
     response = client.post("/api/v1/auth/login", data={"username": EMAIL, "password": password})
     assert response.status_code == 200
     return response.json()
+
+
+def _user_id(client: TestClient) -> UUID:
+    token = _sign_in(client, DEFAULT_TEST_PASSWORD)["access_token"]
+    return UUID(client.get("/api/v1/auth/me", headers=auth_header(token)).json()["id"])
 
 
 def _profile_status(client: TestClient, access_token: str) -> int:
@@ -87,7 +93,7 @@ def test_sign_in_right_after_works_and_older_sessions_end(client, replace_passwo
 
 
 def test_session_opened_before_the_password_is_written_ends(client, replace_password, monkeypatch):
-    """The old password is good until the new one is committed, so the cutoff follows it."""
+    """The second cutoff covers a session that starts after the first one."""
     # GIVEN a session that starts between the first cutoff and the write
     opened: list[str] = []
 
@@ -99,11 +105,7 @@ def test_session_opened_before_the_password_is_written_ends(client, replace_pass
 
         return write
 
-    me = client.get(
-        "/api/v1/auth/me",
-        headers=auth_header(_sign_in(client, DEFAULT_TEST_PASSWORD)["access_token"]),
-    )
-    user_id = UUID(me.json()["id"])
+    user_id = _user_id(client)
     for service, method in (
         (UserService, "set_password"),
         (PasswordResetService, "reset_password"),
@@ -119,16 +121,18 @@ def test_session_opened_before_the_password_is_written_ends(client, replace_pass
 
 
 def test_store_fault_after_the_write_does_not_fail_the_request(
-    client, replace_password, monkeypatch
+    client, replace_password, monkeypatch, caplog
 ):
-    """The password is changed by then, and the first cutoff still ends the old sessions."""
+    """The first cutoff still ends the old sessions, and one error record names the user."""
     # GIVEN a store that records the first cutoff only
     before = _sign_in(client, DEFAULT_TEST_PASSWORD)
     store = get_revocation_store()
     record = store.set_user_valid_after
     cutoffs: list[datetime] = []
+    changed: list[UUID] = []
 
     def failing_the_second_time(user_id: UUID, valid_after: datetime) -> None:
+        changed.append(user_id)
         cutoffs.append(valid_after)
         if len(cutoffs) > 1:
             raise RevocationStoreError("store is down")
@@ -141,6 +145,9 @@ def test_store_fault_after_the_write_does_not_fail_the_request(
 
     # THEN
     assert len(cutoffs) == 2
+    [record] = [r for r in caplog.records if r.levelno == logging.ERROR]
+    assert record.event == "session_cutoff_repeat_failed"
+    assert record.user_id == str(changed[0])
     assert _profile_status(client, before["access_token"]) == 401
     assert _profile_status(client, _sign_in(client, NEW_PASSWORD)["access_token"]) == 200
 
@@ -212,3 +219,29 @@ def test_error_after_the_write_still_ends_the_sessions(client, replace_password,
 
     # THEN
     assert len(cutoffs) == 2
+
+
+def test_refresh_long_after_the_sign_in_gives_live_tokens(client):
+    """The new pair keeps the issue time of the sign-in and lives its full time from now."""
+    # GIVEN a session older than an access token lives
+    register_verified(client, EMAIL)
+    user_id = _user_id(client)
+    started = datetime.now(UTC) - timedelta(days=2)
+    with mock_datetime_offset("api.auth.jwt.datetime", timedelta(days=2)):
+        session = create_token_pair(user_id, issued_at=started)
+    store = get_revocation_store()
+    store.start_session(session.sid, session.jti, 60)
+
+    # WHEN the pair is refreshed twice
+    refresh_token = session.refresh_token
+    for _ in range(2):
+        response = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+        refresh_token = response.json()["refresh_token"]
+
+    # THEN the last pair works, and a cutoff after the sign-in still ends it
+    access_token = response.json()["access_token"]
+    assert _profile_status(client, access_token) == 200
+    assert decode_token(access_token, "access", store).issued_at == started
+    store.set_user_valid_after(user_id, started + timedelta(seconds=1))
+    assert _profile_status(client, access_token) == 401
+    assert _refresh_status(client, refresh_token) == 401
