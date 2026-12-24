@@ -1,0 +1,182 @@
+"""Unit tests for the scripts that give CI its container images, and for the jobs that use them.
+
+`docker-mirror.sh` and `start-postgres.sh` run with stub `docker`, `sudo`, `systemctl` and `sleep`
+first on PATH, so no test reaches a daemon or a registry.
+"""
+
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[4]
+SCRIPTS = ROOT / "scripts" / "ci"
+WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+MIRROR = "https://mirror.gcr.io"
+
+needs_jq = pytest.mark.skipif(shutil.which("jq") is None, reason="the mirror script needs jq")
+needs_timeout = pytest.mark.skipif(
+    shutil.which("timeout") is None, reason="the pull runs through the host's `timeout`"
+)
+
+# `docker info` prints $STUB_MIRRORS and `docker exec` succeeds from call $STUB_READY_AT on.
+DOCKER_STUB = """#!/bin/sh
+echo "docker $*" >> "$STUB_LOG"
+case "$1" in
+  info) echo "$STUB_MIRRORS" ;;
+  exec) [ "$(grep -c '^docker exec' "$STUB_LOG")" -ge "$STUB_READY_AT" ] ;;
+  logs) echo "the last words of the server" ;;
+esac
+"""
+STUBS = {
+    "docker": DOCKER_STUB,
+    "sudo": '#!/bin/sh\nexec "$@"\n',
+    "systemctl": '#!/bin/sh\necho "systemctl $*" >> "$STUB_LOG"\n',
+    "sleep": "#!/bin/sh\nexit 0\n",
+}
+
+
+@pytest.fixture
+def stub_env(tmp_path: Path) -> dict[str, str]:
+    """Environment with the stubs first on PATH and the daemon's config in tmp_path."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in STUBS.items():
+        (bin_dir / name).write_text(body, encoding="utf-8")
+        (bin_dir / name).chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": str(bin_dir) + os.pathsep + os.environ["PATH"],
+        "STUB_LOG": str(tmp_path / "calls.log"),
+        "STUB_MIRRORS": f'["{MIRROR}/"]',
+        "STUB_READY_AT": "1",
+        "DOCKER_DAEMON_CONFIG": str(tmp_path / "docker" / "daemon.json"),
+    }
+    for name in STUBS:
+        assert shutil.which(name, path=env["PATH"]) == str(bin_dir / name), f"{name} is no stub"
+    return env
+
+
+def _run(env: dict[str, str], script: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Run one script of scripts/ci against the stubs."""
+    return subprocess.run(  # noqa: S603 - fixed argv, no shell; the commands it calls are stubs
+        [str(SCRIPTS / script), *args],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def _calls(env: dict[str, str]) -> list[str]:
+    """Return the commands the stubs were called with, in order."""
+    return Path(env["STUB_LOG"]).read_text(encoding="utf-8").splitlines()
+
+
+@needs_jq
+@pytest.mark.parametrize("existing", [None, {"exec-opts": ["native.cgroupdriver=cgroupfs"]}])
+def test_mirror_joins_the_settings_of_the_daemon(
+    stub_env: dict[str, str], existing: dict[str, Any] | None
+) -> None:
+    """GIVEN a daemon with or without a config, WHEN setting the mirror, THEN the other settings
+    stay and the daemon is reloaded, not restarted."""
+    config = Path(stub_env["DOCKER_DAEMON_CONFIG"])
+    if existing is not None:
+        config.parent.mkdir()
+        config.write_text(json.dumps(existing), encoding="utf-8")
+
+    result = _run(stub_env, "docker-mirror.sh")
+
+    assert result.returncode == 0, result.stderr
+    written = json.loads(config.read_text(encoding="utf-8"))
+    assert written == {**(existing or {}), "registry-mirrors": [MIRROR]}
+    systemctl = [call for call in _calls(stub_env) if call.startswith("systemctl")]
+    assert systemctl == ["systemctl reload docker"]
+
+
+@needs_jq
+def test_daemon_that_ignores_the_mirror_fails_the_step(stub_env: dict[str, str]) -> None:
+    """GIVEN a daemon that reports no mirror, WHEN setting it, THEN the script fails and says so."""
+    result = _run({**stub_env, "STUB_MIRRORS": "null"}, "docker-mirror.sh")
+
+    assert result.returncode == 1
+    assert "did not take the registry mirror" in result.stderr
+
+
+@needs_timeout
+def test_postgres_is_pulled_started_and_waited_for(stub_env: dict[str, str]) -> None:
+    """GIVEN a server that answers the third time, WHEN starting it, THEN the script waits for it."""
+    result = _run({**stub_env, "STUB_READY_AT": "3"}, "start-postgres.sh", "postgres:x", "some_db")
+
+    assert result.returncode == 0, result.stderr
+    pull, run, *checks = _calls(stub_env)
+    assert pull == "docker pull postgres:x"
+    assert run.startswith("docker run -d ")
+    assert run.endswith(" postgres:x")
+    assert "-p 5432:5432" in run
+    assert "POSTGRES_DB=some_db" in run
+    assert len(checks) == 3
+    assert all("pg_isready -q -h 127.0.0.1" in check for check in checks)
+
+
+@needs_timeout
+def test_postgres_that_never_answers_fails_with_its_log(stub_env: dict[str, str]) -> None:
+    """GIVEN a server that never answers, WHEN starting it, THEN the step fails and shows its log."""
+    result = _run({**stub_env, "STUB_READY_AT": "99"}, "start-postgres.sh", "postgres:x", "some_db")
+
+    assert result.returncode == 1
+    assert "did not answer" in result.stderr
+    assert "the last words of the server" in result.stderr
+
+
+def _jobs(workflow: Path) -> dict[str, Any]:
+    """Return the jobs of a workflow."""
+    yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
+    jobs: dict[str, Any] = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+    return jobs
+
+
+@pytest.mark.parametrize("workflow", WORKFLOWS, ids=lambda path: path.name)
+def test_no_job_has_an_image_pulled_before_its_first_step(workflow: Path) -> None:
+    """GIVEN a workflow, WHEN reading its jobs, THEN none has a `services:` or `container:` image,
+    which neither the mirror nor the retries reach."""
+    for name, job in _jobs(workflow).items():
+        assert "services" not in job, name
+        assert "container" not in job, name
+
+
+def test_the_mirror_is_set_before_the_first_docker_hub_image() -> None:
+    """GIVEN the jobs that use a Docker Hub image, WHEN reading their steps, THEN each sets the
+    mirror first."""
+    uses_an_image = re.compile(
+        r"start-postgres\.sh|/pull-image\.sh|docker build|check-prerender\.sh --docker"
+        r"|pytest tests/unit/"
+    )
+    found = set()
+    for workflow in WORKFLOWS:
+        for name, job in _jobs(workflow).items():
+            runs = [str(step.get("run", "")) for step in job.get("steps", [])]
+            users = [index for index, run in enumerate(runs) if uses_an_image.search(run)]
+            if not users:
+                continue
+            found.add(f"{workflow.name}:{name}")
+            mirrors = [index for index, run in enumerate(runs) if "docker-mirror.sh" in run]
+            assert mirrors, f"{workflow.name}: {name} sets no mirror"
+            assert mirrors[0] < users[0], f"{workflow.name}: {name} sets the mirror too late"
+
+    assert found == {
+        "ci.yml:python-tests",
+        "ci.yml:frontend-tests",
+        "ci.yml:backend-e2e",
+        "ci.yml:e2e-shard",
+        "dast.yml:dast",
+        "image-scan.yml:scan",
+        "regen-snapshots.yml:regen",
+        "semgrep.yml:semgrep",
+    }

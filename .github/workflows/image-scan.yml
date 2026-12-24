@@ -71,6 +71,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
       # --pull fetches the current base image, the one Railway's next build would get, rather
       # than whatever the runner happens to cache.
       - name: Build the image

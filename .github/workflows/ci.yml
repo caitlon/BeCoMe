@@ -279,6 +279,10 @@ jobs:
           timeout 30 docker info > /dev/null || { echo "::error::docker info failed or did not answer within 30 s; the nginx origin-lock tests would silently skip"; exit 1; }
           docker version --format 'Docker server {{.Server.Version}}'
 
+      # Those tests pull the nginx image from Docker Hub on first use.
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
       # --cov-fail-under lives here and not in pyproject's addopts on purpose: there it
       # would apply to every local run, so `pytest tests/unit/api/services/test_x.py`
       # would measure a few percent of the project and fail on the threshold rather than
@@ -354,6 +358,10 @@ jobs:
       - name: Check the build prerenders the public pages
         run: ./scripts/ci/check-prerender.sh
 
+      # The base images of the frontend image come from Docker Hub.
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
       - name: Check nginx serves the prerendered pages
         run: ./scripts/ci/check-prerender.sh --docker
 
@@ -371,21 +379,6 @@ jobs:
     needs: lint
     timeout-minutes: 15
 
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: become
-          POSTGRES_PASSWORD: become
-          POSTGRES_DB: become_e2e
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -393,6 +386,13 @@ jobs:
       # environment cannot select a live mail provider, a tracing key or a model host.
       - name: Pin the test environment
         run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' tests/test.env >> "$GITHUB_ENV"
+
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Start PostgreSQL
+        timeout-minutes: 15
+        run: scripts/ci/start-postgres.sh postgres:16-alpine become_e2e
 
       - uses: ./.github/actions/setup-python-uv
         with:
@@ -487,21 +487,6 @@ jobs:
       E2E_API_LOG: /tmp/become-e2e-api.log
       SECRET_KEY: test-secret-key-for-ci
 
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: become
-          POSTGRES_PASSWORD: become
-          POSTGRES_DB: become_test
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -510,6 +495,13 @@ jobs:
       # would starve the suite of the link it needs.
       - name: Pin the test environment
         run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' tests/test.env >> "$GITHUB_ENV"
+
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Start PostgreSQL
+        timeout-minutes: 15
+        run: scripts/ci/start-postgres.sh postgres:16-alpine become_test
 
       - uses: ./.github/actions/setup-python-uv
         with:
@@ -598,7 +590,7 @@ jobs:
 
       # Uploaded rather than echoed into the job log: it carries the raw activation
       # tokens the console sender prints. They are single-use, belong to @test.com
-      # accounts, and die with the job's Postgres service container, but there is no
+      # accounts, and die with the job's Postgres container, but there is no
       # reason to publish them when a downloaded artifact debugs the run just as well.
       - name: Upload API log
         if: failure()

@@ -61,21 +61,6 @@ jobs:
       E2E_API_LOG: /tmp/become-e2e-api.log
       SECRET_KEY: test-secret-key-for-ci
 
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_USER: become
-          POSTGRES_PASSWORD: become
-          POSTGRES_DB: become_test
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -83,6 +68,13 @@ jobs:
       # environment cannot select a live mail provider, a tracing key or a model host.
       - name: Pin the test environment
         run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' tests/test.env >> "$GITHUB_ENV"
+
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Start PostgreSQL
+        timeout-minutes: 15
+        run: scripts/ci/start-postgres.sh postgres:16-alpine become_test
 
       # No dependency cache: this job builds the branch it is dispatched on.
       - uses: ./.github/actions/setup-python-uv

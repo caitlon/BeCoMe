@@ -44,8 +44,8 @@ jobs:
       github.actor != 'dependabot[bot]' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
-    container:
-      image: semgrep/semgrep:1.182.1
+    env:
+      SEMGREP_IMAGE: semgrep/semgrep:1.182.1
     outputs:
       exit_code: ${{ steps.scan.outputs.exit_code }}
 
@@ -54,13 +54,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Pull the Semgrep image
+        timeout-minutes: 14
+        run: scripts/ci/pull-image.sh "$SEMGREP_IMAGE"
+
+      # The image runs from a step and is no job `container:`, because GitHub pulls that one
+      # before the mirror is set. Semgrep reads the pull request from the GITHUB_ variables and
+      # the event file, so both are passed in. The checkout belongs to the runner's user and the
+      # container runs as root: git accepts it at /src, the one path the image marks as safe.
       # A later step sees only success or failure, but exit code 1 (the scan blocks) differs
       # from any other non-zero code (the scan failed), so the code itself is passed on.
       - name: Run Semgrep
         id: scan
         run: |
           code=0
-          semgrep ci --json-output=semgrep.json || code=$?
+          mapfile -t names < <(compgen -e GITHUB_)
+          docker run --rm -v "$PWD:/src" -v "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro" \
+            -e CI -e SEMGREP_APP_TOKEN "${names[@]/#/--env=}" \
+            "$SEMGREP_IMAGE" semgrep ci --json-output=semgrep.json || code=$?
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
           exit "$code"
         env:

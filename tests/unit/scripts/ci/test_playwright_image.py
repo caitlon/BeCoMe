@@ -1,4 +1,6 @@
-"""Unit tests for `scripts/ci/playwright-image.sh pull`: the retry loop and its time limit.
+"""Unit tests for `scripts/ci/pull-image.sh`: the retry loop and its time limit.
+
+They run it through `scripts/ci/playwright-image.sh pull`, which hands it the image name.
 
 The real script runs with a stub `docker` and a stub `node` first on PATH, so no test pulls
 the 1 GB image. The repo's network guard does not see child processes, which is why every run
@@ -17,6 +19,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[4]
 SCRIPT = ROOT / "scripts" / "ci" / "playwright-image.sh"
+PULL_SCRIPT = ROOT / "scripts" / "ci" / "pull-image.sh"
 IMAGE = "mcr.microsoft.com/playwright:v1.65.2-noble"
 # Three attempts of 1 s limit and 1 s kill-after, no pauses, plus slack for process startup.
 WORST_CASE_SECONDS = 15
@@ -66,10 +69,10 @@ def stub_env(tmp_path: Path) -> dict[str, str]:
     env["PATH"] = str(bin_dir) + os.pathsep + os.environ["PATH"]
     env["STUB_DOCKER_LOG"] = str(tmp_path / "docker.log")
     env.update(
-        PLAYWRIGHT_PULL_ATTEMPTS="3",
-        PLAYWRIGHT_PULL_TIMEOUT="1",
-        PLAYWRIGHT_PULL_KILL_AFTER="1",
-        PLAYWRIGHT_PULL_PAUSE="0",
+        PULL_ATTEMPTS="3",
+        PULL_TIMEOUT="1",
+        PULL_KILL_AFTER="1",
+        PULL_PAUSE="0",
     )
     return env
 
@@ -155,7 +158,7 @@ def test_pause_grows_with_the_attempt_and_is_skipped_after_the_last(
     stub_env: dict[str, str],
 ) -> None:
     """GIVEN three failing attempts, WHEN pulling, THEN the pauses are 1 s and 2 s and none follows the last."""
-    result = _pull(stub_env, "fail fail fail", PLAYWRIGHT_PULL_PAUSE="1")
+    result = _pull(stub_env, "fail fail fail", PULL_PAUSE="1")
 
     out = result.process.stdout
     assert result.process.returncode == 1
@@ -168,7 +171,7 @@ def test_pause_grows_with_the_attempt_and_is_skipped_after_the_last(
 @needs_timeout
 def test_single_attempt_failure_does_not_pause(stub_env: dict[str, str]) -> None:
     """GIVEN one allowed attempt that fails, WHEN pulling, THEN the run fails without a retry pause."""
-    result = _pull(stub_env, "fail", PLAYWRIGHT_PULL_ATTEMPTS="1", PLAYWRIGHT_PULL_PAUSE="1")
+    result = _pull(stub_env, "fail", PULL_ATTEMPTS="1", PULL_PAUSE="1")
 
     assert result.process.returncode == 1
     assert len(result.docker_calls) == 1
@@ -195,9 +198,9 @@ def test_missing_timeout_is_refused_with_exit_2(stub_env: dict[str, str], tmp_pa
 
 
 def _script_default(name: str) -> int:
-    """Read the default of one `PLAYWRIGHT_PULL_<name>` knob from the script text."""
-    match = re.search(rf"\$\{{PLAYWRIGHT_PULL_{name}:-(\d+)\}}", SCRIPT.read_text(encoding="utf-8"))
-    assert match, f"no default for PLAYWRIGHT_PULL_{name} found in {SCRIPT.name}"
+    """Read the default of one `PULL_<name>` knob from the script text."""
+    match = re.search(rf"\$\{{PULL_{name}:-(\d+)\}}", PULL_SCRIPT.read_text(encoding="utf-8"))
+    assert match, f"no default for PULL_{name} found in {PULL_SCRIPT.name}"
     return int(match.group(1))
 
 
@@ -209,33 +212,38 @@ def _default_worst_case_seconds() -> int:
     return attempts * per_attempt + pauses
 
 
-def _pull_step_limits(workflow: Path) -> tuple[int, int]:
-    """Return the `timeout-minutes` of the "Pull Playwright image" step and of its job."""
+def _pull_step_limits(workflow: Path) -> list[tuple[str, int, int]]:
+    """Return the name, the `timeout-minutes` and the job's limit of every step that pulls."""
     yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     jobs: dict[str, Any] = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
-    holders = [
-        (job, step)
+    pulls = re.compile(r"/pull-image\.sh|playwright-image\.sh pull|start-postgres\.sh")
+    return [
+        (step["name"], step["timeout-minutes"], job["timeout-minutes"])
         for job in jobs.values()
         for step in job.get("steps", [])
-        if step.get("name") == "Pull Playwright image"
+        if pulls.search(str(step.get("run", "")))
     ]
-    assert len(holders) == 1, f"expected one Pull Playwright image step in {workflow.name}"
-    job, step = holders[0]
-    return step["timeout-minutes"], job["timeout-minutes"]
 
 
 def test_header_comment_states_the_computed_worst_case() -> None:
     """GIVEN the script defaults, WHEN comparing with the header comment, THEN the stated worst case matches."""
-    text = SCRIPT.read_text(encoding="utf-8")
+    text = PULL_SCRIPT.read_text(encoding="utf-8")
     match = re.search(r"default worst case is [^\n]*= (\d+) s", text)
     assert match, "the header comment no longer states the default worst case as `= <N> s`"
 
     assert int(match.group(1)) == _default_worst_case_seconds()
 
 
-@pytest.mark.parametrize("workflow_name", ["ci.yml", "regen-snapshots.yml"])
-def test_default_worst_case_fits_the_workflow_step_and_job_limits(workflow_name: str) -> None:
+@pytest.mark.parametrize(
+    ("workflow_name", "pulls"),
+    [("ci.yml", 3), ("dast.yml", 1), ("regen-snapshots.yml", 2), ("semgrep.yml", 1)],
+)
+def test_default_worst_case_fits_the_workflow_step_and_job_limits(
+    workflow_name: str, pulls: int
+) -> None:
     """GIVEN the script defaults, WHEN reading a workflow, THEN worst case < step limit <= job limit."""
-    step_minutes, job_minutes = _pull_step_limits(ROOT / ".github" / "workflows" / workflow_name)
+    steps = _pull_step_limits(ROOT / ".github" / "workflows" / workflow_name)
 
-    assert _default_worst_case_seconds() < step_minutes * 60 <= job_minutes * 60
+    assert len(steps) == pulls
+    for name, step_minutes, job_minutes in steps:
+        assert _default_worst_case_seconds() < step_minutes * 60 <= job_minutes * 60, name

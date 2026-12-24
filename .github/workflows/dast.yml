@@ -70,21 +70,6 @@ jobs:
       # `true` or `false`. It is empty on a scheduled run, which reads as false.
       CONTROL: ${{ inputs.control == true }}
 
-    services:
-      postgres:
-        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
-        env:
-          POSTGRES_USER: become
-          POSTGRES_PASSWORD: become  # pragma: allowlist secret
-          POSTGRES_DB: become_dast
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-        ports:
-          - 5432:5432
-
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -94,6 +79,15 @@ jobs:
       # activation link, and console prints it to the API log and sends nothing.
       - name: Pin the test environment
         run: grep -E '^[A-Za-z_][A-Za-z0-9_]*=' tests/test.env >> "$GITHUB_ENV"
+
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Start PostgreSQL
+        timeout-minutes: 15
+        run: >-
+          scripts/ci/start-postgres.sh
+          postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d become_dast
 
       # ZAP runs as uid 1000 and the runner as uid 1001, so the directories ZAP writes to
       # have to be open to both.
