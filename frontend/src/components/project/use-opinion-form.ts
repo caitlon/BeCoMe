@@ -62,7 +62,7 @@ const buildOpinionSchema = (t: Translate, scaleMin: number, scaleMax: number) =>
 
 type OpinionSchema = ReturnType<typeof buildOpinionSchema>;
 
-export type OpinionFormInput = z.input<OpinionSchema>;
+type OpinionFormInput = z.input<OpinionSchema>;
 export type OpinionFormOutput = z.output<OpinionSchema>;
 export type OpinionFormReturn = UseFormReturn<OpinionFormInput, unknown, OpinionFormOutput>;
 

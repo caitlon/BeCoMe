@@ -61,7 +61,6 @@ export function ThemeProvider({
   children,
   defaultTheme = "system",
   storageKey = "vite-ui-theme",
-  ...props
 }: ThemeProviderProps) {
   // While hydrating, the first render must match the server HTML, which was made
   // without a stored choice and without a colour-scheme preference, so it saw
@@ -146,18 +145,10 @@ export function ThemeProvider({
   }), [theme, resolvedTheme, handleSetTheme])
 
   return (
-    <ThemeProviderContext.Provider {...props} value={value}>
+    <ThemeProviderContext.Provider value={value}>
       {children}
     </ThemeProviderContext.Provider>
   )
 }
 
-export const useTheme = () => {
-  const context = useContext(ThemeProviderContext)
-
-  /* v8 ignore next 2 */
-  if (context === undefined)
-    throw new Error("useTheme must be used within a ThemeProvider")
-
-  return context
-}
+export const useTheme = () => useContext(ThemeProviderContext)

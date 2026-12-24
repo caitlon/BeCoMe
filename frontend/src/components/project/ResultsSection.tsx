@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { TriangleVisualization } from "./TriangleVisualization";
 import { OpinionLandscape } from "./OpinionLandscape";
 
-export interface ResultsSectionProps {
+interface ResultsSectionProps {
   result: CalculationResult | null;
   project: ProjectWithRole;
   showIndividual: boolean;
@@ -99,7 +99,6 @@ export const ResultsSection = ({
 
   return (
     <div className="space-y-6">
-      {/* Best Compromise */}
       <Card className="border-2 border-primary">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -166,7 +165,6 @@ export const ResultsSection = ({
         </CardContent>
       </Card>
 
-      {/* Arithmetic Mean & Median */}
       <Collapsible>
         <CollapsibleTrigger asChild>
           <Button
@@ -212,7 +210,6 @@ export const ResultsSection = ({
         </CollapsibleContent>
       </Collapsible>
 
-      {/* Confidence & Experts */}
       <Card>
         <CardContent className="pt-6">
           <div className="flex justify-between items-center mb-1">
@@ -233,7 +230,6 @@ export const ResultsSection = ({
         </CardContent>
       </Card>
 
-      {/* Visualization */}
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">{t("detail.visualization")}</CardTitle>

@@ -2,11 +2,10 @@ import { motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-// Three triangle forms to cycle through
 const triangleForms = [
-  { points: "60,160 180,60 300,160", peak: { cx: 180, cy: 60 }, centroid: 180 },
-  { points: "80,160 200,40 320,160", peak: { cx: 200, cy: 40 }, centroid: 200 },
-  { points: "100,160 220,50 340,160", peak: { cx: 220, cy: 50 }, centroid: 220 },
+  { points: "60,160 180,60 300,160", peak: { cx: 180, cy: 60 } },
+  { points: "80,160 200,40 320,160", peak: { cx: 200, cy: 40 } },
+  { points: "100,160 220,50 340,160", peak: { cx: 220, cy: 50 } },
 ];
 
 const smoothTransition = {
@@ -40,7 +39,6 @@ export function FuzzyTriangleSVG() {
     >
       <title id="fuzzy-triangle-title">{t("fuzzy.triangleVisualization")}</title>
       <desc id="fuzzy-triangle-desc">{t("a11y.triangleDesc")}</desc>
-      {/* Grid lines */}
       <defs>
         <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
           <rect
@@ -55,7 +53,6 @@ export function FuzzyTriangleSVG() {
       </defs>
       <rect width="400" height="200" fill="url(#grid)" />
       
-      {/* X-axis */}
       <line 
         x1="40" y1="160" x2="360" y2="160" 
         stroke="currentColor" 
@@ -63,7 +60,6 @@ export function FuzzyTriangleSVG() {
         strokeWidth="1"
       />
       
-      {/* Y-axis */}
       <line 
         x1="40" y1="160" x2="40" y2="20" 
         stroke="currentColor" 
@@ -71,13 +67,11 @@ export function FuzzyTriangleSVG() {
         strokeWidth="1"
       />
       
-      {/* Labels */}
       <text x="40" y="180" className="fill-muted-foreground text-xs">{t("fuzzy.lower")}</text>
       <text x="180" y="180" className="fill-muted-foreground text-xs">{t("fuzzy.peak")}</text>
       <text x="320" y="180" className="fill-muted-foreground text-xs">{t("fuzzy.upper")}</text>
       <text x="20" y="30" className="fill-muted-foreground text-xs">{t("fuzzy.membershipFunction")}</text>
       
-      {/* Dashed triangle outlines (all three forms, static) */}
       {triangleForms.map((form, index) => (
         <polygon
           key={form.points}
@@ -91,7 +85,6 @@ export function FuzzyTriangleSVG() {
         />
       ))}
       
-      {/* Main animated triangle */}
       <motion.polygon
         points={current.points}
         fill="currentColor"
@@ -105,7 +98,6 @@ export function FuzzyTriangleSVG() {
         transition={smoothTransition}
       />
       
-      {/* Peak marker */}
       <motion.circle
         r="4"
         fill="currentColor"
@@ -117,7 +109,6 @@ export function FuzzyTriangleSVG() {
         transition={smoothTransition}
       />
       
-      {/* Peak projection line */}
       <motion.line
         y1="160"
         stroke="currentColor"
@@ -126,8 +117,8 @@ export function FuzzyTriangleSVG() {
         strokeOpacity="0.4"
         initial={false}
         animate={{
-          x1: current.centroid,
-          x2: current.centroid,
+          x1: current.peak.cx,
+          x2: current.peak.cx,
           y2: current.peak.cy,
         }}
         transition={smoothTransition}

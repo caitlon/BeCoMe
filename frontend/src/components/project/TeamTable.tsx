@@ -16,7 +16,7 @@ import {
 import { Member, ProjectInvitation } from "@/types/api";
 import { formatDate } from "@/lib/formatDate";
 
-export interface TeamTableProps {
+interface TeamTableProps {
   members: Member[];
   pendingInvitations: ProjectInvitation[];
   isAdmin: boolean;

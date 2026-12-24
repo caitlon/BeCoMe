@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ProjectWithRole, Opinion, CalculationResult } from "@/types/api";
 import { scaleToX as scaleToXHelper, trianglePoints, type TriangleScale } from "./triangle-geometry";
 
-export interface TriangleVisualizationProps {
+interface TriangleVisualizationProps {
   result: CalculationResult;
   project: ProjectWithRole;
   showIndividual: boolean;
@@ -33,7 +33,6 @@ export const TriangleVisualization = ({
   return (
     <svg viewBox="0 0 400 200" className="w-full" aria-labelledby={resultsTitleId}>
       <title id={resultsTitleId}>{tCommon("a11y.resultsChartDesc")}</title>
-      {/* Axes */}
       <line
         x1="40"
         y1={baseY}
@@ -51,7 +50,6 @@ export const TriangleVisualization = ({
         strokeOpacity="0.2"
       />
 
-      {/* Scale labels */}
       <text
         x="40"
         y={baseY + 15}
@@ -71,7 +69,6 @@ export const TriangleVisualization = ({
         {project.scale_max}{project.scale_unit ? ` ${project.scale_unit}` : ""}
       </text>
 
-      {/* Individual opinions */}
       {showIndividual &&
         opinions.map((op) => (
           <polygon
@@ -85,7 +82,6 @@ export const TriangleVisualization = ({
           />
         ))}
 
-      {/* Arithmetic Mean */}
       <polygon
         points={trianglePoints(
           result.arithmetic_mean.lower,
@@ -102,7 +98,6 @@ export const TriangleVisualization = ({
         strokeDasharray="4,4"
       />
 
-      {/* Median */}
       <polygon
         points={trianglePoints(
           result.median.lower,
@@ -119,7 +114,6 @@ export const TriangleVisualization = ({
         strokeDasharray="4,4"
       />
 
-      {/* Best Compromise - Black/White (theme-aware) */}
       <polygon
         points={trianglePoints(
           result.best_compromise.lower,
@@ -135,7 +129,6 @@ export const TriangleVisualization = ({
         strokeWidth="2"
       />
 
-      {/* Centroid marker */}
       <line
         x1={scaleToX(result.best_compromise.centroid)}
         y1={baseY}

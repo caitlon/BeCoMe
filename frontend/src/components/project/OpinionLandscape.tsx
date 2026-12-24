@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ProjectWithRole, Opinion, CalculationResult } from "@/types/api";
 import { scaleToX as scaleToXHelper, type TriangleScale } from "./triangle-geometry";
 
-export interface OpinionLandscapeProps {
+interface OpinionLandscapeProps {
   result: CalculationResult;
   project: ProjectWithRole;
   opinions: Opinion[];
@@ -52,7 +52,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
         <title id={titleId}>{tFuzzy("a11y.landscapeChartDesc")}</title>
         <desc id={descId}>{description}</desc>
 
-        {/* Axis */}
         <line
           x1="40"
           y1={axisY}
@@ -62,7 +61,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           strokeOpacity="0.2"
         />
 
-        {/* Scale end labels */}
         <text
           x="40"
           y={axisY + 25}
@@ -82,7 +80,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           {project.scale_max}
         </text>
 
-        {/* Individual expert opinions */}
         {opinions.map((op) => (
           <circle
             key={op.id}
@@ -95,7 +92,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           />
         ))}
 
-        {/* Arithmetic Mean (Gamma) */}
         <line
           x1={meanX}
           y1={axisY - 10}
@@ -105,7 +101,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           strokeWidth="2"
         />
 
-        {/* Median (Omega) */}
         <line
           x1={medianX}
           y1={axisY - 10}
@@ -115,7 +110,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           strokeWidth="2"
         />
 
-        {/* Best Compromise */}
         <line
           x1={bestX}
           y1={axisY - 22}
@@ -143,7 +137,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
         </text>
       </svg>
 
-      {/* Legend */}
       <div className="flex gap-4 text-xs justify-center flex-wrap mt-3">
         <div className="flex items-center gap-1">
           <div className="w-2 h-2 rounded-full bg-muted-foreground/50" />

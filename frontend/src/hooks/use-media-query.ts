@@ -22,8 +22,8 @@ import * as React from "react";
 export function useMediaQuery(query: string): boolean {
   const subscribe = React.useCallback(
     (onStoreChange: () => void) => {
-      if (typeof globalThis.matchMedia !== "function") return () => {};
-      const mediaQuery = globalThis.matchMedia(query);
+      const mediaQuery = findMediaQueryList(query);
+      if (!mediaQuery) return () => {};
       mediaQuery.addEventListener("change", onStoreChange);
       return () => mediaQuery.removeEventListener("change", onStoreChange);
     },
@@ -32,14 +32,11 @@ export function useMediaQuery(query: string): boolean {
 
   return React.useSyncExternalStore(
     subscribe,
-    () => queryMatches(query),
+    () => findMediaQueryList(query)?.matches ?? false,
     () => false,
   );
 }
 
-function queryMatches(query: string): boolean {
-  if (typeof globalThis.matchMedia !== "function") {
-    return false;
-  }
-  return globalThis.matchMedia(query).matches;
+function findMediaQueryList(query: string): MediaQueryList | undefined {
+  return typeof globalThis.matchMedia === "function" ? globalThis.matchMedia(query) : undefined;
 }

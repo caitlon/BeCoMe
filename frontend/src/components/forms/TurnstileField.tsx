@@ -9,7 +9,6 @@ import {
   TurnstileAction,
   TurnstileApi,
 } from "@/lib/turnstile";
-import { cn } from "@/lib/utils";
 
 /** How long a press waits for the widget's token before it gives up. */
 const TOKEN_WAIT_MS = 15_000;
@@ -50,7 +49,6 @@ export interface TurnstileFieldHandle {
 interface TurnstileFieldProps {
   /** Which form this is, so the token it mints only opens that form's endpoint. */
   readonly action: TurnstileAction;
-  readonly className?: string;
   readonly ref?: React.Ref<TurnstileFieldHandle>;
 }
 
@@ -65,7 +63,7 @@ interface TurnstileFieldProps {
  * fixed at render time by Cloudflare, so changing either rebuilds the widget: the effect
  * drops the token on the way out and the new widget mints another.
  */
-function TurnstileField({ action, className, ref }: TurnstileFieldProps) {
+function TurnstileField({ action, ref }: TurnstileFieldProps) {
   const { t, i18n } = useTranslation("auth");
   const { resolvedTheme } = useTheme();
   const siteKey = getTurnstileSiteKey();
@@ -225,7 +223,7 @@ function TurnstileField({ action, className, ref }: TurnstileFieldProps) {
   }
 
   return (
-    <div className={cn("space-y-2", className)}>
+    <div className="space-y-2">
       <div ref={containerRef} />
       {failed && (
         <p role="alert" className="text-sm text-destructive">
