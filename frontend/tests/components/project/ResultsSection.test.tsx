@@ -12,6 +12,12 @@ import {
 
 vi.mock('framer-motion', () => framerMotionMock);
 
+vi.mock('@/components/visualizations/CentroidBarChart', () => ({
+  CentroidBarChart: ({ scaleMin, scaleMax, scaleUnit }: Record<string, unknown>) => (
+    <div data-testid="centroid-chart">{`${scaleMin} to ${scaleMax} ${scaleUnit}`}</div>
+  ),
+}));
+
 const setup = () => {
   const project = createProjectWithRole({ id: 'project-1', name: 'Test Project' });
   const opinions = [createOpinion({ user_id: 'other' })];
@@ -184,6 +190,16 @@ describe('ResultsSection - Results Display', () => {
 
     await user.click(checkbox);
     expect(setShowIndividual).toHaveBeenCalledWith(true);
+  });
+
+  it("gives the centroid chart the project's scale", async () => {
+    const { opinions } = setup();
+    const project = createProjectWithRole({ scale_min: -5, scale_max: 40, scale_unit: 'points' });
+
+    render(<ResultsSection result={createCalculationResult()} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
+    await userEvent.setup().click(screen.getByRole('tab', { name: /centroid/i }));
+
+    expect(screen.getByTestId('centroid-chart')).toHaveTextContent('-5 to 40 points');
   });
 
   it('renders visualization tabs (Landscape, Triangle, and Centroid)', () => {

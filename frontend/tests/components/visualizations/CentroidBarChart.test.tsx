@@ -33,6 +33,7 @@ vi.mock('recharts', async (importOriginal) => {
         data-ticks={JSON.stringify(ticks)}
         data-tick-fill={(tick as { fill: string }).fill}
         data-label={(label as { value: string } | undefined)?.value}
+        data-label-offset={(label as { offset: number } | undefined)?.offset}
         data-height={String(height)}
       />
     ),
@@ -200,7 +201,9 @@ describe('CentroidBarChart - axis', () => {
     { name: 'when the centroids are almost equal', centroids: [33.31, 33.34], scale: [0, 100], ticks: [33.3, 33.32, 33.34, 33.36] },
     { name: 'on a scale narrower than the padding', centroids: [0.5], scale: [0, 1], ticks: [0, 0.25, 0.5, 0.75, 1] },
     { name: 'on a scale below zero', centroids: [-48, -2], scale: [-50, 0], ticks: [-50, -40, -20, 0] },
-  ])('has round ticks inside the scale: $name', ({ centroids, scale, ticks }) => {
+    { name: 'at the upper end of a scale below zero', centroids: [-10, -2], scale: [-50, 0], ticks: [-15, -10, -5, 0] },
+    { name: 'above the scale, from an older opinion', centroids: [120, 130], scale: [0, 100], ticks: [115, 120, 125, 130] },
+  ])('has round ticks that stay on the scale: $name', ({ centroids, scale, ticks }) => {
     const axis = axisFor(centroids, scale[0], scale[1]);
 
     expect(axis.ticks).toEqual(ticks);
@@ -218,6 +221,8 @@ describe('CentroidBarChart - axis', () => {
 
     expect(label).toBe('CZK billion');
     expect(height).toBe(40);
+    // Below 4 the tails of letters such as "p" fall outside the drawing
+    expect(Number(screen.getByTestId('x-axis').dataset.labelOffset)).toBeGreaterThanOrEqual(4);
   });
 
   it('keeps the plain height when the scale has no unit', () => {

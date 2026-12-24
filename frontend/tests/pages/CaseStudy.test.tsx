@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { render, framerMotionMock } from '@tests/utils';
 import CaseStudy from '@/pages/CaseStudy';
+import { caseStudies } from '@/data/caseStudies';
 import i18n from '@/i18n';
 
 const { mockParams } = vi.hoisted(() => ({
@@ -204,10 +205,11 @@ describe('CaseStudy - Opinion Distribution', () => {
   it('draws a bar with a visible role for every expert', () => {
     render(<CaseStudy />);
 
-    const bars = screen.getAllByTestId('opinion-bar');
-    expect(bars).toHaveLength(22);
-    expect(within(bars[0]).getByText('Chairman')).not.toHaveClass('sr-only');
-    expect(within(bars[21]).getByText('Director of the Office of the Government')).toBeInTheDocument();
+    const labels = screen
+      .getAllByTestId('opinion-bar')
+      .map((bar) => bar.querySelector('[aria-hidden="true"]:not(.sr-only)')?.textContent);
+    expect(labels).toHaveLength(22);
+    expect(labels).toEqual(caseStudies.find(({ id }) => id === 'budget')!.opinions.map(({ role }) => role));
   });
 
   it('puts the range and the best proposal at their places on the scale', () => {

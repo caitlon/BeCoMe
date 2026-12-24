@@ -83,16 +83,27 @@ function usePrefersReducedMotion(): boolean {
   return globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Round ticks around the centroids. The first and the last one bound the axis, inside the scale. */
+/**
+ * Round ticks around the centroids. The first and the last one bound the axis, inside the scale.
+ *
+ * An opinion older than the guard on scale changes can lie outside the scale; the axis then reaches it.
+ */
 function axisTicks(centroids: number[], scaleMin: number, scaleMax: number): number[] {
-  const clamp = (value: number) => Math.min(Math.max(value, scaleMin), scaleMax);
   const min = centroids[0] ?? scaleMin;
   const max = centroids[centroids.length - 1] ?? scaleMax;
+  const low = Math.min(scaleMin, min);
+  const high = Math.max(scaleMax, max);
+  const clamp = (value: number) => Math.min(Math.max(value, low), high);
   const padding = (max - min) * 0.15 || 5;
+  const start = clamp(min - padding);
   const end = clamp(max + padding);
-  const ticks = getNiceTickValues([clamp(min - padding), end], 5, true, "snap125");
-  // The library always returns five ticks, so more than one can lie at or past the end of the data.
-  const used = ticks.filter((_, index) => index === 0 || ticks[index - 1] < end);
+  const ticks = getNiceTickValues([start, end], 5, true, "snap125");
+  // The library always returns five ticks, so some of them can lie wholly outside the data.
+  const used = ticks.filter(
+    (_, index) =>
+      (index === 0 || ticks[index - 1] < end) &&
+      (index === ticks.length - 1 || ticks[index + 1] > start),
+  );
   return [...new Set(used.map(clamp))];
 }
 
@@ -162,7 +173,7 @@ export function CentroidBarChart({
                 ? {
                     value: scaleUnit,
                     position: "insideBottomRight",
-                    offset: 0,
+                    offset: 4,
                     fontSize: 11,
                     fill: AXIS_COLOR,
                   }
