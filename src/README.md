@@ -145,9 +145,10 @@ an ordinal scale.
 
 ```python
 from src.interpreters.likert_interpreter import LikertDecisionInterpreter
+from src.models.fuzzy_number import FuzzyTriangleNumber
 
 interpreter = LikertDecisionInterpreter()
-decision = interpreter.interpret(result.best_compromise)
+decision = interpreter.interpret(FuzzyTriangleNumber(60.0, 75.0, 90.0))
 print(decision.likert_value)  # 75
 print(decision.decision_text)  # "Rather agree"
 ```
