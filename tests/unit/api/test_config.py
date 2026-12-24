@@ -1,5 +1,6 @@
 """Tests for application configuration."""
 
+import json
 from typing import ClassVar
 
 import pytest
@@ -560,6 +561,66 @@ class TestProductionInvariants:
         # WHEN/THEN
         with pytest.raises(ValidationError, match="frontend_base_url"):
             Settings()
+
+    @pytest.mark.parametrize("setting", ["cors_origins", "frontend_base_url"])
+    @pytest.mark.parametrize(
+        "host",
+        [
+            "LOCALHOST",
+            "localhost.",
+            "127.0.0.1",
+            "127.0.0.1.",
+            "127.0.0.2",
+            "[::1]",
+            "[0:0:0:0:0:0:0:1]",
+            "[::ffff:127.0.0.1]",
+        ],
+    )
+    def test_rejects_every_spelling_of_loopback_in_production(
+        self, monkeypatch, tmp_path, setting, host
+    ):
+        """
+        GIVEN a production profile where one setting names this machine in some spelling
+        WHEN Settings is constructed
+        THEN validation fails and names that setting
+        """
+        # GIVEN
+        url = f"http://{host}:5173"
+        set_prod_env(monkeypatch, tmp_path)
+        monkeypatch.setenv(setting.upper(), f'["{url}"]' if setting == "cors_origins" else url)
+
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match=f"{setting} must"):
+            Settings()
+
+    def test_rejects_a_cors_origin_without_a_host_in_production(self, monkeypatch, tmp_path):
+        """
+        GIVEN a production profile whose only CORS origin lacks its scheme, so it has no host
+        WHEN Settings is constructed
+        THEN validation fails, since no browser sends such an origin
+        """
+        # GIVEN
+        set_prod_env(monkeypatch, tmp_path, CORS_ORIGINS='["app.example.com"]')
+
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match="cors_origins must"):
+            Settings()
+
+    def test_accepts_a_loopback_cors_origin_beside_a_remote_one(self, monkeypatch, tmp_path):
+        """
+        GIVEN a production profile with a loopback and a remote CORS origin
+        WHEN Settings is constructed
+        THEN it is valid, because one remote origin is enough
+        """
+        # GIVEN
+        origins = ["http://localhost:3000", "https://app.example.com"]
+        set_prod_env(monkeypatch, tmp_path, CORS_ORIGINS=json.dumps(origins))
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert settings.cors_origins == origins
 
     @pytest.mark.parametrize(
         ("variable", "value"),
