@@ -63,8 +63,9 @@ everyone. You can have two answers running at once, so when several tabs are ope
 finish. Otherwise try again in a few minutes. There is also an hourly ceiling on all users together.
 Once it is reached, the assistant stays busy until that hour is over.
 
-**The assistant is temporarily unavailable.** The model is not responding. Outside a project, the
-same message appears when the assistant is switched off on the server. Try again in a few minutes.
+**The assistant is temporarily unavailable.** The model, or a service it needs, is not responding.
+Outside a project, the same message appears when the assistant is switched off on the server. Try
+again in a few minutes.
 
 **This project is not available.** The project was deleted, or you are no longer a member. The
 message offers two buttons. **Ask without the project** switches to the **Method and app** panel,

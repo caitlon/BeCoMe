@@ -1426,7 +1426,7 @@ class TestMessageLimit:
         """
         GIVEN a global ceiling of one message per hour, spent by one user
         WHEN a second user, with a budget of one message, sends their first message
-        THEN it is 503 with the fixed unavailable body and a Retry-After within the hour,
+        THEN it is 503 with the busy body and a Retry-After within the hour,
             not 429, the turn slot was given back, and that user's own message was given
             back too (their next turn, past a fresh ceiling, is 200)
         """
