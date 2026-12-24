@@ -31,6 +31,10 @@ type CreateProjectFormData = {
   scale_unit: string;
 };
 
+// An empty input holds "", which Number() alone would read as 0.
+const requiredNumber = (message: string) =>
+  z.preprocess((value) => (value === "" ? undefined : value), z.coerce.number(message));
+
 interface CreateProjectModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -104,8 +108,8 @@ export function CreateProjectModal({
               t("create.validation.descriptionMaxLength", { max: DESCRIPTION_MAX_LENGTH })
             )
             .optional(),
-          scale_min: z.number(t("create.validation.numberRequired")),
-          scale_max: z.number(t("create.validation.numberRequired")),
+          scale_min: requiredNumber(t("create.validation.numberRequired")),
+          scale_max: requiredNumber(t("create.validation.numberRequired")),
           scale_unit: z
             .string()
             .max(50, t("create.validation.unitMaxLength")),
@@ -122,7 +126,7 @@ export function CreateProjectModal({
     handleSubmit,
     reset,
     formState: { errors },
-  } = useForm<CreateProjectFormData>({
+  } = useForm<z.input<typeof createProjectSchema>, unknown, CreateProjectFormData>({
     resolver: zodResolver(createProjectSchema),
     mode: "onTouched",
     defaultValues: {
@@ -198,7 +202,7 @@ export function CreateProjectModal({
                 type="number"
                 placeholder={t("create.scaleMinPlaceholder")}
                 error={errors.scale_min}
-                {...register("scale_min", { valueAsNumber: true })}
+                {...register("scale_min")}
               />
               <ScaleField
                 id={`${scaleId}-max`}
@@ -206,7 +210,7 @@ export function CreateProjectModal({
                 type="number"
                 placeholder={t("create.scaleMaxPlaceholder")}
                 error={errors.scale_max}
-                {...register("scale_max", { valueAsNumber: true })}
+                {...register("scale_max")}
               />
               <ScaleField
                 id={`${scaleId}-unit`}
