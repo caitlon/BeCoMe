@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@tests/utils'
+import { act, render, screen, waitFor } from '@tests/utils'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
 import { DeleteConfirmModal } from '@/components/modals/DeleteConfirmModal'
