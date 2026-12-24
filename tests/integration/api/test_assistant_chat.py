@@ -2578,7 +2578,7 @@ class TestNoTransactionAcrossTheTurn:
 class TestGetAssistantUser:
     """The caller lookup gives its database connection back as soon as the user is loaded."""
 
-    def test_the_session_is_released_and_the_loaded_fields_stay_readable(self):
+    def test_the_session_is_released_and_the_loaded_fields_stay_readable(self, test_engine):
         """
         GIVEN a stored user and an empty user cache, so the lookup reads the database
         WHEN the dependency resolves the caller
@@ -2586,29 +2586,28 @@ class TestGetAssistantUser:
             read correctly without beginning another one
         """
         # GIVEN
-        with sqlite_engine() as engine:
-            stored = User(
-                email="lookup@example.com",
-                hashed_password="not-a-real-hash",  # pragma: allowlist secret
-                first_name="Lookup",
-                last_name="Caller",
-            )
-            with Session(engine) as seeding:
-                seeding.add(stored)
-                seeding.commit()
-                user_id = stored.id
-            token = create_access_token(user_id)
+        stored = User(
+            email="lookup@example.com",
+            hashed_password="not-a-real-hash",  # pragma: allowlist secret
+            first_name="Lookup",
+            last_name="Caller",
+        )
+        with Session(test_engine) as seeding:
+            seeding.add(stored)
+            seeding.commit()
+            user_id = stored.id
+        token = create_access_token(user_id)
 
-            with Session(engine) as session:
-                # WHEN
-                user = asyncio.run(
-                    deps.get_assistant_user(
-                        token, session, InMemoryRevocationStore(), InMemoryUserCache()
-                    )
+        with Session(test_engine) as session:
+            # WHEN
+            user = asyncio.run(
+                deps.get_assistant_user(
+                    token, session, InMemoryRevocationStore(), InMemoryUserCache()
                 )
-                released = not session.in_transaction()
-                fields = (user.id, user.email, user.first_name, user.last_name)
-                still_released = not session.in_transaction()
+            )
+            released = not session.in_transaction()
+            fields = (user.id, user.email, user.first_name, user.last_name)
+            still_released = not session.in_transaction()
 
         # THEN
         assert released

@@ -5,7 +5,6 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
 from sqlmodel import Session, select
 
 from api.auth.password import hash_password, verify_password
@@ -14,6 +13,7 @@ from api.db.utils import utc_now
 from api.exceptions import InvalidResetTokenError, ResetTokenExpiredError
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
 from api.services.password_reset_service import PasswordResetService
+from tests.shared.database import foreign_keys_off
 
 
 def _hash(raw: str) -> str:
@@ -270,16 +270,15 @@ class TestResetPassword:
         THEN InvalidResetTokenError is raised
         """
         # GIVEN a row the foreign key refuses: an account deleted after its token was read
-        session.exec(text("PRAGMA foreign_keys=OFF"))
         raw = "orphan-token-value"
-        session.add(
-            PasswordResetToken(
-                user_id=uuid4(),
-                token_hash=_hash(raw),
-                expires_at=utc_now() + timedelta(hours=1),
+        with foreign_keys_off(session):
+            session.add(
+                PasswordResetToken(
+                    user_id=uuid4(),
+                    token_hash=_hash(raw),
+                    expires_at=utc_now() + timedelta(hours=1),
+                )
             )
-        )
-        session.commit()
         service = PasswordResetService(session)
 
         # WHEN/THEN

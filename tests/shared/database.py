@@ -6,7 +6,7 @@ from typing import Any
 
 from sqlalchemy import Engine, event
 from sqlalchemy.pool import StaticPool
-from sqlmodel import SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine
 
 import api.db.models  # noqa: F401 - registers the tables that create_all makes
 
@@ -39,3 +39,18 @@ def sqlite_engine(url: str = "sqlite://", **options: Any) -> Iterator[Engine]:
         yield engine
     finally:
         engine.dispose()
+
+
+@contextmanager
+def foreign_keys_off(session: Session) -> Iterator[None]:
+    """Let a test store a row that points at nothing, and enforce the keys again afterwards.
+
+    SQLite ignores the pragma inside a transaction, so the rows are committed first.
+
+    :param session: Session on an engine of :func:`sqlite_engine`, with no transaction open.
+    :return: Context manager.
+    """
+    session.connection().exec_driver_sql("PRAGMA foreign_keys=OFF")
+    yield
+    session.commit()
+    session.connection().exec_driver_sql("PRAGMA foreign_keys=ON")
