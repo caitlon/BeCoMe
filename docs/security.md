@@ -1447,7 +1447,9 @@ every project the user still admins, either transferring it to another member or
 and the account is removed only once every owned project has one. That keeps one person's
 erasure from silently taking a whole panel's opinions with it. The same operation removes
 everything stored under the account's prefix in object storage, so erasure covers stored media
-too, a photo uploaded while the deletion runs included.
+too, a photo uploaded while the deletion runs included. A storage failure is logged and does not
+stop the deletion; `scripts/remove_unused_photos.py`, run by an operator, then finds and removes
+what stayed.
 
 The user's opinions in projects they do not own go with the account through the foreign-key
 cascade, and each of those projects gets its result recalculated in the same transaction, or

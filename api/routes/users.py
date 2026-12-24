@@ -536,8 +536,8 @@ def delete_current_user(
     _discard_account_files(storage_service, user_id)
 
     last_key = service.delete_user(current_user, calculation_service)
-    # By its key as well: an upload that committed while this request ran is not in the listing,
-    # and the photo goes even when the listing failed.
+    # By its key as well: an upload that committed while this request ran may not be in the
+    # listing, and the photo goes even when the listing failed.
     _discard_photo(storage_service, last_key)
 
     # M2: revoke the deleted user's tokens so the account cannot outlive its data
