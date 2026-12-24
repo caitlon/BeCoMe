@@ -265,6 +265,7 @@ def _check_and_store_photo(
         # The row may hold either key, so neither object is deleted.
         raise
     except Exception:
+        user_service.release_connection()
         _discard_photo(storage_service, photo_key)
         raise
     if replaced is None:
@@ -518,7 +519,7 @@ def delete_current_user(
     email = current_user.email
     photo_key = current_user.photo_url
     # The bucket is asked next, so the connection goes back to the pool first.
-    service.session.close()
+    service.release_connection()
 
     # Remove the profile photo blob so erasure also covers object storage (GDPR Art. 17).
     _discard_photo(storage_service, photo_key)

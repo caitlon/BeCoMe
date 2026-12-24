@@ -31,6 +31,14 @@ class BaseService:
         """
         return self._session
 
+    def release_connection(self) -> None:
+        """Close the session, so that its connection goes back to the pool before a slow wait.
+
+        Commit first: what is not committed is rolled back. Loaded objects are detached with
+        the columns they have, and the next query takes a connection again.
+        """
+        self._session.close()
+
     def _save_and_refresh(self, obj: T) -> T:
         """Save object to database and refresh from DB.
 

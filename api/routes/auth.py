@@ -12,7 +12,6 @@ from typing import Annotated
 from fastapi import APIRouter, Cookie, Depends, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import OAuth2PasswordRequestForm
-from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
 from api.auth.cookies import (
@@ -102,6 +101,7 @@ from api.schemas.auth import (
     VerifyEmailRequest,
 )
 from api.schemas.validators import UNENCODABLE_TEXT, validate_encodable
+from api.services.base import BaseService
 from api.services.email.base import EmailSender
 from api.services.email.exceptions import EmailSendError
 from api.services.email_policy import EmailAddressPolicy
@@ -184,22 +184,22 @@ def _may_mail(throttle: EmailSendThrottle, email: str, *, created: bool) -> bool
     return throttle.allow(email)
 
 
-async def _send_quietly(send: Awaitable[None], session: Session, event: str) -> None:
-    """Close the session, then await a transactional send and swallow a provider failure.
+async def _send_quietly(send: Awaitable[None], service: BaseService, event: str) -> None:
+    """Release the connection, then await a transactional send and swallow a provider failure.
 
     The endpoints that mail an unauthenticated address answer identically whether or
     not an email went out. Letting a provider error through would undo that: the caller
     would learn that a send was attempted, and therefore that the address has an
     account.
 
-    The send can take seconds, so the session is closed first and its connection goes back to
-    the pool. The caller has committed its writes, and must read no ORM object afterwards.
+    The send can take seconds, so the connection goes back to the pool first. The caller has
+    committed its writes, and must read no ORM object afterwards.
 
     :param send: The pending send coroutine.
-    :param session: The request's database session.
+    :param service: A service on the request's session.
     :param event: Structured log event name to record on failure.
     """
-    await run_in_threadpool(session.close)
+    await run_in_threadpool(service.release_connection)
     try:
         await send
     except EmailSendError:
@@ -285,7 +285,7 @@ async def register(
                 email_service.send_email_verification(
                     to_email=data.email, verify_url=verify_url, language=language
                 ),
-                verification.session,
+                verification,
                 "verification_email_failed",
             )
     elif throttle.allow(data.email):
@@ -299,7 +299,7 @@ async def register(
                 reset_url=f"{frontend}/forgot-password",
                 language=language,
             ),
-            verification.session,
+            verification,
             "registration_notice_email_failed",
         )
 
@@ -607,7 +607,7 @@ async def resend_verification(
             email_service.send_email_verification(
                 to_email=data.email, verify_url=verify_url, language=language
             ),
-            service.session,
+            service,
             "verification_email_failed",
         )
 
@@ -754,7 +754,7 @@ async def forgot_password(
                 email_service.send_password_reset(
                     to_email=data.email, reset_url=reset_url, language=language
                 ),
-                service.session,
+                service,
                 "password_reset_email_failed",
             )
 

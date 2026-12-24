@@ -33,6 +33,7 @@ from api.services.export import result_export_service
 from api.services.export.data import ReportLang
 from api.services.export.labels import ResultLabels, get_labels
 from api.services.storage.base import StorageService
+from api.services.user_cache import get_user_cache
 from tests.integration.api.conftest import (
     auth_header,
     build_test_app,
@@ -271,6 +272,15 @@ class TestBucketCalls:
         assert response.status_code == 204
         assert calls == [("delete", 0)]
 
+    def test_deleting_an_account_without_a_project(self, pool_client, account_with_photo):
+        """No project step commits here, so the route itself releases the connection."""
+        token, calls = account_with_photo
+
+        response = delete_account(pool_client, token)
+
+        assert response.status_code == 204
+        assert calls == [("delete", 0)]
+
     def test_deleting_an_account_with_an_owned_project(self, pool_client, account_with_photo):
         """The project steps are committed, then the photo goes with no connection out."""
         # GIVEN
@@ -289,8 +299,8 @@ class TestBucketCalls:
 
 @pytest.mark.parametrize("route", ["password change", "account deletion"])
 def test_no_connection_is_held_while_redis_is_asked(pool_client, engine, monkeypatch, route):
-    """The attempts counter and the session cutoff can wait for Redis; the pool does not."""
-    # GIVEN a throttle and a revocation store that record what is held when they are asked
+    """The attempts counter, the session cutoff and the user cache can wait for Redis."""
+    # GIVEN the three of them recording what is held when they are asked
     token = register_and_login(pool_client, _ADDRESS)
     project = create_project(pool_client, token)
     held: list[int] = []
@@ -299,6 +309,7 @@ def test_no_connection_is_held_while_redis_is_asked(pool_client, engine, monkeyp
         held.append(engine.pool.checkedout())
         return True
 
+    monkeypatch.setattr(get_user_cache(), "invalidate", record)
     throttle = MagicMock(spec=LoginThrottle)
     throttle.reserve.side_effect = throttle.reset.side_effect = record
     pool_client.app.dependency_overrides[get_current_password_throttle] = lambda: throttle
@@ -320,7 +331,7 @@ def test_no_connection_is_held_while_redis_is_asked(pool_client, engine, monkeyp
 
     # THEN
     assert response.status_code == 204
-    assert held == [0, 0, 0]
+    assert held == [0, 0, 0, 0]
 
 
 class _SendRecorder:

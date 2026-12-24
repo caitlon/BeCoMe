@@ -53,9 +53,12 @@ class UserService(BaseService):
     def _invalidate_cache(self, user_id: UUID) -> None:
         """Drop the cached snapshot for ``user_id`` when a cache is configured.
 
+        The change is committed by then, and the cache can wait for Redis.
+
         :param user_id: ID of the user whose cached snapshot should be dropped.
         """
         if self._user_cache is not None:
+            self.release_connection()
             self._user_cache.invalidate(user_id)
 
     def _lock_user(self, user_id: UUID, *, key_share: bool) -> User | None:
