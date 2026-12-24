@@ -26,6 +26,10 @@ interface ResultsSectionProps {
   project: ProjectWithRole;
   showIndividual: boolean;
   setShowIndividual: (v: boolean) => void;
+  chart: string;
+  setChart: (v: string) => void;
+  showCalculations: boolean;
+  setShowCalculations: (v: boolean) => void;
   opinions: Opinion[];
   /** The result request failed; shown instead of the empty state while there is no result. */
   loadFailed?: boolean;
@@ -37,6 +41,10 @@ export const ResultsSection = ({
   project,
   showIndividual,
   setShowIndividual,
+  chart,
+  setChart,
+  showCalculations,
+  setShowCalculations,
   opinions,
   loadFailed = false,
   onRetry,
@@ -165,7 +173,7 @@ export const ResultsSection = ({
         </CardContent>
       </Card>
 
-      <Collapsible>
+      <Collapsible open={showCalculations} onOpenChange={setShowCalculations}>
         <CollapsibleTrigger asChild>
           <Button
             variant="ghost"
@@ -239,7 +247,7 @@ export const ResultsSection = ({
           <CardTitle className="text-lg">{t("detail.visualization")}</CardTitle>
         </CardHeader>
         <CardContent>
-          <Tabs defaultValue="landscape" className="space-y-4">
+          <Tabs value={chart} onValueChange={setChart} className="space-y-4">
             <TabsList className="w-full">
               <TabsTrigger value="landscape" className="flex-1">
                 {t("detail.vizTab.landscape")}

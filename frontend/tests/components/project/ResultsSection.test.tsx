@@ -1,9 +1,10 @@
+import { type ComponentProps, useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import i18n from '@/i18n';
-import { ResultsSection } from '@/components/project';
+import { ResultsSection as Section } from '@/components/project';
 import {
   createProjectWithRole,
   createOpinion,
@@ -17,6 +18,15 @@ vi.mock('@/components/visualizations/CentroidBarChart', () => ({
     <div data-testid="centroid-chart">{`${scaleMin} to ${scaleMax} ${scaleUnit}`}</div>
   ),
 }));
+
+type PageState = 'chart' | 'setChart' | 'showCalculations' | 'setShowCalculations';
+
+/** The section with the state that the project page holds for it. */
+const ResultsSection = (props: Omit<ComponentProps<typeof Section>, PageState>) => {
+  const [chart, setChart] = useState('landscape');
+  const [showCalculations, setShowCalculations] = useState(false);
+  return <Section {...props} {...{ chart, setChart, showCalculations, setShowCalculations }} />;
+};
 
 const setup = () => {
   const project = createProjectWithRole({ id: 'project-1', name: 'Test Project' });

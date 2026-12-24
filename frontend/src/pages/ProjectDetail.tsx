@@ -81,6 +81,10 @@ const ProjectDetail = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [teamOpen, setTeamOpen] = useState(true);
+  // Crossing the breakpoint mounts the columns anew, so what the reader has opened is held here.
+  const [openTab, setOpenTab] = useState("opinions");
+  const [chart, setChart] = useState("landscape");
+  const [showCalculations, setShowCalculations] = useState(false);
   const [showIndividual, setShowIndividual] = useState(false);
   const [profileMember, setProfileMember] = useState<Member | null>(null);
 
@@ -352,6 +356,10 @@ const ProjectDetail = () => {
         project={project}
         showIndividual={showIndividual}
         setShowIndividual={setShowIndividual}
+        chart={chart}
+        setChart={setChart}
+        showCalculations={showCalculations}
+        setShowCalculations={setShowCalculations}
         opinions={opinions}
         loadFailed={resultQuery.isError || (resultQuery.isPending && resultQuery.errorUpdatedAt > 0)}
         onRetry={() => void resultQuery.refetch()}
@@ -501,7 +509,7 @@ const ProjectDetail = () => {
           </>
         ) : (
           /* Mobile - Tabs */
-          <Tabs defaultValue="opinions" className="space-y-6">
+          <Tabs value={openTab} onValueChange={setOpenTab} className="space-y-6">
             <TabsList className="w-full">
               <TabsTrigger value="opinions" className="flex-1">
                 {t("detail.opinions")}

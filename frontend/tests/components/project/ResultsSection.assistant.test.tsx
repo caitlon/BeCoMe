@@ -25,6 +25,10 @@ async function renderResults() {
       project={createProjectWithRole({ id: 'project-42' })}
       showIndividual={false}
       setShowIndividual={vi.fn()}
+      chart="landscape"
+      setChart={vi.fn()}
+      showCalculations={false}
+      setShowCalculations={vi.fn()}
       opinions={[createOpinion()]}
     />
   );
