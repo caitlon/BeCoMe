@@ -76,6 +76,19 @@ def test_the_summary_is_optional(monkeypatch, capsys):
     assert "1.0 of its 2 minutes" in capsys.readouterr().out
 
 
+@pytest.mark.parametrize("limit", ["0", "-5", "ten"])
+def test_a_limit_that_is_no_number_of_minutes_is_refused(limit):
+    """
+    GIVEN a limit of zero, below zero or in words
+    WHEN the time of a job is checked
+    THEN the script ends with the status for bad arguments
+    """
+    with pytest.raises(SystemExit) as ended:
+        check.main(["--started", "0", "--limit-minutes", limit])
+
+    assert ended.value.code == 2
+
+
 def test_ci_checks_the_job_against_its_own_limit():
     """
     GIVEN the job `python-tests` of ci.yml
@@ -90,5 +103,5 @@ def test_ci_checks_the_job_against_its_own_limit():
 
     assert limit == checked
     assert len(limit) == 1
-    first_step = job.split("\n    steps:\n")[1].split("- name:")[1]
+    first_step = re.split(r"^      - ", job.split("\n    steps:\n")[1], flags=re.M)[1]
     assert "JOB_STARTED=$(date +%s)" in first_step

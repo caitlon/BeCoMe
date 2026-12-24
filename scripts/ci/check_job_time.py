@@ -24,19 +24,6 @@ from pathlib import Path
 WARN_SHARE = 0.5
 
 
-def report(seconds: float, limit_minutes: int) -> tuple[str, bool]:
-    """Compare the time a job has taken with its limit.
-
-    :param seconds: The time since the first step of the job
-    :param limit_minutes: The ``timeout-minutes`` of the job
-    :return: The line to print, and whether the job took more than half of the limit
-    """
-    minutes = seconds / 60
-    share = minutes / limit_minutes
-    line = f"The job took {minutes:.1f} of its {limit_minutes} minutes ({share:.0%})"
-    return line, share > WARN_SHARE
-
-
 def main(argv: list[str]) -> int:
     """Report the time of the running job.
 
@@ -50,8 +37,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--limit-minutes", type=int, required=True, help="its timeout-minutes")
     parser.add_argument("--summary", type=Path, help="Markdown file that gets the line")
     args = parser.parse_args(argv)
+    if args.limit_minutes < 1:
+        parser.error("--limit-minutes must be at least 1")
 
-    line, over = report(time.time() - args.started, args.limit_minutes)
+    minutes = (time.time() - args.started) / 60
+    share = minutes / args.limit_minutes
+    over = share > WARN_SHARE
+    line = f"The job took {minutes:.1f} of its {args.limit_minutes} minutes ({share:.0%})"
     if over:
         line += ". Find what made it grow before the limit stops it"
         print(f"::warning title=Past half of the time limit::{line}")
