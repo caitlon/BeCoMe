@@ -1,3 +1,4 @@
+import { createRef } from 'react'
 import { render, screen } from '@tests/utils'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
@@ -60,6 +61,14 @@ describe('FormField', () => {
     await user.type(screen.getByLabelText('Email'), 'test@example.com')
 
     expect(handleChange).toHaveBeenCalled()
+  })
+
+  it('hands its ref to the input', () => {
+    const ref = createRef<HTMLInputElement>()
+
+    render(<FormField ref={ref} label="Email" name="email" />)
+
+    expect(ref.current).toBe(screen.getByLabelText('Email'))
   })
 })
 
@@ -188,5 +197,13 @@ describe('FormTextarea', () => {
     const textarea = screen.getByLabelText('Description')
     expect(textarea).toHaveAttribute('id')
     expect(textarea.id).toBeTruthy()
+  })
+
+  it('hands its ref to the textarea', () => {
+    const ref = createRef<HTMLTextAreaElement>()
+
+    render(<FormTextarea ref={ref} label="Description" name="description" />)
+
+    expect(ref.current).toBe(screen.getByLabelText('Description'))
   })
 })

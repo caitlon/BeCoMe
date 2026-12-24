@@ -42,65 +42,57 @@ function FormFieldWrapper({ label, error, description, fieldId, children }: Form
   );
 }
 
-interface FormFieldProps extends React.InputHTMLAttributes<HTMLInputElement> {
+interface FormFieldProps extends React.ComponentProps<"input"> {
   readonly label: string;
   readonly error?: FieldError;
   readonly description?: string;
 }
 
-const FormField = React.forwardRef<HTMLInputElement, FormFieldProps>(
-  ({ label, error, description, id, className, name, ...props }, ref) => {
-    const reactId = React.useId();
-    const fieldId = id ?? name ?? reactId;
-    const errorId = `${fieldId}-error`;
-    const descriptionId = `${fieldId}-description`;
+function FormField({ label, error, description, id, className, name, ...props }: Readonly<FormFieldProps>) {
+  const reactId = React.useId();
+  const fieldId = id ?? name ?? reactId;
+  const errorId = `${fieldId}-error`;
+  const descriptionId = `${fieldId}-description`;
 
-    return (
-      <FormFieldWrapper label={label} error={error} description={description} fieldId={fieldId}>
-        <Input
-          ref={ref}
-          id={fieldId}
-          name={name}
-          aria-describedby={getDescribedBy(error, errorId, description, descriptionId)}
-          aria-invalid={!!error}
-          className={cn(error && "border-destructive", className)}
-          {...props}
-        />
-      </FormFieldWrapper>
-    );
-  }
-);
-FormField.displayName = "FormField";
+  return (
+    <FormFieldWrapper label={label} error={error} description={description} fieldId={fieldId}>
+      <Input
+        id={fieldId}
+        name={name}
+        aria-describedby={getDescribedBy(error, errorId, description, descriptionId)}
+        aria-invalid={!!error}
+        className={cn(error && "border-destructive", className)}
+        {...props}
+      />
+    </FormFieldWrapper>
+  );
+}
 
 interface FormTextareaProps
-  extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
+  extends React.ComponentProps<"textarea"> {
   readonly label: string;
   readonly error?: FieldError;
   readonly description?: string;
 }
 
-const FormTextarea = React.forwardRef<HTMLTextAreaElement, FormTextareaProps>(
-  ({ label, error, description, id, className, name, ...props }, ref) => {
-    const reactId = React.useId();
-    const fieldId = id ?? name ?? reactId;
-    const errorId = `${fieldId}-error`;
-    const descriptionId = `${fieldId}-description`;
+function FormTextarea({ label, error, description, id, className, name, ...props }: Readonly<FormTextareaProps>) {
+  const reactId = React.useId();
+  const fieldId = id ?? name ?? reactId;
+  const errorId = `${fieldId}-error`;
+  const descriptionId = `${fieldId}-description`;
 
-    return (
-      <FormFieldWrapper label={label} error={error} description={description} fieldId={fieldId}>
-        <Textarea
-          ref={ref}
-          id={fieldId}
-          name={name}
-          aria-describedby={getDescribedBy(error, errorId, description, descriptionId)}
-          aria-invalid={!!error}
-          className={cn(error && "border-destructive", className)}
-          {...props}
-        />
-      </FormFieldWrapper>
-    );
-  }
-);
-FormTextarea.displayName = "FormTextarea";
+  return (
+    <FormFieldWrapper label={label} error={error} description={description} fieldId={fieldId}>
+      <Textarea
+        id={fieldId}
+        name={name}
+        aria-describedby={getDescribedBy(error, errorId, description, descriptionId)}
+        aria-invalid={!!error}
+        className={cn(error && "border-destructive", className)}
+        {...props}
+      />
+    </FormFieldWrapper>
+  );
+}
 
 export { FormField, FormTextarea };

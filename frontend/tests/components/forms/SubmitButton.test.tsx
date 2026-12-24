@@ -1,3 +1,4 @@
+import { createRef } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -116,5 +117,13 @@ describe('SubmitButton', () => {
     render(<SubmitButton isLoading>Submit</SubmitButton>);
 
     expect(screen.getByRole('button')).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('hands its ref to the button', () => {
+    const ref = createRef<HTMLButtonElement>();
+
+    render(<SubmitButton ref={ref}>Submit</SubmitButton>);
+
+    expect(ref.current).toBe(screen.getByRole('button'));
   });
 });
