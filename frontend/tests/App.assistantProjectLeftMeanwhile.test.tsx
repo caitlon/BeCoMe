@@ -3,12 +3,14 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { createUser } from '@tests/factories/user';
 import { deferred, type Deferred } from '@tests/support/deferred';
 import { settleImports } from '@tests/support/lazy-chunk';
+import { projectRows } from '@tests/support/project-rows';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 import { framerMotionMock } from '@tests/utils';
 
 // The real App, router and AuthProvider around stand-ins for the landing page, the transport and
 // the panel. The project was left or deleted while the tab was closed, so no message about it
-// arrives: the tab reads the project list once a session starts.
+// arrives: the tab reads the project list once a session starts, and again when the person comes
+// back to it.
 const transport = vi.hoisted(() => ({
   getCurrentUser: vi.fn(),
   getProjects: vi.fn(),
@@ -78,9 +80,22 @@ const reached: Record<Panel, () => number> = {
 
 const store = (...keys: string[]) => keys.forEach((key) => window.sessionStorage.setItem(key, '[]'));
 const stored = (key: string) => window.sessionStorage.getItem(key) !== null;
-const listOf = (...ids: string[]) => ids.map((id) => ({ id }));
-const manyProjects = (count: number) =>
-  listOf(...Array.from({ length: count }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`));
+const listOf = (...ids: string[]) => ids.map((id) => ({ id, cursor: `after-${id}` }));
+const FIVE_MINUTES = 5 * 60_000;
+
+// Only Date is faked, so the clock stands still until a test moves it.
+const later = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+type Return = 'visibilitychange' | 'focus';
+
+/** What the browser tells a tab the person switches to, or away from. */
+async function comeBack(event: Return = 'visibilitychange', state: DocumentVisibilityState = 'visible') {
+  const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state);
+  await act(async () => {
+    (event === 'focus' ? window : document).dispatchEvent(new Event(event));
+  });
+  visibility.mockRestore();
+}
 
 async function renderApp(state: Panel = 'is on screen') {
   mockPageAndPanel(state);
@@ -120,11 +135,13 @@ describe('a project left or deleted while the tab was closed', () => {
     panel.threw = 0;
     panel.chunkFailed = 0;
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['Date'] });
   });
 
   afterEach(() => {
     otherTab.close();
     consoleError.mockRestore();
+    vi.useRealTimers();
     window.sessionStorage.clear();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -160,28 +177,35 @@ describe('a project left or deleted while the tab was closed', () => {
     expect(keys.filter(stored)).toEqual(keys);
   });
 
-  it.each([
-    { count: 100, outcome: 'keeps', kept: true },
-    { count: 99, outcome: 'erases', kept: false },
-  ])('$outcome an unlisted conversation when the list holds $count projects', async ({ count, kept }) => {
-    store(GONE);
-    const list = holdTheList();
+  it('reads every page: a project listed on the second stays, one listed on none goes', async () => {
+    store(KEPT, GONE);
+    transport.getProjects
+      .mockResolvedValueOnce(projectRows(100))
+      .mockResolvedValueOnce(listOf(KEPT_ID));
+
     await renderApp();
 
-    await answer(list, manyProjects(count));
-
-    expect(stored(GONE)).toBe(kept);
+    await waitFor(() => expect(stored(GONE)).toBe(false));
+    expect(stored(KEPT)).toBe(true);
+    expect(transport.getProjects.mock.calls).toEqual([
+      [{ limit: 100 }],
+      [{ limit: 100, cursor: 'cursor-99' }],
+    ]);
   });
 
-  it('erases nothing when the list cannot be read', async () => {
+  it.each([
+    { page: 'first', pagesBefore: [] },
+    { page: 'second', pagesBefore: [projectRows(100)] },
+  ])('erases nothing when the $page page cannot be read', async ({ pagesBefore }) => {
     store(GONE);
+    pagesBefore.forEach((rows) => transport.getProjects.mockResolvedValueOnce(rows));
     const list = holdTheList();
     await renderApp();
 
     const { NetworkError } = await import('@/lib/errors');
     await act(async () => list.reject(new NetworkError()));
 
-    expect(transport.getProjects).toHaveBeenCalledOnce();
+    expect(transport.getProjects).toHaveBeenCalledTimes(pagesBefore.length + 1);
     expect(stored(GONE)).toBe(true);
   });
 
@@ -224,5 +248,108 @@ describe('a project left or deleted while the tab was closed', () => {
     await answer(list, []);
 
     expect(stored(GONE)).toBe(true);
+  });
+
+  describe('when the person comes back to the tab', () => {
+    /** A session that found both projects listed; the next list no longer holds GONE. */
+    async function removedWhileOpen() {
+      store(KEPT, GONE);
+      transport.getProjects.mockResolvedValue(listOf(KEPT_ID, GONE_ID));
+      const view = await renderApp();
+      transport.getProjects.mockResolvedValue(listOf(KEPT_ID));
+      return view;
+    }
+
+    it.each<Return>(['visibilitychange', 'focus'])(
+      'erases the conversation of a project the user was removed from, on %s',
+      async (event) => {
+        await removedWhileOpen();
+        later(FIVE_MINUTES);
+
+        await comeBack(event);
+
+        expect(stored(GONE)).toBe(false);
+        expect(stored(KEPT)).toBe(true);
+        expect(transport.getProjects).toHaveBeenCalledTimes(2);
+      }
+    );
+
+    it.each([
+      { when: 'the tab becomes hidden', state: 'hidden', after: FIVE_MINUTES },
+      { when: 'the last look is under five minutes old', state: 'visible', after: FIVE_MINUTES - 1 },
+    ] as const)('asks nothing when $when', async ({ state, after }) => {
+      await removedWhileOpen();
+      later(after);
+
+      await comeBack('visibilitychange', state);
+
+      expect(transport.getProjects).toHaveBeenCalledOnce();
+      expect(stored(GONE)).toBe(true);
+    });
+
+    it.each([
+      { failure: 'a network failure', errorName: 'NetworkError', requests: 3, kept: false },
+      { failure: 'a server error', errorName: 'ServerError', requests: 2, kept: true },
+    ] as const)('after $failure makes $requests requests in all', async ({ errorName, requests, kept }) => {
+      await removedWhileOpen();
+      const errors = await import('@/lib/errors');
+      transport.getProjects.mockRejectedValueOnce(new errors[errorName]());
+      later(FIVE_MINUTES);
+
+      await comeBack();
+      await comeBack();
+
+      expect(transport.getProjects).toHaveBeenCalledTimes(requests);
+      expect(stored(GONE)).toBe(kept);
+    });
+
+    it('asks nothing while no project conversation is stored, and does not count that as a look', async () => {
+      store(GENERAL);
+      await renderApp();
+
+      await comeBack();
+      expect(transport.getProjects).not.toHaveBeenCalled();
+      store(GONE);
+      await comeBack();
+
+      expect(stored(GONE)).toBe(false);
+    });
+
+    it('asks nothing once the person has signed out', async () => {
+      await removedWhileOpen();
+      await act(async () => otherTab.postMessage({ type: 'signed-out' }));
+      store(GONE);
+      later(FIVE_MINUTES);
+
+      await comeBack();
+
+      expect(transport.getProjects).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      { clock: 'has not moved', step: 0 },
+      { clock: 'was set back', step: -60_000 },
+    ])('looks at once when the person signs in again and the clock $clock', async ({ step }) => {
+      await removedWhileOpen();
+      await act(async () => otherTab.postMessage({ type: 'signed-out' }));
+      store(GONE);
+      later(step);
+
+      await act(async () => otherTab.postMessage({ type: 'signed-in' }));
+
+      await waitFor(() => expect(stored(GONE)).toBe(false));
+    });
+
+    it('asks nothing once the app is gone', async () => {
+      const view = await removedWhileOpen();
+      view.unmount();
+
+      later(FIVE_MINUTES);
+      await comeBack('visibilitychange');
+      later(FIVE_MINUTES);
+      await comeBack('focus');
+
+      expect(transport.getProjects).toHaveBeenCalledOnce();
+    });
   });
 });

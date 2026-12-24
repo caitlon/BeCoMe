@@ -12,10 +12,7 @@ from api.pagination import MAX_PAGE_SIZE, ListCursor, PaginationParams
 
 _ROW = UUID("0f8fad5b-d9cb-469f-a165-70867728950e")
 
-_PROJECT_LIST_CHECK = (
-    Path(__file__).resolve().parents[3]
-    / "frontend/src/components/assistant/projects-left-meanwhile.ts"
-)
+_PROJECT_LIST_READER = Path(__file__).resolve().parents[3] / "frontend/src/lib/all-projects.ts"
 
 
 class TestPaginationParams:
@@ -82,11 +79,11 @@ class TestListCursor:
 
 def test_the_web_app_asks_for_no_more_projects_than_one_page_holds():
     """
-    GIVEN the web app takes a project list shorter than the limit it asked for as complete
+    GIVEN the web app takes a page shorter than the limit it asked for as the last one
     WHEN that limit is read from its TypeScript source
-    THEN one page can hold it, so the API never shortens a full list to look complete
+    THEN one page can hold it, so the API never shortens a full page to look like the last
     """
-    source = _PROJECT_LIST_CHECK.read_text(encoding="utf-8")
+    source = _PROJECT_LIST_READER.read_text(encoding="utf-8")
 
     declared = re.findall(r"^const PROJECT_LIST_LIMIT = (\d+);$", source, re.MULTILINE)
 
