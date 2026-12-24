@@ -1,15 +1,17 @@
 """Tests for exception handlers."""
 
 import asyncio
+import io
 import json
 import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi import FastAPI, status
+from fastapi import FastAPI, UploadFile, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from api.exceptions import (
     AccountHasOwnedProjectsError,
@@ -876,6 +878,33 @@ class TestRequestValidationErrorHandler:
         error = json.loads(response.body)["detail"][0]
         assert error["input"] == {"name": r"a\ud800b", r"k\udfff": [text, r"\ud83d"]}
         assert error["loc"] == ["body", r"x\ud800"]
+
+    @pytest.mark.parametrize("upload", [StarletteUploadFile, UploadFile])
+    @pytest.mark.parametrize(
+        ("filename", "expected"),
+        [("photo.png", "photo.png"), ("a\ud800b", r"a\ud800b"), (None, "")],
+        ids=["name", "surrogate", "no-name"],
+    )
+    def test_upload_is_named_by_its_file_name(self, upload, filename, expected):
+        """
+        GIVEN a validation error whose rejected input holds an uploaded file, alone or nested
+        WHEN request_validation_error_handler runs
+        THEN each upload is written as its file name and nothing else of it is in the body
+        """
+        # GIVEN
+        file = upload(io.BytesIO(b"file content"), filename=filename)
+        errors = [
+            {"type": "string_type", "loc": ("body", "a"), "msg": "m", "input": file},
+            {"type": "string_type", "loc": ("body", "b"), "msg": "m", "input": {"k": [file]}},
+        ]
+
+        # WHEN
+        response = request_validation_error_handler(MagicMock(), RequestValidationError(errors))
+
+        # THEN
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        detail = json.loads(response.body)["detail"]
+        assert [error["input"] for error in detail] == [expected, {"k": [expected]}]
 
     @pytest.mark.parametrize("value", ["abc", "P\u0159\u00edklad \U0001f600 \\ud800"])
     def test_ordinary_error_body_matches_fastapi_default(self, value):
