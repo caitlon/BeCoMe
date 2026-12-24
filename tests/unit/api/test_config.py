@@ -1153,7 +1153,6 @@ _LANGSMITH_LIBRARY_SWITCHES = [
 _LANGSMITH_RUNS_ENDPOINTS = ["LANGSMITH_RUNS_ENDPOINTS", "LANGCHAIN_RUNS_ENDPOINTS"]
 _FAKE_KEY = "ovh-test-key"  # pragma: allowlist secret
 _DEPLOYED_DATABASE_URL = DEPLOY_SETTINGS["database_url"]
-_DEPLOYED_MIGRATION_URL = DEPLOY_SETTINGS["migration_database_url"]
 _VECTOR_PASSWORD = "vec-reader-pw"  # pragma: allowlist secret
 _VECTOR_URL = (
     f"postgresql+psycopg://corpus_reader:{_VECTOR_PASSWORD}@corpus-db.railway.internal:5432"
