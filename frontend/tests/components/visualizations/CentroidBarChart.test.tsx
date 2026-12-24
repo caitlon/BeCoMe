@@ -119,6 +119,17 @@ describe('CentroidBarChart', () => {
     expect(legend?.textContent).toContain(result.arithmetic_mean.centroid.toFixed(1));
   });
 
+  it('defines the four series colours in one style rule', () => {
+    const { container } = render(<CentroidBarChart opinions={opinions} result={result} />);
+
+    const css = container.querySelector('style')?.textContent ?? '';
+    expect(css.match(/\{/g)).toHaveLength(1);
+    expect(css).toContain('--color-centroid: hsl(var(--primary));');
+    expect(css).toContain('--color-mean: hsl(var(--chart-mean));');
+    expect(css).toContain('--color-median: hsl(var(--chart-median));');
+    expect(css).toContain('--color-compromise: hsl(var(--primary));');
+  });
+
   it('enables accessibilityLayer on ScatterChart', () => {
     render(<CentroidBarChart opinions={opinions} result={result} />);
 
