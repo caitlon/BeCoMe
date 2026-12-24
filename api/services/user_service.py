@@ -288,11 +288,16 @@ class UserService(BaseService):
     ) -> bool:
         """Say whether the row shows the change of a failed commit (a gone row: a removal does).
 
+        The row is read under the lock, because the server can still be applying a commit
+        whose connection was lost: an unlocked read would show the old key.
+
         :raises PhotoKeyUnconfirmedError: If the database cannot answer
         """
         try:
             self._session.close()
-            written = self.read_photo_key(user_id) == photo_key
+            row = self._lock_user(user_id, key_share=True)
+            written = (row.photo_url if row else None) == photo_key
+            self._session.close()
         except SQLAlchemyError:
             logger.error(
                 "Photo key could not be confirmed",
@@ -345,5 +350,6 @@ class UserService(BaseService):
         except SQLAlchemyError as error:
             if not self._commit_went_through(user_id, photo_key, previous_key, error):
                 raise
-        self._invalidate_cache(user_id)
+        finally:
+            self._invalidate_cache(user_id)
         return PhotoReplacement(user=user, previous_key=previous_key)

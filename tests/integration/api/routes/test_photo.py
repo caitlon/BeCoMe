@@ -622,12 +622,18 @@ class TestPhotoUpload:
         email = "commit-raises@example.com"
         headers = auth_header(register_and_login(client, email))
         _upload(client, headers)
-        read_back = UserService.read_photo_key if readable else MagicMock(side_effect=LOST)
+        read_row, reads = UserService._lock_user, []
+
+        def read_or_lose(*args: object, **kwargs: bool) -> object:
+            reads.append(args)
+            if len(reads) > 1 and not readable:
+                raise LOST
+            return read_row(*args, **kwargs)
 
         # WHEN
         with (
             patch.object(Session, "commit", _lost_commit(written)),
-            patch.object(UserService, "read_photo_key", read_back),
+            patch.object(UserService, "_lock_user", read_or_lose),
         ):
             quiet = TestClient(client.app, raise_server_exceptions=False)
             response = _upload(quiet, headers, NEW_JPEG_BYTES)
