@@ -8,6 +8,7 @@ from api.schemas.auth import (
     LoginResponse,
     RefreshTokenRequest,
     RegisterRequest,
+    ResendVerificationRequest,
     ResetPasswordRequest,
     UpdateUserRequest,
     UserResponse,
@@ -416,6 +417,23 @@ class TestCredentialFieldsStayOutOfRepr:
         assert "user@example.com" in rendered
         assert request.password == "SecurePass123!"
 
+    def test_resend_verification_request_hides_password(self):
+        """
+        GIVEN a request for a new activation link carrying a password
+        WHEN the model is repr'd
+        THEN the password value is absent while the email is still shown
+        """
+        # GIVEN
+        request = ResendVerificationRequest(email="user@example.com", password="SecurePass123!")
+
+        # WHEN
+        rendered = repr(request)
+
+        # THEN
+        assert "SecurePass123!" not in rendered
+        assert "user@example.com" in rendered
+        assert request.password == "SecurePass123!"
+
     def test_change_password_request_hides_both_passwords(self):
         """
         GIVEN a password-change request
@@ -535,6 +553,7 @@ class TestLengthIsCheckedBeforeTheContent:
             (RegisterRequest, "password", "a" * 129, "string_too_long"),
             (ChangePasswordRequest, "new_password", "abc", "string_too_short"),
             (ResetPasswordRequest, "new_password", "abc", "string_too_short"),
+            (ResendVerificationRequest, "password", "abc", "string_too_short"),
             (RegisterRequest, "first_name", "", "string_too_short"),
             (RegisterRequest, "last_name", "1" * 101, "string_too_long"),
         ],
