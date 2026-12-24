@@ -6,8 +6,9 @@ set -euo pipefail
 # The daemon then asks Google's public mirror of Docker Hub first and Docker Hub itself when
 # the mirror fails or does not have the image. This covers every later `docker pull`,
 # `docker run` and `docker build` of the job, base images included. Image names and digests
-# stay as they are written: a digest is checked whichever source answered, and the mirror
-# looks a tag up on Docker Hub. Images of other registries are not affected.
+# stay as they are written. A digest is checked whichever source answered; a tag that has just
+# moved can arrive from the mirror a little later than from Docker Hub. Images of other
+# registries are not affected.
 #
 # GitHub starts `services:` and `container:` images before the first step, so they never see
 # this setting. A job that needs a Docker Hub image starts it from a step after this one.
@@ -22,7 +23,9 @@ CONFIG="${DOCKER_DAEMON_CONFIG:-/etc/docker/daemon.json}"
 
 current="{}"
 if [ -s "$CONFIG" ]; then current="$(sudo cat "$CONFIG")"; fi
-updated="$(jq --arg mirror "$MIRROR" '."registry-mirrors" = [$mirror]' <<< "$current")"
+updated="$(jq --arg mirror "$MIRROR" \
+  '."registry-mirrors" = [$mirror] + (."registry-mirrors" // [] | map(select(. != $mirror)))' \
+  <<< "$current")"
 sudo mkdir -p "$(dirname "$CONFIG")"
 sudo tee "$CONFIG" <<< "$updated" > /dev/null
 sudo systemctl reload docker

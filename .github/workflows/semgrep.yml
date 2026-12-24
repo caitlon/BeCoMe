@@ -45,7 +45,8 @@ jobs:
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
     env:
-      SEMGREP_IMAGE: semgrep/semgrep:1.182.1
+      # The scan gets a token, so the image is pinned by digest: neither source can swap it.
+      SEMGREP_IMAGE: semgrep/semgrep:1.182.1@sha256:451b3d875c00dac7ed5db5293e584a07de11449a409c10b3c2d2652f429630b6
     outputs:
       exit_code: ${{ steps.scan.outputs.exit_code }}
 
@@ -71,7 +72,7 @@ jobs:
         id: scan
         run: |
           code=0
-          mapfile -t names < <(compgen -e GITHUB_)
+          names=($(compgen -e GITHUB_))
           docker run --rm -v "$PWD:/src" -v "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro" \
             -e CI -e SEMGREP_APP_TOKEN "${names[@]/#/--env=}" \
             "$SEMGREP_IMAGE" semgrep ci --json-output=semgrep.json || code=$?

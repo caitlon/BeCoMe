@@ -31,6 +31,7 @@ case "$1" in
   info) echo "$STUB_MIRRORS" ;;
   exec) [ "$(grep -c '^docker exec' "$STUB_LOG")" -ge "$STUB_READY_AT" ] ;;
   logs) echo "the last words of the server" ;;
+  run) exit "${STUB_RUN_EXIT:-0}" ;;
 esac
 """
 STUBS = {
@@ -80,12 +81,22 @@ def _calls(env: dict[str, str]) -> list[str]:
 
 
 @needs_jq
-@pytest.mark.parametrize("existing", [None, {"exec-opts": ["native.cgroupdriver=cgroupfs"]}])
+@pytest.mark.parametrize(
+    ("existing", "mirrors"),
+    [
+        (None, [MIRROR]),
+        ({"exec-opts": ["native.cgroupdriver=cgroupfs"]}, [MIRROR]),
+        (
+            {"registry-mirrors": ["https://other.example", MIRROR]},
+            [MIRROR, "https://other.example"],
+        ),
+    ],
+)
 def test_mirror_joins_the_settings_of_the_daemon(
-    stub_env: dict[str, str], existing: dict[str, Any] | None
+    stub_env: dict[str, str], existing: dict[str, Any] | None, mirrors: list[str]
 ) -> None:
-    """GIVEN a daemon with or without a config, WHEN setting the mirror, THEN the other settings
-    stay and the daemon is reloaded, not restarted."""
+    """GIVEN a daemon with or without a config, WHEN setting the mirror, THEN it comes first, the
+    other settings and mirrors stay, and the daemon is reloaded, not restarted."""
     config = Path(stub_env["DOCKER_DAEMON_CONFIG"])
     if existing is not None:
         config.parent.mkdir()
@@ -95,7 +106,7 @@ def test_mirror_joins_the_settings_of_the_daemon(
 
     assert result.returncode == 0, result.stderr
     written = json.loads(config.read_text(encoding="utf-8"))
-    assert written == {**(existing or {}), "registry-mirrors": [MIRROR]}
+    assert written == {**(existing or {}), "registry-mirrors": mirrors}
     systemctl = [call for call in _calls(stub_env) if call.startswith("systemctl")]
     assert systemctl == ["systemctl reload docker"]
 
@@ -155,8 +166,8 @@ def test_the_mirror_is_set_before_the_first_docker_hub_image() -> None:
     """GIVEN the jobs that use a Docker Hub image, WHEN reading their steps, THEN each sets the
     mirror first."""
     uses_an_image = re.compile(
-        r"start-postgres\.sh|/pull-image\.sh|docker build|check-prerender\.sh --docker"
-        r"|pytest tests/unit/"
+        r"start-postgres\.sh|/pull-image\.sh|docker (?:build|buildx|compose|pull|run)"
+        r"|check-prerender\.sh --docker|pytest tests/unit/"
     )
     found = set()
     for workflow in WORKFLOWS:
@@ -180,3 +191,44 @@ def test_the_mirror_is_set_before_the_first_docker_hub_image() -> None:
         "regen-snapshots.yml:regen",
         "semgrep.yml:semgrep",
     }
+
+
+@pytest.mark.parametrize("scan_exit", ["0", "1", "2"])
+def test_semgrep_gets_the_pull_request_and_its_exit_code_is_passed_on(
+    stub_env: dict[str, str], tmp_path: Path, scan_exit: str
+) -> None:
+    """GIVEN the step that scans, WHEN it runs, THEN the container gets the checkout, the event
+    file, the GITHUB_ variables and the token by name, and the step ends with its exit code."""
+    job = _jobs(ROOT / ".github" / "workflows" / "semgrep.yml")["semgrep"]
+    [step] = [step for step in job["steps"] if step.get("id") == "scan"]
+    output = tmp_path / "output"
+    env = {
+        **{name: value for name, value in stub_env.items() if not name.startswith("GITHUB_")},
+        "STUB_RUN_EXIT": scan_exit,
+        "SEMGREP_IMAGE": job["env"]["SEMGREP_IMAGE"],
+        "SEMGREP_APP_TOKEN": "the-token-itself",
+        "GITHUB_ACTIONS": "true",
+        "GITHUB_EVENT_PATH": "/event.json",
+        "GITHUB_OUTPUT": str(output),
+    }
+
+    result = subprocess.run(  # noqa: S603 - the step's own script; docker is a stub
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", step["run"]],  # noqa: S607
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+    assert result.returncode == int(scan_exit), result.stderr
+    assert output.read_text(encoding="utf-8") == f"exit_code={scan_exit}\n"
+    [call] = _calls(stub_env)
+    assert f"-v {tmp_path.resolve()}:/src " in call
+    assert "-v /event.json:/event.json:ro " in call
+    assert "-e SEMGREP_APP_TOKEN " in call
+    assert "the-token-itself" not in call
+    assert "--env=GITHUB_ACTIONS " in call
+    assert "--env=GITHUB_EVENT_PATH " in call
+    assert call.endswith(f" {env['SEMGREP_IMAGE']} semgrep ci --json-output=semgrep.json")

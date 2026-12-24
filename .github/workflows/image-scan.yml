@@ -75,7 +75,8 @@ jobs:
         run: scripts/ci/docker-mirror.sh
 
       # --pull fetches the current base image, the one Railway's next build would get, rather
-      # than whatever the runner happens to cache.
+      # than whatever the runner happens to cache. Through the mirror a tag that has just moved
+      # can come a little later.
       - name: Build the image
         env:
           CONTEXT: ${{ matrix.context }}
