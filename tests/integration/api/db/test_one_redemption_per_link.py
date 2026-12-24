@@ -8,14 +8,14 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future, ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import Engine, create_engine, event, text
 from sqlmodel import Session, col, select
 
 from api.auth.password import hash_password, verify_password
-from api.db.models import PasswordResetToken, User
+from api.db.models import EmailVerificationToken, PasswordResetToken, User
 from api.exceptions import InvalidResetTokenError, InvalidVerificationTokenError
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
 from api.services.password_reset_service import PasswordResetService
@@ -203,7 +203,10 @@ class TestOneLiveResetLink:
         with ThreadPoolExecutor(max_workers=2) as executor:
             one = executor.submit(run_first)
             try:
-                assert paused.wait(timeout=20), "the first request never paused"
+                while not paused.wait(timeout=0.05):
+                    if one.done():
+                        one.result()  # raises what stopped it
+                        raise AssertionError("the first request ended without its pause")
                 two = executor.submit(run_second)
                 self._wait_until_blocked_or_done(engine, two)
             finally:
@@ -238,6 +241,38 @@ class TestOneLiveResetLink:
 
         # THEN
         assert self._unused_hashes(pg_engine) == [hash_token(later.result().split("token=")[1])]
+
+    def test_a_request_does_not_hold_up_other_rows_of_the_account(self, pg_engine, pg_session):
+        """
+        GIVEN a request for a reset link that has written its token and not committed
+        WHEN an activation link is written for the same account
+        THEN it does not wait: a row that only refers to the account needs no turn
+        """
+        # GIVEN
+        user, token = self._account(pg_session)
+        activation = EmailVerificationToken(
+            user_id=user.id,
+            token_hash=hash_token("activation"),
+            hashed_password="hash",  # pragma: allowlist secret
+            first_name="Live",
+            last_name="Owner",
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+
+        def first(session: Session, pause: Callable[[], None]) -> None:
+            event.listen(session, "after_flush", lambda *_: pause())
+            PasswordResetService(session).create_reset_token(self.EMAIL)
+
+        def second(session: Session) -> list[str]:
+            session.add(activation)
+            session.commit()
+            return self._unused_hashes(pg_engine)
+
+        # WHEN
+        _, live_when_written = self._overlap(pg_engine, first, second)
+
+        # THEN the first request had not committed yet
+        assert live_when_written.result() == [hash_token(token)]
 
     def test_a_request_waits_for_a_reset_under_way(self, pg_engine, pg_session, monkeypatch):
         """
