@@ -360,7 +360,7 @@ class TestUserServiceReplacePhotoKey:
         # THEN
         cache.invalidate.assert_called_once_with(user_id)
         assert raised.value.__cause__ is lost
-        extra = mock_logger.error.call_args.kwargs["extra"]
+        extra = mock_logger.exception.call_args.kwargs["extra"]
         assert (extra["event"], extra["key"], extra["previous_key"]) == (
             "photo_key_unconfirmed",
             "new.jpg",

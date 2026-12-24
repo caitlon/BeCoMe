@@ -184,6 +184,17 @@ _VERSIONED_PHOTO_CACHE_CONTROL = "public, max-age=31536000, immutable"
 _UNVERSIONED_PHOTO_CACHE_CONTROL = "public, max-age=300"
 
 
+def _discard_photo(storage_service: StorageService | None, photo_key: str | None) -> None:
+    """Delete a stored photo, best effort: the storage layer logs a failure.
+
+    :param storage_service: Storage service, None when not configured.
+    :param photo_key: Object key, None when there is nothing to delete.
+    """
+    if storage_service and photo_key:
+        with suppress(StorageDeleteError):
+            storage_service.delete(photo_key)
+
+
 def _check_and_store_photo(
     content: bytes,
     content_type: str,
@@ -241,21 +252,17 @@ def _check_and_store_photo(
         # The row may hold either key, so neither object is deleted.
         raise
     except Exception:
-        with suppress(StorageDeleteError):
-            storage_service.delete(photo_key)
+        _discard_photo(storage_service, photo_key)
         raise
     if replaced is None:
         # The account was deleted while the storage was answering, so the object has no owner.
-        with suppress(StorageDeleteError):
-            storage_service.delete(photo_key)
+        _discard_photo(storage_service, photo_key)
         logger.warning(
             "Photo upload dropped",
             extra={"event": "photo_upload_account_gone", "user_id": str(user_id)},
         )
         raise unauthorized(INVALID_CREDENTIALS_DETAIL)
-    if replaced.previous_key:
-        with suppress(StorageDeleteError):
-            storage_service.delete(replaced.previous_key)
+    _discard_photo(storage_service, replaced.previous_key)
     logger.info(
         "Profile photo uploaded",
         extra={
@@ -499,15 +506,12 @@ def delete_current_user(
     photo_key = current_user.photo_url
 
     # Remove the profile photo blob so erasure also covers object storage (GDPR Art. 17).
-    if photo_key and storage_service:
-        with suppress(StorageDeleteError):
-            storage_service.delete(photo_key)
+    _discard_photo(storage_service, photo_key)
 
     last_key = service.delete_user(current_user, calculation_service)
     # An upload that committed while this request ran put another key on the row.
-    if last_key and last_key != photo_key and storage_service:
-        with suppress(StorageDeleteError):
-            storage_service.delete(last_key)
+    if last_key != photo_key:
+        _discard_photo(storage_service, last_key)
 
     # M2: revoke the deleted user's tokens so the account cannot outlive its data
     # via a still-warm cache entry (decode rejects the token before the cache).
@@ -613,9 +617,7 @@ def delete_photo(
     if replaced is None:
         # Deleted meanwhile: the photo went with the account, so the 204 stands.
         return
-    if storage_service and replaced.previous_key:
-        with suppress(StorageDeleteError):
-            storage_service.delete(replaced.previous_key)
+    _discard_photo(storage_service, replaced.previous_key)
     logger.info(
         "Profile photo deleted",
         extra={"event": "photo_deleted", "user_id": str(current_user.id)},

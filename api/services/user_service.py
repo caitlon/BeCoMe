@@ -299,7 +299,7 @@ class UserService(BaseService):
             written = (row.photo_url if row else None) == photo_key
             self._session.close()
         except SQLAlchemyError:
-            logger.error(
+            logger.exception(
                 "Photo key could not be confirmed",
                 extra={
                     "event": "photo_key_unconfirmed",
@@ -307,7 +307,6 @@ class UserService(BaseService):
                     "key": photo_key,
                     "previous_key": previous_key,
                 },
-                exc_info=True,
             )
             raise PhotoKeyUnconfirmedError from commit_error
         if written:
