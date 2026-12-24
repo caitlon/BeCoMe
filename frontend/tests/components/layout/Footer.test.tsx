@@ -36,13 +36,20 @@ describe('Footer', () => {
     expect(screen.getByRole('link', { name: /terms/i })).toHaveAttribute('href', '/terms');
   });
 
-  it('external links have target="_blank" and rel="noopener noreferrer"', () => {
+  it('opens only external links in a new tab, and says so in their names', () => {
     render(<Footer />);
 
-    const githubLinks = screen.getAllByRole('link', { name: /github/i });
-    for (const link of githubLinks) {
+    const links = screen.getAllByRole('link');
+    const external = links.filter((link) => link.getAttribute('href')?.startsWith('https://'));
+    expect(external).toHaveLength(4);
+    for (const link of external) {
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveAccessibleName(/, opens in new tab$/i);
+    }
+    for (const link of links.filter((candidate) => !external.includes(candidate))) {
+      expect(link).not.toHaveAttribute('target');
+      expect(link).not.toHaveAccessibleName(/opens in new tab/i);
     }
   });
 
