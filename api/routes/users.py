@@ -580,15 +580,15 @@ def get_user_photo(
         _photo_not_found("no_storage", user_id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_PHOTO_NOT_FOUND)
 
-    user = user_service.get_by_id(user_id)
-    if user is None or not user.photo_url:
+    photo_key = user_service.read_photo_key(user_id)
+    if not photo_key:
         _photo_not_found("no_user_or_key", user_id)
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=_PHOTO_NOT_FOUND)
 
     # A storage fault must not surface here: this endpoint is public, and the error
     # behind a storage exception can name the bucket host and object key.
     try:
-        stored = storage_service.open(user.photo_url)
+        stored = storage_service.open(photo_key)
     except StorageError as err:
         # The bucket layer already logged the fault with its own s3_open_failed event;
         # this only records that the caller was answered 404 because of it.
@@ -605,7 +605,7 @@ def get_user_photo(
     # year would leave a shared cache handing out a replaced avatar under that URL.
     cache_control = (
         _VERSIONED_PHOTO_CACHE_CONTROL
-        if request.query_params.get("v") == photo_version(user.photo_url)
+        if request.query_params.get("v") == photo_version(photo_key)
         else _UNVERSIONED_PHOTO_CACHE_CONTROL
     )
     return StoredObjectResponse(stored, headers={"Cache-Control": cache_control})
