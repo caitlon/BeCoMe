@@ -1,10 +1,11 @@
 """Tests for the user profile cache."""
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from api.db.models import User
 from api.services.user_cache import CachedUserData
@@ -29,31 +30,31 @@ def _sample_user(
 def test_cached_user_data_roundtrips_through_json():
     user = _sample_user()
     data = CachedUserData.from_user(user)
-    restored = CachedUserData.from_json(data.to_json())
+    restored = CachedUserData.model_validate_json(data.model_dump_json())
     assert restored == data
     assert restored.email == "alice@example.com"
 
 
 def test_cached_user_data_never_serializes_hashed_password():
     data = CachedUserData.from_user(_sample_user())
-    assert "secret-hash" not in data.to_json()
+    assert "secret-hash" not in data.model_dump_json()
 
 
 def test_cached_user_data_roundtrip_preserves_email_verified_at_when_set():
-    """A verified user's timestamp survives a to_json/from_json roundtrip."""
+    """A verified user's timestamp survives a JSON roundtrip."""
     verified_at = datetime(2026, 1, 5, tzinfo=UTC)
     user = _sample_user(email_verified_at=verified_at)
     data = CachedUserData.from_user(user)
-    restored = CachedUserData.from_json(data.to_json())
+    restored = CachedUserData.model_validate_json(data.model_dump_json())
     assert restored == data
     assert restored.email_verified_at == verified_at
 
 
 def test_cached_user_data_roundtrip_preserves_email_verified_at_when_none():
-    """An unverified user's None survives a to_json/from_json roundtrip."""
+    """An unverified user's None survives a JSON roundtrip."""
     user = _sample_user(email_verified_at=None)
     data = CachedUserData.from_user(user)
-    restored = CachedUserData.from_json(data.to_json())
+    restored = CachedUserData.model_validate_json(data.model_dump_json())
     assert restored == data
     assert restored.email_verified_at is None
 
@@ -64,7 +65,7 @@ def test_assistant_objection_survives_the_cache_roundtrip_and_to_user():
     user = _sample_user(assistant_objection=True)
 
     # WHEN
-    data = CachedUserData.from_json(CachedUserData.from_user(user).to_json())
+    data = CachedUserData.model_validate_json(CachedUserData.from_user(user).model_dump_json())
 
     # THEN
     assert data.assistant_objection is True
@@ -81,13 +82,12 @@ def _entry(created_at: str, email_verified_at: str) -> str:
     )
 
 
-def test_from_json_reads_an_entry_without_an_offset_as_utc():
-    """An entry the previous version wrote carries no offset."""
+def test_an_entry_without_an_offset_is_read_as_utc():
     # GIVEN
     raw = _entry("2026-01-02T03:04:05.123456", "2026-01-05T06:07:08.654321")
 
     # WHEN
-    data = CachedUserData.from_json(raw)
+    data = CachedUserData.model_validate_json(raw)
 
     # THEN
     assert data.created_at.tzinfo == UTC
@@ -97,12 +97,12 @@ def test_from_json_reads_an_entry_without_an_offset_as_utc():
     assert data.email_verified_at == datetime(2026, 1, 5, 6, 7, 8, 654321, tzinfo=UTC)
 
 
-def test_from_json_keeps_the_instant_of_an_entry_with_an_offset():
+def test_an_entry_with_an_offset_keeps_its_instant():
     # GIVEN
     raw = _entry("2026-01-02T08:04:05.123456+05:00", "2026-01-05T06:07:08.654321+00:00")
 
     # WHEN
-    data = CachedUserData.from_json(raw)
+    data = CachedUserData.model_validate_json(raw)
 
     # THEN
     assert data.created_at == datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=UTC)
@@ -115,14 +115,15 @@ def test_a_new_users_snapshot_is_written_with_an_offset_the_previous_version_rea
     user = User(email="new@example.com", hashed_password="hash", first_name="N", last_name="U")
 
     # WHEN
-    written = json.loads(CachedUserData.from_user(user).to_json())["created_at"]
+    written = json.loads(CachedUserData.from_user(user).model_dump_json())["created_at"]
 
     # THEN
-    assert written.endswith("+00:00")
-    assert datetime.fromisoformat(written) == user.created_at
+    read = datetime.fromisoformat(written)
+    assert read.utcoffset() == timedelta(0)
+    assert read == user.created_at
 
 
-def test_from_json_missing_email_verified_at_key_raises_value_error():
+def test_an_entry_without_the_email_verified_at_key_raises_value_error():
     """A payload shaped like the old v1 cache entry lacks the key and must miss, not crash."""
     payload = json.dumps(
         {
@@ -134,31 +135,46 @@ def test_from_json_missing_email_verified_at_key_raises_value_error():
             "created_at": datetime(2026, 1, 1, tzinfo=UTC).isoformat(),
         }
     )
-    with pytest.raises(ValueError, match="invalid cached user data"):
-        CachedUserData.from_json(payload)
+    with pytest.raises(ValueError, match="email_verified_at"):
+        CachedUserData.model_validate_json(payload)
 
 
-def test_from_json_error_does_not_repeat_the_text_of_its_cause(monkeypatch):
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("id", "marker"),
+        ("id", 42),
+        ("email", ["marker"]),
+        ("first_name", None),
+        ("photo_url", ["marker"]),
+        ("created_at", "marker"),
+        ("assistant_objection", "marker"),
+        ("assistant_objection", 1),
+    ],
+)
+def test_an_entry_with_a_wrong_typed_field_raises_an_error_without_its_value(field, value):
     """
-    GIVEN a cached record whose parsing fails with an error that quotes a value
+    GIVEN a cache entry with one field of a wrong type
     WHEN it is read
-    THEN the ValueError has a fixed message and keeps the error as its cause
+    THEN the ValueError names the field and does not quote the value
     """
     # GIVEN
-    raw = CachedUserData.from_user(_sample_user()).to_json()
-
-    def refuse(value: str) -> None:
-        raise TypeError(f"marker {value}")
-
-    monkeypatch.setattr("api.services.user_cache.UUID", refuse)
+    entry = json.loads(CachedUserData.from_user(_sample_user()).model_dump_json())
+    raw = json.dumps(entry | {field: value})
 
     # WHEN
-    with pytest.raises(ValueError, match="invalid cached user data") as raised:
-        CachedUserData.from_json(raw)
+    with pytest.raises(ValueError, match=rf"(?m)^{field}$") as raised:
+        CachedUserData.model_validate_json(raw)
 
     # THEN
-    assert str(raised.value) == "invalid cached user data"
-    assert isinstance(raised.value.__cause__, TypeError)
+    assert "marker" not in str(raised.value)
+
+
+def test_a_snapshot_cannot_be_changed():
+    """Every request that hits the in-memory cache shares one snapshot."""
+    data = CachedUserData.from_user(_sample_user())
+    with pytest.raises(ValidationError, match="frozen"):
+        data.email = "other@example.com"
 
 
 def test_to_user_rebuilds_user_with_empty_hash():
@@ -305,24 +321,6 @@ def test_redis_cache_treats_corrupted_value_as_miss():
     # Test invalid UTF-8
     user_id = uuid4()
     client.set(key_template(user_id), b"\xff\xfe")
-    assert cache.get(user_id) is None
-
-    # Test wrong-typed id (integer instead of string)
-    user_id = uuid4()
-    client.set(
-        key_template(user_id),
-        b'{"id": 42, "email": "e@x.com", "first_name": "A", "last_name": "B", "photo_url": null, '
-        b'"created_at": "2026-01-01T00:00:00+00:00", "email_verified_at": null}',
-    )
-    assert cache.get(user_id) is None
-
-    # Test unparseable uuid
-    user_id = uuid4()
-    client.set(
-        key_template(user_id),
-        b'{"id": "not-a-uuid", "email": "e@x.com", "first_name": "A", "last_name": "B", '
-        b'"photo_url": null, "created_at": "2026-01-01T00:00:00+00:00", "email_verified_at": null}',
-    )
     assert cache.get(user_id) is None
 
 
