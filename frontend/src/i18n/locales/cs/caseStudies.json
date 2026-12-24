@@ -1,7 +1,6 @@
 {
   "budget": {
     "title": "Podpora rozpočtu COVID-19",
-    "shortTitle": "Rozpočet",
     "description": "Alokace rozpočtu pro opatření v reakci na pandemii",
     "fullDescription": "Příklad je zasazen do pandemie COVID-19, kdy česká vláda potřebovala určit finanční podporu pro podnikatele postižené omezujícími opatřeními. Modeluje panel 22 vysokých vládních úředníků z různých ministerstev, kteří poskytují své expertní názory.",
     "question": "Na základě předložených analýz Ministerstva průmyslu a obchodu a České národní banky o dopadu opatření na státní rozpočet České republiky navrhněte celkovou finanční podporu v rozmezí 0–100 miliard Kč pro podnikatele postižené pandemií COVID-19.",
@@ -12,7 +11,6 @@
   },
   "pendlers": {
     "title": "Přeshraniční spolupráce",
-    "shortTitle": "Pendleři",
     "description": "Hodnocení politiky pro mezinárodní spolupráci",
     "fullDescription": "Příklad je zasazen do pandemie COVID-19, kdy přeshraniční pracovníci (pendleři) čelili uzavření hranic mezi zeměmi. Modeluje panel 22 vládních úředníků, kteří hodnotí, zda by mělo být povoleno přeshraniční cestování pro pravidelné dojíždějící.",
     "question": "Souhlasím s tím, že přeshraniční cestování by mělo být povoleno pro ty, kteří pravidelně cestují z jedné země do druhé za prací.",
@@ -23,7 +21,6 @@
   },
   "floods": {
     "title": "Plánování protipovodňové ochrany",
-    "shortTitle": "Povodně",
     "description": "Hodnocení rizik pro protipovodňovou infrastrukturu",
     "fullDescription": "Protipovodňová ochrana v zemědělských oblastech vyžaduje vyvážení mnoha zájmů: ochrany životního prostředí, zemědělské produktivity, ekonomických úvah a veřejné bezpečnosti. Panel 13 různorodých expertů hodnotil, jaké procento orné půdy v záplavových oblastech by mělo být přeměněno na přírodní retenční plochy.",
     "question": "Jaké procentuální snížení orné půdy v záplavových oblastech se doporučuje k prevenci povodní?",

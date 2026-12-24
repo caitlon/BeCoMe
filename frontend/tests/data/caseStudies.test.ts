@@ -14,7 +14,6 @@ describe('caseStudies', () => {
   it('all case studies have required fields', () => {
     caseStudies.forEach(cs => {
       expect(cs.id).toBeDefined();
-      expect(cs.title).toBeDefined();
       expect(cs.experts).toBeGreaterThan(0);
       expect(cs.scaleMin).toBeDefined();
       expect(cs.scaleMax).toBeDefined();

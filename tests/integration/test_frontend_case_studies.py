@@ -13,10 +13,10 @@ workbook, which examples/data/*_case.txt reproduce. The opinions parsed from
 caseStudies.ts are compared, in order, with the matching data file, so the
 site cannot carry rows the authors never published.
 
-useLocalizedCaseStudies() overwrites result.interpretation with a translated
-string from frontend/src/i18n/locales/{en,cs}/caseStudies.json at runtime, so
-this module also checks that free-text prose for the same numbers: the value
-actually shown to a user can drift from the real calculation even while
+useLocalizedCaseStudies() adds result.interpretation, a translated string from
+frontend/src/i18n/locales/{en,cs}/caseStudies.json, at runtime, so this module
+also checks that free-text prose for the same numbers: the value actually shown
+to a user can drift from the real calculation even while
 result.bestCompromise/maxError in caseStudies.ts stays correct.
 
 Test coverage is driven by whatever cases caseStudies.ts actually contains,
@@ -79,7 +79,7 @@ _INTERVAL_OPINION_RE = re.compile(
 _LIKERT_OPINION_RE = re.compile(rf'role:\s*"[^"]*",\s*value:\s*(?P<value>{_NUMBER})')
 _RESULT_RE = re.compile(
     rf"result:\s*\{{\s*bestCompromise:\s*(?P<best_compromise>{_NUMBER}),\s*"
-    rf"maxError:\s*(?P<max_error>{_NUMBER}),"
+    rf"maxError:\s*(?P<max_error>{_NUMBER})\s*[,}}]"
 )
 
 
@@ -271,8 +271,8 @@ def _load_interpretation_prose(path: Path) -> dict[str, str]:
     """
     Load the per-case 'interpretation' prose from a caseStudies.json locale file.
 
-    useLocalizedCaseStudies() overwrites result.interpretation with this
-    translated string at runtime, so this free text, not caseStudies.ts, is
+    useLocalizedCaseStudies() adds this translated string to the result as
+    result.interpretation at runtime, so this free text, not caseStudies.ts, is
     what actually reaches the user for that field.
 
     :param path: Path to a locale's caseStudies.json (e.g. locales/en/caseStudies.json)
@@ -429,8 +429,8 @@ class TestStripJsComments:
         # unstripped source would let re.search() match it first
         source = (
             'id: "budget"\n'
-            '// result: { bestCompromise: 999, maxError: 999, interpretation: "stale" },\n'
-            'result: { bestCompromise: 48.03, maxError: 2.20, interpretation: "live" },\n'
+            "// result: { bestCompromise: 999, maxError: 999 },\n"
+            "result: { bestCompromise: 48.03, maxError: 2.20 },\n"
         )
 
         # WHEN
@@ -531,8 +531,8 @@ class TestFrontendCaseStudyNumbers:
     ) -> None:
         """The localized interpretation prose must quote the calculator's own numbers.
 
-        useLocalizedCaseStudies() overwrites result.interpretation with the
-        translated string from caseStudies.json at runtime, so that free text,
+        useLocalizedCaseStudies() adds result.interpretation, the translated
+        string from caseStudies.json, at runtime, so that free text,
         not result.bestCompromise/maxError, is what the user actually reads.
         test_stored_result_matches_calculator does not cover this: caseStudies.ts
         can stay correct while the prose drifts, since nothing else ties the two

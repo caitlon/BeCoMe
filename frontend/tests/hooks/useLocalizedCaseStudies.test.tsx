@@ -35,6 +35,37 @@ describe('useLocalizedCaseStudies', () => {
     expect(typeof budget!.description).toBe('string');
     expect(budget!.description.length).toBeGreaterThan(0);
   });
+
+  it.each(['en', 'cs'])('takes every text of every study from the %s locale', async (lng) => {
+    await i18n.changeLanguage(lng);
+    try {
+      const { result } = renderHook(() => useLocalizedCaseStudies(), { wrapper });
+
+      for (const study of result.current) {
+        // getResource skips the fallback language and returns undefined for a
+        // missing key, so neither English text nor an echoed key can pass.
+        const locale = (key: string) => i18n.getResource(lng, 'caseStudies', `${study.id}.${key}`);
+        const texts = {
+          title: study.title,
+          description: study.description,
+          fullDescription: study.fullDescription,
+          question: study.question,
+          context: study.context,
+          methodology: study.methodology,
+          interpretation: study.result.interpretation,
+        };
+
+        for (const [key, text] of Object.entries(texts)) {
+          expect(text, `${study.id}.${key}`).toBeTruthy();
+          expect(text, `${study.id}.${key}`).toBe(locale(key));
+        }
+        expect(locale('note') !== undefined, `${study.id}.note`).toBe(study.hasNote === true);
+        expect(study.note, `${study.id}.note`).toBe(locale('note'));
+      }
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
 });
 
 describe('useLocalizedCaseStudyById', () => {

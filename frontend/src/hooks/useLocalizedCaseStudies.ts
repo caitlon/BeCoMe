@@ -1,10 +1,20 @@
 import { useTranslation } from "react-i18next";
 import { caseStudies, CaseStudy } from "@/data/caseStudies";
 
-// Localization swaps the text fields for translated strings at runtime; their
-// types stay the same, so the CaseStudy union is reused as-is. An Omit-based
-// interface would collapse the dataType/opinions discrimination.
-export type LocalizedCaseStudy = CaseStudy;
+interface CaseStudyText {
+  title: string;
+  description: string;
+  fullDescription: string;
+  question: string;
+  context: string;
+  methodology: string;
+  note?: string;
+  result: {
+    interpretation: string;
+  };
+}
+
+export type LocalizedCaseStudy = CaseStudy & CaseStudyText;
 
 export function useLocalizedCaseStudies(): LocalizedCaseStudy[] {
   const { t } = useTranslation("caseStudies");
@@ -12,13 +22,12 @@ export function useLocalizedCaseStudies(): LocalizedCaseStudy[] {
   return caseStudies.map((study) => ({
     ...study,
     title: t(`${study.id}.title`),
-    shortTitle: t(`${study.id}.shortTitle`),
     description: t(`${study.id}.description`),
     fullDescription: t(`${study.id}.fullDescription`),
     question: t(`${study.id}.question`),
     context: t(`${study.id}.context`),
     methodology: t(`${study.id}.methodology`),
-    note: study.note ? t(`${study.id}.note`) : undefined,
+    note: study.hasNote ? t(`${study.id}.note`) : undefined,
     result: {
       ...study.result,
       interpretation: t(`${study.id}.interpretation`),

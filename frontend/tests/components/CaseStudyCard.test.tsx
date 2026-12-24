@@ -10,7 +10,6 @@ vi.mock('@/contexts/AuthContext', () => unauthenticatedAuthMock);
 const mockStudy: LocalizedCaseStudy = {
   id: 'budget',
   title: 'COVID-19 Budget Support',
-  shortTitle: 'Budget',
   description: 'Budget allocation for pandemic response',
   fullDescription: 'Full description text',
   question: 'What budget?',
