@@ -7,6 +7,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 
 from api.auth.logging import log_account_deletion, log_data_export, log_password_change
 from api.auth.login_throttle import LoginThrottle, get_current_password_throttle
@@ -175,6 +176,66 @@ _VERSIONED_PHOTO_CACHE_CONTROL = "public, max-age=31536000, immutable"
 # API emits looks like that, but a hand-written or truncated URL would, and pinning it for
 # a year in a shared cache would serve one person's old avatar to everyone who asked.
 _UNVERSIONED_PHOTO_CACHE_CONTROL = "public, max-age=300"
+
+
+def _check_and_store_photo(
+    content: bytes,
+    content_type: str,
+    user: User,
+    user_service: UserService,
+    storage_service: StorageService,
+) -> UserResponse:
+    """Check the bytes of an upload, store the photo and record its key on the account.
+
+    It runs in a worker thread because the Pillow checks, the bucket calls and the commit all
+    block, and on the event loop the worker would answer nothing else meanwhile.
+
+    :param content: The uploaded bytes, already within the size cap.
+    :param content_type: Declared type, already one of the allowed ones.
+    :param user: Uploader.
+    :param user_service: User service (writes the object key).
+    :param storage_service: Storage service.
+    :return: Updated user profile.
+    :raises PhotoContentMismatchError: If the bytes do not match the declared type.
+    :raises PhotoUnreadableError: If the image header cannot be parsed.
+    :raises PhotoDimensionsTooLargeError: If the canvas is over the pixel budget.
+    :raises StorageUploadError: If the storage does not take the file.
+    """
+    # Validate actual file content matches claimed type (magic bytes check)
+    if not validation.validate_image_content(content, content_type):
+        _photo_upload_rejected("content_mismatch", user.id, content_type=content_type)
+        raise PhotoContentMismatchError("File content does not match declared type")
+
+    # A file can carry the right signature and still be corrupt. Telling that apart from an
+    # oversized canvas keeps the dimensions refusal from naming the wrong cause.
+    if not validation.validate_image_readable(content):
+        _photo_upload_rejected("unreadable", user.id, content_type=content_type)
+        raise PhotoUnreadableError("Image header could not be parsed")
+
+    # The byte cap says nothing about the pixel canvas: a small, highly compressible
+    # file can declare a gigapixel image whose decode would exhaust memory.
+    if not validation.validate_image_dimensions(content):
+        raise PhotoDimensionsTooLargeError("Image dimensions exceed the limit")
+
+    # Delete the previous photo if any (ignore errors so the upload can proceed)
+    if user.photo_url:
+        with suppress(StorageDeleteError):
+            storage_service.delete(user.photo_url)
+
+    # Upload the new photo and store its object key
+    photo_key = storage_service.upload(content, content_type, str(user.id))
+
+    updated_user = user_service.update_photo_url(user, photo_key)
+    logger.info(
+        "Profile photo uploaded",
+        extra={
+            "event": "photo_uploaded",
+            "user_id": str(user.id),
+            "size_bytes": len(content),
+            "content_type": content_type,
+        },
+    )
+    return UserResponse.from_user(updated_user)
 
 
 @router.get("/me", summary="Get current user profile", responses=refusals(*SIGNED_IN))
@@ -477,41 +538,14 @@ async def upload_photo(
         )
         raise PhotoTooLargeError("File exceeds the size limit") from None
 
-    # Validate actual file content matches claimed type (magic bytes check)
-    if not validation.validate_image_content(content, content_type):
-        _photo_upload_rejected("content_mismatch", current_user.id, content_type=content_type)
-        raise PhotoContentMismatchError("File content does not match declared type")
-
-    # A file can carry the right signature and still be corrupt. Telling that apart from an
-    # oversized canvas keeps the dimensions refusal from naming the wrong cause.
-    if not validation.validate_image_readable(content):
-        _photo_upload_rejected("unreadable", current_user.id, content_type=content_type)
-        raise PhotoUnreadableError("Image header could not be parsed")
-
-    # The byte cap above says nothing about the pixel canvas: a small, highly
-    # compressible file can declare a gigapixel image whose decode would exhaust memory.
-    if not validation.validate_image_dimensions(content):
-        raise PhotoDimensionsTooLargeError("Image dimensions exceed the limit")
-
-    # Delete the previous photo if any (ignore errors so the upload can proceed)
-    if current_user.photo_url:
-        with suppress(StorageDeleteError):
-            storage_service.delete(current_user.photo_url)
-
-    # Upload the new photo and store its object key
-    photo_key = storage_service.upload(content, content_type, str(current_user.id))
-
-    updated_user = user_service.update_photo_url(current_user, photo_key)
-    logger.info(
-        "Profile photo uploaded",
-        extra={
-            "event": "photo_uploaded",
-            "user_id": str(current_user.id),
-            "size_bytes": len(content),
-            "content_type": content_type,
-        },
+    return await run_in_threadpool(
+        _check_and_store_photo,
+        content,
+        content_type,
+        current_user,
+        user_service,
+        storage_service,
     )
-    return UserResponse.from_user(updated_user)
 
 
 @router.delete(

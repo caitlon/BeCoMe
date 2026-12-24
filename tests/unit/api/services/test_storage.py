@@ -93,6 +93,19 @@ class TestInit:
         assert mock_boto_client.call_args.args[0] == "s3"
         assert mock_boto_client.call_args.kwargs["endpoint_url"] == settings.bucket_endpoint
 
+    def test_built_client_gives_up_on_a_bucket_that_does_not_answer(self):
+        """The built client carries its own timeouts and makes two attempts."""
+        # GIVEN building a client makes no network call
+        service = RailwayBucketStorageService(_settings())
+
+        # WHEN
+        config = service._client.meta.config
+
+        # THEN
+        assert config.connect_timeout == 3
+        assert config.read_timeout == 5
+        assert config.retries == {"mode": "standard", "total_max_attempts": 2}
+
 
 class TestBuildKey:
     """Tests for object key generation."""

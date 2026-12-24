@@ -12,6 +12,7 @@ from PIL import Image
 from sqlalchemy.pool import QueuePool
 
 from api.dependencies import get_storage_service
+from api.services.storage import validation
 from api.services.storage.base import StorageService
 from api.services.storage.exceptions import (
     StorageDeleteError,
@@ -383,6 +384,57 @@ class TestPhotoUpload:
         # THEN
         assert response.status_code == 200
         mock_storage.delete.assert_called_once()  # Old object deleted
+
+    @pytest.mark.parametrize("slow_step", ["check", "delete", "upload"])
+    def test_a_slow_upload_does_not_stop_other_requests(self, client_with_mock_storage, slow_step):
+        """A replacement upload that stops at one step leaves the worker answering.
+
+        ``check`` is Pillow reading the image header, ``delete`` and ``upload`` are the two
+        bucket calls. Each stops until a second request is answered.
+        """
+        # GIVEN an account that has a photo, so that the next upload replaces it
+        client, mock_storage = client_with_mock_storage
+        headers = auth_header(register_and_login(client, "slow-upload@example.com"))
+        files = {"file": ("photo.jpg", VALID_JPEG_BYTES, "image/jpeg")}
+        client.post("/api/v1/users/me/photo", headers=headers, files=files)
+
+        reached, released = threading.Event(), threading.Event()
+        readable = validation.validate_image_readable
+
+        def stop(step: str) -> None:
+            if step == slow_step:
+                reached.set()
+                assert released.wait(timeout=20), "the test never let the upload go on"
+
+        def slow_check(content: bytes) -> bool:
+            stop("check")
+            return readable(content)
+
+        def slow_upload(*_args: object) -> str:
+            stop("upload")
+            return UPLOADED_KEY
+
+        mock_storage.delete.side_effect = lambda _key: stop("delete")
+        mock_storage.upload.side_effect = slow_upload
+
+        # WHEN the upload is in the slow step and another request comes
+        with (
+            patch.object(validation, "validate_image_readable", side_effect=slow_check),
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            try:
+                upload = pool.submit(
+                    client.post, "/api/v1/users/me/photo", headers=headers, files=files
+                )
+                assert reached.wait(timeout=20), "the upload never reached the slow step"
+                other = pool.submit(client.get, "/api/v1/health").result(timeout=5)
+            finally:
+                released.set()
+            response = upload.result(timeout=20)
+
+        # THEN
+        assert other.status_code == 200
+        assert response.status_code == 200
 
     def test_upload_photo_unauthorized(self, client_with_mock_storage):
         """Upload without an auth token returns 401."""
