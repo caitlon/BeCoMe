@@ -1316,7 +1316,7 @@ merge and some only reports, so the last column says which.
 | CodeQL | Python, JavaScript/TypeScript and Actions, extended query suite | GitHub default setup, on pull requests and weekly | On an alert of High or above, or at error level |
 | SonarCloud | Code quality and security issues | `Quality / SonarCloud` in `ci.yml`, on pull requests and pushes to `prod` | Not on the quality gate |
 | Semgrep | The diff on a pull request, the whole tree on the weekly and manual runs | `semgrep.yml`, on pull requests into `dev` and `prod` | On a new code finding of high or critical severity with high confidence, or a malicious dependency. Other findings only report |
-| Dependabot version updates | uv (the application and the scanner tooling in `scripts/dast`), npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the Node and nginx images of the frontend, weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
+| Dependabot version updates | uv (the application and the scanner tooling in `scripts/dast`), npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the base images (Python of the API, Node and nginx of the frontend), weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
 | Dependabot alerts and security updates | Known advisories in the dependency graph | GitHub repository settings | No |
 | Secret scanning with push protection | Provider credential patterns | GitHub repository settings | Refuses the push instead |
 
@@ -1367,24 +1367,23 @@ showing 0. The comment also names the head commit it was written for, so one lef
 push can be told apart. It is written once per run of the Semgrep workflow. When only the dynamic
 scan or CodeQL is run again, run that workflow again too to refresh it.
 
-Some things are not covered. `dependabot.yml` has a `docker` entry only for the frontend
-image: the Node build stage, pinned to an exact tag, and the nginx stage, pinned to the digest
-of its `alpine` tag. The API image's `python:3.13-alpine` stages use moving tags that Dependabot
-does not bump. A pinned Node tag picks up a patch only through that pull request, so a Node
-fix can lag by up to about two weeks (the weekly run plus the 7-day cooldown) unless it is
-merged by hand sooner. Node runs
-only in the build stage, not in the served image. Both images upgrade their distribution
-packages when they are built, so a build that does not reuse a cached upgrade layer takes
-Alpine's security fixes before the base image is refreshed, and the API runtime stage removes the base
-image's `pip`, which nothing there runs. The image scan builds both images afresh and reports
-only fixable findings, so what it still shows is a fix the upgrade cannot take, such as a
-vulnerable language package. It does not inspect the image Railway deployed, which may have
+Some things are not covered. `dependabot.yml` has a weekly `docker` entry for each image, and
+a pinned tag picks up a patch only through its pull request, so a Node or Python fix can lag by
+up to about two weeks (the weekly run plus the 7-day cooldown) unless it is merged by hand
+sooner. The frontend image pins the Node build stage to an exact tag and the nginx stage to the
+digest of its `alpine` tag. Node runs only in the build stage, not in the served image. The API
+image pins `python` to an exact release, and CI tests on the same one. Both images upgrade their
+distribution packages when they are built, so a build that does not reuse a cached upgrade layer
+takes Alpine's security fixes before the base image is refreshed, and the API runtime stage
+removes the base image's `pip`, which nothing there runs. The image scan builds both images afresh
+and reports only fixable findings, so what it still shows is a fix the upgrade cannot take, such
+as a vulnerable language package. It does not inspect the image Railway deployed, which may have
 been built from cached layers.
-Dependabot ignores `sqlmodel` from 0.0.45, major versions of TypeScript and major versions of
-the `node` image (the build stays on 22, the version CI uses), for the reasons in
-the comments beside those entries. Dependabot and fork pull requests get no repository secrets
-and a read-only token, so Semgrep skips them, SonarCloud has no token for them, and the image
-scan runs on them without uploading to code scanning.
+Dependabot ignores major versions of TypeScript, major versions of the `node` image (the build
+stays on 22, the version CI uses) and new minor and major versions of the `python` image, for the
+reasons in the comments beside those entries. Dependabot and fork pull requests get no repository
+secrets and a read-only token, so Semgrep skips them, SonarCloud has no token for them, and the
+image scan runs on them without uploading to code scanning.
 
 Dynamic scanning runs as `dast.yml`: on pull requests into `dev` from this repository, weekly, and
 by hand. The job starts the API and the frontend image on the runner and never touches a deployed

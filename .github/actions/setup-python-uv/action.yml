@@ -1,5 +1,5 @@
 name: Set up Python and uv
-description: Install uv with Python 3.13.7 and sync the locked dependencies of the chosen extras.
+description: Install uv and the API image's Python release, then sync the chosen extras, locked.
 
 inputs:
   extras:
@@ -14,6 +14,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # Assigned before it is written out: inside an echo, a failure of the script would pass.
+    - name: Read the Python release of the API image
+      id: python
+      shell: bash
+      run: |
+        release="$("$GITHUB_WORKSPACE/scripts/ci/python-release.sh")"
+        echo "release=$release" >> "$GITHUB_OUTPUT"
+
     # python-version only sets UV_PYTHON for the later steps. It does not create or
     # activate a venv (activate-environment stays false), so `uv sync` below makes
     # .venv in the repository root and `uv run` finds it, as it always has here. uv
@@ -22,7 +30,7 @@ runs:
       uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         enable-cache: ${{ inputs.enable-cache }}
-        python-version: 3.13.7
+        python-version: ${{ steps.python.outputs.release }}
 
     - name: Install Python dependencies
       shell: bash
