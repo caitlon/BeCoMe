@@ -49,7 +49,7 @@ class TestOneRedemptionPerLink:
     def _account(pg_session, *, verified: bool) -> User:
         user = User(
             email="link@example.com",
-            hashed_password="hash",
+            hashed_password="hash",  # pragma: allowlist secret
             first_name="Link",
             last_name="Owner",
             email_verified_at=datetime.now(UTC) if verified else None,

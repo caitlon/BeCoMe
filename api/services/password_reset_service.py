@@ -157,7 +157,7 @@ class PasswordResetService(BaseService):
     def _claim_account(
         self, user_id: UUID, verified_at: datetime | None, hashed_password: str
     ) -> None:
-        """Write the new password, unless an activation confirmed the account first.
+        """Write the new password, unless the account was confirmed first.
 
         A conditional UPDATE rather than a read-then-write, the same discipline
         :meth:`api.services.email_verification_service.EmailVerificationService.activate`
@@ -170,13 +170,15 @@ class PasswordResetService(BaseService):
 
         The extra predicate is added only when the row looked unverified. An account
         that was already confirmed when the token resolved has no activation in flight
-        against it, since redemption is refused once ``email_verified_at`` is set, so
-        there is no race to lose and the plain write by id is correct.
+        against it, since redemption is refused once ``email_verified_at`` is set, so the
+        plain write by id is correct. Which of two resets with one link wins is decided by
+        :meth:`_claim_token`.
 
         :param user_id: The account the reset token belongs to.
         :param verified_at: When the address was confirmed, as read when the token resolved.
         :param hashed_password: bcrypt hash of the new password.
-        :raises InvalidResetTokenError: If an activation confirmed the account first.
+        :raises InvalidResetTokenError: If an activation, or another reset, confirmed the
+            account first.
         """
         values: dict[str, object] = {"hashed_password": hashed_password}
         claim = update(User).where(col(User.id) == user_id)
@@ -186,12 +188,12 @@ class PasswordResetService(BaseService):
 
         result = self._session.exec(claim.values(**values))
         if result.rowcount != 1:
-            # The activation got there first, so it decided the credentials and this
+            # The other write got there first, so it decided the credentials and this
             # reset must leave them alone. Reporting success would be worse than the
             # refusal: the caller would be told a password was set that they then
-            # cannot sign in with. The token is deliberately left unspent, so following
-            # the same link again works. The account is verified by now, which puts
-            # the retry on the uncontested branch above.
+            # cannot sign in with. This reset leaves its token unspent, so after an
+            # activation the same link works again: the account is verified by now, which
+            # puts the retry on the uncontested branch above.
             raise InvalidResetTokenError(_INVALID_MESSAGE)
 
     def _claim_token(self, record: PasswordResetToken) -> None:
