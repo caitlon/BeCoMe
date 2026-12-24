@@ -445,7 +445,8 @@ class TestPhotoUpload:
         # THEN
         assert response.status_code == 400
         assert response.json()["code"] == "photo_unreadable"
-        assert mock_logger.warning.call_args.kwargs["extra"]["reason"] == "unreadable"
+        extra = mock_logger.warning.call_args.kwargs["extra"]
+        assert (extra["reason"], extra["error_type"]) == ("unreadable", "UnreadableImageError")
         mock_storage.upload.assert_not_called()
 
     def test_an_oversized_canvas_has_a_code(self, client_with_mock_storage):

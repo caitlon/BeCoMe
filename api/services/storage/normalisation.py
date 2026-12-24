@@ -94,6 +94,8 @@ def orientation_to_apply(content: bytes, content_type: str) -> int:
             if content_type != "image/jpeg" and getattr(image, "is_animated", False):
                 return 1
             raw = image.info.get("exif", b"")
+    except MemoryError:
+        raise
     except Exception as error:  # Pillow raises many unrelated types on a damaged file
         raise UnreadableImageError("The image header cannot be parsed") from error
     orientation: int = 1
@@ -140,6 +142,7 @@ def _turn(content: bytes, orientation: int) -> bytes:
 def _jpeg_segments(content: bytes) -> Iterator[tuple[int, int, int]]:
     """Yield the code, start and end of each segment up to the end marker, scans with their data."""
     position = 2
+    scans = 0
     while marker := _JPEG_MARKER.search(content, position):
         code = content[marker.start() + 1]
         position = marker.end()
@@ -151,6 +154,9 @@ def _jpeg_segments(content: bytes) -> Iterator[tuple[int, int, int]]:
         if not position + 2 <= end <= len(content):
             raise UnreadableImageError("A JPEG segment runs past the file")
         if code == _JPEG_SOS:
+            scans += 1
+            if scans > _JPEG_MAX_SCANS:
+                raise UnreadableImageError("A JPEG file with too many scans")
             scan_end = _JPEG_SCAN_END.search(content, end)
             end = scan_end.start() if scan_end else len(content)
         yield code, marker.start(), end
@@ -181,8 +187,6 @@ def _jpeg(content: bytes) -> bytes:
             kept.append(code)
         else:
             output += _jpeg_app(code, content[start + 4 : end])
-    if kept.count(_JPEG_SOS) > _JPEG_MAX_SCANS:
-        raise UnreadableImageError("A JPEG file with too many scans")
     if _JPEG_SOS not in kept or sum(code in _JPEG_SOF for code in kept) != 1:
         raise UnreadableImageError("A JPEG file without one picture")
     return bytes(output + b"\xff\xd9")
