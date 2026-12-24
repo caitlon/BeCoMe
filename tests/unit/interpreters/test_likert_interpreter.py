@@ -36,37 +36,49 @@ class TestLikertDecisionInterpreter:
     """Test cases for LikertDecisionInterpreter."""
 
     @pytest.mark.parametrize(
-        "lower,peak,upper,expected_value,expected_text,recommendation_keyword",
+        "bounds,expected",
         [
-            (0, 5, 10, 0, "Strongly disagree", "not recommended"),
-            (20, 25, 30, 25, "Rather disagree", "revision"),
-            (45, 50, 55, 50, "Neutral", "further analysis"),
-            (70, 75, 80, 75, "Rather agree", "recommended"),
-            (95, 100, 100, 100, "Strongly agree", "strongly recommended"),
+            (
+                (0, 5, 10),
+                LikertDecision(
+                    0, "Strongly disagree", "Policy is not recommended and should be rejected"
+                ),
+            ),
+            (
+                (20, 25, 30),
+                LikertDecision(
+                    25, "Rather disagree", "Policy needs significant revision before consideration"
+                ),
+            ),
+            (
+                (45, 50, 55),
+                LikertDecision(
+                    50, "Neutral", "Policy requires further analysis and stakeholder input"
+                ),
+            ),
+            (
+                (70, 75, 80),
+                LikertDecision(75, "Rather agree", "Policy is recommended with minor adjustments"),
+            ),
+            (
+                (95, 100, 100),
+                LikertDecision(
+                    100, "Strongly agree", "Policy is strongly recommended for implementation"
+                ),
+            ),
         ],
         ids=["strongly_disagree", "rather_disagree", "neutral", "rather_agree", "strongly_agree"],
     )
-    def test_interpret_all_likert_values(
-        self,
-        interpreter,
-        lower,
-        peak,
-        upper,
-        expected_value,
-        expected_text,
-        recommendation_keyword,
-    ):
-        """Test interpretation for all standard Likert scale values."""
+    def test_interpret_all_likert_values(self, interpreter, bounds, expected):
+        """Test the value and both full texts of every level of the scale."""
         # GIVEN
-        fuzzy = FuzzyTriangleNumber(lower, peak, upper)
+        fuzzy = FuzzyTriangleNumber(*bounds)
 
         # WHEN
         decision = interpreter.interpret(fuzzy)
 
         # THEN
-        assert decision.likert_value == expected_value
-        assert decision.decision_text == expected_text
-        assert recommendation_keyword in decision.recommendation.lower()
+        assert decision == expected
 
     @pytest.mark.parametrize(
         "bounds,expected_value",
