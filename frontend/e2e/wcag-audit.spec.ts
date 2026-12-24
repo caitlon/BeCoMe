@@ -113,51 +113,34 @@ test.describe('WCAG Audit: Public Pages', () => {
 });
 
 test.describe('WCAG Audit: Dark Theme', () => {
-  test('landing page in dark theme has no WCAG violations', async ({
-    browser,
-  }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await page.addInitScript(() => {
-      localStorage.setItem('become-language', 'en');
-      // `main.tsx` wires ThemeProvider with storageKey="become-theme"; seeding
-      // `vite-ui-theme` left these audits running against the light theme.
-      localStorage.setItem('become-theme', 'dark');
+  for (const { name, path } of [
+    { name: 'landing page', path: '/' },
+    { name: 'about page', path: '/about' },
+    { name: 'FAQ page', path: '/faq' },
+    { name: 'case study detail page', path: '/case-study/budget' },
+    { name: 'login page', path: '/login' },
+  ]) {
+    test(`${name} in dark theme has no WCAG violations`, async ({ browser }) => {
+      const context = await browser.newContext();
+      const page = await context.newPage();
+      await page.addInitScript(() => {
+        localStorage.setItem('become-language', 'en');
+        // `main.tsx` wires ThemeProvider with storageKey="become-theme"; seeding
+        // `vite-ui-theme` left these audits running against the light theme.
+        localStorage.setItem('become-theme', 'dark');
+      });
+
+      await page.goto(path);
+      await page.waitForLoadState('networkidle');
+
+      const violations = await auditPage(page);
+
+      expect(violations).toEqual([]);
+
+      await page.close();
+      await context.close();
     });
-
-    await page.goto('/');
-    await page.waitForLoadState('networkidle');
-
-    const violations = await auditPage(page);
-
-    expect(violations).toEqual([]);
-
-    await page.close();
-    await context.close();
-  });
-
-  test('login page in dark theme has no WCAG violations', async ({
-    browser,
-  }) => {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    await page.addInitScript(() => {
-      localStorage.setItem('become-language', 'en');
-      // `main.tsx` wires ThemeProvider with storageKey="become-theme"; seeding
-      // `vite-ui-theme` left these audits running against the light theme.
-      localStorage.setItem('become-theme', 'dark');
-    });
-
-    await page.goto('/login');
-    await page.waitForLoadState('networkidle');
-
-    const violations = await auditPage(page);
-
-    expect(violations).toEqual([]);
-
-    await page.close();
-    await context.close();
-  });
+  }
 });
 
 test.describe('WCAG Audit: Authenticated Pages', () => {
