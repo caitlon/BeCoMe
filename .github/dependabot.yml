@@ -105,6 +105,25 @@ updates:
       - dependency-name: "node"
         update-types: ["version-update:semver-major"]
 
+  # Bumps the exact Python tag of the API image, and with it the release CI tests on, which
+  # scripts/ci/python-release.sh reads from that Dockerfile. Weekly for the same reason as the
+  # frontend image. A new minor version of Python is a deliberate change, made together with
+  # mypy's python_version in pyproject.toml.
+  - package-ecosystem: "docker"
+    directory: "/docker"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    assignees:
+      - "caitlon"
+    labels:
+      - "dependencies"
+      - "area:infra"
+    ignore:
+      - dependency-name: "python"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+
   - package-ecosystem: "github-actions"
     # The second entry reaches the actions pinned inside the local composite actions.
     directories:

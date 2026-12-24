@@ -4,7 +4,9 @@
 # ============================================
 # Stage 1: Builder
 # ============================================
-FROM python:3.13-alpine AS builder
+# CI takes its Python release from the FROM lines of this file, through
+# scripts/ci/python-release.sh, so both stages name the same exact release.
+FROM python:3.13.18-alpine AS builder
 
 WORKDIR /app
 
@@ -72,14 +74,14 @@ RUN uv sync --locked --no-dev $(cat /tmp/uv-extras)
 # stack than on glibc, so very deep C recursion in a worker thread (a sync route, a
 # thread pool job) crashes the process instead of raising RecursionError; keep parsing
 # of user-controlled nesting on the event loop or bounded by a schema.
-FROM python:3.13-alpine AS runtime
+FROM python:3.13.18-alpine AS runtime
 
 WORKDIR /app
 
 # Install runtime dependencies for psycopg2, and take the Alpine security fixes
-# published since the base image was built: python:3.13-alpine is refreshed on its own
-# schedule, and until then the image scan (.github/workflows/image-scan.yml) reports
-# CVEs the distribution has already fixed.
+# published since the base image was built: even an exact Python tag is rebuilt only
+# from time to time, on its own schedule, and until then the image scan
+# (.github/workflows/image-scan.yml) reports CVEs the distribution has already fixed.
 RUN apk upgrade --no-cache \
     && apk add --no-cache libpq
 
