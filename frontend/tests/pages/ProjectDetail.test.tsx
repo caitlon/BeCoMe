@@ -1307,25 +1307,35 @@ describe('ProjectDetail - Responsive single layout', () => {
     expect(screen.getAllByRole('spinbutton')).toHaveLength(3);
   });
 
-  it('keeps the open tab, chart and calculations when the layout changes', async () => {
+  it('keeps the open tab, chart and calculations when the layout or the tab changes', async () => {
     const user = userEvent.setup();
     mockApi.getOpinions.mockResolvedValue([createOpinion()]);
     mockApi.getResult.mockResolvedValue(createCalculationResult());
     mediaState.isDesktop = false;
     const { rerender } = render(<ProjectDetail />);
+    const expectOpen = () => {
+      expect(screen.getByRole('tab', { name: 'Triangle' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('button', { name: /supporting calculations/i })).toHaveAttribute('aria-expanded', 'true');
+    };
 
     await user.click(await screen.findByRole('tab', { name: 'Results' }));
     await user.click(screen.getByRole('tab', { name: 'Triangle' }));
     await user.click(screen.getByRole('button', { name: /supporting calculations/i }));
 
-    for (const isDesktop of [true, false]) {
-      mediaState.isDesktop = isDesktop;
-      rerender(<ProjectDetail />);
+    mediaState.isDesktop = true;
+    rerender(<ProjectDetail />);
+    expect(screen.queryByRole('tab', { name: 'Results' })).not.toBeInTheDocument();
+    expectOpen();
 
-      expect(screen.queryAllByRole('tab', { name: 'Results' })).toHaveLength(isDesktop ? 0 : 1);
-      expect(screen.getByRole('tab', { name: 'Triangle' })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByRole('button', { name: /supporting calculations/i })).toHaveAttribute('aria-expanded', 'true');
-    }
+    mediaState.isDesktop = false;
+    rerender(<ProjectDetail />);
+    expect(screen.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true');
+    expectOpen();
+
+    await user.click(screen.getByRole('tab', { name: 'Opinions' }));
+    expect(screen.queryByRole('tab', { name: 'Triangle' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Results' }));
+    expectOpen();
   });
 
   it('focuses the visible invalid field on submit instead of dropping focus to the body', async () => {
