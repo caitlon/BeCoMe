@@ -166,7 +166,12 @@ test.describe('WCAG Audit: Inverse Band', () => {
     { theme: 'light', background: 'rgb(0, 0, 0)' },
     { theme: 'dark', background: 'rgb(38, 38, 38)' },
   ]) {
-    for (const path of ['/', '/about', '/faq', '/case-study/budget']) {
+    for (const { path, buttons } of [
+      { path: '/', buttons: 1 },
+      { path: '/about', buttons: 2 },
+      { path: '/faq', buttons: 2 },
+      { path: '/case-study/budget', buttons: 0 },
+    ]) {
       test(`${path} in ${theme} theme keeps its band dark and its buttons readable`, async ({ browser }) => {
         const context = await browser.newContext();
         const page = await openInTheme(context, theme, path);
@@ -174,6 +179,7 @@ test.describe('WCAG Audit: Inverse Band', () => {
 
         const band = page.locator('.bg-inverse');
         await expect(band).toHaveCSS('background-color', background);
+        await expect(band.getByRole('link')).toHaveCount(buttons);
         for (const button of await band.getByRole('link').all()) {
           await button.hover();
           await page.waitForFunction(() => document.getAnimations().every((a) => a.playState === 'finished'));
