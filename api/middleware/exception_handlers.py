@@ -5,6 +5,7 @@ a single place to handle all API exceptions. Adding new exception types
 requires only adding a new entry to EXCEPTION_MAP, not modifying route handlers.
 """
 
+import codecs
 import logging
 import math
 
@@ -500,17 +501,21 @@ def _printable(value: str) -> str:
     return value.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
-# The start of a body tells what was sent, and an escape is up to five times as long as its byte.
+# The start of a body tells what was sent, and escapes make an answer longer than its body.
 _QUOTED_BYTES = 1024
 
 
 def _bytes_as_text(value: bytes) -> str:
     """Return the bytes as UTF-8 text, with those that are no text as escapes, such as ``\\xff``.
 
-    Of more than ``_QUOTED_BYTES`` only the start is quoted, followed by the whole size.
+    Of more than ``_QUOTED_BYTES`` only the start is quoted, up to the last whole character,
+    followed by the size of all of them.
     """
-    text = value[:_QUOTED_BYTES].decode("utf-8", "backslashreplace")
-    return text if len(value) <= _QUOTED_BYTES else f"{text}... ({len(value)} bytes)"
+    if len(value) <= _QUOTED_BYTES:
+        return value.decode("utf-8", "backslashreplace")
+    # Not final, so a character that the cut divides is left out and not taken for no text.
+    decoder = codecs.getincrementaldecoder("utf-8")("backslashreplace")
+    return f"{decoder.decode(value[:_QUOTED_BYTES])}... ({len(value)} bytes)"
 
 
 def _upload_name(value: UploadFile) -> str:

@@ -123,6 +123,20 @@ def test_a_long_body_that_is_not_json_is_quoted_by_its_start(client, media_type,
     assert len(answers[1].content) < 6000
 
 
+def test_a_long_body_is_quoted_up_to_a_whole_character(client):
+    """A character on the border of the quoted part is left out, not written as an escape."""
+    # GIVEN a two-byte letter on the last quoted byte and the one after it
+    body = b"a" * 1023 + "\u010d".encode() + b"tail"
+
+    # WHEN
+    answer = client.post(
+        "/api/v1/auth/forgot-password", content=body, headers={"Content-Type": "text/plain"}
+    )
+
+    # THEN
+    assert answer.json()["detail"][0]["input"] == "a" * 1023 + "... (1029 bytes)"
+
+
 @pytest.mark.parametrize("field", ["username", "password"])
 def test_a_login_form_in_a_charset_that_yields_one_is_refused(client, field):
     """A multipart form names its charset, and this one reads the escape as a lone surrogate."""
