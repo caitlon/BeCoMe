@@ -18,10 +18,14 @@ identifier fails the test that emitted it (``tests/log_field_guard.py``).
 about a lost thread and a failing finaliser through the same two hooks, so its own are put back
 around every test.
 
+Passwords are hashed at the lowest bcrypt cost (``tests/password_cost.py``), set before ``api`` is
+imported because some modules hash one at import.
+
 Once the tests are collected, the heap is frozen: the modules and items of the whole suite live
 until the run ends, so no garbage collection has to walk them again.
 """
 
+import contextlib
 import gc
 import logging
 import os
@@ -88,6 +92,11 @@ def _pin_environment() -> None:
 _pin_environment()
 network_guard.install()
 log_field_guard.install()
+# bcrypt comes with the api extra; the core library's tests run without it.
+with contextlib.suppress(ModuleNotFoundError):
+    from tests import password_cost
+
+    password_cost.install()
 
 _PYTEST_HOOKS = pytest.StashKey[tuple[Any, Any]]()
 
