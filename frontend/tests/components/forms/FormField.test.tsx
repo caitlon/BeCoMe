@@ -26,6 +26,24 @@ describe('FormField', () => {
     expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true')
   })
 
+  it("shows the error border and keeps the caller's class", () => {
+    const { rerender } = render(<FormField label="Email" name="email" className="font-mono" />)
+    const input = screen.getByLabelText('Email')
+    expect(input).toHaveClass('font-mono')
+    expect(input).not.toHaveClass('border-destructive')
+
+    rerender(
+      <FormField
+        label="Email"
+        name="email"
+        className="font-mono"
+        error={{ type: 'required', message: 'Email is required' }}
+      />
+    )
+
+    expect(input).toHaveClass('font-mono', 'border-destructive')
+  })
+
   it('calls onChange when user types', async () => {
     const user = userEvent.setup()
     const handleChange = vi.fn()
