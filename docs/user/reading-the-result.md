@@ -5,7 +5,7 @@ you how far apart they landed.
 
 ## The four figures
 
-**Best compromise (ΓΩMean)** is the answer, and it is precisely the midpoint of the other two:
+**Best compromise (ΓΩMean)** is the answer. It is calculated as the midpoint of the other two:
 each of its three components is the average of the mean's and the median's. It refuses to choose
 between them. This is the figure to quote.
 

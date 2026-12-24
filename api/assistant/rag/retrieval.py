@@ -20,6 +20,7 @@ from rank_bm25 import BM25Okapi
 
 from api.assistant.errors import SetupError
 from api.assistant.rag.corpus import Layer
+from api.assistant.rag.interface_words import interface_words_in
 from api.assistant.rag.models import LlamaServerReranker, strip_think_block
 
 #: Unicode-aware by default for str patterns in Python 3, so Czech diacritics count
@@ -526,15 +527,30 @@ class DocsRetriever:
     _TRANSLATE_PROMPT = (
         "Translate the following text to English. Reply with only the translation:\n\n{query}"
     )
+    _TRANSLATE_WITH_NAMES_PROMPT = (
+        "Translate the following text to English. It is a question about an app for group "
+        "decisions. On its pages {names}: use these English names where the text means "
+        "them, in any form of the Czech word. Reply with only the translation:\n\n{query}"
+    )
 
     async def _translate_to_english(self, query: str) -> str:
         """Ask the model to translate the query to English.
+
+        A query that uses a word of the Czech interface whose English name is not its plain
+        translation (:mod:`api.assistant.rag.interface_words`) goes with those names, because
+        the documents use them. Any other query goes with the plain request.
 
         :param query: The user's original query, in any language.
         :return: The model's English translation, or the original query if the
             model's reply is empty once stripped.
         """
-        translation = await self._ask_llm(self._TRANSLATE_PROMPT.format(query=query))
+        words = interface_words_in(query)
+        if words:
+            names = ", ".join(f'"{word.czech}" is "{word.english}"' for word in words)
+            prompt = self._TRANSLATE_WITH_NAMES_PROMPT.format(names=names, query=query)
+        else:
+            prompt = self._TRANSLATE_PROMPT.format(query=query)
+        translation = await self._ask_llm(prompt)
         return translation or query
 
     _MULTI_QUERY_MAX_VARIANTS = 3

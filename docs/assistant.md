@@ -110,11 +110,14 @@ PostgreSQL has no Czech text-search configuration.
 
 Most documents are in English, so a word search for a Czech question finds nothing. A Czech
 question is therefore translated into English before the search, by a model at temperature 0. A
-question that already reads as English is searched as written. On a held-out set of 37 questions,
-translation by a small local model raised the share of Czech questions with the right passage among
-the first five from 80% to 95%. That small model has no host in the EU, so the deployed services
-translate with `Qwen3.5-9B` instead, and with it the share is 85%. English questions gained nothing
-from translation, so they skip it and save almost half a second.
+question that already reads as English is searched as written. Some labels of the Czech interface
+have an English name that a plain translation misses: the badge "Spolehlivost" is "Confidence", not
+"reliability". A question with such a label goes to the translator together with the English name.
+On a held-out set of 37 questions, translation by a small local model raised the share of Czech
+questions with the right passage among the first five from 80% to 95%. That small model has no host
+in the EU, so the deployed services translate with `Qwen3.5-9B` instead, and with it the share is
+85%. English questions gained nothing from translation, so they skip it and save almost half a
+second.
 
 The search returns three passages. With the small local translator, three passages held the right
 one for 92% of the held-out questions, against 97% for five. With the deployed translator, the same
