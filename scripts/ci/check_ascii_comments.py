@@ -44,7 +44,7 @@ def scan_source(source: str) -> tuple[list[tuple[int, str]], str | None]:
             bad = [char for char in token.string if ord(char) > MAX_ASCII]
             if bad:
                 hits.append((token.start[0], "".join(dict.fromkeys(bad))))
-    except (tokenize.TokenError, SyntaxError, UnicodeDecodeError) as exc:
+    except (tokenize.TokenError, SyntaxError, UnicodeError) as exc:
         return hits, str(exc)
     return hits, None
 
