@@ -140,7 +140,7 @@ Raw mutation score = killed / (killed + survived + timeout + suspicious + segfau
 | `interpreters.likert_interpreter` | 16 | 16 | 0 | 100% |
 | `interpreters.agreement_level` | 27 | 25 | 2 | 93% |
 
-Only the modules that mutmut generated mutants for are listed. mutmut changes the bodies of functions. It leaves alone properties, values set outside a function and the methods that `@dataclass` generates. The Likert texts, the two confidence bounds and the field limits of `BeCoMeResult` therefore have no mutants, and the scores say nothing about them. Neither has `models.expert_opinion`, whose one other method returns an f-string that mutmut does not change. The tests pin the full text of each Likert level and the confidence level on both sides of each bound.
+Only the modules that mutmut generated mutants for are listed. mutmut changes the bodies of functions. It leaves alone properties, values set outside a function and the methods that `@dataclass` generates. The Likert texts, the two confidence bounds and the field limits of `BeCoMeResult` therefore have no mutants, and neither has `models.expert_opinion`, whose one other method returns an f-string that mutmut does not change. The scores say nothing about any of them. The tests pin the full text of each Likert level and the confidence level on both sides of each bound.
 
 ### Surviving mutants
 
@@ -152,7 +152,7 @@ Each of the 12 survivors was read with `mutmut show`:
 | Error message of `FuzzyTriangleNumber.average` | 1 | `"Cannot average empty list of fuzzy numbers"` is wrapped in `XX` | 3 of `average` |
 | Same behavior as the original | 2 | `share <= bound` becomes `share < bound` | 2 and 8 of `_within` in `agreement_level` |
 
-The first ten change only the text of an error. The tests check that the error is raised and that its message contains an expected text. For the first nine that is the word "empty". For the tenth it is the whole message, which the mutant still contains between its two `XX`. An exact comparison would add maintenance cost without improving defect detection.
+The first ten change only the text of an error. The tests check that the error is raised and that its message contains an expected text. For the first nine that is the word "empty". For the tenth it is the whole message, which the mutant still contains between its two `XX`. None of these changes affects the type of the error or when it is raised, so the tests do not require an exact match.
 
 No test can kill the other two. `_within` returns `share <= bound or math.isclose(share, bound, rel_tol=1e-9)`. With `<` in the first part, `math.isclose` still accepts a share equal to the bound. The second mutant drops `rel_tol=1e-9`, which is the default of `math.isclose`.
 
