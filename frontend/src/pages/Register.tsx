@@ -19,10 +19,9 @@ import { ResendVerification } from "@/components/auth/ResendVerification";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
-import { useToast } from "@/hooks/use-toast";
+import { useErrorToast } from "@/hooks/use-error-toast";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
 import {
   buildEmailSchema,
   buildPasswordSchema,
@@ -65,7 +64,7 @@ const Register = () => {
   const { t, i18n } = useTranslation("auth");
   const { t: tCommon } = useTranslation();
   useDocumentTitle(tCommon("pageTitle.register"));
-  const { toast } = useToast();
+  const showError = useErrorToast();
 
   const [isLoading, setIsLoading] = useState(false);
   // Carries the address and password the user just typed into the
@@ -142,11 +141,7 @@ const Register = () => {
     } catch (error) {
       // A token that went out died with the attempt; the retry this toast invites needs a new one.
       turnstileRef.current?.reset();
-      toast({
-        title: t("register.errorTitle"),
-        description: describeError(error, tCommon, t("register.errorMessage")),
-        variant: "destructive",
-      });
+      showError(error, t("register.errorTitle"), t("register.errorMessage"));
     } finally {
       setIsLoading(false);
     }

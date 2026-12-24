@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -15,9 +15,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { FormField, SubmitButton } from "@/components/forms";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
-import { useToast } from "@/hooks/use-toast";
+import { useErrorToast } from "@/hooks/use-error-toast";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
 
 type InviteFormData = {
   email: string;
@@ -37,11 +37,8 @@ export function InviteExpertModal({
   projectName,
 }: InviteExpertModalProps) {
   const { t } = useTranslation("projects");
-  const { t: tCommon } = useTranslation();
-  const { toast } = useToast();
-  const [isLoading, setIsLoading] = useState(false);
+  const showError = useErrorToast();
   const [isSuccess, setIsSuccess] = useState(false);
-  const submittingRef = useRef(false);
 
   const inviteSchema = useMemo(
     () =>
@@ -73,25 +70,18 @@ export function InviteExpertModal({
     }, 200);
   };
 
-  const onSubmit = async (data: InviteFormData) => {
-    if (!projectId) return;
-    if (submittingRef.current) return; // ignore re-entrant submits (double-click)
-    submittingRef.current = true;
-
-    setIsLoading(true);
+  const { isLoading, run: invite } = useSubmitOnce(async (id: string, email: string) => {
     try {
-      await api.inviteExpert(projectId, data.email);
+      await api.inviteExpert(id, email);
       setIsSuccess(true);
     } catch (error) {
-      toast({
-        title: t("invite.errorTitle"),
-        description: describeError(error, tCommon, t("invite.errorMessage")),
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
-      submittingRef.current = false;
+      showError(error, t("invite.errorTitle"), t("invite.errorMessage"));
     }
+  });
+
+  const onSubmit = async (data: InviteFormData) => {
+    if (!projectId) return;
+    await invite(projectId, data.email);
   };
 
   const handleInviteAnother = () => {
@@ -142,7 +132,6 @@ export function InviteExpertModal({
           </DialogDescription>
         </DialogHeader>
 
-        {/* eslint-disable-next-line react-hooks/refs -- handleSubmit defers to the browser's submit event; submittingRef is only read/written once that event fires, never during render */}
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <FormField
             label={`${t("invite.email")} *`}

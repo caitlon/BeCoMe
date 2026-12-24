@@ -63,11 +63,12 @@ describe('DeleteConfirmModal', () => {
     render(<DeleteConfirmModal {...defaultProps} onConfirm={onConfirm} />)
 
     const button = screen.getByRole('button', { name: /delete/i })
-    // Two synchronous clicks, mirroring a rapid double-click: the isLoading
-    // state update from the first click has not re-rendered (and disabled
-    // the button) by the time the second click event fires.
-    fireEvent.click(button)
-    fireEvent.click(button)
+    // Both clicks in one act: fireEvent would render between them, and the button of a
+    // running confirm swallows the second click by itself.
+    act(() => {
+      button.click()
+      button.click()
+    })
 
     await waitFor(() => {
       expect(onConfirm).toHaveBeenCalledTimes(1)

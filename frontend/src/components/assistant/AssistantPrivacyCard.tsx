@@ -1,11 +1,12 @@
-import { useId, useRef, useState } from "react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
+import { useErrorToast } from "@/hooks/use-error-toast";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { useToast } from "@/hooks/use-toast";
 import "./i18n";
 
@@ -20,23 +21,15 @@ import "./i18n";
 export function AssistantPrivacyCard() {
   const { t } = useTranslation("assistant");
   const { t: tProfile } = useTranslation("profile");
-  const { t: tCommon } = useTranslation();
   const { user, setCurrentUser } = useAuth();
   const { toast } = useToast();
+  const showError = useErrorToast();
   const id = useId();
-  const [isSaving, setIsSaving] = useState(false);
-  // Read synchronously, so a second event in the same tick is ignored too.
-  const savingRef = useRef(false);
-
-  if (!user) return null;
 
   // The control is not disabled while saving: a disabled button drops focus to
   // <body>, which strands a keyboard user. It is controlled by the saved value,
   // so a click during a save changes nothing on screen and is ignored here.
-  const handleToggle = async (next: boolean) => {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setIsSaving(true);
+  const { isLoading: isSaving, run: handleToggle } = useSubmitOnce(async (next: boolean) => {
     try {
       // The response is the updated user: hand it to the context directly.
       // refreshUser() would flip the auth status to "loading", and ProtectedRoute
@@ -47,16 +40,11 @@ export function AssistantPrivacyCard() {
         title: next ? t("privacy.enabledToast") : t("privacy.disabledToast"),
       });
     } catch (error) {
-      toast({
-        title: tProfile("toast.error"),
-        description: describeError(error, tCommon, t("privacy.failed")),
-        variant: "destructive",
-      });
-    } finally {
-      savingRef.current = false;
-      setIsSaving(false);
+      showError(error, tProfile("toast.error"), t("privacy.failed"));
     }
-  };
+  });
+
+  if (!user) return null;
 
   return (
     <Card>
