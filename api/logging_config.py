@@ -9,7 +9,7 @@ from logtail import LogtailHandler
 
 from api.config import Environment, Settings
 from api.db.error_text import format_exception_safely
-from api.foreign_records import reduce_foreign_record
+from api.foreign_records import STANDARD_FIELDS, reduce_foreign_record
 from api.logging_context import ContextFilter
 
 if TYPE_CHECKING:
@@ -62,34 +62,9 @@ _EXTERNAL_LOG_LEVELS: dict[str, int] = {
     "urllib3": logging.WARNING,
 }
 
-# Built-in LogRecord attributes; anything else on a record came from ``extra``.
-_RESERVED_ATTRS = frozenset(
-    {
-        "name",
-        "msg",
-        "args",
-        "levelname",
-        "levelno",
-        "pathname",
-        "filename",
-        "module",
-        "exc_info",
-        "exc_text",
-        "stack_info",
-        "lineno",
-        "funcName",
-        "created",
-        "msecs",
-        "relativeCreated",
-        "thread",
-        "threadName",
-        "processName",
-        "process",
-        "taskName",
-        "message",
-        "asctime",
-    }
-)
+# Built-in LogRecord attributes; anything else on a record came from ``extra``. A formatter
+# adds the last two when it formats a record.
+_RESERVED_ATTRS = STANDARD_FIELDS | {"message", "asctime"}
 
 
 class SafeTextFormatter(logging.Formatter):

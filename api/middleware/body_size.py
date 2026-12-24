@@ -28,6 +28,7 @@ import json
 import logging
 from dataclasses import dataclass
 
+from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from api.services.storage.validation import MAX_FILE_SIZE_BYTES
@@ -98,8 +99,9 @@ class BodySizeLimitMiddleware:
             await self._app(scope, receive, send)
             return
 
-        limit = self._limit_for(scope)
-        declared = self._declared_length(scope)
+        headers = Headers(scope=scope)
+        limit = self._limit_for(headers)
+        declared = self._declared_length(headers)
         if declared is not None and declared > limit:
             logger.warning(
                 "Request body rejected",
@@ -145,9 +147,11 @@ class BodySizeLimitMiddleware:
         )
         await self._send_too_large(send)
 
-    def _limit_for(self, scope: Scope) -> int:
-        """Return the body limit that applies to this request, in bytes."""
-        return self._max_multipart_bytes if self._is_multipart(scope) else self._max_body_bytes
+    def _limit_for(self, headers: Headers) -> int:
+        """Return the body limit that applies to a request with these headers, in bytes."""
+        content_type = headers.get("content-type", "").lower()
+        is_multipart = content_type.startswith("multipart/form-data")
+        return self._max_multipart_bytes if is_multipart else self._max_body_bytes
 
     @staticmethod
     def _capped_receive(receive: Receive, state: _StreamState, limit: int) -> Receive:
@@ -184,23 +188,12 @@ class BodySizeLimitMiddleware:
         return wrapped
 
     @staticmethod
-    def _declared_length(scope: Scope) -> int | None:
+    def _declared_length(headers: Headers) -> int | None:
         """Return the declared ``Content-Length`` in bytes, or ``None`` if absent/invalid."""
-        for name, value in scope.get("headers", []):
-            if name == b"content-length":
-                try:
-                    return int(value)
-                except ValueError:
-                    return None
-        return None
-
-    @staticmethod
-    def _is_multipart(scope: Scope) -> bool:
-        """Return whether the request body is multipart/form-data."""
-        for name, value in scope.get("headers", []):
-            if name == b"content-type":
-                return bool(value.lower().startswith(b"multipart/form-data"))
-        return False
+        try:
+            return int(headers.get("content-length", ""))
+        except ValueError:
+            return None
 
     @staticmethod
     async def _send_too_large(send: Send) -> None:

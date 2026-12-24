@@ -35,7 +35,8 @@ READABLE_LOGGERS = {
 
 # The fields the application's own filter adds to a record.
 _CONTEXT_FIELDS = frozenset({"request_id", "user_id"})
-_STANDARD_FIELDS = frozenset(vars(logging.makeLogRecord({})))
+# What ``logging`` itself puts on every record; anything else came from ``extra`` or a filter.
+STANDARD_FIELDS = frozenset(vars(logging.makeLogRecord({})))
 
 _WITHHELD = "Library message withheld"
 
@@ -92,7 +93,7 @@ def reduce_foreign_record(record: logging.LogRecord) -> logging.LogRecord:
     if _is_written_as_it_is(record):
         return record
     reduced = copy.copy(record)
-    for name in vars(record).keys() - _STANDARD_FIELDS - _CONTEXT_FIELDS:
+    for name in vars(record).keys() - STANDARD_FIELDS - _CONTEXT_FIELDS:
         delattr(reduced, name)
     text = message_template(record) or _WITHHELD
     reduced.msg = f"{text} [{record.module}:{record.lineno}]{_exception_types(record)}"
