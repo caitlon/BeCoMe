@@ -16,7 +16,7 @@ language (see :func:`~api.assistant.agent.generation.user_message`).
 import asyncio
 import contextvars
 import logging
-from collections.abc import AsyncGenerator, Collection
+from collections.abc import AsyncGenerator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
@@ -166,29 +166,42 @@ def _check_numbers(
     )
 
 
-def _shown_text(text: str, source_numbers: Collection[int] | None) -> str:
+@dataclass(frozen=True)
+class _HiddenSources:
+    """What removing the citations of a turn needs, when sources are hidden.
+
+    :ivar numbers: The source numbers of the turn.
+    :ivar own_texts: The person's own words and names, whose bracketed names stay in the answer.
+    """
+
+    numbers: frozenset[int]
+    own_texts: tuple[str, ...]
+
+
+def _shown_text(text: str, hidden: _HiddenSources | None) -> str:
     """Return an answer as the client is shown it.
 
     :param text: The answer as the generator wrote it.
-    :param source_numbers: The source numbers of the turn when sources are hidden, else None.
+    :param hidden: What to remove the citations with when sources are hidden, else None.
     :return: The text without invisible characters, references to them and wrapper tags and,
         when sources are hidden, without citations, and without the tags and references that
         removing them joined. Such a joined reference leaves U+FFFD.
     """
     tagless = remove_wrapper_tags(remove_invisible_references(strip_invisible(text)))
-    if source_numbers is not None:
-        tagless = remove_wrapper_tags(remove_citations(tagless, source_numbers))
+    if hidden is not None:
+        cleaned = remove_citations(tagless, hidden.numbers, own_texts=hidden.own_texts)
+        tagless = remove_wrapper_tags(cleaned)
     return remove_invisible_references(tagless, keeps_apart=True)
 
 
-def _is_blank_answer(text: str, source_numbers: Collection[int] | None = None) -> bool:
+def _is_blank_answer(text: str, hidden: _HiddenSources | None = None) -> bool:
     """Tell whether an answer shows nothing, as :func:`_shown_text` reads it.
 
     :param text: The answer as the generator wrote it.
-    :param source_numbers: The source numbers of the turn when sources are hidden, else None.
+    :param hidden: What to remove the citations with when sources are hidden, else None.
     :return: True when what is shown is empty or only blanks.
     """
-    return not _shown_text(text, source_numbers).strip()
+    return not _shown_text(text, hidden).strip()
 
 
 @dataclass(frozen=True)
@@ -211,7 +224,7 @@ class _CheckedAnswer:
 
 def _check_answer(
     generated_text: str,
-    hidden: set[int] | None,
+    hidden: _HiddenSources | None,
     source_numbers: set[int],
     grounds: list[str],
     ctx: AssistantContext,
@@ -222,7 +235,7 @@ def _check_answer(
     it writes nothing that the event loop reads.
 
     :param generated_text: The answer as the generator wrote it.
-    :param hidden: The source numbers of the turn when sources are hidden, else None.
+    :param hidden: What to remove the citations with when sources are hidden, else None.
     :param source_numbers: The source numbers handed out this turn.
     :param grounds: The texts that support a number.
     :param ctx: The turn's context, with the names and units the model was shown.
@@ -242,7 +255,7 @@ def _check_answer(
         if shown != text:
             # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
             # check also reads the text as written.
-            written = _check_numbers(unlink_citations(text, hidden), grounds, ctx)
+            written = _check_numbers(unlink_citations(text, hidden.numbers), grounds, ctx)
             numbers = written.merge(numbers)
     return _CheckedAnswer(shown, cited, citations_valid, unknown, numbers)
 
@@ -497,7 +510,7 @@ class AssistantService:
                         except CutOffAnswerError:
                             text, tools_used, empty_reason = "", [], "cut_off"
                     text = strip_invisible(text)
-                    if _is_blank_answer(text, self._hidden_numbers(ctx)):
+                    if _is_blank_answer(text, self._hidden_sources(turn)):
                         raise self._empty_answer(mode, empty_reason)
             except TimeoutError:
                 if not deadline.expired():
@@ -558,7 +571,7 @@ class AssistantService:
                 raise self._unavailable(exc, mode) from None
             finally:
                 await items.aclose()
-            generated = self._complete(generated, mode, empty_reason, turn.ctx)
+            generated = self._complete(generated, mode, empty_reason, turn)
             if rest := text.finish():
                 yield rest
             response = await self._finish(turn, generated, ttft_ms=ttft_ms, streamed=True)
@@ -570,14 +583,15 @@ class AssistantService:
     def _citation_filter(self, turn: TurnDraft) -> CitationStreamFilter | None:
         """Build the filter for the streamed text (only the workflow mode has any), if needed.
 
-        The filter is built from the registry before the model is called because the workflow
-        mode registers every source in :meth:`prepare`. The other modes register sources while
-        they run but yield no text, so their answer is cleaned in :meth:`_finish` against the
-        full registry.
+        The filter is built from the registry and the names before the model is called because
+        the workflow mode registers every source and name in :meth:`prepare`. The other modes
+        register them while they run but yield no text, so their answer is cleaned in
+        :meth:`_finish` against the full registry and all the names.
         """
-        if self._settings.assistant_show_sources:
+        hidden = self._hidden_sources(turn)
+        if hidden is None:
             return None
-        return CitationStreamFilter({number for number, _chunk in turn.ctx.sources.numbered()})
+        return CitationStreamFilter(hidden.numbers, own_texts=hidden.own_texts)
 
     async def _next_item(
         self, items: AsyncGenerator[str | Generated], turn: TurnDraft, mode: str
@@ -596,17 +610,27 @@ class AssistantService:
         """Return the time to first token, measured now unless it is known already."""
         return known if known is not None else round((loop.time() - started) * 1000)
 
-    def _hidden_numbers(self, ctx: AssistantContext) -> set[int] | None:
-        """Return the source numbers of the turn when sources are hidden, else None."""
+    def _hidden_sources(self, turn: TurnDraft) -> _HiddenSources | None:
+        """Return what removing the citations needs when sources are hidden, else None."""
         if self._settings.assistant_show_sources:
             return None
-        return {number for number, _chunk in ctx.sources.numbered()}
+        ctx = turn.ctx
+        own_texts = (
+            turn.request.message,
+            *(turn_.content for turn_ in turn.kept if turn_.role == "user"),
+            *ctx.project_name_copies,
+            *ctx.expert_name_copies,
+            *ctx.scale_unit_copies,
+        )
+        return _HiddenSources(
+            frozenset(number for number, _chunk in ctx.sources.numbered()), own_texts
+        )
 
     def _complete(
-        self, generated: Generated | None, mode: str, empty_reason: str, ctx: AssistantContext
+        self, generated: Generated | None, mode: str, empty_reason: str, turn: TurnDraft
     ) -> Generated:
         """Return what the generator produced, or refuse a missing answer or an empty one."""
-        if generated is None or _is_blank_answer(generated.text, self._hidden_numbers(ctx)):
+        if generated is None or _is_blank_answer(generated.text, self._hidden_sources(turn)):
             raise self._empty_answer(mode, empty_reason)
         return generated
 
@@ -646,7 +670,7 @@ class AssistantService:
                 contextvars.copy_context().run,
                 _check_answer,
                 generated.text,
-                self._hidden_numbers(ctx),
+                self._hidden_sources(turn),
                 {source.n for source in sources},
                 grounds,
                 ctx,

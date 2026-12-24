@@ -297,14 +297,20 @@ numbers without a label stay as well right after a word or a sign that a value f
 (`_VALUE_WORDS`: `The scale is [1-3]`, `x = [1, 2]`), or when one of them is written twice
 (`[1, 1, 2]`). The number check reads what stays as numbers and not as a citation. A bracket
 whose whole content is the name of an internal tag or tool, which the model sometimes writes as if
-it were a source, is removed the same way. Such names are `[project_data]`, `[project result]`,
-`[tool result]`, `[System Instruction]`, the tool names such as `[search_docs]` or
-`[get_project_result]`, and bare words such as `[source]`, `[docs]`, `[data]` or `[zdroj]`, in any
-case and with `_`, `-` or blanks between words. The list is fixed, so other bracketed words such as
-`[a_ij]` or `[TODO]` stay, and so does a name written as the text of a markdown link,
-`[docs](https://...)`, with its link. No marker and no such name is removed between backticks, in a
-span or in a fenced block. A bracket inside a bracket is taken first, so `[[1]2]` goes whole. Numbered
-citations are read as the citation check reads them, so a form that check does not recognise, such
+it were a source, is removed the same way. Such names are the tags of the reference text
+(`[project_data]`, `[docs]`, `[earlier_answer]`), `[project result]`, `[tool result]`,
+`[System Instruction]`, the tool names such as `[search_docs]` or `[get_project_result]`, and bare
+words such as `[source]`, `[data]` or `[zdroj]`, in any case and with `_`, `-` or blanks between
+words. The list is fixed, so other bracketed words such as `[a_ij]` or `[TODO]` stay, and so does a
+name written as the text of a markdown link, `[docs](https://...)`, with its link. A name whose
+bracket the end of the answer leaves open, as `[project_data` in an answer cut at its token limit,
+goes too, then the one around it if that is now one. A name that the person's own words hold in
+brackets stays in that answer, closed or not: the question, an earlier question of the kept history,
+or a project name, expert name or scale unit the model was shown. With the setting on the answer
+keeps all of these, because it is the raw text the evaluation reads. No marker and no such name
+is removed between backticks, in a span or in a fenced block, also one that the end of the answer
+cuts short. A bracket inside a bracket is taken first, so `[[1]2]` goes whole. Numbered citations
+are read as the citation check reads them, so a form that check does not recognise, such
 as the full-width dagger form `【1†source】`, stays in the text; the internal names are known only to
 the removal, not to the citation check or the history clean-up. The stream holds a piece back while
 a marker may still be forming in it. A backtick holds the text until the code it opens ends or its

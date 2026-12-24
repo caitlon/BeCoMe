@@ -32,6 +32,7 @@ from api.assistant.agent.context import AssistantContext, SourceRegistry
 from api.assistant.agent.generation import Generated
 from api.assistant.agent.masking import mask_participants
 from api.assistant.agent.prompt import (
+    ASSISTANT_TAGS,
     FORMULA_NUMBERS,
     PINNED_NUMBERS,
     SYSTEM_PROMPT,
@@ -2863,6 +2864,91 @@ class TestShowSourcesSetting:
 
         assert response.answer == "The error is 5.68 for [a_ij]."
 
+    @pytest.mark.parametrize("name", ASSISTANT_TAGS)
+    @pytest.mark.parametrize("ending", ["].", ""], ids=["closed", "unclosed"])
+    async def test_the_setting_off_drops_every_tag_name_closed_or_left_open(
+        self, name: str, ending: str
+    ):
+        """
+        GIVEN the setting off and an answer that names a tag of the prompt, its bracket closed
+              or left open at the end
+        WHEN it is answered whole and streamed
+        THEN neither holds it, and the pieces join to the answer of the response
+        """
+        text = f"The error is 5.68 [{name}{ending}"
+        expected = "The error is 5.68" + ("." if ending else "")
+        settings = _settings(assistant_show_sources=False)
+
+        pieces, streamed = await _drain(
+            AssistantService(settings, _model(_say(text))), _request(), _ctx(chunks=[_chunk()])
+        )
+        whole = await AssistantService(settings, _model(_say(text))).answer(
+            _request(), _ctx(chunks=[_chunk()])
+        )
+
+        assert "".join(pieces) == streamed.answer == whole.answer == expected
+
+    @pytest.mark.parametrize("ending", ["].", ""], ids=["closed", "unclosed"])
+    @pytest.mark.parametrize("source", ["question", "history", "project", "expert", "unit"])
+    async def test_the_setting_off_keeps_a_bracket_that_the_persons_own_words_hold(
+        self, source: str, ending: str
+    ):
+        """
+        GIVEN the setting off, and a question, an earlier user entry, a project's name, an
+              expert's name or a scale unit that holds [project_data]
+        WHEN an answer with that bracket, closed or left open, is given whole and streamed
+        THEN both keep it
+        """
+        answer = f"It is [project_data{ending}"
+        request = _request(
+            "What is [project_data]?" if source == "question" else QUESTION,
+            [_turn("user", "I call it [project_data]"), _turn("assistant", "Yes.")]
+            if source == "history"
+            else None,
+        )
+
+        def context() -> AssistantContext:
+            ctx = _ctx(
+                chunks=[_chunk()],
+                project_id=PROJECT_ID,
+                result=_result(),
+                opinions=[
+                    _opinion().model_copy(update={"expert_name": "Jana [project_data]"})
+                    if source == "expert"
+                    else _opinion()
+                ],
+            )
+            field = {"project": "name", "unit": "scale_unit"}.get(source)
+            if field is not None:
+                project = _project().model_copy(update={field: "[project_data]"})
+                ctx.client.get_project.return_value = project
+            return ctx
+
+        settings = _settings(assistant_show_sources=False)
+
+        pieces, streamed = await _drain(
+            AssistantService(settings, _model(_say(answer))), request, context()
+        )
+        whole = await AssistantService(settings, _model(_say(answer))).answer(request, context())
+
+        assert "".join(pieces) == streamed.answer == whole.answer == answer
+
+    async def test_the_setting_off_drops_a_name_that_only_an_earlier_answer_holds(self):
+        """
+        GIVEN the setting off and a history whose earlier answer, which is not the person's own
+              words, holds [project_data]
+        WHEN a new answer holds it
+        THEN it goes
+        """
+        history = [_turn("user", "Hello."), _turn("assistant", "See [project_data].")]
+        service = AssistantService(
+            _settings(assistant_show_sources=False), _model(_say("It is [project_data]."))
+        )
+
+        response = await service.answer(_request(history=history), _ctx())
+
+        assert response.answer == "It is."
+
     async def test_answer_with_the_setting_on_keeps_a_bracketed_internal_tag(self):
         """
         GIVEN the setting on, which is the raw view
@@ -3316,6 +3402,12 @@ _PIECES_OF_REFERENCES = [
 ]  # fmt: skip
 
 
+def _shown_whole(text: str, hidden: set[int] | None) -> str:
+    """Clean a whole answer with the source numbers ``hidden``, or with sources shown."""
+    removal = None if hidden is None else service_module._HiddenSources(frozenset(hidden), ())
+    return service_module._shown_text(text, removal)
+
+
 def _shown_in_stream(pieces: list[str], hidden: set[int] | None) -> str:
     """Feed pieces to a stream text and join what it lets out."""
     stream = service_module._StreamText(None if hidden is None else CitationStreamFilter(hidden))
@@ -3343,7 +3435,7 @@ class TestInvisibleReferences:
         THEN the pieces join to the whole answer as shown, which holds no invisible reference, no
              wrapper tag and, with sources hidden, no citation
         """
-        expected = service_module._shown_text(text, hidden)
+        expected = _shown_whole(text, hidden)
         assert not _holds_an_invisible_reference(expected)
         assert not WRAPPER_TAG_PATTERN.search(expected)
         assert hidden is None or remove_citations(expected, hidden) == expected
@@ -3364,7 +3456,7 @@ class TestInvisibleReferences:
             text = "".join(rng.choice(_PIECES_OF_REFERENCES) for _ in range(rng.randint(0, 25)))
             cuts = sorted(rng.randint(0, len(text)) for _ in range(rng.randint(0, 5)))
             pieces = [text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)], strict=True)]
-            expected = service_module._shown_text(text, hidden)
+            expected = _shown_whole(text, hidden)
             assert not _holds_an_invisible_reference(expected), text
             assert _shown_in_stream(pieces, hidden) == expected, (text, pieces)
 
@@ -3564,12 +3656,13 @@ class TestWrapperTags:
         assert not response.checks.numbers_grounded
 
     @pytest.mark.parametrize("streamed", [False, True])
-    @pytest.mark.parametrize("text", ["[1]", "<d[1]ocs>"])
+    @pytest.mark.parametrize("text", ["[1]", "<d[1]ocs>", "[earlier_answer]"])
     async def test_an_answer_that_is_empty_once_its_citations_go_is_refused_when_they_are_hidden(
         self, text: str, streamed: bool
     ):
         """
-        GIVEN an answer that is only a citation, or a citation inside a tag name
+        GIVEN an answer that is only a citation or a bracketed tag name, or a citation inside a
+              tag name
         WHEN it is answered whole or streamed with sources hidden
         THEN it is refused as empty
         """

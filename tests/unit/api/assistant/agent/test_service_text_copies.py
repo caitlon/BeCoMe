@@ -357,7 +357,8 @@ class TestNamesInTheNumberCheck:
         ctx = _ctx()
         ctx.project_name_copies = ["Plan [250]"]
 
-        checked = service_module._check_answer("The Plan [250] is open.", {1}, {1}, [], ctx)
+        hidden = service_module._HiddenSources(frozenset({1}), ())
+        checked = service_module._check_answer("The Plan [250] is open.", hidden, {1}, [], ctx)
 
         assert checked.shown == "The Plan [250] is open."
         assert (checked.numbers.ungrounded, checked.numbers.project_name) == ([], ["250"])
