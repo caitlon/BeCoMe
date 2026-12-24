@@ -1472,7 +1472,7 @@ class TestForeignKeyIndexMigrations:
             engine.dispose()
 
     def test_every_foreign_key_of_the_migrated_schema_has_an_index(self, postgresql, monkeypatch):
-        """An index or the primary key leads on the first column of each foreign key."""
+        """A full index or the primary key leads on the first column of each foreign key."""
         # GIVEN
         url = _url(postgresql)
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
@@ -1486,7 +1486,11 @@ class TestForeignKeyIndexMigrations:
             inspector = inspect(engine)
             keys, missing = 0, []
             for table in inspector.get_table_names():
-                leading = {index["column_names"][0] for index in inspector.get_indexes(table)}
+                leading = {
+                    index["column_names"][0]
+                    for index in inspector.get_indexes(table)
+                    if "postgresql_where" not in index.get("dialect_options", {})
+                }
                 leading.update(inspector.get_pk_constraint(table)["constrained_columns"][:1])
                 for key in inspector.get_foreign_keys(table):
                     keys += 1
