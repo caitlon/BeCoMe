@@ -28,6 +28,7 @@ from api.assistant.agent.list_numbering import (
     may_read_otherwise,
     open_html_start,
 )
+from api.assistant.agent.prompt import ASSISTANT_TAGS
 from api.assistant.agent.reference_characters import REFERENCE
 from api.utils.invisible import strip_invisible
 
@@ -1715,38 +1716,45 @@ def _step_ranges(
     return step.find(text)
 
 
-# The names a model writes in brackets as if they were citations, though they are not sources:
-# the ``<project_data>`` tag that wraps the project facts (``api/assistant/agent/prompt.py``,
-# ``tools.py``), the system prompt, the tool results and the tool names themselves, and the
-# source words with no number. They are the forms found in recorded answers; a fixed list, so
-# that a formula such as ``[a_ij]`` or a placeholder such as ``[TODO]`` stays. Written in
-# lowercase with one space between words: :func:`_is_internal_name` reads ``_``, a hyphen and any
-# run of whitespace as one.
-_INTERNAL_NAMES = frozenset(
-    {
-        "project data",
-        "project result",
-        "tool result",
-        "tool results",
-        "search docs",
-        "get project",
-        "list my projects",
-        "get project result",
-        "get project opinions",
-        "system instruction",
-        "system instructions",
-        "source",
-        "sources",
-        "doc",
-        "docs",
-        "document",
-        "documents",
-        "data",
-        "zdroj",
-        "zdroje",
-    }
-)
 _NAME_SEPARATORS = str.maketrans(dict.fromkeys(f"_{_HYPHENS}", " "))
+
+
+def _normal_name(content: str) -> str:
+    """Read the text inside a bracket as an internal name is compared.
+
+    :param content: The text between the brackets.
+    :return: The text in lowercase, with ``_`` and the hyphens read as a space and each run of
+        whitespace as one space.
+    """
+    return " ".join(content.translate(_NAME_SEPARATORS).split()).lower()
+
+
+# The names a model writes in brackets as if they were citations, though they are not sources:
+# the tags that wrap what the model is shown (``ASSISTANT_TAGS`` of
+# ``api/assistant/agent/prompt.py``), the system prompt, the tool results and the tool names
+# themselves, and the source words with no number. The ones that are no tag are the forms found in
+# recorded answers; a fixed list, so that a formula such as ``[a_ij]`` or a placeholder such as
+# ``[TODO]`` stays. Written as :func:`_normal_name` reads them.
+_INTERNAL_NAMES = frozenset(map(_normal_name, ASSISTANT_TAGS)) | {
+    "project result",
+    "tool result",
+    "tool results",
+    "search docs",
+    "get project",
+    "list my projects",
+    "get project result",
+    "get project opinions",
+    "system instruction",
+    "system instructions",
+    "source",
+    "sources",
+    "doc",
+    "document",
+    "documents",
+    "data",
+    "zdroj",
+    "zdroje",
+}
 
 # Spaces and tabs, not line breaks: what is dropped along with a citation.
 _BLANKS = " \t\u00a0\u202f"
@@ -1769,6 +1777,8 @@ _VALUE_BEFORE = re.compile(
 _VALUE_BEFORE_LENGTH = 24
 # A run of backticks, or a line break with the blanks after it and, in group 1, the next one.
 _CODE_MARK = re.compile(r"`+|\n[ \t\r]*(\n)?")
+# What ends a paragraph, and with it the reach of a code span.
+_BLANK_LINE = re.compile(r"\n[ \t\r]*\n")
 _FENCE_LENGTH = 3
 # What may stand on a line before the backticks that fence a block: blanks, quote and list marks.
 _FENCE_BEFORE = re.compile(r"(?:\A|\n)(?:[ \t>]|(?:[-*+]|\d+[.)])[ \t])*\Z")
@@ -1778,17 +1788,9 @@ _FENCE_BEFORE = re.compile(r"(?:\A|\n)(?:[ \t>]|(?:[-*+]|\d+[.)])[ \t])*\Z")
 _NO_LINK, _LINK_AHEAD, _LINK_OPEN, _NAME_AHEAD = range(4)
 
 
-def _is_internal_name(content: str) -> bool:
-    """Tell whether the text inside a bracket is one of the fixed internal names.
-
-    :param content: The text between the brackets.
-    :return: True when, in lowercase, with ``_`` and the hyphens read as a space and each run of
-        whitespace as one space, it is in ``_INTERNAL_NAMES``.
-    """
-    return " ".join(content.translate(_NAME_SEPARATORS).split()).lower() in _INTERNAL_NAMES
-
-
-def remove_citations(text: str, source_numbers: Collection[int]) -> str:
+def remove_citations(
+    text: str, source_numbers: Collection[int], *, own_texts: Iterable[str] = ()
+) -> str:
     """Remove citation-like brackets, with the link target and the blanks around them.
 
     A bracket that writes numbers (``[2]``, ``[source 2]``, ``\u30103\u3011``, ``[1, 2]``,
@@ -1802,18 +1804,23 @@ def remove_citations(text: str, source_numbers: Collection[int]) -> str:
     the spaces and tabs before it and with a markdown link target right after it, so that ``The
     midpoint [1].`` reads ``The midpoint.``. A citation that opens a line keeps the indent before it
     instead, and takes the blanks after it. A bracket whose whole content is one of a fixed set of
-    internal names that models write as if they were sources (``[project_data]``, ``[Tool Result]``,
-    ``[search_docs]``, ``[System Instruction]``, ``[source]``, ``[data]``; case, ``_``, hyphens and
-    whitespace are alike) goes the same way as a citation, except that a name followed at once by
-    ``(`` is the text of a markdown link and stays with it. A bracket that is neither, such as
+    internal names that models write as if they were sources (``[project_data]``,
+    ``[earlier_answer]``, ``[Tool Result]``, ``[search_docs]``, ``[System Instruction]``,
+    ``[source]``, ``[data]``; case, ``_``, hyphens and whitespace are alike) goes the same way as a
+    citation, except that a name followed at once by ``(`` is the text of a markdown link and stays
+    with it. A name whose bracket the end of the text leaves open (``[project_data`` in an answer
+    cut short) goes too, and then the one around it if that is now one; inside a code span or a
+    fenced block that the end cuts short it stays. A name that one of ``own_texts`` holds in
+    brackets is not one for this text and stays, closed or not. A bracket that is neither, such as
     ``[11.54, 14.19]``, ``[a_ij]`` or ``[TODO]``, stays. Unlike :func:`strip_citations`, which
     leaves a space, this returns text meant to be shown. The result has none of them left.
 
     :param text: The text to clean.
     :param source_numbers: The source numbers handed out this turn, one-based.
+    :param own_texts: The person's own words and data, whose bracketed names stay.
     :return: The text without its citations.
     """
-    remover = CitationStreamFilter(source_numbers)
+    remover = CitationStreamFilter(source_numbers, own_texts=own_texts)
     return remover.feed(text) + remover.finish()
 
 
@@ -1828,16 +1835,24 @@ class CitationStreamFilter:
     would take, a link target that has not closed, and a closed internal name until the next
     character shows whether it is the text of a link. A backtick holds the text after it until the
     code it opens ends, or until the paragraph does. A bracket that never closes holds the
-    rest of the answer until :meth:`finish`, and so does a fenced block. Outside code each character
-    is read a bounded number of times, so the work grows with the length of the text.
+    rest of the answer until :meth:`finish`, which removes an internal name left open there, and
+    so does a fenced block. Outside code each character is read a bounded number of times, so the
+    work grows with the length of the text.
     """
 
-    def __init__(self, source_numbers: Collection[int]) -> None:
+    def __init__(self, source_numbers: Collection[int], *, own_texts: Iterable[str] = ()) -> None:
         """Start with no text read and none let out.
 
         :param source_numbers: The source numbers handed out this turn, one-based.
+        :param own_texts: The person's own words and data, whose bracketed names stay.
         """
         self._source_numbers = frozenset(source_numbers)
+        self._names = _INTERNAL_NAMES - {
+            _normal_name(match[1] or match[2] or "")
+            for own in own_texts
+            for match in _BRACKET.finditer(own)
+        }
+        self._cut_span: int | None = None  # The last backtick the end left inside no code.
         self._out: list[str] = []  # What is kept and not yet let out.
         self._base = 0  # How many characters were let out.
         self._last = ""  # The last few of them.
@@ -1871,7 +1886,8 @@ class CitationStreamFilter:
         return self._take(held - self._base)
 
     def finish(self) -> str:
-        """Release what is still held back, once the whole answer has been fed.
+        """Release what is still held back, once the whole answer has been fed, without the
+        internal names that the end of the answer left open.
 
         :return: The rest of the answer without citations.
         """
@@ -1886,6 +1902,7 @@ class CitationStreamFilter:
             if not pending:
                 break
             self._read(pending)
+        self._remove_unclosed_names()
         return self._take(len(self._out))
 
     def _take(self, count: int) -> str:
@@ -1914,6 +1931,11 @@ class CitationStreamFilter:
             if end is None:
                 return
             self._place_code(self._raw[: end or ticks])
+            # No code, though the search ran to the end of the answer: the span was cut short
+            # there, not ended by its paragraph. A backtick in a link target is no part of the text.
+            cut_short = ticks and end == 0 and self._searched == len(self._raw)
+            if cut_short and self._link != _LINK_OPEN:
+                self._cut_span = self._base + len(self._out) - 1
             self._raw, self._searched = self._raw[end or ticks :], 0
 
     def _code_end(self, ticks: int, fence: bool, final: bool) -> int | None:
@@ -2053,7 +2075,7 @@ class CitationStreamFilter:
         # A closing bracket that stayed is in the way of every bracket around it, so those are
         # not read again: a citation holds digits, labels and separators, never a bracket.
         content = "".join(self._out[start - self._base + 1 :]) if self._kept_at < start else None
-        if content is not None and _is_internal_name(content):
+        if content is not None and _normal_name(content) in self._names:
             # Kept for now: a ``(`` next makes it the text of a link, anything else removes it.
             self._name = (start, before, self._kept_at)
             self._keep(closer)
@@ -2076,6 +2098,30 @@ class CitationStreamFilter:
         """Remove the internal name just closed, which no ``(`` followed."""
         start, before, self._kept_at = self._name
         self._remove(start, before)
+
+    def _remove_unclosed_names(self) -> None:
+        """Remove the internal names whose brackets the end of the answer left open.
+
+        The innermost open bracket goes when all that follows it is a name, then the one that is
+        innermost after that, and so on. A bracket inside a code span that the end cut short
+        stays. A removed citation may have left a blank line in the kept text, which ends the
+        span after all, as it would when the text is read again. All the text from the backtick on
+        is still kept here, as nothing was let out while the end of its code was looked for.
+        """
+        code_from = len(self._out) + self._base  # Where the cut span starts: nowhere without one.
+        if self._cut_span is not None:
+            span = "".join(self._out[self._cut_span - self._base :])
+            if not _BLANK_LINE.search(span):
+                code_from = self._cut_span
+        while opened := [stack for stack in self._open.values() if stack]:
+            stack = max(opened, key=lambda positions: positions[-1])
+            start, before = stack[-1]
+            if start > code_from:
+                return
+            if _normal_name("".join(self._out[start - self._base + 1 :])) not in self._names:
+                return
+            stack.pop()
+            self._remove(start, before)
 
 
 def _drop_ordinals(text: str) -> str:
