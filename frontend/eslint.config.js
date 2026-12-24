@@ -44,15 +44,11 @@ export default tseslint.config(
     },
   },
   // shadcn/ui primitives take their content through a {...props} spread,
-  // which the content rules cannot see
+  // which this rule cannot see
   {
     files: ["src/components/ui/**/*.{ts,tsx}"],
     rules: {
       "jsx-a11y-x/heading-has-content": "off",
-      "jsx-a11y-x/anchor-has-content": "off",
-      // shadcn/ui boilerplate trips React Compiler rules that do not apply here
-      "react-hooks/set-state-in-effect": "off",
-      "react-hooks/purity": "off",
     },
   },
   // Context providers co-export hooks by design
