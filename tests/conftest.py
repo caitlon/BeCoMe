@@ -37,6 +37,7 @@ from typing import Any
 
 import pytest
 
+from src.calculators.become_calculator import BeCoMeCalculator
 from tests import log_field_guard, network_guard
 
 _TEST_ENV = Path(__file__).with_name("test.env")
@@ -120,6 +121,15 @@ def pytest_collection_finish() -> None:
     """
     gc.collect()
     gc.freeze()
+
+
+@pytest.fixture(scope="class")
+def calculator() -> BeCoMeCalculator:
+    """Provide a BeCoMeCalculator instance for tests.
+
+    :return: BeCoMeCalculator instance
+    """
+    return BeCoMeCalculator()
 
 
 @pytest.fixture(autouse=True)

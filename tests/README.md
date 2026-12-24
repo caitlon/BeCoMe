@@ -177,6 +177,7 @@ tests/
 │   ├── emitted_records.py    # reads log records at the moment they are emitted
 │   ├── fake_redis.py         # a fake Redis that several threads can share from the start
 │   ├── helpers.py            # constants and helpers used across tiers
+│   ├── opinions.py           # builds expert opinions from triples of numbers
 │   ├── pdf_inspection.py     # reads colours back out of a rendered PDF
 │   ├── pgvector.py           # skips a module that needs pgvector before a server starts
 │   ├── postgres_servers.py   # stops the PostgreSQL servers of test processes that were killed

@@ -3,56 +3,21 @@
 import pytest
 
 from src.exceptions import EmptyOpinionsError
-from src.models.expert_opinion import ExpertOpinion
-from src.models.fuzzy_number import FuzzyTriangleNumber
+from tests.shared.opinions import make_opinions
 
 
 @pytest.fixture
 def five_experts_skewed_opinions():
-    """Provide opinions with skewed distribution for testing mean-median divergence.
-
-    :return: List of 5 ExpertOpinion instances with outliers
-    """
-    return [
-        ExpertOpinion(
-            expert_id="E1",
-            opinion=FuzzyTriangleNumber(lower_bound=1.0, peak=2.0, upper_bound=3.0),
-        ),
-        ExpertOpinion(
-            expert_id="E2",
-            opinion=FuzzyTriangleNumber(lower_bound=2.0, peak=3.0, upper_bound=4.0),
-        ),
-        ExpertOpinion(
-            expert_id="E3",
-            opinion=FuzzyTriangleNumber(lower_bound=3.0, peak=4.0, upper_bound=5.0),
-        ),
-        ExpertOpinion(
-            expert_id="E4",
-            opinion=FuzzyTriangleNumber(lower_bound=10.0, peak=11.0, upper_bound=12.0),
-        ),
-        ExpertOpinion(
-            expert_id="E5",
-            opinion=FuzzyTriangleNumber(lower_bound=11.0, peak=12.0, upper_bound=13.0),
-        ),
-    ]
+    """Provide opinions with skewed distribution for testing mean-median divergence."""
+    return make_opinions(
+        (1.0, 2.0, 3.0), (2.0, 3.0, 4.0), (3.0, 4.0, 5.0), (10.0, 11.0, 12.0), (11.0, 12.0, 13.0)
+    )
 
 
 @pytest.fixture
 def two_experts_for_error_calculation():
-    """Provide opinions for testing max error calculation.
-
-    :return: List of 2 ExpertOpinion instances with different ranges
-    """
-    return [
-        ExpertOpinion(
-            expert_id="E1",
-            opinion=FuzzyTriangleNumber(lower_bound=0.0, peak=5.0, upper_bound=10.0),
-        ),
-        ExpertOpinion(
-            expert_id="E2",
-            opinion=FuzzyTriangleNumber(lower_bound=10.0, peak=15.0, upper_bound=20.0),
-        ),
-    ]
+    """Provide opinions for testing max error calculation."""
+    return make_opinions((0.0, 5.0, 10.0), (10.0, 15.0, 20.0))
 
 
 class TestBeCoMeCalculatorCompromise:
@@ -166,13 +131,7 @@ class TestBeCoMeCalculatorEdgeCases:
     def test_all_identical_opinions(self, calculator):
         """All experts with identical opinions produces zero error."""
         # GIVEN
-        opinions = [
-            ExpertOpinion(
-                expert_id=f"E{i}",
-                opinion=FuzzyTriangleNumber(lower_bound=5.0, peak=10.0, upper_bound=15.0),
-            )
-            for i in range(10)
-        ]
+        opinions = make_opinions(*[(5.0, 10.0, 15.0)] * 10)
 
         # WHEN
         result = calculator.calculate_compromise(opinions)
@@ -184,22 +143,10 @@ class TestBeCoMeCalculatorEdgeCases:
         assert result.best_compromise.upper_bound == 15.0
         assert result.num_experts == 10
 
-    def test_two_experts_minimum_for_even(self, calculator):
+    def test_two_experts_minimum_for_even(self, calculator, two_experts_for_error_calculation):
         """Two experts is minimum for even median strategy."""
-        # GIVEN
-        opinions = [
-            ExpertOpinion(
-                expert_id="E1",
-                opinion=FuzzyTriangleNumber(lower_bound=0.0, peak=5.0, upper_bound=10.0),
-            ),
-            ExpertOpinion(
-                expert_id="E2",
-                opinion=FuzzyTriangleNumber(lower_bound=10.0, peak=15.0, upper_bound=20.0),
-            ),
-        ]
-
         # WHEN
-        result = calculator.calculate_compromise(opinions)
+        result = calculator.calculate_compromise(two_experts_for_error_calculation)
 
         # THEN
         assert result.num_experts == 2
@@ -215,20 +162,7 @@ class TestBeCoMeCalculatorEdgeCases:
     def test_reverse_sorted_opinions_same_result(self, calculator):
         """Opinions given in reverse order should produce same result."""
         # GIVEN
-        forward = [
-            ExpertOpinion(
-                expert_id="E1",
-                opinion=FuzzyTriangleNumber(lower_bound=1.0, peak=2.0, upper_bound=3.0),
-            ),
-            ExpertOpinion(
-                expert_id="E2",
-                opinion=FuzzyTriangleNumber(lower_bound=4.0, peak=5.0, upper_bound=6.0),
-            ),
-            ExpertOpinion(
-                expert_id="E3",
-                opinion=FuzzyTriangleNumber(lower_bound=7.0, peak=8.0, upper_bound=9.0),
-            ),
-        ]
+        forward = make_opinions((1.0, 2.0, 3.0), (4.0, 5.0, 6.0), (7.0, 8.0, 9.0))
         reverse = list(reversed(forward))
 
         # WHEN
@@ -244,15 +178,7 @@ class TestBeCoMeCalculatorEdgeCases:
     def test_large_number_of_experts(self, calculator):
         """Calculator should handle 1000 experts without issues."""
         # GIVEN
-        opinions = [
-            ExpertOpinion(
-                expert_id=f"E{i}",
-                opinion=FuzzyTriangleNumber(
-                    lower_bound=float(i), peak=float(i + 5), upper_bound=float(i + 10)
-                ),
-            )
-            for i in range(1000)
-        ]
+        opinions = make_opinions(*((float(i), float(i + 5), float(i + 10)) for i in range(1000)))
 
         # WHEN
         result = calculator.calculate_compromise(opinions)
@@ -267,20 +193,7 @@ class TestBeCoMeCalculatorEdgeCases:
     def test_negative_values_handled_correctly(self, calculator):
         """Negative fuzzy values should be processed correctly."""
         # GIVEN
-        opinions = [
-            ExpertOpinion(
-                expert_id="E1",
-                opinion=FuzzyTriangleNumber(lower_bound=-30.0, peak=-20.0, upper_bound=-10.0),
-            ),
-            ExpertOpinion(
-                expert_id="E2",
-                opinion=FuzzyTriangleNumber(lower_bound=-20.0, peak=-10.0, upper_bound=0.0),
-            ),
-            ExpertOpinion(
-                expert_id="E3",
-                opinion=FuzzyTriangleNumber(lower_bound=-10.0, peak=0.0, upper_bound=10.0),
-            ),
-        ]
+        opinions = make_opinions((-30.0, -20.0, -10.0), (-20.0, -10.0, 0.0), (-10.0, 0.0, 10.0))
 
         # WHEN
         result = calculator.calculate_compromise(opinions)
@@ -294,20 +207,7 @@ class TestBeCoMeCalculatorEdgeCases:
     def test_zero_spread_opinions(self, calculator):
         """Degenerate triangles (lower=peak=upper) should work."""
         # GIVEN
-        opinions = [
-            ExpertOpinion(
-                expert_id="E1",
-                opinion=FuzzyTriangleNumber(lower_bound=10.0, peak=10.0, upper_bound=10.0),
-            ),
-            ExpertOpinion(
-                expert_id="E2",
-                opinion=FuzzyTriangleNumber(lower_bound=20.0, peak=20.0, upper_bound=20.0),
-            ),
-            ExpertOpinion(
-                expert_id="E3",
-                opinion=FuzzyTriangleNumber(lower_bound=30.0, peak=30.0, upper_bound=30.0),
-            ),
-        ]
+        opinions = make_opinions((10.0, 10.0, 10.0), (20.0, 20.0, 20.0), (30.0, 30.0, 30.0))
 
         # WHEN
         result = calculator.calculate_compromise(opinions)
@@ -321,28 +221,13 @@ class TestBeCoMeCalculatorEdgeCases:
     def test_extreme_outlier_affects_mean_not_median(self, calculator):
         """Extreme outlier significantly affects mean but not median."""
         # GIVEN: one extreme outlier
-        opinions = [
-            ExpertOpinion(
-                expert_id="E1",
-                opinion=FuzzyTriangleNumber(lower_bound=10.0, peak=15.0, upper_bound=20.0),
-            ),
-            ExpertOpinion(
-                expert_id="E2",
-                opinion=FuzzyTriangleNumber(lower_bound=12.0, peak=17.0, upper_bound=22.0),
-            ),
-            ExpertOpinion(
-                expert_id="E3",
-                opinion=FuzzyTriangleNumber(lower_bound=14.0, peak=19.0, upper_bound=24.0),
-            ),
-            ExpertOpinion(
-                expert_id="E4",
-                opinion=FuzzyTriangleNumber(lower_bound=16.0, peak=21.0, upper_bound=26.0),
-            ),
-            ExpertOpinion(
-                expert_id="E5",  # Extreme outlier
-                opinion=FuzzyTriangleNumber(lower_bound=1000.0, peak=1005.0, upper_bound=1010.0),
-            ),
-        ]
+        opinions = make_opinions(
+            (10.0, 15.0, 20.0),
+            (12.0, 17.0, 22.0),
+            (14.0, 19.0, 24.0),
+            (16.0, 21.0, 26.0),
+            (1000.0, 1005.0, 1010.0),  # Extreme outlier
+        )
 
         # WHEN
         result = calculator.calculate_compromise(opinions)
