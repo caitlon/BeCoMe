@@ -285,7 +285,8 @@ class TestActivate:
         with pytest.raises(VerificationPasswordMismatchError):
             _redeem(service, raw, OTHER_PASSWORD)
 
-        # AND: nothing was written and the link was not spent
+        # AND: the connection is released, nothing was written and the link was not spent
+        assert not session.in_transaction()
         user = session.get(User, user_id)
         assert user.email_verified_at is None
         assert user.hashed_password == "stored-hash"
