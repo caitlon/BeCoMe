@@ -751,7 +751,8 @@ async def forgot_password(
     # rotating IPs past the per-IP limiter. The response is unchanged whether or not a
     # send happens, preserving the anti-enumeration guarantee.
     if throttle.allow(data.email):
-        reset_url = service.create_reset_token(data.email)
+        # It can wait for another transaction of the account, so it runs off the event loop.
+        reset_url = await run_in_threadpool(service.create_reset_token, data.email)
         if reset_url is not None:
             await _send_quietly(
                 email_service.send_password_reset(

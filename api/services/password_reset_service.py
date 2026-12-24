@@ -54,12 +54,18 @@ class PasswordResetService(BaseService):
         newest link works. Only the token hash is persisted; the raw token lives
         only inside the returned URL.
 
+        The query that finds the account also locks its row until the commit (FOR NO KEY
+        UPDATE), so two requests for one address take turns and the second one sees the
+        token of the first. The user is locked before the tokens, the order of
+        :meth:`reset_password` and of an account deletion. SQLite ignores the lock.
+
         :param email: Email address from the forgot-password request.
         :return: The full password-reset URL to email, or None when no user has
             that email. The caller must respond identically either way to avoid
             user enumeration.
         """
-        user = self._session.exec(select_account_by_email(email)).first()
+        statement = select_account_by_email(email).with_for_update(key_share=True)
+        user = self._session.exec(statement).first()
         if user is None:
             logger.info(
                 "Password reset requested for unknown email",
