@@ -856,14 +856,36 @@ class TestRequestValidationErrorHandler:
             "bounds": [1.5, "inf", ["-inf"]],
         }
 
-    def test_ordinary_error_body_matches_fastapi_default(self):
+    def test_lone_surrogate_is_written_as_its_escape(self):
         """
-        GIVEN an ordinary validation error with no non-finite value
+        GIVEN a validation error with lone surrogates in the input, a key and the location
+        WHEN request_validation_error_handler runs
+        THEN it returns 422 with each of them as a readable escape and the other text untouched
+        """
+        # GIVEN
+        text = "P\u0159\u00edklad \U0001f600"
+        exc = self._error(
+            {"name": "a\ud800b", "k\udfff": [text, "\ud83d"]}, loc=("body", "x\ud800")
+        )
+
+        # WHEN
+        response = request_validation_error_handler(MagicMock(), exc)
+
+        # THEN
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        error = json.loads(response.body)["detail"][0]
+        assert error["input"] == {"name": r"a\ud800b", r"k\udfff": [text, r"\ud83d"]}
+        assert error["loc"] == ["body", r"x\ud800"]
+
+    @pytest.mark.parametrize("value", ["abc", "P\u0159\u00edklad \U0001f600 \\ud800"])
+    def test_ordinary_error_body_matches_fastapi_default(self, value):
+        """
+        GIVEN an ordinary validation error, with text of any script or a typed escape
         WHEN request_validation_error_handler runs
         THEN its body equals what FastAPI's default handler produces
         """
         # GIVEN
-        exc = self._error("abc", loc=("body", "name"))
+        exc = self._error(value, loc=("body", "name"))
 
         # WHEN
         response = request_validation_error_handler(MagicMock(), exc)
