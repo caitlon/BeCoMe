@@ -43,14 +43,14 @@ export const MemberProfileDialog = ({
   return (
     <Dialog open={!!member} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-md">
-        <DialogHeader className="items-center text-center">
+        <DialogHeader className="items-center text-center sm:text-center">
           <Avatar className="h-20 w-20 mb-2">
             {member.photo_url && (
               <AvatarImage src={member.photo_url} alt={name} />
             )}
             <AvatarFallback className="text-xl">{initials(member.first_name, member.last_name)}</AvatarFallback>
           </Avatar>
-          <DialogTitle className="text-xl font-normal">{name}</DialogTitle>
+          <DialogTitle className="text-xl font-normal wrap-anywhere">{name}</DialogTitle>
           <div className="flex flex-col items-center gap-1">
             <Badge
               variant={member.role === "admin" ? "default" : "secondary"}
@@ -66,13 +66,13 @@ export const MemberProfileDialog = ({
 
         <Separator />
 
-        <div className="min-w-0 space-y-4">
+        <div className="space-y-4">
           {opinion?.position && (
             <div>
               <p className="text-sm text-muted-foreground">
                 {t("memberProfile.position")}
               </p>
-              <p className="font-medium">{opinion.position}</p>
+              <p className="font-medium wrap-anywhere">{opinion.position}</p>
             </div>
           )}
 

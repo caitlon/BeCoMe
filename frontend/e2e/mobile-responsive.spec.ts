@@ -54,12 +54,12 @@ test.describe('Mobile Responsive', () => {
     await context.close();
   });
 
-  test('the profile of a member fits a narrow screen with long values', async ({ browser }) => {
+  test('the profile of a member fits a narrow screen with long words and values', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
     await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
-    await registerUser(page, `mobile-profile-${uniqueId()}@test.com`, 'Narrow', 'Screen');
+    await registerUser(page, `mobile-profile-${uniqueId()}@test.com`, 'Narrow', 'Wolfeschlegelsteinhausenbergerdorffwelch');
     await page.getByRole('button', { name: 'Create Your First Project' }).click();
     const createDialog = page.getByRole('dialog');
     const projectName = `Narrow ${Date.now()}`;
@@ -69,7 +69,7 @@ test.describe('Mobile Responsive', () => {
     await createDialog.getByRole('button', { name: 'Create Project' }).click();
     await page.getByRole('link', { name: projectName }).click();
 
-    await page.getByLabel('Position').first().fill('Tester');
+    await page.getByLabel('Position').first().fill('Donaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamte');
     await page.getByLabel('Lower (pessimistic)').first().fill('1500000');
     await page.getByLabel('Peak (most preferred)').first().fill('2500000');
     await page.getByLabel('Upper (optimistic)').first().fill('3500000');
@@ -78,7 +78,7 @@ test.describe('Mobile Responsive', () => {
 
     await page.setViewportSize({ width: 320, height: 700 });
     await page.getByRole('tab', { name: /team/i }).click();
-    await page.getByRole('button', { name: /Narrow Screen/ }).click();
+    await page.getByRole('button', { name: /Narrow Wolfe/ }).click();
 
     const profile = page.getByRole('dialog');
     const cell = profile.getByRole('cell', { name: '3500000.00' });
