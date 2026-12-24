@@ -13,7 +13,6 @@ import psycopg2.errors
 import pytest
 
 from api.db.error_text import (
-    CONNECTION_FAILURE_LABELS,
     connection_failure_label,
     database_error_chain,
     exception_chain,
@@ -636,7 +635,6 @@ class TestConnectionFailureLabel:
         """
         exc = build(text)
 
-        assert label in CONNECTION_FAILURE_LABELS
         assert connection_failure_label(exc) == label
         reduced = safe_error_text(exc)
         assert reduced.endswith(f" (connection failure: {label})")

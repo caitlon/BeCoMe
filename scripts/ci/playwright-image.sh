@@ -50,16 +50,6 @@ case "${1:-}" in
     limit="${PLAYWRIGHT_PULL_TIMEOUT:-240}"
     kill_after="${PLAYWRIGHT_PULL_KILL_AFTER:-10}"
     pause="${PLAYWRIGHT_PULL_PAUSE:-10}"
-    require() { # name value pattern
-      if [[ ! "$2" =~ $3 ]]; then
-        echo "ERROR: $1 must match $3, found '$2'." >&2
-        exit 2
-      fi
-    }
-    require PLAYWRIGHT_PULL_ATTEMPTS "$attempts" '^[1-9][0-9]*$'
-    require PLAYWRIGHT_PULL_TIMEOUT "$limit" '^[1-9][0-9]*$'
-    require PLAYWRIGHT_PULL_KILL_AFTER "$kill_after" '^[1-9][0-9]*$'
-    require PLAYWRIGHT_PULL_PAUSE "$pause" '^(0|[1-9][0-9]*)$'
     command -v timeout >/dev/null || {
       echo "ERROR: the pull needs \`timeout\` (GNU coreutils or BSD) on PATH." >&2
       exit 2

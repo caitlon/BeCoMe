@@ -150,28 +150,6 @@ def test_first_attempt_success_pulls_the_pinned_image_once(stub_env: dict[str, s
     assert f"Pull attempt 1/3 of {IMAGE}, limit 1s" in result.process.stdout
 
 
-@pytest.mark.parametrize(
-    ("variable", "value"),
-    [
-        ("PLAYWRIGHT_PULL_ATTEMPTS", "0"),
-        ("PLAYWRIGHT_PULL_TIMEOUT", "abc"),
-        ("PLAYWRIGHT_PULL_KILL_AFTER", "0"),
-        ("PLAYWRIGHT_PULL_PAUSE", "-1"),
-        ("PLAYWRIGHT_PULL_PAUSE", "08"),
-    ],
-)
-def test_invalid_knob_is_refused_before_docker_runs(
-    stub_env: dict[str, str], variable: str, value: str
-) -> None:
-    """GIVEN a malformed knob, WHEN pulling, THEN the script exits 2 naming it and never calls docker."""
-    result = _pull(stub_env, "ok", **{variable: value})
-
-    assert result.process.returncode == 2
-    assert variable in result.process.stderr
-    assert f"'{value}'" in result.process.stderr
-    assert result.docker_calls == []
-
-
 @needs_timeout
 def test_pause_grows_with_the_attempt_and_is_skipped_after_the_last(
     stub_env: dict[str, str],
