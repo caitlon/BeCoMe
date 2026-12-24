@@ -10,9 +10,9 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
 import { downloadBlob } from "@/lib/download";
 import { ProjectWithRole } from "@/types/api";
+import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { toSupportedLanguage } from "@/i18n";
 
@@ -23,9 +23,9 @@ export interface ResultExportMenuProps {
 /** Result export (PDF / CSV) dropdown, rendered in the project header. */
 export const ResultExportMenu = ({ project }: ResultExportMenuProps) => {
   const { t, i18n } = useTranslation("projects");
-  const { t: tCommon } = useTranslation();
   const { resolvedTheme } = useTheme();
   const { toast } = useToast();
+  const showError = useErrorToast();
   const [exporting, setExporting] = useState<"pdf" | "csv" | null>(null);
 
   const handleExport = async (format: "pdf" | "csv") => {
@@ -45,11 +45,7 @@ export const ResultExportMenu = ({ project }: ResultExportMenuProps) => {
       downloadBlob(blob, `${slug}-results.${format}`);
       toast({ title: t("resultExport.success") });
     } catch (error) {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("resultExport.error")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("resultExport.error"));
     } finally {
       setExporting(null);
     }

@@ -27,7 +27,7 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { ProjectWithRole } from "@/types/api";
 import { isUnauthorized } from "@/lib/errors";
-import { describeError } from "@/lib/errorMessages";
+import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { formatDate } from "@/lib/formatDate";
@@ -50,6 +50,7 @@ const Projects = () => {
   const { t, i18n } = useTranslation("projects");
   const { t: tCommon } = useTranslation();
   const { toast } = useToast();
+  const showError = useErrorToast();
   useDocumentTitle(tCommon("pageTitle.projects"));
   const queryClient = useQueryClient();
   const forgetAssistantProject = useForgetAssistantProject();
@@ -94,11 +95,7 @@ const Projects = () => {
       // A 401 here already triggered the silent-refresh/session-expired flow in
       // the ApiClient; that toast is the single source of truth, so skip this one.
       if (isUnauthorized(error)) return;
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.acceptFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.acceptFailed"));
       invalidateLists();
     },
   });
@@ -111,11 +108,7 @@ const Projects = () => {
     },
     onError: (error) => {
       if (isUnauthorized(error)) return;
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.declineFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.declineFailed"));
       invalidateLists();
     },
   });
@@ -131,11 +124,7 @@ const Projects = () => {
     },
     onError: (error) => {
       if (isUnauthorized(error)) return;
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.deleteFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.deleteFailed"));
     },
   });
 

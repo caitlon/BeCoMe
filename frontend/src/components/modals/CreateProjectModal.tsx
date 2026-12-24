@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, useId } from "react";
+import { useMemo, useId } from "react";
 import { FieldError, useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -16,7 +16,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormField, FormTextarea, SubmitButton } from "@/components/forms";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
+import { useErrorToast } from "@/hooks/use-error-toast";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { useToast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 
@@ -86,10 +87,8 @@ export function CreateProjectModal({
   onSuccess,
 }: CreateProjectModalProps) {
   const { t } = useTranslation("projects");
-  const { t: tCommon } = useTranslation();
   const { toast } = useToast();
-  const [isLoading, setIsLoading] = useState(false);
-  const submittingRef = useRef(false);
+  const showError = useErrorToast();
   const scaleId = useId();
 
   const createProjectSchema = useMemo(
@@ -136,10 +135,7 @@ export function CreateProjectModal({
     },
   });
 
-  const onSubmit = async (data: CreateProjectFormData) => {
-    if (submittingRef.current) return; // ignore re-entrant submits (double-click)
-    submittingRef.current = true;
-    setIsLoading(true);
+  const { isLoading, run: onSubmit } = useSubmitOnce(async (data: CreateProjectFormData) => {
     try {
       await api.createProject({
         name: data.name,
@@ -153,16 +149,9 @@ export function CreateProjectModal({
       onOpenChange(false);
       onSuccess();
     } catch (error) {
-      toast({
-        title: t("create.errorTitle"),
-        description: describeError(error, tCommon, t("toast.createFailed")),
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
-      submittingRef.current = false;
+      showError(error, t("create.errorTitle"), t("toast.createFailed"));
     }
-  };
+  });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -176,7 +165,6 @@ export function CreateProjectModal({
           </DialogDescription>
         </DialogHeader>
 
-        {/* eslint-disable-next-line react-hooks/refs -- handleSubmit defers to the browser's submit event; submittingRef is only read/written once that event fires, never during render */}
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <FormField
             label={`${t("create.name")} *`}

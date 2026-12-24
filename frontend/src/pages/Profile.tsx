@@ -23,8 +23,8 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { isCurrentPasswordIncorrect } from "@/lib/errors";
-import { describeError } from "@/lib/errorMessages";
 import { downloadJson } from "@/lib/download";
+import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
@@ -48,6 +48,7 @@ const Profile = () => {
   const { user, refreshUser, logout } = useAuth();
   useDocumentTitle(tCommon("pageTitle.profile"));
   const { toast } = useToast();
+  const showError = useErrorToast();
   const navigate = useNavigate();
 
   // Profile form
@@ -145,11 +146,7 @@ const Profile = () => {
       await refreshUser();
       toast({ title: t("toast.photoUpdated") });
     } catch (error) {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.photoFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.photoFailed"));
     } finally {
       setIsUploadingPhoto(false);
       /* v8 ignore next */
@@ -186,11 +183,7 @@ const Profile = () => {
       await refreshUser();
       toast({ title: t("toast.profileUpdated") });
     } catch (error) {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.updateFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.updateFailed"));
     } finally {
       setIsSavingProfile(false);
     }
@@ -219,11 +212,7 @@ const Profile = () => {
         });
         return;
       }
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.passwordFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.passwordFailed"));
     } finally {
       setIsChangingPassword(false);
     }
@@ -237,11 +226,7 @@ const Profile = () => {
       downloadJson(data, `become-data-export-${today}.json`);
       toast({ title: t("dataExport.success") });
     } catch (error) {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("dataExport.error")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("dataExport.error"));
     } finally {
       setIsExporting(false);
     }

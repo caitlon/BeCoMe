@@ -298,7 +298,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     // A probe in flight now predates the session this login creates, and one that settles
     // while the request is out must not act on the tab as if nothing were happening.
     // One login at a time per tab: the sign-in form ignores a second submit while one is out
-    // (submittingRef in use-auth-submit), so this read and the epoch below are not raced.
+    // (useSubmitOnce in use-auth-submit), so this read and the epoch below are not raced.
     const probeInvalidated = activeProbeEpochRef.current === epochRef.current;
     const probeOut = probesOutRef.current > 0;
     const loginEpoch = ++epochRef.current;

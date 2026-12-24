@@ -46,10 +46,10 @@ import {
   useOpinionForm,
 } from "@/components/project";
 import { api, HttpError } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
 import { queryKeys } from "@/lib/queryKeys";
 import { Member, ProjectInvitation } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
+import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -64,6 +64,7 @@ const ProjectDetail = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
+  const showError = useErrorToast();
   const { t } = useTranslation("projects");
   const { t: tCommon } = useTranslation();
 
@@ -205,11 +206,7 @@ const ProjectDetail = () => {
       invalidateProject();
     },
     onError: (error) => {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.saveFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.saveFailed"));
     },
   });
 
@@ -259,11 +256,7 @@ const ProjectDetail = () => {
       forgetAssistantProject(projectId);
       navigate("/projects");
     } catch (error) {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.leaveProjectFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.leaveProjectFailed"));
       // The role may be stale after a transfer or removal in another session.
       invalidateProject();
     }
@@ -288,11 +281,7 @@ const ProjectDetail = () => {
       await api.revokeInvitation(projectId, invitationId);
       toast({ title: t("toast.invitationRevoked") });
     } catch (error) {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.revokeInvitationFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.revokeInvitationFailed"));
     } finally {
       // Refetch on failure too: a 404 means the invitee already answered, so the row is stale.
       invalidateProject();
