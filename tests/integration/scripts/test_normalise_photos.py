@@ -1,6 +1,8 @@
 """Tests for the script that normalises stored photos (SQLite and a storage in memory)."""
 
 import logging
+from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime
 from io import BytesIO
 from unittest.mock import MagicMock
 from uuid import UUID
@@ -10,7 +12,7 @@ from PIL import Image
 from sqlmodel import Session
 
 from api.db.models import User
-from api.services.storage.base import StorageService
+from api.services.storage.base import ListedObject, StorageService
 from api.services.storage.exceptions import StorageDeleteError, StorageError
 from api.services.storage.normalisation import normalise_image
 from api.services.user_cache import CachedUserData, InMemoryUserCache
@@ -60,6 +62,14 @@ class MemoryStorage(StorageService):
             raise StorageDeleteError("Failed to delete file")
         self.objects.pop(key, None)
         return True
+
+    def list_objects(self, prefix: str) -> Iterator[ListedObject]:
+        keys = [key for key in self.objects if key.startswith(prefix)]
+        return (ListedObject(key, datetime.now(UTC)) for key in keys)
+
+    def delete_many(self, keys: Sequence[str]) -> None:
+        for key in keys:
+            self.delete(key)
 
 
 @pytest.fixture

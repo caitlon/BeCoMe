@@ -6,7 +6,9 @@ connections are checked out at the moment of the wait.
 """
 
 import itertools
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
+from datetime import UTC, datetime
+from functools import partial
 from io import BytesIO
 from typing import NamedTuple
 from unittest.mock import MagicMock
@@ -32,7 +34,7 @@ from api.services.email.exceptions import EmailSendError
 from api.services.export import result_export_service
 from api.services.export.data import ReportLang
 from api.services.export.labels import ResultLabels, get_labels
-from api.services.storage.base import StorageService
+from api.services.storage.base import ListedObject, StorageService
 from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
 from tests.integration.api.conftest import (
@@ -207,7 +209,7 @@ def test_no_connection_is_held_while_a_mail_is_sent(pool_client, engine, databas
 
 
 def _recording_storage(engine: Engine, calls: list[tuple[str, int]]) -> MagicMock:
-    """A bucket that records the connections checked out at every upload and delete."""
+    """A bucket that records the connections checked out at every call to it."""
     numbers = itertools.count(1)
 
     def upload(_content: bytes, _content_type: str, _user_id: str) -> str:
@@ -217,9 +219,20 @@ def _recording_storage(engine: Engine, calls: list[tuple[str, int]]) -> MagicMoc
     def delete(_key: str) -> None:
         calls.append(("delete", engine.pool.checkedout()))
 
+    def list_objects(prefix: str) -> Iterator[ListedObject]:
+        calls.append(("list", engine.pool.checkedout()))
+        yield ListedObject(f"{prefix}0000.jpg", datetime.now(UTC))
+
+    def delete_many(_keys: Sequence[str]) -> None:
+        calls.append(("delete_many", engine.pool.checkedout()))
+
     storage = MagicMock(spec=StorageService)
     storage.upload.side_effect = upload
     storage.delete.side_effect = delete
+    storage.list_objects.side_effect = list_objects
+    storage.delete_many.side_effect = delete_many
+    # The account deletion goes through the real method, to the list and delete calls above.
+    storage.delete_account.side_effect = partial(StorageService.delete_account, storage)
     return storage
 
 
@@ -301,10 +314,10 @@ class TestBucketCalls:
         response = delete_account(pool_client, token)
 
         assert response.status_code == 204
-        assert calls == [("delete", 0)]
+        assert calls == [("list", 0), ("delete_many", 0), ("delete", 0)]
 
     def test_deleting_an_account_with_an_owned_project(self, pool_client, account_with_photo):
-        """The project steps are committed, then the photo goes with no connection out."""
+        """The project steps are committed, then the files go with no connection out."""
         # GIVEN
         token, calls = account_with_photo
         project = create_project(pool_client, token)
@@ -316,7 +329,7 @@ class TestBucketCalls:
 
         # THEN
         assert response.status_code == 204
-        assert calls == [("delete", 0)]
+        assert calls == [("list", 0), ("delete_many", 0), ("delete", 0)]
 
 
 @pytest.mark.parametrize("route", ["password change", "account deletion"])

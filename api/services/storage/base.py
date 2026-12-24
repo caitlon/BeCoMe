@@ -1,8 +1,40 @@
 """Abstract storage interface for profile photo files."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
 
 from api.utils.stored_object import StoredObject
+
+PHOTO_ROOT = "profiles/"
+
+
+def account_prefix(user_id: UUID | str) -> str:
+    """Return the key prefix under which everything of one account is stored.
+
+    :param user_id: Owner user id.
+    :return: ``profiles/<user_id>/``, with the trailing slash, so that the prefix does not
+        match a longer id.
+    :raises ValueError: If the id is empty, which would reach wider than one account.
+    """
+    owner = str(user_id)
+    if not owner:
+        raise ValueError("an account prefix needs a user id")
+    return f"{PHOTO_ROOT}{owner}/"
+
+
+@dataclass(frozen=True, slots=True)
+class ListedObject:
+    """One object of a listing.
+
+    :ivar key: Object key.
+    :ivar last_modified: When the object was stored, timezone-aware.
+    """
+
+    key: str
+    last_modified: datetime
 
 
 class StorageService(ABC):
@@ -44,3 +76,33 @@ class StorageService(ABC):
         :return: True when a delete request was issued.
         :raises StorageDeleteError: If deletion fails.
         """
+
+    @abstractmethod
+    def list_objects(self, prefix: str) -> Iterator[ListedObject]:
+        """List the objects whose key starts with a prefix.
+
+        :param prefix: Start of the keys.
+        :return: The objects, read from the backend as the iterator is consumed.
+        :raises StorageError: If the listing fails.
+        """
+
+    @abstractmethod
+    def delete_many(self, keys: Sequence[str]) -> None:
+        """Delete several objects by key.
+
+        :param keys: Object keys; none of them means no call to the backend.
+        :raises StorageDeleteError: If a call fails or the backend reports an error for a
+            key. The keys after the failing call are not tried.
+        """
+
+    def delete_account(self, user_id: UUID) -> int:
+        """Delete everything stored under an account.
+
+        :param user_id: Owner user id.
+        :return: Number of objects deleted.
+        :raises StorageDeleteError: If the deletion fails.
+        :raises StorageError: If the listing fails.
+        """
+        keys = [item.key for item in self.list_objects(account_prefix(user_id))]
+        self.delete_many(keys)
+        return len(keys)

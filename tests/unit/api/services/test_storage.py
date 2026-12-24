@@ -4,15 +4,17 @@ import json
 import logging
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
+from datetime import timedelta
 from io import BytesIO, StringIO
 from typing import Any
 from unittest.mock import MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from botocore.exceptions import ClientError, EndpointConnectionError, ParamValidationError
 
 from api.logging_config import JsonLogFormatter, SafeTextFormatter
+from api.services.storage.base import account_prefix
 from api.services.storage.exceptions import (
     StorageConfigurationError,
     StorageDeleteError,
@@ -20,6 +22,7 @@ from api.services.storage.exceptions import (
     StorageUploadError,
 )
 from api.services.storage.railway_bucket_storage_service import RailwayBucketStorageService
+from tests.shared.fake_s3 import FakeS3Client, fake_bucket_storage
 
 
 def _settings(**overrides: object) -> MagicMock:
@@ -465,6 +468,175 @@ class TestDelete:
         assert mock_logger.error.call_args[1]["exc_info"] is not None
 
 
+class TestAccountPrefix:
+    """Tests for the prefix that holds everything of one account."""
+
+    def test_ends_with_a_slash(self):
+        """The slash keeps the prefix from matching a longer id."""
+        # WHEN/THEN
+        assert account_prefix("user-1") == "profiles/user-1/"
+
+    def test_refuses_an_empty_id(self):
+        """An empty id would reach wider than one account."""
+        # WHEN/THEN
+        with pytest.raises(ValueError, match="id"):
+            account_prefix("")
+
+
+class TestListObjects:
+    """Tests for listing the objects under a prefix."""
+
+    def test_returns_every_page(self):
+        """Two pages of a listing come back as one sequence, with the time of each object."""
+        # GIVEN
+        client = FakeS3Client(page_size=2)
+        keys = [f"profiles/user-1/{number}.jpg" for number in range(3)]
+        for key in keys:
+            client.store(key, age=timedelta(hours=2))
+
+        # WHEN
+        listed = list(fake_bucket_storage(client).list_objects("profiles/user-1/"))
+
+        # THEN
+        assert [item.key for item in listed] == keys
+        assert [item.last_modified for item in listed] == [client.objects[key][1] for key in keys]
+
+    def test_leaves_out_an_id_that_begins_with_this_one(self):
+        """The prefix of one account does not match an id that only starts with its id."""
+        # GIVEN
+        client = FakeS3Client()
+        client.store("profiles/user-1/own.jpg")
+        client.store("profiles/user-12/neighbour.jpg")
+
+        # WHEN
+        listed = list(fake_bucket_storage(client).list_objects(account_prefix("user-1")))
+
+        # THEN
+        assert [item.key for item in listed] == ["profiles/user-1/own.jpg"]
+
+
+class TestDeleteMany:
+    """Tests for deleting several objects."""
+
+    def test_deletes_in_batches_of_a_thousand(self):
+        """S3 takes at most 1000 keys a call."""
+        # GIVEN
+        client = FakeS3Client()
+        keys = [f"profiles/user-1/{number:04d}.jpg" for number in range(2001)]
+        for key in keys:
+            client.store(key)
+
+        # WHEN
+        fake_bucket_storage(client).delete_many(keys)
+
+        # THEN
+        assert [len(batch) for batch in client.batches] == [1000, 1000, 1]
+        assert client.objects == {}
+
+    def test_asks_quietly_and_logs_the_count(self):
+        """The answer lists only the failed keys, and a batch that went through is logged."""
+        # GIVEN
+        client = MagicMock()
+        client.delete_objects.return_value = {}
+        service = RailwayBucketStorageService(_settings(), client=client)
+
+        # WHEN
+        with patch("api.services.storage.railway_bucket_storage_service.logger") as mock_logger:
+            service.delete_many(["a", "b"])
+
+        # THEN
+        client.delete_objects.assert_called_once_with(
+            Bucket="test-bucket",
+            Delete={"Objects": [{"Key": "a"}, {"Key": "b"}], "Quiet": True},
+        )
+        extra = mock_logger.info.call_args[1]["extra"]
+        assert (extra["event"], extra["count"]) == ("s3_delete_many", 2)
+        assert "duration_ms" in extra
+
+    def test_makes_no_call_for_no_keys(self):
+        """There is nothing to ask the bucket."""
+        # GIVEN
+        client = MagicMock()
+
+        # WHEN
+        RailwayBucketStorageService(_settings(), client=client).delete_many([])
+
+        # THEN
+        client.delete_objects.assert_not_called()
+
+    def test_an_error_for_one_key_raises_and_stops(self):
+        """A 200 answer with Errors is a failure, and the next batch is not tried."""
+        # GIVEN
+        client = FakeS3Client()
+        keys = [f"profiles/user-1/{number:04d}.jpg" for number in range(1001)]
+        for key in keys:
+            client.store(key)
+        client.refused.add(keys[0])
+
+        # WHEN
+        with (
+            patch("api.services.storage.railway_bucket_storage_service.logger") as mock_logger,
+            pytest.raises(StorageDeleteError),
+        ):
+            fake_bucket_storage(client).delete_many(keys)
+
+        # THEN
+        assert len(client.batches) == 1
+        extra = mock_logger.error.call_args[1]["extra"]
+        assert extra["event"] == "s3_delete_failed"
+        assert extra["s3_error_code"] == "AccessDenied"
+        assert extra["count"] == 1000
+        assert extra["failed_count"] == 1
+        assert "duration_ms" in extra
+        mock_logger.info.assert_not_called()
+
+
+class TestDeleteAccount:
+    """Tests for deleting everything an account holds."""
+
+    def test_deletes_only_the_accounts_own_objects(self):
+        """A neighbour whose id shares the first characters keeps its objects."""
+        # GIVEN
+        user_id = UUID("11111111-1111-1111-1111-111111111111")
+        neighbour = UUID("11111111-1111-1111-1111-111111111112")
+        client = FakeS3Client(page_size=2)
+        for number in range(3):
+            client.store(f"profiles/{user_id}/{number}.jpg")
+        client.store(f"profiles/{neighbour}/0.jpg")
+
+        # WHEN
+        count = fake_bucket_storage(client).delete_account(user_id)
+
+        # THEN
+        assert count == 3
+        assert list(client.objects) == [f"profiles/{neighbour}/0.jpg"]
+
+    def test_an_account_without_objects_costs_one_listing(self):
+        """Nothing is listed, so nothing is deleted."""
+        # GIVEN
+        client = FakeS3Client()
+
+        # WHEN
+        count = fake_bucket_storage(client).delete_account(uuid4())
+
+        # THEN
+        assert count == 0
+        assert client.batches == []
+
+    def test_a_listing_that_fails_deletes_nothing(self):
+        """The failure reaches the caller as a storage error."""
+        # GIVEN
+        user_id = uuid4()
+        client = FakeS3Client()
+        client.store(f"profiles/{user_id}/0.jpg")
+        client.broken.add("list_objects_v2")
+
+        # WHEN/THEN
+        with pytest.raises(StorageError):
+            fake_bucket_storage(client).delete_account(user_id)
+        assert client.batches == []
+
+
 class TestIsNotFound:
     """Tests for reading an S3 error as an absent object."""
 
@@ -527,6 +699,26 @@ _FAILING_OPERATIONS = [
             "s3_delete_failed",
         ),
         id="delete",
+    ),
+    pytest.param(
+        _FailingOperation(
+            "get_paginator",
+            lambda service: list(service.list_objects("profiles/user/")),
+            StorageError,
+            "Failed to list files",
+            "s3_list_failed",
+        ),
+        id="list",
+    ),
+    pytest.param(
+        _FailingOperation(
+            "delete_objects",
+            lambda service: service.delete_many(["profiles/user/abc.jpg"]),
+            StorageDeleteError,
+            "Failed to delete files",
+            "s3_delete_failed",
+        ),
+        id="delete-many",
     ),
 ]
 

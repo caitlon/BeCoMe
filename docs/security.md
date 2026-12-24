@@ -872,9 +872,10 @@ themselves. Allowed are `user_id`, `project_id`, `invitation_id`, `jti`, `sid`, 
 assistant's `assistant_turn` record also lists the sources a turn used, by number, title,
 section heading and layer; it never holds a source's excerpt, address or file path, or the
 question. The object storage failure records (`s3_upload_failed`, `s3_open_failed`,
-`s3_delete_failed` and the `s3_open_miss` record) carry the gateway's error code as
-`s3_error_code` and the HTTP status as `s3_http_status` when the gateway answered, never the
-gateway's message. Never
+`s3_delete_failed`, `s3_list_failed` and the `s3_open_miss` record) carry the gateway's error code
+as `s3_error_code` and the HTTP status as `s3_http_status` when the gateway answered, never the
+gateway's message. A batch deletion that the gateway accepted while single keys failed carries the
+first error code and two counts, and no status. Never
 logged, at any level: passwords and password hashes, raw JWTs, the CSRF cookie or header
 value, the email API key or bucket credentials, the `Authorization` header, any request or
 response body, raw email addresses, activation or reset tokens and the URLs carrying them,
@@ -1444,9 +1445,9 @@ password, which is checked before anything else, with the same rate limit value 
 change and the same per-account counter of wrong passwords. It also carries a disposition for
 every project the user still admins, either transferring it to another member or deleting it,
 and the account is removed only once every owned project has one. That keeps one person's
-erasure from silently taking a whole panel's opinions with it. The same operation removes the
-profile-photo blob from object storage, so erasure covers stored media too, a photo uploaded
-while the deletion runs included.
+erasure from silently taking a whole panel's opinions with it. The same operation removes
+everything stored under the account's prefix in object storage, so erasure covers stored media
+too, a photo uploaded while the deletion runs included.
 
 The user's opinions in projects they do not own go with the account through the foreign-key
 cascade, and each of those projects gets its result recalculated in the same transaction, or
