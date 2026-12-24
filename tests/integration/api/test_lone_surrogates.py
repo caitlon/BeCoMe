@@ -29,6 +29,7 @@ ANONYMOUS = [
     ("/auth/register", f'{{"{LONE}": 1}}'),
     ("/auth/forgot-password", f'{{"email": "{LONE}"}}'),
     ("/auth/refresh", f'"{LONE}"'),
+    ("/auth/refresh", f'{{"refresh_token": "{LONE}"}}'),
     ("/auth/verify-email", f'{{"token": "t", "password": "{LONE}"}}'),
 ]
 
@@ -67,7 +68,7 @@ def test_a_body_without_sign_in_is_refused(client, path, body):
 
 @pytest.mark.parametrize(("method", "path", "body"), SIGNED_IN)
 def test_a_text_field_of_a_signed_in_route_is_refused(client, method, path, body):
-    """A project, an opinion, a profile and a password answer 422 and store nothing."""
+    """A project, an opinion, a profile and a password answer 422, and the project stays."""
     # GIVEN
     token = register_and_login(client)
     project = create_project(client, token)
@@ -88,13 +89,38 @@ def test_a_text_field_of_a_signed_in_route_is_refused(client, method, path, body
     ]
 
 
-def test_a_refresh_token_is_answered_like_any_unknown_one(client):
-    """The one text field without a length limit goes to the token reader, which refuses it."""
+@pytest.mark.parametrize("raw", [b"\xed\xa0\x80", b"\xff"], ids=["surrogate", "no-utf-8"])
+def test_bytes_that_are_no_text_are_refused(client, raw):
+    """A body that is not sent as JSON is quoted in the answer as the bytes it holds."""
     response = client.post(
-        "/api/v1/auth/refresh", content=f'{{"refresh_token": "{LONE}"}}', headers=JSON
+        "/api/v1/auth/forgot-password", content=raw, headers={"Content-Type": "text/plain"}
     )
 
-    assert response.status_code == 401
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["input"] == raw.decode("ascii", "backslashreplace")
+
+
+@pytest.mark.parametrize("field", ["username", "password"])
+def test_a_login_form_in_a_charset_that_yields_one_is_refused(client, field):
+    """A multipart form names its charset, and this one reads the escape as a lone surrogate."""
+    # GIVEN
+    values = {"username": "a@example.com", "password": DEFAULT_TEST_PASSWORD, field: LONE}
+    parts = [
+        f'--part\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'
+        for name, value in values.items()
+    ]
+    media_type = "multipart/form-data; boundary=part; charset=raw_unicode_escape"
+
+    # WHEN
+    response = client.post(
+        "/api/v1/auth/login",
+        content="".join([*parts, "--part--\r\n"]),
+        headers={"Content-Type": media_type},
+    )
+
+    # THEN
+    _assert_refused(response)
+    assert response.json()["detail"][0]["loc"] == ["body", field]
 
 
 def test_a_whole_pair_and_every_script_stay_allowed(client):
