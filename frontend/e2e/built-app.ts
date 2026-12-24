@@ -10,6 +10,8 @@ const FRONTEND = path.resolve(import.meta.dirname, '..');
 
 export interface BuiltApp {
   readonly origin: string;
+  /** The folder of the built files. */
+  readonly dist: string;
   readonly close: () => Promise<void>;
 }
 
@@ -93,6 +95,7 @@ async function buildAndServe(outDir: string, turnstileSiteKey: string, prerender
 
   return {
     origin: `http://localhost:${address.port}`,
+    dist,
     close: async () => {
       await server.close();
       await rm(outDir, { recursive: true, force: true });

@@ -275,7 +275,16 @@ The script exits with an error when the landing page passes `LANDING_LIMIT_KB`, 
 dependency update that pushes the page past the limit fails in its own pull request. Find what grew
 with `npm run size -- --parts`. Lower the limit after a change that makes the page smaller.
 
+`npm run first-read -- <origin>` (`scripts/first-read.mjs`) opens pages of a deployed site, or of a
+local build behind nginx, on a slow connection in both languages, and prints when a visitor can read
+the heading and when the page answers. It runs by hand only, because the times depend on the machine.
+
 ## Server rendering
+
+A prerendered page is written and hydrated at rest: its elements start where their entrance animation
+ends (`AT_REST` in `src/App.tsx`), so the text can be read as soon as the HTML is there. The pages a
+person goes to afterwards play their entrances. `scripts/prerender.mjs` fails the build on an element
+with an opacity near 0, and `e2e/prerendered-page.spec.ts` looks at the pages in a browser.
 
 `npm run build` renders the public pages to HTML at build time, and the browser hydrates them.
 It runs three steps: `vite build` (the client), `vite build --ssr src/entry-server.tsx --outDir dist-ssr`

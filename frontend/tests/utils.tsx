@@ -1,4 +1,4 @@
-import { ReactElement, ReactNode, useState } from 'react'
+import { createContext, ReactElement, ReactNode, useState } from 'react'
 import { render, RenderOptions, screen } from '@testing-library/react'
 import { MemoryRouter, MemoryRouterProps } from 'react-router'
 import { I18nextProvider } from 'react-i18next'
@@ -141,6 +141,7 @@ export const framerMotionMock = {
   },
   AnimatePresence: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
   MotionConfig: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
+  PresenceContext: createContext(null),
   useReducedMotion: () => false,
 };
 
