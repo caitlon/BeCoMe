@@ -68,7 +68,7 @@ const NumericField = ({ form, name, label, placeholder, fieldId }: NumericFieldP
         )}
       />
       {error && (
-        <p id={errorId} className="text-xs text-destructive mt-1">
+        <p id={errorId} role="alert" className="text-xs text-destructive mt-1">
           {error.message}
         </p>
       )}
@@ -145,7 +145,7 @@ export const OpinionForm = ({
               )}
             />
             {positionError && (
-              <p id={positionErrorId} className="text-xs text-destructive mt-1">
+              <p id={positionErrorId} role="alert" className="text-xs text-destructive mt-1">
                 {positionError.message}
               </p>
             )}

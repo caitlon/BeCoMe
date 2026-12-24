@@ -68,7 +68,7 @@ function ScaleField({ id, label, hint, error, ...inputProps }: Readonly<ScaleFie
         </p>
       )}
       {error && (
-        <p id={errorId} className="text-xs text-destructive mt-1">
+        <p id={errorId} role="alert" className="text-xs text-destructive mt-1">
           {error.message}
         </p>
       )}
@@ -104,8 +104,8 @@ export function CreateProjectModal({
               t("create.validation.descriptionMaxLength", { max: DESCRIPTION_MAX_LENGTH })
             )
             .optional(),
-          scale_min: z.coerce.number(),
-          scale_max: z.coerce.number(),
+          scale_min: z.number(t("create.validation.numberRequired")),
+          scale_max: z.number(t("create.validation.numberRequired")),
           scale_unit: z
             .string()
             .max(50, t("create.validation.unitMaxLength")),
@@ -122,7 +122,7 @@ export function CreateProjectModal({
     handleSubmit,
     reset,
     formState: { errors },
-  } = useForm<z.input<typeof createProjectSchema>, unknown, CreateProjectFormData>({
+  } = useForm<CreateProjectFormData>({
     resolver: zodResolver(createProjectSchema),
     mode: "onTouched",
     defaultValues: {
@@ -198,7 +198,7 @@ export function CreateProjectModal({
                 type="number"
                 placeholder={t("create.scaleMinPlaceholder")}
                 error={errors.scale_min}
-                {...register("scale_min")}
+                {...register("scale_min", { valueAsNumber: true })}
               />
               <ScaleField
                 id={`${scaleId}-max`}
@@ -206,7 +206,7 @@ export function CreateProjectModal({
                 type="number"
                 placeholder={t("create.scaleMaxPlaceholder")}
                 error={errors.scale_max}
-                {...register("scale_max")}
+                {...register("scale_max", { valueAsNumber: true })}
               />
               <ScaleField
                 id={`${scaleId}-unit`}

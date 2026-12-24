@@ -226,6 +226,7 @@
       "nameMaxLength": "Název může mít maximálně 255 znaků",
       "descriptionMaxLength": "Popis může mít maximálně {{max}} znaků",
       "unitMaxLength": "Jednotka může mít maximálně 50 znaků",
+      "numberRequired": "Zadejte číslo",
       "maxGreaterMin": "Maximum musí být větší než minimum"
     }
   },
