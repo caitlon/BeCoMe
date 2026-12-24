@@ -111,7 +111,10 @@ class TestVerificationLookup:
 
     def test_demo_account_is_not_pending(self, session):
         """Resending an activation link to a demo address finds nothing to resend."""
-        # GIVEN
+        # GIVEN a demo account that only the lookup can refuse, since it is not verified
+        demo = session.exec(select(User).where(User.email == DEMO_EMAIL)).one()
+        demo.email_verified_at = None
+        session.commit()
         service = EmailVerificationService(session)
 
         # WHEN
@@ -122,16 +125,7 @@ class TestVerificationLookup:
 
 
 class TestSelectAccountByEmailHelper:
-    """select_account_by_email itself, the one statement all four call sites share.
-
-    ``test_demo_account_is_not_pending`` above exercises this helper only by
-    accident: a demo account is inserted already verified, so
-    ``find_unverified_account`` returns None from its own already-verified branch
-    before the helper's exclusion is ever consulted. Reverting that lookup to an
-    inline query that skips the ``is_demo`` filter would leave that test green.
-    Driving the helper directly closes that gap for all four call sites at once,
-    since none of them do anything but pass its result through.
-    """
+    """select_account_by_email itself, the one statement all four call sites share."""
 
     def test_demo_address_yields_nothing_and_real_address_is_found(self, session):
         """The exclusion sits in the statement, not in any one caller."""
