@@ -8,6 +8,7 @@ from api.services.calculation_service import CalculationService
 from tests.integration.api.conftest import (
     auth_header,
     create_project,
+    join_project,
     register_and_login,
     submit_opinion,
 )
@@ -99,19 +100,6 @@ class TestListOpinions:
         assert response.status_code == 404
 
 
-def _join_project(client, owner_token, project_id, email):
-    """Register an expert, invite them, accept, and return their token."""
-    token = register_and_login(client, email)
-    client.post(
-        f"/api/v1/projects/{project_id}/invite",
-        json={"email": email},
-        headers=auth_header(owner_token),
-    )
-    invitation = client.get("/api/v1/invitations", headers=auth_header(token)).json()[0]
-    client.post(f"/api/v1/invitations/{invitation['id']}/accept", headers=auth_header(token))
-    return token
-
-
 class TestListOpinionsForAssistant:
     """The for_assistant view leaves out opinions of users who objected."""
 
@@ -121,8 +109,8 @@ class TestListOpinionsForAssistant:
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
         project_id = project["id"]
-        objector = _join_project(client, owner, project_id, "a@example.com")
-        other = _join_project(client, owner, project_id, "b@example.com")
+        objector, _ = join_project(client, owner, project_id, "a@example.com")
+        other, _ = join_project(client, owner, project_id, "b@example.com")
         for token, peak in ((owner, 50.0), (objector, 60.0), (other, 70.0)):
             submit_opinion(client, token, project_id, peak - 10.0, peak, peak + 10.0)
         client.put(
@@ -173,8 +161,8 @@ class TestListOpinionsForAssistant:
         # GIVEN
         owner = register_and_login(client, "owner@example.com")
         project_id = create_project(client, owner)["id"]
-        first = _join_project(client, owner, project_id, "a@example.com")
-        second = _join_project(client, owner, project_id, "c@example.com")
+        first, _ = join_project(client, owner, project_id, "a@example.com")
+        second, _ = join_project(client, owner, project_id, "c@example.com")
         for token, peak in ((owner, 50.0), (first, 60.0), (second, 70.0)):
             submit_opinion(client, token, project_id, peak - 10.0, peak, peak + 10.0)
         for token in (first, second):
@@ -236,7 +224,7 @@ class TestOpinionEmailVisibility:
         """Return the project id and (token, user id) of the owner and of an expert."""
         owner = register_and_login(client, "owner@example.com")
         project_id = create_project(client, owner)["id"]
-        expert = _join_project(client, owner, project_id, "expert@example.com")
+        expert, _ = join_project(client, owner, project_id, "expert@example.com")
         submit_opinion(client, owner, project_id, 30.0, 50.0, 70.0)
         submit_opinion(client, expert, project_id, 40.0, 60.0, 80.0)
         ids = [
@@ -585,20 +573,8 @@ class TestDeleteOpinion:
         """Triggers recalculation after deleting opinion."""
         # GIVEN
         admin_token = register_and_login(client, "admin@example.com")
-        expert_token = register_and_login(client, "expert@example.com")
         project = create_project(client, admin_token)
-
-        # Invite expert by email
-        invite_resp = client.post(
-            f"/api/v1/projects/{project['id']}/invite",
-            json={"email": "expert@example.com"},
-            headers=auth_header(admin_token),
-        )
-        invitation_id = invite_resp.json()["id"]
-        client.post(
-            f"/api/v1/invitations/{invitation_id}/accept",
-            headers=auth_header(expert_token),
-        )
+        expert_token, _ = join_project(client, admin_token, project["id"], "expert@example.com")
 
         # Submit opinions from both users
         submit_opinion(client, admin_token, project["id"], 20.0, 40.0, 60.0)
@@ -712,7 +688,7 @@ class TestOpinionWriteIsAtomicWithRecalculation:
         # GIVEN an admin and an expert who both gave an opinion
         admin_token = register_and_login(client, "admin@example.com")
         project = create_project(client, admin_token)
-        expert_token = _join_project(client, admin_token, project["id"], "expert@example.com")
+        expert_token, _ = join_project(client, admin_token, project["id"], "expert@example.com")
         submit_opinion(client, admin_token, project["id"], 20.0, 40.0, 60.0)
         submit_opinion(client, expert_token, project["id"], 40.0, 60.0, 80.0)
         result_before = self._result(client, admin_token, project["id"])
@@ -901,20 +877,8 @@ class TestOpinionFlow:
         """Complete flow: submit opinions -> get result -> update -> delete."""
         # GIVEN
         admin_token = register_and_login(client, "admin@example.com")
-        expert_token = register_and_login(client, "expert@example.com")
         project = create_project(client, admin_token, "Decision Project")
-
-        # Invite expert by email
-        invite_resp = client.post(
-            f"/api/v1/projects/{project['id']}/invite",
-            json={"email": "expert@example.com"},
-            headers=auth_header(admin_token),
-        )
-        invitation_id = invite_resp.json()["id"]
-        client.post(
-            f"/api/v1/invitations/{invitation_id}/accept",
-            headers=auth_header(expert_token),
-        )
+        expert_token, _ = join_project(client, admin_token, project["id"], "expert@example.com")
 
         # Step 1: Admin submits opinion
         submit_opinion(client, admin_token, project["id"], 20.0, 40.0, 60.0, "Chairman")
@@ -968,26 +932,9 @@ class TestOpinionFlow:
         """Verifies calculation with 3 experts (odd median strategy)."""
         # GIVEN
         admin_token = register_and_login(client, "admin@example.com")
-        expert1_token = register_and_login(client, "expert1@example.com")
-        expert2_token = register_and_login(client, "expert2@example.com")
         project = create_project(client, admin_token)
-
-        # Invite experts by email
-        experts = [
-            ("expert1@example.com", expert1_token),
-            ("expert2@example.com", expert2_token),
-        ]
-        for email, expert_token in experts:
-            invite_resp = client.post(
-                f"/api/v1/projects/{project['id']}/invite",
-                json={"email": email},
-                headers=auth_header(admin_token),
-            )
-            invitation_id = invite_resp.json()["id"]
-            client.post(
-                f"/api/v1/invitations/{invitation_id}/accept",
-                headers=auth_header(expert_token),
-            )
+        expert1_token, _ = join_project(client, admin_token, project["id"], "expert1@example.com")
+        expert2_token, _ = join_project(client, admin_token, project["id"], "expert2@example.com")
 
         # Submit opinions
         submit_opinion(client, admin_token, project["id"], 20.0, 40.0, 60.0)

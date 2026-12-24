@@ -21,7 +21,6 @@ import jwt
 import pytest
 from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
-from sqlmodel import Session
 
 from api.assistant import deps
 from api.assistant.client import UserApiClient
@@ -30,12 +29,11 @@ from api.auth.cookies import CSRF_COOKIE
 from api.auth.jwt import create_access_token, decode_token
 from api.auth.revocation_store import get_revocation_store
 from api.config import get_settings
-from api.db.session import get_session
 from api.middleware.origin_lock import OriginLockMiddleware
 from tests.integration.api import test_assistant_chat as chat_tests
 from tests.integration.api.conftest import (
+    build_test_app,
     create_project,
-    create_test_app,
     register_and_login,
     stored_accounts,
 )
@@ -499,14 +497,8 @@ class TestInnerReadsUnderTheOriginLock:
     def locked_client(self, assistant_settings, test_engine, configure):
         """Build a test client for an app behind the origin lock, sending the secret itself."""
         configure(ASSISTANT_MODE="agent", CLOUDFLARE_ORIGIN_SECRET=_ORIGIN_SECRET)
-        app = create_test_app()
+        app = build_test_app(test_engine)
         app.add_middleware(OriginLockMiddleware)
-
-        def override_get_session():
-            with Session(test_engine) as session:
-                yield session
-
-        app.dependency_overrides[get_session] = override_get_session
         with TestClient(app, headers={"X-Origin-Verify": _ORIGIN_SECRET}) as test_client:
             yield test_client
 
