@@ -109,6 +109,23 @@ def client_without_storage(test_engine):
             test_app.dependency_overrides.clear()
 
 
+@pytest.fixture
+def client_on_file_database(tmp_path):
+    """Mocked storage on a database that gives each request a connection of its own.
+
+    For a test in which one request commits while another is still running: the in-memory
+    engine of ``client_with_mock_storage`` has a single connection for all of them.
+    """
+    with sqlite_engine(f"sqlite:///{tmp_path / 'photo.db'}", poolclass=QueuePool) as engine:
+        test_app = build_test_app(engine)
+        mock_storage = MagicMock(spec=StorageService)
+        mock_storage.upload.return_value = UPLOADED_KEY
+        test_app.dependency_overrides[get_storage_service] = lambda: mock_storage
+
+        with TestClient(test_app) as test_client:
+            yield test_client, mock_storage
+
+
 class TestPhotoUpload:
     """Tests for POST /api/v1/users/me/photo."""
 
@@ -436,6 +453,46 @@ class TestPhotoUpload:
         assert other.status_code == 200
         assert response.status_code == 200
 
+    def test_an_upload_that_outlives_its_account_removes_its_object(self, client_on_file_database):
+        """An account deleted while the bucket answers leaves no object behind."""
+        # GIVEN an upload that waits for the bucket
+        client, mock_storage = client_on_file_database
+        token = register_and_login(client, "gone-mid-upload@example.com")
+        new_key = "profiles/test/deadbeef0002.jpg"
+        reached, released = threading.Event(), threading.Event()
+
+        def slow_upload(*_args: object) -> str:
+            reached.set()
+            assert released.wait(timeout=20), "the test never let the upload go on"
+            return new_key
+
+        mock_storage.upload.side_effect = slow_upload
+
+        # WHEN the account is deleted before the bucket answers
+        with (
+            patch("api.routes.users.logger") as mock_logger,
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            try:
+                upload = pool.submit(
+                    client.post,
+                    "/api/v1/users/me/photo",
+                    headers=auth_header(token),
+                    files={"file": ("photo.jpg", VALID_JPEG_BYTES, "image/jpeg")},
+                )
+                assert reached.wait(timeout=20), "the upload never reached storage"
+                deletion = delete_account(client, token)
+            finally:
+                released.set()
+            response = upload.result(timeout=20)
+
+        # THEN
+        assert deletion.status_code == 204
+        assert response.status_code == 401
+        assert response.json() == {"detail": "Could not validate credentials"}
+        mock_storage.delete.assert_called_once_with(new_key)
+        assert mock_logger.warning.call_args.kwargs["extra"]["event"] == "photo_upload_account_gone"
+
     def test_upload_photo_unauthorized(self, client_with_mock_storage):
         """Upload without an auth token returns 401."""
         # GIVEN
@@ -506,6 +563,45 @@ class TestPhotoDelete:
         assert response.status_code == 204
         profile = client.get("/api/v1/users/me", headers=auth_header(token))
         assert profile.json()["photo_url"] is None
+
+    def test_delete_photo_of_an_account_deleted_meanwhile(self, client_on_file_database):
+        """An account deleted while the bucket answers is still a 204, with no deletion record."""
+        # GIVEN a photo removal that waits for the bucket
+        client, mock_storage = client_on_file_database
+        token = register_and_login(client, "gone-mid-delete@example.com")
+        client.post(
+            "/api/v1/users/me/photo",
+            headers=auth_header(token),
+            files={"file": ("photo.jpg", VALID_JPEG_BYTES, "image/jpeg")},
+        )
+        reached, released = threading.Event(), threading.Event()
+
+        def slow_first_delete(_key: str) -> None:
+            if not reached.is_set():
+                reached.set()
+                assert released.wait(timeout=20), "the test never let the removal go on"
+
+        mock_storage.delete.side_effect = slow_first_delete
+
+        # WHEN the account is deleted before the bucket answers
+        with (
+            patch("api.routes.users.logger") as mock_logger,
+            ThreadPoolExecutor(max_workers=1) as pool,
+        ):
+            try:
+                removal = pool.submit(
+                    client.delete, "/api/v1/users/me/photo", headers=auth_header(token)
+                )
+                assert reached.wait(timeout=20), "the removal never reached storage"
+                deletion = delete_account(client, token)
+            finally:
+                released.set()
+            response = removal.result(timeout=20)
+
+        # THEN
+        assert deletion.status_code == 204
+        assert response.status_code == 204
+        mock_logger.info.assert_not_called()
 
     def test_delete_photo_unauthorized(self, client_with_mock_storage):
         """Delete without an auth token returns 401."""

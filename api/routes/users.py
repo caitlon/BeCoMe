@@ -12,7 +12,13 @@ from fastapi.concurrency import run_in_threadpool
 from api.auth.logging import log_account_deletion, log_data_export, log_password_change
 from api.auth.login_throttle import LoginThrottle, get_current_password_throttle
 from api.auth.revocation_store import RevocationStore, get_revocation_store
-from api.current_user import SIGNED_IN, CurrentUser, CurrentUserFresh
+from api.current_user import (
+    INVALID_CREDENTIALS_DETAIL,
+    SIGNED_IN,
+    CurrentUser,
+    CurrentUserFresh,
+    unauthorized,
+)
 from api.db.models import Project, User
 from api.dependencies import (
     get_calculation_service,
@@ -200,6 +206,7 @@ def _check_and_store_photo(
     :raises PhotoUnreadableError: If the image header cannot be parsed.
     :raises PhotoDimensionsTooLargeError: If the canvas is over the pixel budget.
     :raises StorageUploadError: If the storage does not take the file.
+    :raises HTTPException: 401 if the account was deleted while the upload ran.
     """
     # Validate actual file content matches claimed type (magic bytes check)
     if not validation.validate_image_content(content, content_type):
@@ -222,15 +229,27 @@ def _check_and_store_photo(
         with suppress(StorageDeleteError):
             storage_service.delete(user.photo_url)
 
+    # Read while ``user`` is whole: saving to a deleted account rolls back and expires it.
+    user_id = user.id
+
     # Upload the new photo and store its object key
-    photo_key = storage_service.upload(content, content_type, str(user.id))
+    photo_key = storage_service.upload(content, content_type, str(user_id))
 
     updated_user = user_service.update_photo_url(user, photo_key)
+    if updated_user is None:
+        # The account was deleted while the storage was answering, so the object has no owner.
+        with suppress(StorageDeleteError):
+            storage_service.delete(photo_key)
+        logger.warning(
+            "Photo upload dropped",
+            extra={"event": "photo_upload_account_gone", "user_id": str(user_id)},
+        )
+        raise unauthorized(INVALID_CREDENTIALS_DETAIL)
     logger.info(
         "Profile photo uploaded",
         extra={
             "event": "photo_uploaded",
-            "user_id": str(user.id),
+            "user_id": str(user_id),
             "size_bytes": len(content),
             "content_type": content_type,
         },
@@ -578,7 +597,9 @@ def delete_photo(
         with suppress(StorageDeleteError):
             storage_service.delete(current_user.photo_url)
 
-    user_service.update_photo_url(current_user, None)
+    if user_service.update_photo_url(current_user, None) is None:
+        # Deleted meanwhile: the photo went with the account, so the 204 stands.
+        return
     logger.info(
         "Profile photo deleted",
         extra={"event": "photo_deleted", "user_id": str(current_user.id)},

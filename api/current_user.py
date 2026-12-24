@@ -30,10 +30,10 @@ logger = logging.getLogger("api.security")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
 _NOT_AUTHENTICATED_DETAIL = "Not authenticated"
-_INVALID_CREDENTIALS_DETAIL = "Could not validate credentials"
+INVALID_CREDENTIALS_DETAIL = "Could not validate credentials"
 
 # What every route that takes one of the dependencies below can answer.
-SIGNED_IN = (Refusal(401, _NOT_AUTHENTICATED_DETAIL), Refusal(401, _INVALID_CREDENTIALS_DETAIL))
+SIGNED_IN = (Refusal(401, _NOT_AUTHENTICATED_DETAIL), Refusal(401, INVALID_CREDENTIALS_DETAIL))
 
 
 def unauthorized(detail: str) -> HTTPException:
@@ -97,7 +97,7 @@ def _user_id_from_token(token: str, store: RevocationStore) -> UUID:
     try:
         return decode_access_token(token, store)
     except TokenError as e:
-        raise unauthorized(_INVALID_CREDENTIALS_DETAIL) from e
+        raise unauthorized(INVALID_CREDENTIALS_DETAIL) from e
 
 
 async def get_current_user(
@@ -136,7 +136,7 @@ async def get_current_user(
         loaded = await run_in_threadpool(user_service.get_by_id, user_id)
         if loaded is None:
             _log_user_missing(user_id)
-            raise unauthorized(_INVALID_CREDENTIALS_DETAIL)
+            raise unauthorized(INVALID_CREDENTIALS_DETAIL)
         cache.set(CachedUserData.from_user(loaded), get_settings().user_cache_ttl_seconds)
         user = loaded
 
@@ -175,7 +175,7 @@ async def get_current_user_fresh(
     user = await run_in_threadpool(user_service.get_by_id, user_id)
     if user is None:
         _log_user_missing(user_id)
-        raise unauthorized(_INVALID_CREDENTIALS_DETAIL)
+        raise unauthorized(INVALID_CREDENTIALS_DETAIL)
     set_user_id(str(user.id))
     return user
 
@@ -199,4 +199,4 @@ def get_current_token_payload(
     try:
         return decode_token(token, "access", store)
     except TokenError as e:
-        raise unauthorized(_INVALID_CREDENTIALS_DETAIL) from e
+        raise unauthorized(INVALID_CREDENTIALS_DETAIL) from e
