@@ -258,8 +258,6 @@ def _calc_result(project_id) -> CalculationResult:
         max_error=2.0,
         agreement=AgreementLevel.HIGH,
         num_experts=1,
-        likert_value=50,
-        likert_decision="Neutral",
     )
 
 
@@ -318,6 +316,7 @@ class TestResultExportServiceExport:
         assert exported.media_type == "text/csv"
         assert exported.filename == "budget-2026-results.csv"
         assert b"Analyst" in exported.content
+        assert b"Likert decision,Rather disagree" in exported.content
 
     def test_logs_generation_event(self):
         """A business log records the export tagged with its event name."""

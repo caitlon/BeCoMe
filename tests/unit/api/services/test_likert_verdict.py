@@ -10,7 +10,8 @@ from uuid import uuid4
 import pytest
 
 from api.db.models import Project
-from api.services.likert_verdict import LikertVerdict, derive_verdict, is_likert_scale
+from api.services.likert_verdict import derive_verdict, is_likert_scale
+from src.interpreters.likert_interpreter import LikertDecision
 
 
 def _project(*, scale_min: float = 0.0, scale_max: float = 100.0, scale_unit: str = "") -> Project:
@@ -72,9 +73,9 @@ class TestDeriveVerdict:
         verdict = derive_verdict(_project(), 70.0, 80.0, 90.0)
 
         # THEN
-        assert isinstance(verdict, LikertVerdict)
-        assert verdict.value == 75
-        assert verdict.decision == "Rather agree"
+        assert isinstance(verdict, LikertDecision)
+        assert verdict.likert_value == 75
+        assert verdict.decision_text == "Rather agree"
         assert verdict.recommendation == "Policy is recommended with minor adjustments"
 
     def test_follows_the_compromise_rather_than_the_project(self):
@@ -93,7 +94,7 @@ class TestDeriveVerdict:
         # THEN
         assert low is not None
         assert high is not None
-        assert low.value < high.value
+        assert low.likert_value < high.likert_value
 
     @pytest.mark.parametrize(
         ("scale_min", "scale_max", "scale_unit"),
