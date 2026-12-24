@@ -49,7 +49,6 @@ without guessing. A wrong activation guess does still spend from the login count
 rather than capping the pair.
 """
 
-import hashlib
 import logging
 import threading
 from datetime import UTC, datetime, timedelta
@@ -58,8 +57,10 @@ from typing import Protocol, runtime_checkable
 
 import redis
 
+from api.auth.identifier_digest import identifier_digest as _digest
 from api.config import get_settings
 from api.redis_error_text import drop_pipeline_command
+from api.redis_timeouts import REDIS_TIMEOUTS
 
 logger = logging.getLogger("api.security")
 
@@ -74,17 +75,6 @@ WINDOW_SECONDS = 15 * 60
 LOGIN_KEY_PREFIX = "login"
 ACTIVATION_KEY_PREFIX = "activation"
 RECONFIRM_KEY_PREFIX = "reconfirm"
-
-
-def _digest(identifier: str) -> str:
-    """Return the SHA-256 hex digest of a normalized identifier, so no raw value is stored.
-
-    Never log this value. It is an unkeyed digest, so anyone holding the logs could
-    hash a guessed address and confirm it appears, which is exactly the account-existence
-    oracle ``api.auth.logging.hash_email`` is keyed to prevent. Records in this module
-    name the flow, never the account.
-    """
-    return hashlib.sha256(identifier.strip().lower().encode()).hexdigest()
 
 
 def _log_store_unavailable(op: str, exc: redis.RedisError, key_prefix: str) -> None:
@@ -380,7 +370,7 @@ def _build_throttle(key_prefix: str) -> LoginThrottle:
         },
     )
     if settings.redis_url:
-        client = redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
+        client = redis.from_url(settings.redis_url, **REDIS_TIMEOUTS)
         return RedisLoginThrottle(client, key_prefix=key_prefix)
     return InMemoryLoginThrottle()
 

@@ -17,6 +17,7 @@ from starlette.responses import Response
 
 from api.config import Settings, get_settings
 from api.foreign_records import reduce_foreign_record
+from api.redis_timeouts import REDIS_TIMEOUTS
 from api.utils.client_ip import get_client_ip
 
 logger = logging.getLogger("api.ratelimit")
@@ -296,8 +297,8 @@ def build_limiter(settings: Settings) -> Limiter:
         key_func=get_client_ip,
         enabled=not settings.testing,
         storage_uri=settings.redis_url or None,
-        # Seconds, passed to the Redis client. slowapi annotates the values as str.
-        storage_options={"socket_connect_timeout": 2, "socket_timeout": 2},  # type: ignore[dict-item]
+        # A copy, because slowapi updates the dict it is given. It annotates the values as str.
+        storage_options=dict(REDIS_TIMEOUTS),  # type: ignore[arg-type]
         default_limits=[LIMIT_DEFAULT, LIMIT_DEFAULT_BURST],
         in_memory_fallback_enabled=True,
         in_memory_fallback=[LIMIT_FALLBACK],

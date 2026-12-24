@@ -22,7 +22,6 @@ second, back-to-back submission differently for a free address than for a taken 
 rebuilding by timing the account-existence oracle the uniform response removes.
 """
 
-import hashlib
 import logging
 import threading
 from dataclasses import dataclass
@@ -32,8 +31,10 @@ from typing import Protocol, runtime_checkable
 
 import redis
 
+from api.auth.identifier_digest import identifier_digest as _digest
 from api.config import get_settings
 from api.redis_error_text import drop_pipeline_command
+from api.redis_timeouts import REDIS_TIMEOUTS
 
 logger = logging.getLogger("api.security")
 
@@ -46,18 +47,6 @@ DAILY_WINDOW_SECONDS = 24 * 60 * 60
 # Redis key namespaces, one per flow, so the two budgets stay independent.
 RESET_KEY_PREFIX = "reset"
 VERIFICATION_KEY_PREFIX = "verify"
-
-
-def _digest(identifier: str) -> str:
-    """Return the SHA-256 hex digest of a normalized email, so no address is stored.
-
-    Never log this value. It is an unkeyed digest, so anyone holding the logs could
-    hash a guessed address and confirm it appears, which is the account-existence oracle
-    ``api.auth.logging.hash_email`` exists to prevent. Records here name the flow,
-    never the address. The address-scoped event belongs at the call site in
-    ``api/routes/auth.py``, which has the keyed tag.
-    """
-    return hashlib.sha256(identifier.strip().lower().encode()).hexdigest()
 
 
 def _log_denied(reason: str, **fields: object) -> None:
@@ -288,7 +277,7 @@ def _build_throttle(key_prefix: str) -> EmailSendThrottle:
         },
     )
     if settings.redis_url:
-        client = redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
+        client = redis.from_url(settings.redis_url, **REDIS_TIMEOUTS)
         return RedisEmailSendThrottle(client, key_prefix=key_prefix)
     return InMemoryEmailSendThrottle()
 
