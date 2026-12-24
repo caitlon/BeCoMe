@@ -19,7 +19,7 @@ from api.auth.jwt import (
 )
 from api.auth.revocation_store import InMemoryRevocationStore, RevocationStoreError
 from api.config import get_settings
-from tests.unit.api.conftest import mock_datetime_offset
+from tests.shared.helpers import mock_datetime_offset
 
 
 @pytest.fixture

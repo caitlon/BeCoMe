@@ -8,25 +8,7 @@ from pydantic import ValidationError
 import api.config as config_module
 from api.config import Environment, Settings
 from api.schemas.assistant import MAX_HISTORY_ENTRIES, MAX_MESSAGE_CHARS
-
-
-def _configure_prod(monkeypatch, tmp_path) -> None:
-    """Set a fully valid production environment; each test then weakens one part."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("APP_ENV", "prod")
-    monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-    monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://migrator:pass@host:5432/db")
-    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-    monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "an-origin-verify-secret")
-    monkeypatch.setenv("CORS_ORIGINS", '["https://app.example.com"]')
-    monkeypatch.setenv("FRONTEND_BASE_URL", "https://app.example.com")
-    monkeypatch.setenv("EMAIL_PROVIDER", "http")
-    monkeypatch.setenv("EMAIL_API_KEY", "a-resend-api-key")
-    monkeypatch.setenv("DEBUG", "false")
-    monkeypatch.setenv("TURNSTILE_ENABLED", "true")
-    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "a-turnstile-secret")
-    monkeypatch.setenv("TURNSTILE_HOSTNAMES", '["app.example.com"]')
+from tests.shared.deploy_settings import DEPLOY_SETTINGS, set_prod_env
 
 
 class TestStorageEnabled:
@@ -353,20 +335,7 @@ class TestEnvironmentResolution:
         THEN the matching profile is selected
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "an-origin-verify-secret")
-        monkeypatch.setenv("CORS_ORIGINS", '["https://app.example.com"]')
-        monkeypatch.setenv("FRONTEND_BASE_URL", "https://app.example.com")
-        monkeypatch.setenv("EMAIL_PROVIDER", "http")
-        monkeypatch.setenv("EMAIL_API_KEY", "a-resend-api-key")
-        monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://migrator:pass@host:5432/db")
-        monkeypatch.setenv("TURNSTILE_ENABLED", "true")
-        monkeypatch.setenv("TURNSTILE_SECRET_KEY", "a-turnstile-secret")
-        monkeypatch.setenv("TURNSTILE_HOSTNAMES", '["app.example.com"]')
+        set_prod_env(monkeypatch, tmp_path)
 
         # WHEN
         settings = Settings()
@@ -461,13 +430,10 @@ class TestProductionInvariants:
         THEN validation fails
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "changeme")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
+        set_prod_env(monkeypatch, tmp_path, SECRET_KEY="changeme")  # pragma: allowlist secret
 
         # WHEN/THEN
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError, match="secret_key"):
             Settings()
 
     def test_rejects_sqlite_in_production(self, monkeypatch, tmp_path):
@@ -477,13 +443,10 @@ class TestProductionInvariants:
         THEN validation fails
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "sqlite:///./prod.db")
+        set_prod_env(monkeypatch, tmp_path, DATABASE_URL="sqlite:///./prod.db")
 
         # WHEN/THEN
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError, match="SQLite"):
             Settings()
 
     def test_accepts_strong_secret_and_postgres(self, monkeypatch, tmp_path):
@@ -493,20 +456,7 @@ class TestProductionInvariants:
         THEN validation passes
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "an-origin-verify-secret")
-        monkeypatch.setenv("CORS_ORIGINS", '["https://app.example.com"]')
-        monkeypatch.setenv("FRONTEND_BASE_URL", "https://app.example.com")
-        monkeypatch.setenv("EMAIL_PROVIDER", "http")
-        monkeypatch.setenv("EMAIL_API_KEY", "a-resend-api-key")
-        monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://migrator:pass@host:5432/db")
-        monkeypatch.setenv("TURNSTILE_ENABLED", "true")
-        monkeypatch.setenv("TURNSTILE_SECRET_KEY", "a-turnstile-secret")
-        monkeypatch.setenv("TURNSTILE_HOSTNAMES", '["app.example.com"]')
+        set_prod_env(monkeypatch, tmp_path)
 
         # WHEN
         settings = Settings()
@@ -521,11 +471,7 @@ class TestProductionInvariants:
         THEN validation fails
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.delenv("REDIS_URL", raising=False)
+        set_prod_env(monkeypatch, tmp_path, REDIS_URL=None)
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="redis_url is required"):
@@ -538,12 +484,7 @@ class TestProductionInvariants:
         THEN validation fails so the client IP cannot be spoofed at the origin
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.delenv("CLOUDFLARE_ORIGIN_SECRET", raising=False)
+        set_prod_env(monkeypatch, tmp_path, CLOUDFLARE_ORIGIN_SECRET=None)
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="cloudflare_origin_secret"):
@@ -556,8 +497,7 @@ class TestProductionInvariants:
         THEN the previous secret is empty, so only the current one is accepted
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
-        monkeypatch.delenv("CLOUDFLARE_ORIGIN_SECRET_PREVIOUS", raising=False)
+        set_prod_env(monkeypatch, tmp_path, CLOUDFLARE_ORIGIN_SECRET_PREVIOUS=None)
 
         # WHEN
         settings = Settings()
@@ -572,13 +512,14 @@ class TestProductionInvariants:
         THEN validation fails
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "short-but-not-listed")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
+        set_prod_env(
+            monkeypatch,
+            tmp_path,
+            SECRET_KEY="short-but-not-listed",  # pragma: allowlist secret
+        )
 
         # WHEN/THEN
-        with pytest.raises(ValidationError):
+        with pytest.raises(ValidationError, match="secret_key"):
             Settings()
 
     def test_rejects_localhost_cors_in_production(self, monkeypatch, tmp_path):
@@ -588,13 +529,7 @@ class TestProductionInvariants:
         THEN validation fails so a forgotten frontend origin is caught at boot
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "an-origin-verify-secret")
-        monkeypatch.setenv("CORS_ORIGINS", '["http://localhost:3000"]')
+        set_prod_env(monkeypatch, tmp_path, CORS_ORIGINS='["http://localhost:3000"]')
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="cors_origins"):
@@ -607,8 +542,7 @@ class TestProductionInvariants:
         THEN validation fails, so a deploy cannot mail activation links to localhost
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
-        monkeypatch.setenv("FRONTEND_BASE_URL", "http://localhost:5173")
+        set_prod_env(monkeypatch, tmp_path, FRONTEND_BASE_URL="http://localhost:5173")
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="frontend_base_url"):
@@ -621,8 +555,7 @@ class TestProductionInvariants:
         THEN validation fails, since a hostless value builds links to nowhere
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
-        monkeypatch.setenv("FRONTEND_BASE_URL", "app.example.com")
+        set_prod_env(monkeypatch, tmp_path, FRONTEND_BASE_URL="app.example.com")
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="frontend_base_url"):
@@ -645,7 +578,7 @@ class TestProductionInvariants:
         THEN the error names the setting and holds no part of the value
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
+        set_prod_env(monkeypatch, tmp_path)
         if variable.startswith("ASSISTANT"):
             monkeypatch.setenv("ASSISTANT_ANSWER_PROVIDER", "api")
             monkeypatch.setenv("ASSISTANT_API_KEY_OVH", _FAKE_KEY)
@@ -667,16 +600,7 @@ class TestProductionInvariants:
             write reset links to the log instead of delivering them
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "an-origin-verify-secret")
-        monkeypatch.setenv("CORS_ORIGINS", '["https://app.example.com"]')
-        monkeypatch.setenv("FRONTEND_BASE_URL", "https://app.example.com")
-        monkeypatch.setenv("EMAIL_PROVIDER", "http")
-        monkeypatch.delenv("EMAIL_API_KEY", raising=False)
+        set_prod_env(monkeypatch, tmp_path, EMAIL_API_KEY=None)
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="email_api_key is required"):
@@ -689,15 +613,7 @@ class TestProductionInvariants:
         THEN validation fails
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.setenv("APP_ENV", "prod")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "an-origin-verify-secret")
-        monkeypatch.setenv("CORS_ORIGINS", '["https://app.example.com"]')
-        monkeypatch.setenv("FRONTEND_BASE_URL", "https://app.example.com")
-        monkeypatch.setenv("EMAIL_PROVIDER", "console")
+        set_prod_env(monkeypatch, tmp_path, EMAIL_PROVIDER="console")
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="email_api_key is required"):
@@ -710,8 +626,7 @@ class TestProductionInvariants:
         THEN validation fails
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
-        monkeypatch.setenv("DEBUG", "true")
+        set_prod_env(monkeypatch, tmp_path, DEBUG="true")
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="debug must be off"):
@@ -724,8 +639,7 @@ class TestProductionInvariants:
         THEN validation fails, so migrations cannot silently run as the app role
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
-        monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
+        set_prod_env(monkeypatch, tmp_path, MIGRATION_DATABASE_URL=None)
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="migration_database_url is required"):
@@ -744,8 +658,7 @@ class TestProductionInvariants:
         when the service starts.
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
-        monkeypatch.setenv("TURNSTILE_ENABLED", "false")
+        set_prod_env(monkeypatch, tmp_path, TURNSTILE_ENABLED="false")
 
         # WHEN
         settings = Settings()
@@ -765,10 +678,13 @@ class TestProductionInvariants:
         awkward to flip in exactly the hurry it exists for.
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
-        monkeypatch.setenv("TURNSTILE_ENABLED", "false")
-        monkeypatch.delenv("TURNSTILE_SECRET_KEY", raising=False)
-        monkeypatch.setenv("TURNSTILE_HOSTNAMES", "[]")
+        set_prod_env(
+            monkeypatch,
+            tmp_path,
+            TURNSTILE_ENABLED="false",
+            TURNSTILE_SECRET_KEY=None,
+            TURNSTILE_HOSTNAMES="[]",
+        )
 
         # WHEN
         settings = Settings()
@@ -784,8 +700,7 @@ class TestProductionInvariants:
         THEN validation fails, since every siteverify call would be refused
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
-        monkeypatch.delenv("TURNSTILE_SECRET_KEY", raising=False)
+        set_prod_env(monkeypatch, tmp_path, TURNSTILE_SECRET_KEY=None)
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="turnstile_secret_key"):
@@ -798,8 +713,7 @@ class TestProductionInvariants:
         THEN validation fails, since a token can match nothing in an empty list
         """
         # GIVEN
-        _configure_prod(monkeypatch, tmp_path)
-        monkeypatch.setenv("TURNSTILE_HOSTNAMES", "[]")
+        set_prod_env(monkeypatch, tmp_path, TURNSTILE_HOSTNAMES="[]")
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="turnstile_hostnames"):
@@ -816,22 +730,9 @@ class TestDeployedDevInvariants:
 
     def _configure_railway_dev(self, monkeypatch, tmp_path):
         """Set a fully valid *deployed* dev environment; each test weakens one part."""
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.delenv("TESTING", raising=False)
-        monkeypatch.setenv("RAILWAY_ENVIRONMENT_NAME", "dev")
-        monkeypatch.setenv("APP_ENV", "dev")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://migrator:pass@host:5432/db")
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.setenv("CORS_ORIGINS", '["https://dev.your-domain.example"]')
-        monkeypatch.setenv("FRONTEND_BASE_URL", "https://dev.your-domain.example")
-        monkeypatch.setenv("EMAIL_PROVIDER", "http")
-        monkeypatch.setenv("EMAIL_API_KEY", "a-resend-api-key")
-        monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "a-dev-origin-lock-value")
-        monkeypatch.setenv("TURNSTILE_ENABLED", "true")
-        monkeypatch.setenv("TURNSTILE_SECRET_KEY", "a-dev-turnstile-secret")
-        monkeypatch.setenv("TURNSTILE_HOSTNAMES", '["dev.your-domain.example"]')
+        set_prod_env(
+            monkeypatch, tmp_path, APP_ENV="dev", TESTING=None, RAILWAY_ENVIRONMENT_NAME="dev"
+        )
 
     def test_local_dev_stays_unconstrained(self, monkeypatch, tmp_path):
         """
@@ -859,12 +760,8 @@ class TestDeployedDevInvariants:
         THEN validation fails
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.delenv("TESTING", raising=False)
-        monkeypatch.setenv("RAILWAY_ENVIRONMENT_NAME", "dev")
-        monkeypatch.setenv("APP_ENV", "dev")
+        self._configure_railway_dev(monkeypatch, tmp_path)
         monkeypatch.setenv("SECRET_KEY", "weak")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
 
         # WHEN/THEN
         with pytest.raises(ValidationError, match="secret_key"):
@@ -929,21 +826,7 @@ class TestStagingInvariants:
         The conftest sets TESTING=1 for the whole suite, but the real staging deploy
         does not, so it is cleared here for the TEST-profile invariants to fire.
         """
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.delenv("TESTING", raising=False)
-        monkeypatch.setenv("APP_ENV", "test")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.setenv("CORS_ORIGINS", '["https://staging.example.com"]')
-        monkeypatch.setenv("FRONTEND_BASE_URL", "https://staging.example.com")
-        monkeypatch.setenv("EMAIL_PROVIDER", "http")
-        monkeypatch.setenv("EMAIL_API_KEY", "a-resend-api-key")
-        monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://migrator:pass@host:5432/db")
-        monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "a-staging-origin-lock-value")
-        monkeypatch.setenv("TURNSTILE_ENABLED", "true")
-        monkeypatch.setenv("TURNSTILE_SECRET_KEY", "a-staging-turnstile-secret")
-        monkeypatch.setenv("TURNSTILE_HOSTNAMES", '["staging.example.com"]')
+        set_prod_env(monkeypatch, tmp_path, APP_ENV="test", TESTING=None)
 
     def test_accepts_fully_configured_staging(self, monkeypatch, tmp_path):
         """
@@ -1203,22 +1086,7 @@ class TestProfileLogLevelDefault:
         THEN log_level is that profile's default, not the bare field default
         """
         # GIVEN
-        monkeypatch.chdir(tmp_path)
-        monkeypatch.delenv("LOG_LEVEL", raising=False)
-        monkeypatch.setenv("APP_ENV", app_env)
-        monkeypatch.setenv("TESTING", "1")
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value-for-tests")
-        monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-        monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://mig:pass@host:5432/db")
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "an-origin-verify-secret-for-tests")
-        monkeypatch.setenv("CORS_ORIGINS", '["https://app.example.com"]')
-        monkeypatch.setenv("FRONTEND_BASE_URL", "https://app.example.com")
-        monkeypatch.setenv("EMAIL_PROVIDER", "http")
-        monkeypatch.setenv("EMAIL_API_KEY", "a-resend-api-key-for-tests")
-        monkeypatch.setenv("TURNSTILE_ENABLED", "true")
-        monkeypatch.setenv("TURNSTILE_SECRET_KEY", "a-turnstile-secret-for-tests")
-        monkeypatch.setenv("TURNSTILE_HOSTNAMES", '["app.example.com"]')
+        set_prod_env(monkeypatch, tmp_path, APP_ENV=app_env, TESTING="1", LOG_LEVEL=None)
 
         # WHEN
         settings = Settings()
@@ -1284,8 +1152,7 @@ _LANGSMITH_LIBRARY_SWITCHES = [
 ]
 _LANGSMITH_RUNS_ENDPOINTS = ["LANGSMITH_RUNS_ENDPOINTS", "LANGCHAIN_RUNS_ENDPOINTS"]
 _FAKE_KEY = "ovh-test-key"  # pragma: allowlist secret
-_DEPLOYED_DATABASE_URL = "postgresql://user:pass@host:5432/db"
-_DEPLOYED_MIGRATION_URL = "postgresql://migrator:pass@host:5432/db"
+_DEPLOYED_DATABASE_URL = DEPLOY_SETTINGS["database_url"]
 _VECTOR_PASSWORD = "vec-reader-pw"  # pragma: allowlist secret
 _VECTOR_URL = (
     f"postgresql+psycopg://corpus_reader:{_VECTOR_PASSWORD}@corpus-db.railway.internal:5432"
@@ -1369,32 +1236,16 @@ class TestAssistantSettings:
     ) -> None:
         """Set a fully valid deployed service with the assistant on and every role hosted.
 
-        Every deploy invariant is set explicitly, because Settings loads the real .env
-        locally and CI runs clean. Each test then changes the one part it is about.
+        The deploy invariants come from ``set_prod_env``, so a local .env cannot stand in
+        for one. Each test then changes the one part it is about.
         """
-        monkeypatch.chdir(tmp_path)
-        if testing:
-            monkeypatch.setenv("TESTING", "1")
-        else:
-            monkeypatch.delenv("TESTING", raising=False)
-        if railway_name is None:
-            monkeypatch.delenv("RAILWAY_ENVIRONMENT_NAME", raising=False)
-        else:
-            monkeypatch.setenv("RAILWAY_ENVIRONMENT_NAME", railway_name)
-        monkeypatch.setenv("APP_ENV", profile)
-        monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-        monkeypatch.setenv("DATABASE_URL", _DEPLOYED_DATABASE_URL)
-        monkeypatch.setenv("MIGRATION_DATABASE_URL", _DEPLOYED_MIGRATION_URL)
-        monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-        monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "an-origin-verify-secret")
-        monkeypatch.setenv("CORS_ORIGINS", '["https://app.example.com"]')
-        monkeypatch.setenv("FRONTEND_BASE_URL", "https://app.example.com")
-        monkeypatch.setenv("EMAIL_PROVIDER", "http")
-        monkeypatch.setenv("EMAIL_API_KEY", "a-resend-api-key")
-        monkeypatch.setenv("DEBUG", "false")
-        monkeypatch.setenv("TURNSTILE_ENABLED", "true")
-        monkeypatch.setenv("TURNSTILE_SECRET_KEY", "a-turnstile-secret")
-        monkeypatch.setenv("TURNSTILE_HOSTNAMES", '["app.example.com"]')
+        set_prod_env(
+            monkeypatch,
+            tmp_path,
+            APP_ENV=profile,
+            TESTING="1" if testing else None,
+            RAILWAY_ENVIRONMENT_NAME=railway_name,
+        )
         monkeypatch.setenv("ASSISTANT_ENABLED", "true")
         monkeypatch.delenv("ASSISTANT_MODE", raising=False)
         monkeypatch.setenv("ASSISTANT_API_KEY_OVH", _FAKE_KEY)

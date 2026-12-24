@@ -10,6 +10,7 @@ from api.assistant.client import UserApiClient
 from api.assistant.errors import AssistantNotFoundError
 from api.middleware.body_size import DEFAULT_MAX_BODY_BYTES
 from api.middleware.origin_lock import OriginLockMiddleware
+from tests.shared.deploy_settings import set_prod_env
 from tests.shared.helpers import captured_log_records
 
 _SECRET = "an-origin-verify-secret"  # pragma: allowlist secret
@@ -40,33 +41,18 @@ def build_app(monkeypatch: pytest.MonkeyPatch, tmp_path) -> Iterator[AppBuilder]
     from api.main import create_app
 
     def build(profile: str = "prod", *, deployed: bool = True, **env: str | None) -> TestClient:
-        monkeypatch.chdir(tmp_path)
-        values: dict[str, str | None] = {
+        changes: dict[str, str | None] = {
             "APP_ENV": profile,
-            "SECRET_KEY": "a-sufficiently-strong-secret-value",  # pragma: allowlist secret
-            "DATABASE_URL": "postgresql://user:pass@host:5432/db",  # pragma: allowlist secret
-            "REDIS_URL": "redis://localhost:6379/0",
             "CLOUDFLARE_ORIGIN_SECRET": _SECRET,
             "CORS_ORIGINS": f'["{_ORIGIN}"]',
             "FRONTEND_BASE_URL": _ORIGIN,
-            "EMAIL_PROVIDER": "http",
-            "EMAIL_API_KEY": "a-resend-api-key",  # pragma: allowlist secret
-            "MIGRATION_DATABASE_URL": "postgresql://migrator:pass@host:5432/db",  # pragma: allowlist secret
-            "TURNSTILE_ENABLED": "true",
-            "TURNSTILE_SECRET_KEY": "a-turnstile-secret",  # pragma: allowlist secret
-            "TURNSTILE_HOSTNAMES": '["app.example.com"]',
             # The test runner sets TESTING=1; only the prod profile counts as a deploy
             # while it is set. The other two profiles are the real deploys, as on Railway.
             "TESTING": None,
             "RAILWAY_ENVIRONMENT_NAME": "dev" if profile == "dev" and deployed else None,
             "CLOUDFLARE_ORIGIN_SECRET_PREVIOUS": None,
         }
-        values.update(env)
-        for name, value in values.items():
-            if value is None:
-                monkeypatch.delenv(name, raising=False)
-            else:
-                monkeypatch.setenv(name, value)
+        set_prod_env(monkeypatch, tmp_path, **(changes | env))
         get_settings.cache_clear()
         assert get_settings().is_deploy is deployed
         return TestClient(create_app(), base_url="https://api.example.com")
