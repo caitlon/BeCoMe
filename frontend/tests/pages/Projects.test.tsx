@@ -240,6 +240,34 @@ describe('Projects', () => {
     });
   });
 
+  describe('Fade-in', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('fades every card in at once, and not the list around them', async () => {
+      const animate = vi.spyOn(Element.prototype, 'animate');
+      mockApi.getProjects.mockResolvedValue(
+        ['First', 'Second', 'Third'].map((name, n) => createProjectWithRole({ id: `p${n}`, name }))
+      );
+
+      render(<Projects />);
+      const names = await screen.findAllByRole('link', { name: /First|Second|Third/ });
+
+      // The animations of whatever holds a card's name: the card itself, and nothing above it.
+      const fadesAround = (name: Element) =>
+        animate.mock.calls
+          .filter((_call, n) => (animate.mock.contexts[n] as Element).contains(name))
+          .map(([, options]) => options);
+      await waitFor(() => expect(names.map(fadesAround).flat()).toHaveLength(3));
+      for (const name of names) {
+        expect(fadesAround(name)).toEqual([
+          expect.objectContaining({ delay: expect.closeTo(0), duration: 200 }),
+        ]);
+      }
+    });
+  });
+
   describe('Project Actions', () => {
     it('admin project has role admin badge', async () => {
       const projects = [createProjectWithRole({ name: 'Admin Project', role: 'admin' })];
