@@ -3,44 +3,19 @@
 import pytest
 
 from src.exceptions import EmptyOpinionsError
-from src.models.expert_opinion import ExpertOpinion
-from src.models.fuzzy_number import FuzzyTriangleNumber
+from tests.shared.opinions import make_opinions
 
 
 @pytest.fixture
 def two_experts_decimal_opinions():
-    """Provide opinions from two experts with decimal values.
-
-    :return: List of 2 ExpertOpinion instances with decimal fuzzy numbers
-    """
-    return [
-        ExpertOpinion(
-            expert_id="E1",
-            opinion=FuzzyTriangleNumber(lower_bound=2.5, peak=5.5, upper_bound=8.5),
-        ),
-        ExpertOpinion(
-            expert_id="E2",
-            opinion=FuzzyTriangleNumber(lower_bound=3.5, peak=6.5, upper_bound=9.5),
-        ),
-    ]
+    """Provide opinions from two experts with decimal values."""
+    return make_opinions((2.5, 5.5, 8.5), (3.5, 6.5, 9.5))
 
 
 @pytest.fixture
 def two_experts_independent_components():
-    """Provide opinions with independent component values for testing.
-
-    :return: List of 2 ExpertOpinion instances with different component spreads
-    """
-    return [
-        ExpertOpinion(
-            expert_id="E1",
-            opinion=FuzzyTriangleNumber(lower_bound=10.0, peak=10.0, upper_bound=10.0),
-        ),
-        ExpertOpinion(
-            expert_id="E2",
-            opinion=FuzzyTriangleNumber(lower_bound=20.0, peak=30.0, upper_bound=40.0),
-        ),
-    ]
+    """Provide opinions with independent component values for testing."""
+    return make_opinions((10.0, 10.0, 10.0), (20.0, 30.0, 40.0))
 
 
 class TestBeCoMeCalculatorArithmeticMean:
