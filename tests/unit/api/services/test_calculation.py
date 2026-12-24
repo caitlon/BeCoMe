@@ -273,27 +273,43 @@ class TestCalculationServiceRecalculate:
         mock_session.add.assert_called()
         mock_session.commit.assert_called()
 
-    def test_an_existing_row_gets_every_value_a_new_row_gets(self):
+    @pytest.mark.parametrize("stored", [False, True], ids=["new-row", "stale-row"])
+    def test_every_number_lands_in_its_own_column(self, stored):
         """
-        GIVEN a stored result whose every number is stale
-        WHEN the project is recalculated
-        THEN the row holds what a first calculation of the same opinion stores
+        GIVEN three opinions whose mean, median and compromise all differ
+        WHEN the project is recalculated, with no stored result and with a stale one
+        THEN each column of the row holds its own number
         """
         # GIVEN
-        fields = CalculationResult.model_fields.keys() - {"id", "project_id", "calculated_at"}
-        first, _ = _build_single_opinion_service(20.0, 50.0, 80.0)
-        second, project_id = _build_single_opinion_service(20.0, 50.0, 80.0)
-        stale = CalculationResult(project_id=project_id, **dict.fromkeys(fields, -1))
-        second.session.exec.return_value.first.return_value = stale
+        project_id = uuid4()
+        expected = {
+            "best_compromise_lower": 25.0,
+            "best_compromise_peak": 45.0,
+            "best_compromise_upper": 61.5,
+            "arithmetic_mean_lower": 30.0,
+            "arithmetic_mean_peak": 50.0,
+            "arithmetic_mean_upper": 63.0,
+            "median_lower": 20.0,
+            "median_peak": 40.0,
+            "median_upper": 60.0,
+            "max_error": pytest.approx(23 / 6),
+            "num_experts": 3,
+        }
+        row = CalculationResult(project_id=project_id, **dict.fromkeys(expected, -1))
+        mock_session = MagicMock()
+        mock_session.exec.return_value.all.return_value = [
+            ExpertOpinion(user_id=uuid4(), lower_bound=lower, peak=peak, upper_bound=upper)
+            for lower, peak, upper in [(10.0, 20.0, 30.0), (20.0, 40.0, 60.0), (60.0, 90.0, 99.0)]
+        ]
+        mock_session.exec.return_value.first.return_value = row if stored else None
 
         # WHEN
-        created = first.recalculate(uuid4())
-        updated = second.recalculate(project_id)
+        result = CalculationService(mock_session).recalculate(project_id)
 
         # THEN
-        assert updated is stale
-        assert updated.model_dump(include=fields) == created.model_dump(include=fields)
-        assert -1 not in updated.model_dump(include=fields).values()
+        assert (result is row) is stored
+        assert result.project_id == project_id
+        assert result.model_dump(exclude={"id", "project_id", "calculated_at"}) == expected
 
 
 class TestCalculationServiceStageRecalculation:
