@@ -81,11 +81,11 @@ def _calls() -> list[tuple[str, str, str]]:
     :return: One tuple per call.
     :raises AssertionError: If a call has a form this module cannot read.
     """
-    written = re.findall(r"this\s*\.request\b(?!<T>\()", CLIENT_TS)
+    written = re.findall(r"this\s*\.request(?:Json)?\b(?!<T>\()", CLIENT_TS)
     calls = []
     for call in CALL.finditer(CLIENT_TS):
         rest = CLIENT_TS[call.end() : CLIENT_TS.index(END_OF_METHOD, call.end())]
-        method = re.search(r"\bmethod: '([A-Z]+)'", rest)
+        method = re.search(r"\bmethod: ['\"]([A-Z]+)['\"]", rest.split("this.request")[0])
         path = re.sub(r"(?<!/)\$\{\w+\}", "", call["path"])
         path = re.sub(r"\$\{\w+\}", "{}", path)
         calls.append((call["type"], method[1] if method else "GET", path))
@@ -162,7 +162,7 @@ def _differences(field: Field, schema: Schema, schemas: Schema, where: str) -> l
         return found
     if literals:
         known = VALUES_OF_PLAIN_STRINGS.get(where.rsplit(".", 1)[-1])
-        agrees = literals == set(value.get("enum") or known or ())
+        agrees = kind == "string" and literals == set(value.get("enum") or known or ())
     else:
         agrees = kind in PRIMITIVES.get(ts_values[0], set())
     return found if agrees else [*found, f"{where}: {field.ts_type}, but the API sends {value}"]
