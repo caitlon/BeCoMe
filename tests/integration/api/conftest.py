@@ -365,14 +365,13 @@ def join_project(
     :return: The expert's access token and user id
     """
     expert_token = register_and_login(client, email)
-    client.post(
+    invitation = client.post(
         f"/api/v1/projects/{project_id}/invite",
         json={"email": email},
         headers=auth_header(owner_token),
-    )
-    invitations = client.get("/api/v1/invitations", headers=auth_header(expert_token)).json()
+    ).json()
     accept = client.post(
-        f"/api/v1/invitations/{invitations[0]['id']}/accept",
+        f"/api/v1/invitations/{invitation['id']}/accept",
         headers=auth_header(expert_token),
     )
     assert accept.status_code == 201
