@@ -82,4 +82,4 @@ def interface_words_in(question: str) -> list[InterfaceWord]:
     :return: The words found, in the order of :data:`INTERFACE_WORDS`.
     """
     plain = _without_diacritics(question)
-    return [word for word in INTERFACE_WORDS if re.search(rf"\b{word.stem}", plain)]
+    return [word for word in INTERFACE_WORDS if re.search(rf"\b(?:{word.stem})", plain)]

@@ -90,6 +90,7 @@ class TestInterfaceWords:
         [
             "Jaká je střední hodnota názorů?",
             "Jaké je rozložení názorů?",
+            "Jaké suroviny střední firma kupuje?",
             "Jak je zajištěna spolehlivost aplikace?",
             "Proč je v panelu neshoda?",
             "Proč se experti shodli shodou okolností?",
