@@ -124,6 +124,25 @@ class TestBodySizeLimit:
         )
         assert response.status_code == 413
 
+    @pytest.mark.parametrize(
+        ("content_types", "status"),
+        [
+            (["Multipart/Form-Data; boundary=b"], 200),
+            (["multipart/form-data; boundary=b", "application/json"], 200),
+            (["application/json", "multipart/form-data; boundary=b"], 413),
+        ],
+    )
+    def test_the_first_content_type_in_any_case_picks_the_ceiling(self, content_types, status):
+        """
+        GIVEN a body between the two ceilings and one or two Content-Type headers
+        WHEN it is posted
+        THEN the first header decides, whatever its case
+        """
+        response = _client(max_bytes=100, max_multipart_bytes=2000).post(
+            "/echo", content=b"x" * 500, headers=[("Content-Type", t) for t in content_types]
+        )
+        assert response.status_code == status
+
     def test_default_multipart_ceiling_covers_the_photo_limit_plus_framing(self):
         """
         GIVEN the middleware without an explicit multipart ceiling
