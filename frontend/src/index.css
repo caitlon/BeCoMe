@@ -47,7 +47,8 @@
 
 /*
   Icon scale. Text rows and buttons take the small step, headings and tiles the middle one,
-  empty states and the first screen of a step the large one. An icon sets no size of its own.
+  empty states and the first screen of a step the large one. The panel of the assistant is narrow
+  and takes one step less. An icon sets no size of its own.
 */
 @utility icon-sm {
   @apply size-4;

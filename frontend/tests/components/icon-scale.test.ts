@@ -8,10 +8,11 @@ const files = readdirSync(SRC, { recursive: true, encoding: 'utf8' }).filter((fi
 
 /** The tags of one file that draw a Lucide icon: imported by name, or passed in as data. */
 function iconTags(source: string): string[] {
-  const imported = [...source.matchAll(/import\s*\{([^}]*)\}\s*from "lucide-react"/g)]
+  const imported = [...source.matchAll(/import\s*\{([^}]*)\}\s*from ['"]lucide-react['"]/g)]
     .flatMap(([, names]) => names.split(','))
     .map((name) => name.trim())
-    .filter((name) => name && !name.startsWith('type ') && name !== 'LucideIcon');
+    .filter((name) => name && !name.startsWith('type ') && name !== 'LucideIcon')
+    .map((name) => name.replace(/^.* as /, ''));
   const names = [...imported, 'Icon', 'IconComponent', String.raw`\w+\.icon`].join('|');
   return source.match(new RegExp(`<(?:${names})\\b[^<]*?/>`, 'g')) ?? [];
 }
@@ -27,7 +28,7 @@ describe('icon scale', () => {
 
   it('gives every icon one step of the scale and no size of its own', () => {
     const offScale = icons.filter(
-      ({ tag }) => !/\bicon-(sm|md|lg)\b/.test(tag) || /[\s"](h|w|size)-[\d[]/.test(tag),
+      ({ tag }) => !/\bicon-(sm|md|lg)\b/.test(tag) || /(?<![\w-])(h|w|size)-[\d[]/.test(tag),
     );
 
     expect(offScale).toEqual([]);
