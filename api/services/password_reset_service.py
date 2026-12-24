@@ -117,7 +117,7 @@ class PasswordResetService(BaseService):
         Leaving them live would let a link minted before the reset put the password and
         names back afterwards.
 
-        Which makes an activation the one operation this can collide with, so the write
+        Which makes an activation an operation this can collide with, so the write
         goes through :meth:`_claim_account` rather than straight onto the loaded row.
 
         The connection is released whatever the outcome, because the caches and the store
@@ -171,8 +171,8 @@ class PasswordResetService(BaseService):
         The extra predicate is added only when the row looked unverified. An account
         that was already confirmed when the token resolved has no activation in flight
         against it, since redemption is refused once ``email_verified_at`` is set, so the
-        plain write by id is correct. Which of two resets with one link wins is decided by
-        :meth:`_claim_token`.
+        plain write by id is correct. For such an account :meth:`_claim_token` decides which
+        of two resets with one link wins.
 
         :param user_id: The account the reset token belongs to.
         :param verified_at: When the address was confirmed, as read when the token resolved.
