@@ -203,6 +203,16 @@ def test_an_empty_bucket_is_not_refused(engine, run):
     assert run("--apply") == (0, "in_use: 0\nrecent: 0\nremoved: 0\nmissing: 0\nfailed: 0\n")
 
 
+def test_an_empty_bucket_that_accounts_name_is_refused(engine, run):
+    _account(engine, "profiles/elsewhere/photo.jpg")
+
+    code, output = run()
+    assert (code, "--apply needs --force\n" in output) == (0, True)
+    code, output = run("--apply")
+    assert code == 1
+    assert output.startswith("refused: accounts name photos that are not stored, so ")
+
+
 def test_a_missing_photo_needs_force(engine, bucket, run):
     # GIVEN a database that names a photo the bucket does not have, as an old copy does
     used = [_used(engine, bucket) for _ in range(3)]

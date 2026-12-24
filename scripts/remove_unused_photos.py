@@ -10,8 +10,9 @@ an object recorded in between is seen as used. A listed object is one of:
 
 ``missing`` counts accounts whose object is not stored. The bucket and the accounts are asked again
 about such a photo, so one that was uploaded or replaced while the script runs is not among them.
-The accounts are read again before each batch of deletions, and what became used is left out. ``failed`` counts the objects of a batch that did not go through, some of which may be
-gone. A second run is safe.
+The accounts are read again before each batch of deletions, and what became used is left out.
+``failed`` counts the objects of a batch that did not go through, some of which may be gone. A
+second run is safe.
 
 It works on the database and the bucket that the settings of its environment name. When more
 objects are unused than used, or an object is missing, the two may not belong together, or the
@@ -90,7 +91,7 @@ def _unused_and_old(
 def _still_missing(engine: Engine, storage: StorageService, absent: set[str]) -> set[str]:
     """Return the keys that are not stored now either, and that an account still names."""
     gone = {key for key in absent if all(item.key != key for item in storage.list_objects(key))}
-    return gone & _used_keys(engine) if gone else gone
+    return gone & _used_keys(engine)
 
 
 def _doubts(counts: Counter[str]) -> str:
