@@ -81,7 +81,9 @@ test.describe('Mobile Responsive', () => {
     await page.getByRole('button', { name: /Narrow Screen/ }).click();
 
     const profile = page.getByRole('dialog');
-    await expect(profile.getByRole('cell', { name: '3500000.00' })).toBeAttached();
+    const cell = profile.getByRole('cell', { name: '3500000.00' });
+    // One line of text and the padding of the cell: a number never breaks in the middle.
+    expect((await cell.boundingBox())?.height).toBeLessThan(40);
     // Neither the dialog nor the box around the table scrolls sideways: the keyboard cannot reach
     // a scrolling box that holds nothing to focus.
     for (const box of [profile, profile.getByRole('table').locator('..')]) {

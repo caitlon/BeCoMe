@@ -15,7 +15,6 @@ import {
   TableBody,
   TableCell,
   TableHead,
-  TableHeader,
   TableRow,
 } from "@/components/ui/table";
 import { Member, Opinion } from "@/types/api";
@@ -67,7 +66,7 @@ export const MemberProfileDialog = ({
 
         <Separator />
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           {opinion?.position && (
             <div>
               <p className="text-sm text-muted-foreground">
@@ -82,22 +81,21 @@ export const MemberProfileDialog = ({
               {t("memberProfile.opinion")}
             </p>
             {opinion ? (
-              <Table aria-labelledby={opinionLabelId} className="[&_:is(th,td)]:px-2 [&_td]:wrap-anywhere">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="text-center">{tCommon("fuzzy.lower")}</TableHead>
-                    <TableHead className="text-center">{tCommon("fuzzy.peak")}</TableHead>
-                    <TableHead className="text-center">{tCommon("fuzzy.upper")}</TableHead>
-                    <TableHead className="text-center">{tCommon("fuzzy.centroid")}</TableHead>
-                  </TableRow>
-                </TableHeader>
+              <Table aria-labelledby={opinionLabelId}>
                 <TableBody>
-                  <TableRow>
-                    <TableCell className="text-center font-mono">{opinion.lower_bound.toFixed(2)}</TableCell>
-                    <TableCell className="text-center font-mono">{opinion.peak.toFixed(2)}</TableCell>
-                    <TableCell className="text-center font-mono">{opinion.upper_bound.toFixed(2)}</TableCell>
-                    <TableCell className="text-center font-mono font-medium">{opinion.centroid.toFixed(2)}</TableCell>
-                  </TableRow>
+                  {[
+                    { label: tCommon("fuzzy.lower"), value: opinion.lower_bound },
+                    { label: tCommon("fuzzy.peak"), value: opinion.peak },
+                    { label: tCommon("fuzzy.upper"), value: opinion.upper_bound },
+                    { label: tCommon("fuzzy.centroid"), value: opinion.centroid },
+                  ].map(({ label, value }) => (
+                    <TableRow key={label}>
+                      <TableHead scope="row" className="h-auto px-0 py-1.5">
+                        {label}
+                      </TableHead>
+                      <TableCell className="px-0 py-1.5 text-right font-mono">{value.toFixed(2)}</TableCell>
+                    </TableRow>
+                  ))}
                 </TableBody>
               </Table>
             ) : (
