@@ -14,6 +14,7 @@ from api.exceptions import (
 from api.schemas.internal import MemberWithUser
 from api.services.base import BaseService
 from api.services.calculation_service import CalculationService
+from api.services.query_helpers import select_membership
 
 logger = logging.getLogger("api.service.membership")
 
@@ -120,9 +121,7 @@ class ProjectMembershipService(BaseService):
             raise ProjectNotFoundError(PROJECT_NOT_FOUND_MESSAGE)
         project = self._session.get(Project, project_id, populate_existing=True)
         membership = self._session.exec(
-            select(ProjectMember)
-            .where(ProjectMember.project_id == project_id, ProjectMember.user_id == user_id)
-            .execution_options(populate_existing=True)
+            select_membership(project_id, user_id).execution_options(populate_existing=True)
         ).first()
         if project is None:
             raise ProjectNotFoundError(PROJECT_NOT_FOUND_MESSAGE)
@@ -176,10 +175,8 @@ class ProjectMembershipService(BaseService):
         :param user_id: User ID
         :return: True if user is an admin
         """
-        statement = select(ProjectMember).where(
-            ProjectMember.project_id == project_id,
-            ProjectMember.user_id == user_id,
-            ProjectMember.role == MemberRole.ADMIN,
+        statement = select_membership(project_id, user_id).where(
+            ProjectMember.role == MemberRole.ADMIN
         )
         return self._session.exec(statement).first() is not None
 
@@ -231,8 +228,4 @@ class ProjectMembershipService(BaseService):
         :param user_id: User ID
         :return: ProjectMember if found, None otherwise
         """
-        statement = select(ProjectMember).where(
-            ProjectMember.project_id == project_id,
-            ProjectMember.user_id == user_id,
-        )
-        return self._session.exec(statement).first()
+        return self._session.exec(select_membership(project_id, user_id)).first()

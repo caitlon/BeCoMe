@@ -17,7 +17,11 @@ from api.exceptions import (
 )
 from api.services.base import BaseService
 from api.services.calculation_service import CalculationService
-from api.services.query_helpers import member_count_subquery, select_account_by_email
+from api.services.query_helpers import (
+    member_count_subquery,
+    select_account_by_email,
+    select_membership,
+)
 
 logger = logging.getLogger("api.service.invitation")
 
@@ -70,12 +74,7 @@ class InvitationService(BaseService):
         if not invitee:
             raise UserNotFoundForInvitationError(f"No user found with email {invitee_email}")
 
-        existing_membership = self._session.exec(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project.id,
-                ProjectMember.user_id == invitee.id,
-            )
-        ).first()
+        existing_membership = self._session.exec(select_membership(project.id, invitee.id)).first()
         if existing_membership:
             raise UserAlreadyMemberError("User is already a member of this project")
 
@@ -190,12 +189,7 @@ class InvitationService(BaseService):
         # refused instead of adding a member nobody invited any more.
         self._delete_invitation(invitation_id, col(Invitation.invitee_id) == user_id)
 
-        existing_membership = self._session.exec(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project_id,
-                ProjectMember.user_id == user_id,
-            )
-        ).first()
+        existing_membership = self._session.exec(select_membership(project_id, user_id)).first()
         if existing_membership:
             self._session.commit()
             raise UserAlreadyMemberError("User is already a member of this project")
