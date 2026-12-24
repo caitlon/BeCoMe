@@ -33,6 +33,7 @@ from api.auth.jwt import (
     TokenPayload,
     create_token_pair,
     decode_refresh_token,
+    ending_earlier_sessions,
     refresh_token_ttl_seconds,
     revoke_token,
 )
@@ -383,6 +384,7 @@ def login(
     """
     if not throttle.reserve(form_data.username):
         raise LoginThrottledError
+    issued_at = datetime.now(UTC)
     try:
         user = service.authenticate(form_data.username, form_data.password)
     except InvalidCredentialsError:
@@ -402,7 +404,7 @@ def login(
         log_login_blocked_unverified(user.id, request)
         raise EmailNotVerifiedError
     throttle.reset(form_data.username)
-    token_pair = create_token_pair(user.id)
+    token_pair = create_token_pair(user.id, issued_at=issued_at)
     store.start_session(token_pair.sid, token_pair.jti, refresh_token_ttl_seconds())
     tokens = _session_answer(response, token_pair)
     answer = LoginResponse(**tokens.model_dump(), user=UserResponse.from_user(user))
@@ -668,7 +670,9 @@ def refresh_token(
         # pair in the same session. If the presented token is not the current one it
         # is a reused (already-rotated) token: revoke the whole family so a stolen
         # token cannot keep rotating, and return the same opaque 401.
-        token_pair = create_token_pair(payload.user_id, sid=payload.sid)
+        token_pair = create_token_pair(
+            payload.user_id, sid=payload.sid, issued_at=payload.issued_at
+        )
         if not store.rotate_session(payload.sid, payload.jti, token_pair.jti, ttl):
             store.revoke_session(payload.sid, ttl)
             logger.warning(
@@ -681,7 +685,7 @@ def refresh_token(
     # Legacy refresh token minted before sessions existed: revoke it and migrate to
     # the session model by starting a fresh family.
     revoke_token(payload.jti, store)
-    token_pair = create_token_pair(payload.user_id)
+    token_pair = create_token_pair(payload.user_id, issued_at=payload.issued_at)
     store.start_session(token_pair.sid, token_pair.jti, ttl)
     return _session_answer(response, token_pair)
 
@@ -804,8 +808,8 @@ def reset_password(
     # issued before the reset stays valid. Presenting a valid token already proves
     # takeover capability, so revoking before the write concedes nothing.
     user = service.resolve_valid_token(data.token)
-    store.set_user_valid_after(user.id, datetime.now(UTC))
-    service.reset_password(data.token, data.new_password)
+    with ending_earlier_sessions(user.id, store):
+        service.reset_password(data.token, data.new_password)
 
     # A login lockout is writable by anyone who merely knows the address, and it would
     # otherwise survive its owner proving control of the mailbox and choosing a new

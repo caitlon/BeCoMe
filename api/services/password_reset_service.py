@@ -33,9 +33,8 @@ class PasswordResetService(BaseService):
     """Issue and redeem single-use, expiring password-reset tokens.
 
     Only the SHA-256 hash of each token is stored; the raw token lives only long
-    enough to be emailed. Redeeming a token does not revoke the user's existing
-    access tokens (the JTI blacklist has no per-user revoke); this is acceptable
-    given the short access-token lifetime.
+    enough to be emailed. The service does not end the user's sessions; the route does,
+    with a cutoff around the write.
     """
 
     def __init__(self, session: Session, user_cache: UserCacheStore | None = None) -> None:
