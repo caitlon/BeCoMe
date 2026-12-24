@@ -60,8 +60,7 @@ function FormField({ label, error, id, className, name, ...props }: Readonly<For
   );
 }
 
-interface FormTextareaProps
-  extends React.ComponentProps<"textarea"> {
+interface FormTextareaProps extends React.ComponentProps<"textarea"> {
   readonly label: string;
   readonly error?: FieldError;
 }

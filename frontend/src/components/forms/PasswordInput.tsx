@@ -31,15 +31,13 @@ function PasswordInput({
       {(control) => (
         <div className="relative">
           <Input
-            id={control.id}
-            name={control.name}
+            {...control}
             type={showPassword ? "text" : "password"}
             aria-describedby={
               [control["aria-describedby"], extraDescribedBy].filter(Boolean).join(" ") ||
               undefined
             }
             aria-required="true"
-            aria-invalid={control["aria-invalid"]}
             className={cn("pr-10", control.className)}
             {...props}
           />
