@@ -107,9 +107,9 @@
     "confidence": "Confidence",
     "confidenceHint": "How close the mean and the median are. The closer they are, the more precise the compromise.",
     "confidenceLevel": {
-      "high": "High",
-      "moderate": "Moderate",
-      "low": "Low"
+      "high": "High Confidence",
+      "moderate": "Moderate Confidence",
+      "low": "Low Confidence"
     },
     "likertVerdict": {
       "title": "Agreement verdict",

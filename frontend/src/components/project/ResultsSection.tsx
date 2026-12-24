@@ -123,7 +123,7 @@ export const ResultsSection = ({
             </div>
             <div className="mt-2">
               <Badge className={cn("text-xs font-normal", agreementClasses.badge)}>
-                {t(`detail.confidenceLevel.${agreementLevel}`)} {t("detail.confidence")}
+                {t(`detail.confidenceLevel.${agreementLevel}`)}
               </Badge>
             </div>
             <AssistantResultSlot projectId={project.id} />
