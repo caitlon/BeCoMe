@@ -22,6 +22,7 @@ from tests.shared.database_errors import (
     psycopg2_unique_violation,
     raised,
 )
+from tests.shared.deploy_settings import DEPLOY_SETTINGS
 
 _CONFIGURED_LOGGERS = ("api", *_EXTERNAL_LOG_LEVELS)
 
@@ -83,18 +84,7 @@ def _settings(
         betterstack_source_token=betterstack_source_token,
         betterstack_ingesting_host=betterstack_ingesting_host,
         RAILWAY_ENVIRONMENT_NAME=railway_environment_name,
-        secret_key="a-sufficiently-strong-secret-value-for-tests",
-        database_url="postgresql://user:pass@host:5432/db",
-        redis_url="redis://localhost:6379/0",
-        cloudflare_origin_secret="an-origin-verify-secret-for-tests",
-        cors_origins=["https://app.example.com"],
-        frontend_base_url="https://app.example.com",
-        email_provider="http",
-        email_api_key="a-resend-api-key-for-tests",
-        migration_database_url="postgresql://migrator:pass@host:5432/db",
-        turnstile_enabled=True,
-        turnstile_secret_key="a-turnstile-secret-for-tests",
-        turnstile_hostnames=["app.example.com"],
+        **DEPLOY_SETTINGS,
     )
 
 

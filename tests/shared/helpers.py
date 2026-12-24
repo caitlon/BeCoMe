@@ -15,6 +15,7 @@ from api.config import Environment, Settings
 from api.data.example_project import EXAMPLE_EXPERTS
 from api.db.models import MemberRole, Project, ProjectMember, User
 from api.db.utils import utc_now
+from tests.shared.deploy_settings import DEPLOY_SETTINGS
 
 # Shared test password constant to avoid coupling between helpers and tests
 DEFAULT_TEST_PASSWORD = "SecurePass123!"
@@ -157,16 +158,5 @@ def postgres_settings(
         environment=environment,
         TESTING=testing,
         RAILWAY_ENVIRONMENT_NAME=railway_environment_name,
-        secret_key="a-sufficiently-strong-secret-value-for-tests",  # pragma: allowlist secret
-        database_url=database_url,
-        redis_url="redis://localhost:6379/0",
-        cloudflare_origin_secret="an-origin-verify-secret-for-tests",  # pragma: allowlist secret
-        cors_origins=["https://app.example.com"],
-        frontend_base_url="https://app.example.com",
-        email_provider="http",
-        email_api_key="a-resend-api-key-for-tests",  # pragma: allowlist secret
-        migration_database_url="postgresql://migrator@host:5432/db",
-        turnstile_enabled=True,
-        turnstile_secret_key="a-turnstile-secret-for-tests",  # pragma: allowlist secret
-        turnstile_hostnames=["app.example.com"],
+        **{**DEPLOY_SETTINGS, "database_url": database_url},
     )

@@ -26,7 +26,7 @@ from api.services.email_policy import (
     _load_disposable_domains,
     get_domain_verdict_cache,
 )
-from tests.unit.api.conftest import mock_datetime_offset
+from tests.shared.helpers import mock_datetime_offset
 
 _BLOCKED_DOMAINS = frozenset({"mailinator.com", "10minutemail.com"})
 

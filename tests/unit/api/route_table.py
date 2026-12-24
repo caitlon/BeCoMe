@@ -25,6 +25,7 @@ from api.current_user import (
     get_current_user_fresh,
 )
 from api.dependencies import RequireProjectAccess, require_project_admin, require_project_member
+from tests.shared.deploy_settings import PROD_ENV
 
 # Routes that answer without an access token, each with the reason that is acceptable.
 # Adding a line is a decision, not a formality: the route must hold nothing a stranger
@@ -211,19 +212,7 @@ def unaccounted_routes(routes: Iterable[object]) -> list[str]:
 # removes a variable, so the build does not depend on what the caller's environment holds;
 # the prod profile counts as a deploy either way.
 _DEPLOYED_BUILD_ENV: dict[str, str | None] = {
-    "APP_ENV": "prod",
-    "SECRET_KEY": "a-sufficiently-strong-secret-value",  # pragma: allowlist secret
-    "DATABASE_URL": "postgresql://user:pass@host:5432/db",  # pragma: allowlist secret
-    "MIGRATION_DATABASE_URL": "postgresql://migrator:pass@host:5432/db",  # pragma: allowlist secret
-    "REDIS_URL": "redis://localhost:6379/0",
-    "CLOUDFLARE_ORIGIN_SECRET": "an-origin-verify-secret",  # pragma: allowlist secret
-    "CORS_ORIGINS": '["https://app.example.com"]',
-    "FRONTEND_BASE_URL": "https://app.example.com",
-    "EMAIL_PROVIDER": "http",
-    "EMAIL_API_KEY": "a-resend-api-key",  # pragma: allowlist secret
-    "TURNSTILE_ENABLED": "true",
-    "TURNSTILE_SECRET_KEY": "a-turnstile-secret",  # pragma: allowlist secret
-    "TURNSTILE_HOSTNAMES": '["app.example.com"]',
+    **PROD_ENV,
     "ASSISTANT_ENABLED": "false",
     "TESTING": None,
     "RAILWAY_ENVIRONMENT_NAME": None,
