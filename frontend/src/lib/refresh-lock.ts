@@ -18,9 +18,10 @@ const OVERDUE_LOCK_NAME = `${LOCK_NAME}-overdue`;
 export const LOCK_WAIT_MS = 10_000;
 
 /**
- * Runs `work` once, while no other tab runs its own. `work` learns whether this tab had to
- * wait: if so, another tab has just refreshed, and the session may be good again. Where the
- * browser has no lock or gives none, and when both waits have passed, `work` runs without one.
+ * Runs `work` once, after the tab that is at it now, or beside it when that one hangs. `work`
+ * learns whether this tab had to wait: if so, another tab has just refreshed, and the session may
+ * be good again. Where the browser has no lock or gives none, and when both waits have passed,
+ * `work` runs without one.
  */
 export async function withRefreshLock(work: (waited: boolean) => Promise<void>): Promise<void> {
   const locks: LockManager | undefined = navigator.locks;

@@ -83,16 +83,22 @@ describe('withRefreshLock', () => {
     expect(last.mock.calls).toEqual([[true]]);
   });
 
-  it('does not cut the work short once the lock is there', async () => {
-    const slow = deferred<void>();
+  it('does not cut the work short once the wait has ended', async () => {
+    const [other, slow] = [deferred<void>(), deferred<void>()];
     const work = vi.fn(() => slow.promise);
+    let settled = false;
 
-    const holder = withRefreshLock(work);
-    await vi.advanceTimersByTimeAsync(2 * LOCK_WAIT_MS);
+    void withRefreshLock(() => other.promise);
+    const waiter = withRefreshLock(work).finally(() => {
+      settled = true;
+    });
+    other.resolve();
+    await vi.advanceTimersByTimeAsync(3 * LOCK_WAIT_MS);
+    expect(settled).toBe(false);
+
     slow.resolve();
-
-    await expect(holder).resolves.toBeUndefined();
-    expect(work).toHaveBeenCalledTimes(1);
+    await expect(waiter).resolves.toBeUndefined();
+    expect(work.mock.calls).toEqual([[true]]);
   });
 
   it.each([
