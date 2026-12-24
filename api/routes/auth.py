@@ -90,6 +90,7 @@ from api.openapi_responses import (
 )
 from api.schemas.auth import (
     ForgotPasswordRequest,
+    LoginResponse,
     RefreshTokenRequest,
     RegisterRequest,
     ResendVerificationRequest,
@@ -318,7 +319,7 @@ def login(
     service: Annotated[UserService, Depends(get_user_service)],
     store: Annotated[RevocationStore, Depends(get_revocation_store)],
     throttle: Annotated[LoginThrottle, Depends(get_login_throttle)],
-) -> TokenResponse:
+) -> LoginResponse:
     """Authenticate user and return JWT tokens.
 
     Uses OAuth2 password flow: username field contains email.
@@ -338,7 +339,7 @@ def login(
     :param service: User service
     :param store: Revocation store (records the new session's current token)
     :param throttle: Per-account login throttle (lockout after repeated failures)
-    :return: JWT access and refresh tokens
+    :return: JWT access and refresh tokens, and the signed-in user's profile
     :raises EmailNotVerifiedError: If the account has not confirmed its address
     """
     if not throttle.reserve(form_data.username):
@@ -364,7 +365,8 @@ def login(
     throttle.reset(form_data.username)
     token_pair = create_token_pair(user.id)
     store.start_session(token_pair.sid, token_pair.jti, refresh_token_ttl_seconds())
-    answer = _session_answer(response, token_pair)
+    tokens = _session_answer(response, token_pair)
+    answer = LoginResponse(**tokens.model_dump(), user=UserResponse.from_user(user))
 
     log_login_success(user.id, user.email, request)
 

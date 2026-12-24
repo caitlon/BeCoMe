@@ -715,6 +715,7 @@ class TestLoginGate:
         # THEN: a 403 the SPA can tell apart from every other 403
         assert response.status_code == 403
         assert response.json()["detail"] == EMAIL_NOT_VERIFIED_DETAIL
+        assert "user" not in response.json()
 
     def test_login_after_verification_succeeds(self, client, fake_email):
         """Redeeming the activation link opens the same account for login."""

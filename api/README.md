@@ -128,7 +128,7 @@ session and answer 401 without one. Their behavior is in the
 | POST | `/api/v1/auth/register` | Register new user, email an activation link; a refused address is a 400 with code `disposable_email_domain` or `unresolvable_email_domain` |
 | POST | `/api/v1/auth/verify-email` | Confirm an address with an activation token and its password |
 | POST | `/api/v1/auth/resend-verification` | Request a fresh activation link for an address |
-| POST | `/api/v1/auth/login` | Login, get tokens; a wrong password and an unknown address both give a 401 with code `invalid_credentials` |
+| POST | `/api/v1/auth/login` | Login, get tokens and, in `user`, the same profile `/auth/me` returns; a wrong password and an unknown address both give a 401 with code `invalid_credentials` |
 | POST | `/api/v1/auth/logout` | Revoke refresh token |
 | POST | `/api/v1/auth/refresh` | Refresh access token |
 | POST | `/api/v1/auth/forgot-password` | Request a password reset email |

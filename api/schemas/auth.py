@@ -146,6 +146,16 @@ class UserResponse(BaseModel):
         )
 
 
+class LoginResponse(TokenResponse):
+    """The tokens of a new session and the profile of who signed in.
+
+    ``repr=False`` on the user for the reason the tokens have it: an address and a name
+    must not reach a log record or an error-tracker event through a frame local.
+    """
+
+    user: UserResponse = Field(..., repr=False)
+
+
 class UpdateUserRequest(BaseModel):
     """User profile update request."""
 
