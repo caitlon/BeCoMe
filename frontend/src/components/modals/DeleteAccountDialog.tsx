@@ -68,6 +68,7 @@ export function DeleteAccountDialog({
     setOwnedProjects([]);
     try {
       const projects = await readAllProjects();
+      if (signal.aborted) return;
       const owned = projects.filter((p) => p.role === "admin");
       const entries = await Promise.all(
         owned.map(async (p) => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
@@ -382,23 +382,38 @@ describe('DeleteAccountDialog', () => {
       return { first, second };
     }
 
-    it('keeps its own projects and members when the load of the first opening ends last', async () => {
+    it('keeps its own projects and members when the members of the first opening come last', async () => {
       const oldMembers = deferred<Member[]>();
+      mockApi.getProjects
+        .mockResolvedValueOnce([ownedProject({ id: 'proj-old', name: 'Old Project' })])
+        .mockResolvedValueOnce([ownedProject({ name: 'New Project' })]);
       mockApi.getMembers.mockImplementation((id: string) =>
         id === 'proj-old' ? oldMembers.promise : Promise.resolve([member()])
       );
       const user = userEvent.setup();
-      const { first, second } = openTwice();
-      await act(async () => second.resolve([ownedProject({ name: 'New Project' })]));
+      const { rerender } = render(<DeleteAccountDialog open {...props} />);
+      await waitFor(() => expect(mockApi.getMembers).toHaveBeenCalledWith('proj-old'));
+      rerender(<DeleteAccountDialog open={false} {...props} />);
+      rerender(<DeleteAccountDialog open {...props} />);
       expect(await screen.findByText('New Project')).toBeInTheDocument();
 
-      await act(async () => first.resolve([ownedProject({ id: 'proj-old', name: 'Old Project' })]));
       await act(async () => oldMembers.resolve([]));
 
       expect(screen.queryByText('Old Project')).not.toBeInTheDocument();
       expect(screen.getByText('New Project')).toBeInTheDocument();
       await user.click(screen.getByRole('combobox'));
       expect(await screen.findByRole('option', { name: 'Transfer to Jane Roe' })).toBeInTheDocument();
+    });
+
+    it('asks for no members once the dialog has closed', async () => {
+      const load = deferred<ProjectWithRole[]>();
+      mockApi.getProjects.mockReturnValueOnce(load.promise);
+      const { rerender } = render(<DeleteAccountDialog open {...props} />);
+      rerender(<DeleteAccountDialog open={false} {...props} />);
+
+      await act(async () => load.resolve([ownedProject()]));
+
+      expect(mockApi.getMembers).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -418,6 +433,7 @@ describe('DeleteAccountDialog', () => {
 
     it('logs no failure of a load whose dialog has closed', async () => {
       const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      onTestFinished(() => logged.mockRestore());
       const load = deferred<ProjectWithRole[]>();
       mockApi.getProjects.mockReturnValueOnce(load.promise);
       const { rerender } = render(<DeleteAccountDialog open {...props} />);
@@ -426,7 +442,6 @@ describe('DeleteAccountDialog', () => {
       await act(async () => load.reject(new Error('offline')));
 
       expect(logged).not.toHaveBeenCalled();
-      logged.mockRestore();
     });
 
     it('shows no project of the first opening when its own load fails', async () => {
