@@ -10,7 +10,6 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
-from sqlalchemy import create_engine
 
 from api.db.models import MemberRole, Project, ProjectMember
 from tests.integration.api.conftest import (
@@ -207,15 +206,9 @@ class TestProjectCursorPagingOnPostgreSQL(TestProjectCursorPaging):
     """The same pages from timestamptz and uuid columns, in sessions far from UTC."""
 
     @pytest.fixture
-    def test_engine(self, postgresql_with_schema):
+    def test_engine(self, tokyo_engine):
         """Point the shared ``client`` fixture at PostgreSQL with its sessions in Tokyo."""
-        info = postgresql_with_schema.info
-        engine = create_engine(
-            f"postgresql+psycopg2://{info.user}:@{info.host}:{info.port}/{info.dbname}",
-            connect_args={"options": "-c timezone=Asia/Tokyo"},
-        )
-        yield engine
-        engine.dispose()
+        return tokyo_engine
 
 
 class TestProjectCursorRequests:
