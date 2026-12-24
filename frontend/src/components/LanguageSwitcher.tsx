@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/use-toast";
+import { prepareLanguage } from "@/i18n";
 
 const languages = [
   { code: "en", name: "English" },
@@ -17,14 +18,14 @@ export function LanguageSwitcher() {
 
   // The Czech texts are a download. Asking for them as the pointer or the focus arrives makes the
   // switch itself quick.
-  const prepare = () => void i18n.loadLanguages(nextLang.code);
+  const prepare = () => prepareLanguage(nextLang.code);
 
   const toggleLanguage = async () => {
     await i18n.changeLanguage(nextLang.code);
     if (i18n.resolvedLanguage !== nextLang.code) {
       toast({
         title: t("errorBoundary.title"),
-        description: t("errors.serviceUnavailable"),
+        description: t("errors.languageNotLoaded"),
         variant: "destructive",
       });
     }

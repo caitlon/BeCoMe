@@ -92,6 +92,7 @@ describe('the Czech texts', () => {
 
     expect(i18n.t('nav.signIn')).toBe('Sign In');
     expect(i18n.resolvedLanguage).toBe('en');
+    expect(i18n.language).toBe('en');
     expect(document.documentElement.lang).toBe('en');
     expect(localStorage.getItem('become-language')).toBe('cs');
     expect(chunk.asked).toBe(1);
@@ -111,6 +112,50 @@ describe('the Czech texts', () => {
 
     expect(i18n.t('nav.signIn')).toBe('Přihlásit se');
     expect(document.documentElement.lang).toBe('cs');
+  });
+
+  it('that did not load are not mixed into the page ahead of the next try', async () => {
+    chunk.gone = true;
+    const { i18n, i18nReady, prepareLanguage, retryLanguage } = await start({ stored: 'cs' });
+    await i18nReady;
+
+    chunk.gone = false;
+    prepareLanguage('cs');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(i18n.t('nav.signIn')).toBe('Sign In');
+
+    await retryLanguage();
+    expect(i18n.t('nav.signIn')).toBe('Přihlásit se');
+  });
+
+  it('can be downloaded ahead of a switch, which leaves the page English', async () => {
+    const { i18n, prepareLanguage } = await start({ language: 'en-US' });
+
+    prepareLanguage('cs');
+
+    await vi.waitFor(() => expect(i18n.hasResourceBundle('cs', 'common')).toBe(true));
+    expect(i18n.t('nav.signIn')).toBe('Sign In');
+    expect(document.documentElement.lang).toMatch(/^en/);
+  });
+
+  it('that take too long leave the page English instead of keeping it waiting', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.doMock('@/i18n/cs', () => new Promise(() => {}));
+      const { i18n, i18nReady } = await start({ stored: 'cs' });
+      const ready = vi.fn();
+      void i18nReady.then(ready);
+
+      await vi.advanceTimersByTimeAsync(4_900);
+      expect(ready).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(200);
+
+      expect(ready).toHaveBeenCalled();
+      expect(i18n.t('nav.signIn')).toBe('Sign In');
+      expect(i18n.language).toBe('en');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('are not asked for again when they are on the page', async () => {

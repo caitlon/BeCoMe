@@ -41,4 +41,4 @@ const tree = (
 
 // A Czech visitor waits for the texts, so the first thing they see is Czech. When the texts did not
 // load, the page is English, and the prerendered HTML can be hydrated.
-void i18nReady.then(() => mountApp(rootElement, tree, toSupportedLanguage(i18n.resolvedLanguage ?? "en")));
+void i18nReady.then(() => mountApp(rootElement, tree, toSupportedLanguage(i18n.language)));

@@ -135,8 +135,9 @@ The interface is in English (`en`) and Czech (`cs`). The strings live in
 English is part of the app, because the prerendered pages show it and every missing text falls back to
 it. Czech is a chunk of its own that a backend plugin of i18next (`src/i18n/index.ts`) loads for a Czech
 visitor before the first render, and on a switch. `i18n.changeLanguage("cs")` waits for it, so the page
-changes from complete English to complete Czech. When the chunk does not load, the page stays English,
-`LanguageRetry` asks again on the next page, and the switcher says that something went wrong.
+changes from complete English to complete Czech. When the chunk does not load, or takes longer
+than five seconds, the page is English in every way (its texts, its dates, `lang` and `i18n.language`),
+the choice stays stored, `LanguageRetry` asks again on the next page, and the switcher says what happened.
 
 Both locales must carry the same keys. `tests/i18n/key-parity.test.ts` compares the key set of
 every namespace, and the set of namespaces itself.

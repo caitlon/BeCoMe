@@ -84,13 +84,16 @@ for (const { path, english, czech } of [
     });
     const errors: string[] = [];
     page.on('console', (message) => {
-      if (message.text().includes('hydration')) errors.push(message.text());
+      if (message.type() === 'error' && !message.text().includes('401')) errors.push(message.text());
     });
 
     await visit(page, path, 'en');
     await expect(heading(page, new RegExp(english))).toBeVisible();
-    await expect(switcher(page).first()).toBeEnabled();
-    await page.waitForLoadState('load');
+    // React reports a page that differs from its HTML while it takes the page over, which has
+    // happened once it holds the heading.
+    await expect
+      .poll(() => page.locator('h1').evaluate((h1) => Object.keys(h1).some((key) => key.startsWith('__reactFiber$'))))
+      .toBe(true);
 
     const shown = await page.evaluate(() => window.shownTexts);
     for (const text of shown) {
@@ -148,6 +151,7 @@ test('Czech texts that did not load come on the next page, which is English unti
   await expect(heading(page, 'About BeCoMe')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
+  await switcher(page).hover();
   await page.getByRole('navigation').getByRole('link', { name: 'FAQ' }).click();
 
   await expect(heading(page, 'Časté dotazy')).toBeVisible();

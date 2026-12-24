@@ -1,9 +1,10 @@
 import { execFile } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { preview } from 'vite';
+import { preview, type Plugin } from 'vite';
 
 const FRONTEND = path.resolve(import.meta.dirname, '..');
 
@@ -31,6 +32,26 @@ export async function startBuiltApp({ turnstileSiteKey = '', prerendered = false
     await rm(outDir, { recursive: true, force: true });
     throw error;
   }
+}
+
+/**
+ * Gives a public address its own page and any other the empty shell, as nginx.conf does. Vite's
+ * preview would answer both with the landing page, which the app does not hydrate elsewhere.
+ */
+function pagesAsNginxServesThem(dist: string): Plugin {
+  return {
+    name: 'pages-as-nginx-serves-them',
+    configurePreviewServer(server) {
+      server.middlewares.use((request, _response, next) => {
+        const { pathname } = new URL(request.url ?? '/', 'http://localhost');
+        if (path.extname(pathname) === '') {
+          const page = path.posix.join(pathname, 'index.html');
+          request.url = existsSync(path.join(dist, page)) ? page : '/spa.html';
+        }
+        next();
+      });
+    },
+  };
 }
 
 async function buildAndServe(outDir: string, turnstileSiteKey: string, prerendered: boolean): Promise<BuiltApp> {
@@ -64,6 +85,7 @@ async function buildAndServe(outDir: string, turnstileSiteKey: string, prerender
     logLevel: 'warn',
     build: { outDir: dist },
     preview: { host: 'localhost', port: 0 },
+    plugins: prerendered ? [pagesAsNginxServesThem(dist)] : [],
   });
   const address = server.httpServer.address();
   if (address === null || typeof address === 'string') throw new Error('The preview server has no port');

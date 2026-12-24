@@ -6,18 +6,16 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import i18n from '@/i18n';
 
 // Mock i18n with hoisted variables
-const { mockI18n, mockChangeLanguage, mockLoadLanguages, mockToast } = vi.hoisted(() => {
+const { mockI18n, mockChangeLanguage, mockPrepareLanguage, mockToast } = vi.hoisted(() => {
   const changeLanguage = vi.fn();
-  const loadLanguages = vi.fn();
   return {
     mockChangeLanguage: changeLanguage,
-    mockLoadLanguages: loadLanguages,
+    mockPrepareLanguage: vi.fn(),
     mockToast: vi.fn(),
     mockI18n: {
       resolvedLanguage: 'en',
       language: 'en',
       changeLanguage,
-      loadLanguages,
     },
   };
 });
@@ -36,6 +34,10 @@ vi.mock('react-i18next', async () => {
   };
 });
 
+vi.mock('@/i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/i18n')>()),
+  prepareLanguage: mockPrepareLanguage,
+}));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
 
 describe('LanguageSwitcher', () => {
@@ -120,7 +122,7 @@ describe('LanguageSwitcher', () => {
 
     expect(mockToast).toHaveBeenCalledWith({
       title: 'Something went wrong',
-      description: 'The service is temporarily unavailable. Please try again in a moment.',
+      description: 'The page could not be switched to this language. Reload it to try again.',
       variant: 'destructive',
     });
   });
@@ -137,14 +139,14 @@ describe('LanguageSwitcher', () => {
   it('asks for the texts as soon as the pointer or the focus is on it', async () => {
     const user = userEvent.setup();
     render(<LanguageSwitcher />);
-    expect(mockLoadLanguages).not.toHaveBeenCalled();
+    expect(mockPrepareLanguage).not.toHaveBeenCalled();
 
     await user.hover(screen.getByRole('button'));
-    expect(mockLoadLanguages).toHaveBeenLastCalledWith('cs');
+    expect(mockPrepareLanguage).toHaveBeenLastCalledWith('cs');
 
-    mockLoadLanguages.mockClear();
+    mockPrepareLanguage.mockClear();
     await user.tab();
-    expect(mockLoadLanguages).toHaveBeenLastCalledWith('cs');
+    expect(mockPrepareLanguage).toHaveBeenLastCalledWith('cs');
     expect(mockChangeLanguage).not.toHaveBeenCalled();
   });
 

@@ -45,28 +45,39 @@ export type SupportedLanguage = "en" | "cs";
 
 type CzechTexts = typeof import("./cs").default;
 
+/** After this long a Czech visitor gets the English page instead of waiting on. */
+const CZECH_TIMEOUT_MS = 5_000;
+
 let czech: Promise<CzechTexts> | null = null;
 let failureReported = false;
 
+async function downloadCzech(): Promise<CzechTexts> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const tooLate = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error("The Czech texts took too long")), CZECH_TIMEOUT_MS);
+  });
+  try {
+    const { default: texts, assistantTexts } = await Promise.race([import("./cs"), tooLate]);
+    if (assistantTexts) i18n.addResourceBundle("cs", "assistant", assistantTexts);
+    return texts;
+  } catch (error) {
+    czech = null;
+    if (!failureReported) {
+      failureReported = true;
+      logger.error("Czech texts failed to load", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      Sentry.captureException(error);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** The Czech texts, downloaded once. A download that failed is forgotten, and reported the first time. */
 function loadCzech(): Promise<CzechTexts> {
-  czech ??= import("./cs").then(
-    ({ default: texts, assistantTexts }) => {
-      if (assistantTexts) i18n.addResourceBundle("cs", "assistant", assistantTexts);
-      return texts;
-    },
-    (error: unknown) => {
-      czech = null;
-      if (!failureReported) {
-        failureReported = true;
-        logger.error("Czech texts failed to load", {
-          error: error instanceof Error ? error.message : String(error),
-        });
-        Sentry.captureException(error);
-      }
-      throw error;
-    },
-  );
+  czech ??= downloadCzech();
   return czech;
 }
 
@@ -148,14 +159,20 @@ export function toSupportedLanguage(language: string): SupportedLanguage {
   return language.startsWith("cs") ? "cs" : "en";
 }
 
-/**
- * Asks again for the language the person chose, when its texts did not load and the page shows
- * English instead. The texts replace the English ones once they arrive.
- */
+/** The language a person asked for and does not have, because its texts did not load. */
+let missing: string | null = null;
+
+/** Asks again for the texts that did not load. The page changes to that language once they arrive. */
 export async function retryLanguage(): Promise<void> {
-  if (toSupportedLanguage(i18n.language) !== i18n.resolvedLanguage) {
-    await i18n.changeLanguage(i18n.language);
-  }
+  if (missing) await i18n.changeLanguage(missing);
+}
+
+/**
+ * Downloads the texts of a language that a person is about to choose, and leaves the page alone.
+ * Texts that failed before are left to `retryLanguage`: i18next would mix them into the page.
+ */
+export function prepareLanguage(language: SupportedLanguage): void {
+  if (!missing) void i18n.loadLanguages(language);
 }
 
 /**
@@ -165,9 +182,7 @@ export async function retryLanguage(): Promise<void> {
  * which sits in index.html so that it exists before React mounts.
  */
 function applyDocumentLanguage(lng: string) {
-  // Without the Czech texts the page is English, whatever language was asked for.
-  const shown = i18n.resolvedLanguage ?? "en";
-  document.documentElement.lang = lng.startsWith(shown) ? lng : shown;
+  document.documentElement.lang = lng;
   const skipLink = document.querySelector(".skip-to-content");
   if (skipLink) {
     skipLink.textContent = i18n.t("a11y.skipToContent");
@@ -175,14 +190,19 @@ function applyDocumentLanguage(lng: string) {
 }
 
 i18n.on("languageChanged", (lng) => {
+  // i18next takes the new language even when its texts did not load. The page is English then, so
+  // its dates, its `lang` and what it tells the backend have to be English too. The choice stays
+  // stored, for the next try and the next visit.
+  missing = toSupportedLanguage(lng) === i18n.resolvedLanguage ? null : lng;
+  if (missing) i18n.language = "en";
   /* v8 ignore next */
   if (typeof document !== "undefined") {
-    applyDocumentLanguage(lng);
+    applyDocumentLanguage(i18n.language);
   }
 });
 /* v8 ignore next */
 if (typeof document !== "undefined") {
-  applyDocumentLanguage(i18n.language);
+  applyDocumentLanguage(i18n.resolvedLanguage ?? "en");
 }
 
 export default i18n;
