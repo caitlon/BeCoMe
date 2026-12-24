@@ -1,5 +1,6 @@
 """Integration tests for opinion management endpoints."""
 
+from datetime import datetime
 from unittest.mock import patch
 
 import pytest
@@ -747,6 +748,29 @@ class TestGetResult:
         assert "max_error" in data
         assert data["num_experts"] == 1
         assert "calculated_at" in data
+
+    def test_the_time_follows_the_numbers(self, client):
+        """A changed opinion gives the result a new time; the same opinion sent again does not."""
+        # GIVEN
+        token = register_and_login(client)
+        project = create_project(client, token)
+
+        def time_after(peak: float) -> datetime:
+            submit_opinion(client, token, project["id"], 30.0, peak, 70.0)
+            response = client.get(
+                f"/api/v1/projects/{project['id']}/result", headers=auth_header(token)
+            )
+            return datetime.fromisoformat(response.json()["calculated_at"])
+
+        first = time_after(50.0)
+
+        # WHEN
+        repeated = time_after(50.0)
+        changed = time_after(60.0)
+
+        # THEN
+        assert repeated == first
+        assert changed > first
 
     def test_includes_likert_for_standard_scale(self, client):
         """Includes Likert interpretation for 0-100 scale."""

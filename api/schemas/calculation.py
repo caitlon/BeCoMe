@@ -96,4 +96,4 @@ class CalculationResultResponse(CalculateResponse):
     likert_value: int | None = Field(None, ge=0, le=100)
     likert_decision: str | None = None
     likert_recommendation: str | None = None
-    calculated_at: AwareDatetime
+    calculated_at: AwareDatetime = Field(..., description="Since when these numbers hold")
