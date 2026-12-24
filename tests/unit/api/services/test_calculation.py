@@ -311,6 +311,37 @@ class TestCalculationServiceRecalculate:
         assert result.project_id == project_id
         assert result.model_dump(exclude={"id", "project_id", "calculated_at"}) == expected
 
+    @pytest.mark.parametrize(
+        ("peak", "time_moves"), [(60.0, True), (50.0, False)], ids=["new-numbers", "same-numbers"]
+    )
+    def test_the_time_of_the_result_is_that_of_its_numbers(self, peak, time_moves):
+        """
+        GIVEN a result stored earlier
+        WHEN a recalculation finds other numbers, or the same ones
+        THEN the time of the row moves with new numbers and stays with the same ones
+        """
+        # GIVEN
+        earlier = datetime(2026, 1, 1, tzinfo=UTC)
+        service, project_id = _build_single_opinion_service(20.0, 50.0, 80.0)
+        row = service.recalculate(project_id)
+        assert row is not None
+        row.calculated_at = earlier
+        opinion = ExpertOpinion(user_id=uuid4(), lower_bound=20.0, peak=peak, upper_bound=80.0)
+        service.session.exec.return_value.all.return_value = [opinion]
+        service.session.exec.return_value.first.return_value = row
+
+        # WHEN
+        before = datetime.now(UTC)
+        result = service.recalculate(project_id)
+
+        # THEN
+        assert result is row
+        assert result.best_compromise_peak == peak
+        if time_moves:
+            assert before <= result.calculated_at <= datetime.now(UTC)
+        else:
+            assert result.calculated_at == earlier
+
 
 class TestCalculationServiceStageRecalculation:
     """Tests for CalculationService.stage_recalculation method."""
