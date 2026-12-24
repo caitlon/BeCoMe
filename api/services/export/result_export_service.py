@@ -117,7 +117,6 @@ class ResultExportService(BaseService):
             ),
             median=FuzzyTriple(result.median_lower, result.median_peak, result.median_upper),
             likert_value=verdict.likert_value if verdict else None,
-            likert_decision=verdict.decision_text if verdict else None,
             opinions=rows,
         )
 

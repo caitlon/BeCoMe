@@ -46,7 +46,6 @@ def _data(agreement: AgreementLevel = AgreementLevel.HIGH) -> ResultExportData:
         median=FuzzyTriple(12.0, 15.0, 18.0),
         agreement=agreement,
         likert_value=None,
-        likert_decision=None,
         opinions=(OpinionRow("Jan Novak", "Head", 10.0, 14.0, 18.0),),
     )
 
