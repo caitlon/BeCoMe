@@ -576,11 +576,11 @@ class TestProductionInvariants:
             "[::ffff:127.0.0.1]",
         ],
     )
-    def test_rejects_every_spelling_of_loopback_in_production(
+    def test_rejects_localhost_and_loopback_addresses_in_production(
         self, monkeypatch, tmp_path, setting, host
     ):
         """
-        GIVEN a production profile where one setting names this machine in some spelling
+        GIVEN a production profile where one setting has localhost or a loopback address as its host
         WHEN Settings is constructed
         THEN validation fails and names that setting
         """
