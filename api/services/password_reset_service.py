@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import update
 from sqlmodel import Session, col, select
@@ -135,7 +136,8 @@ class PasswordResetService(BaseService):
             record = self._get_valid_record(token)
             user = self._get_token_user(record)
 
-            self._claim_account(resolved or user, hash_password(new_password))
+            verified_at = (resolved or user).email_verified_at
+            self._claim_account(user.id, verified_at, hash_password(new_password))
             record.used_at = utc_now()
             self._session.add(record)
             self._session.commit()
@@ -152,7 +154,9 @@ class PasswordResetService(BaseService):
         )
         return user
 
-    def _claim_account(self, user: User, hashed_password: str) -> None:
+    def _claim_account(
+        self, user_id: UUID, verified_at: datetime | None, hashed_password: str
+    ) -> None:
         """Write the new password, unless an activation confirmed the account first.
 
         A conditional UPDATE rather than a read-then-write, the same discipline
@@ -169,13 +173,14 @@ class PasswordResetService(BaseService):
         against it, since redemption is refused once ``email_verified_at`` is set, so
         there is no race to lose and the plain write by id is correct.
 
-        :param user: The account the reset token belongs to, as read when the token resolved.
+        :param user_id: The account the reset token belongs to.
+        :param verified_at: When the address was confirmed, as read when the token resolved.
         :param hashed_password: bcrypt hash of the new password.
         :raises InvalidResetTokenError: If an activation confirmed the account first.
         """
         values: dict[str, object] = {"hashed_password": hashed_password}
-        claim = update(User).where(col(User.id) == user.id)
-        if user.email_verified_at is None:
+        claim = update(User).where(col(User.id) == user_id)
+        if verified_at is None:
             values["email_verified_at"] = utc_now()
             claim = claim.where(col(User.email_verified_at).is_(None))
 
