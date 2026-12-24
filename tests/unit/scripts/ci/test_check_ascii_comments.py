@@ -145,6 +145,16 @@ class TestNotebook:
                 id="untokenizable-cell",
             ),
             pytest.param(
+                _notebook(("code", "x = 1\n"), ("code", f"x = 1\r{ARROW}")),
+                ["nb.ipynb:cell 2: could not tokenize:"],
+                id="cell-that-breaks-the-tokenizer-decoding",
+            ),
+            pytest.param(
+                _notebook(("code", "x = 1\n"), ("code", "x = '\ud800'\n")),
+                ["nb.ipynb:cell 2: could not tokenize:"],
+                id="cell-with-a-lone-surrogate",
+            ),
+            pytest.param(
                 json.dumps({"cells": [{"cell_type": "code", "source": f"# {ARROW}\n"}]}),
                 [f"nb.ipynb:cell 1:line 1: {HIT} {ARROW}"],
                 id="source-as-one-string",
