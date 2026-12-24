@@ -20,6 +20,7 @@ import {
 } from '@/types/api';
 import type { SupportedLanguage } from '@/i18n';
 import { logger } from '@/lib/logger';
+import { withRefreshLock } from '@/lib/refresh-lock';
 import { finishBeforeReload } from '@/lib/reload-hold';
 import {
   HttpError,
@@ -198,32 +199,58 @@ class ApiClient {
   }
 
   /**
-   * Refreshes the session via the HttpOnly refresh cookie. Concurrent callers
-   * share a single in-flight request instead of each firing their own POST.
+   * Makes the session good again. Concurrent callers of this tab share one attempt, and the
+   * tabs of this browser take turns (lib/refresh-lock.ts). A tab that had to wait looks at the
+   * session first, and refreshes it only when the other tab has not.
+   */
+  private refreshSession(): Promise<void> {
+    this.refreshInFlight ??= finishBeforeReload(
+      withRefreshLock(async (waited) => {
+        if (waited && (await this.sessionIsGood())) return;
+        await this.sendRefresh();
+      }).finally(() => {
+        this.refreshInFlight = null;
+      })
+    );
+    return this.refreshInFlight;
+  }
+
+  /** Whether the API accepts the session cookies as they are now. */
+  private async sessionIsGood(): Promise<boolean> {
+    const res = await safeFetch(`${API_BASE_URL}/auth/me`, {
+      credentials: 'include',
+      headers: { 'X-Request-ID': crypto.randomUUID() },
+    });
+    this.captureCsrfToken(res);
+    return res.ok;
+  }
+
+  /**
+   * One refresh via the HttpOnly refresh cookie.
    *
    * No X-CSRF-Token is sent on purpose: the backend exempts POST /auth/refresh
    * from CSRF validation (the same as POST /auth/login, see api/middleware/csrf.py),
    * so a CSRF check can never turn this into a 403 -> false "session expired".
+   *
+   * keepalive lets the answer arrive although the page is closed or reloaded meanwhile. The
+   * API has used up the old refresh token by then, and a browser that never got the new
+   * cookie would present the old one again.
    */
-  private refreshSession(): Promise<void> {
-    this.refreshInFlight ??= finishBeforeReload((async () => {
-      const res = await safeFetch(`${API_BASE_URL}/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'X-Request-ID': crypto.randomUUID() },
-      });
-      // A refresh keeps the session id, so the token normally comes back unchanged.
-      // Capturing it is still right: it is harmless, and it covers the legacy path
-      // where a refresh token from before sessions existed starts a new session and
-      // so a new token, which the retry that follows has to send.
-      this.captureCsrfToken(res);
-      if (!res.ok) {
-        throw await toHttpError(res);
-      }
-    })().finally(() => {
-      this.refreshInFlight = null;
-    }));
-    return this.refreshInFlight;
+  private async sendRefresh(): Promise<void> {
+    const res = await safeFetch(`${API_BASE_URL}/auth/refresh`, {
+      method: 'POST',
+      keepalive: true,
+      credentials: 'include',
+      headers: { 'X-Request-ID': crypto.randomUUID() },
+    });
+    // A refresh keeps the session id, so the token normally comes back unchanged.
+    // Capturing it is still right: it is harmless, and it covers the legacy path
+    // where a refresh token from before sessions existed starts a new session and
+    // so a new token, which the retry that follows has to send.
+    this.captureCsrfToken(res);
+    if (!res.ok) {
+      throw await toHttpError(res);
+    }
   }
 
   /**
