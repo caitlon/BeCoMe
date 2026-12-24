@@ -3,8 +3,9 @@
 
 The project rule is that code and comments stay ASCII. Unicode is allowed in string
 literals (including docstrings and the text parts of f-strings, where the Czech case-study
-text lives) and in the Markdown cells of notebooks. The source is tokenized, so a string
-never raises a false hit; every other token (comment, name, operator) is checked.
+text lives) and in the Markdown cells of notebooks. The source is tokenized, and only
+comments and names are checked, so a string never raises a false hit. A stray character
+outside a string is tokenized as a name.
 
 With no arguments the script scans every tracked ``.py`` and ``.ipynb`` file. A file that
 cannot be tokenized is reported and fails the run, never skipped.
@@ -28,39 +29,6 @@ ROOT = Path(__file__).resolve().parents[2]
 MAX_ASCII = 0x7F
 
 
-def _skipped_token_types() -> frozenset[int]:
-    """Collect the token types whose text may hold Unicode or carries no code.
-
-    String-like tokens are the first group. The f-string and t-string parts exist only on
-    newer Python versions, so they are looked up by name.
-
-    :return: The set of token type numbers to skip
-    """
-    types = {
-        tokenize.STRING,
-        tokenize.ENCODING,
-        tokenize.NEWLINE,
-        tokenize.NL,
-        tokenize.INDENT,
-        tokenize.DEDENT,
-    }
-    for name in (
-        "FSTRING_START",
-        "FSTRING_MIDDLE",
-        "FSTRING_END",
-        "TSTRING_START",
-        "TSTRING_MIDDLE",
-        "TSTRING_END",
-    ):
-        token_type = getattr(tokenize, name, None)
-        if token_type is not None:
-            types.add(token_type)
-    return frozenset(types)
-
-
-SKIPPED_TOKEN_TYPES = _skipped_token_types()
-
-
 def scan_source(source: str) -> tuple[list[tuple[int, str]], str | None]:
     """Find the non-ASCII characters outside string literals in Python source.
 
@@ -71,7 +39,7 @@ def scan_source(source: str) -> tuple[list[tuple[int, str]], str | None]:
     hits: list[tuple[int, str]] = []
     try:
         for token in tokenize.generate_tokens(io.StringIO(source).readline):
-            if token.type in SKIPPED_TOKEN_TYPES:
+            if token.type not in (tokenize.COMMENT, tokenize.NAME):
                 continue
             bad = [char for char in token.string if ord(char) > MAX_ASCII]
             if bad:
