@@ -376,10 +376,10 @@ The projects in `playwright.config.ts`:
   the tracked images in `docs/user/img/`, so name the project with `--project=` and do not
   rely on a bare `npm run test:e2e`.
 
-`e2e/page-chunk.spec.ts` and `e2e/turnstile.spec.ts` do not use the dev server: the first
-needs chunks, which it has none of, and the second a build with a Turnstile site key. Each builds
-the app into a temporary folder, once per browser, and serves that build (`e2e/built-app.ts`).
-Neither needs an API:
+`e2e/page-chunk.spec.ts` and `e2e/turnstile.spec.ts` do not use the dev server: the first needs
+chunks, which the dev server does not make, and the second a build with a Turnstile site key. Each
+builds the app into a temporary folder, once per browser, and serves that build
+(`e2e/built-app.ts`). Neither needs an API:
 ```bash
 npx playwright test page-chunk turnstile
 ```

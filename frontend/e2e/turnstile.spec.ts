@@ -76,7 +76,7 @@ test.describe('The sign-in form with the bot check', () => {
   test('sends one request with the token once there is one', async ({ page }) => {
     const tokens = await openFilledForm(page);
     await expect(signInButton(page)).toBeDisabled();
-    expect(tokens).toEqual([]);
+    await page.getByPlaceholder('Enter your password').press('Enter');
 
     await mint(page, 'e2e-token');
     await signInButton(page).click();
