@@ -35,8 +35,9 @@ export async function startBuiltApp({ turnstileSiteKey = '', prerendered = false
 }
 
 /**
- * Gives a public address its own page and any other the empty shell, as nginx.conf does. Vite's
- * preview would answer both with the landing page, which the app does not hydrate elsewhere.
+ * Gives a public address its own page and a page behind a login the empty shell, as nginx.conf does.
+ * Vite's preview would answer both with the landing page, which the app does not hydrate elsewhere.
+ * An address of no page gets the shell too, where nginx has a 404 page.
  */
 function pagesAsNginxServesThem(dist: string): Plugin {
   return {

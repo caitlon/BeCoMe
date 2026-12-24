@@ -121,7 +121,8 @@ describe('the Czech texts', () => {
 
     chunk.gone = false;
     prepareLanguage('cs');
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(chunk.asked).toBe(2));
+    await vi.dynamicImportSettled();
     expect(i18n.t('nav.signIn')).toBe('Sign In');
 
     await retryLanguage();
@@ -131,11 +132,15 @@ describe('the Czech texts', () => {
   it('can be downloaded ahead of a switch, which leaves the page English', async () => {
     const { i18n, prepareLanguage } = await start({ language: 'en-US' });
 
+    prepareLanguage('en');
     prepareLanguage('cs');
-
-    await vi.waitFor(() => expect(i18n.hasResourceBundle('cs', 'common')).toBe(true));
+    await vi.waitFor(() => expect(chunk.asked).toBe(1));
+    await vi.dynamicImportSettled();
     expect(i18n.t('nav.signIn')).toBe('Sign In');
     expect(document.documentElement.lang).toMatch(/^en/);
+
+    await i18n.changeLanguage('cs');
+    expect(chunk.asked).toBe(1);
   });
 
   it('that take too long leave the page English instead of keeping it waiting', async () => {

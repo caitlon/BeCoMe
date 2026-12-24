@@ -168,11 +168,11 @@ export async function retryLanguage(): Promise<void> {
 }
 
 /**
- * Downloads the texts of a language that a person is about to choose, and leaves the page alone.
- * Texts that failed before are left to `retryLanguage`: i18next would mix them into the page.
+ * Has the browser fetch the texts of a language that a person is about to choose. i18next does not
+ * hear of it, so the page stays as it is, and a failure is left to the switch to find.
  */
 export function prepareLanguage(language: SupportedLanguage): void {
-  if (!missing) void i18n.loadLanguages(language);
+  if (language === "cs") import("./cs").catch(() => {});
 }
 
 /**

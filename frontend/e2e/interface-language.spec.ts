@@ -151,7 +151,6 @@ test('Czech texts that did not load come on the next page, which is English unti
   await expect(heading(page, 'About BeCoMe')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
-  await switcher(page).hover();
   await page.getByRole('navigation').getByRole('link', { name: 'FAQ' }).click();
 
   await expect(heading(page, 'Časté dotazy')).toBeVisible();
