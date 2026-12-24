@@ -181,10 +181,9 @@ except EmptyOpinionsError as e:
 
 ## Design patterns
 
-**Value object.** `FuzzyTriangleNumber`, `ExpertOpinion`, and `LikertDecision` are immutable.
-`FuzzyTriangleNumber` and `LikertDecision` are frozen dataclasses, and `ExpertOpinion` uses
-`__slots__` and overrides `__setattr__` to block modification. All three are hashable, so they can
-serve as dictionary keys.
+**Value object.** `FuzzyTriangleNumber`, `ExpertOpinion`, and `LikertDecision` are frozen
+dataclasses: assigning to a field raises `FrozenInstanceError`, and two objects with equal fields
+are equal. All three are hashable, so they can serve as dictionary keys.
 
 **Factory method.** `BeCoMeResult.from_calculations()` takes the arithmetic mean and the
 median, then derives the best compromise and the maximum error. It keeps the construction logic
