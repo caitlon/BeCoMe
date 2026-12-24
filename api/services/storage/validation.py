@@ -98,13 +98,7 @@ def validate_image_dimensions(content: bytes) -> bool:
 
     if width < 1 or height < 1:
         return False
-    if width > MAX_IMAGE_DIMENSION or height > MAX_IMAGE_DIMENSION:
-        logger.info(
-            "Rejected oversized image upload",
-            extra={"event": "upload_dimensions_rejected", "width": width, "height": height},
-        )
-        return False
-    if width * height > MAX_IMAGE_PIXELS:
+    if max(width, height) > MAX_IMAGE_DIMENSION or width * height > MAX_IMAGE_PIXELS:
         logger.info(
             "Rejected oversized image upload",
             extra={"event": "upload_dimensions_rejected", "width": width, "height": height},

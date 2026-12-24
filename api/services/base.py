@@ -41,11 +41,3 @@ class BaseService:
         self._session.commit()
         self._session.refresh(obj)
         return obj
-
-    def _delete_and_commit(self, obj: SQLModel) -> None:
-        """Delete object from database.
-
-        :param obj: SQLModel instance to delete
-        """
-        self._session.delete(obj)
-        self._session.commit()
