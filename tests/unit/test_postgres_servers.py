@@ -23,10 +23,12 @@ from tests.shared.postgres_servers import (
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SLEEP = "import time; time.sleep(600)"
-_IGNORES_SIGINT = "import signal; signal.signal(signal.SIGINT, signal.SIG_IGN); print(flush=True); "
+# The line it prints says that Python has started. A SIGINT that comes earlier can be swallowed.
+_SLEEP = "import time; print(flush=True); time.sleep(600)"
+_IGNORES_SIGINT = "import signal; signal.signal(signal.SIGINT, signal.SIG_IGN); "
 
-# A test process: takes the lock, starts a server in a session of its own, prints its pid and waits.
+# A test process: takes the lock, starts a server in a session of its own, waits until it is ready,
+# prints its pid and sleeps.
 _TEST_PROCESS = """
 import signal, subprocess, sys, time
 from pathlib import Path
@@ -41,8 +43,7 @@ server = subprocess.Popen(
     stdout=subprocess.PIPE,
     start_new_session=True,
 )
-if "print" in program:
-    server.stdout.readline()
+server.stdout.readline()
 Path(data, "postmaster.pid").write_text(f"{server.pid}\\n{data}\\n")
 print(server.pid, flush=True)
 time.sleep(600)
