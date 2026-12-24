@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 
 from tests.integration.api.conftest import create_project
 from tests.integration.api.tenant_helpers import Account, invite, register_account
@@ -180,15 +180,9 @@ class TestResponseTimestampsOnPostgreSQL:
     """Timestamps read from timestamptz columns by sessions far from UTC."""
 
     @pytest.fixture
-    def test_engine(self, postgresql_with_schema):
+    def test_engine(self, tokyo_engine):
         """Point the shared ``client`` fixture at PostgreSQL with its sessions in Tokyo."""
-        info = postgresql_with_schema.info
-        engine = create_engine(
-            f"postgresql+psycopg2://{info.user}:@{info.host}:{info.port}/{info.dbname}",
-            connect_args={"options": "-c timezone=Asia/Tokyo"},
-        )
-        yield engine
-        engine.dispose()
+        return tokyo_engine
 
     def test_every_date_time_field_is_sent_in_utc(self, client, test_engine):
         """
