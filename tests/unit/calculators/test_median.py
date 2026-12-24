@@ -60,8 +60,9 @@ def three_experts_unsorted():
 @pytest.fixture
 def three_experts_with_tie():
     """Provide three opinions, two of which tie on centroid."""
-    # X and Y share centroid 2.0 with different triangles; Z sits far away
-    return make_opinions((0.0, 3.0, 3.0), (1.0, 2.0, 3.0), (10.0, 10.0, 10.0), ids=["X", "Y", "Z"])
+    # The first two share centroid 2.0 with different triangles and their ids run against the
+    # order of their lower bounds, so a tie broken by id gives another median; Z sits far away
+    return make_opinions((0.0, 3.0, 3.0), (1.0, 2.0, 3.0), (10.0, 10.0, 10.0), ids=["Y", "X", "Z"])
 
 
 class TestBeCoMeCalculatorMedian:
@@ -191,6 +192,21 @@ class TestMedianOrderIndependence:
 
         # THEN
         assert len(results) == 1
+
+    def test_tied_centroid_and_lower_bound_are_ordered_by_peak(self, calculator):
+        """A tie on centroid and lower bound is still resolved the same way in every order."""
+        # GIVEN: the first two share centroid 2.0 and lower bound 0.0, and differ in the peak
+        opinions = make_opinions((0.0, 1.0, 5.0), (0.0, 2.0, 4.0), (10.0, 10.0, 10.0))
+
+        # WHEN
+        medians = {
+            (m.lower_bound, m.peak, m.upper_bound)
+            for perm in permutations(opinions)
+            for m in [calculator.calculate_median(list(perm))]
+        }
+
+        # THEN: the higher peak is in the middle
+        assert medians == {(0.0, 2.0, 4.0)}
 
     def test_even_median_with_identical_middle_duplicates(self, calculator):
         """Two identical middle opinions average to themselves, not to a neighbour."""
