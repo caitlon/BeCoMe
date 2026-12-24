@@ -1,10 +1,13 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { FieldError } from 'react-hook-form';
+import { z } from 'zod';
 import {
+  NAME_REGEX,
   SPECIAL_CHAR_REGEX,
   buildEmailSchema,
   buildPasswordSchema,
   getPasswordRequirements,
+  requireMatchingPasswords,
   visibleEmailError,
 } from '@/lib/validation';
 
@@ -187,5 +190,50 @@ describe('visibleEmailError', () => {
 
   it('passes through no error', () => {
     expect(visibleEmailError(undefined, false)).toBeUndefined();
+  });
+});
+
+describe('NAME_REGEX', () => {
+  it.each(['John', 'Anna Marie', "O'Brien", 'Smith-Jones', 'Jiří', 'Žofie Šťastná'])(
+    'accepts %s',
+    (name) => {
+      expect(NAME_REGEX.test(name)).toBe(true);
+    }
+  );
+
+  it.each(['', 'John2', 'J.', 'john@doe', 'Anna_Marie', '<b>'])('refuses %j', (name) => {
+    expect(NAME_REGEX.test(name)).toBe(false);
+  });
+});
+
+describe('requireMatchingPasswords', () => {
+  const t = (key: string) => key;
+  const schema = requireMatchingPasswords(
+    z.object({ newPassword: z.string(), confirmPassword: z.string() }),
+    'newPassword',
+    t
+  );
+
+  it('accepts equal passwords', () => {
+    expect(schema.safeParse({ newPassword: 'abc', confirmPassword: 'abc' }).success).toBe(true);
+  });
+
+  it('puts the translated mismatch on confirmPassword', () => {
+    const result = schema.safeParse({ newPassword: 'abc', confirmPassword: 'abd' });
+
+    expect(result.error?.issues).toMatchObject([
+      { path: ['confirmPassword'], message: 'validation.passwordsMatch' },
+    ]);
+  });
+
+  it('compares the field it is given', () => {
+    const registerSchema = requireMatchingPasswords(
+      z.object({ password: z.string(), confirmPassword: z.string() }),
+      'password',
+      t
+    );
+
+    expect(registerSchema.safeParse({ password: 'abc', confirmPassword: 'abc' }).success).toBe(true);
+    expect(registerSchema.safeParse({ password: 'abc', confirmPassword: 'x' }).success).toBe(false);
   });
 });

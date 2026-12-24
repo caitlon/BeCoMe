@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -18,6 +18,7 @@ import {
 import { ResendVerification } from "@/components/auth/ResendVerification";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
 import { useToast } from "@/hooks/use-toast";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
@@ -25,7 +26,8 @@ import { describeError } from "@/lib/errorMessages";
 import {
   buildEmailSchema,
   buildPasswordSchema,
-  getPasswordRequirements,
+  NAME_REGEX,
+  requireMatchingPasswords,
 } from "@/lib/validation";
 
 type RegisterFormData = {
@@ -78,8 +80,8 @@ const Register = () => {
 
   const registerSchema = useMemo(
     () =>
-      z
-        .object({
+      requireMatchingPasswords(
+        z.object({
           email: buildEmailSchema(t)
             .max(255, t("validation.emailMaxLength"))
             .refine((val) => /^[\x20-\x7E]*$/.test(val), {
@@ -91,17 +93,16 @@ const Register = () => {
             .string()
             .min(1, t("validation.firstNameRequired"))
             .max(100, t("validation.firstNameMaxLength"))
-            .regex(/^[\p{L}\s'-]+$/u, t("validation.nameFormat")),
+            .regex(NAME_REGEX, t("validation.nameFormat")),
           lastName: z
             .string()
             .min(1, t("validation.lastNameRequired"))
             .max(100, t("validation.lastNameMaxLength"))
-            .regex(/^[\p{L}\s'-]+$/u, t("validation.nameFormat")),
-        })
-        .refine((data) => data.password === data.confirmPassword, {
-          error: t("validation.passwordsMatch"),
-          path: ["confirmPassword"],
+            .regex(NAME_REGEX, t("validation.nameFormat")),
         }),
+        "password",
+        t
+      ),
     [t]
   );
 
@@ -118,9 +119,7 @@ const Register = () => {
   const email = useWatch({ control, name: "email", defaultValue: "" });
   const password = useWatch({ control, name: "password", defaultValue: "" });
   const emailRequirements = getEmailRequirements(email, t);
-  const passwordRequirements = getPasswordRequirements(password, t);
-  const passwordChecklistId = useId();
-  const passwordChecklistShown = !!password && !passwordRequirements.every((req) => req.met);
+  const passwordChecklist = usePasswordChecklist(password, t);
 
   const onSubmit = async (data: RegisterFormData) => {
     setIsLoading(true);
@@ -199,14 +198,14 @@ const Register = () => {
             autoComplete="new-password"
             placeholder={t("register.passwordPlaceholder")}
             error={errors.password}
-            aria-describedby={passwordChecklistShown ? passwordChecklistId : undefined}
+            aria-describedby={passwordChecklist.shown ? passwordChecklist.id : undefined}
             {...register("password")}
           />
           <ValidationChecklist
-            id={passwordChecklistId}
+            id={passwordChecklist.id}
             title={t("passwordRequirements.title")}
-            requirements={passwordRequirements}
-            show={passwordChecklistShown}
+            requirements={passwordChecklist.requirements}
+            show={passwordChecklist.shown}
           />
         </div>
 
