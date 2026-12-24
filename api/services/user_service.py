@@ -53,7 +53,8 @@ class UserService(BaseService):
     def _invalidate_cache(self, user_id: UUID) -> None:
         """Drop the cached snapshot for ``user_id`` when a cache is configured.
 
-        The change is committed by then, and the cache can wait for Redis.
+        The change is committed by then, and the cache can wait for Redis, so the connection is
+        released first. That detaches what the session has loaded.
 
         :param user_id: ID of the user whose cached snapshot should be dropped.
         """

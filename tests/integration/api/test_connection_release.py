@@ -34,6 +34,7 @@ from api.services.export.data import ReportLang
 from api.services.export.labels import ResultLabels, get_labels
 from api.services.storage.base import StorageService
 from api.services.user_cache import get_user_cache
+from api.services.user_service import UserService
 from tests.integration.api.conftest import (
     auth_header,
     build_test_app,
@@ -256,6 +257,27 @@ class TestBucketCalls:
 
         # WHEN
         _upload_photo(pool_client, token)
+
+        # THEN
+        assert calls == [("upload", 0), ("delete", 0)]
+
+    def test_an_upload_whose_key_cannot_be_recorded(
+        self, pool_client, engine, account_with_photo, monkeypatch
+    ):
+        """The new object is deleted after the failed transaction is over."""
+        # GIVEN a row lock that fails after the transaction began
+        token, calls = account_with_photo
+
+        def failing_lock(service: UserService, *_args: object, **_kwargs: object) -> None:
+            service.session.connection()
+            assert engine.pool.checkedout() == 1
+            raise RuntimeError("no lock")
+
+        monkeypatch.setattr(UserService, "_lock_user", failing_lock)
+
+        # WHEN
+        with pytest.raises(RuntimeError, match="no lock"):
+            _upload_photo(pool_client, token)
 
         # THEN
         assert calls == [("upload", 0), ("delete", 0)]
