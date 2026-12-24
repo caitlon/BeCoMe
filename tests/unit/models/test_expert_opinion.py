@@ -55,12 +55,6 @@ class TestExpertOpinionCreation:
         assert opinion.opinion == fuzzy
 
 
-# NOTE: Centroid tests were removed as they are redundant.
-# ExpertOpinion.centroid simply delegates to FuzzyTriangleNumber.centroid,
-# which is thoroughly tested in test_fuzzy_number.py.
-# Testing simple delegation doesn't add value.
-
-
 class TestExpertOpinionComparison:
     """Test cases for equality and the absence of ordering."""
 
@@ -212,16 +206,6 @@ class TestExpertOpinionImmutability:
         # WHEN/THEN
         with pytest.raises(dataclasses.FrozenInstanceError):
             del expert_opinion_e1.expert_id
-
-    def test_immutable_value_object(self, standard_fuzzy):
-        """Test that ExpertOpinion behaves as immutable value object."""
-        # GIVEN
-        opinion1 = ExpertOpinion(expert_id="E1", opinion=standard_fuzzy)
-        opinion2 = ExpertOpinion(expert_id="E1", opinion=standard_fuzzy)
-
-        # THEN
-        assert opinion1 == opinion2
-        assert opinion1 is not opinion2
 
     def test_hashable_for_use_in_sets(self):
         """Test that frozen ExpertOpinion is hashable."""
