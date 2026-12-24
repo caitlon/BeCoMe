@@ -292,6 +292,40 @@ class TestStreamedOverflowOnRawApp:
         assert [m["body"] for m in sent[1:]] == [b"a", b"b"]
 
 
+class TestRefusalOnTheWire:
+    """The 413 is the same on the wire, whichever check refused the body."""
+
+    @pytest.mark.parametrize(
+        "headers",
+        [[(b"content-length", b"11")], []],
+        ids=["declared_content_length", "streamed_overflow"],
+    )
+    @pytest.mark.asyncio
+    async def test_the_413_messages_are_exactly_these(self, headers):
+        """
+        GIVEN a body over the cap, declared or streamed
+        WHEN the middleware refuses it
+        THEN the status, the header names, order and values and the body are these
+        """
+
+        async def app(scope: Scope, receive: Receive, send: Send) -> None:
+            await receive()
+
+        send, sent = _collecting_send()
+        middleware = BodySizeLimitMiddleware(app, max_body_bytes=10)
+
+        await middleware({**_SCOPE, "headers": headers}, _chunked_receive(b"x" * 11), send)
+
+        assert sent == [
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", b"35")],
+            },
+            {"type": "http.response.body", "body": b'{"detail":"Request body too large"}'},
+        ]
+
+
 class TestBodySizeWiring:
     """The application factory installs the body-size middleware."""
 

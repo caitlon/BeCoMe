@@ -87,6 +87,7 @@ api/
 ├── utils/              # Utilities
 │   ├── sanitization.py     # HTML and invisible-character sanitization of user text
 │   ├── invisible.py        # Removal of characters that render as nothing
+│   ├── diacritics.py       # Removal of diacritics
 │   ├── client_ip.py        # Real client IP behind trusted proxies
 │   ├── upload.py           # Size-capped streaming reads
 │   ├── photo_links.py      # Photo proxy URL builder

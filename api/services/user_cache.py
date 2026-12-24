@@ -6,21 +6,17 @@ import logging
 import threading
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
-from typing import Annotated, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 from uuid import UUID
 
 import redis
-from pydantic import AfterValidator, BaseModel, ConfigDict
+from pydantic import AwareDatetime, BaseModel, ConfigDict
 
 from api.config import get_settings
 from api.db.models import User
-from api.db.utils import ensure_utc
 from api.redis_timeouts import REDIS_TIMEOUTS
 
 logger = logging.getLogger("api.service.user_cache")
-
-# The version that stored timestamps without a time zone writes them here without an offset.
-_UtcDatetime = Annotated[datetime, AfterValidator(ensure_utc)]
 
 
 class CachedUserData(BaseModel):
@@ -41,8 +37,8 @@ class CachedUserData(BaseModel):
     first_name: str
     last_name: str
     photo_url: str | None
-    created_at: _UtcDatetime
-    email_verified_at: _UtcDatetime | None
+    created_at: AwareDatetime
+    email_verified_at: AwareDatetime | None
     assistant_objection: bool
 
     @classmethod
@@ -62,17 +58,7 @@ class CachedUserData(BaseModel):
 
         :return: A transient ``User`` carrying the cached profile fields.
         """
-        return User(
-            id=self.id,
-            email=self.email,
-            hashed_password="",
-            first_name=self.first_name,
-            last_name=self.last_name,
-            photo_url=self.photo_url,
-            created_at=self.created_at,
-            email_verified_at=self.email_verified_at,
-            assistant_objection=self.assistant_objection,
-        )
+        return User(hashed_password="", **self.model_dump())
 
 
 @runtime_checkable

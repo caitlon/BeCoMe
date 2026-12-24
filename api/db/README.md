@@ -143,7 +143,7 @@ api/db/
 ├── error_text.py   # Exception text for log tracebacks and the Sentry filter
 ├── models.py       # SQLModel table definitions
 ├── session.py      # Database session management (get_session)
-├── utils.py        # Utilities (utc_now, ensure_utc)
+├── utils.py        # Utilities (utc_now)
 └── README.md       # This file
 ```
 

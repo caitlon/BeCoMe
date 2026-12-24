@@ -352,27 +352,32 @@ DEFAULT_STATUS_CODES: dict[type[BeCoMeAPIError], int] = {
 }
 
 
+def status_and_fixed_detail(exception: type[BeCoMeAPIError]) -> tuple[int, str | None]:
+    """Look up how an exception class is answered.
+
+    :param exception: The exception class.
+    :return: Tuple of (status_code, fixed_detail). The detail is None where the answer
+        carries the exception's own message.
+    """
+    # Check exact match first
+    if exception in EXCEPTION_MAP:
+        return EXCEPTION_MAP[exception]
+
+    # Fall back to base class mapping
+    status_code = next(
+        code for base, code in DEFAULT_STATUS_CODES.items() if issubclass(exception, base)
+    )
+    return status_code, None
+
+
 def _get_status_and_detail(exc: BeCoMeAPIError) -> tuple[int, str]:
     """Get HTTP status code and detail message for an exception.
 
     :param exc: The exception instance
     :return: Tuple of (status_code, detail_message)
     """
-    exc_type = type(exc)
-
-    # Check exact match first
-    if exc_type in EXCEPTION_MAP:
-        status_code, default_detail = EXCEPTION_MAP[exc_type]
-        detail = default_detail if default_detail else str(exc)
-        return status_code, detail
-
-    # Fall back to base class mapping
-    for base_class, default_status in DEFAULT_STATUS_CODES.items():
-        if isinstance(exc, base_class):
-            return default_status, str(exc)
-
-    # Ultimate fallback (unreachable: BeCoMeAPIError is in DEFAULT_STATUS_CODES)
-    return status.HTTP_400_BAD_REQUEST, str(exc)  # pragma: no cover
+    status_code, fixed_detail = status_and_fixed_detail(type(exc))
+    return status_code, fixed_detail or str(exc)
 
 
 def become_api_error_handler(request: Request, exc: BeCoMeAPIError) -> JSONResponse:
