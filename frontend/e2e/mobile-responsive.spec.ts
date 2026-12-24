@@ -93,6 +93,7 @@ test.describe('Mobile Responsive', () => {
     // On a phone on its side the profile is taller than the screen, so its content scrolls.
     await page.setViewportSize({ width: 700, height: 320 });
     await expect.poll(async () => (await profile.boundingBox())?.height).toBeLessThanOrEqual(320);
+    await expect(profile.getByRole('heading')).toHaveCSS('text-align', 'center');
     await page.keyboard.press('End');
     await expect(profile.getByText('Joined', { exact: true })).toBeInViewport();
 
