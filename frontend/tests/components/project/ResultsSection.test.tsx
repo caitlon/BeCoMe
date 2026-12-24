@@ -208,6 +208,15 @@ describe('ResultsSection - Results Display', () => {
     }
   });
 
+  it('keeps the value of the error bar within the scale', () => {
+    const { opinions } = setup();
+    const project = createProjectWithRole({ scale_min: 0, scale_max: 10 });
+
+    render(<ResultsSection result={createCalculationResult({ max_error: 25 })} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
+
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  });
+
   it("gives the centroid chart the project's scale", async () => {
     const { opinions } = setup();
     const project = createProjectWithRole({ scale_min: -5, scale_max: 40, scale_unit: 'points' });

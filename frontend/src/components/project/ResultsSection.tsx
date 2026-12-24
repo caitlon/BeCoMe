@@ -72,7 +72,7 @@ export const ResultsSection = ({
   }
 
   const scaleRange = project.scale_max - project.scale_min;
-  // Only the width of the progress bar. The verdict that reads this same share
+  // Only for the progress bar: its width and the value it announces. The verdict that reads this same share
   // against its thresholds lives in the backend; see agreement_level below.
   const errorPercent = (result.max_error / scaleRange) * 100;
   const measuresCoincide =
