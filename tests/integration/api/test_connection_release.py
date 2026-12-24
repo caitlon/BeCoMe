@@ -6,7 +6,7 @@ connections are checked out at the moment of the wait.
 """
 
 import itertools
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from functools import partial
 from io import BytesIO
@@ -17,6 +17,7 @@ from uuid import UUID
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import Response
 from PIL import Image
 from sqlalchemy import Engine
 from sqlalchemy.pool import QueuePool
@@ -24,7 +25,11 @@ from sqlmodel import Session, func, select
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from api.auth.email_throttle import get_verification_email_throttle
-from api.auth.login_throttle import LoginThrottle, get_current_password_throttle
+from api.auth.login_throttle import (
+    LoginThrottle,
+    get_current_password_throttle,
+    get_login_throttle,
+)
 from api.auth.revocation_store import get_revocation_store
 from api.db.models import EmailVerificationToken, ExpertOpinion, PasswordResetToken, User
 from api.db.session import get_session
@@ -34,6 +39,7 @@ from api.services.email.exceptions import EmailSendError
 from api.services.export import result_export_service
 from api.services.export.data import ReportLang
 from api.services.export.labels import ResultLabels, get_labels
+from api.services.password_reset_service import PasswordResetService
 from api.services.storage.base import ListedObject, StorageService
 from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
@@ -332,12 +338,77 @@ class TestBucketCalls:
         assert calls == [("list", 0), ("delete_many", 0), ("delete", 0)]
 
 
-@pytest.mark.parametrize("route", ["password change", "account deletion"])
-def test_no_connection_is_held_while_redis_is_asked(pool_client, engine, monkeypatch, route):
-    """The attempts counter, the session cutoff and the user cache can wait for Redis."""
-    # GIVEN the three of them recording what is held when they are asked
+class _RedisFlow(NamedTuple):
+    """One request that asks Redis after it has read the database.
+
+    :ivar send: Sends the request, given the client, an access token, the ID of the account's
+        project and the token of a reset link.
+    :ivar status: The answer.
+    :ivar asked: How many times Redis is asked.
+    """
+
+    send: Callable[[TestClient, str, str, str], Response]
+    status: int
+    asked: int
+
+
+_NEW_PASSWORD = f"{DEFAULT_TEST_PASSWORD}2"
+
+
+def _change_password(client: TestClient, token: str, _project: str, _link: str) -> Response:
+    return client.put(
+        "/api/v1/users/me/password",
+        headers=auth_header(token),
+        json={"current_password": DEFAULT_TEST_PASSWORD, "new_password": _NEW_PASSWORD},
+    )
+
+
+def _delete_account(client: TestClient, token: str, project: str, _link: str) -> Response:
+    return delete_account(client, token, [{"project_id": project, "action": "delete"}])
+
+
+def _reset_password(client: TestClient, _token: str, _project: str, link: str) -> Response:
+    return client.post(
+        "/api/v1/auth/reset-password", json={"token": link, "new_password": _NEW_PASSWORD}
+    )
+
+
+def _sign_in(email: str, password: str) -> Callable[..., Response]:
+    def send(client: TestClient, *_unused: str) -> Response:
+        return client.post("/api/v1/auth/login", data={"username": email, "password": password})
+
+    return send
+
+
+_PENDING_ADDRESS = "pending@example.com"
+
+_REDIS_FLOWS = {
+    "password change": _RedisFlow(_change_password, 204, 5),
+    "account deletion": _RedisFlow(_delete_account, 204, 4),
+    "password reset": _RedisFlow(_reset_password, 204, 5),
+    "sign-in": _RedisFlow(_sign_in(_ADDRESS, DEFAULT_TEST_PASSWORD), 200, 3),
+    "sign-in, wrong password": _RedisFlow(_sign_in(_ADDRESS, _NEW_PASSWORD), 401, 2),
+    "sign-in, unknown address": _RedisFlow(
+        _sign_in("nobody@example.com", DEFAULT_TEST_PASSWORD), 401, 2
+    ),
+    "sign-in, pending account": _RedisFlow(
+        _sign_in(_PENDING_ADDRESS, DEFAULT_TEST_PASSWORD), 403, 2
+    ),
+}
+
+
+@pytest.mark.parametrize("flow", _REDIS_FLOWS.values(), ids=_REDIS_FLOWS.keys())
+def test_no_connection_is_held_while_redis_is_asked(
+    pool_client, engine, database_url, monkeypatch, flow
+):
+    """The attempts counters, the session store and the user cache can wait for Redis."""
+    # GIVEN an account, a pending one, a reset link and everything that lives in Redis
+    # recording what is held when it is asked
     token = register_and_login(pool_client, _ADDRESS)
     project = create_project(pool_client, token)
+    register(pool_client, _PENDING_ADDRESS)
+    with sqlite_engine(database_url) as observer, Session(observer) as session:
+        link = PasswordResetService(session).create_reset_token(_ADDRESS).split("token=")[1]
     held: list[int] = []
 
     def record(*_args: object) -> bool:
@@ -345,28 +416,20 @@ def test_no_connection_is_held_while_redis_is_asked(pool_client, engine, monkeyp
         return True
 
     monkeypatch.setattr(get_user_cache(), "invalidate", record)
+    for method in ("set_user_valid_after", "start_session"):
+        monkeypatch.setattr(get_revocation_store(), method, record)
     throttle = MagicMock(spec=LoginThrottle)
-    throttle.reserve.side_effect = throttle.reset.side_effect = record
-    pool_client.app.dependency_overrides[get_current_password_throttle] = lambda: throttle
-    monkeypatch.setattr(get_revocation_store(), "set_user_valid_after", record)
+    for call in (throttle.reserve, throttle.confirm_failure, throttle.release, throttle.reset):
+        call.side_effect = record
+    for dependency in (get_current_password_throttle, get_login_throttle):
+        pool_client.app.dependency_overrides[dependency] = lambda: throttle
 
     # WHEN
-    if route == "password change":
-        response = pool_client.put(
-            "/api/v1/users/me/password",
-            headers=auth_header(token),
-            json={
-                "current_password": DEFAULT_TEST_PASSWORD,
-                "new_password": f"{DEFAULT_TEST_PASSWORD}2",
-            },
-        )
-    else:
-        dispositions = [{"project_id": project["id"], "action": "delete"}]
-        response = delete_account(pool_client, token, dispositions)
+    response = flow.send(pool_client, token, project["id"], link)
 
-    # THEN a password change sets the cutoff once more after its commit
-    assert response.status_code == 204
-    assert held == [0] * (5 if route == "password change" else 4)
+    # THEN
+    assert response.status_code == flow.status
+    assert held == [0] * flow.asked
 
 
 class _SendRecorder:

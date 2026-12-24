@@ -808,8 +808,9 @@ def reset_password(
     # issued before the reset stays valid. Presenting a valid token already proves
     # takeover capability, so revoking before the write concedes nothing.
     user = service.resolve_valid_token(data.token)
+    service.release_connection()
     with ending_earlier_sessions(user.id, store):
-        service.reset_password(data.token, data.new_password)
+        service.reset_password(data.token, data.new_password, user)
 
     # A login lockout is writable by anyone who merely knows the address, and it would
     # otherwise survive its owner proving control of the mailbox and choosing a new

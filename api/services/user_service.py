@@ -144,12 +144,18 @@ class UserService(BaseService):
     def authenticate(self, email: str, password: str) -> User:
         """Authenticate user with email and password.
 
+        The connection is released once the account is read: the password check is slow, and
+        the sign-in asks Redis next, whatever the outcome.
+
         :param email: User email
         :param password: Plain text password
-        :return: Authenticated User
+        :return: Authenticated User, detached from the session
         :raises InvalidCredentialsError: If email not found or password incorrect
         """
-        user = self.get_by_email(email)
+        try:
+            user = self.get_by_email(email)
+        finally:
+            self.release_connection()
         if not user:
             # Run a bcrypt verification anyway so a missing account is indistinguishable
             # from a wrong password by response time (no user-enumeration oracle).
