@@ -16,7 +16,7 @@ dockerfile="${1:-$(dirname "$0")/../../docker/Dockerfile}"
 images="$(awk 'toupper($1) == "FROM" {
   i = 2
   while ($i ~ /^--/) i++
-  if ($i ~ /(^|\/)python([:@]|$)/ || $i ~ /[$"\\]/) print $i
+  if ($i ~ /(^|\/)python([:@]|$)/ || $i !~ /^[A-Za-z0-9._\/:@-]+$/) print $i
 }' "$dockerfile" | sort -u)"
 [ -n "$images" ] || { echo "ERROR: no python base image in $dockerfile." >&2; exit 1; }
 for image in $images; do
