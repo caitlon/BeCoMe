@@ -325,7 +325,7 @@ class ApiClient {
       // A network/5xx refresh failure means the service is down, not that the
       // session is gone, so surface the typed error (letting react-query retry
       // and AuthContext show "service unavailable") instead of a false logout.
-      if (isRefreshUnavailable(refreshError)) {
+      if (epoch === this.sessionEpoch && isRefreshUnavailable(refreshError)) {
         throw refreshError;
       }
       this.handleTerminalUnauthorized(isAuthProbe, endpoint, epoch);
@@ -482,7 +482,7 @@ class ApiClient {
     try {
       await this.refreshSession();
     } catch (refreshError) {
-      if (isRefreshUnavailable(refreshError)) {
+      if (epoch === this.sessionEpoch && isRefreshUnavailable(refreshError)) {
         throw refreshError;
       }
       this.handleTerminalUnauthorized(false, input, epoch);

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { deferred, type Deferred } from '@tests/support/deferred';
+import { FakeLockManager } from '@tests/support/fake-lock-manager';
 
 type Api = typeof import('@/lib/api').api;
 
@@ -165,6 +166,39 @@ describe('An answer that arrives after the session has changed', () => {
     await outcome;
 
     expect(expired).not.toHaveBeenCalled();
+  });
+
+  // A caller retries a request on "unavailable", and would send it with the new cookies.
+  it.each(calls)('says 401, not "unavailable", when the refresh for %s breaks down late', async (_name, path, call) => {
+    const outcome = expect(call()).rejects.toMatchObject({ status: 401 });
+    (await request(path)).answer.resolve(answerOf(401));
+    const refresh = await request('/auth/refresh');
+    await signIn('token-b');
+
+    refresh.answer.resolve(answerOf(503));
+    await outcome;
+
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it('leaves the CSRF token alone when it is the look at the session after a wait for another tab', async () => {
+    const locks = new FakeLockManager();
+    const asked = vi.spyOn(locks, 'request');
+    vi.stubGlobal('navigator', { locks });
+    const otherTab = deferred<void>();
+    void locks.request('become-session-refresh', {}, () => otherTab.promise);
+    const outcome = expect(api.getProjects()).rejects.toMatchObject({ status: 401 });
+    (await request('/projects')).answer.resolve(answerOf(401));
+    // The other tab's request, one that takes only a free lock, and the one that waits.
+    await vi.waitFor(() => expect(asked).toHaveBeenCalledTimes(3));
+    otherTab.resolve();
+    const look = await request('/auth/me');
+    await signIn('token-b');
+
+    look.answer.resolve(answerOf(200, 'token-a'));
+    await outcome;
+
+    expect(await tokenOfNextWrite()).toBe('token-b');
   });
 
   it('does not decide over a request of the new session, which gets a refresh of its own', async () => {
