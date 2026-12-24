@@ -197,8 +197,9 @@ jobs:
       - name: Build and start the frontend image
         id: web
         if: ${{ !cancelled() }}
+        timeout-minutes: 15
         run: |
-          docker build --quiet -t become-frontend-dast frontend > dast-out/web-build.log 2>&1 \
+          { scripts/ci/pull-base-images.sh frontend/Dockerfile && docker build --quiet -t become-frontend-dast frontend; } > dast-out/web-build.log 2>&1 \
             || { echo "the frontend image did not build"; exit 1; }
           docker run -d --rm --name become-frontend-dast -p 127.0.0.1:8081:8080 become-frontend-dast \
             > dast-out/web-run.log 2>&1 || { echo "the frontend image did not start"; exit 1; }

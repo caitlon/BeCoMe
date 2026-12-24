@@ -24,12 +24,14 @@ needs_timeout = pytest.mark.skipif(
     shutil.which("timeout") is None, reason="the pull runs through the host's `timeout`"
 )
 
-# `docker info` prints $STUB_MIRRORS and `docker exec` succeeds from call $STUB_READY_AT on.
+# `docker info` prints $STUB_MIRRORS, `docker exec` succeeds from call $STUB_READY_AT on and
+# `docker pull` from call $STUB_PULL_AT on.
 DOCKER_STUB = """#!/bin/sh
 echo "docker $*" >> "$STUB_LOG"
 case "$1" in
   info) echo "$STUB_MIRRORS" ;;
   exec) [ "$(grep -c '^docker exec' "$STUB_LOG")" -ge "$STUB_READY_AT" ] ;;
+  pull) [ "$(grep -c '^docker pull' "$STUB_LOG")" -ge "$STUB_PULL_AT" ] ;;
   logs) echo "the last words of the server" ;;
   run) exit "${STUB_RUN_EXIT:-0}" ;;
 esac
@@ -56,6 +58,7 @@ def stub_env(tmp_path: Path) -> dict[str, str]:
         "STUB_LOG": str(tmp_path / "calls.log"),
         "STUB_MIRRORS": f'["{MIRROR}/"]',
         "STUB_READY_AT": "1",
+        "STUB_PULL_AT": "1",
         "DOCKER_DAEMON_CONFIG": str(tmp_path / "docker" / "daemon.json"),
     }
     for name in STUBS:
@@ -123,13 +126,15 @@ def test_daemon_that_ignores_the_mirror_fails_the_step(stub_env: dict[str, str])
 @needs_timeout
 def test_postgres_is_pulled_started_and_waited_for(stub_env: dict[str, str]) -> None:
     """GIVEN a server that answers the third time, WHEN starting it, THEN the script waits for it."""
-    result = _run({**stub_env, "STUB_READY_AT": "3"}, "start-postgres.sh", "postgres:x", "some_db")
+    env = {**stub_env, "STUB_READY_AT": "3"}
+    result = _run(env, "start-postgres.sh", "postgres:x@sha256:abc", "some_db")
 
     assert result.returncode == 0, result.stderr
-    pull, run, *checks = _calls(stub_env)
-    assert pull == "docker pull postgres:x"
+    pull, tag, run, *checks = _calls(stub_env)
+    assert pull == "docker pull postgres:x@sha256:abc"
+    assert tag == "docker tag postgres:x@sha256:abc postgres:x"
     assert run.startswith("docker run -d ")
-    assert run.endswith(" postgres:x")
+    assert run.endswith(" --pull never postgres:x")
     assert "-p 5432:5432" in run
     assert "POSTGRES_DB=some_db" in run
     assert len(checks) == 3
@@ -144,6 +149,61 @@ def test_postgres_that_never_answers_fails_with_its_log(stub_env: dict[str, str]
     assert result.returncode == 1
     assert "did not answer" in result.stderr
     assert "the last words of the server" in result.stderr
+
+
+@needs_timeout
+def test_official_image_comes_from_the_second_registry_when_the_first_refuses(
+    stub_env: dict[str, str],
+) -> None:
+    """GIVEN a registry that refuses, WHEN pulling an official image, THEN the next attempt asks
+    the other registry and the image gets its plain name."""
+    result = _run({**stub_env, "STUB_PULL_AT": "2"}, "pull-image.sh", "postgres:x@sha256:abc")
+
+    assert result.returncode == 0, result.stderr
+    other = "public.ecr.aws/docker/library/postgres:x@sha256:abc"
+    assert _calls(stub_env) == [
+        "docker pull postgres:x@sha256:abc",
+        f"docker pull {other}",
+        f"docker tag {other} postgres:x",
+    ]
+
+
+@needs_timeout
+def test_image_with_an_owner_is_retried_under_its_own_name(stub_env: dict[str, str]) -> None:
+    """GIVEN a registry that refuses twice, WHEN pulling an image that is not an official one,
+    THEN every attempt asks for the same name and nothing is tagged."""
+    result = _run({**stub_env, "STUB_PULL_AT": "3"}, "pull-image.sh", "owner/name:x")
+
+    assert result.returncode == 0, result.stderr
+    assert _calls(stub_env) == ["docker pull owner/name:x"] * 3
+
+
+@needs_timeout
+def test_base_images_of_a_dockerfile_are_pulled_once_each(
+    stub_env: dict[str, str], tmp_path: Path
+) -> None:
+    """GIVEN a Dockerfile with a repeated base, WHEN pulling its bases, THEN each comes once, and
+    an image named only by COPY --from is left to the build."""
+    dockerfile = tmp_path / "Dockerfile"
+    dockerfile.write_text(
+        "FROM b:1 AS build\nCOPY --from=ghcr.io/x/y /z /z\nFROM o/a:2@sha256:abc\nFROM b:1 AS run\n",
+        encoding="utf-8",
+    )
+
+    result = _run(stub_env, "pull-base-images.sh", str(dockerfile))
+
+    assert result.returncode == 0, result.stderr
+    pulls = [call for call in _calls(stub_env) if call.startswith("docker pull")]
+    assert pulls == ["docker pull b:1", "docker pull o/a:2@sha256:abc"]
+
+
+def test_python_job_pulls_the_image_the_origin_lock_tests_run() -> None:
+    """GIVEN the job of the Python tests, WHEN reading its pull step, THEN it names their image."""
+    tests = (ROOT / "tests/integration/test_frontend_origin_lock.py").read_text(encoding="utf-8")
+    [image] = re.findall(r'^_NGINX_IMAGE = "(.+)"$', tests, re.MULTILINE)
+    steps = _jobs(ROOT / ".github" / "workflows" / "ci.yml")["python-tests"]["steps"]
+
+    assert f"scripts/ci/pull-image.sh {image}" in [step.get("run") for step in steps]
 
 
 def _jobs(workflow: Path) -> dict[str, Any]:
@@ -166,7 +226,7 @@ def test_the_mirror_is_set_before_the_first_docker_hub_image() -> None:
     """GIVEN the jobs that use a Docker Hub image, WHEN reading their steps, THEN each sets the
     mirror first."""
     uses_an_image = re.compile(
-        r"start-postgres\.sh|/pull-image\.sh|docker (?:build|buildx|compose|pull|run)"
+        r"start-postgres\.sh|/pull-(?:base-)?images?\.sh|docker (?:build|buildx|compose|pull|run)"
         r"|check-prerender\.sh --docker|pytest tests/unit/"
     )
     found = set()

@@ -20,7 +20,7 @@ container=become-postgres
 
 docker run -d --name "$container" -p 5432:5432 \
   -e POSTGRES_USER=become -e POSTGRES_PASSWORD=become -e POSTGRES_DB="$database" \
-  "$image" > /dev/null
+  --pull never "${image%@*}" > /dev/null
 
 # Asked over TCP: while the image initialises the database it runs a temporary server that
 # listens on the Unix socket only, and that one would pass a check without a host.

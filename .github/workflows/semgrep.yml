@@ -59,7 +59,7 @@ jobs:
         run: scripts/ci/docker-mirror.sh
 
       - name: Pull the Semgrep image
-        timeout-minutes: 14
+        timeout-minutes: 15
         run: scripts/ci/pull-image.sh "$SEMGREP_IMAGE"
 
       # The image runs from a step and is no job `container:`, because GitHub pulls that one

@@ -216,7 +216,7 @@ def _pull_step_limits(workflow: Path) -> list[tuple[str, int, int]]:
     """Return the name, the `timeout-minutes` and the job's limit of every step that pulls."""
     yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
     jobs: dict[str, Any] = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
-    pulls = re.compile(r"/pull-image\.sh|playwright-image\.sh pull|start-postgres\.sh")
+    pulls = re.compile(r"/pull-(?:base-)?images?\.sh|playwright-image\.sh pull|start-postgres\.sh")
     return [
         (step["name"], step["timeout-minutes"], job["timeout-minutes"])
         for job in jobs.values()
@@ -236,7 +236,13 @@ def test_header_comment_states_the_computed_worst_case() -> None:
 
 @pytest.mark.parametrize(
     ("workflow_name", "pulls"),
-    [("ci.yml", 3), ("dast.yml", 1), ("regen-snapshots.yml", 2), ("semgrep.yml", 1)],
+    [
+        ("ci.yml", 5),
+        ("dast.yml", 2),
+        ("image-scan.yml", 1),
+        ("regen-snapshots.yml", 2),
+        ("semgrep.yml", 1),
+    ],
 )
 def test_default_worst_case_fits_the_workflow_step_and_job_limits(
     workflow_name: str, pulls: int

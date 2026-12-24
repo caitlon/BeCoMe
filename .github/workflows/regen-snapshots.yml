@@ -87,7 +87,7 @@ jobs:
           cache: 'false'
 
       - name: Pull Playwright image
-        timeout-minutes: 14
+        timeout-minutes: 15
         run: scripts/ci/playwright-image.sh pull
 
       - name: Start API server

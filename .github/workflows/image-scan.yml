@@ -74,9 +74,14 @@ jobs:
       - name: Read Docker Hub images through a mirror
         run: scripts/ci/docker-mirror.sh
 
-      # --pull fetches the current base image, the one Railway's next build would get, rather
-      # than whatever the runner happens to cache. Through the mirror a tag that has just moved
-      # can come a little later.
+      # The current base images, the ones Railway's next build would get, rather than whatever
+      # the runner happens to cache. A tag that has just moved can come a little later.
+      - name: Pull the base images
+        timeout-minutes: 15
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: scripts/ci/pull-base-images.sh "$DOCKERFILE"
+
       - name: Build the image
         env:
           CONTEXT: ${{ matrix.context }}
@@ -86,7 +91,7 @@ jobs:
         run: |
           args=()
           if [ -n "$BUILD_ARGS" ]; then args+=(--build-arg "$BUILD_ARGS"); fi
-          docker build --pull "${args[@]}" -f "$DOCKERFILE" -t "$IMAGE" "$CONTEXT"
+          docker build "${args[@]}" -f "$DOCKERFILE" -t "$IMAGE" "$CONTEXT"
 
       # Trivy runs from its release image pinned by digest, not through aquasecurity/trivy-action:
       # the action's tags were hijacked in March 2026, and a digest cannot be moved. To update,
