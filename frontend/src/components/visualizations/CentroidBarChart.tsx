@@ -47,12 +47,11 @@ interface ChartDataItem {
 function CustomTooltip({
   active,
   payload,
-  t,
 }: {
   readonly active?: boolean;
   readonly payload?: Array<{ payload: ChartDataItem }>;
-  readonly t: (key: string) => string;
 }) {
+  const { t } = useTranslation();
   if (!active || !payload?.length) return null;
 
   const data = payload[0].payload;
@@ -180,7 +179,7 @@ export function CentroidBarChart({
           />
 
           <Tooltip
-            content={<CustomTooltip t={tCommon} />}
+            content={<CustomTooltip />}
           />
 
           <ReferenceLine

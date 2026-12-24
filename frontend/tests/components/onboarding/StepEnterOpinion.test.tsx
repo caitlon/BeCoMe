@@ -4,7 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import { StepEnterOpinion } from '@/components/onboarding/StepEnterOpinion';
 
-vi.mock('framer-motion', () => framerMotionMock);
+// The shared mock drops `animate`, which is where the preview gets its points from.
+vi.mock('framer-motion', () => ({
+  ...framerMotionMock,
+  motion: {
+    ...framerMotionMock.motion,
+    polygon: ({ animate }: { animate: { points: string } }) => <polygon points={animate.points} />,
+  },
+}));
 
 describe('StepEnterOpinion', () => {
   it('renders 3 number inputs', () => {
@@ -33,9 +40,8 @@ describe('StepEnterOpinion', () => {
   it('shows valid triangle when lower <= peak <= upper', () => {
     const { container } = render(<StepEnterOpinion />);
 
-    // With defaults 30, 50, 70, the triangle should render (polygon present)
-    const polygon = container.querySelector('polygon');
-    expect(polygon).toBeInTheDocument();
+    // 30, 50 and 70 on an axis of 260 units that starts at 20, with the base at 100 and the peak at 25
+    expect(container.querySelector('polygon')).toHaveAttribute('points', '98,100 150,25 202,100');
   });
 
   it('shows error text when triangle is invalid (lower > peak)', async () => {
