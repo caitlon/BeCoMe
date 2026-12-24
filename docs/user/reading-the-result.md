@@ -73,7 +73,8 @@ scale runs 0 to 100 with no unit is read as an agreement scale. Experts enter tr
 scale as usual: 0 is strongly disagree, 25 rather disagree, 50 neutral, 75 rather agree and 100
 strongly agree.
 
-The compromise is rounded to the nearest of those five positions. Under the best compromise, the
+The compromise is rounded to the nearest of those five positions; when its centroid lies exactly
+between two of them, the lower one is taken. Under the best compromise, the
 result screen shows an **Agreement verdict** block with the position in words, such as "Rather
 agree", and one recommendation sentence for it. The four figures and the chart are the same as in
 any other project.
