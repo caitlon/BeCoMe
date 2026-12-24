@@ -21,6 +21,8 @@ _JPEG_MARKER: Final = re.compile(rb"\xff[^\x00\xff]")
 # Inside a scan the restart markers D0-D7 belong to the data too.
 _JPEG_SCAN_END: Final = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 _JPEG_SOS: Final = 0xDA
+# TEM, the restart markers and a second SOI have no length and no data behind them.
+_JPEG_BARE_MARKERS: Final = frozenset({0x01, *range(0xD0, 0xD9)})
 # A progressive file has about 10 scans. Each one goes over the whole canvas again, so 5 MB of
 # tiny scans would decode for minutes; 100 of them take about 1 s at the pixel limit.
 _JPEG_MAX_SCANS: Final = 100
@@ -94,6 +96,8 @@ def orientation_to_apply(content: bytes, content_type: str) -> int:
             if content_type != "image/jpeg" and getattr(image, "is_animated", False):
                 return 1
             raw = image.info.get("exif", b"")
+    except MemoryError:
+        raise
     except Exception as error:  # Pillow raises many unrelated types on a damaged file
         raise UnreadableImageError("The image header cannot be parsed") from error
     orientation: int = 1
@@ -140,17 +144,21 @@ def _turn(content: bytes, orientation: int) -> bytes:
 def _jpeg_segments(content: bytes) -> Iterator[tuple[int, int, int]]:
     """Yield the code, start and end of each segment up to the end marker, scans with their data."""
     position = 2
+    scans = 0
     while marker := _JPEG_MARKER.search(content, position):
         code = content[marker.start() + 1]
         position = marker.end()
         if code == 0xD9:
             return
-        if code == 0x01 or 0xD0 <= code <= 0xD8:  # markers without a length
+        if code in _JPEG_BARE_MARKERS:
             continue
         end = position + int.from_bytes(content[position : position + 2])
         if not position + 2 <= end <= len(content):
             raise UnreadableImageError("A JPEG segment runs past the file")
         if code == _JPEG_SOS:
+            scans += 1
+            if scans > _JPEG_MAX_SCANS:
+                raise UnreadableImageError("A JPEG file with too many scans")
             scan_end = _JPEG_SCAN_END.search(content, end)
             end = scan_end.start() if scan_end else len(content)
         yield code, marker.start(), end
@@ -181,8 +189,6 @@ def _jpeg(content: bytes) -> bytes:
             kept.append(code)
         else:
             output += _jpeg_app(code, content[start + 4 : end])
-    if kept.count(_JPEG_SOS) > _JPEG_MAX_SCANS:
-        raise UnreadableImageError("A JPEG file with too many scans")
     if _JPEG_SOS not in kept or sum(code in _JPEG_SOF for code in kept) != 1:
         raise UnreadableImageError("A JPEG file without one picture")
     return bytes(output + b"\xff\xd9")

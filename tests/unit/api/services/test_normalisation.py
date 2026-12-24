@@ -77,6 +77,8 @@ def _jpeg(image: Image.Image | None = None, orientation: int = 1, **options: obj
     options |= {"exif": _exif(orientation), "xmp": MARK, "comment": MARK, "icc_profile": ICC}
     content = _save(image or _picture(), "JPEG", quality=95, subsampling=0, **options)
     extra = _segment(0xED, b"Photoshop 3.0\0" + MARK) + _segment(0xEB, MARK)
+    # The same codes as the blocks that stay, with other names in them.
+    extra += _segment(0xE0, b"JFXX\0" + MARK) + _segment(0xE2, b"MPF\0" + MARK)
     return content[:2] + extra + content[2:] + MARK
 
 
@@ -295,11 +297,13 @@ class TestOrientation:
         # THEN
         assert together == [1, 1, 1]
 
-    def test_running_out_of_memory_is_not_a_damaged_file(self, monkeypatch):
-        monkeypatch.setattr(ImageOps, "exif_transpose", MagicMock(side_effect=MemoryError))
+    @pytest.mark.parametrize("step", [(Image, "open"), (ImageOps, "exif_transpose")])
+    def test_running_out_of_memory_is_not_a_damaged_file(self, monkeypatch, step):
+        content = _save(_picture(), "JPEG", exif=_exif(6))
+        monkeypatch.setattr(*step, MagicMock(side_effect=MemoryError))
 
         with pytest.raises(MemoryError):
-            normalise_image(_save(_picture(), "JPEG", exif=_exif(6)), JPEG)
+            normalise_image(content, JPEG)
 
     @pytest.mark.parametrize(
         ("mode", "options"),

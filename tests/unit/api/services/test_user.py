@@ -326,6 +326,40 @@ class TestUserServiceReplacePhotoKey:
         assert [c[0] for c in mock_session.method_calls if c[0] in writes] == writes
 
     @pytest.mark.parametrize(
+        ("expected_key", "replaced_key"), [("old.jpg", "old.jpg"), ("other.jpg", None)]
+    )
+    def test_with_an_expected_key_replaces_that_photo_only(self, expected_key, replaced_key):
+        """A row that holds another key by now is left alone."""
+        # GIVEN
+        user = _account("old.jpg")
+        mock_session = MagicMock()
+        mock_session.exec.return_value.first.return_value = user
+
+        # WHEN
+        replaced = UserService(mock_session).replace_photo_key(
+            user.id, "new.jpg", expected_key=expected_key
+        )
+
+        # THEN
+        assert (replaced and replaced.previous_key) == replaced_key
+        assert user.photo_url == ("new.jpg" if replaced_key else "old.jpg")
+        assert mock_session.commit.called == bool(replaced_key)
+        assert mock_session.rollback.called != bool(replaced_key)
+
+    def test_a_gone_account_releases_the_transaction(self):
+        """A locked read that finds no row ends with a rollback and None."""
+        # GIVEN
+        mock_session = MagicMock()
+        mock_session.exec.return_value.first.return_value = None
+
+        # WHEN
+        replaced = UserService(mock_session).replace_photo_key(uuid4(), "new.jpg")
+
+        # THEN
+        assert replaced is None
+        mock_session.rollback.assert_called_once()
+
+    @pytest.mark.parametrize(
         ("photo_key", "outcome"),
         [(None, does_not_raise()), ("new.jpg", pytest.raises(OperationalError))],
     )
@@ -346,7 +380,8 @@ class TestUserServiceReplacePhotoKey:
         # GIVEN
         mock_session, cache = MagicMock(), MagicMock()
         lost = OperationalError("COMMIT", {}, Exception("lost"))
-        mock_session.exec.return_value.first.side_effect = [_account("old.jpg"), lost]
+        unread = OperationalError("SELECT", {}, Exception("still lost"))
+        mock_session.exec.return_value.first.side_effect = [_account("old.jpg"), unread]
         mock_session.commit.side_effect = lost
         user_id = uuid4()
 
