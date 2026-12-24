@@ -137,45 +137,54 @@ def _turn(content: bytes, orientation: int) -> bytes:
     return turned
 
 
-def _jpeg(content: bytes) -> bytes:
-    """Copy the segments of the first picture up to its end marker."""
-    if not content.startswith(b"\xff\xd8"):
-        raise UnreadableImageError("Not a JPEG file")
-    output = bytearray(b"\xff\xd8")
-    kept: set[int] = set()
-    scans = 0
+def _jpeg_segments(content: bytes) -> Iterator[tuple[int, int, int]]:
+    """Yield the code, start and end of each segment up to the end marker, scans with their data."""
     position = 2
     while marker := _JPEG_MARKER.search(content, position):
         code = content[marker.start() + 1]
         position = marker.end()
         if code == 0xD9:
-            break
+            return
         if code == 0x01 or 0xD0 <= code <= 0xD8:  # markers without a length
             continue
         end = position + int.from_bytes(content[position : position + 2])
         if not position + 2 <= end <= len(content):
             raise UnreadableImageError("A JPEG segment runs past the file")
         if code == _JPEG_SOS:
-            scans += 1
-            if scans > _JPEG_MAX_SCANS:
-                raise UnreadableImageError("A JPEG file with too many scans")
             scan_end = _JPEG_SCAN_END.search(content, end)
             end = scan_end.start() if scan_end else len(content)
-        if code in _JPEG_SOF and kept & _JPEG_SOF:
-            raise UnreadableImageError("A JPEG file with a second frame header")
-        if code in _JPEG_KEPT:
-            output += content[marker.start() : end]
-            kept.add(code)
-        elif (name := _JPEG_KEPT_APPS.get(code)) and content.startswith(name, position + 2, end):
-            payload = content[position + 2 : end]
-            if code == 0xE0:  # JFIF without its thumbnail
-                payload = payload[:12].ljust(12, b"\0") + b"\0\0"
-            elif code == 0xEE:  # Adobe at its own size
-                payload = payload[:12]
-            output += bytes((0xFF, code)) + (len(payload) + 2).to_bytes(2) + payload
+        yield code, marker.start(), end
         position = end
-    if _JPEG_SOS not in kept or not kept & _JPEG_SOF:
-        raise UnreadableImageError("A JPEG file without a picture")
+
+
+def _jpeg_app(code: int, payload: bytes) -> bytes:
+    """Return an APP segment without what is not part of the picture, or nothing."""
+    name = _JPEG_KEPT_APPS.get(code)
+    if name is None or not payload.startswith(name):
+        return b""
+    if code == 0xE0:  # JFIF without its thumbnail
+        payload = payload[:12].ljust(12, b"\0") + b"\0\0"
+    elif code == 0xEE:  # Adobe at its own size
+        payload = payload[:12]
+    return bytes((0xFF, code)) + (len(payload) + 2).to_bytes(2) + payload
+
+
+def _jpeg(content: bytes) -> bytes:
+    """Copy the segments of the first picture up to its end marker."""
+    if not content.startswith(b"\xff\xd8"):
+        raise UnreadableImageError("Not a JPEG file")
+    output = bytearray(b"\xff\xd8")
+    kept: list[int] = []
+    for code, start, end in _jpeg_segments(content):
+        if code in _JPEG_KEPT:
+            output += content[start:end]
+            kept.append(code)
+        else:
+            output += _jpeg_app(code, content[start + 4 : end])
+    if kept.count(_JPEG_SOS) > _JPEG_MAX_SCANS:
+        raise UnreadableImageError("A JPEG file with too many scans")
+    if _JPEG_SOS not in kept or sum(code in _JPEG_SOF for code in kept) != 1:
+        raise UnreadableImageError("A JPEG file without one picture")
     return bytes(output + b"\xff\xd9")
 
 
@@ -218,31 +227,40 @@ def _gif(content: bytes) -> bytes:
     output = bytearray(content[:position])
     control = b""
     images = 0
-    while position < len(content) and content[position] != _GIF_TRAILER:
-        if content[position] == _GIF_IMAGE and position + 10 <= len(content):
-            # The descriptor, the local colour table and the LZW code size, then the data.
-            end = _gif_sub_blocks(content, position + 11 + _gif_colour_table(content[position + 9]))
-            output += control + content[position:end]
+    for label, start, end in _gif_blocks(content, position):
+        if label is None:
+            output += control + content[start:end]
             control = b""
             images += 1
-        elif content[position] == _GIF_EXTENSION and position + 2 <= len(content):
-            label = content[position + 1]
-            end = _gif_sub_blocks(content, position + 2)
-            if label == _GIF_CONTROL and content[position + 2] == 4:
-                control = content[position : position + 7] + b"\0"
-            elif label == _GIF_PLAIN_TEXT:
-                control = b""  # it belonged to the text that goes
-            elif label == _GIF_APPLICATION:
-                if content[position + 2 : position + 14] == b"\x0b" + _GIF_PROFILE_APP:
-                    output += content[position:end]
-                else:
-                    output += _gif_loop(content[position + 2 : end])
-        else:
-            break  # not a whole block: viewers end the picture here
-        position = end
+        elif label == _GIF_CONTROL and content[start + 2] == 4:
+            control = content[start : start + 7] + b"\0"
+        elif label == _GIF_PLAIN_TEXT:
+            control = b""  # it belonged to the text that goes
+        elif label == _GIF_APPLICATION:
+            output += _gif_application(content[start + 2 : end])
     if not images:
         raise UnreadableImageError("A GIF file without a picture")
     return bytes(output) + bytes((_GIF_TRAILER,))
+
+
+def _gif_blocks(content: bytes, position: int) -> Iterator[tuple[int | None, int, int]]:
+    """Yield the label of each extension, None for an image, with the start and end of the block.
+
+    The walk ends at the trailer, or at data that is no whole block, where viewers end too.
+    """
+    while position < len(content):
+        start, introducer = position, content[position]
+        label = None
+        if introducer == _GIF_IMAGE and start + 10 <= len(content):
+            # The descriptor, the local colour table and the LZW code size, then the data.
+            position = start + 11 + _gif_colour_table(content[start + 9])
+        elif introducer == _GIF_EXTENSION and start + 2 <= len(content):
+            label = content[start + 1]
+            position = start + 2
+        else:
+            return
+        position = _gif_sub_blocks(content, position)
+        yield label, start, position
 
 
 def _gif_colour_table(flags: int) -> int:
@@ -260,9 +278,13 @@ def _gif_sub_blocks(content: bytes, position: int) -> int:
     return position + 1
 
 
-def _gif_loop(blocks: bytes) -> bytes:
-    """Rebuild the loop count from the sub-blocks of an application extension, if it is one."""
-    if blocks[0] != 11 or blocks[1:12] not in _GIF_LOOPING_APPS:
+def _gif_application(blocks: bytes) -> bytes:
+    """Return the application extension of these sub-blocks: a colour profile or a loop count."""
+    if blocks[0] != 11:
+        return b""
+    if blocks[1:12] == _GIF_PROFILE_APP:
+        return b"\x21\xff" + blocks
+    if blocks[1:12] not in _GIF_LOOPING_APPS:
         return b""
     position = 12
     while size := blocks[position]:
