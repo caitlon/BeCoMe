@@ -65,16 +65,6 @@ export function getTurnstileSiteKey(): string {
   return import.meta.env.VITE_TURNSTILE_SITE_KEY ?? "";
 }
 
-/**
- * Whether a form must hold a token before it may be submitted.
- *
- * Read at render time rather than at module load so a build without a sitekey stays a
- * first-class path instead of something baked in at import.
- */
-export function isTurnstileRequired(): boolean {
-  return getTurnstileSiteKey() !== "";
-}
-
 let scriptLoad: Promise<TurnstileApi> | null = null;
 
 /**

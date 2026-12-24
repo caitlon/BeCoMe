@@ -428,28 +428,6 @@ describe('Login', () => {
       vi.unstubAllEnvs();
     });
 
-    it('renders the widget for the login action and keeps submit disabled until it mints a token', async () => {
-      vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
-      const user = userEvent.setup();
-      render(<Login />);
-
-      await user.type(getEmailInput(), 'test@example.com');
-      await user.type(getPasswordInput(), 'password123');
-
-      // The exact defect this guards: a widget rendered under the wrong action (or
-      // none at all) mints a token the API refuses as action_mismatch, so the
-      // literal action string reaching the widget is what this asserts.
-      const mintButton = screen.getByRole('button', { name: /mint login token/i });
-      const submitButton = screen.getByRole('button', { name: /sign in/i });
-      expect(submitButton).toBeDisabled();
-
-      await user.click(submitButton);
-      expect(mockLogin).not.toHaveBeenCalled();
-
-      await user.click(mintButton);
-      await waitFor(() => expect(submitButton).not.toBeDisabled());
-    });
-
     it('does not read a refused bot check as an unverified account', async () => {
       // The defect this guards: both refusals are 403 on this route, and claiming
       // every 403 as the unverified case meant that during a siteverify outage -

@@ -23,21 +23,19 @@ describe('lib/turnstile', () => {
     document.querySelectorAll('script').forEach((el) => el.remove());
   });
 
-  describe('getTurnstileSiteKey / isTurnstileRequired', () => {
-    it('reports no sitekey and no requirement when the build was given none', async () => {
+  describe('getTurnstileSiteKey', () => {
+    it('reports no sitekey when the build was given none', async () => {
       vi.stubEnv('VITE_TURNSTILE_SITE_KEY', '');
-      const { getTurnstileSiteKey, isTurnstileRequired } = await import('@/lib/turnstile');
+      const { getTurnstileSiteKey } = await import('@/lib/turnstile');
 
       expect(getTurnstileSiteKey()).toBe('');
-      expect(isTurnstileRequired()).toBe(false);
     });
 
     it('reports the configured sitekey and that a token is required', async () => {
       vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'site-key-123');
-      const { getTurnstileSiteKey, isTurnstileRequired } = await import('@/lib/turnstile');
+      const { getTurnstileSiteKey } = await import('@/lib/turnstile');
 
       expect(getTurnstileSiteKey()).toBe('site-key-123');
-      expect(isTurnstileRequired()).toBe(true);
     });
   });
 

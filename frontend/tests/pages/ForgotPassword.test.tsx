@@ -219,27 +219,6 @@ describe('ForgotPassword', () => {
       vi.unstubAllEnvs();
     });
 
-    it('renders the widget for the password_reset action and keeps submit disabled until it mints a token', async () => {
-      vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
-      const user = userEvent.setup();
-      render(<ForgotPassword />);
-
-      await user.type(getEmailInput(), 'user@example.com');
-
-      // The exact defect this guards: a widget rendered under the wrong action (or
-      // none) mints a token the API refuses as action_mismatch. ForgotPassword posts
-      // to /auth/forgot-password, which the backend guards with "password_reset".
-      const mintButton = screen.getByRole('button', { name: /mint password_reset token/i });
-      const submitButton = getSubmitButton();
-      expect(submitButton).toBeDisabled();
-
-      await user.click(submitButton);
-      expect(mockForgotPassword).not.toHaveBeenCalled();
-
-      await user.click(mintButton);
-      await waitFor(() => expect(submitButton).not.toBeDisabled());
-    });
-
     it('sends the minted token and leaves no widget behind when the attempt fails', async () => {
       vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
       mockForgotPassword.mockRejectedValueOnce(new Error('boom'));
@@ -316,9 +295,8 @@ describe('ForgotPassword', () => {
       await waitFor(() => expect(mockForgotPassword).toHaveBeenCalled());
 
       // The bot check runs before the limiter, so its token is already spent: the
-      // widget is reset and the submit button locks until it mints a fresh one.
+      // widget is reset to mint a fresh one.
       await waitFor(() => expect(mockTurnstileReset).toHaveBeenCalled());
-      await waitFor(() => expect(getSubmitButton()).toBeDisabled());
       expect(screen.queryByText(/reset link is on its way/i)).not.toBeInTheDocument();
       expect(
         screen.getByRole('button', { name: /mint password_reset token/i })

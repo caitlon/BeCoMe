@@ -75,11 +75,12 @@ const signInButton = (page: Page) => page.getByRole('button', { name: 'Sign In' 
 test.describe('The sign-in form with the bot check', () => {
   test('sends one request with the token once there is one', async ({ page }) => {
     const tokens = await openFilledForm(page);
-    await expect(signInButton(page)).toBeDisabled();
+    await signInButton(page).click();
+    await expect(page.getByRole('button', { name: 'Signing in...' })).toBeVisible();
     await page.getByPlaceholder('Enter your password').press('Enter');
+    expect(tokens).toEqual([]);
 
     await mint(page, 'e2e-token');
-    await signInButton(page).click();
 
     await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
     await expect(page).toHaveURL(`${app.origin}/projects`);
@@ -89,10 +90,16 @@ test.describe('The sign-in form with the bot check', () => {
   test('says so and sends nothing when the check fails', async ({ page }) => {
     const tokens = await openFilledForm(page);
 
+    await signInButton(page).click();
+    await expect(page.getByRole('button', { name: 'Signing in...' })).toBeVisible();
+
     await failWidget(page);
 
-    await expect(page.getByRole('alert')).toHaveText("We couldn't confirm you are human. Reload the page and try again.");
-    await expect(signInButton(page)).toBeDisabled();
+    // The widget's own line says the same, so the toast is looked for among the list items.
+    await expect(
+      page.getByRole('listitem').filter({ hasText: "We couldn't confirm you are human. Try again" }),
+    ).toBeVisible();
+    await expect(signInButton(page)).toBeEnabled();
     expect(tokens).toEqual([]);
   });
 });

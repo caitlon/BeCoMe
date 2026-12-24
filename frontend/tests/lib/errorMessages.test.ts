@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import i18n from '@/i18n';
 import { describeError } from '@/lib/errorMessages';
 import {
   NetworkError,
@@ -8,6 +9,7 @@ import {
   ForbiddenError,
   HttpError,
   TURNSTILE_REFUSED_CODE,
+  TurnstileUnfinishedError,
   CSRF_INVALID_CODE,
   INVALID_CREDENTIALS_CODE,
   DISPOSABLE_EMAIL_DOMAIN_CODE,
@@ -86,6 +88,16 @@ describe('describeError', () => {
       TURNSTILE_REFUSED_CODE
     );
     expect(describeError(refused, t, 'fallback')).toBe('errors.turnstileRefused');
+  });
+
+  it.each([
+    ['late', 'en', 'The check that you are human has not finished yet. If it asks you for something, do that first, then try again.'],
+    ['late', 'cs', 'Ověření, že nejste robot, ještě neskončilo. Pokud po vás něco chce, nejdřív to dokončete a pak to zkuste znovu.'],
+    ['failed', 'en', "We couldn't confirm you are human. Try again, and reload the page if it keeps failing."],
+    ['failed', 'cs', 'Nepodařilo se ověřit, že nejste robot. Zkuste to znovu, a pokud to nepomůže, načtěte stránku znovu.'],
+  ] as const)('says why a %s bot check sent nothing, in %s', (reason, language, message) => {
+    const error = new TurnstileUnfinishedError(reason);
+    expect(describeError(error, i18n.getFixedT(language, 'common'), 'fallback')).toBe(message);
   });
 
   it.each([

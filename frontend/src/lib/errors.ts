@@ -117,6 +117,20 @@ export class StreamIncompleteError extends Error {
 }
 
 /**
+ * A form's request was not sent because the Turnstile widget handed it no token:
+ * "late" when the check was still running after the wait, "failed" when the widget
+ * reported an error or could not be drawn.
+ */
+export class TurnstileUnfinishedError extends Error {
+  readonly kind = 'turnstileUnfinished' as const;
+
+  constructor(public readonly reason: 'late' | 'failed') {
+    super(`No Turnstile token: ${reason}`);
+    this.name = 'TurnstileUnfinishedError';
+  }
+}
+
+/**
  * Base class for any non-2xx HTTP response. Kept as the general fallback.
  *
  * `code` is the API's machine-readable name for this answer, present only on the
