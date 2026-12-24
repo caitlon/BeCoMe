@@ -305,7 +305,6 @@ class TestUnreadable:
             (JPEG, _save(_picture(), "PNG")),
             (JPEG, b"\xff\xd8\xff\xd9"),
             (JPEG, _save(_picture(), "JPEG")[:20] + b"\xff\xdb\xff\xff\0"),
-            (JPEG, _save(_picture(), "JPEG", exif=_exif(6))[:-30]),
             (PNG, _save(_picture(), "PNG")[:-20]),
             (PNG, _save(_picture(), "PNG")[:33]),
             (PNG, _save(_picture(), "PNG")[:33] + b"\xff\xff\xff\xffIDAT"),
@@ -321,6 +320,19 @@ class TestUnreadable:
     def test_a_broken_structure_is_refused(self, content_type, content):
         with pytest.raises(UnreadableImageError):
             normalise_image(content, content_type)
+
+    @pytest.mark.parametrize("orientation", [1, 6])
+    def test_a_jpeg_has_a_limited_number_of_scans(self, orientation):
+        """Every scan decodes the whole canvas again, so their number bounds the time."""
+        # GIVEN a progressive file and its last scan
+        content = _save(_picture(), "JPEG", progressive=True, exif=_exif(orientation))
+        last_scan = content[content.rindex(b"\xff\xda") : -2]
+        missing = 100 - content.count(b"\xff\xda")
+
+        # WHEN/THEN
+        normalise_image(content[:-2] + last_scan * missing + b"\xff\xd9", JPEG)
+        with pytest.raises(UnreadableImageError, match="too many scans"):
+            normalise_image(content[:-2] + last_scan * (missing + 1) + b"\xff\xd9", JPEG)
 
     @pytest.mark.parametrize(
         ("content_type", "content"),

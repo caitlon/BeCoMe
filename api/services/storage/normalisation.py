@@ -19,6 +19,9 @@ _JPEG_MARKER: Final = re.compile(rb"\xff[^\x00\xff]")
 # Inside a scan the restart markers D0-D7 belong to the data too.
 _JPEG_SCAN_END: Final = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 _JPEG_SOS: Final = 0xDA
+# A progressive file has about 10 scans. Each one goes over the whole canvas again, so 5 MB of
+# tiny scans would decode for minutes; 100 of them take about 1 s at the pixel limit.
+_JPEG_MAX_SCANS: Final = 100
 _JPEG_SOF: Final = frozenset(range(0xC0, 0xD0)) - {0xC4, 0xC8, 0xCC}
 # Frame headers, DHT, DAC, DQT, DNL, DRI and SOS.
 _JPEG_KEPT: Final = _JPEG_SOF | {0xC4, 0xCC, 0xDB, 0xDC, 0xDD, _JPEG_SOS}
@@ -59,9 +62,10 @@ def normalise_image(content: bytes, content_type: str) -> bytes:
     if rewrite is None:
         raise UnreadableImageError("No rewrite for this content type")
     orientation = orientation_to_apply(content, content_type)
+    content = rewrite(content)
     if orientation != 1:
-        content = _turn(content, orientation)
-    return rewrite(content)
+        content = rewrite(_turn(content, orientation))
+    return content
 
 
 def orientation_to_apply(content: bytes, content_type: str) -> int:
@@ -92,27 +96,28 @@ def orientation_to_apply(content: bytes, content_type: str) -> int:
 
 
 def _turn(content: bytes, orientation: int) -> bytes:
-    """Decode a still photo, turn its pixels and encode it in its own format."""
+    """Decode a rewritten still photo, turn its pixels and encode it in its own format."""
     output = BytesIO()
     try:
         # One photo at the pixel limit takes about 250 MB at its peak, so they take turns.
         with _DECODE_LOCK, Image.open(BytesIO(content)) as image:
             options: dict[str, Any] = {"icc_profile": image.info.get("icc_profile")}
-            image_format = image.format
-            if isinstance(image, JpegImagePlugin.JpegImageFile):  # MPO included
-                image_format, tables = "JPEG", image.quantization
+            if isinstance(image, JpegImagePlugin.JpegImageFile):
+                tables = image.quantization
                 options["qtables"] = [tables[number] for number in sorted(tables)]
                 options["subsampling"] = JpegImagePlugin.get_sampling(image)
-            elif image_format == "WEBP":
-                lossless = any(name == b"VP8L" for name, _ in _riff_chunks(_webp(content), 12))
-                options |= {"quality": 90, "method": 4, "lossless": lossless, "exact": True}
+            elif image.format == "WEBP":
+                lossless = any(name == b"VP8L" for name, _ in _riff_chunks(content, 12))
+                # For a lossless file the quality is the effort: 20 takes 1.7 s, 80 4.5 s.
+                quality = 20 if lossless else 90
+                options |= {"quality": quality, "method": 4, "lossless": lossless, "exact": True}
             image.load()
             turn = Image.Exif()
             turn[ExifTags.Base.Orientation] = orientation
             image.info["exif"] = turn.tobytes()
             upright = ImageOps.exif_transpose(image)
             upright.info = {k: v for k, v in upright.info.items() if k == "transparency"}
-            upright.save(output, format=image_format, **options)
+            upright.save(output, format=image.format, **options)
     except Exception as error:  # as above
         raise UnreadableImageError("The image cannot be decoded") from error
     return output.getvalue()
@@ -124,6 +129,7 @@ def _jpeg(content: bytes) -> bytes:
         raise UnreadableImageError("Not a JPEG file")
     output = bytearray(b"\xff\xd8")
     kept: set[int] = set()
+    scans = 0
     position = 2
     while marker := _JPEG_MARKER.search(content, position):
         code = content[marker.start() + 1]
@@ -136,6 +142,9 @@ def _jpeg(content: bytes) -> bytes:
         if not position + 2 <= end <= len(content):
             raise UnreadableImageError("A JPEG segment runs past the file")
         if code == _JPEG_SOS:
+            scans += 1
+            if scans > _JPEG_MAX_SCANS:
+                raise UnreadableImageError("A JPEG file with too many scans")
             scan_end = _JPEG_SCAN_END.search(content, end)
             end = scan_end.start() if scan_end else len(content)
         if code in _JPEG_KEPT:
