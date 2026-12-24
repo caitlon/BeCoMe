@@ -14,6 +14,13 @@ import {
 } from "@/components/ui/chart";
 import type { Opinion, CalculationResult } from "@/types/api";
 
+const CHART_COLORS: ChartConfig = {
+  centroid: "hsl(var(--primary))",
+  mean: "hsl(var(--chart-mean))",
+  median: "hsl(var(--chart-median))",
+  compromise: "hsl(var(--primary))",
+};
+
 interface CentroidBarChartProps {
   readonly opinions: Opinion[];
   readonly result: CalculationResult;
@@ -89,27 +96,6 @@ export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarCha
     }));
   }, [opinions]);
 
-  const chartConfig: ChartConfig = {
-    centroid: {
-      label: tCommon("centroidChart.centroidValue"),
-      color: "hsl(var(--primary))",
-    },
-    mean: {
-      label: tCommon("centroidChart.meanLine"),
-      color: "hsl(var(--chart-mean))",
-    },
-    median: {
-      label: tCommon("centroidChart.medianLine"),
-      color: "hsl(var(--chart-median))",
-    },
-    compromise: {
-      label: tCommon("centroidChart.compromiseLine"),
-      // `--primary` already resolves to black in light and white in dark, which is
-      // what the literal pair here spelled out by hand.
-      color: "hsl(var(--primary))",
-    },
-  };
-
   const minCentroid = chartData[0]?.x ?? 0;
   const maxCentroid = chartData[chartData.length - 1]?.x ?? 100;
   const range = maxCentroid - minCentroid;
@@ -131,7 +117,7 @@ export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarCha
           compromise: compromiseC.toFixed(2),
         })}
       </p>
-      <ChartContainer config={chartConfig} className="h-[120px] w-full aspect-auto!">
+      <ChartContainer config={CHART_COLORS} className="h-[120px] w-full aspect-auto!">
         <ScatterChart
           margin={{ top: 12, right: 20, left: 20, bottom: 0 }}
           accessibilityLayer

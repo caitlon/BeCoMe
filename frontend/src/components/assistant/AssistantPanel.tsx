@@ -174,7 +174,6 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
     <Sheet open={open} onOpenChange={onOpenChange} modal={!isDesktop}>
       <SheetContent
         side={isDesktop ? "right" : "bottom"}
-        showCloseButton={false}
         onInteractOutside={(event) => event.preventDefault()}
         onEscapeKeyDown={handleEscape}
         onOpenAutoFocus={(event) => {
