@@ -14,6 +14,7 @@ reason; a stale entry fails too.
 import ast
 import re
 from collections.abc import Iterator
+from functools import cache
 from pathlib import Path
 from textwrap import dedent
 from typing import NamedTuple, get_origin
@@ -165,16 +166,34 @@ class _Raise(NamedTuple):
         return self.raised in (None, "HTTPException")
 
 
+@cache
+def _http_exception_builders() -> frozenset[str]:
+    """Name the functions under api/ that are annotated to return an ``HTTPException``.
+
+    :return: Their names. Raising what one returns is raising an ``HTTPException``.
+    """
+    return frozenset(
+        fn.name
+        for path in API_ROOT.rglob("*.py")
+        for fn in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if isinstance(fn, FUNCTION_NODES)
+        and isinstance(fn.returns, ast.Name)
+        and fn.returns.id == "HTTPException"
+    )
+
+
 def _class_name(expr: ast.expr | None) -> str | None:
     """Name the class an expression names or constructs.
 
     :param expr: ``X``, ``mod.X`` or a call of either.
-    :return: ``X`` when it is written like a class, else None. An all-uppercase name is a
-        constant and may hold an instance.
+    :return: ``X`` when it is written like a class, ``HTTPException`` for a function that
+        builds one, else None. An all-uppercase name is a constant and may hold an instance.
     """
     if isinstance(expr, ast.Call):
         expr = expr.func
     name = getattr(expr, "id", None) or getattr(expr, "attr", None)
+    if name in _http_exception_builders():
+        return "HTTPException"
     return name if name and name[0].isupper() and not name.isupper() else None
 
 
@@ -530,6 +549,7 @@ class TestRoutesThatRaiseHttpExceptionLog:
             ("Refusal = fastapi.HTTPException", True),
             ("Refusal: type[HTTPException] = HTTPException", True),
             ("Refusal, Other = HTTPException, ValueError", True),
+            ("refuse = unauthorized", True),
             ("from fastapi import HTTPException", False),
             ("from fastapi import HTTPException as HTTPException", False),
             ("error = HTTPException(401)", False),
@@ -544,6 +564,24 @@ class TestRoutesThatRaiseHttpExceptionLog:
         found = any(_hides(node, "HTTPException") for node in ast.walk(ast.parse(source)))
 
         assert found is hidden
+
+    @pytest.mark.parametrize(
+        ("source", "raises"),
+        [
+            ("raise unauthorized('no')", True),
+            ("error = current_user.unauthorized('no')", True),
+            ("raise authorized('no')", False),
+        ],
+    )
+    def test_a_function_that_builds_one_counts_as_http_exception(self, source, raises):
+        """
+        GIVEN a line that calls a function
+        WHEN it is searched for an HTTPException
+        THEN a function under api/ annotated to return one counts, and no other does
+        """
+        found = any(_builds_or_raises(n, "HTTPException") for n in ast.walk(ast.parse(source)))
+
+        assert found is raises
 
     def test_every_token_error_is_built_by_the_logging_helper(self):
         """
