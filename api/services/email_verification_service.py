@@ -219,10 +219,13 @@ class EmailVerificationService(BaseService):
     def activate(self, pending: PendingActivation, password: str) -> User:
         """Apply a resolved activation, once its password is restated.
 
+        The caller may have released the connection since the token resolved. It is released
+        here whatever the outcome, because the caches that are asked next can wait for Redis.
+
         :param pending: The resolved token and account, from
             :meth:`resolve_pending_activation`.
         :param password: The plaintext password posted with the link.
-        :return: The now-verified user.
+        :return: The now-verified user, detached from the session.
         :raises VerificationPasswordMismatchError: If the password is not the one the
             token carries.
         :raises InvalidVerificationTokenError: If a concurrent redemption verified the
@@ -233,11 +236,14 @@ class EmailVerificationService(BaseService):
         if not verify_password(password, record.hashed_password):
             raise VerificationPasswordMismatchError(_MISMATCH_MESSAGE)
 
-        self._claim_account(user, record)
-        record.used_at = utc_now()
-        self._session.add(record)
-        self._session.commit()
-        self._session.refresh(user)
+        try:
+            self._claim_account(user, record)
+            record.used_at = utc_now()
+            self._session.add_all((user, record))
+            self._session.commit()
+            self._session.refresh(user)
+        finally:
+            self.release_connection()
 
         # user_cache_ttl_seconds is 60, so without this a user who just activated could
         # keep reading a stale, still-unverified snapshot of their own profile.

@@ -110,13 +110,14 @@ async def get_current_user(
     On a cache hit a transient ``User`` is rebuilt from the cached snapshot and
     the database is not touched. On a miss the user is loaded from the DB and the
     snapshot is cached. Revocation checks run *before* the cache, so token
-    invalidation is unaffected.
+    invalidation is unaffected. The session is closed before the snapshot goes to
+    Redis, so the request holds no connection meanwhile.
 
     :param token: JWT access token.
     :param session: Injected database session (used only on a miss).
     :param store: Revocation store consulted during token validation.
     :param cache: User profile cache.
-    :return: Authenticated ``User`` (transient on a hit, session-bound on a miss).
+    :return: Authenticated ``User`` (transient on a hit, detached on a miss).
     :raises HTTPException: 401 if the token is invalid or the user is not found.
     """
     user_id = _user_id_from_token(token, store)
@@ -136,6 +137,7 @@ async def get_current_user(
         if loaded is None:
             _log_user_missing(user_id)
             raise unauthorized(INVALID_CREDENTIALS_DETAIL)
+        await run_in_threadpool(session.close)
         cache.set(CachedUserData.from_user(loaded), get_settings().user_cache_ttl_seconds)
         user = loaded
 

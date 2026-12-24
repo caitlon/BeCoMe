@@ -24,9 +24,10 @@ from sqlalchemy.pool import QueuePool
 from sqlmodel import Session, func, select
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from api.auth.email_throttle import get_verification_email_throttle
+from api.auth.email_throttle import EmailSendThrottle, get_verification_email_throttle
 from api.auth.login_throttle import (
     LoginThrottle,
+    get_activation_throttle,
     get_current_password_throttle,
     get_login_throttle,
 )
@@ -43,6 +44,7 @@ from api.services.password_reset_service import PasswordResetService
 from api.services.storage.base import ListedObject, StorageService
 from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
+from tests.integration.api.auth.conftest import FakeEmailSender
 from tests.integration.api.conftest import (
     auth_header,
     build_test_app,
@@ -338,49 +340,83 @@ class TestBucketCalls:
         assert calls == [("list", 0), ("delete_many", 0), ("delete", 0)]
 
 
+class _Setup(NamedTuple):
+    """What the requests below need.
+
+    :ivar token: An access token of ``_ADDRESS``.
+    :ivar project: ID of that account's project.
+    :ivar reset: Token of its reset link.
+    :ivar activation: Token of the activation link of ``_PENDING_ADDRESS``.
+    """
+
+    token: str
+    project: str
+    reset: str
+    activation: str
+
+
 class _RedisFlow(NamedTuple):
     """One request that asks Redis after it has read the database.
 
-    :ivar send: Sends the request, given the client, an access token, the ID of the account's
-        project and the token of a reset link.
+    :ivar send: Sends the request.
     :ivar status: The answer.
     :ivar asked: How many times Redis is asked.
     """
 
-    send: Callable[[TestClient, str, str, str], Response]
+    send: Callable[[TestClient, _Setup], Response]
     status: int
     asked: int
 
 
 _NEW_PASSWORD = f"{DEFAULT_TEST_PASSWORD}2"
+_PENDING_ADDRESS = "pending@example.com"
 
 
-def _change_password(client: TestClient, token: str, _project: str, _link: str) -> Response:
+def _change_password(client: TestClient, setup: _Setup) -> Response:
     return client.put(
         "/api/v1/users/me/password",
-        headers=auth_header(token),
+        headers=auth_header(setup.token),
         json={"current_password": DEFAULT_TEST_PASSWORD, "new_password": _NEW_PASSWORD},
     )
 
 
-def _delete_account(client: TestClient, token: str, project: str, _link: str) -> Response:
-    return delete_account(client, token, [{"project_id": project, "action": "delete"}])
+def _delete_account(client: TestClient, setup: _Setup) -> Response:
+    dispositions = [{"project_id": setup.project, "action": "delete"}]
+    return delete_account(client, setup.token, dispositions)
 
 
-def _reset_password(client: TestClient, _token: str, _project: str, link: str) -> Response:
-    return client.post(
-        "/api/v1/auth/reset-password", json={"token": link, "new_password": _NEW_PASSWORD}
-    )
+def _reset_password(client: TestClient, setup: _Setup) -> Response:
+    body = {"token": setup.reset, "new_password": _NEW_PASSWORD}
+    return client.post("/api/v1/auth/reset-password", json=body)
 
 
-def _sign_in(email: str, password: str) -> Callable[..., Response]:
-    def send(client: TestClient, *_unused: str) -> Response:
+def _read_profile(client: TestClient, setup: _Setup) -> Response:
+    return client.get("/api/v1/auth/me", headers=auth_header(setup.token))
+
+
+def _sign_in(email: str, password: str) -> Callable[[TestClient, _Setup | None], Response]:
+    def send(client: TestClient, _setup: _Setup | None) -> Response:
         return client.post("/api/v1/auth/login", data={"username": email, "password": password})
 
     return send
 
 
-_PENDING_ADDRESS = "pending@example.com"
+def _activate(password: str) -> Callable[[TestClient, _Setup], Response]:
+    def send(client: TestClient, setup: _Setup) -> Response:
+        body = {"token": setup.activation, "password": password}
+        return client.post("/api/v1/auth/verify-email", json=body)
+
+    return send
+
+
+def _register(email: str) -> Callable[[TestClient, _Setup], Response]:
+    return lambda client, _setup: register(client, email)
+
+
+def _resend(client: TestClient, _setup: _Setup) -> Response:
+    body = {"email": _PENDING_ADDRESS, "password": DEFAULT_TEST_PASSWORD}
+    return client.post("/api/v1/auth/resend-verification", json=body)
+
 
 _REDIS_FLOWS = {
     "password change": _RedisFlow(_change_password, 204, 5),
@@ -394,6 +430,13 @@ _REDIS_FLOWS = {
     "sign-in, pending account": _RedisFlow(
         _sign_in(_PENDING_ADDRESS, DEFAULT_TEST_PASSWORD), 403, 2
     ),
+    "activation": _RedisFlow(_activate(DEFAULT_TEST_PASSWORD), 200, 4),
+    "activation, wrong password": _RedisFlow(_activate(_NEW_PASSWORD), 403, 3),
+    "registration, free address": _RedisFlow(_register("free@example.com"), 202, 1),
+    "registration, pending address": _RedisFlow(_register(_PENDING_ADDRESS), 202, 1),
+    "registration, taken address": _RedisFlow(_register(_ADDRESS), 202, 1),
+    "resend": _RedisFlow(_resend, 202, 1),
+    "profile not in the cache": _RedisFlow(_read_profile, 200, 1),
 }
 
 
@@ -402,30 +445,46 @@ def test_no_connection_is_held_while_redis_is_asked(
     pool_client, engine, database_url, monkeypatch, flow
 ):
     """The attempts counters, the session store and the user cache can wait for Redis."""
-    # GIVEN an account, a pending one, a reset link and everything that lives in Redis
+    # GIVEN an account, a pending one, a link of each and everything that lives in Redis
     # recording what is held when it is asked
+    sender = FakeEmailSender()
+    pool_client.app.dependency_overrides[get_email_service] = lambda: sender
+    register(pool_client, _PENDING_ADDRESS)
+    activation = sender.verification_calls[-1]["verify_url"].split("token=")[1]
     token = register_and_login(pool_client, _ADDRESS)
     project = create_project(pool_client, token)
-    register(pool_client, _PENDING_ADDRESS)
     with sqlite_engine(database_url) as observer, Session(observer) as session:
-        link = PasswordResetService(session).create_reset_token(_ADDRESS).split("token=")[1]
+        reset = PasswordResetService(session).create_reset_token(_ADDRESS).split("token=")[1]
+    get_user_cache().clear()
     held: list[int] = []
 
     def record(*_args: object) -> bool:
         held.append(engine.pool.checkedout())
         return True
 
-    monkeypatch.setattr(get_user_cache(), "invalidate", record)
+    for method in ("set", "invalidate"):
+        monkeypatch.setattr(get_user_cache(), method, record)
     for method in ("set_user_valid_after", "start_session"):
         monkeypatch.setattr(get_revocation_store(), method, record)
-    throttle = MagicMock(spec=LoginThrottle)
-    for call in (throttle.reserve, throttle.confirm_failure, throttle.release, throttle.reset):
+    attempts = MagicMock(spec=LoginThrottle)
+    mails = MagicMock(spec=EmailSendThrottle)
+    for call in (
+        attempts.reserve,
+        attempts.confirm_failure,
+        attempts.record_failure,
+        attempts.release,
+        attempts.reset,
+        mails.allow,
+        mails.record,
+    ):
         call.side_effect = record
-    for dependency in (get_current_password_throttle, get_login_throttle):
-        pool_client.app.dependency_overrides[dependency] = lambda: throttle
+    overrides = pool_client.app.dependency_overrides
+    for dependency in (get_current_password_throttle, get_login_throttle, get_activation_throttle):
+        overrides[dependency] = lambda: attempts
+    overrides[get_verification_email_throttle] = lambda: mails
 
     # WHEN
-    response = flow.send(pool_client, token, project["id"], link)
+    response = flow.send(pool_client, _Setup(token, project["id"], reset, activation))
 
     # THEN
     assert response.status_code == flow.status
@@ -451,7 +510,38 @@ def test_no_connection_is_held_after_the_account_could_not_be_read(
 
     # WHEN
     with pytest.raises(RuntimeError, match="no answer"):
-        _sign_in(_ADDRESS, DEFAULT_TEST_PASSWORD)(pool_client)
+        _sign_in(_ADDRESS, DEFAULT_TEST_PASSWORD)(pool_client, None)
+
+    # THEN
+    assert held == [0]
+
+
+def test_no_connection_is_held_after_an_activation_could_not_be_written(
+    pool_client, engine, monkeypatch
+):
+    """The activation gives its throttle slot back with the failed transaction closed."""
+    # GIVEN a link, and a commit that fails after the account was written
+    sender = FakeEmailSender()
+    overrides = pool_client.app.dependency_overrides
+    overrides[get_email_service] = lambda: sender
+    register(pool_client, _PENDING_ADDRESS)
+    activation = sender.verification_calls[-1]["verify_url"].split("token=")[1]
+    held: list[int] = []
+
+    def failing_commit(session: Session) -> None:
+        assert engine.pool.checkedout() == 1
+        session.rollback()
+        session.connection()
+        raise RuntimeError("no commit")
+
+    monkeypatch.setattr(Session, "commit", failing_commit)
+    throttle = MagicMock(spec=LoginThrottle)
+    throttle.release.side_effect = lambda _token: held.append(engine.pool.checkedout())
+    overrides[get_activation_throttle] = lambda: throttle
+
+    # WHEN
+    with pytest.raises(RuntimeError, match="no commit"):
+        _activate(DEFAULT_TEST_PASSWORD)(pool_client, _Setup("", "", "", activation))
 
     # THEN
     assert held == [0]

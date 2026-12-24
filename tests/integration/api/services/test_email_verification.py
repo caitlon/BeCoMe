@@ -332,15 +332,16 @@ class TestActivate:
         version had them both write and the later one silently overwrite the earlier.
         The conditional UPDATE makes the database pick.
         """
-        # GIVEN: two links resolved before either is redeemed
+        # GIVEN: two links resolved before either is redeemed, each connection released since
         user = _make_user(session)
+        user_id = user.id
         service = EmailVerificationService(session)
-        first = service.resolve_pending_activation(
-            _token_from_url(service.create_verification_url(user, SUBMITTED))
-        )
-        second = service.resolve_pending_activation(
-            _token_from_url(service.create_verification_url(user, OTHER))
-        )
+        links = [
+            _token_from_url(service.create_verification_url(user, submitted))
+            for submitted in (SUBMITTED, OTHER)
+        ]
+        first, second = (service.resolve_pending_activation(link) for link in links)
+        service.release_connection()
 
         # WHEN
         service.activate(first, SUBMITTED_PASSWORD)
@@ -348,7 +349,7 @@ class TestActivate:
         # THEN: the loser is refused and leaves the winner's credentials in place
         with pytest.raises(InvalidVerificationTokenError):
             service.activate(second, OTHER_PASSWORD)
-        session.refresh(user)
+        user = session.get(User, user_id)
         assert user.hashed_password == SUBMITTED.hashed_password
         assert user.first_name == SUBMITTED.first_name
 
