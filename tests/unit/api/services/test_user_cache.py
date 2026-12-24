@@ -143,6 +143,7 @@ def test_an_entry_without_the_email_verified_at_key_raises_value_error():
     ("field", "value"),
     [
         ("id", "marker"),
+        ("id", 42),
         ("email", ["marker"]),
         ("first_name", None),
         ("photo_url", ["marker"]),
@@ -162,7 +163,7 @@ def test_an_entry_with_a_wrong_typed_field_raises_an_error_without_its_value(fie
     raw = json.dumps(entry | {field: value})
 
     # WHEN
-    with pytest.raises(ValueError, match=field) as raised:
+    with pytest.raises(ValueError, match=rf"(?m)^{field}$") as raised:
         CachedUserData.model_validate_json(raw)
 
     # THEN
@@ -320,24 +321,6 @@ def test_redis_cache_treats_corrupted_value_as_miss():
     # Test invalid UTF-8
     user_id = uuid4()
     client.set(key_template(user_id), b"\xff\xfe")
-    assert cache.get(user_id) is None
-
-    # Test wrong-typed id (integer instead of string)
-    user_id = uuid4()
-    client.set(
-        key_template(user_id),
-        b'{"id": 42, "email": "e@x.com", "first_name": "A", "last_name": "B", "photo_url": null, '
-        b'"created_at": "2026-01-01T00:00:00+00:00", "email_verified_at": null}',
-    )
-    assert cache.get(user_id) is None
-
-    # Test unparseable uuid
-    user_id = uuid4()
-    client.set(
-        key_template(user_id),
-        b'{"id": "not-a-uuid", "email": "e@x.com", "first_name": "A", "last_name": "B", '
-        b'"photo_url": null, "created_at": "2026-01-01T00:00:00+00:00", "email_verified_at": null}',
-    )
     assert cache.get(user_id) is None
 
 
