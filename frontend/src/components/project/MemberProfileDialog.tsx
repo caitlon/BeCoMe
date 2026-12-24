@@ -42,7 +42,7 @@ export const MemberProfileDialog = ({
 
   return (
     <Dialog open={!!member} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-md">
         <DialogHeader className="items-center text-center">
           <Avatar className="h-20 w-20 mb-2">
             {member.photo_url && (
