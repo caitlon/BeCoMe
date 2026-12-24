@@ -935,6 +935,22 @@ class TestRequestValidationErrorHandler:
         assert response.status_code == default.status_code
         assert json.loads(response.body) == json.loads(default.body)
 
+    def test_long_upload_name_is_quoted_by_its_start(self):
+        """
+        GIVEN a validation error whose rejected input is an upload with a very long name
+        WHEN request_validation_error_handler runs
+        THEN the start of the name and its length are in the answer
+        """
+        # GIVEN
+        exc = self._error(UploadFile(io.BytesIO(b""), filename="a" * 1025))
+
+        # WHEN
+        response = request_validation_error_handler(MagicMock(), exc)
+
+        # THEN
+        [error] = json.loads(response.body)["detail"]
+        assert error["input"] == "a" * 1024 + "... (1025 characters)"
+
     @pytest.mark.parametrize(
         "value",
         [{"k": "a" * 1021}, {"a" * 1021: 1}, ["a" * 1022], [[]] * 400, [0] * 1023],

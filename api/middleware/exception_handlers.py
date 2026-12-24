@@ -502,7 +502,8 @@ def _finite_or_str(value: float) -> float | str:
 # The start of a value tells what was sent, and escapes make an answer longer than its body.
 _QUOTED_LENGTH = 1024
 
-# One body can hold more refused values than anybody reads, one error for each.
+# One body can hold more refused values than anybody reads, one error for each. The length is
+# counted with other scripts as escapes, so an answer in them ends sooner.
 _MAX_DETAIL_LENGTH = 64 * 1024
 
 
@@ -555,7 +556,7 @@ def _is_long_container(value: object) -> bool:
                 if isinstance(part, dict):
                     parts.extend(part.values())
         else:
-            room -= len(part) if isinstance(part, str) else len(str(part))
+            room -= len(str(part))
     return room < 0
 
 
