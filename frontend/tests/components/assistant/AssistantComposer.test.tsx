@@ -6,6 +6,9 @@ import i18n from '@/i18n';
 import { AssistantComposer, MAX_QUESTION_LENGTH } from '@/components/assistant/AssistantComposer';
 import '@/components/assistant/i18n';
 
+// The Czech texts hold the assistant's only in a build that has it.
+vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+
 function setup(overrides: Partial<React.ComponentProps<typeof AssistantComposer>> = {}) {
   const props = {
     value: '',

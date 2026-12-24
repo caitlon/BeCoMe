@@ -1,9 +1,12 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen } from '@tests/utils';
 import i18n from '@/i18n';
 import { AssistantMessage } from '@/components/assistant/AssistantMessage';
 import type { AssistantMessage as Message } from '@/components/assistant/useAssistantChat';
 import '@/components/assistant/i18n';
+
+// The Czech texts hold the assistant's only in a build that has it.
+vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
 const base: Message = {
   id: 'm1',

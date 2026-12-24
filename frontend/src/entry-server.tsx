@@ -1,7 +1,7 @@
 import { StrictMode, type ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { StaticRouter } from "react-router";
-import i18n from "@/i18n";
+import i18n, { i18nReady } from "@/i18n";
 import { AppWithRouter } from "@/App";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { documentTitle } from "@/hooks/useDocumentTitle";
@@ -25,7 +25,9 @@ export { publicRoutes } from "@/seo/publicRoutes";
  */
 export async function render(url: string): Promise<string> {
   // Node's navigator.language follows the LANG of the build machine, so the
-  // language detector may have picked something other than English.
+  // language detector may have picked Czech. Its texts are awaited first, because their arrival
+  // switches the language, and it must not do so in the middle of a render.
+  await i18nReady;
   await i18n.changeLanguage("en");
 
   const Router = ({ children }: { children: ReactNode }) => (

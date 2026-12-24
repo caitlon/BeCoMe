@@ -62,6 +62,32 @@ describe("pre-paint script in index.html", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     document.documentElement.className = "";
+    delete document.documentElement.dataset.czechTexts;
+    document.head.innerHTML = "";
+  });
+
+  const preloads = () =>
+    [...document.head.querySelectorAll("link[rel=modulepreload]")].map((link) => link.getAttribute("href"));
+
+  it("starts the download of the Czech texts for a Czech visitor", () => {
+    document.documentElement.dataset.czechTexts = "/assets/cs-1.js";
+
+    run({ language: "cs" });
+
+    expect(preloads()).toEqual(["/assets/cs-1.js"]);
+  });
+
+  it("downloads no Czech texts for an English visitor", () => {
+    document.documentElement.dataset.czechTexts = "/assets/cs-1.js";
+
+    run({ language: "en" });
+
+    expect(preloads()).toEqual([]);
+  });
+
+  it("asks for nothing on a page without the address, as the dev server's is", () => {
+    expect(run({ language: "cs" })).toContain("lang-pending");
+    expect(preloads()).toEqual([]);
   });
 
   it("uses a stored dark theme", () => {

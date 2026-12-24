@@ -14,13 +14,14 @@
 //
 // Any problem fails the build: a render error, an empty root, or a script inside the
 // rendered HTML.
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
 const frontendDir = path.resolve(import.meta.dirname, "..");
-const distDir = path.join(frontendDir, "dist");
-const entryServer = path.join(frontendDir, "dist-ssr", "entry-server.js");
+// The tests build into a folder of their own and name it: `prerender.mjs <dist> <dist-ssr>`.
+const [distDir = path.join(frontendDir, "dist"), ssrDir = path.join(frontendDir, "dist-ssr")] = process.argv.slice(2);
+const entryServer = path.join(ssrDir, "entry-server.js");
 const origin = "https://www.becomify.app";
 
 function fail(message) {
@@ -120,6 +121,13 @@ try {
 } catch (error) {
   fail(`cannot load dist-ssr/entry-server.js (run the SSR build first): ${error}`);
 }
+
+// The address of the Czech texts goes on <html>, where the pre-paint script of the page finds it
+// and starts the download without waiting for the app to ask.
+const czech = (await readdir(path.join(distDir, "assets"))).filter((file) => /^cs-.+\.js$/.test(file));
+if (czech.length !== 1) fail(`expected one chunk with the Czech texts, found ${czech.length}`);
+template = replaceTag(template, /<html lang="en">/, `<html lang="en" data-czech-texts="/assets/${czech[0]}">`, "<html> tag");
+
 const { render, pageMeta, publicRoutes, notFoundPath, notFoundMeta } = entry;
 
 const written = [];

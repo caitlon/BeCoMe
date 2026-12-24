@@ -1,6 +1,7 @@
 // The JavaScript a browser downloads to show a page to a first visitor, compressed with gzip:
 // the entry file, the page's own chunk and everything the two import. A chunk that the app asks
 // for once it runs, by itself or on a click, is not counted: the page does not wait for it.
+// A Czech visitor needs the Czech texts on top, which have a line of their own.
 //
 //   npm run size              the sizes; exits with 1 when the landing page is over its limit
 //   npm run size -- --parts   and what the landing page's JavaScript is made of
@@ -11,7 +12,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { build } from "vite";
 
-const LANDING_LIMIT_KB = 304;
+const LANDING_LIMIT_KB = 283;
 const PAGES = ["Landing", "Login", "Projects", "ProjectDetail"];
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -50,10 +51,11 @@ const gzipKb = (files) => kb(sum([...files].map((chunk) => gzipSync(chunk.code).
 const rawKb = (files) => kb(sum([...files].map((chunk) => Buffer.byteLength(chunk.code))));
 
 console.log(`${"Page".padEnd(14)}${"gzip KB".padStart(9)}${"raw KB".padStart(9)}${"files".padStart(7)}`);
-for (const page of PAGES) {
-  const files = chunksOf(page);
+const rows = PAGES.map((page) => [page, chunksOf(page)]);
+rows.push(["Czech texts", new Set([...chunks.values()].filter((chunk) => chunk.facadeModuleId?.endsWith("/src/i18n/cs.ts")))]);
+for (const [name, files] of rows) {
   const columns = [gzipKb(files).toFixed(1).padStart(9), rawKb(files).toFixed(0).padStart(9), String(files.size).padStart(7)];
-  console.log(page.padEnd(14) + columns.join(""));
+  console.log(name.padEnd(14) + columns.join(""));
 }
 
 /** The package a module comes from, or the folder of our own code it sits in. */

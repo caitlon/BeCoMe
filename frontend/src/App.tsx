@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route, useLocation } from "react-router";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RouteAnnouncer } from "@/components/RouteAnnouncer";
+import { LanguageRetry } from "@/components/LanguageRetry";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageLoader } from "@/components/PageLoader";
 import { isHydrating } from "@/lib/hydration";
@@ -93,6 +94,7 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
               <Toaster />
               <Router>
                 <RouteAnnouncer />
+                <LanguageRetry />
                 <PageWithAssistant>
                   <ErrorBoundary>
                     <Routes>

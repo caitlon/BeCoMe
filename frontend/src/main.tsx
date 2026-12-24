@@ -4,7 +4,7 @@ import App from "./App.tsx";
 import { reportingOptions } from "@/lib/sentry";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { RevealOnCommit } from "@/components/RevealOnCommit";
-import i18n, { toSupportedLanguage } from "@/i18n";
+import i18n, { i18nReady, toSupportedLanguage } from "@/i18n";
 import { mountApp } from "@/lib/mount";
 import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
@@ -39,4 +39,6 @@ const tree = (
   </StrictMode>
 );
 
-mountApp(rootElement, tree, toSupportedLanguage(i18n.language));
+// A Czech visitor waits for the texts, so the first thing they see is Czech. When the texts did not
+// load, the page is English, and the prerendered HTML can be hydrated.
+void i18nReady.then(() => mountApp(rootElement, tree, toSupportedLanguage(i18n.language)));

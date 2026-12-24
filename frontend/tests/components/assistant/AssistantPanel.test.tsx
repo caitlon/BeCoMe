@@ -13,6 +13,9 @@ import '@/components/assistant/i18n';
 import enAssistant from '@/i18n/locales/en/assistant.json';
 import csAssistant from '@/i18n/locales/cs/assistant.json';
 
+// The Czech texts hold the assistant's only in a build that has it.
+vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+
 let mockIsDesktop = true;
 vi.mock('@/hooks/use-media-query', () => ({ useMediaQuery: () => mockIsDesktop }));
 

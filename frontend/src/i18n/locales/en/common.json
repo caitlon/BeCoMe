@@ -147,6 +147,7 @@
   },
   "errors": {
     "serviceUnavailable": "The service is temporarily unavailable. Please try again in a moment.",
+    "languageNotLoaded": "The page could not be switched to this language. Reload it to try again.",
     "sessionExpired": "Your session has expired. Please sign in again.",
     "sessionExpiredTitle": "Session expired",
     "tooManyAttempts": "Too many attempts. Please wait a moment and try again.",
