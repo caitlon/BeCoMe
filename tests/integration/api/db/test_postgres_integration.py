@@ -1150,6 +1150,57 @@ class TestAccountErasureAfterTransfer:
             assert [(m.user_id, m.role) for m in members] == [(expert_id, MemberRole.ADMIN)]
 
 
+class TestAccountDeletionDuringPhotoChange:
+    """An account deleted while a photo change holds its row."""
+
+    def test_the_deletion_waits_and_returns_the_new_key(self, pg_engine):
+        """
+        GIVEN a photo change that holds the account's row and has written nothing yet
+        WHEN the account is deleted
+        THEN the deletion waits for the commit and returns the new key
+        """
+        # GIVEN
+        with Session(pg_engine) as setup:
+            user = User(
+                email="photo@example.com",
+                hashed_password="x",
+                first_name="P",
+                last_name="P",
+                photo_url="profiles/old.jpg",
+            )
+            setup.add(user)
+            setup.commit()
+            user_id = user.id
+        holding, release = threading.Event(), threading.Event()
+
+        def hold(*_args: object) -> None:
+            holding.set()
+            assert release.wait(timeout=10)
+
+        # WHEN
+        with (
+            TestConcurrentRecalculation._open_session(pg_engine) as change,
+            TestConcurrentRecalculation._open_session(pg_engine) as deletion,
+            ThreadPoolExecutor(max_workers=2) as executor,
+        ):
+            event.listen(change, "before_flush", hold)
+            account = deletion.get(User, user_id)
+            replaced = executor.submit(
+                UserService(change).replace_photo_key, user_id, "profiles/new.jpg"
+            )
+            try:
+                assert holding.wait(timeout=10)
+                deleted = executor.submit(UserService(deletion).delete_user, account)
+                time.sleep(0.5)
+                still_waiting = not deleted.done()
+            finally:
+                release.set()
+        # THEN
+        assert still_waiting
+        assert replaced.result().previous_key == "profiles/old.jpg"
+        assert deleted.result() == "profiles/new.jpg"
+
+
 class TestInvitationRaces:
     """An invitation that is accepted, declined and revoked at the same time."""
 

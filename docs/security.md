@@ -1435,7 +1435,8 @@ change and the same per-account counter of wrong passwords. It also carries a di
 every project the user still admins, either transferring it to another member or deleting it,
 and the account is removed only once every owned project has one. That keeps one person's
 erasure from silently taking a whole panel's opinions with it. The same operation removes the
-profile-photo blob from object storage, so erasure covers stored media too.
+profile-photo blob from object storage, so erasure covers stored media too, a photo uploaded
+while the deletion runs included.
 
 The user's opinions in projects they do not own go with the account through the foreign-key
 cascade, and each of those projects gets its result recalculated in the same transaction, or

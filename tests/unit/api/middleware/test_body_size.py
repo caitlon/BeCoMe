@@ -25,6 +25,7 @@ from api.middleware.body_size import (
 from api.middleware.request_logging import RequestLoggingMiddleware
 from api.services.storage.base import StorageService
 from api.services.storage.validation import MAX_FILE_SIZE_BYTES
+from api.services.user_service import PhotoReplacement
 from tests.shared.helpers import captured_log_records
 
 
@@ -518,7 +519,7 @@ def photo_app():
         email="photo@example.com", hashed_password="x", first_name="Photo", last_name="Taker"
     )
     user_service = MagicMock()
-    user_service.update_photo_url.return_value = user
+    user_service.replace_photo_key.return_value = PhotoReplacement(user, previous_key=None)
     storage = MagicMock(spec=StorageService)
     storage.upload.return_value = "profiles/test/deadbeef0001.jpg"
 

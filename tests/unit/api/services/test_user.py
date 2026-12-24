@@ -4,8 +4,8 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.orm.exc import StaleDataError
 
 from api.db.models import User
 from api.exceptions import (
@@ -15,6 +15,21 @@ from api.exceptions import (
 )
 from api.services.calculation_service import CalculationService
 from api.services.user_service import UserService
+
+
+def _account(photo_url: str | None = None) -> User:
+    """Build a user as the row lock would return it."""
+    return User(
+        id=uuid4(), email="p@x.io", hashed_password="x", first_name="P", photo_url=photo_url
+    )
+
+
+def _locked_select(mock_session: MagicMock) -> str:
+    """Render the one query the session got, and check that it rereads the row."""
+    mock_session.exec.assert_called_once()
+    statement = mock_session.exec.call_args.args[0]
+    assert statement.get_execution_options()["populate_existing"] is True
+    return str(statement.compile(dialect=postgresql.dialect()))
 
 
 class TestUserServiceCreateUser:
@@ -289,81 +304,39 @@ class TestUserServiceAuthenticate:
         mock_verify.assert_called_once_with("test_password", "stored_hash_value")
 
 
-class TestUserServiceUpdatePhotoUrl:
-    """Tests for UserService.update_photo_url method."""
+class TestUserServiceReplacePhotoKey:
+    """Tests for UserService.replace_photo_key method."""
 
-    def test_sets_photo_url(self):
-        """Photo URL is set and persisted."""
+    @pytest.mark.parametrize(
+        ("previous_key", "photo_key"),
+        [(None, "new.jpg"), ("old.jpg", "new.jpg"), ("old.jpg", None)],
+    )
+    def test_writes_the_key_and_returns_the_replaced_one(self, previous_key, photo_key):
+        """The row's own key comes back, and the user is detached before the commit."""
         # GIVEN
-        user = User(
-            id=uuid4(),
-            email="photo@example.com",
-            hashed_password="xxx",
-            first_name="Photo",
-            photo_url=None,
-        )
+        user = _account(previous_key)
         mock_session = MagicMock()
-        service = UserService(mock_session)
+        mock_session.exec.return_value.first.return_value = user
 
         # WHEN
-        result = service.update_photo_url(user, "https://storage.example.com/photo.jpg")
+        replaced = UserService(mock_session).replace_photo_key(user.id, photo_key)
 
         # THEN
-        assert result.photo_url == "https://storage.example.com/photo.jpg"
-        mock_session.add.assert_called_once_with(user)
-        mock_session.commit.assert_called_once()
-        mock_session.refresh.assert_called_once_with(user)
-
-    def test_clears_photo_url_with_none(self):
-        """Photo URL can be cleared by passing None."""
-        # GIVEN
-        user = User(
-            id=uuid4(),
-            email="photo@example.com",
-            hashed_password="xxx",
-            first_name="Photo",
-            photo_url="https://storage.example.com/old.jpg",
-        )
-        mock_session = MagicMock()
-        service = UserService(mock_session)
-
-        # WHEN
-        result = service.update_photo_url(user, None)
-
-        # THEN
-        assert result.photo_url is None
-        mock_session.add.assert_called_once()
-        mock_session.commit.assert_called_once()
-
-    def test_replaces_existing_photo_url(self):
-        """Existing photo URL is replaced with new one."""
-        # GIVEN
-        user = User(
-            id=uuid4(),
-            email="photo@example.com",
-            hashed_password="xxx",
-            first_name="Photo",
-            photo_url="https://storage.example.com/old.jpg",
-        )
-        mock_session = MagicMock()
-        service = UserService(mock_session)
-
-        # WHEN
-        result = service.update_photo_url(user, "https://storage.example.com/new.jpg")
-
-        # THEN
-        assert result.photo_url == "https://storage.example.com/new.jpg"
+        assert replaced.user is user
+        assert (replaced.user.photo_url, replaced.previous_key) == (photo_key, previous_key)
+        assert _locked_select(mock_session).endswith("FOR NO KEY UPDATE")
+        writes = ["flush", "refresh", "expunge", "commit"]
+        assert [c[0] for c in mock_session.method_calls if c[0] in writes] == writes
 
     def test_returns_none_when_the_account_is_gone(self):
         """A row deleted meanwhile answers None and leaves the session rolled back."""
-        # GIVEN an update that matches no row
-        user = User(id=uuid4(), email="gone@example.com", hashed_password="xxx", first_name="Gone")
+        # GIVEN a locked read that finds no row
         mock_session = MagicMock()
-        mock_session.commit.side_effect = StaleDataError("UPDATE matched 0 rows")
+        mock_session.exec.return_value.first.return_value = None
         service = UserService(mock_session)
 
         # WHEN
-        result = service.update_photo_url(user, "profiles/gone/new.jpg")
+        result = service.replace_photo_key(uuid4(), "profiles/gone/new.jpg")
 
         # THEN
         assert result is None
@@ -374,12 +347,39 @@ class TestUserServiceUpdatePhotoUrl:
         # GIVEN
         user = User(id=uuid4(), email="down@example.com", hashed_password="xxx", first_name="Down")
         mock_session = MagicMock()
+        mock_session.exec.return_value.first.return_value = user
         mock_session.commit.side_effect = OperationalError("UPDATE", {}, Exception("no database"))
         service = UserService(mock_session)
 
         # WHEN/THEN
         with pytest.raises(OperationalError):
-            service.update_photo_url(user, "profiles/down/new.jpg")
+            service.replace_photo_key(user.id, "profiles/down/new.jpg")
+
+
+class TestUserServicePhotoKeyIsStored:
+    """Tests for UserService.photo_key_is_stored method."""
+
+    @pytest.mark.parametrize(
+        ("read", "stored"),
+        [
+            ([_account("new.jpg")], True),
+            ([_account("old.jpg")], False),
+            ([None], False),
+            (OperationalError("SELECT", {}, Exception("no database")), False),
+        ],
+    )
+    def test_reads_the_row_on_a_closed_session(self, read, stored):
+        """The answer comes from a fresh read, and a read that fails answers False."""
+        # GIVEN
+        mock_session = MagicMock()
+        mock_session.get.side_effect = read
+
+        # WHEN
+        result = UserService(mock_session).photo_key_is_stored(uuid4(), "new.jpg")
+
+        # THEN
+        assert result is stored
+        assert [c[0] for c in mock_session.method_calls][:2] == ["close", "get"]
 
 
 class TestUserServiceUpdateUser:
@@ -587,7 +587,7 @@ class TestUserServiceDeleteUser:
         ],
     )
     def test_deletes_user_from_database(self, email, first_name, photo_url):
-        """User is deleted from database regardless of photo_url."""
+        """User is deleted regardless of photo_url, and the locked row's key comes back."""
         # GIVEN
         user = User(
             id=uuid4(),
@@ -597,14 +597,32 @@ class TestUserServiceDeleteUser:
             photo_url=photo_url,
         )
         mock_session = MagicMock()
+        mock_session.exec.return_value.first.return_value = user
         service = UserService(mock_session)
 
         # WHEN
-        service.delete_user(user)
+        photo_key = service.delete_user(user)
 
         # THEN
+        assert photo_key == photo_url
+        assert _locked_select(mock_session).endswith("FOR UPDATE")
         mock_session.delete.assert_called_once_with(user)
         mock_session.commit.assert_called_once()
+
+    def test_leaves_an_account_that_is_already_gone(self):
+        """A second deletion of one account writes nothing and raises nothing."""
+        # GIVEN
+        mock_session = MagicMock()
+        mock_session.exec.return_value.first.return_value = None
+
+        # WHEN
+        photo_key = UserService(mock_session).delete_user(_account())
+
+        # THEN
+        assert photo_key is None
+        mock_session.rollback.assert_called_once()
+        mock_session.delete.assert_not_called()
+        mock_session.commit.assert_not_called()
 
     def test_recalculates_each_project_that_lost_an_opinion(self):
         """Recalculates every project the user had an opinion in, in the same transaction."""
@@ -685,7 +703,7 @@ class TestUserServiceDeleteUser:
         mock_session.commit.assert_not_called()
 
     def test_skips_the_opinion_lookup_without_a_calculation_service(self):
-        """Without a calculation service the account is deleted and nothing else is queried."""
+        """Without a calculation service only the account's own row is queried."""
         # GIVEN
         user = User(id=uuid4(), email="plain@example.com", hashed_password="xxx", first_name="P")
         mock_session = MagicMock()
@@ -695,5 +713,5 @@ class TestUserServiceDeleteUser:
         service.delete_user(user)
 
         # THEN
-        mock_session.exec.assert_not_called()
+        mock_session.exec.assert_called_once()
         mock_session.commit.assert_called_once()
