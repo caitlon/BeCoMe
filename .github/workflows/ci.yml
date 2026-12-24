@@ -208,11 +208,15 @@ jobs:
     name: Tests / Python
     runs-on: ubuntu-24.04
     needs: lint
-    timeout-minutes: 60
+    timeout-minutes: 25
     env:
       SECRET_KEY: test-secret-key-for-ci
 
     steps:
+      # Read by the last step, which compares the time of the job with its limit.
+      - name: Note when the job started
+        run: echo "JOB_STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
       # A shallow clone is enough here; only the SonarCloud job needs full history for
       # its blame data, and it does its own checkout.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -297,6 +301,14 @@ jobs:
           name: python-coverage-xml
           path: coverage.xml
           retention-days: 30
+
+      # A warning and a line in the summary once the job takes more than half of its limit, so
+      # that its growth is seen long before the limit stops it. It never fails the job. The
+      # number is the job's own timeout-minutes: tests/unit/scripts/ci/test_check_job_time.py
+      # fails when the two differ.
+      - name: Compare the time of the job with its limit
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/check_job_time.py --started "$JOB_STARTED" --limit-minutes 25 --summary "$GITHUB_STEP_SUMMARY"
 
   frontend-tests:
     name: Tests / Frontend
