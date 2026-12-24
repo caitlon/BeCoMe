@@ -179,6 +179,7 @@ def test_an_entry_with_a_wrong_typed_field_raises_an_error_without_its_value(fie
         CachedUserData.model_validate_json(raw)
 
     # THEN
+    assert "input_value" not in str(raised.value)
     assert "marker" not in str(raised.value)
 
 

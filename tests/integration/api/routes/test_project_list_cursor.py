@@ -11,13 +11,14 @@ from uuid import UUID
 
 import pytest
 
-from api.db.models import MemberRole, Project, ProjectMember
+from api.db.models import User
 from tests.integration.api.conftest import (
     app_session,
     auth_header,
     register_and_login,
     stored_accounts,
 )
+from tests.shared.helpers import add_project
 from tests.shared.pgvector import PG_CTL
 
 _PROJECTS = "/api/v1/projects"
@@ -51,13 +52,10 @@ def _seed(client, owner_id: UUID, rows: dict[int, datetime]) -> None:
     :param rows: Creation time by the integer value of the project id
     """
     with app_session(client) as session:
+        owner = session.get(User, owner_id)
         for number, created_at in rows.items():
-            project_id = UUID(int=number)
-            session.add(
-                Project(id=project_id, name=f"P{number}", admin_id=owner_id, created_at=created_at)
-            )
-            session.add(
-                ProjectMember(project_id=project_id, user_id=owner_id, role=MemberRole.ADMIN)
+            add_project(
+                session, owner, id=UUID(int=number), name=f"P{number}", created_at=created_at
             )
         session.commit()
 

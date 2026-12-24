@@ -4,68 +4,30 @@ import pytest
 
 from src.calculators.become_calculator import BeCoMeCalculator
 from src.interpreters.agreement_level import (
-    HIGH_SHARE,
     MODERATE_SHARE,
     AgreementLevel,
     interpret_agreement,
 )
-from src.models.expert_opinion import ExpertOpinion
-from src.models.fuzzy_number import FuzzyTriangleNumber
+from tests.shared.opinions import make_opinions
 
 WIDTH = 100.0
 STEP = 1e-6
 
 
-class TestBounds:
-    """Each bound belongs to the level below it."""
-
-    @pytest.mark.parametrize(
-        ("max_error", "expected"),
-        [
-            (0.0, AgreementLevel.HIGH),
-            (HIGH_SHARE * WIDTH - STEP, AgreementLevel.HIGH),
-            (HIGH_SHARE * WIDTH, AgreementLevel.HIGH),
-            (HIGH_SHARE * WIDTH + STEP, AgreementLevel.MODERATE),
-            (MODERATE_SHARE * WIDTH - STEP, AgreementLevel.MODERATE),
-            (MODERATE_SHARE * WIDTH, AgreementLevel.MODERATE),
-            (MODERATE_SHARE * WIDTH + STEP, AgreementLevel.LOW),
-            (WIDTH, AgreementLevel.LOW),
-        ],
-    )
-    def test_both_bounds_are_inclusive(self, max_error: float, expected: AgreementLevel):
-        """A max error exactly on a bound reads as the closer of the two levels."""
-        # WHEN the error is read on a scale 100 wide
-        level = interpret_agreement(max_error, WIDTH)
-
-        # THEN it reads as the expected level
-        assert level is expected
-
-    def test_the_reading_is_relative_to_the_width(self):
-        """The same max error means different things on different widths."""
-        # GIVEN an error just beyond the moderate bound of a narrow scale
-        max_error = MODERATE_SHARE * 10.0 + STEP
-
-        # WHEN it is read on that scale and on one a thousand times wider
-        narrow = interpret_agreement(max_error, 10.0)
-        wide = interpret_agreement(max_error, 10000.0)
-
-        # THEN the narrow scale calls it low and the wide one high
-        assert narrow is AgreementLevel.LOW
-        assert wide is AgreementLevel.HIGH
-
-
 class TestChosenBounds:
-    """High ends at 5 percent of the scale width and Moderate at 10 percent."""
+    """High ends at 5 percent of the scale width and Moderate at 10 percent, both inclusive."""
 
     @pytest.mark.parametrize(
         ("scale_width", "max_error", "expected"),
         [
+            (100.0, 0.0, AgreementLevel.HIGH),
             (100.0, 4.99, AgreementLevel.HIGH),
             (100.0, 5.0, AgreementLevel.HIGH),
             (100.0, 5.01, AgreementLevel.MODERATE),
             (100.0, 9.99, AgreementLevel.MODERATE),
             (100.0, 10.0, AgreementLevel.MODERATE),
             (100.0, 10.01, AgreementLevel.LOW),
+            (100.0, 100.0, AgreementLevel.LOW),
             (30.0, 1.49, AgreementLevel.HIGH),
             (30.0, 1.5, AgreementLevel.HIGH),
             (30.0, 1.51, AgreementLevel.MODERATE),
@@ -93,19 +55,32 @@ class TestChosenBounds:
     @pytest.mark.parametrize(
         ("max_error", "expected"),
         [
-            (5.0 * (1 + 1e-6), AgreementLevel.MODERATE),
-            (10.0 * (1 + 1e-6), AgreementLevel.LOW),
+            (5.0 * (1 + 1e-7), AgreementLevel.MODERATE),
+            (10.0 * (1 + 1e-7), AgreementLevel.LOW),
         ],
     )
     def test_the_rounding_tolerance_does_not_move_a_bound(
         self, max_error: float, expected: AgreementLevel
     ):
         """An error past a bound by more than float noise reads as the next level."""
-        # WHEN an error a millionth above a bound is read
+        # WHEN an error a ten millionth above a bound is read
         level = interpret_agreement(max_error, 100.0)
 
         # THEN it is no longer within the bound
         assert level is expected
+
+    def test_the_reading_is_relative_to_the_width(self):
+        """The same max error means different things on different widths."""
+        # GIVEN an error just beyond the moderate bound of a narrow scale
+        max_error = MODERATE_SHARE * 10.0 + STEP
+
+        # WHEN it is read on that scale and on one a thousand times wider
+        narrow = interpret_agreement(max_error, 10.0)
+        wide = interpret_agreement(max_error, 10000.0)
+
+        # THEN the narrow scale calls it low and the wide one high
+        assert narrow is AgreementLevel.LOW
+        assert wide is AgreementLevel.HIGH
 
     @pytest.mark.parametrize(
         ("scale_min", "scale_max", "values", "expected"),
@@ -125,10 +100,7 @@ class TestChosenBounds:
     ):
         """Float arithmetic puts these shares a hair above 5 or 10 percent."""
         # GIVEN a panel of crisp opinions whose share is a bound in exact arithmetic
-        opinions = [
-            ExpertOpinion(f"E{index}", FuzzyTriangleNumber(value, value, value))
-            for index, value in enumerate(values)
-        ]
+        opinions = make_opinions(*((value, value, value) for value in values))
         result = BeCoMeCalculator().calculate_compromise(opinions)
 
         # WHEN its max error is read on the scale

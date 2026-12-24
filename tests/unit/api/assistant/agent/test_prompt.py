@@ -34,6 +34,7 @@ from src.calculators.become_calculator import BeCoMeCalculator
 from src.interpreters.agreement_level import AgreementLevel
 from src.models.expert_opinion import ExpertOpinion
 from src.models.fuzzy_number import FuzzyTriangleNumber
+from tests.shared.opinions import make_opinions
 
 
 def _chunk(
@@ -175,10 +176,7 @@ class TestSystemPrompt:
 
 def _crisp_opinions(values: list[float]) -> list[ExpertOpinion]:
     """Build one opinion per value, each a triangle with no width."""
-    return [
-        ExpertOpinion(str(i), FuzzyTriangleNumber(lower_bound=x, peak=x, upper_bound=x))
-        for i, x in enumerate(values)
-    ]
+    return make_opinions(*((x, x, x) for x in values))
 
 
 class TestPinnedThresholds:
