@@ -194,7 +194,7 @@ describe('visibleEmailError', () => {
 });
 
 describe('NAME_REGEX', () => {
-  it.each(['John', 'Anna Marie', "O'Brien", 'Smith-Jones', 'Jiří', 'Žofie Šťastná'])(
+  it.each(['John', 'Anna Marie', "O'Brien", 'O\u2019Brien', 'Smith-Jones', 'Jiří', 'Žofie Šťastná'])(
     'accepts %s',
     (name) => {
       expect(NAME_REGEX.test(name)).toBe(true);

@@ -6,6 +6,7 @@ through ``register_verified``. The activation flow itself lives in
 test_email_verification.py.
 """
 
+import pytest
 from sqlmodel import select
 
 from api.auth.cookies import ACCESS_COOKIE, CSRF_COOKIE, REFRESH_COOKIE
@@ -470,16 +471,15 @@ class TestNameValidation:
         assert response.status_code == 202
         assert stored_accounts(client, "hyphen@example.com")[0]["first_name"] == "Jean-Pierre"
 
-    def test_register_name_with_apostrophe_succeeds(self, client):
-        """Registration with apostrophe in name succeeds."""
+    @pytest.mark.parametrize("name", ["O'Brien", "O\u2019Brien"], ids=["straight", "u2019"])
+    def test_register_name_with_apostrophe_succeeds(self, client, name):
+        """Registration with a straight or a typographic apostrophe stores the name as typed."""
         # WHEN
-        response = register(
-            client, "apostrophe@example.com", first_name="O'Brien", last_name="Smith"
-        )
+        response = register(client, "apostrophe@example.com", first_name=name, last_name="Smith")
 
         # THEN
         assert response.status_code == 202
-        assert stored_accounts(client, "apostrophe@example.com")[0]["first_name"] == "O'Brien"
+        assert stored_accounts(client, "apostrophe@example.com")[0]["first_name"] == name
 
     def test_register_cyrillic_name_succeeds(self, client):
         """Registration with Cyrillic name succeeds."""
