@@ -35,8 +35,8 @@ import { formatDate } from "@/lib/formatDate";
 // Multiple of the 1/2/3-column grid so every full page fills whole rows.
 const PAGE_SIZE = 24;
 
-// Every card on its own and at once: a list that fades, or cards that take turns, keep the last
-// card of a full page hidden for up to two seconds.
+// Every card at once: cards that take turns keep the last one of a full page hidden for about two
+// seconds, and a list that fades adds its own fade on top.
 const cardFade = {
   initial: { opacity: 0, y: 20 },
   animate: {

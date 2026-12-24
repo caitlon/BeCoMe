@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll, type MockContext } from 'vitest';
 
 // The assistant hooks are chosen when components/assistant is first imported, so the
 // flag is set before any import below runs.
@@ -245,26 +245,44 @@ describe('Projects', () => {
       vi.restoreAllMocks();
     });
 
-    it('fades every card in at once, and not the list around them', async () => {
+    /** Checks that each of the cards that hold these names fades by itself, and nothing above it. */
+    async function expectOneFadeEach(animate: { mock: MockContext<Element['animate']> }, names: Element[]) {
+      const fadesAround = (name: Element) =>
+        animate.mock.calls
+          .filter((_call, n) => (animate.mock.contexts[n] as Element).contains(name))
+          .map(([, options]) => options);
+      await waitFor(() => expect(names.map(fadesAround).flat()).toHaveLength(names.length));
+      for (const name of names) {
+        expect(fadesAround(name)).toEqual([
+          expect.objectContaining({ delay: expect.closeTo(0), duration: 200 }),
+        ]);
+      }
+    }
+
+    it('shows every project card at once, without a fade of the list', async () => {
       const animate = vi.spyOn(Element.prototype, 'animate');
       mockApi.getProjects.mockResolvedValue(
         ['First', 'Second', 'Third'].map((name, n) => createProjectWithRole({ id: `p${n}`, name }))
       );
 
       render(<Projects />);
-      const names = await screen.findAllByRole('link', { name: /First|Second|Third/ });
 
-      // The animations of whatever holds a card's name: the card itself, and nothing above it.
-      const fadesAround = (name: Element) =>
-        animate.mock.calls
-          .filter((_call, n) => (animate.mock.contexts[n] as Element).contains(name))
-          .map(([, options]) => options);
-      await waitFor(() => expect(names.map(fadesAround).flat()).toHaveLength(3));
-      for (const name of names) {
-        expect(fadesAround(name)).toEqual([
-          expect.objectContaining({ delay: expect.closeTo(0), duration: 200 }),
-        ]);
-      }
+      const names = await screen.findAllByRole('link', { name: /First|Second|Third/ });
+      expect(names).toHaveLength(3);
+      await expectOneFadeEach(animate, names);
+    });
+
+    it('shows every invitation at once, without a fade of the list', async () => {
+      const animate = vi.spyOn(Element.prototype, 'animate');
+      mockApi.getInvitations.mockResolvedValue(
+        ['First', 'Second', 'Third'].map((name, n) => createInvitation({ id: `i${n}`, project_name: name }))
+      );
+
+      await openInvitationsTab();
+
+      const names = await screen.findAllByRole('heading', { name: /First|Second|Third/ });
+      expect(names).toHaveLength(3);
+      await expectOneFadeEach(animate, names);
     });
   });
 
