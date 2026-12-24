@@ -27,10 +27,10 @@ class TestExcelIntegration:
         result = calculator.calculate_compromise(case_data["opinions"])
 
         # THEN
-        for aggregate, prefix in (
-            (result.best_compromise, "best_compromise"),
-            (result.arithmetic_mean, "mean"),
-            (result.median, "median"),
+        for aggregate, prefix, centroid_key in (
+            (result.best_compromise, "best_compromise", "best_compromise_centroid"),
+            (result.arithmetic_mean, "mean", "mean_centroid"),
+            (result.median, "median", "median_of_centroids"),
         ):
             for component, value in (
                 ("lower", aggregate.lower_bound),
@@ -41,12 +41,11 @@ class TestExcelIntegration:
                 assert abs(value - expected[key]) < 0.001, (
                     f"{case_name}: {key} is {value}, expected {expected[key]}"
                 )
+            assert abs(aggregate.centroid - expected[centroid_key]) < 0.01, (
+                f"{case_name}: {centroid_key} is {aggregate.centroid}, "
+                f"expected {expected[centroid_key]}"
+            )
 
-        centroid = result.best_compromise.centroid
-        assert abs(centroid - expected["best_compromise_centroid"]) < 0.01, (
-            f"{case_name}: best_compromise_centroid is {centroid}, "
-            f"expected {expected['best_compromise_centroid']}"
-        )
         assert abs(result.max_error - expected["max_error"]) < 0.01, (
             f"{case_name}: max_error is {result.max_error}, expected {expected['max_error']}"
         )
