@@ -100,7 +100,7 @@ from api.schemas.auth import (
     UserResponse,
     VerifyEmailRequest,
 )
-from api.schemas.validators import validate_encodable
+from api.schemas.validators import UNENCODABLE_TEXT, validate_encodable
 from api.services.email.base import EmailSender
 from api.services.email.exceptions import EmailSendError
 from api.services.email_policy import EmailAddressPolicy
@@ -314,9 +314,16 @@ def get_login_form(
         value = getattr(form, field)
         try:
             validate_encodable(value)
-        except ValueError as error:
+        except ValueError:
             raise RequestValidationError(
-                [{"type": "value_error", "loc": ("body", field), "msg": str(error), "input": value}]
+                [
+                    {
+                        "type": "value_error",
+                        "loc": ("body", field),
+                        "msg": UNENCODABLE_TEXT,
+                        "input": value,
+                    }
+                ]
             ) from None
     return form
 

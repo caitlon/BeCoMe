@@ -7,6 +7,8 @@ import math
 # payload cannot smuggle absurd magnitudes past the finite check.
 MAX_ABS_FUZZY_VALUE = 1e15
 
+UNENCODABLE_TEXT = "Text must not contain half of a UTF-16 pair"
+
 
 def validate_encodable(value: str) -> str:
     """Refuse text with a lone surrogate, half of a UTF-16 pair, which UTF-8 has no bytes for.
@@ -21,7 +23,7 @@ def validate_encodable(value: str) -> str:
     try:
         value.encode()
     except UnicodeEncodeError:
-        raise ValueError("Text must not contain half of a UTF-16 pair") from None
+        raise ValueError(UNENCODABLE_TEXT) from None
     return value
 
 
