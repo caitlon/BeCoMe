@@ -106,7 +106,8 @@ class PasswordResetService(BaseService):
         """Consume a reset token and set the user's new password.
 
         The token is re-validated here, so a caller that already ran
-        :meth:`resolve_valid_token` still cannot redeem one that was spent in between.
+        :meth:`resolve_valid_token` still cannot redeem one that was spent in between, and it
+        is claimed in the transaction of the write, so one link sets one password.
 
         A completed reset also confirms the address. Receiving the link proves control
         of the inbox exactly as an activation link does, so demanding a second proof
@@ -138,8 +139,7 @@ class PasswordResetService(BaseService):
 
             verified_at = (resolved or user).email_verified_at
             self._claim_account(user.id, verified_at, hash_password(new_password))
-            record.used_at = utc_now()
-            self._session.add(record)
+            self._claim_token(record)
             self._session.commit()
             self._session.refresh(user)
         finally:
@@ -192,6 +192,26 @@ class PasswordResetService(BaseService):
             # cannot sign in with. The token is deliberately left unspent, so following
             # the same link again works. The account is verified by now, which puts
             # the retry on the uncontested branch above.
+            raise InvalidResetTokenError(_INVALID_MESSAGE)
+
+    def _claim_token(self, record: PasswordResetToken) -> None:
+        """Mark the token used, unless another redemption or a newer link did so first.
+
+        It runs after :meth:`_claim_account`, so rows are locked in the order in which the
+        deletion of an account locks them: the user, then the tokens.
+
+        :param record: The token being redeemed.
+        :raises InvalidResetTokenError: If the token is used by now. The caller's transaction
+            is rolled back, the password with it.
+        """
+        result = self._session.exec(
+            update(PasswordResetToken)
+            .where(
+                col(PasswordResetToken.id) == record.id, col(PasswordResetToken.used_at).is_(None)
+            )
+            .values(used_at=utc_now())
+        )
+        if result.rowcount != 1:
             raise InvalidResetTokenError(_INVALID_MESSAGE)
 
     def _get_valid_record(self, token: str) -> PasswordResetToken:
