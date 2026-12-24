@@ -26,6 +26,7 @@ from api.services.export.renderers import (
 from api.services.export.result_export_service import ResultExportService
 from api.services.export.theme import ReportTheme, get_palette
 from src.interpreters.agreement_level import AgreementLevel
+from src.interpreters.likert_interpreter import _LEVELS
 from tests.shared.pdf_inspection import as_fractions, fill_colours
 
 
@@ -195,7 +196,7 @@ class TestResultLabels:
     @pytest.mark.parametrize("lang", list(ReportLang))
     def test_every_likert_level_has_a_decision_text(self, lang: ReportLang):
         """The renderers look a level up directly, so no language may miss one."""
-        assert set(get_labels(lang).likert_decisions) == {0, 25, 50, 75, 100}
+        assert set(get_labels(lang).likert_decisions) == set(_LEVELS)
 
 
 class TestRendererFactory:
