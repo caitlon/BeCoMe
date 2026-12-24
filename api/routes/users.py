@@ -76,7 +76,7 @@ from api.services.storage.exceptions import (
     StorageError,
     StorageUploadError,
 )
-from api.services.user_service import UserService
+from api.services.user_service import PhotoKeyUnconfirmedError, UserService
 from api.utils.photo_links import photo_version
 from api.utils.streaming import StoredObjectResponse
 from api.utils.upload import UploadTooLarge, read_within_limit
@@ -194,8 +194,8 @@ def _check_and_store_photo(
     """Check the bytes of an upload, store the photo and record its key on the account.
 
     The old photo is deleted only once the account points at the new one, so a failed upload
-    leaves the old photo in place. If recording the key fails, the new object is deleted, or
-    the old one when the account holds the new key after all.
+    leaves the old photo in place. If recording the key fails, the new object is deleted,
+    unless the database cannot say which key the account holds.
 
     It runs in a worker thread because the Pillow checks, the bucket calls and the commit all
     block, and on the event loop the worker would answer nothing else meanwhile.
@@ -210,6 +210,7 @@ def _check_and_store_photo(
     :raises PhotoUnreadableError: If the image header cannot be parsed.
     :raises PhotoDimensionsTooLargeError: If the canvas is over the pixel budget.
     :raises StorageUploadError: If the storage does not take the file.
+    :raises PhotoKeyUnconfirmedError: If the database cannot say whether the key was recorded.
     :raises HTTPException: 401 if the account was deleted while the upload ran.
     """
     # Validate actual file content matches claimed type (magic bytes check)
@@ -229,18 +230,19 @@ def _check_and_store_photo(
         raise PhotoDimensionsTooLargeError("Image dimensions exceed the limit")
 
     # Read while ``user`` is whole: a rollback in the write below expires it.
-    user_id, old_key = user.id, user.photo_url
+    user_id = user.id
 
     # Upload the new photo and store its object key
     photo_key = storage_service.upload(content, content_type, str(user_id))
 
     try:
         replaced = user_service.replace_photo_key(user_id, photo_key)
+    except PhotoKeyUnconfirmedError:
+        # The row may hold either key, so neither object is deleted.
+        raise
     except Exception:
-        stored = user_service.photo_key_is_stored(user_id, photo_key)
-        if unused_key := old_key if stored else photo_key:
-            with suppress(StorageDeleteError):
-                storage_service.delete(unused_key)
+        with suppress(StorageDeleteError):
+            storage_service.delete(photo_key)
         raise
     if replaced is None:
         # The account was deleted while the storage was answering, so the object has no owner.

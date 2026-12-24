@@ -56,6 +56,8 @@ OTHER_JPEG_BYTES = _image_bytes(24, 24)
 # Invalid file (text pretending to be JPEG)
 INVALID_FILE_BYTES = b"This is not an image file"
 
+LOST = OperationalError("COMMIT", {}, Exception("connection lost"))
+
 # Object key the mocked storage returns for an upload.
 UPLOADED_KEY = "profiles/test/deadbeef0001.jpg"
 
@@ -147,6 +149,18 @@ def _while_held(
         finally:
             released.set()
         return first.result(timeout=20), second
+
+
+def _lost_commit(written: bool) -> Callable[[Session], None]:
+    """Stand in for ``Session.commit`` on a connection that drops before or after the write."""
+    commit = Session.commit
+
+    def lose(session: Session) -> None:
+        if written:
+            commit(session)
+        raise LOST
+
+    return lose
 
 
 @pytest.fixture
@@ -590,31 +604,38 @@ class TestPhotoUpload:
         assert response.status_code == status_code
         assert client.get(f"/api/v1/users/{user_id}/photo").content == served
 
-    @pytest.mark.parametrize("written", [False, True])
-    def test_a_commit_that_raises_keeps_the_object_the_row_points_at(
-        self, client_with_mock_storage, written
+    @pytest.mark.parametrize(
+        ("written", "readable", "status_code", "left"),
+        [
+            (True, True, 200, [NEW_JPEG_BYTES]),
+            (False, True, 500, [VALID_JPEG_BYTES]),
+            (True, False, 500, [VALID_JPEG_BYTES, NEW_JPEG_BYTES]),
+        ],
+    )
+    def test_a_commit_that_raises_is_settled_by_the_row(
+        self, client_with_mock_storage, written, readable, status_code, left
     ):
-        """A commit can raise before it writes, or after: the row decides what is deleted."""
+        """The row decides what is deleted; a row that cannot be read keeps both objects."""
         # GIVEN an account with a photo, and a commit that loses the connection
         client, mock_storage = client_with_mock_storage
         objects = _keep_in_memory(mock_storage)
         email = "commit-raises@example.com"
         headers = auth_header(register_and_login(client, email))
         _upload(client, headers)
-        commit = Session.commit
-
-        def fail(session: Session) -> None:
-            if written:
-                commit(session)
-            raise OperationalError("COMMIT", {}, Exception("connection lost"))
+        read_back = UserService.read_photo_key if readable else MagicMock(side_effect=LOST)
 
         # WHEN
-        with patch.object(Session, "commit", fail), pytest.raises(OperationalError):
-            _upload(client, headers, NEW_JPEG_BYTES)
+        with (
+            patch.object(Session, "commit", _lost_commit(written)),
+            patch.object(UserService, "read_photo_key", read_back),
+        ):
+            quiet = TestClient(client.app, raise_server_exceptions=False)
+            response = _upload(quiet, headers, NEW_JPEG_BYTES)
 
         # THEN
-        assert list(objects) == [_stored_key(client, email)]
-        assert list(objects.values()) == [NEW_JPEG_BYTES if written else VALID_JPEG_BYTES]
+        assert response.status_code == status_code
+        assert list(objects.values()) == left
+        assert _stored_key(client, email) in objects
 
     @pytest.mark.parametrize(
         ("held", "meanwhile"),
@@ -741,6 +762,28 @@ class TestPhotoDelete:
         assert deletion.status_code == 204
         assert response.status_code == 204
         mock_logger.info.assert_not_called()
+
+    def test_a_removal_that_was_written_but_raised_deletes_the_object(
+        self, client_with_mock_storage
+    ):
+        """The row no longer points at the photo, so the removal goes on to the bucket."""
+        # GIVEN
+        client, mock_storage = client_with_mock_storage
+        objects = _keep_in_memory(mock_storage)
+        headers = auth_header(register_and_login(client, "removal-raises@example.com"))
+        _upload(client, headers)
+
+        # WHEN
+        with (
+            patch("api.services.user_service.logger") as mock_logger,
+            patch.object(Session, "commit", _lost_commit(written=True)),
+        ):
+            response = client.delete("/api/v1/users/me/photo", headers=headers)
+
+        # THEN
+        assert response.status_code == 204
+        assert objects == {}
+        assert mock_logger.warning.call_args.kwargs["extra"]["event"] == "photo_key_commit_doubtful"
 
     def test_delete_photo_unauthorized(self, client_with_mock_storage):
         """Delete without an auth token returns 401."""

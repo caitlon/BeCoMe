@@ -1,10 +1,10 @@
 """Unit tests for UserService."""
 
+from contextlib import nullcontext as does_not_raise
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
 
 from api.db.models import User
@@ -14,7 +14,7 @@ from api.exceptions import (
     UserExistsError,
 )
 from api.services.calculation_service import CalculationService
-from api.services.user_service import UserService
+from api.services.user_service import PhotoKeyUnconfirmedError, UserService
 
 
 def _account(photo_url: str | None = None) -> User:
@@ -22,14 +22,6 @@ def _account(photo_url: str | None = None) -> User:
     return User(
         id=uuid4(), email="p@x.io", hashed_password="x", first_name="P", photo_url=photo_url
     )
-
-
-def _locked_select(mock_session: MagicMock) -> str:
-    """Render the one query the session got, and check that it rereads the row."""
-    mock_session.exec.assert_called_once()
-    statement = mock_session.exec.call_args.args[0]
-    assert statement.get_execution_options()["populate_existing"] is True
-    return str(statement.compile(dialect=postgresql.dialect()))
 
 
 class TestUserServiceCreateUser:
@@ -307,79 +299,63 @@ class TestUserServiceAuthenticate:
 class TestUserServiceReplacePhotoKey:
     """Tests for UserService.replace_photo_key method."""
 
-    @pytest.mark.parametrize(
-        ("previous_key", "photo_key"),
-        [(None, "new.jpg"), ("old.jpg", "new.jpg"), ("old.jpg", None)],
-    )
-    def test_writes_the_key_and_returns_the_replaced_one(self, previous_key, photo_key):
+    def test_writes_the_key_and_returns_the_replaced_one(self):
         """The row's own key comes back, and the user is detached before the commit."""
         # GIVEN
-        user = _account(previous_key)
+        user = _account("old.jpg")
         mock_session = MagicMock()
         mock_session.exec.return_value.first.return_value = user
 
         # WHEN
-        replaced = UserService(mock_session).replace_photo_key(user.id, photo_key)
+        replaced = UserService(mock_session).replace_photo_key(user.id, "new.jpg")
 
         # THEN
         assert replaced.user is user
-        assert (replaced.user.photo_url, replaced.previous_key) == (photo_key, previous_key)
-        assert _locked_select(mock_session).endswith("FOR NO KEY UPDATE")
-        writes = ["flush", "refresh", "expunge", "commit"]
+        assert (replaced.user.photo_url, replaced.previous_key) == ("new.jpg", "old.jpg")
+        writes = ["flush", "expunge", "commit"]
         assert [c[0] for c in mock_session.method_calls if c[0] in writes] == writes
 
-    def test_returns_none_when_the_account_is_gone(self):
-        """A row deleted meanwhile answers None and leaves the session rolled back."""
-        # GIVEN a locked read that finds no row
-        mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = None
-        service = UserService(mock_session)
-
-        # WHEN
-        result = service.replace_photo_key(uuid4(), "profiles/gone/new.jpg")
-
-        # THEN
-        assert result is None
-        mock_session.rollback.assert_called_once()
-
-    def test_lets_any_other_save_error_through(self):
-        """A failure that says nothing about the row is not read as a deleted account."""
+    @pytest.mark.parametrize(
+        ("photo_key", "outcome"),
+        [(None, does_not_raise()), ("new.jpg", pytest.raises(OperationalError))],
+    )
+    def test_a_row_gone_after_a_failed_commit_settles_only_a_removal(self, photo_key, outcome):
+        """With no row left, a removal is done and an upload is not."""
         # GIVEN
-        user = User(id=uuid4(), email="down@example.com", hashed_password="xxx", first_name="Down")
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = user
-        mock_session.commit.side_effect = OperationalError("UPDATE", {}, Exception("no database"))
-        service = UserService(mock_session)
+        mock_session.exec.return_value.first.return_value = _account("old.jpg")
+        mock_session.commit.side_effect = OperationalError("COMMIT", {}, Exception("lost"))
+        mock_session.get.return_value = None
 
         # WHEN/THEN
-        with pytest.raises(OperationalError):
-            service.replace_photo_key(user.id, "profiles/down/new.jpg")
+        with outcome:
+            replaced = UserService(mock_session).replace_photo_key(uuid4(), photo_key)
+            assert replaced.previous_key == "old.jpg"
 
-
-class TestUserServicePhotoKeyIsStored:
-    """Tests for UserService.photo_key_is_stored method."""
-
-    @pytest.mark.parametrize(
-        ("read", "stored"),
-        [
-            ([_account("new.jpg")], True),
-            ([_account("old.jpg")], False),
-            ([None], False),
-            (OperationalError("SELECT", {}, Exception("no database")), False),
-        ],
-    )
-    def test_reads_the_row_on_a_closed_session(self, read, stored):
-        """The answer comes from a fresh read, and a read that fails answers False."""
+    def test_reports_both_keys_when_the_row_cannot_be_read(self):
+        """Somebody has to reconcile the bucket, so the record names both objects."""
         # GIVEN
         mock_session = MagicMock()
-        mock_session.get.side_effect = read
+        mock_session.exec.return_value.first.return_value = _account("old.jpg")
+        lost = OperationalError("COMMIT", {}, Exception("lost"))
+        mock_session.commit.side_effect = lost
+        mock_session.get.side_effect = OperationalError("SELECT", {}, Exception("still lost"))
 
         # WHEN
-        result = UserService(mock_session).photo_key_is_stored(uuid4(), "new.jpg")
+        with (
+            patch("api.services.user_service.logger") as mock_logger,
+            pytest.raises(PhotoKeyUnconfirmedError) as raised,
+        ):
+            UserService(mock_session).replace_photo_key(uuid4(), "new.jpg")
 
         # THEN
-        assert result is stored
-        assert [c[0] for c in mock_session.method_calls][:2] == ["close", "get"]
+        assert raised.value.__cause__ is lost
+        extra = mock_logger.error.call_args.kwargs["extra"]
+        assert (extra["event"], extra["key"], extra["previous_key"]) == (
+            "photo_key_unconfirmed",
+            "new.jpg",
+            "old.jpg",
+        )
 
 
 class TestUserServiceUpdateUser:
@@ -587,7 +563,7 @@ class TestUserServiceDeleteUser:
         ],
     )
     def test_deletes_user_from_database(self, email, first_name, photo_url):
-        """User is deleted regardless of photo_url, and the locked row's key comes back."""
+        """User is deleted from database regardless of photo_url."""
         # GIVEN
         user = User(
             id=uuid4(),
@@ -597,15 +573,12 @@ class TestUserServiceDeleteUser:
             photo_url=photo_url,
         )
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = user
         service = UserService(mock_session)
 
         # WHEN
-        photo_key = service.delete_user(user)
+        service.delete_user(user)
 
         # THEN
-        assert photo_key == photo_url
-        assert _locked_select(mock_session).endswith("FOR UPDATE")
         mock_session.delete.assert_called_once_with(user)
         mock_session.commit.assert_called_once()
 
