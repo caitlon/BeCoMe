@@ -305,8 +305,10 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     channelRef.current?.post('signed-in');
     // The answer's user holds only if nothing has decided anew who is signed in while the
     // request was out. The tabs share the cookie jar, so after such an event only the server
-    // knows whose session this is. An API deployed before the field sends no user.
-    if (answer.user && epochRef.current === loginEpoch) {
+    // knows whose session this is. The same goes for a probe that was out when the login
+    // started: its late answer still leaves the CSRF token, and a refresh the cookies, of the
+    // session before. An API deployed before the field sends no user.
+    if (answer.user && !probeInvalidated && epochRef.current === loginEpoch) {
       settleSignedIn(answer.user, writeSeq);
     } else {
       await refreshUser();

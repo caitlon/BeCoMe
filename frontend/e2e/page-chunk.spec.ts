@@ -107,16 +107,17 @@ test.describe("The projects page's chunk", () => {
 
   test('that failed once ahead shows nothing, and the sign-in still ends on the projects page', async ({ page }) => {
     const missed = await removeChunk(page, 'Projects', 1);
+    const user = { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: null, photo_url: null };
     let signedIn = false;
     const loads = await openApp(page, '/login', async () => {
       await page.route('**/api/v1/auth/me', (route) =>
         signedIn
-          ? route.fulfill({ json: { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: null, photo_url: null } })
+          ? route.fulfill({ json: user })
           : route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
       );
       await page.route('**/api/v1/auth/login', (route) => {
         signedIn = true;
-        return route.fulfill({ json: { access_token: 'token', token_type: 'bearer' } });
+        return route.fulfill({ json: { access_token: 'token', token_type: 'bearer', user } });
       });
       await page.route('**/api/v1/projects?*', (route) => route.fulfill({ json: [] }));
       await page.route('**/api/v1/invitations', (route) => route.fulfill({ json: [] }));

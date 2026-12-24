@@ -931,10 +931,12 @@ describe('AuthContext', () => {
         (probe: ReturnType<typeof deferred<User>>) => probe.resolve(createUser({ id: '9' })),
       ],
     ])(
-      'is not undone by the mount probe settling late, %s',
+      'gives way to the server while the mount probe is out, and is not undone by it, %s',
       async (_case, settle) => {
         const mountProbe = deferred<User>()
-        vi.mocked(api.getCurrentUser).mockReturnValueOnce(mountProbe.promise)
+        vi.mocked(api.getCurrentUser)
+          .mockReturnValueOnce(mountProbe.promise)
+          .mockResolvedValueOnce(createUser({ id: '1' }))
         const tab = mountTab()
         const signedOut = vi.fn()
         track(registerSignOutListener(signedOut))
@@ -952,7 +954,7 @@ describe('AuthContext', () => {
         expect(tab.result.current.status).toBe('authenticated')
         expect(tab.result.current.user?.id).toBe('1')
         expect(signedOut).not.toHaveBeenCalled()
-        expect(api.getCurrentUser).toHaveBeenCalledTimes(1)
+        expect(api.getCurrentUser).toHaveBeenCalledTimes(2)
       }
     )
 
