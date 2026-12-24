@@ -104,7 +104,7 @@ _PASSWORD_CONFIRMATION = (
     UNREADABLE_BODY,
 )
 
-# The photo is served as it was uploaded, so as one of the types an upload may have.
+# A stored photo keeps the type it was uploaded with.
 _PHOTO_CONTENT = binary_content(sorted(validation.ALLOWED_CONTENT_TYPES))
 
 
@@ -244,8 +244,13 @@ def _check_and_store_photo(
 
     try:
         content = normalise_image(content, content_type)
-    except UnreadableImageError:
-        _photo_upload_rejected("unreadable", user.id, content_type=content_type)
+    except UnreadableImageError as error:
+        _photo_upload_rejected(
+            "unreadable",
+            user.id,
+            content_type=content_type,
+            error_type=type(error.__cause__ or error).__name__,
+        )
         raise PhotoUnreadableError("Image file could not be read") from None
 
     # Read while ``user`` is whole: a rollback in the write below expires it.

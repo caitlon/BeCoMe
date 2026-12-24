@@ -34,10 +34,13 @@ _PNG_KEPT: Final = frozenset(
     {b"IHDR", b"PLTE", b"IDAT", b"tRNS", b"cHRM", b"gAMA", b"iCCP", b"sBIT", b"sRGB"}
     | {b"cICP", b"mDCV", b"cLLI", b"bKGD", b"pHYs", b"acTL", b"fcTL", b"fdAT"}
 )
+# What tells a viewer how to show the pixels, beside the colour profile.
+_PNG_COLOUR: Final = frozenset({b"cHRM", b"gAMA", b"sRGB", b"cICP", b"mDCV", b"cLLI"})
 _PNG_END: Final = b"\0\0\0\0IEND\xaeB`\x82"
 _GIF_IMAGE, _GIF_EXTENSION, _GIF_TRAILER = 0x2C, 0x21, 0x3B
 _GIF_CONTROL, _GIF_PLAIN_TEXT, _GIF_APPLICATION = 0xF9, 0x01, 0xFF
 _GIF_LOOPING_APPS: Final = frozenset({b"NETSCAPE2.0", b"ANIMEXTS1.0"})
+_GIF_PROFILE_APP: Final = b"ICCRGBG1012"
 _WEBP_KEPT: Final = frozenset({b"VP8X", b"ICCP", b"ANIM", b"ANMF", b"ALPH", b"VP8 ", b"VP8L"})
 _WEBP_KEPT_IN_FRAME: Final = frozenset({b"ALPH", b"VP8 ", b"VP8L"})
 _WEBP_PICTURES: Final = frozenset({b"ANMF", b"VP8 ", b"VP8L"})
@@ -105,7 +108,7 @@ def _turn(content: bytes, orientation: int) -> bytes:
     """Decode a rewritten still photo, turn its pixels and encode it in its own format."""
     output = BytesIO()
     try:
-        # One photo at the pixel limit takes about 250 MB at its peak, so they take turns.
+        # One photo at the pixel limit takes up to 500 MB at its peak, so they take turns.
         with _DECODE_LOCK, Image.open(BytesIO(content)) as image:
             options: dict[str, Any] = {"icc_profile": image.info.get("icc_profile")}
             if isinstance(image, JpegImagePlugin.JpegImageFile):
@@ -118,15 +121,20 @@ def _turn(content: bytes, orientation: int) -> bytes:
                 quality = 20 if lossless else 90
                 options |= {"quality": quality, "method": 4, "lossless": lossless, "exact": True}
             image.load()
-            turn = Image.Exif()
-            turn[ExifTags.Base.Orientation] = orientation
-            image.info["exif"] = turn.tobytes()
+            image.getexif()[ExifTags.Base.Orientation] = orientation
             upright = ImageOps.exif_transpose(image)
             upright.info = {k: v for k, v in upright.info.items() if k == "transparency"}
             upright.save(output, format=image.format, **options)
+    except MemoryError:
+        raise
     except Exception as error:  # as above
         raise UnreadableImageError("The image cannot be decoded") from error
-    return output.getvalue()
+    turned = output.getvalue()
+    if turned.startswith(_PNG_SIGNATURE):
+        colour = b"".join(chunk for name, chunk in _png_chunks(content) if name in _PNG_COLOUR)
+        header_end = len(_PNG_SIGNATURE) + 25
+        turned = turned[:header_end] + colour + turned[header_end:]
+    return turned
 
 
 def _jpeg(content: bytes) -> bytes:
@@ -171,12 +179,8 @@ def _jpeg(content: bytes) -> bytes:
     return bytes(output + b"\xff\xd9")
 
 
-def _png(content: bytes) -> bytes:
-    """Copy the chunks up to the end chunk."""
-    if not content.startswith(_PNG_SIGNATURE) or content[12:16] != b"IHDR":
-        raise UnreadableImageError("Not a PNG file")
-    output = bytearray(_PNG_SIGNATURE)
-    pixels = False
+def _png_chunks(content: bytes) -> Iterator[tuple[bytes, bytes]]:
+    """Yield the name of each chunk before the end chunk, and the whole chunk."""
     position = len(_PNG_SIGNATURE)
     while position < len(content):
         end = position + 12 + int.from_bytes(content[position : position + 4])
@@ -184,18 +188,28 @@ def _png(content: bytes) -> bytes:
             raise UnreadableImageError("A PNG chunk runs past the file")
         name = content[position + 4 : position + 8]
         if name == b"IEND":
-            break
-        if name in _PNG_KEPT:
-            output += content[position:end]
-            pixels = pixels or name == b"IDAT"
+            return
+        yield name, content[position:end]
         position = end
+
+
+def _png(content: bytes) -> bytes:
+    """Copy the chunks up to the end chunk."""
+    if not content.startswith(_PNG_SIGNATURE) or content[12:16] != b"IHDR":
+        raise UnreadableImageError("Not a PNG file")
+    output = bytearray(_PNG_SIGNATURE)
+    pixels = False
+    for name, chunk in _png_chunks(content):
+        if name in _PNG_KEPT:
+            output += chunk
+            pixels = pixels or name == b"IDAT"
     if not pixels:
         raise UnreadableImageError("A PNG file without a picture")
     return bytes(output + _PNG_END)
 
 
 def _gif(content: bytes) -> bytes:
-    """Copy the images with their control blocks, and the loop count."""
+    """Copy the images with their control blocks, the colour profile and the loop count."""
     if content[:6] not in (b"GIF87a", b"GIF89a") or len(content) < 13:
         raise UnreadableImageError("Not a GIF file")
     position = 13 + _gif_colour_table(content[10])
@@ -219,7 +233,10 @@ def _gif(content: bytes) -> bytes:
             elif label == _GIF_PLAIN_TEXT:
                 control = b""  # it belonged to the text that goes
             elif label == _GIF_APPLICATION:
-                output += _gif_loop(content[position + 2 : end])
+                if content[position + 2 : position + 14] == b"\x0b" + _GIF_PROFILE_APP:
+                    output += content[position:end]
+                else:
+                    output += _gif_loop(content[position + 2 : end])
         else:
             break  # not a whole block: viewers end the picture here
         position = end

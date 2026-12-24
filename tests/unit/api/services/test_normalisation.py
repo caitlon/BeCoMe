@@ -1,9 +1,12 @@
 """Tests for the normalisation of a photo before it is stored."""
 
+import time
 import zlib
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from itertools import islice
+from unittest.mock import MagicMock
 
 import pytest
 from PIL import (
@@ -23,6 +26,7 @@ JPEG, PNG, GIF, WEBP = "image/jpeg", "image/png", "image/gif", "image/webp"
 MARK = b"zz-marker-zz"  # planted in every block that is not part of the picture
 ICC = b"stand-in colour profile"
 COLOURS = [(200, 30, 30), (30, 180, 30), (30, 30, 200), (220, 210, 40)]
+GIF_PROFILE = b"\x21\xff\x0bICCRGBG1012" + bytes((len(ICC),)) + ICC + b"\0"
 # A plain text block behind its control extension, which gives it a delay of 99.
 PLAIN_TEXT = b"\x21\xf9\x04\0\x63\0\0\0\x21\x01\x0c" + bytes(12) + b"\x0c" + MARK + b"\0"
 
@@ -95,7 +99,9 @@ def _gif(image: Image.Image | None = None, **options: object) -> bytes:
     content = _save(image or _picture("P"), "GIF", comment=MARK, **options)
     start = _gif_start(content)
     xmp = b"\x21\xff\x0bXMP DataXMP\x0c" + MARK + b"\0"
-    return content[:start] + xmp + content[start:-1] + PLAIN_TEXT + content[-1:] + MARK
+    return (
+        content[:start] + GIF_PROFILE + xmp + content[start:-1] + PLAIN_TEXT + content[-1:] + MARK
+    )
 
 
 def _webp(image: Image.Image | None = None, orientation: int = 1, **options: object) -> bytes:
@@ -182,6 +188,7 @@ def test_only_the_picture_is_left(name):
         assert not {"exif", "xmp", "comment", "XML:com.adobe.xmp"} & set(image.info)
         assert dict(image.getexif()) == {}
         assert image.info.get("icc_profile") == source.info.get("icc_profile")
+    assert (GIF_PROFILE in result) == (content_type == GIF)
     assert _frames(result) == _frames(content)
     assert normalise_image(result, content_type) == result
 
@@ -251,6 +258,48 @@ class TestOrientation:
             assert dict(image.getexif()) == {}
             assert max(ImageStat.Stat(ImageChops.difference(image, expected)).mean) < 3
         assert normalise_image(result, JPEG) == result
+
+    def test_a_turned_png_keeps_what_describes_its_colours(self):
+        """The chunks that tell a viewer how to show the pixels follow them."""
+        chunks = _png_chunk(b"gAMA", (45455).to_bytes(4)) + _png_chunk(b"cICP", b"\x0c\x0d\0\x01")
+        content = _save(_picture(), "PNG", exif=_exif(6))
+        content = content[:33] + chunks + content[33:]
+
+        result = normalise_image(content, PNG)
+
+        assert result[33 : 33 + len(chunks)] == chunks
+        with Image.open(BytesIO(result)) as image:
+            assert image.size == (16, 32)
+            image.load()
+
+    def test_one_photo_is_decoded_at_a_time(self, monkeypatch):
+        """Each takes hundreds of megabytes, so the second waits for the first."""
+        # GIVEN a turn that reports how many run beside it
+        turn = ImageOps.exif_transpose
+        running, together = [], []
+
+        def slow_turn(image: Image.Image) -> Image.Image | None:
+            running.append(1)
+            together.append(len(running))
+            time.sleep(0.05)
+            running.pop()
+            return turn(image)
+
+        monkeypatch.setattr(ImageOps, "exif_transpose", slow_turn)
+        content = _save(_picture(), "JPEG", exif=_exif(6))
+
+        # WHEN
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            list(pool.map(normalise_image, [content] * 3, [JPEG] * 3))
+
+        # THEN
+        assert together == [1, 1, 1]
+
+    def test_running_out_of_memory_is_not_a_damaged_file(self, monkeypatch):
+        monkeypatch.setattr(ImageOps, "exif_transpose", MagicMock(side_effect=MemoryError))
+
+        with pytest.raises(MemoryError):
+            normalise_image(_save(_picture(), "JPEG", exif=_exif(6)), JPEG)
 
     @pytest.mark.parametrize(
         ("mode", "options"),
