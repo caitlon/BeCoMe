@@ -351,6 +351,12 @@ jobs:
       - name: Check the assistant is present in that build
         run: ./scripts/ci/check-assistant-bundle.sh frontend/dist present
 
+      # The check fails when the JavaScript of a first visit to the landing page passes the limit
+      # in the script, so growth is a decision in a pull request, a dependency update included.
+      - name: Check the JavaScript of a first visit
+        working-directory: frontend
+        run: npm run size
+
       # The build also prerenders the public pages (frontend/scripts/prerender.mjs). The first
       # check reads the files in dist/. The second builds the frontend image and fetches pages
       # from its nginx, which the files cannot show: redirects, headers and which page a route
