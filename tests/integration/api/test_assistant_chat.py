@@ -55,8 +55,8 @@ from api.logging_context import ContextFilter
 from api.middleware.rate_limit import LIMIT_ASSISTANT_CHAT, limiter
 from api.services.user_cache import InMemoryUserCache, get_user_cache
 from tests.integration.api.conftest import (
+    build_test_app,
     create_project,
-    create_test_app,
     register_and_login,
     register_verified,
     stored_accounts,
@@ -2637,13 +2637,7 @@ class TestTurnsOnAOneConnectionPool:
             max_overflow=0,
             pool_timeout=2,
         ) as engine:
-            app = create_test_app()
-
-            def pooled_session():
-                with Session(engine) as session:
-                    yield session
-
-            app.dependency_overrides[get_session] = pooled_session
+            app = build_test_app(engine)
             retriever = _BarrierRetriever()
             app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
             model = _scripted("first answer", "second answer")

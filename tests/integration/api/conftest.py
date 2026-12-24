@@ -14,6 +14,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pytest_postgresql import factories
 from slowapi.errors import RateLimitExceeded
+from sqlalchemy import Engine
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from api.config import get_settings
@@ -33,12 +34,7 @@ from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
 from tests import api_answer_guard
 from tests.shared.database import sqlite_engine
-from tests.shared.helpers import (  # noqa: F401
-    DEFAULT_TEST_PASSWORD,
-    auth_header,
-    insert_demo_experts,
-    mock_datetime_offset,
-)
+from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, insert_demo_experts
 from tests.shared.pgvector import PG_CTL
 from tests.shared.postgres_servers import prepare_for_server
 
@@ -138,6 +134,22 @@ def create_test_app() -> FastAPI:
         # No integration test may reach a real vector database or embedding server; a
         # test that needs particular passages overrides this again with its own fake.
         app.dependency_overrides[get_docs_retriever] = lambda: StaticDocsRetriever([])
+    return app
+
+
+def build_test_app(engine: Engine) -> FastAPI:
+    """Create the test app with a new database session for every request.
+
+    :param engine: Engine the sessions are bound to.
+    :return: The app of ``create_test_app()`` with ``get_session`` overridden.
+    """
+    app = create_test_app()
+
+    def override_get_session() -> Iterator[Session]:
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override_get_session
     return app
 
 
@@ -341,6 +353,31 @@ def submit_opinion(
     return response.json()
 
 
+def join_project(
+    client: TestClient, owner_token: str, project_id: str, email: str
+) -> tuple[str, str]:
+    """Register an expert, invite them into the project and accept as them.
+
+    :param client: Test client instance
+    :param owner_token: Access token of the project's admin, who sends the invitation
+    :param project_id: Project UUID string
+    :param email: Address of the expert to register and invite
+    :return: The expert's access token and user id
+    """
+    expert_token = register_and_login(client, email)
+    invitation = client.post(
+        f"/api/v1/projects/{project_id}/invite",
+        json={"email": email},
+        headers=auth_header(owner_token),
+    ).json()
+    accept = client.post(
+        f"/api/v1/invitations/{invitation['id']}/accept",
+        headers=auth_header(expert_token),
+    )
+    assert accept.status_code == 201
+    return expert_token, accept.json()["user_id"]
+
+
 @pytest.fixture
 def test_engine():
     """In-memory SQLite engine with the tables created and foreign keys enforced."""
@@ -472,15 +509,7 @@ class _HeaderOnlyClient(TestClient):
 @pytest.fixture
 def client(test_engine):
     """Create a header-auth test client (session cookies are not retained)."""
-    test_app = create_test_app()
-
-    def override_get_session():
-        with Session(test_engine) as session:
-            yield session
-
-    test_app.dependency_overrides[get_session] = override_get_session
-
-    with _HeaderOnlyClient(test_app) as test_client:
+    with _HeaderOnlyClient(build_test_app(test_engine)) as test_client:
         yield test_client
 
 
@@ -495,15 +524,7 @@ def cookie_client(test_engine):
     cookies at all, which reads as "authentication is broken" rather than as the
     transport mismatch it is.
     """
-    test_app = create_test_app()
-
-    def override_get_session():
-        with Session(test_engine) as session:
-            yield session
-
-    test_app.dependency_overrides[get_session] = override_get_session
-
-    with TestClient(test_app, base_url="https://testserver") as test_client:
+    with TestClient(build_test_app(test_engine), base_url="https://testserver") as test_client:
         yield test_client
 
 

@@ -7,9 +7,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlmodel import Session
 
-from api.db.session import get_session
 from api.dependencies import get_storage_service
 from api.services.storage.base import StorageService
 from api.services.storage.exceptions import (
@@ -20,7 +18,7 @@ from api.services.storage.exceptions import (
 from api.utils.stored_object import DEFAULT_CHUNK_SIZE, StoredObject
 from tests.integration.api.conftest import (
     auth_header,
-    create_test_app,
+    build_test_app,
     delete_account,
     register_and_login,
 )
@@ -78,17 +76,12 @@ def _stored_photo(
 @pytest.fixture
 def client_with_mock_storage(test_engine):
     """Create a test client with a mocked storage service."""
-    test_app = create_test_app()
-
-    def override_get_session():
-        with Session(test_engine) as session:
-            yield session
+    test_app = build_test_app(test_engine)
 
     mock_storage = MagicMock(spec=StorageService)
     mock_storage.upload.return_value = UPLOADED_KEY
     mock_storage.open.side_effect = lambda _key: _stored_photo()
 
-    test_app.dependency_overrides[get_session] = override_get_session
     test_app.dependency_overrides[get_storage_service] = lambda: mock_storage
 
     with TestClient(test_app) as test_client:
@@ -101,13 +94,7 @@ def client_with_mock_storage(test_engine):
 @pytest.fixture
 def client_without_storage(test_engine):
     """Create a test client with the storage service disabled (None)."""
-    test_app = create_test_app()
-
-    def override_get_session():
-        with Session(test_engine) as session:
-            yield session
-
-    test_app.dependency_overrides[get_session] = override_get_session
+    test_app = build_test_app(test_engine)
     test_app.dependency_overrides[get_storage_service] = lambda: None
 
     with TestClient(test_app) as test_client:

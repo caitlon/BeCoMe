@@ -30,15 +30,13 @@ from langchain_core.messages import (
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from pydantic import Field
 from sqlalchemy.pool import QueuePool
-from sqlmodel import Session
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from api.assistant import deps
 from api.assistant.client import UserApiClient
-from api.db.session import get_session
 from tests.integration.api.conftest import (
+    build_test_app,
     create_project,
-    create_test_app,
     register_verified,
     submit_opinion,
 )
@@ -323,13 +321,7 @@ def pooled_app_client(directory: Path) -> Iterator[TestClient]:
         max_overflow=0,
         pool_timeout=20,
     ) as engine:
-        app = create_test_app()
-
-        def pooled_session() -> Iterator[Session]:
-            with Session(engine) as session:
-                yield session
-
-        app.dependency_overrides[get_session] = pooled_session
+        app = build_test_app(engine)
 
         with TestClient(app) as test_client:
             yield test_client

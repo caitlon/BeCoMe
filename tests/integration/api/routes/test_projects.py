@@ -15,26 +15,11 @@ from tests.integration.api.conftest import (
     auth_header,
     create_project,
     delete_account,
+    join_project,
     register_and_login,
     submit_opinion,
 )
 from tests.shared.helpers import insert_demo_experts
-
-
-def _add_expert(client, owner_token, project_id, email):
-    """Invite an expert into the project, accept, and return (token, user_id)."""
-    expert_token = register_and_login(client, email)
-    client.post(
-        f"/api/v1/projects/{project_id}/invite",
-        json={"email": email},
-        headers=auth_header(owner_token),
-    )
-    invitations = client.get("/api/v1/invitations", headers=auth_header(expert_token)).json()
-    accept = client.post(
-        f"/api/v1/invitations/{invitations[0]['id']}/accept",
-        headers=auth_header(expert_token),
-    )
-    return expert_token, accept.json()["user_id"]
 
 
 class TestCreateProject:
@@ -637,7 +622,7 @@ class TestListMembers:
         # GIVEN a project with two members (admin + expert)
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
-        _add_expert(client, owner, project["id"], "expert@example.com")
+        join_project(client, owner, project["id"], "expert@example.com")
 
         # THEN the default returns both, while limit/offset page through them
         everyone = client.get(
@@ -689,7 +674,7 @@ class TestListMembers:
         # GIVEN
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
-        _expert, expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        _expert, expert_id = join_project(client, owner, project["id"], "expert@example.com")
 
         # WHEN
         emails = self._emails_by_user(client, owner, project["id"])
@@ -703,7 +688,7 @@ class TestListMembers:
         # GIVEN
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
-        expert, expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, expert_id = join_project(client, owner, project["id"], "expert@example.com")
 
         # WHEN
         emails = self._emails_by_user(client, expert, project["id"])
@@ -727,7 +712,7 @@ class TestRemoveMember:
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
         submit_opinion(client, owner, project["id"], 30.0, 50.0, 70.0)
-        expert, expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, expert_id = join_project(client, owner, project["id"], "expert@example.com")
         submit_opinion(client, expert, project["id"], 10.0, 20.0, 30.0)
 
         before = client.get(
@@ -760,7 +745,7 @@ class TestRemoveMember:
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
         submit_opinion(client, owner, project["id"], 30.0, 50.0, 70.0)
-        expert, expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, expert_id = join_project(client, owner, project["id"], "expert@example.com")
         submit_opinion(client, expert, project["id"], 10.0, 20.0, 30.0)
         result_before = client.get(
             f"/api/v1/projects/{project['id']}/result", headers=auth_header(owner)
@@ -869,7 +854,7 @@ class TestLeaveProject:
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
         submit_opinion(client, owner, project["id"], 30.0, 50.0, 70.0)
-        expert, expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, expert_id = join_project(client, owner, project["id"], "expert@example.com")
         submit_opinion(client, expert, project["id"], 10.0, 20.0, 30.0)
         before = client.get(
             f"/api/v1/projects/{project['id']}/result", headers=auth_header(owner)
@@ -903,7 +888,7 @@ class TestLeaveProject:
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
         owner_id = project["admin_id"]
-        expert, expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, expert_id = join_project(client, owner, project["id"], "expert@example.com")
         transfer = client.post(
             f"/api/v1/projects/{project['id']}/transfer-ownership",
             json={"new_admin_id": expert_id},
@@ -930,7 +915,7 @@ class TestLeaveProject:
         # GIVEN a project whose only opinion belongs to an expert
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
-        expert, _expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, _expert_id = join_project(client, owner, project["id"], "expert@example.com")
         submit_opinion(client, expert, project["id"], 10.0, 20.0, 30.0)
         before = client.get(
             f"/api/v1/projects/{project['id']}/result", headers=auth_header(owner)
@@ -958,7 +943,7 @@ class TestLeaveProject:
         # GIVEN
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
-        expert, _expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, _expert_id = join_project(client, owner, project["id"], "expert@example.com")
 
         # WHEN
         response = client.delete(
@@ -974,7 +959,7 @@ class TestLeaveProject:
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
         submit_opinion(client, owner, project["id"], 30.0, 50.0, 70.0)
-        expert, expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, expert_id = join_project(client, owner, project["id"], "expert@example.com")
         before = client.get(
             f"/api/v1/projects/{project['id']}/result", headers=auth_header(owner)
         ).json()
@@ -1000,7 +985,7 @@ class TestLeaveProject:
         # GIVEN
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
-        _add_expert(client, owner, project["id"], "expert@example.com")
+        join_project(client, owner, project["id"], "expert@example.com")
 
         # WHEN
         response = client.delete(
@@ -1048,7 +1033,7 @@ class TestLeaveProject:
         # GIVEN an expert who has left
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
-        expert, _expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, _expert_id = join_project(client, owner, project["id"], "expert@example.com")
         first = client.delete(
             f"/api/v1/projects/{project['id']}/members/me", headers=auth_header(expert)
         )
@@ -1067,7 +1052,7 @@ class TestLeaveProject:
         # GIVEN
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner)
-        expert, _expert_id = _add_expert(client, owner, project["id"], "expert@example.com")
+        expert, _expert_id = join_project(client, owner, project["id"], "expert@example.com")
         listed = client.get("/api/v1/projects", headers=auth_header(expert)).json()
         assert project["id"] in [item["id"] for item in listed]
 
@@ -1089,7 +1074,7 @@ class TestTransferOwnership:
         project = create_project(client, owner, "Shared")
         project_id = project["id"]
         owner_id = project["admin_id"]
-        _expert_token, expert_id = _add_expert(client, owner, project_id, "expert@example.com")
+        _expert_token, expert_id = join_project(client, owner, project_id, "expert@example.com")
 
         # WHEN
         response = client.post(
@@ -1181,7 +1166,7 @@ class TestTransferOwnership:
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner, "Shared")
         project_id = project["id"]
-        expert_token, expert_id = _add_expert(client, owner, project_id, "expert@example.com")
+        expert_token, expert_id = join_project(client, owner, project_id, "expert@example.com")
 
         # WHEN
         response = client.post(
@@ -1199,7 +1184,7 @@ class TestTransferOwnership:
         owner = register_and_login(client, "owner@example.com")
         project = create_project(client, owner, "Shared")
         project_id = project["id"]
-        _expert_token, expert_id = _add_expert(client, owner, project_id, "expert@example.com")
+        _expert_token, expert_id = join_project(client, owner, project_id, "expert@example.com")
         client.post(
             f"/api/v1/projects/{project_id}/transfer-ownership",
             json={"new_admin_id": expert_id},
