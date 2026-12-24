@@ -19,8 +19,7 @@ The API image holds ``api/`` and not ``scripts/``. For a deployed service, pipe 
 The output is a count for each outcome and the type names of the failures, never an id, a key,
 an address or anything read from a file. ``object_left`` counts photos after which the bucket
 kept an object that no account points at, the old one or the new one. A second run does not see
-it: list the bucket under ``profiles/`` and remove what no ``users.photo_url`` of the same
-environment names, except objects of the last minutes, which an upload may still be recording.
+it; ``scripts/remove_unused_photos.py`` finds and removes such objects.
 The exit code is 1 when a photo is unreadable, failed or left an object.
 """
 
