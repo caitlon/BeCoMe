@@ -577,7 +577,8 @@ rather than a default nobody notices.
 ## Input validation
 
 Request DTOs are Pydantic models with `extra="forbid"` (`api/schemas/`), so an unexpected field
-draws a `422` rather than passing as a silently ignored parameter. String fields carry length caps,
+draws a `422` rather than passing as a silently ignored parameter. So does a text with half of a
+UTF-16 pair (`\ud800`), which UTF-8 cannot store. String fields carry length caps,
 free-text names go through HTML sanitization, numeric fields that feed the calculation (fuzzy
 bounds, the project scale) refuse `NaN` and infinity, and list endpoints clamp their page size
 (`MAX_PAGE_SIZE = 100`, `api/pagination.py`) so a single request cannot ask the database for an

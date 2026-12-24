@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from api.schemas.validators import validate_encodable
 from api.utils.invisible import strip_invisible
 from api.utils.photo_links import build_photo_url
 
@@ -116,7 +117,9 @@ class RefreshTokenRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    refresh_token: str = Field(..., description="Refresh token", repr=False)
+    refresh_token: Annotated[str, AfterValidator(validate_encodable)] = Field(
+        ..., description="Refresh token", repr=False
+    )
 
 
 class UserResponse(BaseModel):

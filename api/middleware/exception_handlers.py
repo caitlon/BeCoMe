@@ -489,19 +489,36 @@ def _finite_or_str(value: float) -> float | str:
     return value if math.isfinite(value) else str(value)
 
 
+def _printable(value: str) -> str:
+    """Return the text with every lone surrogate written out as its escape, such as ``\\ud800``."""
+    return value.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
+def _bytes_as_text(value: bytes) -> str:
+    """Return the bytes as UTF-8 text, with those that are no text as escapes, such as ``\\xff``."""
+    return value.decode("utf-8", "backslashreplace")
+
+
 def request_validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """Return 422 for a failed request validation, in FastAPI's default body shape.
 
-    ``JSONResponse`` cannot render a non-finite float, and Pydantic echoes the rejected
-    input back in the error, so the default handler turned a rejected NaN into a 500.
+    Pydantic echoes the rejected input back in the error, and ``JSONResponse`` cannot render
+    three things a body may hold: a non-finite float; a lone surrogate, half of a UTF-16 pair,
+    which UTF-8 has no bytes for; and bytes that are no UTF-8, in a body not sent as JSON. Each
+    goes into the answer as readable text.
 
     :param request: FastAPI request
     :param exc: The request validation error
-    :return: 422 JSON response with ``{"detail": [...]}``, non-finite inputs as strings
+    :return: 422 JSON response with ``{"detail": [...]}``, non-finite inputs as strings, lone
+        surrogates and undecodable bytes as escapes
     """
+    detail = jsonable_encoder(
+        exc.errors(),
+        custom_encoder={float: _finite_or_str, str: _printable, bytes: _bytes_as_text},
+    )
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        content={"detail": jsonable_encoder(exc.errors(), custom_encoder={float: _finite_or_str})},
+        content={"detail": detail},
     )
 
 
