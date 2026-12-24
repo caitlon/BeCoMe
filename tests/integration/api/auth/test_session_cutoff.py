@@ -127,7 +127,7 @@ def test_store_fault_after_the_write_does_not_fail_the_request(
     # GIVEN a store that records the first cutoff only
     before = _sign_in(client, DEFAULT_TEST_PASSWORD)
     store = get_revocation_store()
-    record = store.set_user_valid_after
+    set_cutoff = store.set_user_valid_after
     cutoffs: list[datetime] = []
     changed: list[UUID] = []
 
@@ -136,7 +136,7 @@ def test_store_fault_after_the_write_does_not_fail_the_request(
         cutoffs.append(valid_after)
         if len(cutoffs) > 1:
             raise RevocationStoreError("store is down")
-        record(user_id, valid_after)
+        set_cutoff(user_id, valid_after)
 
     monkeypatch.setattr(store, "set_user_valid_after", failing_the_second_time)
 

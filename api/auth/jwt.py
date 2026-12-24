@@ -392,8 +392,8 @@ def ending_earlier_sessions(user_id: UUID, store: RevocationStore) -> Iterator[N
 
     The first cutoff comes before the write, so a store fault leaves the password as it was.
     The second one covers a session that starts while the password is being written. A store
-    fault there is logged as an error and not raised: the password is changed by then, and an
-    error would say that it is not.
+    fault there is logged as an error and not raised: a written password stays written, and a
+    failed write has an error of its own.
 
     :param user_id: User whose password is being changed
     :param store: Revocation store that holds the cutoff
@@ -408,6 +408,6 @@ def ending_earlier_sessions(user_id: UUID, store: RevocationStore) -> Iterator[N
         except RevocationStoreError:
             # The store logs its outage as a warning, and only an error reaches Sentry.
             logger.exception(
-                "Session cutoff not repeated after a password change",
+                "Session cutoff not repeated after a password write",
                 extra={"event": "session_cutoff_repeat_failed", "user_id": str(user_id)},
             )

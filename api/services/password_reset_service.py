@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import logging
 import secrets
-from datetime import timedelta
+from datetime import datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import update
 from sqlmodel import Session, col, select
@@ -101,7 +102,7 @@ class PasswordResetService(BaseService):
         record = self._get_valid_record(token)
         return self._get_token_user(record)
 
-    def reset_password(self, token: str, new_password: str) -> User:
+    def reset_password(self, token: str, new_password: str, resolved: User | None = None) -> User:
         """Consume a reset token and set the user's new password.
 
         The token is re-validated here, so a caller that already ran
@@ -118,21 +119,31 @@ class PasswordResetService(BaseService):
         Which makes an activation the one operation this can collide with, so the write
         goes through :meth:`_claim_account` rather than straight onto the loaded row.
 
+        The connection is released whatever the outcome, because the caches and the store
+        that are asked next can wait for Redis.
+
         :param token: The raw reset token from the reset link.
         :param new_password: The new plaintext password (already strength-checked).
-        :return: The updated user.
+        :param resolved: The account as :meth:`resolve_valid_token` returned it, for a caller
+            that has released the connection since. The row is read again here, so only this copy
+            tells whether an activation confirmed the address in between.
+        :return: The updated user, detached from the session.
         :raises InvalidResetTokenError: If the token is unknown, already used, or an
             activation confirmed the account first.
         :raises ResetTokenExpiredError: If the token has expired.
         """
-        record = self._get_valid_record(token)
-        user = self._get_token_user(record)
+        try:
+            record = self._get_valid_record(token)
+            user = self._get_token_user(record)
 
-        self._claim_account(user, hash_password(new_password))
-        record.used_at = utc_now()
-        self._session.add(record)
-        self._session.commit()
-        self._session.refresh(user)
+            verified_at = (resolved or user).email_verified_at
+            self._claim_account(user.id, verified_at, hash_password(new_password))
+            record.used_at = utc_now()
+            self._session.add(record)
+            self._session.commit()
+            self._session.refresh(user)
+        finally:
+            self.release_connection()
 
         if self._user_cache is not None:
             self._user_cache.invalidate(user.id)
@@ -143,7 +154,9 @@ class PasswordResetService(BaseService):
         )
         return user
 
-    def _claim_account(self, user: User, hashed_password: str) -> None:
+    def _claim_account(
+        self, user_id: UUID, verified_at: datetime | None, hashed_password: str
+    ) -> None:
         """Write the new password, unless an activation confirmed the account first.
 
         A conditional UPDATE rather than a read-then-write, the same discipline
@@ -160,13 +173,14 @@ class PasswordResetService(BaseService):
         against it, since redemption is refused once ``email_verified_at`` is set, so
         there is no race to lose and the plain write by id is correct.
 
-        :param user: The account the reset token belongs to.
+        :param user_id: The account the reset token belongs to.
+        :param verified_at: When the address was confirmed, as read when the token resolved.
         :param hashed_password: bcrypt hash of the new password.
         :raises InvalidResetTokenError: If an activation confirmed the account first.
         """
         values: dict[str, object] = {"hashed_password": hashed_password}
-        claim = update(User).where(col(User.id) == user.id)
-        if user.email_verified_at is None:
+        claim = update(User).where(col(User.id) == user_id)
+        if verified_at is None:
             values["email_verified_at"] = utc_now()
             claim = claim.where(col(User.email_verified_at).is_(None))
 

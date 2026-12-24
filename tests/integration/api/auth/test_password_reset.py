@@ -13,14 +13,14 @@ import pytest
 from sqlmodel import select
 
 from api.auth.login_throttle import InMemoryLoginThrottle, get_login_throttle
-from api.auth.revocation_store import RevocationStoreError
+from api.auth.revocation_store import RevocationStoreError, get_revocation_store
 from api.db.models import PasswordResetToken, User
 from api.db.utils import utc_now
 from api.dependencies import get_email_service
 from api.services.email.base import EmailSender
 from api.services.email.exceptions import EmailSendError
 from tests.integration.api.auth.conftest import FakeEmailSender
-from tests.integration.api.conftest import register_verified
+from tests.integration.api.conftest import register, register_verified
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header
 
 NEW_PASSWORD = "BrandNewPass456!"
@@ -243,6 +243,36 @@ class TestResetPassword:
             json={"token": token, "new_password": NEW_PASSWORD},
         )
         assert retry.status_code == 204
+
+    def test_activation_during_the_reset_keeps_its_password(self, client, fake_email, monkeypatch):
+        """An activation that commits while the reset waits for Redis decides the password."""
+        # GIVEN a pending account with both links, and a store that answers after the activation
+        email = "overtaken@example.com"
+        register(client, email)
+        activation = fake_email.verification_calls[-1]["verify_url"].split("token=")[1]
+        client.post("/api/v1/auth/forgot-password", json={"email": email})
+        activated: list[int] = []
+
+        def activate_first(*_args: object) -> None:
+            if not activated:
+                body = {"token": activation, "password": DEFAULT_TEST_PASSWORD}
+                activated.append(client.post("/api/v1/auth/verify-email", json=body).status_code)
+
+        monkeypatch.setattr(get_revocation_store(), "set_user_valid_after", activate_first)
+
+        # WHEN
+        reset = client.post(
+            "/api/v1/auth/reset-password",
+            json={"token": _captured_token(fake_email), "new_password": NEW_PASSWORD},
+        )
+
+        # THEN the reset is refused and the password of the activation signs in
+        assert activated == [200]
+        assert reset.status_code == 400
+        login = client.post(
+            "/api/v1/auth/login", data={"username": email, "password": DEFAULT_TEST_PASSWORD}
+        )
+        assert login.status_code == 200
 
     def test_rejects_unknown_token(self, client):
         """An unknown token is rejected with 400."""
