@@ -15,7 +15,7 @@ export const fadeInUp = {
 /** The same fade, held back by `delay` seconds. */
 export const fadeInUpAfter = (delay: number) => ({
   initial: fadeInUp.initial,
-  animate: { opacity: 1, y: 0, transition: { delay, duration: 0.5 } },
+  animate: { ...fadeInUp.animate, transition: { ...fadeInUp.animate.transition, delay } },
 });
 
 /** The same fade, played once when the element scrolls into view. */
@@ -23,7 +23,7 @@ export const revealInView = (delay = 0) => ({
   initial: fadeInUp.initial,
   whileInView: { opacity: 1, y: 0 },
   viewport: { once: true },
-  transition: { delay, duration: 0.5 },
+  transition: { ...fadeInUp.animate.transition, delay },
 });
 
 /** A parent whose children start their variants `interval` seconds apart. */

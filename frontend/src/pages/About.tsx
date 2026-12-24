@@ -50,9 +50,7 @@ const About = () => {
       <section className="py-12 md:py-16 bg-card">
         <div className="container mx-auto px-6">
           <div className="max-w-3xl mx-auto">
-            <motion.div
-              {...revealInView()}
-            >
+            <motion.div {...revealInView()}>
               <h2 className="text-section-title mb-6">
                 {t("method.title")}
               </h2>
@@ -79,9 +77,7 @@ const About = () => {
       <section className="py-12 md:py-16">
         <div className="container mx-auto px-6">
           <div className="max-w-3xl mx-auto">
-            <motion.div
-              {...revealInView()}
-            >
+            <motion.div {...revealInView()}>
               <h2 className="text-section-title mb-6">
                 {t("applications.title")}
               </h2>
@@ -117,9 +113,7 @@ const About = () => {
       <section className="py-12 md:py-16 bg-card">
         <div className="container mx-auto px-6">
           <div className="max-w-3xl mx-auto">
-            <motion.div
-              {...revealInView()}
-            >
+            <motion.div {...revealInView()}>
               <h2 className="text-section-title mb-6">
                 {t("authors.title")}
               </h2>

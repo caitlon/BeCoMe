@@ -64,9 +64,7 @@ const CaseStudy = () => {
             {t("listing.title")}
           </Link>
 
-          <motion.div
-            {...fadeInUp}
-          >
+          <motion.div {...fadeInUp}>
             <div className="flex items-center gap-4 mb-4">
               <div className="w-12 h-12 rounded-xl bg-background flex items-center justify-center shadow-sm">
                 <IconComponent className="icon-md text-muted-foreground" aria-hidden="true" />
@@ -103,9 +101,7 @@ const CaseStudy = () => {
             {/* Left Column - Question & Context */}
             <div className="lg:col-span-2 space-y-8">
               {/* Question Card */}
-              <motion.div
-                {...fadeInUpAfter(0.1)}
-              >
+              <motion.div {...fadeInUpAfter(0.1)}>
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
@@ -128,9 +124,7 @@ const CaseStudy = () => {
               </motion.div>
 
               {/* Context Card */}
-              <motion.div
-                {...fadeInUpAfter(0.2)}
-              >
+              <motion.div {...fadeInUpAfter(0.2)}>
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
@@ -153,9 +147,7 @@ const CaseStudy = () => {
               </motion.div>
 
               {/* Expert Opinions Table */}
-              <motion.div
-                {...fadeInUpAfter(0.3)}
-              >
+              <motion.div {...fadeInUpAfter(0.3)}>
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
