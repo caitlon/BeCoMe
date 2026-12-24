@@ -9,11 +9,13 @@ import pytest
 from api.auth.jwt import (
     ALGORITHM,
     TokenError,
+    TokenPair,
     create_access_token,
     create_refresh_token,
     create_token_pair,
     decode_access_token,
     decode_refresh_token,
+    decode_token,
     revoke_token,
     session_id_from_access_token,
 )
@@ -530,6 +532,71 @@ def test_decode_accepts_token_newer_than_valid_after(store):
     store.set_user_valid_after(user_id, datetime.now(UTC) - timedelta(seconds=5))
     token = create_access_token(user_id)
     assert decode_access_token(token, store) == user_id
+
+
+class TestCutoffWithinOneSecond:
+    """The order of a token and the user's cutoff holds inside a single second."""
+
+    SECOND = datetime(2026, 5, 4, 12, 30, 15, tzinfo=UTC)
+
+    @pytest.fixture(autouse=True)
+    def _long_lived(self, monkeypatch):
+        """Keep tokens of the fixed moment valid."""
+        monkeypatch.setattr(get_settings(), "access_token_expire_minutes", 10**8)
+        monkeypatch.setattr(get_settings(), "refresh_token_expire_days", 10**5)
+
+    @pytest.mark.parametrize("kind", ["access", "refresh"])
+    @pytest.mark.parametrize(
+        ("token_at", "cutoff_at", "accepted"),
+        [
+            (700_000, 200_000, True),
+            (200_000, 700_000, False),
+            (500_001, 500_000, True),
+            (500_000, 500_000, True),
+            (499_999, 500_000, False),
+        ],
+    )
+    def test_both_orders(self, store, kind, token_at, cutoff_at, accepted):
+        """A token from after the cutoff is accepted, one from before it refused."""
+        # GIVEN
+        user_id = uuid4()
+        pair = create_token_pair(user_id, issued_at=self.SECOND.replace(microsecond=token_at))
+        store.set_user_valid_after(user_id, self.SECOND.replace(microsecond=cutoff_at))
+
+        # WHEN / THEN
+        self._check(store, kind, pair, accepted)
+
+    @pytest.mark.parametrize("kind", ["access", "refresh"])
+    @pytest.mark.parametrize(
+        ("cutoff_offset", "accepted"),
+        [(timedelta(0), True), (timedelta(seconds=-1), True), (timedelta(microseconds=1), False)],
+    )
+    def test_token_with_a_whole_second(self, store, kind, cutoff_offset, accepted):
+        """A token whose issue time has no fraction counts from the start of its second."""
+        # GIVEN
+        user_id = uuid4()
+        claims = {
+            "sub": str(user_id),
+            "iat": int(self.SECOND.timestamp()),
+            "exp": datetime.now(UTC) + timedelta(hours=1),
+            "jti": "a-jti",
+            "type": kind,
+        }
+        token = jwt.encode(claims, get_settings().secret_key, algorithm=ALGORITHM)
+        store.set_user_valid_after(user_id, self.SECOND + cutoff_offset)
+
+        # WHEN / THEN
+        self._check(store, kind, TokenPair(token, token, 0, "a-jti", ""), accepted)
+
+    @staticmethod
+    def _check(store, kind, pair, accepted):
+        """Decode one token of the pair and compare the outcome."""
+        token = pair.access_token if kind == "access" else pair.refresh_token
+        if accepted:
+            decode_token(token, kind, store)
+        else:
+            with pytest.raises(TokenError, match="revoked"):
+                decode_token(token, kind, store)
 
 
 class TestSessionIdFromAccessToken:

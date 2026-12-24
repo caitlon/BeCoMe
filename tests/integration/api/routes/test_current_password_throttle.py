@@ -49,8 +49,8 @@ LOGIN_KEYS = f"{LOGIN_KEY_PREFIX}:fail:*"
 class _KeepSessionsStore(InMemoryRevocationStore):
     """A revocation store that never records the cutoff a password change sets.
 
-    A change revokes earlier tokens, and one minted in the same second as the cutoff is
-    refused too, so a test that keeps using the account after a change swaps this in.
+    A change revokes every earlier token, so a test that keeps using one after a change
+    swaps this in.
     """
 
     def set_user_valid_after(self, user_id, valid_after) -> None:

@@ -364,9 +364,9 @@ def test_no_connection_is_held_while_redis_is_asked(pool_client, engine, monkeyp
         dispositions = [{"project_id": project["id"], "action": "delete"}]
         response = delete_account(pool_client, token, dispositions)
 
-    # THEN
+    # THEN a password change sets the cutoff once more after its commit
     assert response.status_code == 204
-    assert held == [0, 0, 0, 0]
+    assert held == [0] * (5 if route == "password change" else 4)
 
 
 class _SendRecorder:

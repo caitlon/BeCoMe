@@ -1,0 +1,189 @@
+"""A password change ends every session from before it and none from after it.
+
+The change and the reset record a cutoff per user, and a token whose issue time is earlier
+is refused. The order has to hold within one second too, and for a sign-in or a refresh that
+is under way while the password changes.
+"""
+
+from collections.abc import Callable
+from datetime import UTC, datetime
+from uuid import UUID
+
+import pytest
+from fastapi.testclient import TestClient
+
+from api.auth.jwt import create_token_pair
+from api.auth.revocation_store import RevocationStoreError, get_revocation_store
+from api.routes import auth as auth_routes
+from api.services.password_reset_service import PasswordResetService
+from api.services.user_service import UserService
+from tests.integration.api.conftest import register_verified
+from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header
+
+EMAIL = "cutoff@example.com"
+NEW_PASSWORD = "BrandNewPass456!"  # pragma: allowlist secret
+
+
+def _sign_in(client: TestClient, password: str) -> dict[str, str]:
+    """Sign in and return the answer with its two tokens."""
+    response = client.post("/api/v1/auth/login", data={"username": EMAIL, "password": password})
+    assert response.status_code == 200
+    return response.json()
+
+
+def _profile_status(client: TestClient, access_token: str) -> int:
+    return client.get("/api/v1/auth/me", headers=auth_header(access_token)).status_code
+
+
+def _refresh_status(client: TestClient, refresh_token: str) -> int:
+    response = client.post("/api/v1/auth/refresh", json={"refresh_token": refresh_token})
+    return response.status_code
+
+
+def _change(client: TestClient, fake_email) -> int:
+    """Change the password with a session of its own."""
+    token = _sign_in(client, DEFAULT_TEST_PASSWORD)["access_token"]
+    response = client.put(
+        "/api/v1/users/me/password",
+        headers=auth_header(token),
+        json={"current_password": DEFAULT_TEST_PASSWORD, "new_password": NEW_PASSWORD},
+    )
+    return response.status_code
+
+
+def _reset(client: TestClient, fake_email) -> int:
+    """Replace the password through a mailed link."""
+    client.post("/api/v1/auth/forgot-password", json={"email": EMAIL})
+    token = fake_email.calls[-1]["reset_url"].split("token=")[1]
+    response = client.post(
+        "/api/v1/auth/reset-password", json={"token": token, "new_password": NEW_PASSWORD}
+    )
+    return response.status_code
+
+
+@pytest.fixture(params=[_change, _reset], ids=["change", "reset"])
+def replace_password(request, client, fake_email) -> Callable[[], int]:
+    """Replace the password of a verified account by one of the two ways."""
+    register_verified(client, EMAIL)
+    return lambda: request.param(client, fake_email)
+
+
+def test_sign_in_right_after_works_and_older_sessions_end(client, replace_password):
+    """Both tokens of the new session are accepted, both of the old one refused."""
+    # GIVEN
+    before = _sign_in(client, DEFAULT_TEST_PASSWORD)
+
+    # WHEN
+    assert replace_password() == 204
+    after = _sign_in(client, NEW_PASSWORD)
+
+    # THEN
+    assert _profile_status(client, after["access_token"]) == 200
+    assert _refresh_status(client, after["refresh_token"]) == 200
+    assert _profile_status(client, before["access_token"]) == 401
+    assert _refresh_status(client, before["refresh_token"]) == 401
+
+
+def test_session_opened_before_the_password_is_written_ends(client, replace_password, monkeypatch):
+    """The old password is good until the new one is committed, so the cutoff follows it."""
+    # GIVEN a session that starts between the first cutoff and the write
+    opened: list[str] = []
+
+    def opening_first(original: Callable[..., object], user_id: UUID) -> Callable[..., object]:
+        def write(*args: object) -> object:
+            opened.append(create_token_pair(user_id).access_token)
+            assert _profile_status(client, opened[0]) == 200
+            return original(*args)
+
+        return write
+
+    me = client.get(
+        "/api/v1/auth/me",
+        headers=auth_header(_sign_in(client, DEFAULT_TEST_PASSWORD)["access_token"]),
+    )
+    user_id = UUID(me.json()["id"])
+    for service, method in (
+        (UserService, "set_password"),
+        (PasswordResetService, "reset_password"),
+    ):
+        monkeypatch.setattr(service, method, opening_first(getattr(service, method), user_id))
+
+    # WHEN
+    assert replace_password() == 204
+
+    # THEN
+    assert len(opened) == 1
+    assert _profile_status(client, opened[0]) == 401
+
+
+def test_store_fault_after_the_write_does_not_fail_the_request(
+    client, replace_password, monkeypatch
+):
+    """The password is changed by then, and the first cutoff still ends the old sessions."""
+    # GIVEN a store that records the first cutoff only
+    before = _sign_in(client, DEFAULT_TEST_PASSWORD)
+    store = get_revocation_store()
+    record = store.set_user_valid_after
+    cutoffs: list[datetime] = []
+
+    def failing_the_second_time(user_id: UUID, valid_after: datetime) -> None:
+        cutoffs.append(valid_after)
+        if len(cutoffs) > 1:
+            raise RevocationStoreError("store is down")
+        record(user_id, valid_after)
+
+    monkeypatch.setattr(store, "set_user_valid_after", failing_the_second_time)
+
+    # WHEN
+    assert replace_password() == 204
+
+    # THEN
+    assert len(cutoffs) == 2
+    assert _profile_status(client, before["access_token"]) == 401
+    assert _profile_status(client, _sign_in(client, NEW_PASSWORD)["access_token"]) == 200
+
+
+def test_sign_in_that_checked_the_old_password_is_refused(client, monkeypatch):
+    """A change that completes between the password check and the token ends that session."""
+    # GIVEN
+    register_verified(client, EMAIL)
+    authenticate = UserService.authenticate
+
+    def overtaken(service: UserService, email: str, password: str):
+        user = authenticate(service, email, password)
+        get_revocation_store().set_user_valid_after(user.id, datetime.now(UTC))
+        return user
+
+    monkeypatch.setattr(UserService, "authenticate", overtaken)
+
+    # WHEN
+    session = _sign_in(client, DEFAULT_TEST_PASSWORD)
+
+    # THEN
+    assert _profile_status(client, session["access_token"]) == 401
+    assert _refresh_status(client, session["refresh_token"]) == 401
+
+
+def test_refresh_that_read_the_old_token_is_refused(client, monkeypatch):
+    """A change that completes between the token check and the new pair ends the session."""
+    # GIVEN
+    register_verified(client, EMAIL)
+    session = _sign_in(client, DEFAULT_TEST_PASSWORD)
+    decode = auth_routes.decode_refresh_token
+
+    def overtaken(token: str, store):
+        payload = decode(token, store)
+        store.set_user_valid_after(payload.user_id, datetime.now(UTC))
+        return payload
+
+    with monkeypatch.context() as patched:
+        patched.setattr(auth_routes, "decode_refresh_token", overtaken)
+
+        # WHEN
+        rotated = client.post(
+            "/api/v1/auth/refresh", json={"refresh_token": session["refresh_token"]}
+        ).json()
+
+    # THEN
+    assert _profile_status(client, rotated["access_token"]) == 401
+    assert _refresh_status(client, rotated["refresh_token"]) == 401
