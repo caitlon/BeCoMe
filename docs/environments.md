@@ -147,7 +147,7 @@ Everything else that differs between environments lives in per-environment servi
 | `CLOUDFLARE_ORIGIN_SECRET` | own secret | own secret, each matching that environment's Cloudflare Transform Rule |
 | `CLOUDFLARE_ORIGIN_SECRET_PREVIOUS` | absent outside a rotation, which deletes it | absent outside a rotation, which deletes it |
 | `CLOUDFLARE_ORIGIN_SECRET` / `CLOUDFLARE_ORIGIN_SECRET_PREVIOUS` (frontend, runtime) | reference to the `dev-backend` variable, the previous one only during a rotation | reference to the `prod-backend` variable, the previous one only during a rotation |
-| `TURNSTILE_ENABLED` / `TURNSTILE_SECRET_KEY` / `TURNSTILE_HOSTNAMES` | `true`, widget secret, dev frontend host | `true`, widget secret, prod frontend hosts |
+| `TURNSTILE_ENABLED` / `TURNSTILE_SECRET_KEY` / `TURNSTILE_HOSTNAMES` | `false`; the secret and the host stay set for the day it is switched on | `true`, widget secret, prod frontend hosts |
 | `DEBUG` | `false` | `false` |
 | `LOG_LEVEL` | `DEBUG` | `INFO` |
 | `API_PUBLIC_URL` | dev API URL | prod API URL |
@@ -160,7 +160,7 @@ A deployed service that leaves `APP_ENV` unset falls back to the dev profile. Th
 
 Log format follows the deploy, not the profile. `api/logging_config.py` emits human-readable text only when the profile is dev *and* `RAILWAY_ENVIRONMENT_NAME` is absent, i.e. on a laptop. The Railway `dev` service is a deploy, so it emits JSON like production and its `extra` fields stay indexable in the drain.
 
-`VITE_TURNSTILE_SITE_KEY` is the sitekey paired with the API's `TURNSTILE_SECRET_KEY` on the same service. Provisioning an environment that sets the three `TURNSTILE_*` variables and omits this one switches the check on with no widget in the bundle: no token reaches the API, and every sign-in, sign-up, password reset and resend answers `403`.
+`VITE_TURNSTILE_SITE_KEY` is the sitekey paired with the API's `TURNSTILE_SECRET_KEY` on the same service. Provisioning an environment that sets the three `TURNSTILE_*` variables and omits this one switches the check on with no widget in the bundle: no token reaches the API, and every sign-in, sign-up, password reset and resend answers `403`. On dev the API's check is off and the frontend builds with Cloudflare's test sitekey that always passes (`1x00000000000000000000AA`), so that an automated browser can go through the forms. Cloudflare Access guards both dev hosts. The test keys cannot replace the pair on the API side: Cloudflare's answer to a test token names no `action`, which the verifier requires.
 
 In `frontend/Dockerfile`, declare an `ARG` and an `ENV` for every `VITE_*` variable the SPA reads. Railway passes service variables to the build as build args, but Docker only exposes the ones the Dockerfile declares. Vite then inlines `undefined` for anything missing at build time, silently and with no build error. That gap left `VITE_SENTRY_DSN` set on every frontend service while `Sentry.init` was tree-shaken out of every bundle.
 
