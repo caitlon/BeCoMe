@@ -638,7 +638,8 @@ test suite. A deploy must satisfy nine invariants that fail startup rather than 
 insecurely (`_validate_deploy_invariants`): the `SECRET_KEY` must be strong, the guard
 refuses SQLite in favor of PostgreSQL, `redis_url` must carry a value,
 `cloudflare_origin_secret` must be present, `CORS_ORIGINS` must include at least one
-non-loopback origin, `frontend_base_url` must not be a loopback host, since every activation
+remote origin, `frontend_base_url` must not point at the service's own machine (a localhost
+name, a loopback address or the unspecified one, such as `0.0.0.0`), since every activation
 and reset link builds on it, a real email provider must answer, `DEBUG` must be off, and
 `MIGRATION_DATABASE_URL` must carry a value even when it repeats `DATABASE_URL`. All nine
 apply to every deploy, production and the Railway dev service alike.

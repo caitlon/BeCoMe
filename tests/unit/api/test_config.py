@@ -606,7 +606,7 @@ class TestProductionInvariants:
 
     @pytest.mark.parametrize("setting", ["cors_origins", "frontend_base_url"])
     @pytest.mark.parametrize(
-        "host", ["8.8.8.8", "example.com", "localhost.example.com", "notlocalhost"]
+        "host", ["8.8.8.8", "10.1", "example.com", "localhost.example.com", "notlocalhost"]
     )
     def test_accepts_a_remote_host_in_production(self, monkeypatch, tmp_path, setting, host):
         """
@@ -3425,12 +3425,14 @@ class TestAssistantProviderSettings:
             "https://127.0.0.2/v1",
             "https://localhost:8081/v1",
             "https://[::1]/v1",
+            "https://127.1/v1",
+            "https://0.0.0.0/v1",
         ],
     )
     def test_rejects_api_mode_with_a_loopback_url(self, provider, url, loopback):
         """
-        GIVEN one role in api mode with a key but a loopback base URL, even an https one
-              or a loopback address other than 127.0.0.1
+        GIVEN one role in api mode with a key but a loopback base URL, even an https one,
+              one in another spelling or the unspecified address
         WHEN Settings is constructed
         THEN it is refused, naming the role's URL setting, because the key would go to a
              local server that ignores it

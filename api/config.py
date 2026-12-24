@@ -463,9 +463,10 @@ class Settings(BaseSettings):
     # URL, paid for with assistant_api_key_ovh (OVHcloud, an EU provider). The roles switch
     # independently; the reranker has no hosted counterpart and always stays local.
     # _validate_assistant_providers refuses an api role with no key, a non-https URL or a
-    # loopback host. On a deployed service _validate_assistant_provider_pins also refuses a
-    # base URL host outside _ASSISTANT_PROVIDER_HOSTS and a model id outside the role's
-    # reviewed set; a laptop is not checked.
+    # loopback or unspecified host. On a deployed service
+    # _validate_assistant_provider_pins also refuses a base URL host outside
+    # _ASSISTANT_PROVIDER_HOSTS and a model id outside the role's reviewed set; a laptop is
+    # not checked.
     assistant_answer_provider: Literal["local", "api"] = "local"
     assistant_llm_provider: Literal["local", "api"] = "local"
     assistant_embedding_provider: Literal["local", "api"] = "local"
