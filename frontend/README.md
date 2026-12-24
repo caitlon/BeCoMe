@@ -212,6 +212,9 @@ The error screen with its reload button appears instead in these cases:
 
 For a page, Sentry gets an event only when the error screen appears.
 
+The sign-in page loads the chunk of the projects page ahead, once its form is on screen. A failure of
+that load is ignored, and `lazyPage` asks for the chunk again when the page is opened.
+
 Only pages reload the document. A chunk that belongs to no navigation must not, because the person is
 still on the page and may be typing. The assistant's chunks use `retriedChunk`
 (`src/lib/retried-chunk.ts`) instead. A chunk that failed to load leaves its button, card or section

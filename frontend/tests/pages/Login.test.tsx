@@ -75,6 +75,9 @@ vi.mock('@/lib/api', () => ({
   },
 }));
 
+// The page loads the projects page's module ahead. A stub, so that no test here evaluates that page.
+vi.mock('@/pages/Projects', () => ({ default: () => null }));
+
 // Mock useNavigate
 const mockNavigate = vi.fn();
 vi.mock('react-router', async () => {
@@ -400,6 +403,54 @@ describe('Login', () => {
       expect(getEmailInput()).toBeInTheDocument();
       expect(getEmailInput()).toHaveValue('unverified@example.com');
       expect(screen.queryByRole('button', { name: /resend/i })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('the projects page, loaded ahead', () => {
+    // A fresh registry, so that each test sees an import of its own.
+    beforeEach(() => {
+      vi.resetModules();
+    });
+
+    // The tests below register a module of their own, which would stay for the rest of the file.
+    afterEach(() => {
+      vi.doMock('@/pages/Projects', () => ({ default: () => null }));
+    });
+
+    it('imports it once the form is shown', async () => {
+      let formShownAtImport: boolean | undefined;
+      vi.doMock('@/pages/Projects', () => {
+        formShownAtImport = screen.queryByRole('button', { name: /sign in/i }) !== null;
+        return { default: () => null };
+      });
+
+      render(<Login />);
+      await vi.dynamicImportSettled();
+
+      expect(formShownAtImport).toBe(true);
+    });
+
+    it('shows nothing and keeps the form usable when the import fails', async () => {
+      const importFails = vi.fn(() => {
+        throw new Error('chunk gone');
+      });
+      vi.doMock('@/pages/Projects', importFails);
+      const user = userEvent.setup();
+
+      render(<Login />);
+      await vi.dynamicImportSettled();
+
+      expect(importFails).toHaveBeenCalled();
+      expect(mockToast).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+      await user.type(getEmailInput(), 'test@example.com');
+      await user.type(getPasswordInput(), 'password123');
+      await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+      await waitFor(() => {
+        expect(mockLogin).toHaveBeenCalledWith('test@example.com', 'password123', null);
+      });
     });
   });
 
