@@ -530,6 +530,11 @@ declare a 25-megapixel canvas, which costs tens to hundreds of megabytes the mom
 decodes it, depending on the mode.
 The validator parses only the header, so rejecting such a file costs nothing.
 
+What is stored is the picture alone (`api/services/storage/normalisation.py`): the pixels, turned
+as the EXIF orientation tag says in a still photo, the colour profile, transparency and animation.
+The file is rewritten by an allowlist of blocks, so embedded metadata blocks are left out, and a
+file whose structure cannot be walked is refused as unreadable.
+
 Rate limiting bounds how fast one caller can drive an endpoint. It does nothing about a
 caller with a thousand addresses, and the four endpoints that take a request from nobody
 in particular are exactly the ones worth driving: `POST /api/v1/auth/register`, `/login`,

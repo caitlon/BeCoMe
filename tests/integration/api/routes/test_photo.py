@@ -404,6 +404,50 @@ class TestPhotoUpload:
         assert mock_logger.warning.call_args.kwargs["extra"]["reason"] == "unreadable"
         mock_storage.upload.assert_not_called()
 
+    def test_the_stored_photo_is_turned_and_holds_no_metadata(self, client_with_mock_storage):
+        """What reaches the storage is the picture, turned as its orientation tag says."""
+        # GIVEN a 16x8 JPEG that its EXIF block turns by a quarter
+        client, mock_storage = client_with_mock_storage
+        objects = _keep_in_memory(mock_storage)
+        token = register_and_login(client, "turned@example.com")
+        exif = Image.Exif()
+        exif[0x0112] = 6
+        exif[0x010E] = "zz-description-zz"
+        buffer = BytesIO()
+        Image.new("RGB", (16, 8), 120).save(buffer, format="JPEG", exif=exif)
+
+        # WHEN
+        response = _upload(client, auth_header(token), buffer.getvalue())
+
+        # THEN
+        assert response.status_code == 200
+        (stored,) = objects.values()
+        assert b"zz-description-zz" not in stored
+        with Image.open(BytesIO(stored)) as image:
+            assert (image.size, dict(image.getexif())) == ((8, 16), {})
+
+    def test_an_image_cut_after_its_header_is_unreadable(self, client_with_mock_storage):
+        """A header that parses is not enough when the rest of the file is not there."""
+        # GIVEN a PNG that ends in the middle of its pixel chunk
+        client, mock_storage = client_with_mock_storage
+        token = register_and_login(client, "cut@example.com")
+        cut = _image_bytes(image_format="PNG")[:-16]
+        assert validation.validate_image_readable(cut)
+
+        # WHEN
+        with patch("api.routes.users.logger") as mock_logger:
+            response = client.post(
+                "/api/v1/users/me/photo",
+                headers=auth_header(token),
+                files={"file": ("cut.png", cut, "image/png")},
+            )
+
+        # THEN
+        assert response.status_code == 400
+        assert response.json()["code"] == "photo_unreadable"
+        assert mock_logger.warning.call_args.kwargs["extra"]["reason"] == "unreadable"
+        mock_storage.upload.assert_not_called()
+
     def test_an_oversized_canvas_has_a_code(self, client_with_mock_storage):
         """A small file declaring a huge canvas answers with its own code."""
         # GIVEN

@@ -76,6 +76,7 @@ from api.services.storage.exceptions import (
     StorageError,
     StorageUploadError,
 )
+from api.services.storage.normalisation import UnreadableImageError, normalise_image
 from api.services.user_service import PhotoKeyUnconfirmedError, UserService
 from api.utils.photo_links import photo_version
 from api.utils.streaming import StoredObjectResponse
@@ -103,7 +104,7 @@ _PASSWORD_CONFIRMATION = (
     UNREADABLE_BODY,
 )
 
-# The photo is served as it was uploaded, so as one of the types an upload may have.
+# A stored photo keeps the type it was uploaded with.
 _PHOTO_CONTENT = binary_content(sorted(validation.ALLOWED_CONTENT_TYPES))
 
 
@@ -204,11 +205,12 @@ def _check_and_store_photo(
 ) -> UserResponse:
     """Check the bytes of an upload, store the photo and record its key on the account.
 
-    The old photo is deleted only once the account points at the new one, so a failed upload
-    leaves the old photo in place. If recording the key fails, the new object is deleted,
-    unless the database cannot say which key the account holds.
+    The stored file is the normalised one, see :func:`normalise_image`. The old photo is deleted
+    only once the account points at the new one, so a failed upload leaves the old photo in
+    place. If recording the key fails, the new object is deleted, unless the database cannot say
+    which key the account holds.
 
-    It runs in a worker thread because the Pillow checks, the bucket calls and the commit all
+    It runs in a worker thread because the Pillow work, the bucket calls and the commit all
     block, and on the event loop the worker would answer nothing else meanwhile.
 
     :param content: The uploaded bytes, already within the size cap.
@@ -218,7 +220,7 @@ def _check_and_store_photo(
     :param storage_service: Storage service.
     :return: Updated user profile.
     :raises PhotoContentMismatchError: If the bytes do not match the declared type.
-    :raises PhotoUnreadableError: If the image header cannot be parsed.
+    :raises PhotoUnreadableError: If the image header or the file structure cannot be read.
     :raises PhotoDimensionsTooLargeError: If the canvas is over the pixel budget.
     :raises StorageUploadError: If the storage does not take the file.
     :raises PhotoKeyUnconfirmedError: If the database cannot say whether the key was recorded.
@@ -239,6 +241,17 @@ def _check_and_store_photo(
     # file can declare a gigapixel image whose decode would exhaust memory.
     if not validation.validate_image_dimensions(content):
         raise PhotoDimensionsTooLargeError("Image dimensions exceed the limit")
+
+    try:
+        content = normalise_image(content, content_type)
+    except UnreadableImageError as error:
+        _photo_upload_rejected(
+            "unreadable",
+            user.id,
+            content_type=content_type,
+            error_type=type(error.__cause__ or error).__name__,
+        )
+        raise PhotoUnreadableError("Image file could not be read") from None
 
     # Read while ``user`` is whole: a rollback in the write below expires it.
     user_id = user.id
