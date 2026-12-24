@@ -1,8 +1,12 @@
 """Unit tests for Likert scale interpretation classes."""
 
+from decimal import Decimal
+
 import pytest
 
+from src.calculators.become_calculator import BeCoMeCalculator
 from src.interpreters.likert_interpreter import LikertDecision, LikertDecisionInterpreter
+from src.models.expert_opinion import ExpertOpinion
 from src.models.fuzzy_number import FuzzyTriangleNumber
 
 
@@ -97,3 +101,56 @@ class TestLikertDecisionInterpreter:
 
         # THEN
         assert decision.likert_value == expected_value
+
+    @pytest.mark.parametrize(
+        "bounds,expected_value",
+        [
+            ((5, 12.5, 20), 0),
+            ((30.1, 39.2, 43.2), 25),
+            ((4.23, 37.84, 70.43), 25),
+            ((60.1, 62.7, 64.7), 50),
+            ((85.4, 88.5, 88.6), 75),
+        ],
+    )
+    def test_a_midpoint_in_decimals_reads_as_the_lower_level(
+        self, interpreter, bounds, expected_value
+    ):
+        """Test a centroid that is a midpoint in decimals, whatever its float comes to."""
+        # GIVEN bounds whose decimals add up to three times a midpoint
+        midpoint = Decimal(expected_value) + Decimal("12.5")
+        assert sum(Decimal(str(bound)) for bound in bounds) == 3 * midpoint
+
+        # WHEN
+        decision = interpreter.interpret(FuzzyTriangleNumber(*bounds))
+
+        # THEN
+        assert decision.likert_value == expected_value
+
+    def test_a_midpoint_of_a_panel_of_whole_numbers_reads_as_the_lower_level(self, interpreter):
+        """Test a compromise whose exact centroid is 37.5 and whose float is above it."""
+        # GIVEN
+        panel = [(13, 18, 90), (13, 16, 31), (12, 31, 88)]
+        opinions = [
+            ExpertOpinion(expert_id=str(number), opinion=FuzzyTriangleNumber(*bounds))
+            for number, bounds in enumerate(panel)
+        ]
+        compromise = BeCoMeCalculator().calculate_compromise(opinions).best_compromise
+        assert compromise.centroid > 37.5
+
+        # WHEN
+        decision = interpreter.interpret(compromise)
+
+        # THEN
+        assert decision.likert_value == 25
+
+    @pytest.mark.parametrize("above", [0.1, 1e-3, 1e-6])
+    def test_a_centroid_above_the_midpoint_reads_as_the_upper_level(self, interpreter, above):
+        """Test that the tolerance covers float rounding and nothing a panel can enter."""
+        # GIVEN
+        fuzzy = FuzzyTriangleNumber(37.5 + above, 37.5 + above, 37.5 + above)
+
+        # WHEN
+        decision = interpreter.interpret(fuzzy)
+
+        # THEN
+        assert decision.likert_value == 50
