@@ -178,8 +178,8 @@ below it, and a long signed-in name is truncated.
 `AppLayout` (`src/components/layout/AppLayout.tsx`) draws the bar once and the current page below it.
 Every route in `src/App.tsx` sits in one of three groups of that component, so the bar stays in the
 DOM while the pages change. A click on a link that stays in its place still counts when a page
-arrives between the press and the release. The `guard` prop names the wrapper the pages of the group
-use, `ProtectedRoute` or `GuestRoute`: while the wrapper holds a page back, the bar is absent too.
+arrives between the press and the release. The `guard` prop puts `ProtectedRoute` or `GuestRoute`
+around the pages of the group: while the guard holds a page back, the bar is absent too.
 On a change of pathname `Navbar` closes the mobile menu and the profile menu, drops the scrolled
 look and gives an assistant button that failed to load or to render a new try.
 `PageShell` draws the rest of a page's frame: the background, `main` and the footer.

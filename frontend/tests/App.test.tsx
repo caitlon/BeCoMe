@@ -243,14 +243,23 @@ describe('App - public routes', () => {
 });
 
 describe('App - protected routes', () => {
-  it('redirects to login when unauthenticated', async () => {
-    mockUseAuth.mockReturnValue(unauthenticatedAuth);
-    routeRef.value = '/projects';
+  it.each(['/projects', '/projects/1', '/profile', '/onboarding'])(
+    'redirects %s to login when unauthenticated',
+    async (path) => {
+      mockUseAuth.mockReturnValue(unauthenticatedAuth);
+      routeRef.value = path;
+      render(<App />);
+
+      expect(await screen.findByTestId('login')).toBeInTheDocument();
+    }
+  );
+
+  it.each(['/login', '/register'])('redirects %s to the projects when authenticated', async (path) => {
+    mockUseAuth.mockReturnValue(authenticatedAuth);
+    routeRef.value = path;
     render(<App />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('login')).toBeInTheDocument();
-    });
+    expect(await screen.findByTestId('projects')).toBeInTheDocument();
   });
 
   it('renders protected page when authenticated', async () => {
