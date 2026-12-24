@@ -46,9 +46,13 @@ def test_the_api_image_names_an_exact_release() -> None:
             "from --platform=linux/amd64 docker.io/library/python:3.12-alpine AS runtime\n",
             "docker.io/library/python:3.12-alpine in {} is not python:X.Y.Z-alpine",
         ),
+        (
+            "FROM python:3.13.1-alpine AS builder\nFROM ${REGISTRY}python:3.12-alpine AS runtime\n",
+            "${{REGISTRY}}python:3.12-alpine in {} is not python:X.Y.Z-alpine",
+        ),
         ("FROM nginx:1.0-alpine\n", "no python base image in {}"),
     ],
-    ids=["rolling-tag", "two-releases", "other-spelling", "no-python-base"],
+    ids=["rolling-tag", "two-releases", "other-spelling", "variable", "no-python-base"],
 )
 def test_a_dockerfile_without_one_exact_release_is_refused(
     tmp_path: Path, content: str, message: str

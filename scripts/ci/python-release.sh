@@ -11,11 +11,12 @@ set -euo pipefail
 #   scripts/ci/python-release.sh [Dockerfile]
 
 dockerfile="${1:-$(dirname "$0")/../../docker/Dockerfile}"
-# Every spelling of a python base counts, so a stage written another way is refused, not skipped.
+# A base in any other form (a registry in front, a variable, quotes, a line that goes on) counts
+# too, so that such a stage is refused and not skipped.
 images="$(awk 'toupper($1) == "FROM" {
   i = 2
   while ($i ~ /^--/) i++
-  if ($i ~ /(^|\/)python([:@]|$)/) print $i
+  if ($i ~ /(^|\/)python([:@]|$)/ || $i ~ /[$"\\]/) print $i
 }' "$dockerfile" | sort -u)"
 [ -n "$images" ] || { echo "ERROR: no python base image in $dockerfile." >&2; exit 1; }
 for image in $images; do
