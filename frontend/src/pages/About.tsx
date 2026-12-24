@@ -177,15 +177,10 @@ const About = () => {
             {t("cta.subtitle")}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button size="lg" className="bg-inverse-foreground text-inverse hover:bg-inverse-foreground/90" asChild>
+            <Button variant="inverse" size="lg" asChild>
               <Link to="/case-studies">{t("cta.viewCaseStudies")}</Link>
             </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              className="gap-2 bg-transparent border-inverse-foreground/30 text-inverse-foreground hover:bg-inverse-foreground/10 hover:text-inverse-foreground"
-              asChild
-            >
+            <Button variant="inverseOutline" size="lg" asChild>
               <Link to={isAuthenticated ? "/projects" : "/register"}>
                 {isAuthenticated ? tCommon("nav.goToProjects") : t("cta.startProject")}
                 <ArrowRight className="icon-sm" />

@@ -221,7 +221,7 @@ const Landing = () => {
               {t("cta.title")}
             </h2>
             <p className="text-inverse-foreground/80 mb-8">{t("cta.subtitle")}</p>
-            <Button size="lg" className="bg-inverse-foreground text-inverse hover:bg-inverse-foreground/90 group gap-2 shadow-md hover:shadow-xl hover:scale-[1.03] transition-all duration-300" asChild>
+            <Button variant="inverse" size="lg" className="group gap-2 shadow-md hover:shadow-xl hover:scale-[1.03] transition-all duration-300" asChild>
               <Link to={isAuthenticated ? "/projects" : "/register"}>
                 {isAuthenticated ? t("hero.goToProjects") : t("cta.button")}
                 <ArrowRight className="icon-sm transition-transform duration-300 group-hover:translate-x-1" />

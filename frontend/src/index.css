@@ -232,7 +232,7 @@
     --primary: 0 0% 0%;
     --primary-foreground: 0 0% 100%;
     
-    /* Inverse: the band or card a page ends on. Black here, a raised grey in the dark theme. */
+    /* Inverse: the one band or card of a page that stands out. Black here, a raised grey in the dark theme. */
     --inverse: 0 0% 0%;
     --inverse-foreground: 0 0% 100%;
     

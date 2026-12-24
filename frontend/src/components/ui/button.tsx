@@ -14,6 +14,8 @@ const buttonVariants = cva(
         outline: "border border-input bg-background hover:bg-accent hover:text-accent-foreground",
         secondary: "bg-secondary text-secondary-foreground hover:bg-secondary/80",
         ghost: "hover:bg-accent hover:text-accent-foreground",
+        inverse: "bg-inverse-foreground text-inverse hover:bg-inverse-foreground/80",
+        inverseOutline: "border border-inverse-foreground/30 hover:bg-inverse-foreground/10",
       },
       size: {
         default: "h-10 px-4 py-2",

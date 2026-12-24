@@ -129,15 +129,10 @@ const FAQ = () => {
             {t("cta.subtitle")}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button size="lg" className="bg-inverse-foreground text-inverse hover:bg-inverse-foreground/90" asChild>
+            <Button variant="inverse" size="lg" asChild>
               <Link to="/docs">{t("cta.viewDocs")}</Link>
             </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              className="gap-2 bg-transparent border-inverse-foreground/30 text-inverse-foreground hover:bg-inverse-foreground/10 hover:text-inverse-foreground"
-              asChild
-            >
+            <Button variant="inverseOutline" size="lg" asChild>
               <a
                 href="https://github.com/caitlon/BeCoMe/issues/new"
                 target="_blank"
