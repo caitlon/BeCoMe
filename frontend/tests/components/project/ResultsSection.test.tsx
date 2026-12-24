@@ -330,6 +330,28 @@ describe('ResultsSection - Best Compromise Hero', () => {
     expect(screen.getByText('Low Confidence')).toBeInTheDocument();
   });
 
+  it.each([
+    ['high', 'Vysoká spolehlivost'],
+    ['moderate', 'Střední spolehlivost'],
+    ['low', 'Nízká spolehlivost'],
+  ] as const)('writes the %s confidence pill as one Czech phrase', async (level, phrase) => {
+    const { project, opinions } = setup();
+    const result = createCalculationResult({ agreement_level: level });
+    await act(async () => {
+      await i18n.changeLanguage('cs');
+    });
+
+    try {
+      render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
+
+      expect(screen.getByText(phrase)).toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
   it('keeps lower/peak/upper as a secondary range row below the hero value', () => {
     const { project, opinions } = setup();
     const result = createCalculationResult();

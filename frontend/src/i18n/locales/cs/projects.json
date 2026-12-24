@@ -113,9 +113,9 @@
     "confidence": "Spolehlivost",
     "confidenceHint": "Jak blízko jsou si průměr a medián. Čím blíž, tím přesnější kompromis.",
     "confidenceLevel": {
-      "high": "Vysoká",
-      "moderate": "Střední",
-      "low": "Nízká"
+      "high": "Vysoká spolehlivost",
+      "moderate": "Střední spolehlivost",
+      "low": "Nízká spolehlivost"
     },
     "likertVerdict": {
       "title": "Verdikt shody",

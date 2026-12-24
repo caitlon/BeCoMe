@@ -44,7 +44,6 @@ class ResultLabels:
     lower_desc: str
     peak_desc: str
     upper_desc: str
-    confidence: str
     confidence_levels: dict[str, str]
     likert_decisions: dict[int, str]
 
@@ -80,8 +79,11 @@ _EN = ResultLabels(
     lower_desc="Lower (pessimistic)",
     peak_desc="Peak (most preferred)",
     upper_desc="Upper (optimistic)",
-    confidence="Confidence",
-    confidence_levels={"high": "High", "moderate": "Moderate", "low": "Low"},
+    confidence_levels={
+        "high": "High Confidence",
+        "moderate": "Moderate Confidence",
+        "low": "Low Confidence",
+    },
     likert_decisions={
         0: "Strongly disagree",
         25: "Rather disagree",
@@ -122,8 +124,11 @@ _CS = ResultLabels(
     lower_desc="Dolní (pesimistický)",
     peak_desc="Vrchol (nejvhodnější)",
     upper_desc="Horní (optimistický)",
-    confidence="Spolehlivost",
-    confidence_levels={"high": "Vysoká", "moderate": "Střední", "low": "Nízká"},
+    confidence_levels={
+        "high": "Vysoká spolehlivost",
+        "moderate": "Střední spolehlivost",
+        "low": "Nízká spolehlivost",
+    },
     likert_decisions={
         0: "Rozhodně nesouhlasím",
         25: "Spíše nesouhlasím",

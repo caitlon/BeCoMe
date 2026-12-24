@@ -397,7 +397,7 @@ class PdfResultRenderer(ResultRenderer):
         fill = self._agreement_color(data.agreement)
         # The report's badge uses the wording of the card badge on the page
         # ("High Confidence").
-        text = f"{labels.confidence_levels[data.agreement.value]} {labels.confidence}"
+        text = labels.confidence_levels[data.agreement.value]
         style = ParagraphStyle(
             "badge",
             fontName=FONT_SANS,

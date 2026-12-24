@@ -43,8 +43,8 @@ INTERFACE_WORDS: tuple[InterfaceWord, ...] = (
     # only beside the ones that make them labels.
     InterfaceWord(
         "projects:detail.confidenceLevel.moderate",
-        "Střední",
-        "Moderate",
+        "Střední spolehlivost",
+        "Moderate Confidence",
         r"stredni\w* (?:urov|spolehlivost|shod)|(?:urov|spolehlivost)\w* stredni",
     ),
     InterfaceWord(
