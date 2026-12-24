@@ -6,14 +6,18 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import i18n from '@/i18n';
 
 // Mock i18n with hoisted variables
-const { mockI18n, mockChangeLanguage } = vi.hoisted(() => {
+const { mockI18n, mockChangeLanguage, mockLoadLanguages, mockToast } = vi.hoisted(() => {
   const changeLanguage = vi.fn();
+  const loadLanguages = vi.fn();
   return {
     mockChangeLanguage: changeLanguage,
+    mockLoadLanguages: loadLanguages,
+    mockToast: vi.fn(),
     mockI18n: {
       resolvedLanguage: 'en',
       language: 'en',
       changeLanguage,
+      loadLanguages,
     },
   };
 });
@@ -32,11 +36,17 @@ vi.mock('react-i18next', async () => {
   };
 });
 
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
+
 describe('LanguageSwitcher', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockI18n.resolvedLanguage = 'en';
     mockI18n.language = 'en';
+    mockChangeLanguage.mockImplementation((language: string) => {
+      mockI18n.resolvedLanguage = language;
+      return Promise.resolve();
+    });
   });
 
   it('renders current language label', () => {
@@ -99,6 +109,43 @@ describe('LanguageSwitcher', () => {
     await user.click(screen.getByRole('button'));
 
     expect(mockChangeLanguage).toHaveBeenCalledWith('cs');
+  });
+
+  it('says so when the texts of the language did not load', async () => {
+    mockChangeLanguage.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<LanguageSwitcher />);
+
+    await user.click(screen.getByRole('button'));
+
+    expect(mockToast).toHaveBeenCalledWith({
+      title: 'Something went wrong',
+      description: 'The service is temporarily unavailable. Please try again in a moment.',
+      variant: 'destructive',
+    });
+  });
+
+  it('says nothing when the language has changed', async () => {
+    const user = userEvent.setup();
+    render(<LanguageSwitcher />);
+
+    await user.click(screen.getByRole('button'));
+
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('asks for the texts as soon as the pointer or the focus is on it', async () => {
+    const user = userEvent.setup();
+    render(<LanguageSwitcher />);
+    expect(mockLoadLanguages).not.toHaveBeenCalled();
+
+    await user.hover(screen.getByRole('button'));
+    expect(mockLoadLanguages).toHaveBeenLastCalledWith('cs');
+
+    mockLoadLanguages.mockClear();
+    await user.tab();
+    expect(mockLoadLanguages).toHaveBeenLastCalledWith('cs');
+    expect(mockChangeLanguage).not.toHaveBeenCalled();
   });
 
   it('shows CS and switches to EN when language is Czech', async () => {

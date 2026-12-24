@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import i18n from '@/i18n';
 import { describeError } from '@/lib/errorMessages';
 import {
@@ -29,6 +29,8 @@ const tInterpolate = (key: string, options?: Record<string, unknown>) => {
 };
 
 describe('describeError', () => {
+  beforeAll(() => i18n.loadLanguages('cs'));
+
   it('maps a NetworkError to the serviceUnavailable key', () => {
     expect(describeError(new NetworkError(), t, 'fallback')).toBe('errors.serviceUnavailable');
   });

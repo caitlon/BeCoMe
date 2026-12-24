@@ -8,6 +8,9 @@ import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIConte
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import '@/components/assistant/i18n';
 
+// The Czech texts hold the assistant's only in a build that has it.
+vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+
 // Counts how often a message body is rendered, standing in for the markdown reparse.
 const markdownRenders = vi.fn();
 vi.mock('@/components/assistant/AssistantMarkdown', () => ({

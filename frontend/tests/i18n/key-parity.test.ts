@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { resources } from '@/i18n';
+import { resources as english } from '@/i18n';
+import cs from '@/i18n/cs';
+
+const resources = { ...english, cs };
 
 const namespaces = Object.keys(resources.en) as (keyof typeof resources.en)[];
 
@@ -44,6 +47,10 @@ function foldPlurals(keys: string[]): string[] {
 }
 
 describe('i18n key parity (EN ↔ CS)', () => {
+  it('has the same namespaces in both languages', () => {
+    expect(Object.keys(resources.cs)).toEqual(namespaces);
+  });
+
   it.each(namespaces)('%s: EN and CS have identical keys', (ns) => {
     const enKeys = foldPlurals(collectKeys(resources.en[ns] as Record<string, unknown>));
     const csKeys = foldPlurals(collectKeys(resources.cs[ns] as Record<string, unknown>));

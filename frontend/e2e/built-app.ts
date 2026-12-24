@@ -17,26 +17,26 @@ export interface BuiltApp {
  *
  * The other specs run against the dev server, which has no chunks: only a build gives every
  * page a file of its own with a hash in its name. The build includes the assistant, as the
- * deployed ones do. It has no prerendered pages, so every address gets the empty shell.
+ * deployed ones do. Unless `prerendered` is set, every address gets the empty shell; with it the
+ * public pages are the HTML that the deployed build serves, and it takes twice as long to make.
  * With a sitekey the forms draw the bot check, and the spec has to answer for Cloudflare's script.
  */
-export async function startBuiltApp({ turnstileSiteKey = '' } = {}): Promise<BuiltApp> {
-  const outDir = await mkdtemp(path.join(tmpdir(), 'become-built-app-'));
+export async function startBuiltApp({ turnstileSiteKey = '', prerendered = false } = {}): Promise<BuiltApp> {
+  // The renderer imports its packages by name, so its build has to sit inside the project.
+  const parent = prerendered ? path.join(FRONTEND, 'node_modules') : tmpdir();
+  const outDir = await mkdtemp(path.join(parent, prerendered ? '.become-built-app-' : 'become-built-app-'));
   try {
-    return await buildAndServe(outDir, turnstileSiteKey);
+    return await buildAndServe(outDir, turnstileSiteKey, prerendered);
   } catch (error) {
     await rm(outDir, { recursive: true, force: true });
     throw error;
   }
 }
 
-async function buildAndServe(outDir: string, turnstileSiteKey: string): Promise<BuiltApp> {
-  await promisify(execFile)(
-    process.execPath,
-    // Vite refuses a second build of a project while one runs. The workers of other browsers build
-    // at the same time, each into a folder of its own.
-    [path.join(FRONTEND, 'node_modules/vite/bin/vite.js'), 'build', '--outDir', outDir, '--bypass-lock'],
-    {
+async function buildAndServe(outDir: string, turnstileSiteKey: string, prerendered: boolean): Promise<BuiltApp> {
+  const dist = path.join(outDir, 'dist');
+  const run = (script: string, ...args: string[]) =>
+    promisify(execFile)(process.execPath, [path.join(FRONTEND, script), ...args], {
       cwd: FRONTEND,
       env: {
         ...process.env,
@@ -48,12 +48,21 @@ async function buildAndServe(outDir: string, turnstileSiteKey: string): Promise<
         VITE_SENTRY_DSN: '',
         VITE_TURNSTILE_SITE_KEY: turnstileSiteKey,
       },
-    },
-  );
+    });
+  // Vite refuses a second build of a project while one runs. The workers of other browsers build
+  // at the same time, each into a folder of its own.
+  const build = (...args: string[]) => run('node_modules/vite/bin/vite.js', 'build', '--bypass-lock', ...args);
+
+  await build('--outDir', dist);
+  if (prerendered) {
+    const renderer = path.join(outDir, 'dist-ssr');
+    await build('--ssr', 'src/entry-server.tsx', '--outDir', renderer);
+    await run('scripts/prerender.mjs', dist, renderer);
+  }
   const server = await preview({
     root: FRONTEND,
     logLevel: 'warn',
-    build: { outDir },
+    build: { outDir: dist },
     preview: { host: 'localhost', port: 0 },
   });
   const address = server.httpServer.address();

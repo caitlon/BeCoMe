@@ -1,0 +1,127 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import cs from '@/i18n/cs';
+import assistant from '@/i18n/locales/cs/assistant.json';
+
+const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
+vi.mock('@sentry/react', () => sentry);
+
+const chunk = { asked: 0, gone: false };
+
+/** Starts the app's texts afresh for a browser that reports `language`, or has stored `stored`. */
+async function start({ language = 'en-US', stored }: { language?: string; stored?: string }) {
+  vi.stubGlobal('navigator', { language, languages: [language] });
+  if (stored) localStorage.setItem('become-language', stored);
+  const module = await import('@/i18n');
+  return { ...module, i18n: module.default };
+}
+
+describe('the Czech texts', () => {
+  beforeEach(() => {
+    chunk.asked = 0;
+    chunk.gone = false;
+    sentry.captureException.mockReset();
+    localStorage.clear();
+    vi.resetModules();
+    vi.doMock('@/i18n/cs', () => {
+      chunk.asked += 1;
+      if (chunk.gone) throw new Error('the chunk is gone');
+      return { default: cs, assistantTexts: assistant };
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    vi.doUnmock('@/i18n/cs');
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+    localStorage.clear();
+    const { default: i18n } = await import('@/i18n');
+    await i18n.changeLanguage('en');
+  });
+
+  it('are not asked for by an English visitor, whose texts are there at once', async () => {
+    const { i18n, i18nReady } = await start({ language: 'en-US' });
+
+    expect(i18n.t('nav.signIn')).toBe('Sign In');
+    await i18nReady;
+    expect(chunk.asked).toBe(0);
+  });
+
+  it.each([
+    ['a Czech browser', { language: 'cs-CZ' }],
+    ['a stored choice of Czech', { stored: 'cs' }],
+  ])('are there once the start is ready, for %s', async (_name, visitor) => {
+    const { i18n, i18nReady } = await start(visitor);
+    await i18nReady;
+
+    expect(i18n.resolvedLanguage).toBe('cs');
+    expect(i18n.t('nav.signIn')).toBe('Přihlásit se');
+    expect(i18n.t('landing:hero.subtitle')).toBe(cs.landing.hero.subtitle);
+    expect(i18n.t('assistant:trigger.header')).toBe('Asistent');
+    expect(document.documentElement.lang).toMatch(/^cs/);
+    expect(chunk.asked).toBe(1);
+  });
+
+  it('are asked for by a switch, and the page stays English until they arrive', async () => {
+    const { i18n } = await start({ language: 'en-US' });
+
+    const switched = i18n.changeLanguage('cs');
+    expect(i18n.t('nav.signIn')).toBe('Sign In');
+    expect(document.documentElement.lang).toMatch(/^en/);
+
+    await switched;
+    expect(i18n.t('nav.signIn')).toBe('Přihlásit se');
+    expect(document.documentElement.lang).toBe('cs');
+  });
+
+  it('that did not load leave the page in one language, the assistant included', async () => {
+    chunk.gone = true;
+    const { i18n, i18nReady } = await start({ stored: 'cs' });
+    await i18nReady;
+    await import('@/components/assistant/i18n');
+    await i18n.changeLanguage('cs');
+
+    expect(i18n.resolvedLanguage).toBe('en');
+    expect(i18n.t('assistant:trigger.header')).toBe('Assistant');
+  });
+
+  it('that did not load leave the page English, keep the choice and are reported once', async () => {
+    chunk.gone = true;
+    const { i18n, i18nReady, retryLanguage } = await start({ stored: 'cs' });
+    await i18nReady;
+
+    expect(i18n.t('nav.signIn')).toBe('Sign In');
+    expect(i18n.resolvedLanguage).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
+    expect(localStorage.getItem('become-language')).toBe('cs');
+    expect(chunk.asked).toBe(1);
+
+    await retryLanguage();
+    expect(i18n.t('nav.signIn')).toBe('Sign In');
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+  });
+
+  it('that did not load come with the next try', async () => {
+    chunk.gone = true;
+    const { i18n, i18nReady, retryLanguage } = await start({ stored: 'cs' });
+    await i18nReady;
+
+    chunk.gone = false;
+    await retryLanguage();
+
+    expect(i18n.t('nav.signIn')).toBe('Přihlásit se');
+    expect(document.documentElement.lang).toBe('cs');
+  });
+
+  it('are not asked for again when they are on the page', async () => {
+    const { i18n, i18nReady, retryLanguage } = await start({ language: 'cs-CZ' });
+    await i18nReady;
+    const changed = vi.fn();
+    i18n.on('languageChanged', changed);
+
+    await retryLanguage();
+
+    expect(changed).not.toHaveBeenCalled();
+    i18n.off('languageChanged', changed);
+  });
+});

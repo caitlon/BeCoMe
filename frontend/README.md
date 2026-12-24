@@ -130,7 +130,13 @@ The stack serves the app on http://localhost:3000 and the API on http://localhos
 The interface is in English (`en`) and Czech (`cs`). The strings live in
 `src/i18n/locales/en/` and `src/i18n/locales/cs/`, one JSON file per namespace, with
 `common` as the default. A new namespace has to be imported and registered in
-`src/i18n/index.ts`.
+`src/i18n/index.ts` for English and in `src/i18n/cs.ts` for Czech.
+
+English is part of the app, because the prerendered pages show it and every missing text falls back to
+it. Czech is a chunk of its own that a backend plugin of i18next (`src/i18n/index.ts`) loads for a Czech
+visitor before the first render, and on a switch. `i18n.changeLanguage("cs")` waits for it, so the page
+changes from complete English to complete Czech. When the chunk does not load, the page stays English,
+`LanguageRetry` asks again on the next page, and the switcher says that something went wrong.
 
 Both locales must carry the same keys. `tests/i18n/key-parity.test.ts` compares the key set of
 every namespace, and the set of namespaces itself.
@@ -312,7 +318,7 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   there instead of shipping as a 404. The allowlist is case-sensitive, so `/Login` is a 404 for nginx,
   but the browser mounts fresh over the 404 page and the router, which ignores case, shows the page.
 - `src/lib/mount.ts`, called from `src/main.tsx`, hydrates when `#root` has prerendered content, the
-  detected language is English and `data-route` equals the current path (a trailing slash ignored),
+  page is in English and `data-route` equals the current path (a trailing slash ignored),
   and mounts a fresh tree otherwise. The 404 page is served at any unknown address, such as
   `/case-study/unknown`, which the router renders differently, so it has no `data-route` and always
   mounts fresh. A Czech visitor gets a fresh render, and the pre-paint script
@@ -329,7 +335,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
 - A small inline script in `index.html` runs before first paint. It adds the stored (or system) theme
   class to `<html>` and, for Czech visitors, a `lang-pending` class that `index.css` uses to hide `#root`
   until React has committed its first render (`RevealOnCommit` removes it; a CSS animation reveals the
-  page after three seconds if the bundle never loads). `nginx.conf` allows the script by its sha256
+  page after three seconds if the bundle never loads). For those visitors it also starts the download of
+  the Czech texts, whose address `scripts/prerender.mjs` writes on `<html>` as `data-czech-texts`, so
+  they arrive together with the app and not after it. `nginx.conf` allows the script by its sha256
   hash, so editing the script means updating the hash there; `tests/integration/test_frontend_csp.py`
   checks it.
 

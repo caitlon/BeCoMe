@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import i18n, { defaultNS, resources } from '@/i18n';
+import i18n, { defaultNS, resources as english } from '@/i18n';
+import cs from '@/i18n/cs';
+
+const resources = { ...english, cs };
 
 const expectedNamespaces: (keyof typeof resources.en)[] = [
   'common', 'landing', 'auth', 'about', 'projects',
@@ -12,8 +15,8 @@ describe('i18n configuration', () => {
     expect(defaultNS).toBe('common');
   });
 
-  it('resources contain en and cs languages', () => {
-    expect(Object.keys(resources)).toEqual(['en', 'cs']);
+  it('ships English with the app and no Czech', () => {
+    expect(Object.keys(english)).toEqual(['en']);
   });
 
   it('each language has 12 namespaces', () => {
@@ -116,12 +119,12 @@ describe('skip link text', () => {
     localStorage.setItem('become-language', 'cs');
     // vi.resetModules() does not reset i18next itself (it lives in node_modules), so the
     // re-import initialises the same singleton and the first import's listener would
-    // update the link too. Drop the listeners so only the fresh module's own start-up
-    // call, which runs once per import, can translate it.
+    // update the link too. Drop the listeners so only the fresh module's own can translate it.
     i18n.off('languageChanged');
     vi.resetModules();
 
-    await import('@/i18n');
+    const { i18nReady } = await import('@/i18n');
+    await i18nReady;
 
     expect(link.textContent).toBe('Přejít k hlavnímu obsahu');
   });

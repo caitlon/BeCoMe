@@ -1,6 +1,8 @@
-import i18n from "i18next";
+import i18n, { type BackendModule } from "i18next";
 import { initReactI18next } from "react-i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
+import * as Sentry from "@sentry/react";
+import { logger } from "@/lib/logger";
 
 import enCommon from "./locales/en/common.json";
 import enLanding from "./locales/en/landing.json";
@@ -15,21 +17,9 @@ import enFaq from "./locales/en/faq.json";
 import enPrivacy from "./locales/en/privacy.json";
 import enTerms from "./locales/en/terms.json";
 
-import csCommon from "./locales/cs/common.json";
-import csLanding from "./locales/cs/landing.json";
-import csAuth from "./locales/cs/auth.json";
-import csAbout from "./locales/cs/about.json";
-import csProjects from "./locales/cs/projects.json";
-import csProfile from "./locales/cs/profile.json";
-import csCaseStudies from "./locales/cs/caseStudies.json";
-import csDocs from "./locales/cs/docs.json";
-import csOnboarding from "./locales/cs/onboarding.json";
-import csFaq from "./locales/cs/faq.json";
-import csPrivacy from "./locales/cs/privacy.json";
-import csTerms from "./locales/cs/terms.json";
-
 export const defaultNS = "common";
 
+/** English comes with the app: it is what the prerendered pages show and the fallback of every key. */
 export const resources = {
   en: {
     common: enCommon,
@@ -45,33 +35,72 @@ export const resources = {
     privacy: enPrivacy,
     terms: enTerms,
   },
-  cs: {
-    common: csCommon,
-    landing: csLanding,
-    auth: csAuth,
-    about: csAbout,
-    projects: csProjects,
-    profile: csProfile,
-    caseStudies: csCaseStudies,
-    docs: csDocs,
-    onboarding: csOnboarding,
-    faq: csFaq,
-    privacy: csPrivacy,
-    terms: csTerms,
-  },
 } as const;
+
+const namespaces = Object.keys(resources.en);
 
 // The two languages resources exist for, and the only two the backend accepts
 // (Literal["en", "cs"] in api/schemas/auth.py and friends).
 export type SupportedLanguage = "en" | "cs";
 
-i18n
+type CzechTexts = typeof import("./cs").default;
+
+let czech: Promise<CzechTexts> | null = null;
+let failureReported = false;
+
+/** The Czech texts, downloaded once. A download that failed is forgotten, and reported the first time. */
+function loadCzech(): Promise<CzechTexts> {
+  czech ??= import("./cs").then(
+    ({ default: texts, assistantTexts }) => {
+      if (assistantTexts) i18n.addResourceBundle("cs", "assistant", assistantTexts);
+      return texts;
+    },
+    (error: unknown) => {
+      czech = null;
+      if (!failureReported) {
+        failureReported = true;
+        logger.error("Czech texts failed to load", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        Sentry.captureException(error);
+      }
+      throw error;
+    },
+  );
+  return czech;
+}
+
+/** Gives i18next the texts that `resources` lacks: it asks before it switches to Czech, never for English. */
+const czechOnDemand: BackendModule = {
+  type: "backend",
+  init() {},
+  read(_language, namespace, callback) {
+    loadCzech().then(
+      (texts) => callback(null, texts[namespace as keyof CzechTexts]),
+      // `true` marks the failure as one to try again, which the next changeLanguage then does.
+      (error: Error) => callback(error, true),
+    );
+  },
+};
+
+/** Settles once the texts of the detected language are there, or could not be loaded. */
+export const i18nReady = i18n
+  .use(czechOnDemand)
   .use(LanguageDetector)
   .use(initReactI18next)
   .init({
     fallbackLng: "en",
     defaultNS,
     resources,
+    ns: namespaces,
+    partialBundledLanguages: true,
+    // All at once, since they are one file. i18next reads ten at a time by default, and the rest,
+    // read after the first ten had failed, could arrive and leave the page half Czech.
+    maxParallelReads: namespaces.length,
+    // No try of its own: until the callback is called, a Czech visitor sees an empty page.
+    maxRetries: 0,
+    // "cs-CZ" asks for the texts of "cs" alone.
+    load: "languageOnly",
     // Without this, i18n.language can resolve to any code the browser reports,
     // "de-DE" or "fr-CA", and i18next will happily leave it there instead of
     // narrowing to a language resources actually exist for.
@@ -120,13 +149,25 @@ export function toSupportedLanguage(language: string): SupportedLanguage {
 }
 
 /**
+ * Asks again for the language the person chose, when its texts did not load and the page shows
+ * English instead. The texts replace the English ones once they arrive.
+ */
+export async function retryLanguage(): Promise<void> {
+  if (toSupportedLanguage(i18n.language) !== i18n.resolvedLanguage) {
+    await i18n.changeLanguage(i18n.language);
+  }
+}
+
+/**
  * Keep the parts of the page that live outside React in the interface language.
  *
  * Sets the HTML lang attribute for screen readers and the text of the skip link,
  * which sits in index.html so that it exists before React mounts.
  */
 function applyDocumentLanguage(lng: string) {
-  document.documentElement.lang = lng;
+  // Without the Czech texts the page is English, whatever language was asked for.
+  const shown = i18n.resolvedLanguage ?? "en";
+  document.documentElement.lang = lng.startsWith(shown) ? lng : shown;
   const skipLink = document.querySelector(".skip-to-content");
   if (skipLink) {
     skipLink.textContent = i18n.t("a11y.skipToContent");
