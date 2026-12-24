@@ -494,3 +494,29 @@ class TestVerifyEmailRequestLanguage:
         # GIVEN/WHEN / THEN
         with pytest.raises(ValidationError):
             VerifyEmailRequest(token="t", password="p", language="de")
+
+
+class TestLengthIsCheckedBeforeTheContent:
+    """A value of the wrong length is refused for its length, not for what it lacks."""
+
+    @pytest.mark.parametrize(
+        ("model", "field", "value", "error"),
+        [
+            (RegisterRequest, "password", "abc", "string_too_short"),
+            (RegisterRequest, "password", "a" * 129, "string_too_long"),
+            (ChangePasswordRequest, "new_password", "abc", "string_too_short"),
+            (ResetPasswordRequest, "new_password", "abc", "string_too_short"),
+            (RegisterRequest, "first_name", "", "string_too_short"),
+            (RegisterRequest, "last_name", "1" * 101, "string_too_long"),
+        ],
+    )
+    def test_the_length_error_is_the_only_one(self, model, field, value, error):
+        """
+        GIVEN a value that breaks both the length limit and the content rule
+        WHEN the model is validated
+        THEN the field reports the length error alone
+        """
+        with pytest.raises(ValidationError) as refused:
+            model(**{field: value})
+
+        assert [e["type"] for e in refused.value.errors() if e["loc"] == (field,)] == [error]
