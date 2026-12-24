@@ -171,7 +171,7 @@ const CaseStudy = () => {
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <Table>
+                    <Table className="max-sm:[&_:is(th,td)]:px-2">
                       <TableCaption className="sr-only">
                         {t("common.expertOpinions")}: {caseStudy.title}
                       </TableCaption>
