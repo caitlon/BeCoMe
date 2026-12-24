@@ -1,29 +1,14 @@
 """Unit tests for the E2E report check: what fails it, and how it names the flaky tests."""
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[4]
+from tests.shared.scripts import load_script
 
-
-def _load():
-    """Import the script by path, since `scripts/` is not a package."""
-    spec = importlib.util.spec_from_file_location(
-        "check_e2e_report", ROOT / "scripts" / "ci" / "check_e2e_report.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["check_e2e_report"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-check = _load()
+check = load_script("scripts/ci/check_e2e_report.py")
 
 
 def _report(

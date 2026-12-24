@@ -1,29 +1,17 @@
 """Unit tests for the job time check: when it warns, and that CI gives it the right limit."""
 
-import importlib.util
 import re
-import sys
 import time
 from pathlib import Path
 
 import pytest
 
+from tests.shared.scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[4]
 
 
-def _load():
-    """Import the script by path, since `scripts/` is not a package."""
-    spec = importlib.util.spec_from_file_location(
-        "check_job_time", ROOT / "scripts" / "ci" / "check_job_time.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["check_job_time"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-check = _load()
+check = load_script("scripts/ci/check_job_time.py")
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, seconds: int) -> tuple[int, str]:

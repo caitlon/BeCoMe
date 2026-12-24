@@ -182,6 +182,7 @@ tests/
 │   ├── pgvector.py           # skips a module that needs pgvector before a server starts
 │   ├── postgres_servers.py   # stops the PostgreSQL servers of test processes that were killed
 │   ├── resp_stub.py          # loopback Redis stub that answers like a read-only replica
+│   ├── scripts.py            # imports the repository's scripts by path
 │   ├── sentry_capture.py     # starts Sentry against a transport that keeps the envelopes, and reads their spans
 │   └── timing.py             # fails a reader whose time per character grows with the size of its input
 └── reference/

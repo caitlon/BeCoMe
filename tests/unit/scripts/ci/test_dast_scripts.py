@@ -1,18 +1,17 @@
 """Unit tests for the DAST helpers: the database check, the ZAP spec and the control app."""
 
-import importlib.util
 import json
 import sys
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any, NoReturn
 
 import pytest
 from fastapi import FastAPI
 
 from api import main as api_main
+from tests.shared.scripts import load_script
 
-ROOT = Path(__file__).resolve().parents[4]
 FAULT_PATH = "/api/v1/dast-control/fault"
 PROJECT_ID = "PID"
 USER_ID = "UID"
@@ -37,19 +36,8 @@ enabled = false
 """
 
 
-def _load(name: str) -> ModuleType:
-    """Import a script of `.github/dast/` by path, since the directory is not a package."""
-    spec = importlib.util.spec_from_file_location(
-        f"dast_{name}", ROOT / ".github" / "dast" / f"{name}.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-dast_fixtures = _load("fixtures")
-zap_spec = _load("make_zap_spec")
+dast_fixtures = load_script(".github/dast/fixtures.py", "dast_fixtures")
+zap_spec = load_script(".github/dast/make_zap_spec.py", "dast_make_zap_spec")
 
 
 def _operations(document: dict[str, Any]) -> set[tuple[str, str]]:
@@ -287,7 +275,7 @@ def test_the_control_app_alone_has_the_planted_route(monkeypatch: pytest.MonkeyP
     # the one object every test in this worker shares.
     monkeypatch.setattr(api_main, "app", api_main.create_app())
 
-    control = _load("control_app")
+    control = load_script(".github/dast/control_app.py", "dast_control_app")
 
     assert ("get", FAULT_PATH) in _operations(control.app.openapi())
     assert ("get", FAULT_PATH) not in _operations(api_main.create_app().openapi())
