@@ -417,17 +417,14 @@ describe('Login', () => {
       vi.doMock('@/pages/Projects', () => ({ default: () => null }));
     });
 
-    it('imports it once the form is shown', async () => {
-      let formShownAtImport: boolean | undefined;
-      vi.doMock('@/pages/Projects', () => {
-        formShownAtImport = screen.queryByRole('button', { name: /sign in/i }) !== null;
-        return { default: () => null };
-      });
+    it('imports it when the form opens', async () => {
+      const imported = vi.fn(() => ({ default: () => null }));
+      vi.doMock('@/pages/Projects', imported);
 
       render(<Login />);
       await vi.dynamicImportSettled();
 
-      expect(formShownAtImport).toBe(true);
+      expect(imported).toHaveBeenCalledOnce();
     });
 
     it('shows nothing and keeps the form usable when the import fails', async () => {

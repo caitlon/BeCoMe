@@ -32,7 +32,7 @@ const Login = () => {
   const { login } = useAuth();
   useDocumentTitle(tCommon("pageTitle.login"));
 
-  // The page that follows a sign-in, fetched while the form is being filled in. A failure is
+  // The page that usually follows a sign-in, fetched while the form is being filled in. A failure is
   // left to the router's lazy page, which asks for the chunk again (lib/lazy-page.ts).
   useEffect(() => {
     import("./Projects").catch(() => {});
