@@ -243,7 +243,7 @@ class UserService(BaseService):
         The account's row is then locked and read again, so a photo change under way commits
         first and its key is the one returned. A row that is already gone ends the call.
 
-        :param user: User to delete
+        :param user: User to delete; only its id is read, so it may be detached
         :param calculation_service: Recalculates results of projects that lose an opinion
         :return: Photo key the row held when it was removed, or None when it held none or
             was already gone
@@ -266,7 +266,7 @@ class UserService(BaseService):
             return None
         photo_key = row.photo_url
 
-        self._session.delete(user)
+        self._session.delete(row)
         self._session.flush()
         if calculation_service is not None:
             for project_id in project_ids:

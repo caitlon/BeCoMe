@@ -517,6 +517,8 @@ def delete_current_user(
     user_id = current_user.id
     email = current_user.email
     photo_key = current_user.photo_url
+    # The bucket is asked next, so the connection goes back to the pool first.
+    service.session.close()
 
     # Remove the profile photo blob so erasure also covers object storage (GDPR Art. 17).
     _discard_photo(storage_service, photo_key)

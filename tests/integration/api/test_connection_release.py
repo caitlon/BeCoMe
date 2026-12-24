@@ -1,0 +1,442 @@
+"""No route holds a database connection while it waits on mail, the bucket or a slow reader.
+
+The deployed pool is small, so a connection held through such a wait takes it from every
+other request. The app here runs on a pool of one connection, and each test records how many
+connections are checked out at the moment of the wait.
+"""
+
+import itertools
+from collections.abc import Iterator
+from io import BytesIO
+from typing import NamedTuple
+from unittest.mock import MagicMock
+from uuid import UUID
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from PIL import Image
+from sqlalchemy import Engine
+from sqlalchemy.pool import QueuePool
+from sqlmodel import Session, func, select
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+from api.auth.email_throttle import get_verification_email_throttle
+from api.auth.login_throttle import LoginThrottle, get_current_password_throttle
+from api.auth.revocation_store import get_revocation_store
+from api.db.models import EmailVerificationToken, ExpertOpinion, PasswordResetToken, User
+from api.db.session import get_session
+from api.dependencies import get_email_service, get_storage_service
+from api.services.email.base import EmailLanguage, EmailSender
+from api.services.email.exceptions import EmailSendError
+from api.services.export import result_export_service
+from api.services.export.data import ReportLang
+from api.services.export.labels import ResultLabels, get_labels
+from api.services.storage.base import StorageService
+from tests.integration.api.conftest import (
+    auth_header,
+    build_test_app,
+    create_project,
+    delete_account,
+    register,
+    register_and_login,
+    register_verified,
+    submit_opinion,
+)
+from tests.shared.database import sqlite_engine
+from tests.shared.helpers import DEFAULT_TEST_PASSWORD
+from tests.unit.api.route_table import api_routes, iter_dependants, route_key
+
+_ADDRESS = "mail@example.com"
+_CROWD = 3000
+
+
+@pytest.fixture
+def database_url(tmp_path) -> str:
+    """A database file, which more than one engine can open."""
+    return f"sqlite:///{tmp_path / 'pool.db'}"
+
+
+@pytest.fixture
+def engine(database_url) -> Iterator[Engine]:
+    """An engine whose pool has one connection."""
+    with sqlite_engine(
+        database_url, poolclass=QueuePool, pool_size=1, max_overflow=0, pool_timeout=1
+    ) as one_connection:
+        yield one_connection
+
+
+@pytest.fixture
+def app(engine) -> FastAPI:
+    """The test app on the pool of one connection."""
+    return build_test_app(engine)
+
+
+@pytest.fixture
+def pool_client(app) -> Iterator[TestClient]:
+    """A client of the app on the pool of one connection."""
+    with TestClient(app) as client:
+        yield client
+
+
+class _MailFlow(NamedTuple):
+    """One request that sends a mail.
+
+    :ivar account: What the address holds before the request: ``None``, ``register`` for a
+        pending account or ``register_verified``.
+    :ivar path: Route under ``/api/v1/auth``.
+    :ivar body: Request body.
+    :ivar detail: The acknowledgement, whatever happens to the mail.
+    :ivar mail: Which of the three mails goes out.
+    :ivar tokens: Activation and reset tokens committed by the time it goes out.
+    """
+
+    account: str | None
+    path: str
+    body: dict[str, str]
+    detail: str
+    mail: str
+    tokens: tuple[int, int]
+
+
+_REGISTRATION = {
+    "email": _ADDRESS,
+    "password": DEFAULT_TEST_PASSWORD,
+    "first_name": "Test",
+    "last_name": "User",
+}
+_REGISTERED = "Check your inbox to finish signing up."
+
+_MAIL_FLOWS = {
+    "free address": _MailFlow(None, "register", _REGISTRATION, _REGISTERED, "activation", (1, 0)),
+    "taken address": _MailFlow(
+        "register_verified", "register", _REGISTRATION, _REGISTERED, "notice", (1, 0)
+    ),
+    "resend": _MailFlow(
+        "register",
+        "resend-verification",
+        {"email": _ADDRESS, "password": DEFAULT_TEST_PASSWORD},
+        "If that address still needs confirming, a new link is on its way.",
+        "activation",
+        (2, 0),
+    ),
+    "forgot password": _MailFlow(
+        "register_verified",
+        "forgot-password",
+        {"email": _ADDRESS},
+        "If that email is registered, a reset link has been sent.",
+        "reset",
+        (1, 1),
+    ),
+}
+
+
+def _stored_rows(observer: Engine) -> tuple[int, int, int]:
+    """Count the committed accounts, activation tokens and reset tokens.
+
+    :param observer: An engine of its own, so it sees only what another connection committed.
+    """
+    with Session(observer) as session:
+        accounts, activations, resets = (
+            session.exec(select(func.count()).select_from(model)).one()
+            for model in (User, EmailVerificationToken, PasswordResetToken)
+        )
+    return accounts, activations, resets
+
+
+class _RecordingSender(EmailSender):
+    """A mail provider that records what the app holds while a send is awaited.
+
+    :ivar sends: Per send: the mail, the connections checked out, and the committed accounts,
+        activation tokens and reset tokens.
+    """
+
+    def __init__(self, engine: Engine, observer: Engine, *, fails: bool) -> None:
+        self.sends: list[tuple[str, int, tuple[int, int, int]]] = []
+        self._engine = engine
+        self._observer = observer
+        self._fails = fails
+
+    def _send(self, mail: str) -> None:
+        self.sends.append((mail, self._engine.pool.checkedout(), _stored_rows(self._observer)))
+        if self._fails:
+            raise EmailSendError("the provider is down")
+
+    async def send_password_reset(
+        self, *, to_email: str, reset_url: str, language: EmailLanguage
+    ) -> None:
+        self._send("reset")
+
+    async def send_email_verification(
+        self, *, to_email: str, verify_url: str, language: EmailLanguage
+    ) -> None:
+        self._send("activation")
+
+    async def send_registration_attempt_notice(
+        self, *, to_email: str, login_url: str, reset_url: str, language: EmailLanguage
+    ) -> None:
+        self._send("notice")
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["sent", "provider down"])
+@pytest.mark.parametrize("flow", _MAIL_FLOWS.values(), ids=_MAIL_FLOWS.keys())
+def test_no_connection_is_held_while_a_mail_is_sent(pool_client, engine, database_url, flow, fails):
+    """The rows are committed and the connection is back before the provider is awaited."""
+    # GIVEN
+    if flow.account == "register":
+        register(pool_client, _ADDRESS)
+    elif flow.account == "register_verified":
+        register_verified(pool_client, _ADDRESS)
+    # The setup's own mail started the address's cooldown, which would hold back this one.
+    get_verification_email_throttle.cache_clear()
+
+    with sqlite_engine(database_url) as observer:
+        sender = _RecordingSender(engine, observer, fails=fails)
+        pool_client.app.dependency_overrides[get_email_service] = lambda: sender
+
+        # WHEN
+        response = pool_client.post(f"/api/v1/auth/{flow.path}", json=flow.body)
+
+        # THEN
+        assert response.status_code == 202
+        assert response.json() == {"detail": flow.detail}
+        assert sender.sends == [(flow.mail, 0, (1, *flow.tokens))]
+        assert _stored_rows(observer) == (1, *flow.tokens)
+
+
+def _recording_storage(engine: Engine, calls: list[tuple[str, int]]) -> MagicMock:
+    """A bucket that records the connections checked out at every upload and delete."""
+    numbers = itertools.count(1)
+
+    def upload(_content: bytes, _content_type: str, _user_id: str) -> str:
+        calls.append(("upload", engine.pool.checkedout()))
+        return f"profiles/test/{next(numbers):04d}.jpg"
+
+    def delete(_key: str) -> None:
+        calls.append(("delete", engine.pool.checkedout()))
+
+    storage = MagicMock(spec=StorageService)
+    storage.upload.side_effect = upload
+    storage.delete.side_effect = delete
+    return storage
+
+
+def _upload_photo(client: TestClient, token: str) -> None:
+    """Upload a small real photo and require that it is accepted."""
+    buffer = BytesIO()
+    Image.new("RGB", (8, 8), 120).save(buffer, format="JPEG")
+    response = client.post(
+        "/api/v1/users/me/photo",
+        headers=auth_header(token),
+        files={"file": ("photo.jpg", buffer.getvalue(), "image/jpeg")},
+    )
+    assert response.status_code == 200
+
+
+@pytest.fixture
+def account_with_photo(pool_client, engine) -> tuple[str, list[tuple[str, int]]]:
+    """A signed-in account with a photo, and the calls the bucket gets from here on."""
+    calls: list[tuple[str, int]] = []
+    storage = _recording_storage(engine, calls)
+    pool_client.app.dependency_overrides[get_storage_service] = lambda: storage
+    token = register_and_login(pool_client, _ADDRESS)
+    _upload_photo(pool_client, token)
+    calls.clear()
+    return token, calls
+
+
+class TestBucketCalls:
+    """The photo routes and the account deletion ask the bucket with no connection out."""
+
+    def test_replacing_a_photo(self, pool_client, account_with_photo):
+        """Neither the upload of the new object nor the removal of the old one holds one."""
+        # GIVEN
+        token, calls = account_with_photo
+
+        # WHEN
+        _upload_photo(pool_client, token)
+
+        # THEN
+        assert calls == [("upload", 0), ("delete", 0)]
+
+    def test_removing_a_photo(self, pool_client, account_with_photo):
+        """The row is committed before the object is deleted."""
+        # GIVEN
+        token, calls = account_with_photo
+
+        # WHEN
+        response = pool_client.delete("/api/v1/users/me/photo", headers=auth_header(token))
+
+        # THEN
+        assert response.status_code == 204
+        assert calls == [("delete", 0)]
+
+    def test_deleting_an_account_with_an_owned_project(self, pool_client, account_with_photo):
+        """The project steps are committed, then the photo goes with no connection out."""
+        # GIVEN
+        token, calls = account_with_photo
+        project = create_project(pool_client, token)
+
+        # WHEN
+        response = delete_account(
+            pool_client, token, [{"project_id": project["id"], "action": "delete"}]
+        )
+
+        # THEN
+        assert response.status_code == 204
+        assert calls == [("delete", 0)]
+
+
+@pytest.mark.parametrize("route", ["password change", "account deletion"])
+def test_no_connection_is_held_while_redis_is_asked(pool_client, engine, monkeypatch, route):
+    """The attempts counter and the session cutoff can wait for Redis; the pool does not."""
+    # GIVEN a throttle and a revocation store that record what is held when they are asked
+    token = register_and_login(pool_client, _ADDRESS)
+    project = create_project(pool_client, token)
+    held: list[int] = []
+
+    def record(*_args: object) -> bool:
+        held.append(engine.pool.checkedout())
+        return True
+
+    throttle = MagicMock(spec=LoginThrottle)
+    throttle.reserve.side_effect = throttle.reset.side_effect = record
+    pool_client.app.dependency_overrides[get_current_password_throttle] = lambda: throttle
+    monkeypatch.setattr(get_revocation_store(), "set_user_valid_after", record)
+
+    # WHEN
+    if route == "password change":
+        response = pool_client.put(
+            "/api/v1/users/me/password",
+            headers=auth_header(token),
+            json={
+                "current_password": DEFAULT_TEST_PASSWORD,
+                "new_password": f"{DEFAULT_TEST_PASSWORD}2",
+            },
+        )
+    else:
+        dispositions = [{"project_id": project["id"], "action": "delete"}]
+        response = delete_account(pool_client, token, dispositions)
+
+    # THEN
+    assert response.status_code == 204
+    assert held == [0, 0, 0]
+
+
+class _SendRecorder:
+    """ASGI wrapper that records the connections checked out as the answer is sent.
+
+    :ivar held: One entry per message of the response: its start and each part of its body.
+    """
+
+    def __init__(self, app: ASGIApp, engine: Engine) -> None:
+        self.held: list[int] = []
+        self._app = app
+        self._engine = engine
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def recording_send(message: Message) -> None:
+            if message["type"] in ("http.response.start", "http.response.body"):
+                self.held.append(self._engine.pool.checkedout())
+            await send(message)
+
+        await self._app(scope, receive, recording_send)
+
+
+def _add_opinions(engine: Engine, project_id: UUID, count: int) -> None:
+    """Store the opinions of that many new experts, past the API, which takes one at a time."""
+    with Session(engine) as session:
+        experts = [
+            User(
+                email=f"expert{number}@example.com",
+                hashed_password="not-a-real-hash",  # pragma: allowlist secret
+                first_name="Expert",
+                last_name=str(number),
+            )
+            for number in range(count)
+        ]
+        session.add_all(experts)
+        session.add_all(
+            ExpertOpinion(
+                project_id=project_id,
+                user_id=expert.id,
+                position="Expert",
+                lower_bound=10.0,
+                peak=20.0,
+                upper_bound=30.0,
+            )
+            for expert in experts
+        )
+        session.commit()
+
+
+@pytest.mark.parametrize(
+    ("path", "crowd"),
+    [
+        ("/api/v1/projects/{project}/result/export?format=csv", _CROWD),
+        ("/api/v1/projects/{project}/result/export?format=pdf", 0),
+        ("/api/v1/users/me/export", 0),
+        ("/api/v1/projects", 0),
+        ("/api/v1/projects/{project}", 0),
+    ],
+    ids=["csv export", "pdf export", "data export", "project list", "one project"],
+)
+def test_no_connection_is_held_while_the_answer_is_sent(pool_client, app, engine, path, crowd):
+    """A client that reads slowly keeps no connection from the other requests."""
+    # GIVEN a project with a result, and many opinions where the answer should be large
+    token = register_and_login(pool_client, _ADDRESS)
+    project_id = create_project(pool_client, token)["id"]
+    submit_opinion(pool_client, token, project_id)
+    _add_opinions(engine, UUID(project_id), crowd)
+    recorder = _SendRecorder(app, engine)
+
+    # WHEN
+    response = TestClient(recorder).get(path.format(project=project_id), headers=auth_header(token))
+
+    # THEN
+    assert response.status_code == 200
+    assert response.content.count(b"\n") >= crowd
+    assert len(recorder.held) >= 2
+    assert recorder.held == [0] * len(recorder.held)
+
+
+def test_no_connection_is_held_while_an_export_is_rendered(pool_client, engine, monkeypatch):
+    """The rows are read first, and the slow drawing of the file runs with no connection out."""
+    # GIVEN a project with a result, and a look at the pool as the renderer is called
+    token = register_and_login(pool_client, _ADDRESS)
+    project_id = create_project(pool_client, token)["id"]
+    submit_opinion(pool_client, token, project_id)
+    held: list[int] = []
+
+    def recording_labels(lang: ReportLang) -> ResultLabels:
+        held.append(engine.pool.checkedout())
+        return get_labels(lang)
+
+    monkeypatch.setattr(result_export_service, "get_labels", recording_labels)
+
+    # WHEN
+    response = pool_client.get(
+        f"/api/v1/projects/{project_id}/result/export?format=pdf", headers=auth_header(token)
+    )
+
+    # THEN
+    assert response.status_code == 200
+    assert held == [0]
+
+
+def test_every_route_ends_its_session_before_the_answer_is_sent():
+    """A session of the default scope would keep its connection until the answer is sent.
+
+    One request must also get one session, and the dependency cache tells the scopes apart.
+    """
+    # WHEN
+    uses = [
+        (route_key(route), dependant.scope)
+        for route in api_routes()
+        for dependant in iter_dependants(route.dependant)
+        if dependant.call is get_session
+    ]
+
+    # THEN
+    assert any("/assistant/chat" in route for route, _ in uses), "no assistant route was walked"
+    assert [use for use in uses if use[1] != "function"] == []

@@ -12,6 +12,7 @@ from typing import Annotated
 from fastapi import APIRouter, Cookie, Depends, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.security import OAuth2PasswordRequestForm
+from sqlmodel import Session
 from starlette.concurrency import run_in_threadpool
 
 from api.auth.cookies import (
@@ -183,17 +184,22 @@ def _may_mail(throttle: EmailSendThrottle, email: str, *, created: bool) -> bool
     return throttle.allow(email)
 
 
-async def _send_quietly(send: Awaitable[None], event: str) -> None:
-    """Await a transactional send and swallow a provider failure.
+async def _send_quietly(send: Awaitable[None], session: Session, event: str) -> None:
+    """Close the session, then await a transactional send and swallow a provider failure.
 
     The endpoints that mail an unauthenticated address answer identically whether or
     not an email went out. Letting a provider error through would undo that: the caller
     would learn that a send was attempted, and therefore that the address has an
     account.
 
+    The send can take seconds, so the session is closed first and its connection goes back to
+    the pool. The caller has committed its writes, and must read no ORM object afterwards.
+
     :param send: The pending send coroutine.
+    :param session: The request's database session.
     :param event: Structured log event name to record on failure.
     """
+    await run_in_threadpool(session.close)
     try:
         await send
     except EmailSendError:
@@ -279,6 +285,7 @@ async def register(
                 email_service.send_email_verification(
                     to_email=data.email, verify_url=verify_url, language=language
                 ),
+                verification.session,
                 "verification_email_failed",
             )
     elif throttle.allow(data.email):
@@ -292,6 +299,7 @@ async def register(
                 reset_url=f"{frontend}/forgot-password",
                 language=language,
             ),
+            verification.session,
             "registration_notice_email_failed",
         )
 
@@ -599,6 +607,7 @@ async def resend_verification(
             email_service.send_email_verification(
                 to_email=data.email, verify_url=verify_url, language=language
             ),
+            service.session,
             "verification_email_failed",
         )
 
@@ -745,6 +754,7 @@ async def forgot_password(
                 email_service.send_password_reset(
                     to_email=data.email, reset_url=reset_url, language=language
                 ),
+                service.session,
                 "password_reset_email_failed",
             )
 

@@ -59,6 +59,8 @@ class ResultExportService(BaseService):
             return None
         start = perf_counter()
         data = self._assemble(project, result)
+        # Rendering takes long and reads nothing from the database.
+        self._session.close()
         renderer = get_renderer(export_format, theme)
         content = renderer.render(data, get_labels(lang))
         filename = f"{self._slug(project.name)}-results.{renderer.extension}"
