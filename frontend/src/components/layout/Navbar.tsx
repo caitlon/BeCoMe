@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
 import { CSRF_INVALID_CODE, HttpError } from "@/lib/errors";
+import { fullName, initials } from "@/lib/names";
 
 export function Navbar() {
   const { t } = useTranslation();
@@ -82,7 +83,7 @@ export function Navbar() {
   }, []);
 
   const isAuthPage = ['/login', '/register'].includes(pathname);
-  const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ");
+  const displayName = user ? fullName(user.first_name, user.last_name) : "";
 
   const isActive = (path: string) =>
     pathname === path || pathname.startsWith(path + "/");
@@ -141,7 +142,7 @@ export function Navbar() {
                     <AvatarFallback className="text-xs">
                       {
                         /* v8 ignore next */
-                        user ? `${user.first_name[0]}${user.last_name?.[0] || ""}`.toUpperCase() : ""
+                        user ? initials(user.first_name, user.last_name) : ""
                       }
                     </AvatarFallback>
                   </Avatar>

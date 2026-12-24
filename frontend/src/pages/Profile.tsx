@@ -29,6 +29,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
 import { buildPasswordSchema, NAME_REGEX, requireMatchingPasswords } from "@/lib/validation";
+import { fullName, initials } from "@/lib/names";
 
 interface ProfileFormData {
   firstName: string;
@@ -168,11 +169,6 @@ const Profile = () => {
     }
   };
 
-  /* v8 ignore next 3 */
-  const initials = user
-    ? `${user.first_name[0]}${user.last_name?.[0] || ""}`.toUpperCase()
-    : "";
-
   const handleSaveProfile = async (data: ProfileFormData) => {
     setIsSavingProfile(true);
     try {
@@ -265,7 +261,7 @@ const Profile = () => {
             <div className="relative inline-block mb-4">
               <Avatar className="h-24 w-24">
                 {user.photo_url && <AvatarImage src={user.photo_url} alt={user.first_name} />}
-                <AvatarFallback className="text-2xl">{initials}</AvatarFallback>
+                <AvatarFallback className="text-2xl">{initials(user.first_name, user.last_name)}</AvatarFallback>
               </Avatar>
               <input
                 ref={fileInputRef}
@@ -304,7 +300,7 @@ const Profile = () => {
               </div>
             </div>
             <h1 className="text-app-title">
-              {user.first_name} {user.last_name}
+              {fullName(user.first_name, user.last_name)}
             </h1>
             <p className="text-muted-foreground">{user.email}</p>
           </div>

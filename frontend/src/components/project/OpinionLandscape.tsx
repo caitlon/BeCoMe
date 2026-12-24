@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ProjectWithRole, Opinion, CalculationResult } from "@/types/api";
-import { scaleToX as scaleToXHelper, type TriangleScale } from "./triangle-geometry";
+import { resultChartScale, scaleToX } from "./triangle-geometry";
 
 interface OpinionLandscapeProps {
   result: CalculationResult;
@@ -15,18 +15,12 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
   const titleId = useId();
   const descId = useId();
 
-  const scale: TriangleScale = {
-    scaleMin: project.scale_min,
-    scaleMax: project.scale_max,
-    x0: 40,
-    width: 320,
-  };
-  const scaleToX = (value: number) => scaleToXHelper(value, scale);
+  const scale = resultChartScale(project);
 
   const axisY = 55;
-  const bestX = scaleToX(result.best_compromise.centroid);
-  const meanX = scaleToX(result.arithmetic_mean.centroid);
-  const medianX = scaleToX(result.median.centroid);
+  const bestX = scaleToX(result.best_compromise.centroid, scale);
+  const meanX = scaleToX(result.arithmetic_mean.centroid, scale);
+  const medianX = scaleToX(result.median.centroid, scale);
 
   const centroids = opinions.map((op) => op.centroid);
   const description = opinions.length > 0
@@ -84,7 +78,7 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           <circle
             key={op.id}
             data-testid="opinion-dot"
-            cx={scaleToX(op.centroid)}
+            cx={scaleToX(op.centroid, scale)}
             cy={axisY}
             r="4"
             className="fill-muted-foreground"

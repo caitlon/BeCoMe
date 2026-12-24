@@ -21,6 +21,7 @@ import { readAllProjects } from "@/lib/all-projects";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
 import { logger } from "@/lib/logger";
+import { fullName } from "@/lib/names";
 import type { Member, ProjectDisposition, ProjectWithRole } from "@/types/api";
 
 const DELETE_VALUE = "delete";
@@ -184,7 +185,7 @@ export function DeleteAccountDialog({
                             {(membersByProject[p.id] ?? []).map((m) => (
                               <SelectItem key={m.user_id} value={`${TRANSFER_PREFIX}${m.user_id}`}>
                                 {t("deleteAccount.transferTo", {
-                                  name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+                                  name: fullName(m.first_name, m.last_name),
                                 })}
                               </SelectItem>
                             ))}

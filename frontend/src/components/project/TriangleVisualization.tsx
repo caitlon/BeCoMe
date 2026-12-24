@@ -1,7 +1,7 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ProjectWithRole, Opinion, CalculationResult } from "@/types/api";
-import { scaleToX as scaleToXHelper, trianglePoints, type TriangleScale } from "./triangle-geometry";
+import { resultChartScale, scaleToX, trianglePoints } from "./triangle-geometry";
 
 interface TriangleVisualizationProps {
   result: CalculationResult;
@@ -19,14 +19,8 @@ export const TriangleVisualization = ({
   const { t: tCommon } = useTranslation();
   const resultsTitleId = useId();
 
-  const scale: TriangleScale = {
-    scaleMin: project.scale_min,
-    scaleMax: project.scale_max,
-    x0: 40,
-    width: 320,
-  };
-  const scaleToX = (value: number) => scaleToXHelper(value, scale);
-
+  const scale = resultChartScale(project);
+  const centroidX = scaleToX(result.best_compromise.centroid, scale);
   const baseY = 160;
   const peakY = 30;
 
@@ -130,16 +124,16 @@ export const TriangleVisualization = ({
       />
 
       <line
-        x1={scaleToX(result.best_compromise.centroid)}
+        x1={centroidX}
         y1={baseY}
-        x2={scaleToX(result.best_compromise.centroid)}
+        x2={centroidX}
         y2={baseY - 40}
         stroke="currentColor"
         strokeWidth="1"
         strokeDasharray="2,2"
       />
       <circle
-        cx={scaleToX(result.best_compromise.centroid)}
+        cx={centroidX}
         cy={baseY - 45}
         r="3"
         fill="currentColor"
