@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.datastructures import UploadFile
 
 from api.auth.logging import (
     log_current_password_locked,
@@ -499,22 +500,32 @@ def _bytes_as_text(value: bytes) -> str:
     return value.decode("utf-8", "backslashreplace")
 
 
+def _upload_name(value: UploadFile) -> str:
+    """Return the file name of an upload as printable text, or ``""`` when it has none."""
+    return _printable(value.filename or "")
+
+
 def request_validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
     """Return 422 for a failed request validation, in FastAPI's default body shape.
 
     Pydantic echoes the rejected input back in the error, and ``JSONResponse`` cannot render
     three things a body may hold: a non-finite float; a lone surrogate, half of a UTF-16 pair,
     which UTF-8 has no bytes for; and bytes that are no UTF-8, in a body not sent as JSON. Each
-    goes into the answer as readable text.
+    goes into the answer as readable text, and an uploaded file as its file name alone.
 
     :param request: FastAPI request
     :param exc: The request validation error
     :return: 422 JSON response with ``{"detail": [...]}``, non-finite inputs as strings, lone
-        surrogates and undecodable bytes as escapes
+        surrogates and undecodable bytes as escapes, uploads as file names
     """
     detail = jsonable_encoder(
         exc.errors(),
-        custom_encoder={float: _finite_or_str, str: _printable, bytes: _bytes_as_text},
+        custom_encoder={
+            float: _finite_or_str,
+            str: _printable,
+            bytes: _bytes_as_text,
+            UploadFile: _upload_name,
+        },
     )
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
