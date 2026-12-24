@@ -1,5 +1,7 @@
 """Query helpers for reusable database query patterns."""
 
+from uuid import UUID
+
 from sqlalchemy.sql.selectable import Subquery
 from sqlmodel import col, func, select
 from sqlmodel.sql.expression import SelectOfScalar
@@ -16,6 +18,19 @@ def member_count_subquery() -> Subquery:
         select(ProjectMember.project_id, func.count().label("member_count"))
         .group_by(col(ProjectMember.project_id))
         .subquery()
+    )
+
+
+def select_membership(project_id: UUID, user_id: UUID) -> SelectOfScalar[ProjectMember]:
+    """Build the statement that finds a user's membership of a project.
+
+    :param project_id: Project ID
+    :param user_id: User ID
+    :return: Statement selecting the membership row, of any role.
+    """
+    return select(ProjectMember).where(
+        ProjectMember.project_id == project_id,
+        ProjectMember.user_id == user_id,
     )
 
 
