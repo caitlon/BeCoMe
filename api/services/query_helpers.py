@@ -13,7 +13,7 @@ def member_count() -> ScalarSelect[int]:
     """Build the column that counts the members of each project a statement returns.
 
     Correlated with the ``Project`` of the statement: a grouped subquery joined to it reads the
-    memberships of every project in the database first, whatever the statement filters by.
+    memberships of every project first, although the statement asks for the rows of one user.
 
     :return: Column for a statement that selects from ``Project``.
     """
