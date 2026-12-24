@@ -360,7 +360,7 @@ def _hides(node: ast.AST, name: str) -> bool:
         case ast.ClassDef(bases=bases):
             return any(_class_name(base) == name for base in bases)
         case ast.alias(name=imported, asname=str(asname)):
-            return imported == name != asname
+            return imported != asname and _class_name(ast.Name(imported)) == name
         case ast.Assign(value=value) | ast.AnnAssign(value=ast.expr() as value):
             values = value.elts if isinstance(value, ast.Tuple) else [value]
             return any(_class_name(v) == name for v in values if not isinstance(v, ast.Call))
@@ -550,6 +550,8 @@ class TestRoutesThatRaiseHttpExceptionLog:
             ("Refusal: type[HTTPException] = HTTPException", True),
             ("Refusal, Other = HTTPException, ValueError", True),
             ("refuse = unauthorized", True),
+            ("from api.current_user import unauthorized as refuse", True),
+            ("from api.current_user import unauthorized", False),
             ("from fastapi import HTTPException", False),
             ("from fastapi import HTTPException as HTTPException", False),
             ("error = HTTPException(401)", False),
