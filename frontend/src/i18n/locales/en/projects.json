@@ -106,6 +106,7 @@
     "supportingCalcs": "Supporting calculations",
     "confidence": "Confidence",
     "confidenceHint": "How close the mean and the median are. The closer they are, the more precise the compromise.",
+    "maxErrorShare": "Maximum error as a share of the scale",
     "confidenceLevel": {
       "high": "High Confidence",
       "moderate": "Moderate Confidence",
