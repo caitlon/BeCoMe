@@ -66,6 +66,19 @@ test.describe('Public Pages', () => {
     await expect(page.getByRole('main')).toBeVisible();
   });
 
+  test('every case study card lifts under the pointer without a delay', async ({ page }) => {
+    await page.goto('/case-studies');
+
+    const cards = page.getByRole('main').getByRole('link');
+    await expect(cards).toHaveCount(3);
+    for (const card of await cards.all()) {
+      const box = card.locator('> div');
+      await card.hover();
+      await expect(box).toHaveCSS('translate', '0px -4px');
+      await expect(box).toHaveCSS('transition-delay', '0s');
+    }
+  });
+
   test('case studies page loads', async ({ page }) => {
     await page.goto('/case-studies');
 

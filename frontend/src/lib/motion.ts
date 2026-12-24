@@ -18,7 +18,10 @@ export const fadeInUpAfter = (delay: number) => ({
   animate: { ...fadeInUp.animate, transition: { ...fadeInUp.animate.transition, delay } },
 });
 
-/** The same fade, played once when the element scrolls into view. */
+/**
+ * The same fade, played once when the element scrolls into view. The delay would hold back a
+ * `whileHover` on the same element too, so the lift of a card is CSS.
+ */
 export const revealInView = (delay = 0) => ({
   initial: fadeInUp.initial,
   whileInView: { opacity: 1, y: 0 },
