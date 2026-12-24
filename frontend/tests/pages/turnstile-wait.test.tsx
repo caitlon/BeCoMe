@@ -177,6 +177,7 @@ describe('A form pressed before its bot check has a token', () => {
     const isResend = form.name === 'ResendVerification';
     // The widget's line, and on the pages a toast.
     expect(said()).toEqual([isResend ? undefined : FAILED, FAILED]);
+    expect(mockToast).toHaveBeenCalledTimes(isResend ? 0 : 1);
     expect(form.send).not.toHaveBeenCalled();
     // A refused check is not read as an unverified account, which would offer a resend.
     expect(screen.queryAllByRole('button', { name: /resend/i })).toHaveLength(isResend ? 1 : 0);
