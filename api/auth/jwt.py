@@ -1,7 +1,8 @@
 """JWT token creation and decoding with refresh token support."""
 
 import logging
-from contextlib import suppress
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -93,6 +94,7 @@ class TokenPayload:
     user_id: UUID
     jti: str
     sid: str  # Session id, empty for legacy tokens minted before sessions
+    issued_at: datetime
 
 
 def _issue_times(issued_at: datetime | None, lifetime: timedelta) -> dict[str, float | datetime]:
@@ -167,9 +169,10 @@ def create_token_pair(
     existing ``sid`` to keep a rotated pair in the same family; omit it at login to
     start a fresh family.
 
-    A route that exchanges a password or a refresh token for the pair passes the moment
-    before it checked them. A password change that completes in between then has a later
-    cutoff, and the pair is refused.
+    ``issued_at`` is what a password change compares with its cutoff, so a route passes the
+    moment that vouches for the pair: at login the one before the password is checked, at a
+    refresh the issue time of the presented token. A change that completes meanwhile then
+    refuses the pair.
 
     :param user_id: User's UUID
     :param sid: Session id to continue, or ``None`` to start a new family
@@ -281,7 +284,8 @@ def decode_token(token: str, expected_type: str, store: RevocationStore) -> Toke
             raise _reject(
                 "store_unavailable", _STORE_UNAVAILABLE_DETAIL, op="get_user_valid_after"
             ) from e
-        if valid_after is not None and datetime.fromtimestamp(payload["iat"], tz=UTC) < valid_after:
+        issued_at = datetime.fromtimestamp(payload["iat"], tz=UTC)
+        if valid_after is not None and issued_at < valid_after:
             raise _reject(
                 "issued_before_valid_after",
                 _REVOKED_DETAIL,
@@ -289,7 +293,7 @@ def decode_token(token: str, expected_type: str, store: RevocationStore) -> Toke
                 user_id=str(user_id),
             )
 
-        return TokenPayload(user_id=user_id, jti=jti, sid=sid or "")
+        return TokenPayload(user_id=user_id, jti=jti, sid=sid or "", issued_at=issued_at)
     except InvalidTokenError as e:
         raise _reject(
             _undecodable_reason(e), "Invalid or expired token", expected_type=expected_type
@@ -380,20 +384,27 @@ def revoke_token(jti: str, store: RevocationStore) -> None:
     logger.debug("Token revoked", extra={"event": "token_revoked", "jti": jti})
 
 
-def refuse_tokens_of_the_change(user_id: UUID, store: RevocationStore) -> None:
-    """Move the user's cutoff to now, once a new password is committed.
+@contextmanager
+def ending_earlier_sessions(user_id: UUID, store: RevocationStore) -> Iterator[None]:
+    """Set the user's cutoff before and after the new password is written in the block.
 
-    A password change sets its cutoff before it writes the password. A sign-in that checks
-    the old password in between counts from after that cutoff, so the cutoff is set again
-    behind the write. A store fault leaves the first cutoff in force and is not raised: the
-    password is changed by then, and an error would say that it is not.
+    The first cutoff comes before the write, so a store fault leaves the password as it was.
+    The old password is good until the write is committed, and a sign-in that checks it after
+    the first cutoff is only refused by the second. A store fault there leaves the first
+    cutoff in force and is not raised: the password is changed by then, and an error would say
+    that it is not. A sign-in with the new password that starts before the second cutoff is
+    refused as well.
 
-    The cutoff and a token's issue time are read from the clocks of the containers that
-    write them. A token made up to the difference of two clocks before the change can pass,
-    and one made that shortly after it can be refused.
+    The order of a token and a cutoff is as exact as the clocks of the two containers that
+    wrote them agree.
 
-    :param user_id: User whose password was changed
+    :param user_id: User whose password is being changed
     :param store: Revocation store that holds the cutoff
+    :raises RevocationStoreError: If the first cutoff cannot be recorded
     """
-    with suppress(RevocationStoreError):
-        store.set_user_valid_after(user_id, datetime.now(UTC))
+    store.set_user_valid_after(user_id, datetime.now(UTC))
+    try:
+        yield
+    finally:
+        with suppress(RevocationStoreError):
+            store.set_user_valid_after(user_id, datetime.now(UTC))

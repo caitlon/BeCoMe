@@ -9,7 +9,6 @@ import pytest
 from api.auth.jwt import (
     ALGORITHM,
     TokenError,
-    TokenPair,
     create_access_token,
     create_refresh_token,
     create_token_pair,
@@ -564,7 +563,8 @@ class TestCutoffWithinOneSecond:
         store.set_user_valid_after(user_id, self.SECOND.replace(microsecond=cutoff_at))
 
         # WHEN / THEN
-        self._check(store, kind, pair, accepted)
+        token = pair.access_token if kind == "access" else pair.refresh_token
+        self._check(store, kind, token, accepted)
 
     @pytest.mark.parametrize("kind", ["access", "refresh"])
     @pytest.mark.parametrize(
@@ -586,12 +586,11 @@ class TestCutoffWithinOneSecond:
         store.set_user_valid_after(user_id, self.SECOND + cutoff_offset)
 
         # WHEN / THEN
-        self._check(store, kind, TokenPair(token, token, 0, "a-jti", ""), accepted)
+        self._check(store, kind, token, accepted)
 
     @staticmethod
-    def _check(store, kind, pair, accepted):
-        """Decode one token of the pair and compare the outcome."""
-        token = pair.access_token if kind == "access" else pair.refresh_token
+    def _check(store, kind, token, accepted):
+        """Decode the token and compare the outcome."""
         if accepted:
             decode_token(token, kind, store)
         else:

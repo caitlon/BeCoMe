@@ -69,8 +69,9 @@ route record that cutoff *before* they write the new password, so a revocation-s
 aborts the operation instead of leaving a fresh password with every old session still alive.
 Once the password is committed they record it again, because the old password still opens a
 session until then. A token carries its issue time to the microsecond, taken before the password
-or the refresh token was checked, so a sign-in right after the change works and one that ran
-into it does not.
+was checked and kept through every refresh, so a sign-in right after the change works and one that
+ran into it does not. The second record is best effort: the password is changed by then, so a
+store fault does not fail the request.
 The cutoff itself expires an hour after the longest-lived token would have, so the store
 does not keep it forever.
 

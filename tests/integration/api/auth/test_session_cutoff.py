@@ -6,7 +6,9 @@ is under way while the password changes.
 """
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
+from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
@@ -164,17 +166,19 @@ def test_sign_in_that_checked_the_old_password_is_refused(client, monkeypatch):
     assert _refresh_status(client, session["refresh_token"]) == 401
 
 
-def test_refresh_that_read_the_old_token_is_refused(client, monkeypatch):
-    """A change that completes between the token check and the new pair ends the session."""
-    # GIVEN
+@pytest.mark.parametrize("has_session_id", [True, False], ids=["session", "legacy"])
+def test_refresh_during_a_change_is_refused(client, monkeypatch, has_session_id):
+    """The new pair is as old as the token it replaces, whenever the cutoff is stored."""
+    # GIVEN a cutoff taken before the refresh starts and stored after it read the old token
     register_verified(client, EMAIL)
     session = _sign_in(client, DEFAULT_TEST_PASSWORD)
+    cutoff = datetime.now(UTC)
     decode = auth_routes.decode_refresh_token
 
     def overtaken(token: str, store):
         payload = decode(token, store)
-        store.set_user_valid_after(payload.user_id, datetime.now(UTC))
-        return payload
+        store.set_user_valid_after(payload.user_id, cutoff)
+        return payload if has_session_id else replace(payload, sid="")
 
     with monkeypatch.context() as patched:
         patched.setattr(auth_routes, "decode_refresh_token", overtaken)
@@ -187,3 +191,24 @@ def test_refresh_that_read_the_old_token_is_refused(client, monkeypatch):
     # THEN
     assert _profile_status(client, rotated["access_token"]) == 401
     assert _refresh_status(client, rotated["refresh_token"]) == 401
+
+
+def test_error_after_the_write_still_ends_the_sessions(client, replace_password, monkeypatch):
+    """The second cutoff is set although the service raises once the password is written."""
+    # GIVEN
+    cutoffs: list[datetime] = []
+    monkeypatch.setattr(
+        get_revocation_store(), "set_user_valid_after", lambda _user, at: cutoffs.append(at)
+    )
+    for service, method in (
+        (UserService, "set_password"),
+        (PasswordResetService, "reset_password"),
+    ):
+        monkeypatch.setattr(service, method, MagicMock(side_effect=RuntimeError("no refresh")))
+
+    # WHEN
+    with pytest.raises(RuntimeError, match="no refresh"):
+        replace_password()
+
+    # THEN
+    assert len(cutoffs) == 2

@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 
-from api.auth.jwt import refuse_tokens_of_the_change
+from api.auth.jwt import ending_earlier_sessions
 from api.auth.logging import log_account_deletion, log_data_export, log_password_change
 from api.auth.login_throttle import LoginThrottle, get_current_password_throttle
 from api.auth.revocation_store import RevocationStore, get_revocation_store
@@ -419,9 +419,8 @@ def change_password(
     # than committing the new password while old sessions stay valid. Verifying first
     # keeps a mistyped current password from logging the user out everywhere.
     _verify_current_password(service, current_user, data.current_password, throttle)
-    store.set_user_valid_after(current_user.id, datetime.now(UTC))
-    service.set_password(current_user, data.new_password)
-    refuse_tokens_of_the_change(current_user.id, store)
+    with ending_earlier_sessions(current_user.id, store):
+        service.set_password(current_user, data.new_password)
 
     log_password_change(current_user.id, request)
 

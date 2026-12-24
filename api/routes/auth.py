@@ -33,8 +33,8 @@ from api.auth.jwt import (
     TokenPayload,
     create_token_pair,
     decode_refresh_token,
+    ending_earlier_sessions,
     refresh_token_ttl_seconds,
-    refuse_tokens_of_the_change,
     revoke_token,
 )
 from api.auth.logging import (
@@ -654,7 +654,6 @@ def refresh_token(
             extra={"event": "refresh_rejected", "reason": "missing_token"},
         )
         raise unauthorized(_INVALID_REFRESH_DETAIL)
-    issued_at = datetime.now(UTC)
     try:
         payload = decode_refresh_token(refresh, store)
     except TokenError:
@@ -671,7 +670,9 @@ def refresh_token(
         # pair in the same session. If the presented token is not the current one it
         # is a reused (already-rotated) token: revoke the whole family so a stolen
         # token cannot keep rotating, and return the same opaque 401.
-        token_pair = create_token_pair(payload.user_id, sid=payload.sid, issued_at=issued_at)
+        token_pair = create_token_pair(
+            payload.user_id, sid=payload.sid, issued_at=payload.issued_at
+        )
         if not store.rotate_session(payload.sid, payload.jti, token_pair.jti, ttl):
             store.revoke_session(payload.sid, ttl)
             logger.warning(
@@ -684,7 +685,7 @@ def refresh_token(
     # Legacy refresh token minted before sessions existed: revoke it and migrate to
     # the session model by starting a fresh family.
     revoke_token(payload.jti, store)
-    token_pair = create_token_pair(payload.user_id, issued_at=issued_at)
+    token_pair = create_token_pair(payload.user_id, issued_at=payload.issued_at)
     store.start_session(token_pair.sid, token_pair.jti, ttl)
     return _session_answer(response, token_pair)
 
@@ -807,9 +808,8 @@ def reset_password(
     # issued before the reset stays valid. Presenting a valid token already proves
     # takeover capability, so revoking before the write concedes nothing.
     user = service.resolve_valid_token(data.token)
-    store.set_user_valid_after(user.id, datetime.now(UTC))
-    service.reset_password(data.token, data.new_password)
-    refuse_tokens_of_the_change(user.id, store)
+    with ending_earlier_sessions(user.id, store):
+        service.reset_password(data.token, data.new_password)
 
     # A login lockout is writable by anyone who merely knows the address, and it would
     # otherwise survive its owner proving control of the mailbox and choosing a new
