@@ -80,11 +80,10 @@ def _settings(
         environment=environment,
         log_level=log_level,
         log_file=log_file,
-        debug=debug,
         betterstack_source_token=betterstack_source_token,
         betterstack_ingesting_host=betterstack_ingesting_host,
         RAILWAY_ENVIRONMENT_NAME=railway_environment_name,
-        **DEPLOY_SETTINGS,
+        **(DEPLOY_SETTINGS | {"debug": debug}),
     )
 
 

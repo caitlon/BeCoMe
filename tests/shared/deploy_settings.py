@@ -11,6 +11,7 @@ import pytest
 
 # As keyword arguments of ``Settings``.
 DEPLOY_SETTINGS: dict[str, Any] = {
+    "debug": False,
     "secret_key": "a-sufficiently-strong-secret-value",  # pragma: allowlist secret
     "database_url": "postgresql://user:pass@host:5432/db",  # pragma: allowlist secret
     "migration_database_url": "postgresql://migrator:pass@host:5432/db",  # pragma: allowlist secret
@@ -25,10 +26,9 @@ DEPLOY_SETTINGS: dict[str, Any] = {
     "turnstile_hostnames": ["app.example.com"],
 }
 
-# The same values as environment variables of the prod profile. ``None`` removes a variable.
-PROD_ENV: dict[str, str | None] = {
+# The same values as environment variables of the prod profile.
+PROD_ENV: dict[str, str] = {
     "APP_ENV": "prod",
-    "DEBUG": None,
     **{
         name.upper(): value if isinstance(value, str) else json.dumps(value)
         for name, value in DEPLOY_SETTINGS.items()

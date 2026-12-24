@@ -158,5 +158,5 @@ def postgres_settings(
         environment=environment,
         TESTING=testing,
         RAILWAY_ENVIRONMENT_NAME=railway_environment_name,
-        **{**DEPLOY_SETTINGS, "database_url": database_url},
+        **(DEPLOY_SETTINGS | {"database_url": database_url}),
     )

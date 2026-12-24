@@ -8,7 +8,7 @@ from pydantic import ValidationError
 import api.config as config_module
 from api.config import Environment, Settings
 from api.schemas.assistant import MAX_HISTORY_ENTRIES, MAX_MESSAGE_CHARS
-from tests.shared.deploy_settings import set_prod_env
+from tests.shared.deploy_settings import DEPLOY_SETTINGS, set_prod_env
 
 
 class TestStorageEnabled:
@@ -1152,8 +1152,8 @@ _LANGSMITH_LIBRARY_SWITCHES = [
 ]
 _LANGSMITH_RUNS_ENDPOINTS = ["LANGSMITH_RUNS_ENDPOINTS", "LANGCHAIN_RUNS_ENDPOINTS"]
 _FAKE_KEY = "ovh-test-key"  # pragma: allowlist secret
-_DEPLOYED_DATABASE_URL = "postgresql://user:pass@host:5432/db"
-_DEPLOYED_MIGRATION_URL = "postgresql://migrator:pass@host:5432/db"
+_DEPLOYED_DATABASE_URL = DEPLOY_SETTINGS["database_url"]
+_DEPLOYED_MIGRATION_URL = DEPLOY_SETTINGS["migration_database_url"]
 _VECTOR_PASSWORD = "vec-reader-pw"  # pragma: allowlist secret
 _VECTOR_URL = (
     f"postgresql+psycopg://corpus_reader:{_VECTOR_PASSWORD}@corpus-db.railway.internal:5432"
@@ -1246,8 +1246,6 @@ class TestAssistantSettings:
             APP_ENV=profile,
             TESTING="1" if testing else None,
             RAILWAY_ENVIRONMENT_NAME=railway_name,
-            DATABASE_URL=_DEPLOYED_DATABASE_URL,
-            MIGRATION_DATABASE_URL=_DEPLOYED_MIGRATION_URL,
         )
         monkeypatch.setenv("ASSISTANT_ENABLED", "true")
         monkeypatch.delenv("ASSISTANT_MODE", raising=False)
