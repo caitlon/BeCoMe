@@ -4,8 +4,8 @@ import { render } from '@tests/utils';
 import { LegalList } from '@/components/LegalList';
 
 describe('LegalList', () => {
-  it('renders one bullet per item', () => {
-    render(<LegalList items={['first', 'second']} />);
+  it('renders one bullet per text and skips anything else', () => {
+    render(<LegalList items={['first', { nested: 'text' }, 'second']} />);
 
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['first', 'second']);
   });
