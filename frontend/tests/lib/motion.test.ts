@@ -23,10 +23,10 @@ describe('fadeInUpAfter', () => {
 
 describe('revealInView', () => {
   it.each([
-    { args: [], delay: 0 },
-    { args: [0.3], delay: 0.3 },
-  ])('plays the fade once in view after $delay s', ({ args, delay }) => {
-    expect(revealInView(...args)).toEqual({
+    { given: undefined, delay: 0 },
+    { given: 0.3, delay: 0.3 },
+  ])('plays the fade once in view after $delay s', ({ given, delay }) => {
+    expect(revealInView(given)).toEqual({
       initial: fadeInUp.initial,
       whileInView: { opacity: 1, y: 0 },
       viewport: { once: true },
