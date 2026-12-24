@@ -236,14 +236,18 @@ class TestFindUnverifiedAccount:
 class TestActivate:
     """Tests for redeeming an activation token."""
 
-    def test_marks_the_address_verified_and_spends_the_token(self, session):
+    @pytest.mark.parametrize("released", [False, True], ids=["one session", "released between"])
+    def test_marks_the_address_verified_and_spends_the_token(self, session, released):
         # GIVEN
         user = _make_user(session)
         service = EmailVerificationService(session)
         raw = _token_from_url(service.create_verification_url(user, SUBMITTED))
+        pending = service.resolve_pending_activation(raw)
+        if released:
+            service.release_connection()
 
         # WHEN
-        verified = _redeem(service, raw, SUBMITTED_PASSWORD)
+        verified = service.activate(pending, SUBMITTED_PASSWORD)
 
         # THEN
         assert verified.email_verified_at is not None
@@ -273,6 +277,7 @@ class TestActivate:
         """
         # GIVEN
         user = _make_user(session)
+        user_id = user.id
         service = EmailVerificationService(session)
         raw = _token_from_url(service.create_verification_url(user, SUBMITTED))
 
@@ -281,7 +286,7 @@ class TestActivate:
             _redeem(service, raw, OTHER_PASSWORD)
 
         # AND: nothing was written and the link was not spent
-        session.refresh(user)
+        user = session.get(User, user_id)
         assert user.email_verified_at is None
         assert user.hashed_password == "stored-hash"
         assert session.exec(select(EmailVerificationToken)).one().used_at is None

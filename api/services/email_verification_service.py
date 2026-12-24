@@ -233,10 +233,9 @@ class EmailVerificationService(BaseService):
         """
         record = pending.record
         user = pending.user
-        if not verify_password(password, record.hashed_password):
-            raise VerificationPasswordMismatchError(_MISMATCH_MESSAGE)
-
         try:
+            if not verify_password(password, record.hashed_password):
+                raise VerificationPasswordMismatchError(_MISMATCH_MESSAGE)
             self._claim_account(user, record)
             record.used_at = utc_now()
             self._session.add_all((user, record))

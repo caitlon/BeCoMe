@@ -49,6 +49,7 @@ from api.auth.cookies import CSRF_COOKIE
 from api.auth.jwt import create_access_token
 from api.auth.revocation_store import InMemoryRevocationStore
 from api.config import get_settings
+from api.current_user import get_current_user
 from api.db.models import User
 from api.db.session import get_session
 from api.logging_context import ContextFilter
@@ -2576,7 +2577,7 @@ class TestNoTransactionAcrossTheTurn:
         assert model.probes == [False] * len(model.probes)
 
 
-class TestGetAssistantUser:
+class TestCallerLookup:
     """The caller lookup gives its database connection back as soon as the user is loaded."""
 
     def test_the_session_is_released_and_the_loaded_fields_stay_readable(self, test_engine):
@@ -2602,9 +2603,7 @@ class TestGetAssistantUser:
         with Session(test_engine) as session:
             # WHEN
             user = asyncio.run(
-                deps.get_assistant_user(
-                    token, session, InMemoryRevocationStore(), InMemoryUserCache()
-                )
+                get_current_user(token, session, InMemoryRevocationStore(), InMemoryUserCache())
             )
             released = not session.in_transaction()
             fields = (user.id, user.email, user.first_name, user.last_name)
