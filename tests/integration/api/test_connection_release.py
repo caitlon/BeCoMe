@@ -314,7 +314,7 @@ class TestBucketCalls:
         response = delete_account(pool_client, token)
 
         assert response.status_code == 204
-        assert calls == [("list", 0), ("delete_many", 0)]
+        assert calls == [("list", 0), ("delete_many", 0), ("delete", 0)]
 
     def test_deleting_an_account_with_an_owned_project(self, pool_client, account_with_photo):
         """The project steps are committed, then the files go with no connection out."""
@@ -329,7 +329,7 @@ class TestBucketCalls:
 
         # THEN
         assert response.status_code == 204
-        assert calls == [("list", 0), ("delete_many", 0)]
+        assert calls == [("list", 0), ("delete_many", 0), ("delete", 0)]
 
 
 @pytest.mark.parametrize("route", ["password change", "account deletion"])

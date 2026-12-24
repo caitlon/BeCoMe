@@ -529,7 +529,6 @@ def delete_current_user(
 
     user_id = current_user.id
     email = current_user.email
-    photo_key = current_user.photo_url
     # The bucket is asked next, so the connection goes back to the pool first.
     service.release_connection()
 
@@ -537,9 +536,9 @@ def delete_current_user(
     _discard_account_files(storage_service, user_id)
 
     last_key = service.delete_user(current_user, calculation_service)
-    # An upload that committed while this request ran put another key on the row.
-    if last_key != photo_key:
-        _discard_photo(storage_service, last_key)
+    # By its key as well: an upload that committed while this request ran is not in the listing,
+    # and the photo goes even when the listing failed.
+    _discard_photo(storage_service, last_key)
 
     # M2: revoke the deleted user's tokens so the account cannot outlive its data
     # via a still-warm cache entry (decode rejects the token before the cache).
