@@ -2,13 +2,10 @@
 it writes, against real PostgreSQL+pgvector and a fake embedding HTTP server (fakes the
 model server, not the database)."""
 
-import importlib.util
 import json
 import subprocess
-import sys
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from pathlib import Path
 
 import psycopg
 import pytest
@@ -22,6 +19,7 @@ from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
 from api.assistant.rag.store import make_engine, open_store
 from api.config import Settings
 from tests.shared.pgvector import needs_pgvector
+from tests.shared.scripts import load_script
 
 pytestmark = needs_pgvector
 
@@ -765,23 +763,7 @@ class TestRebuild:
         postgresql.commit()
 
 
-def _load_eval_retrieval():
-    """Import scripts/assistant/eval_retrieval.py by path, since scripts/ is not a package.
-
-    :return: The imported eval_retrieval module.
-    """
-    root = Path(__file__).resolve().parents[3]
-    spec = importlib.util.spec_from_file_location(
-        "eval_retrieval", root / "scripts" / "assistant" / "eval_retrieval.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["eval_retrieval"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-_eval_retrieval = _load_eval_retrieval()
+_eval_retrieval = load_script("scripts/assistant/eval_retrieval.py")
 
 
 class TestFetchCollectionRow:

@@ -3,36 +3,16 @@ database - captions.py itself never needs either for "missing", and "merge" need
 neither for any strategy)."""
 
 import argparse
-import importlib.util
 import json
-import sys
-from pathlib import Path
 
 import pytest
 from langchain_core.documents import Document
 
 from api.assistant.rag.enrich import chunk_key
 from api.config import Settings
+from tests.shared.scripts import load_script
 
-ROOT = Path(__file__).resolve().parents[4]
-
-
-def _load():
-    """Import the script by path, since `scripts/` is not a package.
-
-    :return: The imported `captions` module.
-    """
-    spec = importlib.util.spec_from_file_location(
-        "captions", ROOT / "scripts" / "assistant" / "captions.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["captions"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-captions_cli = _load()
+captions_cli = load_script("scripts/assistant/captions.py")
 
 
 @pytest.fixture(autouse=True)

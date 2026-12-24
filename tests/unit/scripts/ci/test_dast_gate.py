@@ -1,34 +1,22 @@
 """Unit tests for the DAST gate: what blocks, what only warns and what the public output holds."""
 
-import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.shared.scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[4]
 PROJECT_ID = "6c1f0a52-7f7e-4a5e-9f0e-0d6a3a8f1b11"
 
 
-def _load():
-    """Import the gate by path, since `.github/dast/` is not a package."""
-    spec = importlib.util.spec_from_file_location(
-        "dast_gate", ROOT / ".github" / "dast" / "gate.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["dast_gate"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-gate = _load()
+gate = load_script(".github/dast/gate.py", "dast_gate")
 
 SERVER_ERROR = "schemathesis:not_a_server_error:GET /api/v1/projects"
 STYLE_SRC = "CSP: style-src unsafe-inline"
