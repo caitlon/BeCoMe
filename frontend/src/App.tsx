@@ -5,8 +5,6 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router";
 import { AuthProvider } from "@/contexts/AuthContext";
-import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
-import { GuestRoute } from "@/components/auth/GuestRoute";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RouteAnnouncer } from "@/components/RouteAnnouncer";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -113,38 +111,14 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
                         <Route path="*" element={<NotFound />} />
                       </Route>
                       <Route element={<AppLayout guard="guest" />}>
-                        <Route path="/login" element={
-                          <GuestRoute>
-                            <Login />
-                          </GuestRoute>
-                        } />
-                        <Route path="/register" element={
-                          <GuestRoute>
-                            <Register />
-                          </GuestRoute>
-                        } />
+                        <Route path="/login" element={<Login />} />
+                        <Route path="/register" element={<Register />} />
                       </Route>
                       <Route element={<AppLayout guard="session" />}>
-                        <Route path="/projects" element={
-                          <ProtectedRoute>
-                            <Projects />
-                          </ProtectedRoute>
-                        } />
-                        <Route path="/projects/:id" element={
-                          <ProtectedRoute>
-                            <ProjectDetail />
-                          </ProtectedRoute>
-                        } />
-                        <Route path="/profile" element={
-                          <ProtectedRoute>
-                            <Profile />
-                          </ProtectedRoute>
-                        } />
-                        <Route path="/onboarding" element={
-                          <ProtectedRoute>
-                            <Onboarding />
-                          </ProtectedRoute>
-                        } />
+                        <Route path="/projects" element={<Projects />} />
+                        <Route path="/projects/:id" element={<ProjectDetail />} />
+                        <Route path="/profile" element={<Profile />} />
+                        <Route path="/onboarding" element={<Onboarding />} />
                       </Route>
                     </Routes>
                   </ErrorBoundary>
