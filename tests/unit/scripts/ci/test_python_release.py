@@ -3,8 +3,10 @@ that installs that release in CI."""
 
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -39,9 +41,14 @@ def test_the_api_image_names_an_exact_release() -> None:
             "FROM python:3.13.1-alpine AS builder\nFROM python:3.13.2-alpine AS runtime\n",
             "the stages of {} name different Python releases",
         ),
+        (
+            "FROM python:3.13.1-alpine AS builder\n"
+            "from --platform=linux/amd64 docker.io/library/python:3.12-alpine AS runtime\n",
+            "docker.io/library/python:3.12-alpine in {} is not python:X.Y.Z-alpine",
+        ),
         ("FROM nginx:1.0-alpine\n", "no python base image in {}"),
     ],
-    ids=["rolling-tag", "two-releases", "no-python-base"],
+    ids=["rolling-tag", "two-releases", "other-spelling", "no-python-base"],
 )
 def test_a_dockerfile_without_one_exact_release_is_refused(
     tmp_path: Path, content: str, message: str
@@ -59,26 +66,56 @@ def test_a_dockerfile_without_one_exact_release_is_refused(
     assert result.stdout == ""
 
 
-def test_the_action_installs_the_release_the_script_reads(tmp_path: Path) -> None:
-    """GIVEN the action that sets up Python, WHEN its step that runs the script has run, THEN
-    setup-uv gets that step's output, which is the script's release."""
+def _action_steps() -> list[dict[str, Any]]:
+    """Return the steps of the action that sets up Python."""
     yaml = pytest.importorskip("yaml", reason="the docs extra supplies PyYAML")
-    steps = yaml.safe_load(ACTION.read_text(encoding="utf-8"))["runs"]["steps"]
-    [reader] = [step for step in steps if "python-release.sh" in step.get("run", "")]
-    [setup] = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
-    output = tmp_path / "output"
+    steps: list[dict[str, Any]] = yaml.safe_load(ACTION.read_text(encoding="utf-8"))["runs"][
+        "steps"
+    ]
+    return steps
 
-    result = subprocess.run(  # noqa: S603 - the step's own script, which reads one file
+
+def _run_reader(workspace: Path, output: Path) -> subprocess.CompletedProcess[str]:
+    """Run the action's step that reads the release, with the shell options of a runner."""
+    [reader] = [step for step in _action_steps() if "python-release.sh" in step.get("run", "")]
+    return subprocess.run(  # noqa: S603 - the step's own script, which reads one file
         ["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", reader["run"]],  # noqa: S607
-        env={**os.environ, "GITHUB_WORKSPACE": str(ROOT), "GITHUB_OUTPUT": str(output)},
-        cwd=tmp_path,
+        env={**os.environ, "GITHUB_WORKSPACE": str(workspace), "GITHUB_OUTPUT": str(output)},
         capture_output=True,
         text=True,
         timeout=60,
         check=False,
     )
 
+
+def test_the_action_installs_the_release_the_script_reads(tmp_path: Path) -> None:
+    """GIVEN the action that sets up Python, WHEN its step that runs the script has run, THEN
+    setup-uv gets that step's output, which is the script's release."""
+    steps = _action_steps()
+    [reader] = [step for step in steps if "python-release.sh" in step.get("run", "")]
+    [setup] = [step for step in steps if step.get("uses", "").startswith("astral-sh/setup-uv@")]
+    output = tmp_path / "output"
+
+    result = _run_reader(ROOT, output)
+
     assert result.returncode == 0, result.stderr
     assert output.read_text(encoding="utf-8") == f"release={_run().stdout}"
     assert setup["with"]["python-version"] == f"${{{{ steps.{reader['id']}.outputs.release }}}}"
     assert steps.index(reader) < steps.index(setup)
+
+
+def test_the_action_stops_when_the_release_is_not_exact(tmp_path: Path) -> None:
+    """GIVEN a checkout whose Dockerfile names a rolling tag, WHEN the action reads the release,
+    THEN the step fails and passes no empty version on."""
+    script = tmp_path / "scripts" / "ci" / SCRIPT.name
+    script.parent.mkdir(parents=True)
+    shutil.copy(SCRIPT, script)
+    (tmp_path / "docker").mkdir()
+    (tmp_path / "docker" / "Dockerfile").write_text("FROM python:3.13-alpine\n", encoding="utf-8")
+    output = tmp_path / "output"
+
+    result = _run_reader(tmp_path, output)
+
+    assert result.returncode == 1
+    assert "is not python:X.Y.Z-alpine" in result.stderr
+    assert not output.exists()
