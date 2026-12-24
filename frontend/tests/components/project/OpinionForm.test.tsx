@@ -139,6 +139,7 @@ describe('OpinionForm - Submission', () => {
     await waitFor(() => {
       expect(screen.getByText('Values must be within scale range: 0-100')).toBeInTheDocument();
     });
+    expect(screen.getByRole('alert')).toHaveTextContent('Values must be within scale range: 0-100');
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -208,6 +209,7 @@ describe('OpinionForm - Submission', () => {
       expect(screen.getByText('Position must be at most 255 characters')).toBeInTheDocument();
     });
     expect(screen.getByLabelText('Position')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent('Position must be at most 255 characters');
     expect(onSubmit).not.toHaveBeenCalled();
   });
 

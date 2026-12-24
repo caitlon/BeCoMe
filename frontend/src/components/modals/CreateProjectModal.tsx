@@ -31,6 +31,10 @@ type CreateProjectFormData = {
   scale_unit: string;
 };
 
+// An empty input holds "", which Number() alone would read as 0.
+const requiredNumber = (message: string) =>
+  z.preprocess((value) => (value === "" ? undefined : value), z.coerce.number(message));
+
 interface CreateProjectModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
@@ -68,7 +72,7 @@ function ScaleField({ id, label, hint, error, ...inputProps }: Readonly<ScaleFie
         </p>
       )}
       {error && (
-        <p id={errorId} className="text-xs text-destructive mt-1">
+        <p id={errorId} role="alert" className="text-xs text-destructive mt-1">
           {error.message}
         </p>
       )}
@@ -104,8 +108,8 @@ export function CreateProjectModal({
               t("create.validation.descriptionMaxLength", { max: DESCRIPTION_MAX_LENGTH })
             )
             .optional(),
-          scale_min: z.coerce.number(),
-          scale_max: z.coerce.number(),
+          scale_min: requiredNumber(t("create.validation.numberRequired")),
+          scale_max: requiredNumber(t("create.validation.numberRequired")),
           scale_unit: z
             .string()
             .max(50, t("create.validation.unitMaxLength")),

@@ -211,6 +211,74 @@ describe('CreateProjectModal', () => {
     }
   );
 
+  it.each([
+    ['en', 'Minimum', 'Enter a number'],
+    ['cs', 'Minimum', 'Zadejte číslo'],
+    ['en', 'Maximum', 'Enter a number'],
+    ['cs', 'Maximum', 'Zadejte číslo'],
+  ])(
+    'asks in %s for a number when the %s is cleared and creates nothing',
+    async (language, field, expected) => {
+      const user = userEvent.setup();
+      render(<CreateProjectModal {...defaultProps} />);
+      const inputs: Record<string, HTMLElement> = {
+        Minimum: screen.getByRole('spinbutton', { name: 'Minimum' }),
+        Maximum: screen.getByRole('spinbutton', { name: 'Maximum' }),
+      };
+      const nameInput = getNameInput();
+      const submitButton = getSubmitButton();
+      await act(async () => {
+        await i18n.changeLanguage(language);
+      });
+
+      try {
+        await user.type(nameInput, 'New Project');
+        // A negative minimum lets a cleared maximum read as 0 pass the max > min rule.
+        if (field === 'Maximum') {
+          await user.clear(inputs.Minimum);
+          await user.type(inputs.Minimum, '-10');
+        }
+        await user.clear(inputs[field]);
+        await user.click(submitButton);
+
+        await waitFor(() => expect(inputs[field]).toHaveAccessibleDescription(expected));
+        expect(screen.getByRole('alert')).toHaveTextContent(expected);
+        expect(mockCreateProject).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => {
+          await i18n.changeLanguage('en');
+        });
+      }
+    }
+  );
+
+  it.each([
+    ['Maximum', '-10', '0', -10, 0],
+    ['Minimum', '0', '100', 0, 100],
+  ])(
+    'accepts a typed 0 as the %s',
+    async (_field, min, max, scaleMin, scaleMax) => {
+      const user = userEvent.setup();
+      mockCreateProject.mockResolvedValueOnce({ id: '1', name: 'Test' });
+      render(<CreateProjectModal {...defaultProps} />);
+      const minInput = screen.getByRole('spinbutton', { name: 'Minimum' });
+      const maxInput = screen.getByRole('spinbutton', { name: 'Maximum' });
+
+      await user.type(getNameInput(), 'New Project');
+      await user.clear(minInput);
+      await user.type(minInput, min);
+      await user.clear(maxInput);
+      await user.type(maxInput, max);
+      await user.click(getSubmitButton());
+
+      await waitFor(() => {
+        expect(mockCreateProject).toHaveBeenCalledWith(
+          expect.objectContaining({ scale_min: scaleMin, scale_max: scaleMax })
+        );
+      });
+    }
+  );
+
   it('calls api.createProject on valid submission', async () => {
     const user = userEvent.setup();
     mockCreateProject.mockResolvedValueOnce({ id: '1', name: 'Test' });
