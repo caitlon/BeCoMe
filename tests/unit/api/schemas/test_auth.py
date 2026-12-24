@@ -121,15 +121,13 @@ class TestValidateNameFormat:
         # THEN
         assert result == name
 
-    def test_name_with_apostrophe_accepted(self):
+    @pytest.mark.parametrize("name", ["O'Connor", "O\u2019Connor"], ids=["straight", "u2019"])
+    def test_name_with_apostrophe_accepted(self, name):
         """
-        GIVEN a name with apostrophe
+        GIVEN a name with a straight or a typographic apostrophe
         WHEN validate_name_format is called
         THEN the name is returned unchanged
         """
-        # GIVEN
-        name = "O'Connor"
-
         # WHEN
         result = validate_name_format(name)
 

@@ -8,7 +8,7 @@ export const SPECIAL_CHAR_REGEX = /[!@#$%^&*(),.?":{}|<>\-_=+[\]\\;'/`~]/;
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
 
-export const NAME_REGEX = /^[\p{L}\s'-]+$/u;
+export const NAME_REGEX = /^[\p{L}\s'\u2019-]+$/u;
 
 /**
  * Single source of truth for the password policy. Both the live requirement
