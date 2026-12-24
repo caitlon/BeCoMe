@@ -35,8 +35,8 @@ def _script_clock(
     """Script the thread clock and return the ``run`` that drives it, with the lengths it saw.
 
     The clock stands still until ``run`` is called, and each call moves it on by the next time of
-    the size of its text. Only a clock read before a call and one after it can tell the duration, so a read
-    that falls outside the call sees no time pass.
+    the size of its text. Only a clock read before a call and one after it can tell the duration,
+    so a read that falls outside the call sees no time pass.
     """
     now = 0.0
     pending = {False: iter(short), True: iter(full)}
@@ -561,6 +561,20 @@ class TestCollectorState:
 
         timed_run = [("start", 2), ("clock", None), ("run", None), ("clock", None)]
         assert events == [("start", 2), *timed_run * 4]
+
+    def test_the_heap_is_collected_before_it_is_frozen(self, monkeypatch):
+        """
+        GIVEN a collector that records its calls instead of running
+        WHEN a reader is checked
+        THEN the first two calls collect and then freeze, or garbage would stay for the process
+        """
+        calls: list[str] = []
+        monkeypatch.setattr(gc, "collect", lambda: calls.append("collect"))
+        monkeypatch.setattr(gc, "freeze", lambda: calls.append("freeze"))
+
+        assert_linear_time(_text, 40, len)
+
+        assert calls == ["collect", "freeze", *["collect"] * 4]
 
     def test_what_was_there_before_the_check_is_not_walked_before_each_run(self):
         """

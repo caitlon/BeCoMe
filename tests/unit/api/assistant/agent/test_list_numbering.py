@@ -952,8 +952,7 @@ class TestTheReaderIsReadInLinearTime:
         """
         GIVEN an answer of one repeated shape that makes a quadratic reader slow, made once at a
               sixteenth of its size and once at its full size
-        WHEN the reader says what to break, each answer read at least three times and
-             the shortest time kept
+        WHEN the reader says what to break, and the shortest time of each size counts
         THEN the time grows in proportion to the length
         """
         assert_linear_time(

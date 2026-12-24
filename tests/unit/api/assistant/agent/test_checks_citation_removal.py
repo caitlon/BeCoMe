@@ -703,8 +703,7 @@ class TestCitationStreamFilter:
         """
         GIVEN thousands of pieces of blanks, which are all held back until text follows, made
               once at a sixteenth of the run and once at its full length
-        WHEN they are fed through the filter, each run fed at least three times and the
-             shortest time kept
+        WHEN they are fed through the filter, and the shortest time of each size counts
         THEN the blanks are let out once the text arrives, and the time grows in proportion to
              the length
         """

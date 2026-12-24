@@ -82,8 +82,8 @@ def assert_linear_time(
     still compared fairly. A short time under 0.625 ms is read as 0.625 ms. The full run must also
     take at most 30 s, whatever the growth.
 
-    The heap is frozen first, so the collection before each run walks only what the runs left and
-    not everything the test process holds.
+    The heap is frozen first and stays so, because late in a run it holds much that was made after
+    the tests were collected. The collection before each run then walks only what the runs left.
 
     :param build: makes the input from its size (the units are the caller's)
     :param size: the full size, at least 16 so that the short input is not empty
