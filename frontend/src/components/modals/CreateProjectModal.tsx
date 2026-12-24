@@ -44,7 +44,7 @@ interface ScaleFieldProps extends React.ComponentProps<"input"> {
   readonly error?: Pick<FieldError, "message">;
 }
 
-function ScaleField({ id, label, hint, error, ...inputProps }: ScaleFieldProps) {
+function ScaleField({ id, label, hint, error, ...inputProps }: Readonly<ScaleFieldProps>) {
   const errorId = `${id}-error`;
   const hintId = `${id}-hint`;
   const describedBy = [error && errorId, hint && hintId].filter(Boolean).join(" ") || undefined;
