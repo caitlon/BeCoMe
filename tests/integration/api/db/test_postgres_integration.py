@@ -45,6 +45,7 @@ from api.services.calculation_service import CalculationService
 from api.services.invitation_service import InvitationService
 from api.services.opinion_service import OpinionService
 from api.services.project_membership_service import ProjectMembershipService
+from api.services.project_query_service import ProjectQueryService
 from api.services.project_service import ProjectService
 from api.services.user_service import UserService
 from tests.shared.database_errors import SENTINEL
@@ -1597,6 +1598,94 @@ class TestPostgreSQLSpecificFeatures:
 
         # THEN
         assert user.created_at is not None
+
+
+class TestMemberCountOfAPage:
+    """Both lists count the members of the projects they return and of no other project."""
+
+    @pytest.fixture
+    def member(self, pg_session) -> User:
+        """A user in one project and invited to another, among projects of other people."""
+        users = [
+            User(
+                email=f"member{number}@example.com",
+                hashed_password="hash",
+                first_name="Member",
+                last_name=str(number),
+            )
+            for number in range(6)
+        ]
+        pg_session.add_all(users)
+        pg_session.flush()
+        member, admin, *experts = users
+        own, inviting, foreign = (
+            add_project(pg_session, admin, name=name) for name in ("Own", "Inviting", "Foreign")
+        )
+        for project, people in ((own, [member]), (inviting, experts[:2]), (foreign, experts)):
+            pg_session.add_all(
+                ProjectMember(project_id=project.id, user_id=person.id) for person in people
+            )
+        pg_session.add(
+            Invitation(project_id=inviting.id, invitee_id=member.id, inviter_id=admin.id)
+        )
+        pg_session.commit()
+        return member
+
+    @pytest.mark.parametrize(
+        ("rows_of", "expected"),
+        [
+            (
+                lambda session, user_id: ProjectQueryService(session).get_user_projects_with_roles(
+                    user_id, limit=10
+                ),
+                [("Own", 2)],
+            ),
+            (
+                lambda session, user_id: InvitationService(session).get_user_invitations(
+                    user_id, limit=10
+                ),
+                [("Inviting", 3)],
+            ),
+        ],
+        ids=["projects", "invitations"],
+    )
+    def test_memberships_are_read_by_a_condition(self, pg_engine, member, rows_of, expected):
+        """
+        GIVEN indexes the planner prefers, as it does by itself on a large table
+        WHEN a list is read and its statement is explained
+        THEN the counts are right and no node reads project_members without a condition
+        """
+        # GIVEN
+        user_id = member.id
+        sent: list[tuple[str, dict]] = []
+
+        def record(_conn, _cursor, statement, parameters, _context, _executemany):
+            sent.append((statement, parameters))
+
+        with Session(pg_engine) as session:
+            connection = session.connection()
+            connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
+            event.listen(connection, "before_cursor_execute", record)
+
+            # WHEN
+            rows = rows_of(session, user_id)
+            [(statement, parameters)] = sent
+            plan = connection.exec_driver_sql(
+                f"EXPLAIN (FORMAT JSON) {statement}", parameters
+            ).scalar_one()
+
+        # THEN
+        assert [(row.project.name, row.member_count) for row in rows] == expected
+        reads = self._nodes_on("project_members", plan[0]["Plan"])
+        assert reads
+        assert [node for node in reads if not {"Index Cond", "Recheck Cond"} & node.keys()] == []
+
+    def _nodes_on(self, table: str, node: dict) -> list[dict]:
+        """Return the nodes of a plan that read the table."""
+        found = [node] if node.get("Relation Name") == table else []
+        for child in node.get("Plans", []):
+            found += self._nodes_on(table, child)
+        return found
 
 
 class TestDatabaseErrorTextReduction:
