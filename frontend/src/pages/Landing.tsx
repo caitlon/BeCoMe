@@ -172,11 +172,7 @@ const Landing = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto">
             {localizedStudies.map((study, index) => (
-              <motion.div
-                key={study.id}
-                {...revealInView(index * 0.1)}
-                whileHover={{ y: -4 }}
-              >
+              <motion.div key={study.id} {...revealInView(index * 0.1)}>
                 <CaseStudyCard study={study} />
               </motion.div>
             ))}

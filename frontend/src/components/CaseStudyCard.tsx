@@ -14,8 +14,8 @@ export function CaseStudyCard({ study, showScale = false }: CaseStudyCardProps) 
   const IconComponent = study.icon;
 
   return (
-    <Link to={`/case-study/${study.id}`}>
-      <Card className="h-full group hover:shadow-lg hover:border-primary/30 transition-all duration-300 cursor-pointer">
+    <Link to={`/case-study/${study.id}`} className="group block h-full">
+      <Card className="h-full group-hover:shadow-lg group-hover:border-primary/30 motion-safe:group-hover:-translate-y-1 transition-all duration-300 cursor-pointer">
         <CardContent className="pt-6 pb-6">
           <div className="flex items-start gap-4">
             <div className="w-10 h-10 rounded-lg bg-secondary flex items-center justify-center shrink-0 group-hover:bg-primary/10 transition-colors">

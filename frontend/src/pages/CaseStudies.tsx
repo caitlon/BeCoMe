@@ -31,11 +31,7 @@ const CaseStudies = () => {
           <div className="container mx-auto px-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {studies.map((study, index) => (
-                <motion.div
-                  key={study.id}
-                  {...revealInView(index * 0.1)}
-                  whileHover={{ y: -4 }}
-                >
+                <motion.div key={study.id} {...revealInView(index * 0.1)}>
                   <CaseStudyCard study={study} showScale />
                 </motion.div>
               ))}
