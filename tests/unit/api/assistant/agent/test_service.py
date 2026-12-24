@@ -2889,13 +2889,16 @@ class TestShowSourcesSetting:
         assert "".join(pieces) == streamed.answer == whole.answer == expected
 
     @pytest.mark.parametrize("ending", ["].", ""], ids=["closed", "unclosed"])
-    @pytest.mark.parametrize("source", ["question", "history", "project", "expert", "unit"])
+    @pytest.mark.parametrize(
+        "source",
+        ["question", "history", "project", "description", "unit", "expert", "position"],
+    )
     async def test_the_setting_off_keeps_a_bracket_that_the_persons_own_words_hold(
         self, source: str, ending: str
     ):
         """
-        GIVEN the setting off, and a question, an earlier user entry, a project's name, an
-              expert's name or a scale unit that holds [project_data]
+        GIVEN the setting off, and a question, an earlier user entry, a project's name,
+              description or scale unit, or an expert's name or position that holds [project_data]
         WHEN an answer with that bracket, closed or left open, is given whole and streamed
         THEN both keep it
         """
@@ -2907,18 +2910,18 @@ class TestShowSourcesSetting:
             else None,
         )
 
+        opinion_field = {"expert": "expert_name", "position": "position"}.get(source)
+        opinion = _opinion()
+        if opinion_field is not None:
+            opinion = opinion.model_copy(update={opinion_field: "Jana [project_data]"})
+
         def context() -> AssistantContext:
             ctx = _ctx(
-                chunks=[_chunk()],
-                project_id=PROJECT_ID,
-                result=_result(),
-                opinions=[
-                    _opinion().model_copy(update={"expert_name": "Jana [project_data]"})
-                    if source == "expert"
-                    else _opinion()
-                ],
+                chunks=[_chunk()], project_id=PROJECT_ID, result=_result(), opinions=[opinion]
             )
-            field = {"project": "name", "unit": "scale_unit"}.get(source)
+            field = {"project": "name", "description": "description", "unit": "scale_unit"}.get(
+                source
+            )
             if field is not None:
                 project = _project().model_copy(update={field: "[project_data]"})
                 ctx.client.get_project.return_value = project

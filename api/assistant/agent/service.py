@@ -171,7 +171,8 @@ class _HiddenSources:
     """What removing the citations of a turn needs, when sources are hidden.
 
     :ivar numbers: The source numbers of the turn.
-    :ivar own_texts: The person's own words and names, whose bracketed names stay in the answer.
+    :ivar own_texts: The person's own words and the project data the model was shown, whose
+        bracketed names stay in the answer.
     """
 
     numbers: frozenset[int]
@@ -583,10 +584,10 @@ class AssistantService:
     def _citation_filter(self, turn: TurnDraft) -> CitationStreamFilter | None:
         """Build the filter for the streamed text (only the workflow mode has any), if needed.
 
-        The filter is built from the registry and the names before the model is called because
-        the workflow mode registers every source and name in :meth:`prepare`. The other modes
-        register them while they run but yield no text, so their answer is cleaned in
-        :meth:`_finish` against the full registry and all the names.
+        The filter is built from the registry and the data blocks before the model is called
+        because the workflow mode fills both in :meth:`prepare`. The other modes fill them while
+        they run but yield no text, so their answer is cleaned in :meth:`_finish` against the
+        full registry and every block.
         """
         hidden = self._hidden_sources(turn)
         if hidden is None:
@@ -611,16 +612,21 @@ class AssistantService:
         return known if known is not None else round((loop.time() - started) * 1000)
 
     def _hidden_sources(self, turn: TurnDraft) -> _HiddenSources | None:
-        """Return what removing the citations needs when sources are hidden, else None."""
+        """Return what removing the citations needs when sources are hidden, else None.
+
+        The person's own texts are the question, the earlier questions of the kept history, and
+        what the data tools replied, which holds a project's name, description and unit and its
+        experts' names and positions. Documentation excerpts are not among them.
+
+        :param turn: What :meth:`prepare` built.
+        """
         if self._settings.assistant_show_sources:
             return None
         ctx = turn.ctx
         own_texts = (
             turn.request.message,
             *(turn_.content for turn_ in turn.kept if turn_.role == "user"),
-            *ctx.project_name_copies,
-            *ctx.expert_name_copies,
-            *ctx.scale_unit_copies,
+            *ctx.tool_outputs,
         )
         return _HiddenSources(
             frozenset(number for number, _chunk in ctx.sources.numbered()), own_texts

@@ -1817,7 +1817,7 @@ def remove_citations(
 
     :param text: The text to clean.
     :param source_numbers: The source numbers handed out this turn, one-based.
-    :param own_texts: The person's own words and names, whose bracketed names stay.
+    :param own_texts: The person's own words and data, whose bracketed names stay.
     :return: The text without its citations.
     """
     remover = CitationStreamFilter(source_numbers, own_texts=own_texts)
@@ -1844,7 +1844,7 @@ class CitationStreamFilter:
         """Start with no text read and none let out.
 
         :param source_numbers: The source numbers handed out this turn, one-based.
-        :param own_texts: The person's own words and names, whose bracketed names stay.
+        :param own_texts: The person's own words and data, whose bracketed names stay.
         """
         self._source_numbers = frozenset(source_numbers)
         self._names = _INTERNAL_NAMES - {

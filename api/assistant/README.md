@@ -306,17 +306,19 @@ name written as the text of a markdown link, `[docs](https://...)`, with its lin
 bracket the end of the answer leaves open, as `[project_data` in an answer cut at its token limit,
 goes too, then the one around it if that is now one. A name that the person's own words hold in
 brackets stays in that answer, closed or not: the question, an earlier question of the kept history,
-or a project name, expert name or scale unit the model was shown. With the setting on the answer
-keeps all of these, because it is the raw text the evaluation reads. No marker and no such name
-is removed between backticks, in a span or in a fenced block, also one that the end of the answer
-cuts short. A bracket inside a bracket is taken first, so `[[1]2]` goes whole. Numbered citations
-are read as the citation check reads them, so a form that check does not recognise, such
-as the full-width dagger form `【1†source】`, stays in the text; the internal names are known only to
-the removal, not to the citation check or the history clean-up. The stream holds a piece back while
-a marker may still be forming in it. A backtick holds the text until the code it opens ends or its
-paragraph does, and a bracket or a fenced block that never closes holds the rest of the answer until
-the end, so a marker is never sent in part. The checks still run on the text the model wrote,
-and the system prompt is the same in both states.
+or the project data the model was shown (project names and descriptions, scale units, expert names
+and positions). With the setting on the answer keeps all of these names, because the evaluation
+counts them there. No marker and no such name is removed between backticks, in a span or in a fenced
+block. In a span that the end of the answer cuts short, a closed marker or name is removed and only
+a name left open stays. In a fenced block cut short nothing is removed. A bracket inside a bracket
+is taken first, so `[[1]2]` goes whole. Numbered citations are read as the citation check reads
+them, so a form that check does not recognise, such as the full-width dagger form `【1†source】`,
+stays in the text; the internal names are known only to the removal, not to the citation check or
+the history clean-up. The stream holds a piece back while a marker may still be forming in it. A
+backtick holds the text until the code it opens ends or its paragraph does, and a bracket or a
+fenced block that never closes holds the rest of the answer until the end, so a marker is never sent
+in part. The checks still run on the text the model wrote, and the system prompt is the same in both
+states.
 
 The answer loses its invisible characters (`api/utils/invisible.py`), and also the HTML character
 references to them, such as `&#8203;`, `&#x202E;` or `&shy;`, in the finished answer and in every
