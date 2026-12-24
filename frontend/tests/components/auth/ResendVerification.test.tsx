@@ -172,23 +172,6 @@ describe('ResendVerification', () => {
       vi.unstubAllEnvs();
     });
 
-    it('renders the widget for the resend_verification action and keeps the button disabled until it mints a token', async () => {
-      vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
-      const user = userEvent.setup();
-      render(<ResendVerification email="user@example.com" password="CorrectHorse123!" />);
-
-      // The exact defect this guards: a widget rendered under the wrong action (or
-      // none) mints a token the API refuses as action_mismatch.
-      const mintButton = screen.getByRole('button', { name: /mint resend_verification token/i });
-      expect(getButton()).toBeDisabled();
-
-      await user.click(getButton());
-      expect(mockResendVerification).not.toHaveBeenCalled();
-
-      await user.click(mintButton);
-      await waitFor(() => expect(getButton()).not.toBeDisabled());
-    });
-
     it('sends the minted token to resendVerification and resets the widget after a failed attempt', async () => {
       vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
       mockResendVerification.mockRejectedValueOnce(new Error('boom'));

@@ -157,6 +157,8 @@
     "tooManyAttempts": "Příliš mnoho pokusů. Chvíli počkejte a zkuste to znovu.",
     "tooManyAttemptsRetry": "Příliš mnoho pokusů. Zkuste to znovu za {{seconds}} s.",
     "turnstileRefused": "Nepodařilo se ověřit, že nejste robot. Zkuste to prosím znovu.",
+    "turnstileLate": "Ověření, že nejste robot, ještě neskončilo. Pokud po vás něco chce, nejdřív to dokončete a pak to zkuste znovu.",
+    "turnstileFailed": "Nepodařilo se ověřit, že nejste robot. Zkuste to znovu, a pokud to nepomůže, načtěte stránku znovu.",
     "inviteeNotFound": "Tento e-mail nepatří žádnému účtu. Požádejte experta, ať se nejdřív zaregistruje.",
     "alreadyInvited": "Tento člověk už má do projektu nevyřízenou pozvánku.",
     "alreadyMember": "Tento účet už je členem projektu.",

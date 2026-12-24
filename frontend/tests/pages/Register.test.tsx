@@ -458,39 +458,12 @@ describe('Register', () => {
       vi.unstubAllEnvs();
     });
 
-    // fillValidForm waits for the submit button to become enabled, which (with the
-    // check switched on) also needs a token: these two tests fill the fields by
-    // hand so a valid-but-token-less form can be observed as still disabled.
-    const fillFieldsOnly = async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.type(getEmailInput(), 'test@example.com');
-      await user.type(getPasswordInput(), 'TestPass123!@#');
-      await user.type(getConfirmPasswordInput(), 'TestPass123!@#');
-      await user.type(getFirstNameInput(), 'John');
-      await user.type(getLastNameInput(), 'Doe');
-    };
-
-    it('renders the widget for the register action and keeps submit disabled until it mints a token', async () => {
-      vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
-      const user = userEvent.setup();
-      render(<Register />);
-      await fillFieldsOnly(user);
-
-      // A valid form alone must not be enough: the exact defect this guards is a
-      // widget rendered under the wrong action (or none), which mints a token the
-      // API refuses as action_mismatch.
-      const mintButton = screen.getByRole('button', { name: /mint register token/i });
-      expect(getSubmitButton()).toBeDisabled();
-
-      await user.click(mintButton);
-      await waitFor(() => expect(getSubmitButton()).not.toBeDisabled());
-    });
-
     it('sends the minted token to register and resets the widget after a failed attempt', async () => {
       vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
       mockApiRegister.mockRejectedValueOnce(new Error('That domain cannot receive email'));
       const user = userEvent.setup();
       render(<Register />);
-      await fillFieldsOnly(user);
+      await fillValidForm(user);
 
       await user.click(screen.getByRole('button', { name: /mint register token/i }));
       const submitButton = getSubmitButton();

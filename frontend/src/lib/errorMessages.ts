@@ -3,6 +3,7 @@ import {
   isServiceUnavailable,
   isRateLimited,
   isTurnstileRefusal,
+  TurnstileUnfinishedError,
   INVITEE_NOT_FOUND_CODE,
   ALREADY_INVITED_CODE,
   ALREADY_MEMBER_CODE,
@@ -78,7 +79,8 @@ export interface Translate {
  * English server-side constant, and what the user needs to be told is that the
  * check did not go through, not whatever the API happened to say. The same goes
  * for every refusal the API names with a `code` (an unknown invitee, a photo that
- * is too large, and so on): each gets a translated line of its own. Any other
+ * is too large, and so on): each gets a translated line of its own, and so does a
+ * form whose bot check handed it no token, late or failed. Any other
  * HttpError (a 4xx with no code, or one this map does not know) gets the
  * caller-supplied default as well, never its own message: the server `detail` is
  * always English, so showing it is the bug this function exists to prevent, while
@@ -108,6 +110,10 @@ export function describeError(
   // ordering.
   if (isTurnstileRefusal(error)) {
     return t('errors.turnstileRefused');
+  }
+  // Has to stay above the plain Error branch, which would show the class's own message.
+  if (error instanceof TurnstileUnfinishedError) {
+    return t(error.reason === 'late' ? 'errors.turnstileLate' : 'errors.turnstileFailed');
   }
   if (
     error instanceof HttpError &&

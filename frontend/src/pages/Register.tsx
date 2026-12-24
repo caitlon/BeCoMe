@@ -11,6 +11,7 @@ import {
   SubmitButton,
   TurnstileField,
   TurnstileFieldHandle,
+  takeTurnstileToken,
   ValidationChecklist,
   Requirement,
 } from "@/components/forms";
@@ -21,7 +22,6 @@ import { useToast } from "@/hooks/use-toast";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
-import { isTurnstileRequired } from "@/lib/turnstile";
 import {
   buildEmailSchema,
   buildPasswordSchema,
@@ -75,8 +75,6 @@ const Register = () => {
   );
 
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const awaitingTurnstile = isTurnstileRequired() && turnstileToken === null;
 
   const registerSchema = useMemo(
     () =>
@@ -127,6 +125,7 @@ const Register = () => {
   const onSubmit = async (data: RegisterFormData) => {
     setIsLoading(true);
     try {
+      const token = await takeTurnstileToken(turnstileRef.current);
       await api.register(
         {
           email: data.email,
@@ -135,14 +134,14 @@ const Register = () => {
           last_name: data.lastName,
         },
         toSupportedLanguage(i18n.language),
-        turnstileToken
+        token
       );
       // 202 identically for a free, unverified, or already-verified address,
       // the "check your inbox" state is the whole flow's success state, there
       // is no user object and no session to move to /projects with.
       setSubmitted({ email: data.email, password: data.password });
     } catch (error) {
-      // The token died with the attempt; the retry this toast invites needs a new one.
+      // A token that went out died with the attempt; the retry this toast invites needs a new one.
       turnstileRef.current?.reset();
       toast({
         title: t("register.errorTitle"),
@@ -237,13 +236,13 @@ const Register = () => {
           {...register("lastName")}
         />
 
-        <TurnstileField action="register" ref={turnstileRef} onToken={setTurnstileToken} />
+        <TurnstileField action="register" ref={turnstileRef} />
 
         <SubmitButton
           className="w-full"
           isLoading={isLoading}
           loadingText={t("register.creatingAccount")}
-          disabled={!isValid || awaitingTurnstile}
+          disabled={!isValid}
         >
           {t("register.createAccount")}
         </SubmitButton>

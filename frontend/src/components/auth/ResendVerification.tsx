@@ -1,10 +1,16 @@
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SubmitButton, TurnstileField, TurnstileFieldHandle } from "@/components/forms";
+import {
+  SubmitButton,
+  TurnstileField,
+  TurnstileFieldHandle,
+  takeTurnstileToken,
+} from "@/components/forms";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
-import { isTurnstileRequired } from "@/lib/turnstile";
+import { describeError } from "@/lib/errorMessages";
+import { TurnstileUnfinishedError } from "@/lib/errors";
 
 interface ResendVerificationProps {
   readonly email: string;
@@ -21,38 +27,36 @@ type ResendStatus = "idle" | "success" | "error";
  */
 export function ResendVerification({ email, password }: ResendVerificationProps) {
   const { t, i18n } = useTranslation("auth");
+  const { t: tCommon } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
   const [status, setStatus] = useState<ResendStatus>("idle");
 
+  const [unfinished, setUnfinished] = useState<TurnstileUnfinishedError | null>(null);
+
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const awaitingTurnstile = isTurnstileRequired() && turnstileToken === null;
 
   const handleResend = async () => {
     setIsLoading(true);
     try {
-      await api.resendVerification(
-        email,
-        password,
-        toSupportedLanguage(i18n.language),
-        turnstileToken
-      );
+      const token = await takeTurnstileToken(turnstileRef.current);
+      await api.resendVerification(email, password, toSupportedLanguage(i18n.language), token);
       setStatus("success");
-    } catch {
+    } catch (error) {
+      setUnfinished(error instanceof TurnstileUnfinishedError ? error : null);
       setStatus("error");
     } finally {
       setIsLoading(false);
       // Unlike the three auth pages, this control stays on screen whatever happened:
       // after a failure for the retry it invites, after a success so a second link can
-      // be asked for. The attempt spent its token either way, so both paths have to
-      // earn a fresh one or the next send is refused for a reason nobody can act on.
+      // be asked for. A request that went out spent its token either way, so both paths
+      // have to earn a fresh one or the next send is refused for a reason nobody can act on.
       turnstileRef.current?.reset();
     }
   };
 
   return (
     <div className="space-y-2 text-center">
-      <TurnstileField action="resend_verification" ref={turnstileRef} onToken={setTurnstileToken} />
+      <TurnstileField action="resend_verification" ref={turnstileRef} />
       <SubmitButton
         type="button"
         variant="outline"
@@ -60,7 +64,6 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
         isLoading={isLoading}
         loadingText={t("resendVerification.sending")}
         onClick={handleResend}
-        disabled={awaitingTurnstile}
       >
         {t("resendVerification.action")}
       </SubmitButton>
@@ -71,7 +74,9 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
       )}
       {status === "error" && (
         <p role="alert" className="text-sm text-destructive">
-          {t("resendVerification.error")}
+          {unfinished
+            ? describeError(unfinished, tCommon, t("resendVerification.error"))
+            : t("resendVerification.error")}
         </p>
       )}
     </div>

@@ -153,6 +153,8 @@
     "tooManyAttempts": "Too many attempts. Please wait a moment and try again.",
     "tooManyAttemptsRetry": "Too many attempts. Please try again in {{seconds}}s.",
     "turnstileRefused": "We couldn't confirm you are human. Please try again.",
+    "turnstileLate": "The check that you are human has not finished yet. If it asks you for something, do that first, then try again.",
+    "turnstileFailed": "We couldn't confirm you are human. Try again, and reload the page if it keeps failing.",
     "inviteeNotFound": "No account uses this email. Ask the expert to sign up first.",
     "alreadyInvited": "This person already has a pending invitation to the project.",
     "alreadyMember": "This account is already a member of the project.",
