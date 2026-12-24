@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def load_script(path: str, name: str | None = None) -> ModuleType:
@@ -20,7 +20,7 @@ def load_script(path: str, name: str | None = None) -> ModuleType:
     :return: The imported module.
     """
     name = name or Path(path).stem
-    spec = importlib.util.spec_from_file_location(name, REPO_ROOT / path)
+    spec = importlib.util.spec_from_file_location(name, _REPO_ROOT / path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
     # A dataclass looks its own module up there while the script is still being imported.

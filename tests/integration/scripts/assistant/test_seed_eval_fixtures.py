@@ -1,8 +1,6 @@
 """Tests for the evaluation fixture seeder (in-memory SQLite, no network)."""
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 from uuid import UUID
 
@@ -17,26 +15,11 @@ from api.db.models import ExpertOpinion, Project, User
 from examples.utils.data_loading import load_data_from_txt
 from src.calculators.become_calculator import BeCoMeCalculator
 from tests.shared.helpers import insert_demo_experts
+from tests.shared.scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[4]
 
-
-def _load():
-    """Import the script by path, since `scripts/` is not a package.
-
-    :return: The imported `seed_eval_fixtures` module.
-    """
-    spec = importlib.util.spec_from_file_location(
-        "seed_eval_fixtures", ROOT / "scripts" / "assistant" / "seed_eval_fixtures.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["seed_eval_fixtures"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-seed = _load()
+seed = load_script("scripts/assistant/seed_eval_fixtures.py")
 
 # A throwaway value, joined at import so no literal in the file looks like a credential.
 PASSWORD = "-".join(["eval", "pw", "for", "tests"])
