@@ -288,7 +288,13 @@ export const ResultsSection = ({
             </TabsContent>
 
             <TabsContent value="centroid">
-              <CentroidBarChart opinions={opinions} result={result} scaleUnit={project.scale_unit} />
+              <CentroidBarChart
+                opinions={opinions}
+                result={result}
+                scaleMin={project.scale_min}
+                scaleMax={project.scale_max}
+                scaleUnit={project.scale_unit}
+              />
             </TabsContent>
           </Tabs>
           {measuresCoincide && (
