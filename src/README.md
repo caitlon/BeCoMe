@@ -81,7 +81,8 @@ fuzzy = FuzzyTriangleNumber(lower_bound=10.0, peak=15.0, upper_bound=20.0)
 print(fuzzy.centroid)  # 15.0
 
 # Average multiple fuzzy numbers
-avg = FuzzyTriangleNumber.average([fuzzy1, fuzzy2])
+other = FuzzyTriangleNumber(lower_bound=12.0, peak=18.0, upper_bound=24.0)
+avg = FuzzyTriangleNumber.average([fuzzy, other])
 ```
 
 #### [expert_opinion.py](https://github.com/caitlon/BeCoMe/blob/prod/src/models/expert_opinion.py)
@@ -106,12 +107,15 @@ opinions_sorted = BeCoMeCalculator().sort_by_centroid(opinions)  # Expert2, then
 
 ```python
 from src.models.become_result import BeCoMeResult
+from src.models.fuzzy_number import FuzzyTriangleNumber
 
+mean_fuzzy = FuzzyTriangleNumber(10.0, 15.0, 20.0)
+median_fuzzy = FuzzyTriangleNumber(12.0, 18.0, 24.0)
 result = BeCoMeResult.from_calculations(
     arithmetic_mean=mean_fuzzy, median=median_fuzzy, num_experts=22
 )
 print(result.best_compromise)
-print(result.max_error)
+print(result.max_error)  # 1.5
 ```
 
 ### Calculators layer (`calculators/`)
