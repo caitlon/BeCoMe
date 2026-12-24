@@ -36,6 +36,19 @@ _INVALID_CREDENTIALS_DETAIL = "Could not validate credentials"
 SIGNED_IN = (Refusal(401, _NOT_AUTHENTICATED_DETAIL), Refusal(401, _INVALID_CREDENTIALS_DETAIL))
 
 
+def unauthorized(detail: str) -> HTTPException:
+    """Build the 401 of a request whose token is missing or refused.
+
+    :param detail: What the answer says.
+    :return: The exception to raise, with the ``Bearer`` challenge.
+    """
+    return HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail=detail,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
 def _get_access_token(
     cookie_token: Annotated[str | None, Cookie(alias=ACCESS_COOKIE)] = None,
     bearer_token: Annotated[str | None, Depends(oauth2_scheme)] = None,
@@ -54,11 +67,7 @@ def _get_access_token(
     if token is None:
         # DEBUG: every signed-out visitor causes it.
         logger.debug("Token rejected", extra={"event": "token_rejected", "reason": "missing_token"})
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=_NOT_AUTHENTICATED_DETAIL,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise unauthorized(_NOT_AUTHENTICATED_DETAIL)
     return token
 
 
@@ -75,6 +84,20 @@ def _log_user_missing(user_id: UUID) -> None:
         "Token rejected",
         extra={"event": "token_rejected", "reason": "user_not_found", "user_id": str(user_id)},
     )
+
+
+def _user_id_from_token(token: str, store: RevocationStore) -> UUID:
+    """Return the user id of a valid access token.
+
+    :param token: JWT access token.
+    :param store: Revocation store consulted during token validation.
+    :return: User ID carried by the token.
+    :raises HTTPException: 401 if the token is refused.
+    """
+    try:
+        return decode_access_token(token, store)
+    except TokenError as e:
+        raise unauthorized(_INVALID_CREDENTIALS_DETAIL) from e
 
 
 async def get_current_user(
@@ -97,15 +120,7 @@ async def get_current_user(
     :return: Authenticated ``User`` (transient on a hit, session-bound on a miss).
     :raises HTTPException: 401 if the token is invalid or the user is not found.
     """
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=_INVALID_CREDENTIALS_DETAIL,
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    try:
-        user_id = decode_access_token(token, store)
-    except TokenError as e:
-        raise credentials_exception from e
+    user_id = _user_id_from_token(token, store)
 
     cached = cache.get(user_id)
     if cached is not None and cached.id != user_id:
@@ -121,7 +136,7 @@ async def get_current_user(
         loaded = await run_in_threadpool(user_service.get_by_id, user_id)
         if loaded is None:
             _log_user_missing(user_id)
-            raise credentials_exception
+            raise unauthorized(_INVALID_CREDENTIALS_DETAIL)
         cache.set(CachedUserData.from_user(loaded), get_settings().user_cache_ttl_seconds)
         user = loaded
 
@@ -154,21 +169,13 @@ async def get_current_user_fresh(
     :return: Session-bound authenticated ``User``.
     :raises HTTPException: 401 if the token is invalid or the user is not found.
     """
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=_INVALID_CREDENTIALS_DETAIL,
-        headers={"WWW-Authenticate": "Bearer"},
-    )
-    try:
-        user_id = decode_access_token(token, store)
-    except TokenError as e:
-        raise credentials_exception from e
+    user_id = _user_id_from_token(token, store)
 
     user_service = UserService(session)
     user = await run_in_threadpool(user_service.get_by_id, user_id)
     if user is None:
         _log_user_missing(user_id)
-        raise credentials_exception
+        raise unauthorized(_INVALID_CREDENTIALS_DETAIL)
     set_user_id(str(user.id))
     return user
 
@@ -186,15 +193,10 @@ def get_current_token_payload(
 
     :param token: JWT access token from Authorization header
     :param store: Revocation store consulted during token validation
-    :return: TokenPayload with jti, exp, and user_id
+    :return: TokenPayload with user_id, jti, and sid
     :raises HTTPException: 401 if token invalid
     """
-    credentials_exception = HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail=_INVALID_CREDENTIALS_DETAIL,
-        headers={"WWW-Authenticate": "Bearer"},
-    )
     try:
         return decode_token(token, "access", store)
     except TokenError as e:
-        raise credentials_exception from e
+        raise unauthorized(_INVALID_CREDENTIALS_DETAIL) from e

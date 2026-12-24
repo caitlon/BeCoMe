@@ -9,7 +9,7 @@ from collections.abc import Awaitable
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, Request, Response, status
 from fastapi.security import OAuth2PasswordRequestForm
 from starlette.concurrency import run_in_threadpool
 
@@ -54,7 +54,7 @@ from api.auth.login_throttle import (
 from api.auth.password import hash_password
 from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import get_settings
-from api.current_user import SIGNED_IN, CurrentUser, get_current_token_payload
+from api.current_user import SIGNED_IN, CurrentUser, get_current_token_payload, unauthorized
 from api.dependencies import (
     PreferredEmailLanguage,
     get_email_address_policy,
@@ -125,8 +125,10 @@ _INVALID_REFRESH_DETAIL = "Invalid or expired refresh token"
 _REFRESH_REFUSED = Refusal(401, _INVALID_REFRESH_DETAIL)
 
 
-def _set_session_cookies(response: Response, token_pair: TokenPair) -> None:
+def _session_answer(response: Response, token_pair: TokenPair) -> TokenResponse:
     """Attach the access, refresh, and CSRF cookies for a freshly issued token pair.
+
+    The same pair goes out in the body, which is what this returns.
 
     The CSRF token goes out in a response header as well; see
     :func:`~api.auth.cookies.set_csrf_header` for why the header exists. It is derived
@@ -136,6 +138,7 @@ def _set_session_cookies(response: Response, token_pair: TokenPair) -> None:
 
     :param response: The response to set cookies on.
     :param token_pair: The newly minted access/refresh pair.
+    :return: The answer's body, with the pair in it.
     """
     csrf_token = csrf_token_for(token_pair.sid)
     set_auth_cookies(
@@ -147,6 +150,11 @@ def _set_session_cookies(response: Response, token_pair: TokenPair) -> None:
         refresh_ttl=refresh_token_ttl_seconds(),
     )
     set_csrf_header(response, csrf_token)
+    return TokenResponse(
+        access_token=token_pair.access_token,
+        refresh_token=token_pair.refresh_token,
+        expires_in=token_pair.expires_in,
+    )
 
 
 def _may_mail(throttle: EmailSendThrottle, email: str, *, created: bool) -> bool:
@@ -356,15 +364,11 @@ def login(
     throttle.reset(form_data.username)
     token_pair = create_token_pair(user.id)
     store.start_session(token_pair.sid, token_pair.jti, refresh_token_ttl_seconds())
-    _set_session_cookies(response, token_pair)
+    answer = _session_answer(response, token_pair)
 
     log_login_success(user.id, user.email, request)
 
-    return TokenResponse(
-        access_token=token_pair.access_token,
-        refresh_token=token_pair.refresh_token,
-        expires_in=token_pair.expires_in,
-    )
+    return answer
 
 
 @router.post(
@@ -605,11 +609,7 @@ def refresh_token(
             "Refresh refused: no token presented",
             extra={"event": "refresh_rejected", "reason": "missing_token"},
         )
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=_INVALID_REFRESH_DETAIL,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise unauthorized(_INVALID_REFRESH_DETAIL)
     try:
         payload = decode_refresh_token(refresh, store)
     except TokenError:
@@ -618,11 +618,7 @@ def refresh_token(
             "Refresh refused: token rejected",
             extra={"event": "refresh_rejected", "reason": "invalid_token"},
         )
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=_INVALID_REFRESH_DETAIL,
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from None
+        raise unauthorized(_INVALID_REFRESH_DETAIL) from None
 
     ttl = refresh_token_ttl_seconds()
     if payload.sid:
@@ -637,29 +633,15 @@ def refresh_token(
                 "Refresh token reuse detected; session revoked",
                 extra={"event": "refresh_reuse_detected"},
             )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=_INVALID_REFRESH_DETAIL,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        _set_session_cookies(response, token_pair)
-        return TokenResponse(
-            access_token=token_pair.access_token,
-            refresh_token=token_pair.refresh_token,
-            expires_in=token_pair.expires_in,
-        )
+            raise unauthorized(_INVALID_REFRESH_DETAIL)
+        return _session_answer(response, token_pair)
 
     # Legacy refresh token minted before sessions existed: revoke it and migrate to
     # the session model by starting a fresh family.
     revoke_token(payload.jti, store)
     token_pair = create_token_pair(payload.user_id)
     store.start_session(token_pair.sid, token_pair.jti, ttl)
-    _set_session_cookies(response, token_pair)
-    return TokenResponse(
-        access_token=token_pair.access_token,
-        refresh_token=token_pair.refresh_token,
-        expires_in=token_pair.expires_in,
-    )
+    return _session_answer(response, token_pair)
 
 
 @router.post(

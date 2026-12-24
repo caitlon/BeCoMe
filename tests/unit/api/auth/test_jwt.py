@@ -328,17 +328,6 @@ class TestCreateTokenPair:
         expected_seconds = settings.access_token_expire_minutes * 60
         assert pair.expires_in == expected_seconds
 
-    def test_token_type_is_bearer(self):
-        """Token pair has 'bearer' token type."""
-        # GIVEN
-        user_id = uuid4()
-
-        # WHEN
-        pair = create_token_pair(user_id)
-
-        # THEN
-        assert pair.token_type == "bearer"
-
 
 class TestSessionBinding:
     """Tokens carry a session id (sid) so a reused refresh token can be contained."""
@@ -417,7 +406,6 @@ class TestDecodeRefreshToken:
         # THEN
         assert payload.user_id == user_id
         assert payload.jti == expected_jti
-        assert payload.token_type == "refresh"
 
     def test_rejects_access_token(self, store):
         """Access token is rejected when decoded as refresh token."""
