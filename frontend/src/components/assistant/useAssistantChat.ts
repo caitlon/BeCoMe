@@ -16,6 +16,7 @@ export interface AssistantMessageError {
   readonly code: number;
   readonly detail: string;
   readonly retryAfter?: number;
+  readonly reason?: string;
 }
 
 export interface AssistantMessage {
@@ -62,7 +63,8 @@ function isStoredMessage(value: unknown): value is AssistantMessage {
       (isRecord(error) &&
         typeof error.code === "number" &&
         typeof error.detail === "string" &&
-        (error.retryAfter === undefined || typeof error.retryAfter === "number"))) &&
+        (error.retryAfter === undefined || typeof error.retryAfter === "number") &&
+        (error.reason === undefined || typeof error.reason === "string"))) &&
     (sources === undefined || Array.isArray(sources)) &&
     (toolsUsed === undefined || Array.isArray(toolsUsed)) &&
     (checks === undefined || isRecord(checks)) &&
@@ -126,7 +128,7 @@ function toError(error: unknown): AssistantMessageError {
     return { code: error.status, detail: error.message, retryAfter: error.retryAfter };
   }
   if (error instanceof HttpError) {
-    return { code: error.status, detail: error.message };
+    return { code: error.status, detail: error.message, reason: error.code };
   }
   return { code: 0, detail: error instanceof Error ? error.message : String(error) };
 }

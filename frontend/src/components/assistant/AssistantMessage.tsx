@@ -79,6 +79,9 @@ function FailureBlock({ cut, hasText, error, onRetry, notFound, projectScoped, a
       seconds !== undefined && Number.isFinite(seconds) && seconds > 0
         ? t("message.errors.rateLimited", { minutes: Math.ceil(seconds / 60) })
         : t("message.errors.rateLimitedGeneric");
+  } else if (error?.code === 503 && error.reason === "assistant_busy") {
+    title = t("message.errors.busy");
+    hint = t("message.errors.busyHint");
   } else if (error?.code === 503) {
     title = t("message.errors.unavailable");
     hint = t("message.errors.unavailableHint");

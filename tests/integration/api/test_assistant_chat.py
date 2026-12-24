@@ -74,6 +74,7 @@ from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, captured_lo
 CHAT = "/api/v1/assistant/chat"
 STREAM = "/api/v1/assistant/chat/stream"
 UNAVAILABLE_BODY = {"detail": "The assistant is temporarily unavailable"}
+BUSY_BODY = {**UNAVAILABLE_BODY, "code": "assistant_busy"}
 # A database URL for a port nothing listens on: the connection is refused at once.
 UNREACHABLE_DB_URL = "postgresql+psycopg://u:p@127.0.0.1:9/db"  # pragma: allowlist secret
 
@@ -1442,7 +1443,7 @@ class TestMessageLimit:
 
         # THEN
         assert refused.status_code == 503
-        assert refused.json() == {"detail": "The assistant is temporarily unavailable"}
+        assert refused.json() == BUSY_BODY
         assert 1 <= int(refused.headers["Retry-After"]) <= 3600
         assert deps.get_turn_slots().holders == {}
         get_assistant_global_throttle.cache_clear()
@@ -2694,7 +2695,7 @@ class TestConcurrentTurnCap:
 
         # THEN
         assert refused.status_code == 503
-        assert refused.json() == UNAVAILABLE_BODY
+        assert refused.json() == BUSY_BODY
         assert refused.headers["Retry-After"] == "5"
         assert admitted.status_code == 200
 

@@ -834,8 +834,10 @@ class TestAssistantExceptionHandlerGating:
 
         waits = error_name in {"AssistantRateLimitedError", "AssistantBusyError"}
         extra: dict[str, object] = {"retry_after": 5} if waits else {}
+        body = {"detail": detail}
         if error_name == "AssistantBusyError":
             extra["reason"] = "process"
+            body["code"] = "assistant_busy"
 
         def boom() -> None:
             raise error("internal detail that must not leak", **extra)
@@ -849,7 +851,7 @@ class TestAssistantExceptionHandlerGating:
         # THEN
         assert response.status_code == status_code
         assert "internal detail" not in response.text
-        assert response.json() == {"detail": detail}
+        assert response.json() == body
         assert response.headers.get("Retry-After") == ("5" if waits else None)
 
     @pytest.mark.parametrize(
