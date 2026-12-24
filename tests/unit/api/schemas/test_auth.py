@@ -1,10 +1,13 @@
 """Tests for authentication schemas and validators."""
 
+import re
+
 import pytest
 from pydantic import ValidationError
 
 from api.schemas.auth import (
     ChangePasswordRequest,
+    DeleteAccountRequest,
     LoginResponse,
     RefreshTokenRequest,
     RegisterRequest,
@@ -16,6 +19,10 @@ from api.schemas.auth import (
     validate_name_format,
     validate_password_strength,
 )
+from tests.unit.api.schemas.test_route_bodies_forbid_extra import request_body_models
+
+# A request field with such a name holds a credential.
+_CREDENTIAL_NAME = re.compile("password|token|secret|credential|api_key")
 
 
 class TestValidatePasswordStrength:
@@ -387,6 +394,20 @@ class TestChangePasswordRequest:
             )
 
 
+class TestResendVerificationRequest:
+    """Tests for ResendVerificationRequest schema."""
+
+    def test_weak_password_rejected(self):
+        """
+        GIVEN a weak password of the right length
+        WHEN ResendVerificationRequest is created
+        THEN ValidationError is raised
+        """
+        # WHEN/THEN
+        with pytest.raises(ValidationError, match="uppercase"):
+            ResendVerificationRequest(email="test@example.com", password="weakpassword1!")
+
+
 class TestCredentialFieldsStayOutOfRepr:
     """Credential values must never appear in a model repr.
 
@@ -394,6 +415,43 @@ class TestCredentialFieldsStayOutOfRepr:
     record, a debugger, or a traceback frame shipped to an error tracker. The field
     values stay reachable through attribute access, only the repr drops them.
     """
+
+    def test_no_request_body_shows_a_credential(self):
+        """
+        GIVEN every field with a credential's name in any JSON request body, nested models
+            included
+        WHEN a model holding a value in that field is repr'd
+        THEN the value is absent
+        """
+        # GIVEN
+        credentials = {
+            (model, field)
+            for model in request_body_models()
+            for field in model.model_fields
+            if _CREDENTIAL_NAME.search(field)
+        }
+        assert {
+            (RegisterRequest, "password"),
+            (ResendVerificationRequest, "password"),
+            (VerifyEmailRequest, "token"),
+            (VerifyEmailRequest, "password"),
+            (RefreshTokenRequest, "refresh_token"),
+            (ChangePasswordRequest, "current_password"),
+            (ChangePasswordRequest, "new_password"),
+            (ResetPasswordRequest, "token"),
+            (ResetPasswordRequest, "new_password"),
+            (DeleteAccountRequest, "current_password"),
+        } <= credentials
+
+        # WHEN
+        shown = sorted(
+            f"{model.__name__}.{field}"
+            for model, field in credentials
+            if "a-live-credential" in repr(model.model_construct(**{field: "a-live-credential"}))
+        )
+
+        # THEN
+        assert shown == []
 
     def test_register_request_hides_password(self):
         """
@@ -433,59 +491,6 @@ class TestCredentialFieldsStayOutOfRepr:
         assert "SecurePass123!" not in rendered
         assert "user@example.com" in rendered
         assert request.password == "SecurePass123!"
-
-    def test_change_password_request_hides_both_passwords(self):
-        """
-        GIVEN a password-change request
-        WHEN the model is repr'd
-        THEN neither the current nor the new password appears
-        """
-        # GIVEN
-        request = ChangePasswordRequest(
-            current_password="old_password",
-            new_password="NewSecure123!",
-        )
-
-        # WHEN
-        rendered = repr(request)
-
-        # THEN
-        assert "old_password" not in rendered
-        assert "NewSecure123!" not in rendered
-
-    def test_reset_password_request_hides_token_and_password(self):
-        """
-        GIVEN a reset-password request carrying a single-use token
-        WHEN the model is repr'd
-        THEN neither the token nor the new password appears
-        """
-        # GIVEN
-        request = ResetPasswordRequest(
-            token="a-live-single-use-reset-token",
-            new_password="NewSecure123!",
-        )
-
-        # WHEN
-        rendered = repr(request)
-
-        # THEN
-        assert "a-live-single-use-reset-token" not in rendered
-        assert "NewSecure123!" not in rendered
-
-    def test_refresh_token_request_hides_the_token(self):
-        """
-        GIVEN a refresh request carrying a long-lived token
-        WHEN the model is repr'd
-        THEN the token value is absent
-        """
-        # GIVEN
-        request = RefreshTokenRequest(refresh_token="a-long-lived-refresh-token")
-
-        # WHEN
-        rendered = repr(request)
-
-        # THEN
-        assert "a-long-lived-refresh-token" not in rendered
 
     def test_login_answer_hides_the_tokens_and_the_user(self):
         """
