@@ -132,7 +132,6 @@ describe('the Czech texts', () => {
   it('can be downloaded ahead of a switch, which leaves the page English', async () => {
     const { i18n, prepareLanguage } = await start({ language: 'en-US' });
 
-    prepareLanguage('en');
     prepareLanguage('cs');
     await vi.waitFor(() => expect(chunk.asked).toBe(1));
     await vi.dynamicImportSettled();
@@ -141,6 +140,26 @@ describe('the Czech texts', () => {
 
     await i18n.changeLanguage('cs');
     expect(chunk.asked).toBe(1);
+  });
+
+  it('are not fetched ahead of a switch to English', async () => {
+    const { prepareLanguage } = await start({ language: 'en-US' });
+
+    prepareLanguage('en');
+
+    await vi.dynamicImportSettled();
+    expect(chunk.asked).toBe(0);
+  });
+
+  it('that fail to download ahead are left to the switch to report', async () => {
+    chunk.gone = true;
+    const { prepareLanguage } = await start({ language: 'en-US' });
+
+    prepareLanguage('cs');
+
+    await vi.waitFor(() => expect(chunk.asked).toBe(1));
+    await vi.dynamicImportSettled();
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
   it('that take too long leave the page English instead of keeping it waiting', async () => {
