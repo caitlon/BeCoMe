@@ -113,7 +113,7 @@ Logging has its own guard in six parts. `tests/unit/api/test_logging_events.py` 
 
 ## Mutation testing
 
-Run date: 2026-11-23, against commit `c17652cc`.
+Run date: 2026-12-24, against `dev` commit `b1dd3eeb`.
 
 Mutation testing measures test suite quality. mutmut introduces small code changes called mutants, replacing `+` with `-` and `<=` with `<`, and swapping constants. It then checks whether the existing tests detect each change. A "killed" mutant means the tests caught the defect. A "survived" mutant means they did not.
 
@@ -122,11 +122,11 @@ Mutation testing measures test suite quality. mutmut introduces small code chang
 | Tool | mutmut 3.8.1 |
 | Target | `src/` (core library) |
 | Tests run against each mutant | `tests/unit/models`, `tests/unit/calculators`, `tests/unit/interpreters`, `tests/integration/test_excel_reference.py`, `tests/integration/test_data_loading.py` |
-| Total mutants | 237 |
-| Killed | 204 |
-| Survived | 33 |
+| Total mutants | 148 |
+| Killed | 136 |
+| Survived | 12 |
 | Timeout | 0 |
-| **Raw mutation score** | **86.1%** |
+| **Raw mutation score** | **91.9%** |
 
 Raw mutation score = killed / (killed + survived + timeout + suspicious + segfault). Only killed and survived mutants occurred in this run.
 
@@ -134,35 +134,29 @@ Raw mutation score = killed / (killed + survived + timeout + suspicious + segfau
 
 | Module | Total | Killed | Survived | Kill rate |
 |--------|-------|--------|----------|-----------|
-| `models.fuzzy_number` | 58 | 56 | 2 | 97% |
-| `models.become_result` | 28 | 26 | 2 | 93% |
-| `models.expert_opinion` | 23 | 22 | 1 | 96% |
+| `models.fuzzy_number` | 25 | 24 | 1 | 96% |
+| `models.become_result` | 28 | 28 | 0 | 100% |
 | `calculators.become_calculator` | 52 | 43 | 9 | 83% |
-| `interpreters.likert_interpreter` | 76 | 57 | 19 | 75% |
+| `interpreters.likert_interpreter` | 16 | 16 | 0 | 100% |
+| `interpreters.agreement_level` | 27 | 25 | 2 | 93% |
 
-Only the modules that mutmut generated mutants for are listed. The arithmetic of the calculator and the model classes is covered well: every survivor in `become_calculator` and `fuzzy_number` sits in the operation name of an error message, an error message or a hash function, none in a calculation.
+Only the modules that mutmut generated mutants for are listed. mutmut changes the bodies of functions. It leaves alone properties, values set outside a function and the methods that `@dataclass` generates. The Likert texts, the two confidence bounds and the field limits of `BeCoMeResult` therefore have no mutants. Neither has `models.expert_opinion`, whose one other method returns an f-string that mutmut does not change. The tests pin the full text of each Likert level and the confidence level on both sides of each bound.
 
 ### Surviving mutants
 
-Each of the 33 survivors was read with `mutmut show` and sorted by what the change does:
+Each of the 12 survivors was read with `mutmut show`:
 
-| Category | Count | Example | Excluded from the effective score? |
-|----------|-------|---------|-------------|
-| Likert recommendation text values | 15 | `"Policy is recommended with minor adjustments"` becomes upper case, lower case or wrapped in `XX` | Yes |
-| Operation name in the empty-opinions error message | 9 | `"arithmetic mean"` becomes `None`, upper case or wrapped in `XX` | Yes |
-| `__str__` text of `BeCoMeResult` | 2 | `'even'` and `'odd'` wrapped in `XX` | Yes |
-| Error message of `FuzzyTriangleNumber.average` | 1 | `"Cannot average empty list of fuzzy numbers"` | Yes |
-| Fallback text for a Likert value outside the decision map | 4 | `f"Unknown ({likert_value})"` becomes `None` | No |
-| `__hash__` of `ExpertOpinion` and `FuzzyTriangleNumber` | 2 | `hash((...))` becomes `hash(None)` | No |
+| Category | Count | Example | Mutants |
+|----------|-------|---------|---------|
+| Operation name in the empty-opinions error message | 9 | `"arithmetic mean"` becomes `None`, upper case or wrapped in `XX` | 2, 5 and 6 of `calculate_arithmetic_mean`, `calculate_median` and `calculate_compromise` in `BeCoMeCalculator` |
+| Error message of `FuzzyTriangleNumber.average` | 1 | `"Cannot average empty list of fuzzy numbers"` is wrapped in `XX` | 3 of `average` |
+| Same behavior as the original | 2 | `share <= bound` becomes `share < bound` | 2 and 8 of `_within` in `agreement_level` |
 
-27 of 33 survivors are excluded from the effective score. They change a string literal that only appears in a recommendation, an error message or a `__str__` output, and no computed result changes. The 15 recommendation strings are returned by the API, but no test asserts the exact wording (the interpreter test checks one keyword, ignoring case) and the UI shows its own translated copy instead. Writing tests that assert the exact wording would add maintenance cost without improving defect detection.
+The first ten change only the text of an error. The tests check that the error is raised and look for a part of its message. Pinning the exact wording would add maintenance cost without improving defect detection.
 
-The other 6 change what the code does, and the tests do not check it:
+No test can kill the other two. `_within` returns `share <= bound or math.isclose(share, bound, rel_tol=1e-9)`. With `<` in the first part, `math.isclose` still accepts a share equal to the bound. The second mutant drops `rel_tol=1e-9`, which is the default of `math.isclose`.
 
-- The two fallback branches in `LikertDecisionInterpreter` (`_get_decision_text` and `_get_recommendation`) are reached only when a custom Likert scale contains a value that is not in the built-in map. The mutants make them return `None` instead of a string. No test uses such a scale.
-- The two `__hash__` mutants make every instance hash to the same value. Equal objects still hash equally, so sets and dictionaries stay correct, but they would degrade to linear lookups. No test compares a hash with the hash of the field tuple.
-
-**Effective mutation score** (excluding the 27 string mutants): 204 / (237 − 27) = 204 / 210 = **97.1%**.
+**Effective mutation score** (excluding these 12 mutants): 136 / (148 − 12) = 136 / 136 = **100%**.
 
 ### Running
 
