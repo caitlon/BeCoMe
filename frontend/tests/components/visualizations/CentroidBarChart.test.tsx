@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
 import { screen, within } from '@testing-library/react';
-import { render } from '@tests/utils';
+import { framerMotionMock, render } from '@tests/utils';
 import { CentroidBarChart } from '@/components/visualizations/CentroidBarChart';
 import { createOpinion, createCalculationResult, resetProjectCounters } from '@tests/factories/project';
 
@@ -9,6 +9,10 @@ const tooltipFlag = vi.hoisted(() => ({
   renderContent: false,
   tooltipPayload: null as Array<{ payload: Record<string, unknown> }> | null,
 }));
+
+const reduced = vi.hoisted(() => ({ current: false }));
+
+vi.mock('framer-motion', () => ({ ...framerMotionMock, useReducedMotion: () => reduced.current }));
 
 // Mock recharts to avoid SVG rendering in happy-dom
 vi.mock('recharts', async (importOriginal) => {
@@ -63,20 +67,11 @@ const opinions = [
 
 const result = createCalculationResult();
 
-let originalMatchMedia: typeof globalThis.matchMedia;
-
 beforeEach(() => {
   resetProjectCounters();
-  originalMatchMedia = globalThis.matchMedia;
+  reduced.current = false;
   tooltipFlag.renderContent = false;
   tooltipFlag.tooltipPayload = null;
-});
-
-afterEach(() => {
-  Object.defineProperty(globalThis, 'matchMedia', {
-    writable: true,
-    value: originalMatchMedia,
-  });
 });
 
 describe('CentroidBarChart', () => {
@@ -140,37 +135,15 @@ describe('CentroidBarChart', () => {
     expect(scatterChart).toHaveAttribute('data-accessibility-layer', 'true');
   });
 
-  it('disables animation when prefers-reduced-motion is set', () => {
-    Object.defineProperty(globalThis, 'matchMedia', {
-      writable: true,
-      value: vi.fn().mockImplementation((query: string) => ({
-        matches: query === '(prefers-reduced-motion: reduce)',
-        media: query,
-        onchange: null,
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      })),
-    });
+  it.each([
+    { reduce: true, animated: 'false' },
+    { reduce: false, animated: 'true' },
+  ])('animates the dots only without the reduced-motion preference ($reduce)', ({ reduce, animated }) => {
+    reduced.current = reduce;
 
     render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
 
-    const scatter = screen.getByTestId('scatter');
-    expect(scatter).toHaveAttribute('data-animation-active', 'false');
-  });
-
-  it('enables animation when matchMedia is not available', () => {
-    Object.defineProperty(globalThis, 'matchMedia', {
-      writable: true,
-      value: undefined,
-    });
-
-    render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
-
-    const scatter = screen.getByTestId('scatter');
-    expect(scatter).toHaveAttribute('data-animation-active', 'true');
+    expect(screen.getByTestId('scatter')).toHaveAttribute('data-animation-active', animated);
   });
 });
 
@@ -259,7 +232,7 @@ describe('CentroidBarChart - edge cases', () => {
   it('trims full name when last name is null', () => {
     tooltipFlag.renderContent = true;
     tooltipFlag.tooltipPayload = [{
-      payload: { x: 50, y: 1, centroid: 50, lower: 40, peak: 50, upper: 60, fullName: 'Solo', position: 'Expert' },
+      payload: { x: 50, y: 1, lower: 40, peak: 50, upper: 60, fullName: 'Solo', position: 'Expert' },
     }];
     const opWithNullLast = [
       createOpinion({ user_first_name: 'Solo', user_last_name: null, centroid: 50 }),
@@ -279,7 +252,7 @@ describe('CentroidBarChart - CustomTooltip', () => {
 
   it('renders tooltip with expert name and fuzzy values', () => {
     tooltipFlag.tooltipPayload = [{
-      payload: { x: 45, y: 1, centroid: 45, lower: 25, peak: 45, upper: 65, fullName: 'Clara', position: 'Expert' },
+      payload: { x: 45, y: 1, lower: 25, peak: 45, upper: 65, fullName: 'Clara', position: 'Expert' },
     }];
 
     render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
@@ -292,7 +265,7 @@ describe('CentroidBarChart - CustomTooltip', () => {
 
   it('renders tooltip with position when position is present', () => {
     tooltipFlag.tooltipPayload = [{
-      payload: { x: 50, y: 1, centroid: 50, lower: 40, peak: 50, upper: 60, fullName: 'Jane Doe', position: 'Senior Analyst' },
+      payload: { x: 50, y: 1, lower: 40, peak: 50, upper: 60, fullName: 'Jane Doe', position: 'Senior Analyst' },
     }];
 
     render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);
@@ -303,7 +276,7 @@ describe('CentroidBarChart - CustomTooltip', () => {
 
   it('omits position when position is empty string', () => {
     tooltipFlag.tooltipPayload = [{
-      payload: { x: 50, y: 1, centroid: 50, lower: 40, peak: 50, upper: 60, fullName: 'Jane', position: '' },
+      payload: { x: 50, y: 1, lower: 40, peak: 50, upper: 60, fullName: 'Jane', position: '' },
     }];
 
     render(<CentroidBarChart opinions={opinions} result={result} scaleMin={0} scaleMax={100} />);

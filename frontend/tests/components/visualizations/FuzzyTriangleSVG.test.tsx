@@ -3,31 +3,17 @@ import { screen, act } from '@testing-library/react';
 import { render, framerMotionMock } from '@tests/utils';
 import { FuzzyTriangleSVG } from '@/components/visualizations/FuzzyTriangleSVG';
 
-vi.mock('framer-motion', () => framerMotionMock);
+const reduced = vi.hoisted(() => ({ current: false }));
 
-// Mock matchMedia
-let prefersReducedMotion = false;
+vi.mock('framer-motion', () => ({ ...framerMotionMock, useReducedMotion: () => reduced.current }));
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.defineProperty(window, 'matchMedia', {
-    writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
-      matches: query === '(prefers-reduced-motion: reduce)' ? prefersReducedMotion : false,
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
-    })),
-  });
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  prefersReducedMotion = false;
+  reduced.current = false;
 });
 
 describe('FuzzyTriangleSVG', () => {
@@ -66,7 +52,7 @@ describe('FuzzyTriangleSVG', () => {
   });
 
   it('skips animation interval when prefers-reduced-motion is reduce', () => {
-    prefersReducedMotion = true;
+    reduced.current = true;
     const { container } = render(<FuzzyTriangleSVG />);
 
     const animatedPolygon = container.querySelector('polygon:not([stroke-dasharray])');
@@ -82,7 +68,6 @@ describe('FuzzyTriangleSVG', () => {
   });
 
   it('cycles through forms when motion is allowed', () => {
-    prefersReducedMotion = false;
     const { container } = render(<FuzzyTriangleSVG />);
 
     // The animated polygon starts with first form's points
@@ -95,21 +80,6 @@ describe('FuzzyTriangleSVG', () => {
     // Points should have changed to second form
     const updatedPoints = animatedPolygon?.getAttribute('points');
     expect(updatedPoints).not.toBe(initialPoints);
-  });
-
-  it('does not cycle when matchMedia is not a function', () => {
-    Object.defineProperty(window, 'matchMedia', {
-      writable: true,
-      value: undefined,
-    });
-
-    const { container } = render(<FuzzyTriangleSVG />);
-    const animatedPolygon = container.querySelector('polygon:not([stroke-dasharray])');
-    const initialPoints = animatedPolygon?.getAttribute('points');
-
-    act(() => { vi.advanceTimersByTime(5000); });
-
-    expect(animatedPolygon?.getAttribute('points')).toBe(initialPoints);
   });
 
   it('renders no pause button', () => {

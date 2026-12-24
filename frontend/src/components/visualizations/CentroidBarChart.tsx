@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import {
   ScatterChart,
@@ -13,6 +14,7 @@ import {
   ChartContainer,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { fullName } from "@/lib/names";
 import type { Opinion, CalculationResult } from "@/types/api";
 
 const CHART_COLORS: ChartConfig = {
@@ -35,7 +37,6 @@ interface CentroidBarChartProps {
 interface ChartDataItem {
   x: number;
   y: number;
-  centroid: number;
   lower: number;
   peak: number;
   upper: number;
@@ -46,14 +47,11 @@ interface ChartDataItem {
 function CustomTooltip({
   active,
   payload,
-  tChart,
-  tFuzzy,
 }: {
   readonly active?: boolean;
   readonly payload?: Array<{ payload: ChartDataItem }>;
-  readonly tChart: (key: string) => string;
-  readonly tFuzzy: (key: string) => string;
 }) {
+  const { t } = useTranslation();
   if (!active || !payload?.length) return null;
 
   const data = payload[0].payload;
@@ -66,21 +64,14 @@ function CustomTooltip({
       )}
       <div className="mt-1.5 space-y-0.5 font-mono">
         <div>
-          {tFuzzy("fuzzy.lower")}: {data.lower.toFixed(2)} | {tFuzzy("fuzzy.peak")}: {data.peak.toFixed(2)} | {tFuzzy("fuzzy.upper")}: {data.upper.toFixed(2)}
+          {t("fuzzy.lower")}: {data.lower.toFixed(2)} | {t("fuzzy.peak")}: {data.peak.toFixed(2)} | {t("fuzzy.upper")}: {data.upper.toFixed(2)}
         </div>
         <div className="font-medium">
-          {tChart("centroidChart.centroidValue")}: {data.centroid.toFixed(2)}
+          {t("centroidChart.centroidValue")}: {data.x.toFixed(2)}
         </div>
       </div>
     </div>
   );
-}
-
-function usePrefersReducedMotion(): boolean {
-  if (typeof globalThis === "undefined" || typeof globalThis.matchMedia !== "function") {
-    return false;
-  }
-  return globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 /**
@@ -115,18 +106,17 @@ export function CentroidBarChart({
   scaleUnit,
 }: CentroidBarChartProps) {
   const { t: tCommon } = useTranslation();
-  const prefersReducedMotion = usePrefersReducedMotion();
+  const prefersReducedMotion = useReducedMotion();
 
   const chartData = useMemo(() => {
     const sorted = [...opinions].sort((a, b) => a.centroid - b.centroid);
     return sorted.map((op): ChartDataItem => ({
       x: Number.parseFloat(op.centroid.toFixed(2)),
       y: 1,
-      centroid: Number.parseFloat(op.centroid.toFixed(2)),
       lower: op.lower_bound,
       peak: op.peak,
       upper: op.upper_bound,
-      fullName: `${op.user_first_name} ${op.user_last_name ?? ""}`.trim(),
+      fullName: fullName(op.user_first_name, op.user_last_name),
       position: op.position,
     }));
   }, [opinions]);
@@ -146,8 +136,8 @@ export function CentroidBarChart({
       <p className="sr-only">
         {tCommon("centroidChart.srSummary", {
           count: chartData.length,
-          min: chartData[0]?.centroid,
-          max: chartData[chartData.length - 1]?.centroid,
+          min: chartData[0]?.x,
+          max: chartData[chartData.length - 1]?.x,
           mean: meanC.toFixed(2),
           median: medianC.toFixed(2),
           compromise: compromiseC.toFixed(2),
@@ -189,12 +179,7 @@ export function CentroidBarChart({
           />
 
           <Tooltip
-            content={
-              <CustomTooltip
-                tChart={tCommon}
-                tFuzzy={tCommon}
-              />
-            }
+            content={<CustomTooltip />}
           />
 
           <ReferenceLine

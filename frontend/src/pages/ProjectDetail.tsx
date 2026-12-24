@@ -47,6 +47,7 @@ import {
 } from "@/components/project";
 import { api, HttpError } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
+import { fullName } from "@/lib/names";
 import { Member, ProjectInvitation } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useErrorToast } from "@/hooks/use-error-toast";
@@ -557,7 +558,7 @@ const ProjectDetail = () => {
         title={t("transferOwnership.title")}
         description={t("transferOwnership.description", {
           name: transferTarget
-            ? `${transferTarget.first_name} ${transferTarget.last_name ?? ""}`.trim()
+            ? fullName(transferTarget.first_name, transferTarget.last_name)
             : "",
         })}
         onConfirm={handleTransferOwnership}
