@@ -3,6 +3,7 @@
 import logging
 from uuid import UUID
 
+from sqlalchemy.orm.exc import StaleDataError
 from sqlmodel import Session, select
 
 from api.auth.password import hash_password, verify_password
@@ -239,14 +240,22 @@ class UserService(BaseService):
             extra={"event": "user_deleted", "user_id": str(user_id)},
         )
 
-    def update_photo_url(self, user: User, photo_key: str | None) -> User:
+    def update_photo_url(self, user: User, photo_key: str | None) -> User | None:
         """Update the user's stored profile photo key.
+
+        The account can be deleted while the caller waits for the storage. The update then
+        matches no row and the session is rolled back, which expires ``user``. The cache is
+        left alone, because ``delete_user`` has already dropped the entry.
 
         :param user: User to update
         :param photo_key: New storage object key, or None to remove the photo
-        :return: Updated User instance
+        :return: Updated User instance, or None when the account no longer exists
         """
         user.photo_url = photo_key
-        saved = self._save_and_refresh(user)
+        try:
+            saved = self._save_and_refresh(user)
+        except StaleDataError:
+            self._session.rollback()
+            return None
         self._invalidate_cache(saved.id)
         return saved

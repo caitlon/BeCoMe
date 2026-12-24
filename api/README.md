@@ -376,7 +376,8 @@ Environment variables (a `.env` file works too):
 
 Profile photos live in a private Railway Storage Bucket (S3-compatible), served through the
 `GET /api/v1/users/{id}/photo` proxy. When the bucket variables are absent, photo upload is
-disabled and every other feature keeps working.
+disabled and every other feature keeps working. The bucket client gives each call 3 s to connect
+and 5 s to read, and makes two attempts. An upload that the bucket does not answer ends as a 503.
 
 **Migrations.** Alembic owns the PostgreSQL schema (`migrations/`), and `alembic upgrade head`
 runs before each Railway deploy. To apply it by hand against one database, run

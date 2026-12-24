@@ -24,6 +24,14 @@ logger = logging.getLogger("api.service.storage")
 
 _NOT_FOUND_CODES = frozenset({"NoSuchKey", "NoSuchBucket", "404", "NotFound"})
 
+# Measured on dev (2026-12-24): a 5 MB photo stores in 0.2-0.4 s, the slowest of 24 bucket
+# calls took 1.1 s. An attempt on a silent bucket ends after 9 s at most, since botocore also
+# waits 1 s before it sends a body. A photo replacement makes two calls, so it ends within about
+# 36 s, under the 60 s after which the edge proxy has been seen to drop a request.
+_CONNECT_TIMEOUT_SECONDS = 3
+_READ_TIMEOUT_SECONDS = 5
+_TOTAL_ATTEMPTS = 2
+
 
 def _elapsed_ms(start: float) -> float:
     """Return milliseconds elapsed since ``start``, rounded to one decimal.
@@ -95,7 +103,7 @@ class RailwayBucketStorageService(StorageService):
 
     @staticmethod
     def _build_client(settings: Settings) -> Any:
-        """Create a path-style S3 client for the Railway bucket gateway.
+        """Create a virtual-host S3 client for the Railway bucket gateway.
 
         :param settings: Application settings with bucket credentials.
         :return: Configured boto3 S3 client.
@@ -109,7 +117,13 @@ class RailwayBucketStorageService(StorageService):
             aws_access_key_id=settings.bucket_access_key_id,
             aws_secret_access_key=settings.bucket_secret_access_key,
             region_name=settings.bucket_region,
-            config=Config(signature_version="s3v4", s3={"addressing_style": "virtual"}),
+            config=Config(
+                signature_version="s3v4",
+                s3={"addressing_style": "virtual"},
+                connect_timeout=_CONNECT_TIMEOUT_SECONDS,
+                read_timeout=_READ_TIMEOUT_SECONDS,
+                retries={"mode": "standard", "total_max_attempts": _TOTAL_ATTEMPTS},
+            ),
         )
 
     @staticmethod

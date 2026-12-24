@@ -4,6 +4,8 @@ from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm.exc import StaleDataError
 
 from api.db.models import User
 from api.exceptions import (
@@ -351,6 +353,33 @@ class TestUserServiceUpdatePhotoUrl:
 
         # THEN
         assert result.photo_url == "https://storage.example.com/new.jpg"
+
+    def test_returns_none_when_the_account_is_gone(self):
+        """A row deleted meanwhile answers None and leaves the session rolled back."""
+        # GIVEN an update that matches no row
+        user = User(id=uuid4(), email="gone@example.com", hashed_password="xxx", first_name="Gone")
+        mock_session = MagicMock()
+        mock_session.commit.side_effect = StaleDataError("UPDATE matched 0 rows")
+        service = UserService(mock_session)
+
+        # WHEN
+        result = service.update_photo_url(user, "profiles/gone/new.jpg")
+
+        # THEN
+        assert result is None
+        mock_session.rollback.assert_called_once()
+
+    def test_lets_any_other_save_error_through(self):
+        """A failure that says nothing about the row is not read as a deleted account."""
+        # GIVEN
+        user = User(id=uuid4(), email="down@example.com", hashed_password="xxx", first_name="Down")
+        mock_session = MagicMock()
+        mock_session.commit.side_effect = OperationalError("UPDATE", {}, Exception("no database"))
+        service = UserService(mock_session)
+
+        # WHEN/THEN
+        with pytest.raises(OperationalError):
+            service.update_photo_url(user, "profiles/down/new.jpg")
 
 
 class TestUserServiceUpdateUser:
