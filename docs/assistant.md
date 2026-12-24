@@ -193,6 +193,12 @@ not mean the experts agree: every model tested made that mistake. The instructio
 agreement levels, which follow from the maximum error as a share of the scale width: up to 5% is
 high and up to 10% is moderate.
 
+Because the model may not compute, the server gives it two numbers beside the result: the difference
+between the mean and the median, and the maximum error as a share of the scale. The maximum error is
+half of that difference, and without the two numbers the model mixed them up. In 110 questions about
+the example project, judged without knowing which version had answered, the answers that did so fell
+from 23 to 8.
+
 The answer is in the language of the question. When the server is sure the question is Czech or
 English, it adds a line that names the language, because the passages are mostly English and pull
 the model towards English. When it is not sure, it adds nothing.

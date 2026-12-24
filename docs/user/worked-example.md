@@ -98,8 +98,8 @@ and the median stand some way apart, not why: on a small panel, one expert far f
 can give the same label. Here the reason is two camps forty points apart, and the label does not
 name it.
 
-Δmax does not measure how spread out the panel is. It measures how far apart the mean and the
-median landed. Make the two camps equal and mirror images of each other, and both land in the
+Δmax does not measure how spread out the panel is. It is half the distance between the mean
+and the median. Make the two camps equal and mirror images of each other, and both land in the
 middle between them. Δmax is zero and the badge turns green, **High Confidence**, on a panel that
 disagrees just as much.
 
