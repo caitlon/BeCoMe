@@ -54,6 +54,52 @@ test.describe('Mobile Responsive', () => {
     await context.close();
   });
 
+  test('the profile of a member fits a narrow screen with long values', async ({ browser }) => {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
+
+    await registerUser(page, `mobile-profile-${uniqueId()}@test.com`, 'Narrow', 'Screen');
+    await page.getByRole('button', { name: 'Create Your First Project' }).click();
+    const createDialog = page.getByRole('dialog');
+    const projectName = `Narrow ${Date.now()}`;
+    await createDialog.getByPlaceholder('Enter project name').fill(projectName);
+    await createDialog.getByLabel('Max').fill('9000000');
+    await createDialog.getByLabel('Unit').fill('CZK');
+    await createDialog.getByRole('button', { name: 'Create Project' }).click();
+    await page.getByRole('link', { name: projectName }).click();
+
+    await page.getByLabel('Position').first().fill('Tester');
+    await page.getByLabel('Lower (pessimistic)').first().fill('1500000');
+    await page.getByLabel('Peak (most preferred)').first().fill('2500000');
+    await page.getByLabel('Upper (optimistic)').first().fill('3500000');
+    await page.getByRole('button', { name: 'Save Opinion' }).click();
+    await expect(page.getByRole('button', { name: 'Update Opinion' })).toBeVisible({ timeout: 10000 });
+
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.getByRole('tab', { name: /team/i }).click();
+    await page.getByRole('button', { name: /Narrow Screen/ }).click();
+
+    const profile = page.getByRole('dialog');
+    const cell = profile.getByRole('cell', { name: '3500000.00' });
+    // One line of text and the padding of the cell: a number never breaks in the middle.
+    expect((await cell.boundingBox())?.height).toBeLessThan(40);
+    // Neither the dialog nor the box around the table scrolls sideways: the keyboard cannot reach
+    // a scrolling box that holds nothing to focus.
+    for (const box of [profile, profile.getByRole('table').locator('..')]) {
+      expect(await box.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+
+    // On a phone on its side the profile is taller than the screen, so its content scrolls.
+    await page.setViewportSize({ width: 700, height: 320 });
+    await expect.poll(async () => (await profile.boundingBox())?.height).toBeLessThanOrEqual(320);
+    await page.keyboard.press('End');
+    await expect(profile.getByText('Joined', { exact: true })).toBeInViewport();
+
+    await page.close();
+    await context.close();
+  });
+
   test('mobile hamburger menu opens and closes', async ({ browser }) => {
     const context = await browser.newContext({
       viewport: { width: 375, height: 812 },

@@ -71,12 +71,18 @@ describe('CaseStudy - Budget', () => {
   it('renders opinion table with expert rows', () => {
     render(<CaseStudy />);
 
-    const table = screen.getByRole('table');
-    expect(table).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Expert Opinions: COVID-19 Budget Support' });
+    expect(within(table).getAllByRole('columnheader').map((header) => header.textContent)).toEqual([
+      'Role',
+      'Lower Limit',
+      'Best Proposal',
+      'Upper Limit',
+    ]);
 
     // Budget case has 22 experts
     const rows = table.querySelectorAll('tbody tr');
     expect(rows.length).toBe(22);
+    expect(Array.from(rows[0].children, (cell) => cell.textContent)).toEqual(['Chairman', '40', '70', '90']);
   });
 
   it('main content area has id="main-content"', () => {
