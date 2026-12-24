@@ -17,6 +17,7 @@ from PIL import (
 )
 
 from api.services.storage.normalisation import UnreadableImageError, normalise_image
+from api.services.storage.validation import validate_image_dimensions
 
 JPEG, PNG, GIF, WEBP = "image/jpeg", "image/png", "image/gif", "image/webp"
 MARK = b"zz-marker-zz"  # planted in every block that is not part of the picture
@@ -320,6 +321,23 @@ class TestUnreadable:
     def test_a_broken_structure_is_refused(self, content_type, content):
         with pytest.raises(UnreadableImageError):
             normalise_image(content, content_type)
+
+    @pytest.mark.parametrize("orientation", [1, 6])
+    @pytest.mark.parametrize("second_header", [0xDE, 0xC0])
+    def test_the_size_that_is_decoded_is_the_size_that_is_checked(self, orientation, second_header):
+        """A second header with a small size does not hide the size of the picture."""
+        # GIVEN a frame header over the pixel budget, followed by a small one
+        content = _save(_picture(), "JPEG", exif=_exif(orientation))
+        start = content.index(b"\xff\xc0")
+        header = content[start : start + 2 + int.from_bytes(content[start + 2 : start + 4])]
+        large = header[:5] + (30000).to_bytes(2) * 2 + header[9:]
+        small = bytes((0xFF, second_header)) + header[2:]
+        content = content.replace(header, large + small)
+        assert validate_image_dimensions(content)
+
+        # WHEN/THEN
+        with pytest.raises(UnreadableImageError):
+            normalise_image(content, JPEG)
 
     @pytest.mark.parametrize("orientation", [1, 6])
     def test_a_jpeg_has_a_limited_number_of_scans(self, orientation):

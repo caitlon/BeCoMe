@@ -14,6 +14,8 @@ from typing import Any, Final
 
 from PIL import ExifTags, Image, ImageOps, JpegImagePlugin
 
+from api.services.storage.validation import validate_image_dimensions
+
 # A marker is FF and a code: earlier FF bytes are fill, and FF 00 is data.
 _JPEG_MARKER: Final = re.compile(rb"\xff[^\x00\xff]")
 # Inside a scan the restart markers D0-D7 belong to the data too.
@@ -56,13 +58,17 @@ def normalise_image(content: bytes, content_type: str) -> bytes:
     :param content: Raw file bytes.
     :param content_type: MIME type of the file: JPEG, PNG, GIF or WebP.
     :return: The normalised file.
-    :raises UnreadableImageError: If the file cannot be walked, or cannot be decoded to turn it.
+    :raises UnreadableImageError: If the file cannot be walked, is over the pixel budget once
+        rewritten, or cannot be decoded to turn it.
     """
     rewrite = _REWRITES.get(content_type)
     if rewrite is None:
         raise UnreadableImageError("No rewrite for this content type")
     orientation = orientation_to_apply(content, content_type)
     content = rewrite(content)
+    # A block that goes can have been the one that named the size the caller checked.
+    if not validate_image_dimensions(content):
+        raise UnreadableImageError("The rewritten image has no size within the limit")
     if orientation != 1:
         content = rewrite(_turn(content, orientation))
     return content
@@ -147,6 +153,8 @@ def _jpeg(content: bytes) -> bytes:
                 raise UnreadableImageError("A JPEG file with too many scans")
             scan_end = _JPEG_SCAN_END.search(content, end)
             end = scan_end.start() if scan_end else len(content)
+        if code in _JPEG_SOF and kept & _JPEG_SOF:
+            raise UnreadableImageError("A JPEG file with a second frame header")
         if code in _JPEG_KEPT:
             output += content[marker.start() : end]
             kept.add(code)
