@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 import { TriangleVisualization } from "./TriangleVisualization";
 import { OpinionLandscape } from "./OpinionLandscape";
 
-export interface ResultsSectionProps {
+interface ResultsSectionProps {
   result: CalculationResult | null;
   project: ProjectWithRole;
   showIndividual: boolean;
