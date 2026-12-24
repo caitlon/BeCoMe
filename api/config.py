@@ -104,8 +104,6 @@ def _env_files_for(environment: Environment) -> tuple[str, ...]:
     return (".env", f".env.{environment.value}")
 
 
-LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", ""})
-
 # The hosts a deployed service may send assistant prompts and the provider key to, and the
 # model ids it may ask for there. Constants and not settings on purpose: a setting would be
 # one more Railway variable next to the URL it guards, changed by the same person with the
@@ -203,10 +201,8 @@ def _has_remote_cors_origin(origins: list[str]) -> bool:
     :return: True if at least one origin points at a remote host.
     :raises ValueError: If an origin is no URL.
     """
-    return any(
-        (_parse_setting_url("cors_origins", origin).hostname or "") not in LOOPBACK_HOSTS
-        for origin in origins
-    )
+    hosts = (_parse_setting_url("cors_origins", origin).hostname for origin in origins)
+    return any(host and not _is_loopback_host(host) for host in hosts)
 
 
 def _parse_postgres_url(url: str) -> URL | None:
@@ -1034,7 +1030,7 @@ class Settings(BaseSettings):
                 "profile; the localhost defaults cannot serve real browser traffic"
             )
         frontend = _parse_setting_url("frontend_base_url", self.frontend_base_url)
-        if (frontend.hostname or "") in LOOPBACK_HOSTS:
+        if not frontend.hostname or _is_loopback_host(frontend.hostname):
             raise ValueError(
                 f"frontend_base_url must point at the deployed frontend in the {profile} "
                 "profile; every activation and password-reset link is built from it, so a "

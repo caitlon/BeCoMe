@@ -297,6 +297,9 @@ class TestEngineHardening:
                 id="laptop-::1",
             ),
             pytest.param(
+                Environment.DEV, False, None, "postgresql:///db", "prefer", id="laptop-no-host"
+            ),
+            pytest.param(
                 Environment.DEV,
                 False,
                 None,
