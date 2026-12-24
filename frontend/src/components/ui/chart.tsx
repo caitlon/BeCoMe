@@ -11,9 +11,8 @@ const ChartContainer = React.forwardRef<
     config: ChartConfig;
     children: React.ComponentProps<typeof RechartsPrimitive.ResponsiveContainer>["children"];
   }
->(({ id, className, children, config, ...props }, ref) => {
-  const uniqueId = React.useId();
-  const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`;
+>(({ className, children, config, ...props }, ref) => {
+  const chartId = `chart-${React.useId().replace(/:/g, "")}`;
 
   return (
     <div

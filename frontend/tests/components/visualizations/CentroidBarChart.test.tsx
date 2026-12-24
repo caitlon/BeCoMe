@@ -124,6 +124,8 @@ describe('CentroidBarChart', () => {
 
     const css = container.querySelector('style')?.textContent ?? '';
     expect(css.match(/\{/g)).toHaveLength(1);
+    const selector = css.slice(0, css.indexOf('{')).trim();
+    expect(container.querySelector('[data-chart]')?.matches(selector)).toBe(true);
     expect(css).toContain('--color-centroid: hsl(var(--primary));');
     expect(css).toContain('--color-mean: hsl(var(--chart-mean));');
     expect(css).toContain('--color-median: hsl(var(--chart-median));');
