@@ -52,8 +52,8 @@ run_test() {
   "$PROJECT_ROOT/scripts/ci/check-assistant-bundle.sh" "$PROJECT_ROOT/frontend/dist" absent
   VITE_ASSISTANT_ENABLED=true npm run build
   "$PROJECT_ROOT/scripts/ci/check-assistant-bundle.sh" "$PROJECT_ROOT/frontend/dist" present
-  npm run size
   "$PROJECT_ROOT/scripts/ci/check-prerender.sh"
+  npm run size
   echo ""
   echo "Tests passed."
 }

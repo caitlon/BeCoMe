@@ -1,6 +1,6 @@
 // The JavaScript a browser downloads to show a page to a first visitor, compressed with gzip:
 // the entry file, the page's own chunk and everything the two import. A chunk that the app asks
-// for later, by itself or on a click, is not counted.
+// for once it runs, by itself or on a click, is not counted: the page does not wait for it.
 //
 //   npm run size              the sizes; exits with 1 when the landing page is over its limit
 //   npm run size -- --parts   and what the landing page's JavaScript is made of

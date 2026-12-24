@@ -14,6 +14,7 @@ React frontend for BeCoMe (Best Compromise Mean), the system that aggregates exp
 - [Layout](#layout)
 - [Open tabs and deploys](#open-tabs-and-deploys)
 - [Assistant](#assistant)
+- [Size of the first visit](#size-of-the-first-visit)
 - [Server rendering](#server-rendering)
 - [Testing](#testing)
 
@@ -258,13 +259,14 @@ VITE_ASSISTANT_ENABLED=true npx playwright test e2e/assistant- --project=chromiu
 
 `npm run size` (`scripts/first-load.mjs`) prints the JavaScript a browser downloads to show the
 landing page, the sign-in form, the project list and a project to a first visitor, compressed with
-gzip. It counts the entry file, the page's own chunk and everything the two import. What the app asks
-for later, such as the assistant's chunks, is left out. The numbers come from a production build in
-memory, with error reporting and the assistant on.
+gzip. It counts the entry file, the page's own chunk and everything the two import. A chunk the app
+asks for by itself once it runs, such as the assistant's, is downloaded on a first visit too, but it is
+not in the numbers: the page does not wait for it. The numbers come from a production build in memory,
+with error reporting and the assistant on.
 
 The script exits with an error when the landing page passes `LANDING_LIMIT_KB`, and CI runs it, so a
-dependency update that makes the first visit longer shows up in its pull request. Find what grew with
-`npm run size -- --parts`. Lower the limit after a change that makes the page smaller.
+dependency update that pushes the page past the limit fails in its own pull request. Find what grew
+with `npm run size -- --parts`. Lower the limit after a change that makes the page smaller.
 
 ## Server rendering
 
