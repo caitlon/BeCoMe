@@ -53,7 +53,7 @@ describe('DeleteConfirmModal', () => {
     await user.click(screen.getByRole('button', { name: /delete/i }))
 
     await waitFor(() => {
-      expect(onConfirm).toHaveBeenCalled()
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
