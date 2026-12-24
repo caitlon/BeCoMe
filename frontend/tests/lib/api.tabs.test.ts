@@ -89,20 +89,22 @@ describe('Two tabs over one expired session', () => {
     expect(server.refreshInits).toMatchObject([{ method: 'POST', keepalive: true }]);
   });
 
-  it('refresh one after the other when the first refresh did not help', async () => {
+  it('refresh one after the other when the first refresh did not get through', async () => {
     const [one, two] = [await openTab(), await openTab()];
     const answer = server.fetch;
     let failed = false;
-    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
       if (failed || !input.endsWith('/auth/refresh')) return answer(input, init);
       failed = true;
-      return Promise.reject(new TypeError('Failed to fetch'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      throw new TypeError('Failed to fetch');
     });
 
     const [first, second] = await Promise.allSettled([one.api.getProjects(), two.api.getProjects()]);
 
     expect(first.status).toBe('rejected');
     expect(second.status).toBe('fulfilled');
+    expect(server.count('/auth/me')).toBe(1);
     expect(server.count('/auth/refresh')).toBe(1);
     expect(one.expired).not.toHaveBeenCalled();
   });

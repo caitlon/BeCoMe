@@ -53,6 +53,36 @@ describe('withRefreshLock', () => {
     expect(second.mock.calls).toEqual([[true]]);
   });
 
+  it('lets the tabs that stopped waiting go on one after the other', async () => {
+    const stuck = deferred<void>();
+    const [first, second] = [deferred<void>(), deferred<void>()];
+    const works = [vi.fn(() => first.promise), vi.fn(() => second.promise)];
+
+    void withRefreshLock(() => stuck.promise);
+    const waiters = works.map((work) => withRefreshLock(work));
+    await vi.advanceTimersByTimeAsync(LOCK_WAIT_MS);
+    expect(works.map((work) => work.mock.calls)).toEqual([[[true]], []]);
+
+    first.resolve();
+    second.resolve();
+    await Promise.all(waiters);
+    expect(works.map((work) => work.mock.calls)).toEqual([[[true]], [[true]]]);
+  });
+
+  it('waits twice at most', async () => {
+    const stuck = deferred<void>();
+    const last = vi.fn().mockResolvedValue(undefined);
+
+    for (let tab = 0; tab < 2; tab += 1) void withRefreshLock(() => stuck.promise);
+    const waiter = withRefreshLock(last);
+    await vi.advanceTimersByTimeAsync(2 * LOCK_WAIT_MS - 1);
+    expect(last).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await waiter;
+
+    expect(last.mock.calls).toEqual([[true]]);
+  });
+
   it('does not cut the work short once the lock is there', async () => {
     const slow = deferred<void>();
     const work = vi.fn(() => slow.promise);
@@ -99,5 +129,6 @@ describe('withRefreshLock', () => {
     await withRefreshLock(work);
 
     expect(work).toHaveBeenCalledTimes(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 });

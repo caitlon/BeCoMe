@@ -58,8 +58,8 @@ access token and a longer-lived refresh token. Refresh tokens rotate: each refre
 fresh pair tied to a rotation family (a `sid` claim). The API treats the reuse of an
 already-rotated refresh token as theft and revokes the entire family, so a stolen token
 stops working the moment the legitimate client refreshes. The tabs of a browser share the refresh
-cookie, so the web app sends one refresh at a time for all of them
-(`frontend/src/lib/refresh-lock.ts`). A refresh token minted before the
+cookie, so the web app refreshes from one tab at a time (`frontend/src/lib/refresh-lock.ts`). That
+needs the Web Locks API, and a tab waits 10 seconds for one that hangs. A refresh token minted before the
 session model carries no `sid`, and `/auth/refresh` migrates it rather than rejecting it: the
 route revokes the old `jti` and starts a fresh family, so its holder keeps a working session.
 Changing the password stamps a
