@@ -195,8 +195,11 @@ class TestMedianOrderIndependence:
 
     def test_tied_centroid_and_lower_bound_are_ordered_by_peak(self, calculator):
         """A tie on centroid and lower bound is still resolved the same way in every order."""
-        # GIVEN: the first two share centroid 2.0 and lower bound 0.0, and differ in the peak
-        opinions = make_opinions((0.0, 1.0, 5.0), (0.0, 2.0, 4.0), (10.0, 10.0, 10.0))
+        # GIVEN: the first two share centroid 2.0 and lower bound 0.0, and differ in the peak;
+        # their ids run against the order of the peaks
+        opinions = make_opinions(
+            (0.0, 1.0, 5.0), (0.0, 2.0, 4.0), (10.0, 10.0, 10.0), ids=["Y", "X", "Z"]
+        )
 
         # WHEN
         medians = {
