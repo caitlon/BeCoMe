@@ -18,7 +18,7 @@ from api.exceptions import (
 from api.services.base import BaseService
 from api.services.calculation_service import CalculationService
 from api.services.query_helpers import (
-    member_count_subquery,
+    member_count,
     select_account_by_email,
     select_membership,
 )
@@ -115,16 +115,10 @@ class InvitationService(BaseService):
         :param offset: Rows to skip when a limit is set.
         :return: List of invitations with project and inviter details
         """
-        counts = member_count_subquery()
-
         statement = (
-            select(Invitation, Project, User, counts.c.member_count)
+            select(Invitation, Project, User, member_count())
             .join(Project, Invitation.project_id == Project.id)  # type: ignore[arg-type]
             .join(User, Invitation.inviter_id == User.id)  # type: ignore[arg-type]
-            .join(
-                counts,
-                counts.c.project_id == Project.id,
-            )
             .where(Invitation.invitee_id == user_id)
             .order_by(col(Invitation.created_at).desc())
         )

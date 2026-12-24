@@ -2,22 +2,27 @@
 
 from uuid import UUID
 
-from sqlalchemy.sql.selectable import Subquery
+from sqlalchemy.sql.selectable import ScalarSelect
 from sqlmodel import col, func, select
 from sqlmodel.sql.expression import SelectOfScalar
 
-from api.db.models import ProjectMember, User
+from api.db.models import Project, ProjectMember, User
 
 
-def member_count_subquery() -> Subquery:
-    """Build subquery for counting project members.
+def member_count() -> ScalarSelect[int]:
+    """Build the column that counts the members of each project a statement returns.
 
-    :return: Subquery that can be joined with Project table
+    Correlated with the ``Project`` of the statement: a grouped subquery joined to it reads the
+    memberships of every project in the database first, whatever the statement filters by.
+
+    :return: Column for a statement that selects from ``Project``.
     """
     return (
-        select(ProjectMember.project_id, func.count().label("member_count"))
-        .group_by(col(ProjectMember.project_id))
-        .subquery()
+        select(func.count())
+        .select_from(ProjectMember)
+        .where(col(ProjectMember.project_id) == Project.id)
+        .correlate(Project)
+        .scalar_subquery()
     )
 
 
