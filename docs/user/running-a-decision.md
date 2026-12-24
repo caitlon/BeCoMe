@@ -13,9 +13,10 @@ The second answer is the true one. The first threw away the part that matters, w
 An expert who says 60 with a range of 40 to 80 and an expert who says 60 with a range of 58 to 62
 have said different things, and a method that averages single numbers cannot hear the difference.
 
-An opinion here has three components. The **lower** bound is the pessimistic end of what is
-realistic, the **peak** is the single most preferred value, and the **upper** bound is the optimistic
-end. They must satisfy `lower ≤ peak ≤ upper`, and the form will refuse anything else.
+So an opinion here is a **fuzzy opinion**: three numbers that say what you think and how sure you
+are. The **lower** bound is the pessimistic end of what is realistic, the **peak** is the single
+most preferred value, and the **upper** bound is the optimistic end. They must satisfy
+`lower ≤ peak ≤ upper`, and the form will refuse anything else.
 
 ![The opinion form: position, and the three estimate fields](img/project-opinions.png)
 
