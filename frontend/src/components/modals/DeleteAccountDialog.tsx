@@ -58,14 +58,17 @@ export function DeleteAccountDialog({
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
 
-  const loadOwnedProjects = useCallback(async () => {
+  // The signal ends the load: whatever it still brings belongs to an opening that is over.
+  const loadOwnedProjects = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
     setLoadError(false);
     setFailedMessage(null);
     // A choice made earlier can name a member who has since left, so each opening starts clean.
     setChoices({});
+    setOwnedProjects([]);
     try {
       const projects = await readAllProjects();
+      if (signal.aborted) return;
       const owned = projects.filter((p) => p.role === "admin");
       const entries = await Promise.all(
         owned.map(async (p) => {
@@ -78,14 +81,15 @@ export function DeleteAccountDialog({
           ] as const;
         })
       );
+      if (signal.aborted) return;
       setOwnedProjects(owned);
       setMembersByProject(Object.fromEntries(entries));
     } catch (err) {
+      if (signal.aborted) return;
       logger.error("Failed to load owned projects for deletion", { error: String(err) });
       setLoadError(true);
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, [currentUserId]);
 
   useEffect(() => {
@@ -93,9 +97,11 @@ export function DeleteAccountDialog({
       // The password does not outlive the opening: the page keeps this dialog mounted.
       // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the password on close, load projects on open
       setPassword("");
-      return;
+      return undefined;
     }
-    loadOwnedProjects();
+    const opening = new AbortController();
+    void loadOwnedProjects(opening.signal);
+    return () => opening.abort();
   }, [open, loadOwnedProjects]);
 
   const choiceFor = (id: string) => choices[id] ?? DELETE_VALUE;
