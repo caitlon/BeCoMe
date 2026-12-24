@@ -126,7 +126,9 @@ class AssistantContext:
     :ivar retriever: Documentation retriever for the search tool and any prefetch.
     :ivar sources: Registry assigning ``[n]`` numbers to retrieved chunks.
     :ivar tool_outputs: Every string a tool has produced so far this turn, which the agent's
-        fallback call shows the model again. It does not ground numbers.
+        fallback call shows the model again. It does not ground numbers. It also decides which
+        bracketed internal names stay in an answer with sources hidden, so only the person's own
+        data and fixed replies belong in it.
     :ivar current_project_id: The project the user is viewing, if any.
     :ivar locale: The UI locale the request carried (``en`` or ``cs``).
     :ivar data_values: The numbers of structured project data (result and opinion values,

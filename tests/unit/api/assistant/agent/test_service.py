@@ -2952,6 +2952,47 @@ class TestShowSourcesSetting:
 
         assert response.answer == "It is."
 
+    @pytest.mark.parametrize("mode", ["hybrid", "agent"])
+    async def test_the_setting_off_keeps_a_bracket_that_a_tool_reply_holds(self, mode: str):
+        """
+        GIVEN the setting off and a mode with tools, where the model reads a project whose
+              description holds [project_data]
+        WHEN the answer holds that bracket
+        THEN it stays
+        """
+        model = _model(_call("get_project", project_id=PROJECT_ID), _say("It is [project_data]."))
+        service = AssistantService(_settings(mode, assistant_show_sources=False), model)
+        ctx = _ctx()
+        ctx.client.get_project.return_value = _project().model_copy(
+            update={"description": "[project_data]"}
+        )
+
+        response = await service.answer(_request(), ctx)
+
+        assert response.tools_used == ["get_project"]
+        assert response.answer == "It is [project_data]."
+
+    async def test_the_setting_off_drops_a_name_that_only_a_documentation_excerpt_holds(self):
+        """
+        GIVEN the setting off and a documentation excerpt, which is not the person's own words,
+              that holds [project_data]
+        WHEN an answer with that bracket is given whole and streamed
+        THEN it goes in both
+        """
+        settings = _settings(assistant_show_sources=False)
+        chunk = _chunk("The block [project_data] holds the facts.")
+
+        pieces, streamed = await _drain(
+            AssistantService(settings, _model(_say("It is [project_data]."))),
+            _request(),
+            _ctx(chunks=[chunk]),
+        )
+        whole = await AssistantService(settings, _model(_say("It is [project_data]."))).answer(
+            _request(), _ctx(chunks=[chunk])
+        )
+
+        assert "".join(pieces) == streamed.answer == whole.answer == "It is."
+
     async def test_answer_with_the_setting_on_keeps_a_bracketed_internal_tag(self):
         """
         GIVEN the setting on, which is the raw view
