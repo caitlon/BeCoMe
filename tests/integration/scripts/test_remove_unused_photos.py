@@ -1,6 +1,7 @@
 """Tests for the script that removes unused photos (SQLite and an S3 client in memory)."""
 
 import logging
+import sys
 import warnings
 from datetime import timedelta
 from uuid import UUID
@@ -249,6 +250,11 @@ def test_nothing_else_is_printed(engine, bucket, run, monkeypatch):
     handler = logging.StreamHandler()
     logger = logging.getLogger("api.service.storage")
     monkeypatch.setattr(logger, "handlers", [handler])
+
+    def show(message: Warning, *_args: object, **_kwargs: object) -> None:
+        print(message, file=sys.stderr)  # pytest records warnings instead of printing them
+
+    monkeypatch.setattr(warnings, "showwarning", show)
 
     def noisy() -> None:
         logger.error("deleting %s", key)
