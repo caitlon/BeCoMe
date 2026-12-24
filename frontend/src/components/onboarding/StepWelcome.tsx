@@ -1,7 +1,7 @@
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { Sparkles } from "lucide-react";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, fadeInUpAfter } from "@/lib/motion";
 
 export function StepWelcome() {
   const { t } = useTranslation("onboarding");
@@ -25,18 +25,14 @@ export function StepWelcome() {
       </motion.h1>
 
       <motion.p
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1, duration: 0.5 }}
+        {...fadeInUpAfter(0.1)}
         className="text-lg text-primary font-medium mb-4"
       >
         {t("steps.welcome.subtitle")}
       </motion.p>
 
       <motion.p
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
+        {...fadeInUpAfter(0.2)}
         className="text-muted-foreground max-w-md"
       >
         {t("steps.welcome.description")}

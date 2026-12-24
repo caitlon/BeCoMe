@@ -11,15 +11,7 @@ import { ArrowRight, Users, Calculator, Target } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLocalizedCaseStudies } from "@/hooks/useLocalizedCaseStudies";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { fadeInUp } from "@/lib/motion";
-
-const stagger = {
-  animate: {
-    transition: {
-      staggerChildren: 0.1
-    }
-  }
-};
+import { fadeInUp, revealInView, stagger } from "@/lib/motion";
 
 const Landing = () => {
   const { t } = useTranslation("landing");
@@ -52,7 +44,7 @@ const Landing = () => {
             className="max-w-4xl mx-auto text-center"
             initial="initial"
             animate="animate"
-            variants={stagger}
+            variants={stagger(0.1)}
           >
             <motion.h1
               className="text-page-hero mb-6"
@@ -97,10 +89,7 @@ const Landing = () => {
         <div className="container mx-auto px-6">
           <motion.div
             className="text-center mb-16"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
+            {...revealInView()}
           >
             <h2 className="text-section-title-lg mb-4">
               {t("howItWorks.title")}
@@ -130,10 +119,7 @@ const Landing = () => {
             ].map((step, index) => (
               <motion.div
                 key={step.titleKey}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: index * 0.1, duration: 0.5 }}
+                {...revealInView(index * 0.1)}
               >
                 <Card className="h-full border-border/50">
                   <CardContent className="pt-8 pb-8 text-center">
@@ -174,10 +160,7 @@ const Landing = () => {
         <div className="container mx-auto px-6">
           <motion.div
             className="text-center mb-16"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
+            {...revealInView()}
           >
             <h2 className="text-section-title-lg mb-4">
               {t("caseStudies.title")}
@@ -191,11 +174,8 @@ const Landing = () => {
             {localizedStudies.map((study, index) => (
               <motion.div
                 key={study.id}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
+                {...revealInView(index * 0.1)}
                 whileHover={{ y: -4 }}
-                viewport={{ once: true }}
-                transition={{ delay: index * 0.1, duration: 0.5 }}
               >
                 <CaseStudyCard study={study} />
               </motion.div>
@@ -212,10 +192,7 @@ const Landing = () => {
         <div className="container mx-auto px-6">
           <motion.div
             className="max-w-2xl mx-auto text-center"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
+            {...revealInView()}
           >
             <h2 className="text-section-title-lg mb-6">
               {t("cta.title")}

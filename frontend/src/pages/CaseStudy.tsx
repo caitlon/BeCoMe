@@ -29,6 +29,7 @@ import {
 import type { IntervalCaseStudy } from "@/data/caseStudies";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { fadeInUp, fadeInUpAfter } from "@/lib/motion";
 
 const CaseStudy = () => {
   const { t } = useTranslation("caseStudies");
@@ -64,9 +65,7 @@ const CaseStudy = () => {
           </Link>
 
           <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
+            {...fadeInUp}
           >
             <div className="flex items-center gap-4 mb-4">
               <div className="w-12 h-12 rounded-xl bg-background flex items-center justify-center shadow-sm">
@@ -105,9 +104,7 @@ const CaseStudy = () => {
             <div className="lg:col-span-2 space-y-8">
               {/* Question Card */}
               <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1, duration: 0.5 }}
+                {...fadeInUpAfter(0.1)}
               >
                 <Card>
                   <CardHeader>
@@ -132,9 +129,7 @@ const CaseStudy = () => {
 
               {/* Context Card */}
               <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2, duration: 0.5 }}
+                {...fadeInUpAfter(0.2)}
               >
                 <Card>
                   <CardHeader>
@@ -159,9 +154,7 @@ const CaseStudy = () => {
 
               {/* Expert Opinions Table */}
               <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.3, duration: 0.5 }}
+                {...fadeInUpAfter(0.3)}
               >
                 <Card>
                   <CardHeader>

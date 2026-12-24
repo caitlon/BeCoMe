@@ -2,21 +2,13 @@ import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { BarChart3, TrendingUp, AlertCircle, Users } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, stagger } from "@/lib/motion";
 import { StepHeader } from "./StepHeader";
 
 const METRICS = [
   { key: "steps.viewResults.metrics.maxError", icon: AlertCircle, value: "8.2" },
   { key: "steps.viewResults.metrics.experts", icon: Users, value: "12" },
 ];
-
-const stagger = {
-  animate: {
-    transition: {
-      staggerChildren: 0.15,
-    },
-  },
-};
 
 export function StepViewResults() {
   const { t } = useTranslation("onboarding");
@@ -30,7 +22,7 @@ export function StepViewResults() {
       />
 
       <motion.div
-        variants={stagger}
+        variants={stagger(0.15)}
         initial="initial"
         animate="animate"
         className="w-full max-w-lg space-y-4"

@@ -4,7 +4,7 @@ import { motion } from "framer-motion";
 import { Trans, useTranslation } from "react-i18next";
 import { ChevronRight, Sparkles } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, fadeInUpAfter } from "@/lib/motion";
 import "./i18n";
 
 /**
@@ -138,18 +138,14 @@ export function AssistantTourStep() {
       </motion.h2>
 
       <motion.p
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1, duration: 0.5 }}
+        {...fadeInUpAfter(0.1)}
         className="text-muted-foreground text-center max-w-md mb-8"
       >
         <Trans t={t} i18nKey="guide.tour.body" components={transComponents} />
       </motion.p>
 
       <motion.p
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
+        {...fadeInUpAfter(0.2)}
         className="text-xs text-muted-foreground italic text-center"
       >
         <Trans t={t} i18nKey="guide.tour.hint" components={tourHintComponents} />
