@@ -21,6 +21,8 @@ _JPEG_MARKER: Final = re.compile(rb"\xff[^\x00\xff]")
 # Inside a scan the restart markers D0-D7 belong to the data too.
 _JPEG_SCAN_END: Final = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 _JPEG_SOS: Final = 0xDA
+# TEM, the restart markers and a second SOI have no length and no data behind them.
+_JPEG_BARE_MARKERS: Final = frozenset({0x01, *range(0xD0, 0xD9)})
 # A progressive file has about 10 scans. Each one goes over the whole canvas again, so 5 MB of
 # tiny scans would decode for minutes; 100 of them take about 1 s at the pixel limit.
 _JPEG_MAX_SCANS: Final = 100
@@ -148,7 +150,7 @@ def _jpeg_segments(content: bytes) -> Iterator[tuple[int, int, int]]:
         position = marker.end()
         if code == 0xD9:
             return
-        if code == 0x01 or 0xD0 <= code <= 0xD8:  # markers without a length
+        if code in _JPEG_BARE_MARKERS:
             continue
         end = position + int.from_bytes(content[position : position + 2])
         if not position + 2 <= end <= len(content):
