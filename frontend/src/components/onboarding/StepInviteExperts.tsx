@@ -38,7 +38,7 @@ export function StepInviteExperts() {
               </Label>
               <div className="flex gap-2 mt-1">
                 <div className="relative flex-1">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 icon-sm text-muted-foreground" />
                   <Input
                     id="invite-email"
                     placeholder={t("steps.inviteExperts.form.emailPlaceholder")}
@@ -52,7 +52,7 @@ export function StepInviteExperts() {
                   className="shrink-0"
                   aria-label={t("steps.inviteExperts.form.invite")}
                 >
-                  <Send className="h-4 w-4" />
+                  <Send className="icon-sm" />
                 </Button>
               </div>
             </div>

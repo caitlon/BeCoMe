@@ -99,7 +99,7 @@ function FailureBlock({ cut, hasText, error, onRetry, notFound, projectScoped, a
       role={announce ? "alert" : undefined}
       className="mt-2 flex items-start gap-2.5 rounded-lg border border-destructive/50 bg-destructive/5 px-3 py-2.5 text-[13px]"
     >
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+      <AlertTriangle className="mt-0.5 icon-sm shrink-0 text-destructive" aria-hidden="true" />
       <div>
         <p className="font-medium">{title}</p>
         {hint && <p className="mt-0.5 text-[12.5px] text-muted-foreground">{hint}</p>}
@@ -161,13 +161,13 @@ function ChecksLines({ checks }: { readonly checks: AnswerChecks }) {
     <>
       {lines.map((line) => (
         <p key={`warning-${line}`} className="mt-2 flex items-start gap-2 text-[12.5px] text-warning">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 icon-sm shrink-0" aria-hidden="true" />
           <span className="min-w-0 break-words">{line}</span>
         </p>
       ))}
       {notes.map((note) => (
         <p key={note.key} className="mt-2 flex items-start gap-2 text-[12.5px] text-foreground">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <Info className="mt-0.5 icon-sm shrink-0" aria-hidden="true" />
           <span>{note.text}</span>
         </p>
       ))}
@@ -181,7 +181,7 @@ function ToolsLine({ tools }: { readonly tools: readonly string[] }) {
 
   return (
     <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-      <Info className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <Info className="icon-sm shrink-0" aria-hidden="true" />
       <span>{t("message.read", { tools: labels.join(", ") })}</span>
     </p>
   );
@@ -245,7 +245,7 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce }
       )}
       {status === "cancelled" && (
         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <OctagonX className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <OctagonX className="icon-sm shrink-0" aria-hidden="true" />
           <span>{t("message.stopped")}</span>
           {hasText && <span>· {t("message.stoppedHint")}</span>}
         </p>

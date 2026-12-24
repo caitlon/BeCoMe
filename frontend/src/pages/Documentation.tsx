@@ -154,7 +154,7 @@ const Documentation = () => {
                     <CardHeader>
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                          <Calculator className="h-5 w-5 text-primary" />
+                          <Calculator className="icon-md text-primary" />
                         </div>
                         <CardTitle className="text-lg">
                           {t("expertOpinions.crisp.title")}
@@ -175,7 +175,7 @@ const Documentation = () => {
                     <CardHeader>
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                          <BarChart3 className="h-5 w-5 text-primary" />
+                          <BarChart3 className="icon-md text-primary" />
                         </div>
                         <CardTitle className="text-lg">
                           {t("expertOpinions.fuzzy.title")}
@@ -188,21 +188,21 @@ const Documentation = () => {
                       </p>
                       <ul className="space-y-2">
                         <li className="flex items-start gap-2 text-muted-foreground">
-                          <ChevronRight className="h-5 w-5 shrink-0 text-primary" />
+                          <ChevronRight className="icon-md shrink-0 text-primary" />
                           <span>
                             <strong>{t("expertOpinions.fuzzy.lowerLabel")}</strong>{" "}
                             {t("expertOpinions.fuzzy.lower")}
                           </span>
                         </li>
                         <li className="flex items-start gap-2 text-muted-foreground">
-                          <ChevronRight className="h-5 w-5 shrink-0 text-primary" />
+                          <ChevronRight className="icon-md shrink-0 text-primary" />
                           <span>
                             <strong>{t("expertOpinions.fuzzy.peakLabel")}</strong>{" "}
                             {t("expertOpinions.fuzzy.peak")}
                           </span>
                         </li>
                         <li className="flex items-start gap-2 text-muted-foreground">
-                          <ChevronRight className="h-5 w-5 shrink-0 text-primary" />
+                          <ChevronRight className="icon-md shrink-0 text-primary" />
                           <span>
                             <strong>{t("expertOpinions.fuzzy.upperLabel")}</strong>{" "}
                             {t("expertOpinions.fuzzy.upper")}
@@ -222,7 +222,7 @@ const Documentation = () => {
                     <CardHeader>
                       <div className="flex items-center gap-3">
                         <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-                          <Users className="h-5 w-5 text-primary" />
+                          <Users className="icon-md text-primary" />
                         </div>
                         <CardTitle className="text-lg">
                           {t("expertOpinions.likert.title")}

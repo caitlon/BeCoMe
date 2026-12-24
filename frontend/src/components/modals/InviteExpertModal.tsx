@@ -95,7 +95,7 @@ export function InviteExpertModal({
         <DialogContent className="sm:max-w-md">
           <DialogHeader className="text-center">
             <div className="w-12 h-12 rounded-full bg-success/10 flex items-center justify-center mx-auto mb-4">
-              <Check className="h-6 w-6 text-success" />
+              <Check className="icon-md text-success" />
             </div>
             <DialogTitle className="font-display text-xl font-normal">
               {t("invite.title")}
@@ -142,7 +142,7 @@ export function InviteExpertModal({
           />
 
           <div className="flex items-start gap-2 text-xs text-muted-foreground bg-muted p-3 rounded-lg">
-            <Info className="h-4 w-4 shrink-0 mt-0.5" />
+            <Info className="icon-sm shrink-0 mt-0.5" />
             <p>{t("invite.info")}</p>
           </div>
 

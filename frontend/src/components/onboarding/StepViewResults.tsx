@@ -40,7 +40,7 @@ export function StepViewResults() {
           <Card className="border-2 border-primary">
             <CardHeader className="pb-2">
               <CardTitle className="text-lg flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-primary" />
+                <TrendingUp className="icon-md text-primary" />
                 {t("steps.viewResults.metrics.bestCompromise")}
               </CardTitle>
             </CardHeader>
@@ -66,7 +66,7 @@ export function StepViewResults() {
               <Card className="h-full">
                 <CardHeader className="pb-2">
                   <CardTitle className="text-sm flex items-center gap-2">
-                    <Icon className="h-4 w-4" />
+                    <Icon className="icon-sm" />
                     {t(key)}
                   </CardTitle>
                 </CardHeader>

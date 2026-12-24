@@ -75,7 +75,7 @@ function EmptyState({ scoped, onSuggestion }: EmptyStateProps) {
   return (
     <div className="flex-1 overflow-y-auto px-5 py-7 text-center">
       <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-muted">
-        <Sparkles className="h-5 w-5" aria-hidden="true" />
+        <Sparkles className="icon-md" aria-hidden="true" />
       </div>
       <h3 className="mb-1.5 font-display text-lg font-medium">
         {scoped ? t("empty.titleProject") : t("empty.titleGeneral")}
@@ -188,7 +188,7 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
       >
         <header className="flex items-center gap-2.5 border-b px-4 pb-2.5 pt-3.5">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted">
-            <Sparkles className="h-4 w-4" aria-hidden="true" />
+            <Sparkles className="icon-sm" aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
             <SheetTitle className="font-display text-lg font-medium leading-tight">
@@ -207,11 +207,11 @@ export function AssistantPanel({ open, onOpenChange, projectId, userId, mode }: 
             aria-label={t("panel.clear")}
             title={t("panel.clear")}
           >
-            <Trash2 className="h-4 w-4" />
+            <Trash2 className="icon-sm" />
           </Button>
           <SheetClose asChild>
             <Button variant="ghost" size="icon" aria-label={tCommon("a11y.close")} title={tCommon("a11y.close")}>
-              <X className="h-4 w-4" />
+              <X className="icon-sm" />
             </Button>
           </SheetClose>
         </header>

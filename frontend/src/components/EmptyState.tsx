@@ -18,7 +18,7 @@ export function EmptyState({ icon: Icon, title, description, children }: EmptySt
       className="text-center py-16"
     >
       <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center mx-auto mb-4">
-        <Icon className="h-8 w-8 text-muted-foreground" />
+        <Icon className="icon-lg text-muted-foreground" />
       </div>
       <h3 className="font-display font-medium text-lg mb-2">{title}</h3>
       <p className={`text-muted-foreground${children ? " mb-6" : ""}`}>{description}</p>

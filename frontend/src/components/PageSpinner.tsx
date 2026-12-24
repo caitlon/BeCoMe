@@ -11,7 +11,7 @@ export function PageSpinner() {
 
   return (
     <output aria-label={t("a11y.loading")}>
-      <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      <Loader2 className="icon-lg animate-spin text-muted-foreground" />
       <span className="sr-only">{t("common.loading")}</span>
     </output>
   );

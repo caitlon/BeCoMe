@@ -19,7 +19,7 @@ export function SidebarNav({ title, items, activeId, onNavigate }: SidebarNavPro
     <aside className="lg:w-64 shrink-0">
       <div className="lg:sticky lg:top-24">
         <div className="flex items-center gap-2 mb-4 text-sm font-medium">
-          <List className="h-4 w-4" />
+          <List className="icon-sm" />
           {title}
         </div>
         <nav aria-label={title} className="space-y-1">
@@ -35,7 +35,7 @@ export function SidebarNav({ title, items, activeId, onNavigate }: SidebarNavPro
                   : "text-muted-foreground hover:text-foreground hover:bg-muted"
               }`}
             >
-              <item.icon className="h-4 w-4 shrink-0" />
+              <item.icon className="icon-sm shrink-0" />
               {item.label}
             </button>
           ))}

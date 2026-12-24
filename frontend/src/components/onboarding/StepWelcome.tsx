@@ -14,7 +14,7 @@ export function StepWelcome() {
         transition={{ type: "spring", duration: 0.8 }}
         className="w-20 h-20 rounded-full bg-primary/10 flex items-center justify-center mb-8"
       >
-        <Sparkles className="h-10 w-10 text-primary" />
+        <Sparkles className="icon-lg text-primary" />
       </motion.div>
 
       <motion.h1

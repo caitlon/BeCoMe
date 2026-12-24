@@ -41,7 +41,7 @@ export function DeleteConfirmModal({
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
-            <AlertTriangle className="h-5 w-5" />
+            <AlertTriangle className="icon-md" />
             {title}
           </DialogTitle>
           <DialogDescription className="text-muted-foreground">

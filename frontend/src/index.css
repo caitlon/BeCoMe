@@ -45,6 +45,22 @@
   @apply font-display font-normal text-3xl md:text-4xl;
 }
 
+/*
+  Icon scale. Text rows and buttons take the small step, headings and tiles the middle one,
+  empty states and the first screen of a step the large one. An icon sets no size of its own.
+*/
+@utility icon-sm {
+  @apply size-4;
+}
+
+@utility icon-md {
+  @apply size-5;
+}
+
+@utility icon-lg {
+  @apply size-8;
+}
+
 @theme {
   --font-sans: Inter, system-ui, sans-serif;
   --font-display: Playfair Display, Georgia, serif;

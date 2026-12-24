@@ -281,9 +281,9 @@ const Profile = () => {
                   aria-label={t("photo.upload")}
                 >
                   {isUploadingPhoto ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <Loader2 className="icon-sm animate-spin" />
                   ) : (
-                    <Camera className="h-4 w-4" />
+                    <Camera className="icon-sm" />
                   )}
                 </Button>
                 {user.photo_url && (
@@ -294,7 +294,7 @@ const Profile = () => {
                     onClick={handleDeletePhoto}
                     aria-label={t("photo.delete")}
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="icon-sm" />
                   </Button>
                 )}
               </div>
@@ -415,12 +415,12 @@ const Profile = () => {
               >
                 {isExporting ? (
                   <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    <Loader2 className="mr-2 icon-sm animate-spin" />
                     {t("dataExport.downloading")}
                   </>
                 ) : (
                   <>
-                    <Download className="mr-2 h-4 w-4" />
+                    <Download className="mr-2 icon-sm" />
                     {t("dataExport.button")}
                   </>
                 )}
@@ -432,7 +432,7 @@ const Profile = () => {
           <Card className="border-destructive/50">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-destructive">
-                <AlertTriangle className="h-5 w-5" />
+                <AlertTriangle className="icon-md" />
                 {t("dangerZone.title")}
               </CardTitle>
             </CardHeader>

@@ -59,7 +59,7 @@ const CaseStudy = () => {
             to="/case-studies"
             className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground mb-6 transition-colors"
           >
-            <ArrowLeft className="mr-2 h-4 w-4" />
+            <ArrowLeft className="mr-2 icon-sm" />
             {t("listing.title")}
           </Link>
 
@@ -70,10 +70,10 @@ const CaseStudy = () => {
           >
             <div className="flex items-center gap-4 mb-4">
               <div className="w-12 h-12 rounded-xl bg-background flex items-center justify-center shadow-sm">
-                <IconComponent className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+                <IconComponent className="icon-md text-muted-foreground" aria-hidden="true" />
               </div>
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Users className="h-4 w-4" aria-hidden="true" />
+                <Users className="icon-sm" aria-hidden="true" />
                 <span className="font-mono">
                   {caseStudy.experts} {t("common.experts")}
                 </span>
@@ -112,7 +112,7 @@ const CaseStudy = () => {
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
-                      <Target className="h-5 w-5" />
+                      <Target className="icon-md" />
                       {t("common.question")}
                     </CardTitle>
                   </CardHeader>
@@ -139,7 +139,7 @@ const CaseStudy = () => {
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
-                      <Info className="h-5 w-5" />
+                      <Info className="icon-md" />
                       {t("common.context")}
                     </CardTitle>
                   </CardHeader>
@@ -166,7 +166,7 @@ const CaseStudy = () => {
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
-                      <Users className="h-5 w-5" />
+                      <Users className="icon-md" />
                       {t("common.expertOpinions")}
                     </CardTitle>
                   </CardHeader>
@@ -233,7 +233,7 @@ const CaseStudy = () => {
                 <Card className="bg-primary text-primary-foreground">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
-                      <BarChart3 className="h-5 w-5" />
+                      <BarChart3 className="icon-md" />
                       {t("common.results")}
                     </CardTitle>
                   </CardHeader>

@@ -136,7 +136,7 @@ export function Footer() {
 
         <div className="text-center mb-8 pb-8 border-b border-border">
           <div className="flex items-center justify-center gap-2 mb-2">
-            <MessageSquare className="h-4 w-4 text-muted-foreground" />
+            <MessageSquare className="icon-sm text-muted-foreground" />
             <h4 className="font-medium text-sm">{t("footer.feedback")}</h4>
           </div>
           <p className="text-sm text-muted-foreground">

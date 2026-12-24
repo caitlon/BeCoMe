@@ -39,9 +39,9 @@ const ValidationChecklist = ({
           }`}
         >
           {req.met ? (
-            <Check className="h-3.5 w-3.5" />
+            <Check className="icon-sm" />
           ) : (
-            <X className="h-3.5 w-3.5" />
+            <X className="icon-sm" />
           )}
           <span>{req.label}</span>{" "}
           <span className="sr-only">

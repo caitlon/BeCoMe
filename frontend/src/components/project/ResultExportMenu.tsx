@@ -56,21 +56,21 @@ export const ResultExportMenu = ({ project }: ResultExportMenuProps) => {
       <DropdownMenuTrigger asChild>
         <Button variant="outline" size="sm" disabled={exporting !== null}>
           {exporting === null ? (
-            <Download className="mr-2 h-4 w-4" />
+            <Download className="mr-2 icon-sm" />
           ) : (
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            <Loader2 className="mr-2 icon-sm animate-spin" />
           )}
           {exporting === null ? t("resultExport.button") : t("resultExport.exporting")}
-          <ChevronDown className="ml-2 h-4 w-4" />
+          <ChevronDown className="ml-2 icon-sm" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
         <DropdownMenuItem onClick={() => void handleExport("pdf")}>
-          <FileText className="mr-2 h-4 w-4" />
+          <FileText className="mr-2 icon-sm" />
           {t("resultExport.pdf")}
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => void handleExport("csv")}>
-          <FileSpreadsheet className="mr-2 h-4 w-4" />
+          <FileSpreadsheet className="mr-2 icon-sm" />
           {t("resultExport.csv")}
         </DropdownMenuItem>
       </DropdownMenuContent>

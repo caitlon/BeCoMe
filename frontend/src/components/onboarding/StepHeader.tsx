@@ -20,7 +20,7 @@ export function StepHeader({ icon: Icon, titleKey, descriptionKey }: StepHeaderP
         transition={{ type: "spring", duration: 0.6 }}
         className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6"
       >
-        <Icon className="h-8 w-8 text-primary" />
+        <Icon className="icon-lg text-primary" />
       </motion.div>
 
       <motion.h2

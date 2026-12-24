@@ -90,7 +90,7 @@ const FAQ = () => {
                   transition={{ duration: 0.5 }}
                 >
                   <h2 className="text-section-title mb-4 flex items-center gap-3">
-                    <cat.icon className="h-6 w-6 text-primary" />
+                    <cat.icon className="icon-md text-primary" />
                     {t(cat.labelKey)}
                   </h2>
                   <p className="text-muted-foreground mb-6">
@@ -143,7 +143,7 @@ const FAQ = () => {
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <ExternalLink className="h-4 w-4" />
+                <ExternalLink className="icon-sm" />
                 {t("cta.openIssue")}
               </a>
             </Button>
