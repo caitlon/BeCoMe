@@ -11,57 +11,87 @@ frontend alone, because the app can meet an API deployed before the field was re
 
 import re
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple, get_args
 
 import pytest
 
+from api.config import Settings
+from api.db.models import MemberRole
 from api.main import create_app
 from api.schemas.assistant import AssistantChatResponse, AssistantConfigResponse
 
 FRONTEND_SRC = Path(__file__).parent.parent.parent / "frontend" / "src"
-TYPES_TS = (FRONTEND_SRC / "types" / "api.ts").read_text(encoding="utf-8")
+COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+TYPES_TS = COMMENT.sub("", (FRONTEND_SRC / "types" / "api.ts").read_text(encoding="utf-8"))
 CLIENT_TS = (FRONTEND_SRC / "lib" / "api.ts").read_text(encoding="utf-8")
 
 INTERFACE = re.compile(r"^export interface (\w+)(?: extends (\w+))? \{\n(.*?)^\}", re.M | re.S)
-FIELD = re.compile(r"^  (\w+)(\??): (.+);$", re.M)
-CALL = re.compile(
-    r"this\.request<(?P<type>.+?)>\(\s*(?P<quote>['`])(?P<path>.+?)(?P=quote)"
-    r"(?:,\s*\{\s*method: '(?P<method>[A-Z]+)')?"
-)
+FIELD = re.compile(r"  (\w+)(\??): (.+);")
+CALL = re.compile(r"this\.request<(?P<type>.+?)>\(\s*(?P<quote>['`])(?P<path>.+?)(?P=quote)")
+END_OF_METHOD = "\n  }\n"
 PRIMITIVES = {"string": {"string"}, "number": {"number", "integer"}, "boolean": {"boolean"}}
 
 # Calls that read the answer themselves instead of naming its type in request<T>().
 OTHER_CALLS = [("AuthResponse", "POST", "/auth/login"), ("User", "POST", "/users/me/photo")]
+# Calls with no answer to compare: an ignored one, and the export that is saved as it comes.
+OPAQUE = {"void", "Record<string, unknown>"}
 # The routes of the assistant are absent from the document while the assistant is off.
 ASSISTANT_ANSWERS = [AssistantConfigResponse, AssistantChatResponse]
 # What the app sends, and the shape of an error.
 NOT_ANSWERS = {"ProjectDisposition", "ChatTurn", "AssistantChatRequest", "ApiError"}
+# Fields the schemas declare as plain strings, with the values the API takes them from.
+VALUES_OF_PLAIN_STRINGS = {
+    "role": {role.value for role in MemberRole},
+    "mode": set(get_args(Settings.model_fields["assistant_mode"].annotation)),
+}
 
 Schema = dict[str, Any]
 
 
-def _interfaces() -> dict[str, dict[str, str]]:
-    """Read each exported interface as its field names with their TypeScript types.
+class Field(NamedTuple):
+    """The type of a field as written in TypeScript, and whether the field is optional."""
 
-    An optional field loses its ``| null``, see the module's docstring.
+    ts_type: str
+    optional: bool
+
+
+def _interfaces() -> dict[str, dict[str, Field]]:
+    """Read each exported interface as its fields.
+
+    :return: The fields by name, for each interface by name.
+    :raises AssertionError: If a line or an export has a form this module cannot read, so
+        that nothing drops out of the comparison.
     """
-    interfaces: dict[str, dict[str, str]] = {}
+    interfaces: dict[str, dict[str, Field]] = {}
     for name, parent, body in INTERFACE.findall(TYPES_TS):
-        fields = {
-            field: ts_type.removesuffix(" | null") if optional else ts_type
-            for field, optional, ts_type in FIELD.findall(body)
-        }
-        interfaces[name] = {**interfaces.get(parent, {}), **fields}
+        fields = dict(interfaces[parent]) if parent else {}
+        for line in filter(str.strip, body.splitlines()):
+            field = FIELD.fullmatch(line.rstrip())
+            assert field, f"{name}: cannot read the line {line!r}"
+            fields[field[1]] = Field(field[3], bool(field[2]))
+        interfaces[name] = fields
+    exports = re.findall(r"^export .*", TYPES_TS, re.M)
+    assert len(exports) == len(interfaces), f"an export is no plain interface: {exports}"
     return interfaces
 
 
 def _calls() -> list[tuple[str, str, str]]:
-    """Read the client's calls as (TypeScript type, method, path), without those typed void."""
+    """Read the client's calls as (TypeScript type, method, path), without the opaque ones.
+
+    :return: One tuple per call.
+    :raises AssertionError: If a call has a form this module cannot read.
+    """
+    written = re.findall(r"this\s*\.request\b(?!<T>\()", CLIENT_TS)
     calls = []
     for call in CALL.finditer(CLIENT_TS):
+        rest = CLIENT_TS[call.end() : CLIENT_TS.index(END_OF_METHOD, call.end())]
+        method = re.search(r"\bmethod: '([A-Z]+)'", rest)
         path = re.sub(r"(?<!/)\$\{\w+\}", "", call["path"])
-        calls.append((call["type"], call["method"] or "GET", re.sub(r"\$\{\w+\}", "{}", path)))
-    return [call for call in calls if call[0] != "void"] + OTHER_CALLS
+        path = re.sub(r"\$\{\w+\}", "{}", path)
+        calls.append((call["type"], method[1] if method else "GET", path))
+    assert calls, "no call was read"
+    assert len(calls) == len(written), "a call of the client has a form this test cannot read"
+    return [call for call in calls if call[0] not in OPAQUE] + OTHER_CALLS
 
 
 INTERFACES = _interfaces()
@@ -92,10 +122,10 @@ def _resolve(schema: Schema, schemas: Schema) -> Schema:
     return resolved
 
 
-def _differences(ts_type: str, schema: Schema, schemas: Schema, where: str) -> list[str]:
+def _differences(field: Field, schema: Schema, schemas: Schema, where: str) -> list[str]:
     """List where a TypeScript type says something else than the schema of the answer.
 
-    :param ts_type: The type as written in the frontend.
+    :param field: The type as written in the frontend.
     :param schema: The schema of the same value in the API.
     :param schemas: The schemas a reference can name.
     :param where: The place of the value, for the message.
@@ -103,45 +133,49 @@ def _differences(ts_type: str, schema: Schema, schemas: Schema, where: str) -> l
     """
     options = [_resolve(o, schemas) for o in _resolve(schema, schemas).get("anyOf", [schema])]
     values = [option for option in options if option.get("type") != "null"]
-    ts_values = [part for part in ts_type.split(" | ") if part != "null"]
     assert len(values) == 1, f"{where}: this test cannot compare a union: {schema}"
     value = values[0]
     kind = value.get("type")
+    parts = field.ts_type.split(" | ")
+    ts_values = [part for part in parts if part != "null"]
+    literals = {part.strip("'") for part in ts_values if part.startswith("'")}
 
     found = []
-    if ("null" in ts_type.split(" | ")) != (len(values) < len(options)):
-        found.append(f"{where}: only one side says it can be null")
+    if len(values) < len(options) and "null" not in parts:
+        found.append(f"{where}: the API can send null")
+    if len(values) == len(options) and "null" in parts and not field.optional:
+        found.append(f"{where}: the API never sends null")
+    if len(ts_values) > max(len(literals), 1):
+        return [*found, f"{where}: {field.ts_type}, but the API sends one kind of value"]
     if ts_values[0].endswith("[]"):
         if kind != "array":
-            return [*found, f"{where}: {ts_type}, but the API sends {kind}"]
-        return found + _differences(ts_values[0][:-2], value["items"], schemas, f"{where}[]")
+            return [*found, f"{where}: {field.ts_type}, but the API sends {kind}"]
+        item = Field(ts_values[0][:-2], optional=False)
+        return found + _differences(item, value["items"], schemas, f"{where}[]")
     if ts_values[0] in INTERFACES:
         sent = value.get("properties", {})
-        for field, field_type in INTERFACES[ts_values[0]].items():
-            if field in sent:
-                found += _differences(field_type, sent[field], schemas, f"{where}.{field}")
+        for name, inner in INTERFACES[ts_values[0]].items():
+            if name in sent:
+                found += _differences(inner, sent[name], schemas, f"{where}.{name}")
             else:
-                found.append(f"{where}.{field}: the API does not send it")
+                found.append(f"{where}.{name}: the API does not send it")
         return found
-    if ts_values[0].startswith("'"):
-        literals = {part.strip("'") for part in ts_values}
-        agrees = kind == "string" and literals == set(value.get("enum", literals))
+    if literals:
+        known = VALUES_OF_PLAIN_STRINGS.get(where.rsplit(".", 1)[-1])
+        agrees = literals == set(value.get("enum") or known or ())
     else:
-        agrees = len(ts_values) == 1 and kind in PRIMITIVES.get(ts_values[0], set())
-    return found if agrees else [*found, f"{where}: {ts_type}, but the API sends {value}"]
+        agrees = kind in PRIMITIVES.get(ts_values[0], set())
+    return found if agrees else [*found, f"{where}: {field.ts_type}, but the API sends {value}"]
 
 
 def _named(ts_type: str) -> set[str]:
     """Return the interfaces a type uses, those of its fields included."""
     names = {name for name in re.findall(r"\w+", ts_type) if name in INTERFACES}
-    return names.union(*(_named(field) for name in names for field in INTERFACES[name].values()))
+    fields = [field for name in names for field in INTERFACES[name].values()]
+    return names.union(*(_named(field.ts_type) for field in fields))
 
 
-@pytest.mark.parametrize(
-    ("ts_type", "method", "path"),
-    [call for call in CALLS if _named(call[0])],
-    ids=lambda value: str(value),
-)
+@pytest.mark.parametrize(("ts_type", "method", "path"), CALLS, ids=str)
 def test_answer_type_matches_the_route(
     document: Schema, ts_type: str, method: str, path: str
 ) -> None:
@@ -150,7 +184,8 @@ def test_answer_type_matches_the_route(
     schema = _answer(document, method, path)
 
     # WHEN
-    found = _differences(ts_type, schema, document["components"]["schemas"], ts_type)
+    field = Field(ts_type, optional=False)
+    found = _differences(field, schema, document["components"]["schemas"], ts_type)
 
     # THEN
     assert found == []
@@ -165,16 +200,16 @@ def test_assistant_type_matches_its_schema(
     schema = model.model_json_schema(mode="serialization")
 
     # WHEN
-    found = _differences(model.__name__, schema, schema.get("$defs", {}), model.__name__)
+    field = Field(model.__name__, optional=False)
+    found = _differences(field, schema, schema.get("$defs", {}), model.__name__)
 
     # THEN
     assert found == []
 
 
-def test_every_call_and_every_type_is_compared() -> None:
-    """A call or a type this module cannot read must not drop out in silence."""
+def test_every_answer_type_is_compared() -> None:
+    """A type that no call names is dead or belongs to a call this module does not know."""
     # GIVEN
-    written = [t for t in re.findall(r"this\.request<(.+?)>\(", CLIENT_TS) if t != "T"]
     answers = {
         name for name in INTERFACES if name not in NOT_ANSWERS and not name.endswith("Input")
     }
@@ -184,6 +219,4 @@ def test_every_call_and_every_type_is_compared() -> None:
     compared |= set().union(*(_named(model.__name__) for model in ASSISTANT_ANSWERS))
 
     # THEN
-    assert len(CALL.findall(CLIENT_TS)) == len(written)
-    assert answers, "no interface was read"
     assert compared == answers
