@@ -475,6 +475,8 @@ class ApiClient {
       logger.error('Login failed', { status: response.status });
       throw await toHttpError(response);
     }
+    // No session probe has to follow a sign-in, so its own answer re-arms the expiry signal.
+    this.sessionExpiredNotified = false;
 
     // The session now lives in HttpOnly cookies set by the server; the body token is
     // ignored here and kept only for programmatic (non-browser) clients.

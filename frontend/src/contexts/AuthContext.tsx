@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { User } from '@/types/api';
+import { AuthResponse, User } from '@/types/api';
 import { api } from '@/lib/api';
 import { logger } from '@/lib/logger';
 import { finishBeforeReload } from '@/lib/reload-hold';
@@ -49,8 +49,8 @@ const signInListeners = new Set<(userId: string) => void>();
 /**
  * Subscribes to every transition that ends an account's session in this tab: an
  * explicit sign-out, here or in another tab, an expired session, a session probe
- * refused with 401/403, and a probe that finds another account. Lets a feature
- * that holds per-user state outside this context drop it without this file
+ * refused with 401/403, and a probe or a sign-in that finds another account. Lets a
+ * feature that holds per-user state outside this context drop it without this file
  * knowing the feature exists. Returns the unsubscribe function.
  */
 export function registerSignOutListener(listener: () => void): () => void {
@@ -61,8 +61,8 @@ export function registerSignOutListener(listener: () => void): () => void {
 }
 
 /**
- * Subscribes to every session probe that finds a user this tab did not hold: the
- * first probe of a signed-in tab, a sign-in, and a probe that finds another
+ * Subscribes to every time this tab gets a user it did not hold: at the first
+ * probe of a signed-in tab, at a sign-in, and at a probe that finds another
  * account. A tab that was not open when an account's session ended heard no
  * sign-out, so this is where a feature drops what that account left behind.
  * Returns the unsubscribe function.
@@ -127,11 +127,11 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     setUser(next);
   }, []);
 
-  // The probe found a signed-in session. Query keys are not scoped to a user, so another
-  // account's cached data must go before this tab shows the new one, and the account held so
-  // far has signed out for the listeners; the same user keeps the cache. A user the tab did
-  // not hold is then announced to the sign-in listeners. writeSeq is the profile-write count
-  // when the probe started.
+  // A probe or a login answer found a signed-in session. Query keys are not scoped to a user,
+  // so another account's cached data must go before this tab shows the new one, and the account
+  // held so far has signed out for the listeners; the same user keeps the cache. A user the tab
+  // did not hold is then announced to the sign-in listeners. writeSeq is the profile-write
+  // count when the request started.
   const settleSignedIn = useCallback((userData: User, writeSeq: number) => {
     const held = userRef.current;
     if (held?.id !== userData.id) {
@@ -141,7 +141,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
       }
       notifyListeners(signInListeners, 'Sign-in listener failed', userData.id);
     }
-    // The probe settles at an arbitrary moment, possibly while a prerendered page
+    // The request settles at an arbitrary moment, possibly while a prerendered page
     // is still hydrating. A transition keeps React from answering a plain update
     // by discarding the server HTML of a boundary that has not hydrated yet.
     startTransition(() => {
@@ -289,8 +289,10 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     // (submittingRef in use-auth-submit), so this read and the epoch below are not raced.
     const probeInvalidated = activeProbeEpochRef.current === epochRef.current;
     const loginEpoch = ++epochRef.current;
+    const writeSeq = profileWriteSeqRef.current;
+    let answer: AuthResponse;
     try {
-      await api.login(email, password, turnstileToken);
+      answer = await api.login(email, password, turnstileToken);
     } catch (err) {
       // The invalidated probe left the tab in 'loading' and will not say otherwise. A newer
       // event during the request (a logout, an expiry, another login) has settled the tab
@@ -301,8 +303,15 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
       throw err;
     }
     channelRef.current?.post('signed-in');
-    await refreshUser();
-  }, [refreshUser, probeSession]);
+    // The answer's user holds only if nothing has decided anew who is signed in while the
+    // request was out. The tabs share the cookie jar, so after such an event only the server
+    // knows whose session this is. An API deployed before the field sends no user.
+    if (answer.user && epochRef.current === loginEpoch) {
+      settleSignedIn(answer.user, writeSeq);
+    } else {
+      await refreshUser();
+    }
+  }, [refreshUser, probeSession, settleSignedIn]);
 
   const logout = useCallback(async () => {
     let logoutFailed = false;

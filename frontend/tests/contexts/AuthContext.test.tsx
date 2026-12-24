@@ -16,6 +16,7 @@ import { isReloadHeld } from '@/lib/reload-hold'
 import { User } from '@/types/api'
 import i18n from '@/i18n'
 import { createUser } from '@tests/factories/user'
+import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel'
 
 function AuthTestProviders({ children }: { children: ReactNode }) {
   return (
@@ -723,6 +724,278 @@ describe('AuthContext', () => {
       } finally {
         consoleErrorSpy.mockRestore()
       }
+    })
+  })
+
+  describe('a login answer that carries the user', () => {
+    const unsubscribers: Array<() => void> = []
+    const track = (unsubscribe: () => void) => unsubscribers.push(unsubscribe)
+
+    beforeEach(() => {
+      // Not only the recorded calls: a queued Once from another test must not answer here.
+      vi.mocked(api.getCurrentUser).mockReset()
+      vi.mocked(api.login).mockReset()
+      FakeBroadcastChannel.reset()
+      vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel)
+    })
+
+    afterEach(() => {
+      unsubscribers.splice(0).forEach((unsubscribe) => unsubscribe())
+      vi.unstubAllGlobals()
+    })
+
+    type LoginAnswer = Awaited<ReturnType<typeof api.login>>
+
+    const answerFor = (user: User): LoginAnswer => ({
+      access_token: 'new-token',
+      token_type: 'bearer',
+      user,
+    })
+
+    // A request the test settles by hand, to let other events arrive while it is out.
+    function deferred<T>() {
+      let resolve!: (value: T) => void
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+      return { promise, resolve, reject }
+    }
+
+    // A bare channel standing in for another tab.
+    function otherTab() {
+      const channel = new FakeBroadcastChannel('become-auth')
+      const received: unknown[] = []
+      channel.onmessage = (event) => received.push(event.data)
+      return { channel, received }
+    }
+
+    function mountTab() {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      const wrapper = ({ children }: { children: ReactNode }) => (
+        <QueryClientProvider client={queryClient}>
+          <I18nextProvider i18n={i18n}>
+            <AuthProvider>{children}</AuthProvider>
+          </I18nextProvider>
+        </QueryClientProvider>
+      )
+      const view = renderHook(() => useAuth(), { wrapper })
+      return { ...view, queryClient }
+    }
+
+    // The mount probe is over and forgotten, so a later call to getCurrentUser is the login's.
+    async function anonymousTab() {
+      vi.mocked(api.getCurrentUser).mockRejectedValueOnce(new UnauthorizedError())
+      const tab = mountTab()
+      await waitFor(() => expect(tab.result.current.status).toBe('unauthenticated'))
+      vi.mocked(api.getCurrentUser).mockClear()
+      return tab
+    }
+
+    async function tabHolding(user: User) {
+      vi.mocked(api.getCurrentUser).mockResolvedValueOnce(user)
+      const tab = mountTab()
+      await waitFor(() => expect(tab.result.current.status).toBe('authenticated'))
+      vi.mocked(api.getCurrentUser).mockClear()
+      return tab
+    }
+
+    it('signs the tab in as that user without asking the server again', async () => {
+      const user = createUser({ id: '1', first_name: 'Answered' })
+      const tab = await anonymousTab()
+      vi.mocked(api.login).mockResolvedValue(answerFor(user))
+
+      await act(async () => {
+        await tab.result.current.login('a@example.com', 'pw')
+      })
+
+      expect(tab.result.current.status).toBe('authenticated')
+      expect(tab.result.current.user).toEqual(user)
+      expect(api.getCurrentUser).not.toHaveBeenCalled()
+    })
+
+    it('tells the other tabs and runs the sign-in listeners once', async () => {
+      const tab = await anonymousTab()
+      const other = otherTab()
+      const signedIn = vi.fn()
+      const signedOut = vi.fn()
+      track(registerSignInListener(signedIn))
+      track(registerSignOutListener(signedOut))
+      vi.mocked(api.login).mockResolvedValue(answerFor(createUser({ id: '1' })))
+
+      await act(async () => {
+        await tab.result.current.login('a@example.com', 'pw')
+      })
+
+      expect(other.received).toEqual([{ type: 'signed-in' }])
+      expect(signedIn).toHaveBeenCalledExactlyOnceWith('1')
+      expect(signedOut).not.toHaveBeenCalled()
+    })
+
+    it('drops the cache of another account the tab held, and signs that one out first', async () => {
+      const tab = await tabHolding(createUser({ id: '1' }))
+      tab.queryClient.setQueryData(['projects'], [{ id: 'p1' }])
+      const calls: string[] = []
+      track(registerSignInListener((userId) => calls.push(`sign-in ${userId}`)))
+      track(registerSignOutListener(() => calls.push('sign-out')))
+      vi.mocked(api.login).mockResolvedValue(answerFor(createUser({ id: '2' })))
+
+      await act(async () => {
+        await tab.result.current.login('b@example.com', 'pw')
+      })
+
+      expect(tab.result.current.user?.id).toBe('2')
+      expect(tab.queryClient.getQueryData(['projects'])).toBeUndefined()
+      expect(calls).toEqual(['sign-out', 'sign-in 2'])
+    })
+
+    it('keeps the cache and runs no listener for the account the tab already holds', async () => {
+      const tab = await tabHolding(createUser({ id: '1', first_name: 'Before' }))
+      tab.queryClient.setQueryData(['projects'], [{ id: 'p1' }])
+      const signedIn = vi.fn()
+      const signedOut = vi.fn()
+      track(registerSignInListener(signedIn))
+      track(registerSignOutListener(signedOut))
+      vi.mocked(api.login).mockResolvedValue(
+        answerFor(createUser({ id: '1', first_name: 'After' }))
+      )
+
+      await act(async () => {
+        await tab.result.current.login('a@example.com', 'pw')
+      })
+
+      expect(tab.result.current.user?.first_name).toBe('After')
+      expect(tab.queryClient.getQueryData(['projects'])).toEqual([{ id: 'p1' }])
+      expect(signedIn).not.toHaveBeenCalled()
+      expect(signedOut).not.toHaveBeenCalled()
+    })
+
+    it('asks the server when the answer has no user, as an older API sends it', async () => {
+      const tab = await anonymousTab()
+      const other = otherTab()
+      vi.mocked(api.login).mockResolvedValue({ access_token: 't', token_type: 'bearer' })
+      vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
+
+      await act(async () => {
+        await tab.result.current.login('a@example.com', 'pw')
+      })
+
+      expect(api.getCurrentUser).toHaveBeenCalledTimes(1)
+      expect(tab.result.current.user?.id).toBe('1')
+      expect(tab.result.current.status).toBe('authenticated')
+      expect(other.received).toEqual([{ type: 'signed-in' }])
+    })
+
+    it.each([
+      // A sign-out only drops the session; a sign-in makes the tab probe for it at once.
+      ['signed-out', 1],
+      ['signed-in', 2],
+    ])(
+      'leaves the answer aside and asks the server after %s from another tab during the request',
+      async (type, probes) => {
+        const tab = await anonymousTab()
+        const signedIn = vi.fn()
+        track(registerSignInListener(signedIn))
+        const request = deferred<LoginAnswer>()
+        vi.mocked(api.login).mockReturnValueOnce(request.promise)
+        // What the cookie jar holds by then is for the server to say.
+        vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '2' }))
+
+        let login!: Promise<void>
+        act(() => {
+          login = tab.result.current.login('a@example.com', 'pw')
+        })
+        await act(async () => {
+          otherTab().channel.postMessage({ type })
+        })
+        await act(async () => {
+          request.resolve(answerFor(createUser({ id: '1' })))
+          await login
+        })
+
+        expect(tab.result.current.user?.id).toBe('2')
+        expect(tab.result.current.status).toBe('authenticated')
+        expect(api.getCurrentUser).toHaveBeenCalledTimes(probes)
+        expect(signedIn).not.toHaveBeenCalledWith('1')
+      }
+    )
+
+    it.each([
+      [
+        'refused with 401',
+        (probe: ReturnType<typeof deferred<User>>) => probe.reject(new UnauthorizedError()),
+      ],
+      [
+        'answering another user',
+        (probe: ReturnType<typeof deferred<User>>) => probe.resolve(createUser({ id: '9' })),
+      ],
+    ])(
+      'is not undone by the mount probe settling late, %s',
+      async (_case, settle) => {
+        const mountProbe = deferred<User>()
+        vi.mocked(api.getCurrentUser).mockReturnValueOnce(mountProbe.promise)
+        const tab = mountTab()
+        const signedOut = vi.fn()
+        track(registerSignOutListener(signedOut))
+        vi.mocked(api.login).mockResolvedValue(answerFor(createUser({ id: '1' })))
+
+        expect(tab.result.current.status).toBe('loading')
+        await act(async () => {
+          await tab.result.current.login('a@example.com', 'pw')
+        })
+        expect(tab.result.current.status).toBe('authenticated')
+        await act(async () => {
+          settle(mountProbe)
+        })
+
+        expect(tab.result.current.status).toBe('authenticated')
+        expect(tab.result.current.user?.id).toBe('1')
+        expect(signedOut).not.toHaveBeenCalled()
+        expect(api.getCurrentUser).toHaveBeenCalledTimes(1)
+      }
+    )
+
+    it('keeps a profile write made while the request was out', async () => {
+      const tab = await tabHolding(createUser({ id: '1', first_name: 'Old' }))
+      const request = deferred<LoginAnswer>()
+      vi.mocked(api.login).mockReturnValueOnce(request.promise)
+
+      let login!: Promise<void>
+      act(() => {
+        login = tab.result.current.login('a@example.com', 'pw')
+      })
+      act(() => {
+        tab.result.current.setCurrentUser(createUser({ id: '1', first_name: 'Renamed' }))
+      })
+      await act(async () => {
+        request.resolve(answerFor(createUser({ id: '1', first_name: 'Old' })))
+        await login
+      })
+
+      expect(tab.result.current.user?.first_name).toBe('Renamed')
+      expect(tab.result.current.status).toBe('authenticated')
+      expect(api.getCurrentUser).not.toHaveBeenCalled()
+    })
+
+    it('changes nothing when the login is refused', async () => {
+      const tab = await anonymousTab()
+      const other = otherTab()
+      const signedIn = vi.fn()
+      track(registerSignInListener(signedIn))
+      vi.mocked(api.login).mockRejectedValue(new Error('Invalid credentials'))
+
+      await act(async () => {
+        await expect(tab.result.current.login('a@example.com', 'wrong')).rejects.toThrow(
+          'Invalid credentials'
+        )
+      })
+
+      expect(tab.result.current.status).toBe('unauthenticated')
+      expect(tab.result.current.user).toBeNull()
+      expect(api.getCurrentUser).not.toHaveBeenCalled()
+      expect(signedIn).not.toHaveBeenCalled()
+      expect(other.received).toEqual([])
     })
   })
 })

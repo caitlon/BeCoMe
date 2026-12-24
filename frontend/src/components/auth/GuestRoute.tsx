@@ -44,7 +44,7 @@ export function GuestRoute({ children }: GuestRouteProps) {
     );
   }
 
-  // Loading renders the page too: login() re-probes the session during a form
+  // Loading renders the page too: login() may re-probe the session during a form
   // submit, and unmounting the form at that moment would break the submit.
   // An unknown state (unauthenticated, service unavailable) is no reason to
   // keep a visitor away from the sign-in form either.
