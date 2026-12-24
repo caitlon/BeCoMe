@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator, Sequence
+from itertools import batched
 from time import perf_counter
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from api.services.storage.base import StorageService
+from api.services.storage.base import ListedObject, StorageService, account_prefix
 from api.services.storage.exceptions import (
     StorageConfigurationError,
     StorageDeleteError,
@@ -31,6 +33,9 @@ _NOT_FOUND_CODES = frozenset({"NoSuchKey", "NoSuchBucket", "404", "NotFound"})
 _CONNECT_TIMEOUT_SECONDS = 3
 _READ_TIMEOUT_SECONDS = 5
 _TOTAL_ATTEMPTS = 2
+
+# The most keys one DeleteObjects call takes.
+_DELETE_BATCH_SIZE = 1000
 
 
 def _elapsed_ms(start: float) -> float:
@@ -137,7 +142,7 @@ class RailwayBucketStorageService(StorageService):
         :param content_type: Validated MIME type.
         :return: Key like ``profiles/<user_id>/<random>.<ext>``.
         """
-        return f"profiles/{user_id}/{uuid4().hex[:12]}.{extension_for(content_type)}"
+        return f"{account_prefix(user_id)}{uuid4().hex[:12]}.{extension_for(content_type)}"
 
     def upload(self, content: bytes, content_type: str, user_id: str) -> str:
         """Store file bytes under a generated key.
@@ -258,6 +263,93 @@ class RailwayBucketStorageService(StorageService):
             extra={"event": "s3_delete", "key": key, "duration_ms": _elapsed_ms(start)},
         )
         return True
+
+    def list_objects(self, prefix: str) -> Iterator[ListedObject]:
+        """List the objects under a prefix, one page of the bucket at a time.
+
+        :param prefix: Start of the keys.
+        :return: The objects, read from the bucket as the iterator is consumed.
+        :raises StorageError: If a page cannot be read.
+        """
+        start = perf_counter()
+        try:
+            paginator = self._client.get_paginator("list_objects_v2")
+            for page in paginator.paginate(Bucket=self._bucket, Prefix=prefix):
+                for item in page.get("Contents", []):
+                    yield ListedObject(item["Key"], item["LastModified"])
+        except Exception as exc:
+            logger.error(
+                "S3 list failed",
+                exc_info=exc,
+                extra={
+                    "event": "s3_list_failed",
+                    "prefix": prefix,
+                    "duration_ms": _elapsed_ms(start),
+                    **_gateway_error_fields(exc),
+                },
+            )
+            raise StorageError("Failed to list files") from exc
+
+    def delete_many(self, keys: Sequence[str]) -> None:
+        """Delete several objects, at most 1000 in one call.
+
+        :param keys: Object keys; none of them means no call to the bucket.
+        :raises StorageDeleteError: If a call fails or its answer lists a key with an error.
+            The keys after the failing call are not tried.
+        """
+        for batch in batched(keys, _DELETE_BATCH_SIZE, strict=False):
+            self._delete_batch(batch)
+
+    def _delete_batch(self, keys: tuple[str, ...]) -> None:
+        """Delete the objects of one ``delete_objects`` call.
+
+        :param keys: One to 1000 object keys.
+        :raises StorageDeleteError: If the call fails or its answer lists errors.
+        """
+        start = perf_counter()
+        try:
+            response = self._client.delete_objects(
+                Bucket=self._bucket,
+                Delete={"Objects": [{"Key": key} for key in keys], "Quiet": True},
+            )
+        except Exception as exc:
+            logger.error(
+                "S3 delete failed",
+                exc_info=exc,
+                extra={
+                    "event": "s3_delete_failed",
+                    "count": len(keys),
+                    "duration_ms": _elapsed_ms(start),
+                    **_gateway_error_fields(exc),
+                },
+            )
+            raise StorageDeleteError("Failed to delete files") from exc
+        # The call succeeds as a whole even when single keys were not deleted.
+        errors = response.get("Errors")
+        if errors:
+            # Only the code of the first entry is read, never its message or key.
+            fields: dict[str, str] = {}
+            if code := errors[0].get("Code"):
+                fields["s3_error_code"] = code
+            logger.error(
+                "S3 delete failed",
+                extra={
+                    "event": "s3_delete_failed",
+                    "count": len(keys),
+                    "failed_count": len(errors),
+                    "duration_ms": _elapsed_ms(start),
+                    **fields,
+                },
+            )
+            raise StorageDeleteError("Failed to delete files")
+        logger.info(
+            "S3 delete",
+            extra={
+                "event": "s3_delete_many",
+                "count": len(keys),
+                "duration_ms": _elapsed_ms(start),
+            },
+        )
 
     @staticmethod
     def _is_not_found(exc: Exception) -> bool:

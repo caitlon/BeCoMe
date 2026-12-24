@@ -196,6 +196,17 @@ def _discard_photo(storage_service: StorageService | None, photo_key: str | None
             storage_service.delete(photo_key)
 
 
+def _discard_account_files(storage_service: StorageService | None, user_id: UUID) -> None:
+    """Delete everything stored under an account, best effort: the storage layer logs a failure.
+
+    :param storage_service: Storage service, None when not configured.
+    :param user_id: Owner of the files.
+    """
+    if storage_service:
+        with suppress(StorageError):
+            storage_service.delete_account(user_id)
+
+
 def _check_and_store_photo(
     content: bytes,
     content_type: str,
@@ -454,7 +465,8 @@ def delete_current_user(
     Every project the user still admins must be handled first via ``data``: transfer it
     to another member, or delete it (its opinions and invitations cascade away). This
     keeps erasure from silently destroying other experts' contributions while still
-    letting the user leave. The profile photo blob is removed from object storage too.
+    letting the user leave. Everything stored under the account in object storage is removed
+    too, best effort: a storage failure does not stop the deletion.
     Every token issued for this account is invalidated (M2), so a still-warm cache
     entry cannot serve the deleted account past this request. Results of projects that lose
     an opinion are recalculated in the same transaction as the account deletion.
@@ -521,8 +533,8 @@ def delete_current_user(
     # The bucket is asked next, so the connection goes back to the pool first.
     service.release_connection()
 
-    # Remove the profile photo blob so erasure also covers object storage (GDPR Art. 17).
-    _discard_photo(storage_service, photo_key)
+    # Erasure covers object storage too (GDPR Art. 17), whatever the row points at.
+    _discard_account_files(storage_service, user_id)
 
     last_key = service.delete_user(current_user, calculation_service)
     # An upload that committed while this request ran put another key on the row.

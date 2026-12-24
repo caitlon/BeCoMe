@@ -255,9 +255,9 @@ to `3/minute`, the same value as the password change.
 
 An owned project left without a disposition returns `409` with code `account_has_owned_projects`,
 and a transfer to a non-member (a demo account counts as one) returns `422` with code
-`invalid_project_disposition`. Erasure also removes the profile photo blob from object storage. The user's
-opinions in other projects go with the account, and each of those projects gets its result
-recalculated in the same transaction, or removed when no opinion is left.
+`invalid_project_disposition`. Erasure also removes everything stored under the account's prefix in
+object storage. The user's opinions in other projects go with the account, and each of those projects
+gets its result recalculated in the same transaction, or removed when no opinion is left.
 
 ### Projects
 

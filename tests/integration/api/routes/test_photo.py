@@ -7,6 +7,8 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from unittest.mock import MagicMock, patch
+from urllib.parse import urlsplit
+from uuid import UUID
 
 import pytest
 from fastapi.testclient import TestClient
@@ -34,6 +36,7 @@ from tests.integration.api.conftest import (
     register_and_login,
 )
 from tests.shared.database import sqlite_engine
+from tests.shared.fake_s3 import FakeS3Client, fake_bucket_storage
 
 
 def _image_bytes(width: int = 8, height: int = 8, image_format: str = "JPEG") -> bytes:
@@ -192,6 +195,18 @@ def client_without_storage(test_engine):
             yield test_client
         finally:
             test_app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def client_with_bucket(test_engine):
+    """The real bucket storage over an S3 client in memory."""
+    test_app = build_test_app(test_engine)
+    bucket = FakeS3Client()
+    storage = fake_bucket_storage(bucket)
+    test_app.dependency_overrides[get_storage_service] = lambda: storage
+
+    with TestClient(test_app) as test_client:
+        yield test_client, bucket
 
 
 @pytest.fixture
@@ -1110,7 +1125,7 @@ class TestAccountDeletionRemovesPhoto:
     """Deleting an account must also remove its photo blob (GDPR Art. 17)."""
 
     def test_delete_account_removes_photo_from_storage(self, client_with_mock_storage):
-        """Deleting the account deletes the user's photo object from storage."""
+        """Deleting the account asks storage to delete what the account holds."""
         # GIVEN a user with an uploaded photo
         client, mock_storage = client_with_mock_storage
         token = register_and_login(client, "erase@example.com")
@@ -1120,12 +1135,14 @@ class TestAccountDeletionRemovesPhoto:
             files={"file": ("photo.jpg", VALID_JPEG_BYTES, "image/jpeg")},
         )
 
+        user_id = client.get("/api/v1/users/me", headers=auth_header(token)).json()["id"]
+
         # WHEN the account is deleted
         response = delete_account(client, token)
 
-        # THEN the photo object is removed from storage
+        # THEN
         assert response.status_code == 204
-        mock_storage.delete.assert_called_once_with(UPLOADED_KEY)
+        mock_storage.delete_account.assert_called_once_with(UUID(user_id))
 
     @pytest.mark.parametrize("had_photo", [False, True])
     def test_an_upload_that_commits_during_the_deletion_leaves_no_object(
@@ -1154,8 +1171,8 @@ class TestAccountDeletionRemovesPhoto:
         assert deletion.status_code == 204
         assert objects == {}
 
-    def test_delete_account_without_photo_skips_storage(self, client_with_mock_storage):
-        """Deleting an account that has no photo never calls storage."""
+    def test_delete_account_without_photo_still_asks_storage(self, client_with_mock_storage):
+        """A row without a photo does not say that storage holds nothing for the account."""
         # GIVEN a user with no uploaded photo
         client, mock_storage = client_with_mock_storage
         token = register_and_login(client, "nophoto-erase@example.com")
@@ -1163,8 +1180,9 @@ class TestAccountDeletionRemovesPhoto:
         # WHEN the account is deleted
         response = delete_account(client, token)
 
-        # THEN storage is never asked to delete anything
+        # THEN
         assert response.status_code == 204
+        mock_storage.delete_account.assert_called_once()
         mock_storage.delete.assert_not_called()
 
     def test_delete_account_succeeds_when_storage_delete_fails(self, client_with_mock_storage):
@@ -1177,13 +1195,55 @@ class TestAccountDeletionRemovesPhoto:
             headers=auth_header(token),
             files={"file": ("photo.jpg", VALID_JPEG_BYTES, "image/jpeg")},
         )
-        mock_storage.delete.side_effect = StorageDeleteError("bucket error")
+        mock_storage.delete_account.side_effect = StorageDeleteError("bucket error")
 
         # WHEN the account is deleted
         response = delete_account(client, token)
 
         # THEN the account is still removed (the storage failure is suppressed)
         assert response.status_code == 204
-        mock_storage.delete.assert_called_once_with(UPLOADED_KEY)
+        mock_storage.delete_account.assert_called_once()
+        profile = client.get("/api/v1/users/me", headers=auth_header(token))
+        assert profile.status_code == 401
+
+    @pytest.mark.parametrize("had_photo", [False, True])
+    def test_delete_account_leaves_nothing_under_its_prefix(self, client_with_bucket, had_photo):
+        """Objects that the row does not name go with the account; another account's stay."""
+        # GIVEN two accounts with a photo or not, and two more objects of the one to delete
+        client, bucket = client_with_bucket
+        other = register_and_login(client, "keeps-photo@example.com")
+        other_url = _upload(client, auth_header(other)).json()["photo_url"]
+        other_objects = dict(bucket.objects)
+        token = register_and_login(client, "erase-all@example.com")
+        if had_photo:
+            _upload(client, auth_header(token))
+        user_id = client.get("/api/v1/users/me", headers=auth_header(token)).json()["id"]
+        bucket.store(f"profiles/{user_id}/first.jpg")
+        bucket.store(f"profiles/{user_id}/second.png")
+
+        # WHEN
+        response = delete_account(client, token)
+
+        # THEN
+        assert response.status_code == 204
+        assert bucket.objects == other_objects
+        photo = client.get(urlsplit(other_url).path)
+        assert photo.status_code == 200
+        assert photo.content == next(iter(other_objects.values()))[0]
+
+    @pytest.mark.parametrize("broken", ["list_objects_v2", "delete_objects"])
+    def test_a_storage_failure_does_not_stop_the_deletion(self, client_with_bucket, broken):
+        """The account goes even when the bucket cannot be listed or emptied."""
+        # GIVEN
+        client, bucket = client_with_bucket
+        token = register_and_login(client, "bucket-down@example.com")
+        _upload(client, auth_header(token))
+        bucket.broken.add(broken)
+
+        # WHEN
+        response = delete_account(client, token)
+
+        # THEN
+        assert response.status_code == 204
         profile = client.get("/api/v1/users/me", headers=auth_header(token))
         assert profile.status_code == 401
