@@ -228,7 +228,7 @@ OpenAI-compatible endpoint, switched on its own: `ASSISTANT_ANSWER_PROVIDER`,
 so point the URL at the provider, OVHcloud's AI Endpoints being the EU one, and set the model
 name to match. `Settings` refuses to start when an `api` role has no `ASSISTANT_API_KEY_OVH`,
 a base URL that is not an `https://` URL of the provider's OpenAI-compatible endpoint (the
-validator checks the scheme and the host, not the path), or a loopback host.
+validator checks the scheme and the host, not the path), or a loopback or unspecified host.
 
 On a deployed service with the assistant on (the prod profile or any Railway environment)
 `Settings` also refuses a base URL whose host is not in `_ASSISTANT_PROVIDER_HOSTS`, one that carries a user or password
