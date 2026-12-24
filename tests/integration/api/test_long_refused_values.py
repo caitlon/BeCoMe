@@ -9,20 +9,20 @@ ANSWER_LIMIT = 66_000
 LONG = "a" * 1_000_000
 
 
-class _Raw(str):
-    """A part of a body that is JSON already."""
-
-
-def _nested(levels: int) -> _Raw:
-    """Return lists inside each other as JSON: the encoder of the test client ends sooner."""
-    return _Raw("[" * levels + "]" * levels)
+def _nested(levels: int) -> list:
+    """Return lists inside each other, that many levels deep."""
+    value: list = []
+    for _ in range(levels - 1):
+        value = [value]
+    return value
 
 
 def _refused(client, path: str, body: object) -> list[dict]:
     """Send a JSON body that the schema refuses and return the errors of a short 422."""
-    content = body if isinstance(body, _Raw) else json.dumps(body)
     response = client.post(
-        f"/api/v1/auth/{path}", content=content, headers={"Content-Type": "application/json"}
+        f"/api/v1/auth/{path}",
+        content=json.dumps(body),
+        headers={"Content-Type": "application/json"},
     )
     assert response.status_code == 422, response.text[:500]
     assert len(response.content) < ANSWER_LIMIT
@@ -44,8 +44,7 @@ def _refused(client, path: str, body: object) -> list[dict]:
 def test_a_long_object_without_the_expected_fields(client, path, missing, value):
     """Each missing field is named, and the long object is in none of the errors."""
     # WHEN
-    text = value if isinstance(value, _Raw) else json.dumps(value)
-    detail = _refused(client, path, _Raw(f'{{"unexpected": {text}}}'))
+    detail = _refused(client, path, {"unexpected": value})
 
     # THEN
     errors = [error for error in detail if error["type"] == "missing"]
