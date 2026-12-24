@@ -118,6 +118,8 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // finds it equal to the current epoch is about to invalidate a probe that was still
   // current, and must settle the tab itself, because that probe's answer will be discarded.
   const activeProbeEpochRef = useRef<number | null>(null);
+  // How many probes have not settled, the stale ones included.
+  const probesOutRef = useRef(0);
   // Counts the profile writes setCurrentUser accepted. A write is no session event, so it does
   // not move the epoch: a probe that settles with the same user after one keeps the newer profile,
   // and one that settles with another account still switches to it.
@@ -190,6 +192,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     const hadUser = userRef.current !== null;
     const writeSeq = profileWriteSeqRef.current;
     activeProbeEpochRef.current = epoch;
+    probesOutRef.current += 1;
     try {
       if (!quiet) {
         setStatus('loading');
@@ -216,6 +219,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
         });
       }
     } finally {
+      probesOutRef.current -= 1;
       if (activeProbeEpochRef.current === epoch) {
         activeProbeEpochRef.current = null;
       }
@@ -288,6 +292,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     // One login at a time per tab: the sign-in form ignores a second submit while one is out
     // (submittingRef in use-auth-submit), so this read and the epoch below are not raced.
     const probeInvalidated = activeProbeEpochRef.current === epochRef.current;
+    const probeOut = probesOutRef.current > 0;
     const loginEpoch = ++epochRef.current;
     const writeSeq = profileWriteSeqRef.current;
     let answer: AuthResponse;
@@ -305,10 +310,10 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     channelRef.current?.post('signed-in');
     // The answer's user holds only if nothing has decided anew who is signed in while the
     // request was out. The tabs share the cookie jar, so after such an event only the server
-    // knows whose session this is. The same goes for a probe that was out when the login
+    // knows whose session this is. The same goes for any probe that was out when the login
     // started: its late answer still leaves the CSRF token, and a refresh the cookies, of the
     // session before. An API deployed before the field sends no user.
-    if (answer.user && !probeInvalidated && epochRef.current === loginEpoch) {
+    if (answer.user && !probeOut && epochRef.current === loginEpoch) {
       settleSignedIn(answer.user, writeSeq);
     } else {
       await refreshUser();

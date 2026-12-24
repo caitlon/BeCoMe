@@ -958,6 +958,28 @@ describe('AuthContext', () => {
       }
     )
 
+    it('gives way to the server while an older probe is out, although a newer one has settled', async () => {
+      const mountProbe = deferred<User>()
+      vi.mocked(api.getCurrentUser)
+        .mockReturnValueOnce(mountProbe.promise)
+        .mockRejectedValueOnce(new UnauthorizedError())
+        .mockResolvedValueOnce(createUser({ id: '1' }))
+      const tab = mountTab()
+      vi.mocked(api.login)
+        .mockRejectedValueOnce(new Error('Invalid credentials'))
+        .mockResolvedValueOnce(answerFor(createUser({ id: '1' })))
+
+      await act(async () => {
+        await expect(tab.result.current.login('a@example.com', 'wrong')).rejects.toThrow()
+      })
+      await act(async () => {
+        await tab.result.current.login('a@example.com', 'pw')
+      })
+
+      expect(api.getCurrentUser).toHaveBeenCalledTimes(3)
+      expect(tab.result.current.user?.id).toBe('1')
+    })
+
     it('keeps a profile write made while the request was out', async () => {
       const tab = await tabHolding(createUser({ id: '1', first_name: 'Old' }))
       const request = deferred<LoginAnswer>()
