@@ -1,7 +1,9 @@
 """Tests for photo upload, delete, and proxy endpoints."""
 
+import itertools
 import threading
 import uuid
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from unittest.mock import MagicMock, patch
@@ -9,8 +11,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import QueuePool
+from sqlmodel import Session, select
 
+from api.db.models import User
 from api.dependencies import get_storage_service
 from api.services.storage import validation
 from api.services.storage.base import StorageService
@@ -19,8 +24,10 @@ from api.services.storage.exceptions import (
     StorageError,
     StorageUploadError,
 )
+from api.services.user_service import UserService
 from api.utils.stored_object import DEFAULT_CHUNK_SIZE, StoredObject
 from tests.integration.api.conftest import (
+    app_session,
     auth_header,
     build_test_app,
     delete_account,
@@ -43,9 +50,13 @@ def _image_bytes(width: int = 8, height: int = 8, image_format: str = "JPEG") ->
 
 
 VALID_JPEG_BYTES = _image_bytes()
+NEW_JPEG_BYTES = _image_bytes(16, 16)
+OTHER_JPEG_BYTES = _image_bytes(24, 24)
 
 # Invalid file (text pretending to be JPEG)
 INVALID_FILE_BYTES = b"This is not an image file"
+
+LOST = OperationalError("COMMIT", {}, Exception("connection lost"))
 
 # Object key the mocked storage returns for an upload.
 UPLOADED_KEY = "profiles/test/deadbeef0001.jpg"
@@ -76,6 +87,80 @@ def _stored_photo(
         len(VALID_JPEG_BYTES),
         chunk_size=chunk_size,
     )
+
+
+def _keep_in_memory(storage: MagicMock) -> dict[str, bytes]:
+    """Make the mocked storage keep its objects by key, and return them."""
+    objects: dict[str, bytes] = {}
+    numbers = itertools.count(1)
+
+    def upload(content: bytes, _content_type: str, _user_id: str) -> str:
+        key = f"profiles/test/{next(numbers):04d}.jpg"
+        objects[key] = content
+        return key
+
+    def read(key: str) -> StoredObject | None:
+        body = objects.get(key)
+        return None if body is None else StoredObject(BytesIO(body), "image/jpeg", len(body))
+
+    storage.upload.side_effect = upload
+    storage.delete.side_effect = lambda key: objects.pop(key, None)
+    storage.open.side_effect = read
+    return objects
+
+
+def _upload(client: TestClient, headers: dict[str, str], content: bytes = VALID_JPEG_BYTES):
+    """Post a photo and return the raw response."""
+    return client.post(
+        "/api/v1/users/me/photo",
+        headers=headers,
+        files={"file": ("photo.jpg", content, "image/jpeg")},
+    )
+
+
+def _stored_key(client: TestClient, email: str) -> str | None:
+    """Read the photo key that the account's row holds."""
+    with app_session(client) as session:
+        return session.exec(select(User.photo_url).where(User.email == email)).one()
+
+
+def _paused_once(call: Callable) -> tuple[Callable, threading.Event, threading.Event]:
+    """Wrap ``call`` so that its first call sets ``reached`` and waits for ``released``."""
+    reached, released = threading.Event(), threading.Event()
+
+    def paused(*args: object) -> object:
+        if not reached.is_set():
+            reached.set()
+            assert released.wait(timeout=20), "the test never released the paused call"
+        return call(*args)
+
+    return paused, reached, released
+
+
+def _while_held(
+    held: Callable, reached: threading.Event, released: threading.Event, meanwhile: Callable
+) -> tuple:
+    """Run ``meanwhile`` while ``held`` waits at its paused call, and return both results."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        try:
+            first = pool.submit(held)
+            assert reached.wait(timeout=20), "the first request never reached the paused call"
+            second = meanwhile()
+        finally:
+            released.set()
+        return first.result(timeout=20), second
+
+
+def _lost_commit(written: bool) -> Callable[[Session], None]:
+    """Stand in for ``Session.commit`` on a connection that drops before or after the write."""
+    commit = Session.commit
+
+    def lose(session: Session) -> None:
+        if written:
+            commit(session)
+        raise LOST
+
+    return lose
 
 
 @pytest.fixture
@@ -493,6 +578,101 @@ class TestPhotoUpload:
         mock_storage.delete.assert_called_once_with(new_key)
         assert mock_logger.warning.call_args.kwargs["extra"]["event"] == "photo_upload_account_gone"
 
+    @pytest.mark.parametrize(
+        ("broken_call", "error", "status_code", "served"),
+        [
+            ("upload", StorageUploadError("bucket error"), 503, VALID_JPEG_BYTES),
+            ("delete", StorageDeleteError("bucket error"), 200, NEW_JPEG_BYTES),
+        ],
+    )
+    def test_a_bucket_fault_during_a_replacement_leaves_a_photo_served(
+        self, client_with_mock_storage, broken_call, error, status_code, served
+    ):
+        """A refused upload keeps the old photo; an old object that stays fails nothing."""
+        # GIVEN an account with a photo
+        client, mock_storage = client_with_mock_storage
+        _keep_in_memory(mock_storage)
+        headers = auth_header(register_and_login(client, "bucket-fault@example.com"))
+        user_id = client.get("/api/v1/users/me", headers=headers).json()["id"]
+        _upload(client, headers)
+        getattr(mock_storage, broken_call).side_effect = error
+
+        # WHEN
+        response = _upload(client, headers, NEW_JPEG_BYTES)
+
+        # THEN
+        assert response.status_code == status_code
+        assert client.get(f"/api/v1/users/{user_id}/photo").content == served
+
+    @pytest.mark.parametrize(
+        ("written", "readable", "status_code", "left"),
+        [
+            (True, True, 200, [NEW_JPEG_BYTES]),
+            (False, True, 500, [VALID_JPEG_BYTES]),
+            (True, False, 500, [VALID_JPEG_BYTES, NEW_JPEG_BYTES]),
+        ],
+    )
+    def test_a_commit_that_raises_is_settled_by_the_row(
+        self, client_with_mock_storage, written, readable, status_code, left
+    ):
+        """The row decides what is deleted; a row that cannot be read keeps both objects."""
+        # GIVEN an account with a photo, and a commit that loses the connection
+        client, mock_storage = client_with_mock_storage
+        objects = _keep_in_memory(mock_storage)
+        email = "commit-raises@example.com"
+        headers = auth_header(register_and_login(client, email))
+        _upload(client, headers)
+        read_row, reads = UserService._lock_user, []
+
+        def read_or_lose(*args: object, **kwargs: bool) -> object:
+            reads.append(args)
+            if len(reads) > 1 and not readable:
+                raise LOST
+            return read_row(*args, **kwargs)
+
+        # WHEN
+        with (
+            patch.object(Session, "commit", _lost_commit(written)),
+            patch.object(UserService, "_lock_user", read_or_lose),
+        ):
+            quiet = TestClient(client.app, raise_server_exceptions=False)
+            response = _upload(quiet, headers, NEW_JPEG_BYTES)
+
+        # THEN
+        assert response.status_code == status_code
+        assert list(objects.values()) == left
+        assert _stored_key(client, email) in objects
+
+    @pytest.mark.parametrize(
+        ("held", "meanwhile"),
+        [("upload", "other upload"), ("upload", "removal"), ("removal", "upload")],
+    )
+    def test_overlapping_changes_leave_only_the_rows_object(
+        self, client_on_file_database, held, meanwhile
+    ):
+        """Whichever request ends last, no object is left that the row does not point at."""
+        # GIVEN an account with a photo
+        client, mock_storage = client_on_file_database
+        objects = _keep_in_memory(mock_storage)
+        email = "overlap@example.com"
+        headers = auth_header(register_and_login(client, email))
+        _upload(client, headers)
+        requests = {
+            "upload": lambda: _upload(client, headers, NEW_JPEG_BYTES),
+            "other upload": lambda: _upload(client, headers, OTHER_JPEG_BYTES),
+            "removal": lambda: client.delete("/api/v1/users/me/photo", headers=headers),
+        }
+        bucket_call = mock_storage.upload if held == "upload" else mock_storage.delete
+        bucket_call.side_effect, reached, released = _paused_once(bucket_call.side_effect)
+
+        # WHEN one request waits for the bucket while the other one runs from start to end
+        responses = _while_held(requests[held], reached, released, requests[meanwhile])
+
+        # THEN
+        assert [response.is_success for response in responses] == [True, True]
+        assert list(objects.values()) == [NEW_JPEG_BYTES]
+        assert list(objects) == [_stored_key(client, email)]
+
     def test_upload_photo_unauthorized(self, client_with_mock_storage):
         """Upload without an auth token returns 401."""
         # GIVEN
@@ -565,43 +745,51 @@ class TestPhotoDelete:
         assert profile.json()["photo_url"] is None
 
     def test_delete_photo_of_an_account_deleted_meanwhile(self, client_on_file_database):
-        """An account deleted while the bucket answers is still a 204, with no deletion record."""
-        # GIVEN a photo removal that waits for the bucket
-        client, mock_storage = client_on_file_database
+        """An account deleted while the removal runs is still a 204, with no deletion record."""
+        # GIVEN a photo removal that waits before it writes the row
+        client, _ = client_on_file_database
         token = register_and_login(client, "gone-mid-delete@example.com")
-        client.post(
-            "/api/v1/users/me/photo",
-            headers=auth_header(token),
-            files={"file": ("photo.jpg", VALID_JPEG_BYTES, "image/jpeg")},
-        )
-        reached, released = threading.Event(), threading.Event()
+        _upload(client, auth_header(token))
+        paused, reached, released = _paused_once(UserService.replace_photo_key)
 
-        def slow_first_delete(_key: str) -> None:
-            if not reached.is_set():
-                reached.set()
-                assert released.wait(timeout=20), "the test never let the removal go on"
-
-        mock_storage.delete.side_effect = slow_first_delete
-
-        # WHEN the account is deleted before the bucket answers
+        # WHEN the account is deleted before the row is written
         with (
             patch("api.routes.users.logger") as mock_logger,
-            ThreadPoolExecutor(max_workers=1) as pool,
+            patch.object(UserService, "replace_photo_key", paused),
         ):
-            try:
-                removal = pool.submit(
-                    client.delete, "/api/v1/users/me/photo", headers=auth_header(token)
-                )
-                assert reached.wait(timeout=20), "the removal never reached storage"
-                deletion = delete_account(client, token)
-            finally:
-                released.set()
-            response = removal.result(timeout=20)
+            response, deletion = _while_held(
+                lambda: client.delete("/api/v1/users/me/photo", headers=auth_header(token)),
+                reached,
+                released,
+                lambda: delete_account(client, token),
+            )
 
         # THEN
         assert deletion.status_code == 204
         assert response.status_code == 204
         mock_logger.info.assert_not_called()
+
+    def test_a_removal_that_was_written_but_raised_deletes_the_object(
+        self, client_with_mock_storage
+    ):
+        """The row no longer points at the photo, so the removal goes on to the bucket."""
+        # GIVEN
+        client, mock_storage = client_with_mock_storage
+        objects = _keep_in_memory(mock_storage)
+        headers = auth_header(register_and_login(client, "removal-raises@example.com"))
+        _upload(client, headers)
+
+        # WHEN
+        with (
+            patch("api.services.user_service.logger") as mock_logger,
+            patch.object(Session, "commit", _lost_commit(written=True)),
+        ):
+            response = client.delete("/api/v1/users/me/photo", headers=headers)
+
+        # THEN
+        assert response.status_code == 204
+        assert objects == {}
+        assert mock_logger.warning.call_args.kwargs["extra"]["event"] == "photo_key_commit_doubtful"
 
     def test_delete_photo_unauthorized(self, client_with_mock_storage):
         """Delete without an auth token returns 401."""
@@ -893,6 +1081,33 @@ class TestAccountDeletionRemovesPhoto:
         # THEN the photo object is removed from storage
         assert response.status_code == 204
         mock_storage.delete.assert_called_once_with(UPLOADED_KEY)
+
+    @pytest.mark.parametrize("had_photo", [False, True])
+    def test_an_upload_that_commits_during_the_deletion_leaves_no_object(
+        self, client_on_file_database, had_photo
+    ):
+        """A photo that reaches the row while the account is being erased is erased too."""
+        # GIVEN a deletion that waits just before it removes the row
+        client, mock_storage = client_on_file_database
+        objects = _keep_in_memory(mock_storage)
+        token = register_and_login(client, "upload-during-erasure@example.com")
+        if had_photo:
+            _upload(client, auth_header(token))
+        paused, reached, released = _paused_once(UserService.delete_user)
+
+        # WHEN an upload commits meanwhile
+        with patch.object(UserService, "delete_user", paused):
+            deletion, upload = _while_held(
+                lambda: delete_account(client, token),
+                reached,
+                released,
+                lambda: _upload(client, auth_header(token), NEW_JPEG_BYTES),
+            )
+
+        # THEN
+        assert upload.status_code == 200
+        assert deletion.status_code == 204
+        assert objects == {}
 
     def test_delete_account_without_photo_skips_storage(self, client_with_mock_storage):
         """Deleting an account that has no photo never calls storage."""

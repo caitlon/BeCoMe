@@ -31,8 +31,8 @@ def test_change_password_invalidates_cache(session):
     assert cache.get(user.id) is None
 
 
-def test_update_photo_url_invalidates_cache(session):
-    """update_photo_url drops the cached snapshot after the photo key is updated."""
+def test_replace_photo_key_invalidates_cache(session):
+    """replace_photo_key drops the cached snapshot after the photo key is updated."""
     cache = InMemoryUserCache()
     service = UserService(session, user_cache=cache)
     user = service.create_user(
@@ -40,7 +40,7 @@ def test_update_photo_url_invalidates_cache(session):
     )
     cache.set(CachedUserData.from_user(user), ttl_seconds=60)
 
-    service.update_photo_url(user, "some/key.jpg")
+    service.replace_photo_key(user.id, "some/key.jpg")
 
     assert cache.get(user.id) is None
 
