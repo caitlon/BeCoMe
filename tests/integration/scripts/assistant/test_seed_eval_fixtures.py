@@ -5,8 +5,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Session, select
 
 from api.auth.password import verify_password
 from api.config import Environment, Settings
@@ -14,6 +13,7 @@ from api.data.example_project import EXAMPLE_EXPERTS
 from api.db.models import ExpertOpinion, Project, User
 from examples.utils.data_loading import load_data_from_txt
 from src.calculators.become_calculator import BeCoMeCalculator
+from tests.shared.database import sqlite_engine
 from tests.shared.helpers import insert_demo_experts
 from tests.shared.scripts import load_script
 
@@ -43,14 +43,8 @@ def _row_counts(session: Session) -> list[int]:
 @pytest.fixture
 def engine():
     """In-memory SQLite engine with all tables created and no demo pool."""
-    eng = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    SQLModel.metadata.create_all(eng)
-    yield eng
-    eng.dispose()
+    with sqlite_engine() as eng:
+        yield eng
 
 
 @pytest.fixture

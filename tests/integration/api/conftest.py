@@ -14,21 +14,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pytest_postgresql import factories
 from slowapi.errors import RateLimitExceeded
-from sqlalchemy import event
-from sqlalchemy.pool import StaticPool
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from api.config import get_settings
-from api.db.models import (  # noqa: F401 - models required for SQLModel.metadata.create_all
-    CalculationResult,
-    EmailVerificationToken,
-    ExpertOpinion,
-    Invitation,
-    PasswordResetToken,
-    Project,
-    ProjectMember,
-    User,
-)
+from api.db.models import User
 from api.db.session import get_session
 from api.db.utils import utc_now
 from api.dependencies import get_email_address_policy
@@ -43,6 +32,7 @@ from api.services.email_verification_service import EmailVerificationService, Pe
 from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
 from tests import api_answer_guard
+from tests.shared.database import sqlite_engine
 from tests.shared.helpers import (  # noqa: F401
     DEFAULT_TEST_PASSWORD,
     auth_header,
@@ -353,32 +343,9 @@ def submit_opinion(
 
 @pytest.fixture
 def test_engine():
-    """Create in-memory SQLite engine for testing.
-
-    Uses yield to ensure proper cleanup with engine.dispose()
-    to avoid ResourceWarning about unclosed database connections.
-    """
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-
-    # SQLite ignores foreign keys unless each connection asks for them, so without this
-    # the ondelete rules declared on the models are decorative here: a broken CASCADE or
-    # a missing RESTRICT stays green on this tier and only fails on Postgres. The pragma
-    # is set on connect rather than once, because the flag is per connection; StaticPool
-    # hands out a single one, so this fires once in practice. Registered before
-    # create_all so the connection that builds the schema is already enforcing.
-    @event.listens_for(engine, "connect")
-    def _enforce_foreign_keys(dbapi_connection, _connection_record):
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
-
-    SQLModel.metadata.create_all(engine)
-    yield engine
-    engine.dispose()
+    """In-memory SQLite engine with the tables created and foreign keys enforced."""
+    with sqlite_engine() as engine:
+        yield engine
 
 
 @pytest.fixture

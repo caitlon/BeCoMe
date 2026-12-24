@@ -5,8 +5,8 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlalchemy import text
+from sqlmodel import Session, select
 
 from api.auth.password import hash_password, verify_password
 from api.db.models import PasswordResetToken, User
@@ -24,20 +24,6 @@ def _hash(raw: str) -> str:
 def _token_from_url(url: str) -> str:
     """Extract the raw token from a reset URL (the part after ``token=``)."""
     return url.split("token=")[1]
-
-
-@pytest.fixture
-def session():
-    """In-memory SQLite session with all tables created."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as db_session:
-        yield db_session
-    engine.dispose()
 
 
 def _make_user(session: Session, email: str = "user@example.com", verified: bool = False) -> User:
@@ -283,7 +269,8 @@ class TestResetPassword:
         WHEN the password reset is attempted
         THEN InvalidResetTokenError is raised
         """
-        # GIVEN: a token row pointing at a user id that was never created
+        # GIVEN a row the foreign key refuses: an account deleted after its token was read
+        session.exec(text("PRAGMA foreign_keys=OFF"))
         raw = "orphan-token-value"
         session.add(
             PasswordResetToken(

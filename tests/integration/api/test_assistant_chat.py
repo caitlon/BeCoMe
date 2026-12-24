@@ -30,10 +30,9 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGenerationChunk
 from pydantic import Field
-from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.pool import QueuePool, StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlalchemy.pool import QueuePool
+from sqlmodel import Session
 
 from api.assistant import deps
 from api.assistant.agent import tracing
@@ -69,6 +68,7 @@ from tests.shared.assistant_fakes import (
     StaticDocsRetriever,
     ToolEchoingModel,
 )
+from tests.shared.database import sqlite_engine
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, captured_log_records
 
 CHAT = "/api/v1/assistant/chat"
@@ -2586,23 +2586,19 @@ class TestGetAssistantUser:
             read correctly without beginning another one
         """
         # GIVEN
-        engine = create_engine(
-            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-        )
-        SQLModel.metadata.create_all(engine)
-        stored = User(
-            email="lookup@example.com",
-            hashed_password="not-a-real-hash",  # pragma: allowlist secret
-            first_name="Lookup",
-            last_name="Caller",
-        )
-        with Session(engine) as seeding:
-            seeding.add(stored)
-            seeding.commit()
-            user_id = stored.id
-        token = create_access_token(user_id)
+        with sqlite_engine() as engine:
+            stored = User(
+                email="lookup@example.com",
+                hashed_password="not-a-real-hash",  # pragma: allowlist secret
+                first_name="Lookup",
+                last_name="Caller",
+            )
+            with Session(engine) as seeding:
+                seeding.add(stored)
+                seeding.commit()
+                user_id = stored.id
+            token = create_access_token(user_id)
 
-        try:
             with Session(engine) as session:
                 # WHEN
                 user = asyncio.run(
@@ -2613,8 +2609,6 @@ class TestGetAssistantUser:
                 released = not session.in_transaction()
                 fields = (user.id, user.email, user.first_name, user.last_name)
                 still_released = not session.in_transaction()
-        finally:
-            engine.dispose()
 
         # THEN
         assert released
@@ -2637,35 +2631,25 @@ class TestTurnsOnAOneConnectionPool:
         THEN both are answered with 200, so neither turn held the connection while it ran
         """
         # GIVEN
-        engine = create_engine(
+        with sqlite_engine(
             f"sqlite:///{tmp_path / 'pool.db'}",
-            connect_args={"check_same_thread": False},
             poolclass=QueuePool,
             pool_size=1,
             max_overflow=0,
             pool_timeout=2,
-        )
+        ) as engine:
+            app = create_test_app()
 
-        @event.listens_for(engine, "connect")
-        def _enforce_foreign_keys(dbapi_connection, _connection_record):
-            cursor = dbapi_connection.cursor()
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.close()
+            def pooled_session():
+                with Session(engine) as session:
+                    yield session
 
-        SQLModel.metadata.create_all(engine)
-        app = create_test_app()
+            app.dependency_overrides[get_session] = pooled_session
+            retriever = _BarrierRetriever()
+            app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
+            model = _scripted("first answer", "second answer")
+            app.dependency_overrides[deps.get_answer_model] = lambda: model
 
-        def pooled_session():
-            with Session(engine) as session:
-                yield session
-
-        app.dependency_overrides[get_session] = pooled_session
-        retriever = _BarrierRetriever()
-        app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
-        model = _scripted("first answer", "second answer")
-        app.dependency_overrides[deps.get_answer_model] = lambda: model
-
-        try:
             with TestClient(app) as client:
                 tokens = [
                     register_and_login(client, "pool-one@example.com"),
@@ -2680,8 +2664,6 @@ class TestTurnsOnAOneConnectionPool:
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     futures = [pool.submit(send, token) for token in tokens]
                     responses = [future.result(timeout=30) for future in futures]
-        finally:
-            engine.dispose()
 
         # THEN
         assert [response.status_code for response in responses] == [200, 200]
