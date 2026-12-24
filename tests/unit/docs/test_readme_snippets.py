@@ -28,7 +28,7 @@ def test_the_snippets_run_and_print_what_they_state():
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             exec(compile(code, str(README), "exec"), namespace)  # noqa: S102 - our own page
-        comments = re.findall(r"^\s*print\(.*\)(?:  # (.*))?$", code, re.MULTILINE)
+        comments = re.findall(r"^\s*print\(.*?\)(?:  # (.*))?$", code, re.MULTILINE)
         printed = output.getvalue().splitlines()
         values += [(c.strip('"'), p) for c, p in zip(comments, printed, strict=True) if c]
 
