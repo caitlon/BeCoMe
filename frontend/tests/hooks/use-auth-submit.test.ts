@@ -23,7 +23,6 @@ import {
   ServerError,
   RateLimitError,
   UnauthorizedError,
-  INVALID_CREDENTIALS_CODE,
 } from '@/lib/errors';
 
 const messages = {
@@ -158,7 +157,7 @@ describe('useAuthSubmit', () => {
     const action = vi
       .fn()
       .mockRejectedValue(
-        new UnauthorizedError('Incorrect email or password (server wording)', INVALID_CREDENTIALS_CODE)
+        new UnauthorizedError('Incorrect email or password (server wording)', 'invalid_credentials')
       );
 
     const { result } = renderHook(() => useAuthSubmit(messages), { wrapper: i18nWrapper });
