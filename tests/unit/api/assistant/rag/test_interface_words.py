@@ -62,8 +62,9 @@ class TestInterfaceWords:
         [
             ("Co znamená úroveň spolehlivosti?", ["Confidence"]),
             ("co znamena uroven spolehlivosti", ["Confidence"]),
-            ("Je střední spolehlivost dobrá?", ["Confidence", "Moderate"]),
-            ("Proč je spolehlivost Střední?", ["Confidence", "Moderate"]),
+            ("Co znamená vysoká spolehlivost u výsledku?", ["Confidence"]),
+            ("Je střední spolehlivost dobrá?", ["Confidence", "Moderate Confidence"]),
+            ("Proč je spolehlivost Střední?", ["Confidence", "Moderate Confidence"]),
             ("Co znamená verdikt shody?", ["Agreement verdict"]),
             ("Je panel ve shodě?", ["Agreement verdict"]),
             ("Co ukazuje graf Rozložení?", ["Landscape"]),
