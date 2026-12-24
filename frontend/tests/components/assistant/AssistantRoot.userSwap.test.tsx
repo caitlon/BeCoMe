@@ -19,6 +19,7 @@ vi.mock('@/lib/api', () => ({
   api: {
     getCurrentUser: (...args: unknown[]) => mockGetCurrentUser(...args),
     setOnSessionExpired: () => undefined,
+    sessionChanged: () => undefined,
     login: vi.fn().mockResolvedValue({ access_token: 't', token_type: 'bearer' }),
     logout: vi.fn(),
   },
