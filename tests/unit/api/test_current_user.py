@@ -143,7 +143,6 @@ class TestGetCurrentTokenPayload:
 
         # THEN
         assert payload.user_id == user_id
-        assert payload.token_type == "access"
         assert payload.jti is not None
 
     def test_raises_401_for_invalid_token(self, store):

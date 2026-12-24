@@ -41,6 +41,7 @@ api/
 │   ├── revocation_store.py # Token revocation store (in-memory / Redis)
 │   ├── login_throttle.py   # Lockouts: failed logins, activation guesses, current-password checks
 │   ├── email_throttle.py   # Per-address cooldown for reset and activation emails
+│   ├── identifier_digest.py # Digest both throttles use as a store key, never logged
 │   └── logging.py          # Auth event logging
 ├── db/                 # Database layer
 │   ├── models.py           # SQLModel entities
@@ -101,6 +102,7 @@ api/
 ├── exceptions.py       # API exception hierarchy
 ├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
 ├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
+├── redis_timeouts.py   # Connect and read timeouts every Redis client takes
 ├── error_hooks.py      # Loop, thread and unraisable-exception handlers that log the type, never the message
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```

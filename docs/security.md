@@ -889,9 +889,10 @@ same periods, and `frontend/tests/pages/Privacy.test.tsx` pins its wording to th
 this page or [`data-location.md`](data-location.md), so a change of period means editing all
 three.
 
-Two specific traps are worth naming. First, `_digest()` in `api/auth/login_throttle.py`,
-`api/auth/email_throttle.py` and `api/assistant/rate_limit.py` is a **plain, unkeyed** SHA-256 of
-the identifier. It exists to key the store, not to reach a log. Writing it out would rebuild
+Two specific traps are worth naming. First, the digest that `api/auth/login_throttle.py` and
+`api/auth/email_throttle.py` share (`api/auth/identifier_digest.py`), like the one in
+`api/assistant/rate_limit.py`, is a **plain, unkeyed** SHA-256 of the identifier. It exists to
+key the store, not to reach a log. Writing it out would rebuild
 exactly the oracle the key in `hash_email` prevents, so no record in those modules names the
 account. That covers the traceback too: redis-py writes the text of a failed pipeline command, key
 included, into the error's message. A log traceback prints only the class of the error, and the

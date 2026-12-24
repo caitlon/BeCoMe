@@ -80,11 +80,9 @@ class TokenPair:
 
     access_token: str
     refresh_token: str
-    # An OAuth2 scheme name, not a credential.
-    token_type: str = "bearer"  # noqa: S105
-    expires_in: int = 0  # Access token lifetime in seconds
-    jti: str = ""  # Shared jti of this access/refresh pair
-    sid: str = ""  # Session id shared across the whole rotation family
+    expires_in: int  # Access token lifetime in seconds
+    jti: str  # Shared jti of this access/refresh pair
+    sid: str  # Session id shared across the whole rotation family
 
 
 @dataclass(frozen=True)
@@ -93,9 +91,7 @@ class TokenPayload:
 
     user_id: UUID
     jti: str
-    token_type: str
-    exp: datetime
-    sid: str = ""  # Session id, empty for legacy tokens minted before sessions
+    sid: str  # Session id, empty for legacy tokens minted before sessions
 
 
 def create_access_token(user_id: UUID, sid: str | None = None, jti: str | None = None) -> str:
@@ -268,16 +264,7 @@ def decode_token(token: str, expected_type: str, store: RevocationStore) -> Toke
                 user_id=str(user_id),
             )
 
-        # exp is guaranteed by PyJWT with require=["exp"]
-        exp_datetime = datetime.fromtimestamp(payload["exp"], tz=UTC)
-
-        return TokenPayload(
-            user_id=user_id,
-            jti=jti,
-            token_type=token_type,
-            exp=exp_datetime,
-            sid=sid or "",
-        )
+        return TokenPayload(user_id=user_id, jti=jti, sid=sid or "")
     except InvalidTokenError as e:
         raise _reject(
             _undecodable_reason(e), "Invalid or expired token", expected_type=expected_type
@@ -305,7 +292,7 @@ def decode_refresh_token(token: str, store: RevocationStore) -> TokenPayload:
 
     :param token: JWT token string
     :param store: Revocation store consulted for the token's JTI
-    :return: TokenPayload with user_id, jti, and exp
+    :return: TokenPayload with user_id, jti, and sid
     :raises TokenError: If token is invalid, expired, or revoked
     """
     return decode_token(token, "refresh", store)

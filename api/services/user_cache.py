@@ -16,6 +16,7 @@ import redis
 from api.config import get_settings
 from api.db.models import User
 from api.db.utils import ensure_utc
+from api.redis_timeouts import REDIS_TIMEOUTS
 
 logger = logging.getLogger("api.service.user_cache")
 
@@ -312,6 +313,6 @@ def get_user_cache() -> UserCacheStore:
     """
     settings = get_settings()
     if settings.redis_url:
-        client = redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
+        client = redis.from_url(settings.redis_url, **REDIS_TIMEOUTS)
         return RedisUserCache(client)
     return InMemoryUserCache()
