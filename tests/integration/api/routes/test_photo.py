@@ -1233,7 +1233,7 @@ class TestAccountDeletionRemovesPhoto:
 
     @pytest.mark.parametrize("broken", ["list_objects_v2", "delete_objects"])
     def test_a_storage_failure_does_not_stop_the_deletion(self, client_with_bucket, broken):
-        """The account goes even when the bucket cannot be listed or emptied, and so does its photo."""
+        """The account and its photo go even when the bucket cannot be listed or emptied."""
         # GIVEN
         client, bucket = client_with_bucket
         token = register_and_login(client, "bucket-down@example.com")
