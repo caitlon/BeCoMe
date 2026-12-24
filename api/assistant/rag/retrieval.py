@@ -529,7 +529,7 @@ class DocsRetriever:
     )
     _TRANSLATE_WITH_NAMES_PROMPT = (
         "Translate the following text to English. It is a question about an app for group "
-        "decisions. On its result page {names}: use these English names where the text means "
+        "decisions. On its pages {names}: use these English names where the text means "
         "them, in any form of the Czech word. Reply with only the translation:\n\n{query}"
     )
 

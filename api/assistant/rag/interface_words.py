@@ -32,31 +32,40 @@ class InterfaceWord:
 
 
 INTERFACE_WORDS: tuple[InterfaceWord, ...] = (
-    InterfaceWord("projects:detail.confidence", "Spolehlivost", "Confidence", r"spolehlivost"),
+    # The reliability of an application or a server keeps its plain translation.
+    InterfaceWord(
+        "projects:detail.confidence",
+        "Spolehlivost",
+        "Confidence",
+        r"spolehlivost\w*\b(?! (?:aplikac|server|softwar|system|databaz|sluz|zaloh))",
+    ),
     # "Stredni hodnota" is a mean and "rozlozeni nazoru" a distribution, so these two words count
     # only beside the ones that make them labels.
     InterfaceWord(
         "projects:detail.confidenceLevel.moderate",
         "Střední",
         "Moderate",
-        r"stredni\w* (?:urov|spolehlivost|shod)",
+        r"stredni\w* (?:urov|spolehlivost|shod)|(?:urov|spolehlivost)\w* stredni",
     ),
     InterfaceWord(
-        "projects:detail.likertVerdict.title", "Verdikt shody", "Agreement verdict", r"shod"
+        "projects:detail.likertVerdict.title",
+        "Verdikt shody",
+        "Agreement verdict",
+        r"shod(?:a|y|u|e|ou)\b(?! okolnost)",
     ),
     InterfaceWord(
         "projects:detail.vizTab.landscape",
         "Rozložení",
         "Landscape",
-        r"(?:graf\w*|zobrazeni\w*|pohled\w*|zalozk\w*) rozlozeni",
+        r"(?:graf|zobrazeni|pohled|zaloz(?:k|c|ek))\w* \W?rozlozeni",
     ),
     InterfaceWord(
         "projects:detail.supportingCalcs",
         "Pomocné výpočty",
         "Supporting calculations",
-        r"pomocn\w+ vypoct",
+        r"pomocn\w+ vypoc(?:t|et)",
     ),
-    InterfaceWord("projects:card.exampleBadge", "Ukázka", "Example", r"ukazk"),
+    InterfaceWord("projects:card.exampleBadge", "Ukázka", "Example", r"ukaz(?:k|c|ek)"),
 )
 
 

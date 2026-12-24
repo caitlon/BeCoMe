@@ -63,10 +63,16 @@ class TestInterfaceWords:
             ("Co znamená úroveň spolehlivosti?", ["Confidence"]),
             ("co znamena uroven spolehlivosti", ["Confidence"]),
             ("Je střední spolehlivost dobrá?", ["Confidence", "Moderate"]),
+            ("Proč je spolehlivost Střední?", ["Confidence", "Moderate"]),
             ("Co znamená verdikt shody?", ["Agreement verdict"]),
+            ("Je panel ve shodě?", ["Agreement verdict"]),
             ("Co ukazuje graf Rozložení?", ["Landscape"]),
+            ("Co je na záložce \u201eRozložení\u201c?", ["Landscape"]),
             ("Co jsou pomocné výpočty?", ["Supporting calculations"]),
+            ("Co je pomocný výpočet?", ["Supporting calculations"]),
             ("K čemu je ukázkový projekt?", ["Example"]),
+            ("Co je v ukázce?", ["Example"]),
+            ("Kolik ukázek mám?", ["Example"]),
         ],
     )
     def test_a_question_with_a_label_finds_it_in_any_case_ending(
@@ -84,7 +90,9 @@ class TestInterfaceWords:
         [
             "Jaká je střední hodnota názorů?",
             "Jaké je rozložení názorů?",
+            "Jak je zajištěna spolehlivost aplikace?",
             "Proč je v panelu neshoda?",
+            "Proč se experti shodli shodou okolností?",
             "Jak pozvu experty?",
         ],
     )
