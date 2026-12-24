@@ -19,7 +19,6 @@ vi.mock('@/contexts/AuthContext', () => ({
       first_name: 'John',
       last_name: 'Doe',
       photo_url: null,
-      created_at: '2024-01-01T00:00:00Z',
     },
     isLoading: false,
     isAuthenticated: true,

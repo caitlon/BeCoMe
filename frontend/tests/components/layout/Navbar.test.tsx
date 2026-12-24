@@ -12,9 +12,8 @@ const { mockUser, mockLogout, mockPathname } = vi.hoisted(() => ({
     id: 'user-1',
     email: 'john@example.com',
     first_name: 'John',
-    last_name: 'Doe' as string | null,
+    last_name: 'Doe',
     photo_url: null as string | null,
-    created_at: '2024-01-01T00:00:00Z',
   },
   mockLogout: vi.fn(),
   mockPathname: { value: '/' },
@@ -198,7 +197,7 @@ describe('Navbar - Long user name', () => {
   });
 
   it('leaves no trailing space in the text or the title when there is no last name', () => {
-    mockUser.last_name = null;
+    mockUser.last_name = '';
     render(<Navbar />);
 
     const name = screen.getByTitle(longName.first);

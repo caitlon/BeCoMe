@@ -9,6 +9,7 @@ import {
   Invitation,
   Member,
   ProjectInvitation,
+  SentInvitation,
   ProjectDisposition,
   CreateProjectInput,
   UpdateProjectInput,
@@ -719,8 +720,8 @@ class ApiClient {
   }
 
   // Invitations
-  async inviteExpert(projectId: string, email: string): Promise<Invitation> {
-    return this.request<Invitation>(`/projects/${projectId}/invite`, {
+  async inviteExpert(projectId: string, email: string): Promise<SentInvitation> {
+    return this.request<SentInvitation>(`/projects/${projectId}/invite`, {
       method: 'POST',
       body: JSON.stringify({ email }),
     });
@@ -730,8 +731,8 @@ class ApiClient {
     return this.request<Invitation[]>('/invitations');
   }
 
-  async acceptInvitation(invitationId: string): Promise<Project> {
-    return this.request<Project>(`/invitations/${invitationId}/accept`, {
+  async acceptInvitation(invitationId: string): Promise<Member> {
+    return this.request<Member>(`/invitations/${invitationId}/accept`, {
       method: 'POST',
     });
   }
