@@ -2,8 +2,8 @@
 
 The tests of the verdict (``TestGrowthLimit``, ``TestFloor``, ``TestBestOfThree``,
 ``TestExtraRounds``, ``TestInterleaving`` and ``TestBackstop``) script the thread clock so that
-each rule is pinned alone: the test hands the check the exact times of its rounds (short, full,
-short, full, ...), and the ``run`` it passes moves the clock on by the time of that run. A reader
+each rule is pinned alone: the test hands the check the exact times of its short runs and of its
+full runs, and the ``run`` it passes moves the clock on by the next time of that size. A reader
 that does not run between the two clock reads therefore measures nothing, and the just-over cases
 fail. The tests of the verdict on real readers (``TestRealReaders``), of the clock (``TestClock``),
 of the collector (``TestCollectorState``) and of the size guard (``TestSizeGuard``) use the real
@@ -21,8 +21,8 @@ from tests.shared.timing import assert_linear_time
 
 # The full size of the scripted cases: the short text has 100 characters, the full one 1600.
 _SIZE = 1600
-# The most rounds a check runs before it fails.
-_MAX_ROUNDS = 12
+# More times of each size than any check asks for: twelve rounds and two short runs more.
+_MOST_RUNS = 14
 
 
 def _text(size: int) -> str:
@@ -30,22 +30,22 @@ def _text(size: int) -> str:
 
 
 def _script_clock(
-    monkeypatch: pytest.MonkeyPatch, durations: Sequence[float]
+    monkeypatch: pytest.MonkeyPatch, short: Sequence[float], full: Sequence[float]
 ) -> tuple[Callable[[str], None], list[int]]:
     """Script the thread clock and return the ``run`` that drives it, with the lengths it saw.
 
-    The clock stands still until ``run`` is called, and each call moves it on by the next
-    duration. Only a clock read before a call and one after it can tell the duration, so a read
-    that falls outside the call sees no time pass.
+    The clock stands still until ``run`` is called, and each call moves it on by the next time of
+    the size of its text. Only a clock read before a call and one after it can tell the duration,
+    so a read that falls outside the call sees no time pass.
     """
     now = 0.0
-    pending = iter(durations)
+    pending = {False: iter(short), True: iter(full)}
     lengths: list[int] = []
 
     def run(text: str) -> None:
         nonlocal now
         lengths.append(len(text))
-        now += next(pending)
+        now += next(pending[len(text) > _SIZE // 2])
 
     monkeypatch.setattr(time, "thread_time", lambda: now)
     return run, lengths
@@ -60,13 +60,12 @@ def _check(
 ) -> list[int]:
     """Run the check on scripted times and return the length of the text of each run.
 
-    The last time of each size repeats up to the most rounds a check runs. ``lengths`` receives
+    The last time of each size repeats as often as a check can ask for it. ``lengths`` receives
     the same lengths, for a caller whose check raises.
     """
-    durations = [
-        times[min(i, len(times) - 1)] for i in range(_MAX_ROUNDS) for times in (short, full)
-    ]
-    run, seen = _script_clock(monkeypatch, durations)
+    run, seen = _script_clock(
+        monkeypatch, *([*times, *[times[-1]] * _MOST_RUNS] for times in (short, full))
+    )
     try:
         assert_linear_time(build, _SIZE, run)
     finally:
@@ -155,19 +154,26 @@ class TestFloor:
 
 
 class TestBestOfThree:
-    """The shortest of the three times of each size counts."""
+    """The shortest time of each size counts, and there are at least three short ones."""
 
-    @pytest.mark.parametrize("fast", [0, 1, 2])
-    def test_two_slow_full_runs_do_not_fail_the_check(self, monkeypatch, fast):
+    @pytest.mark.parametrize(
+        ("fast", "expected"),
+        [
+            pytest.param(0, [100, 1600, 100, 100], id="first"),
+            pytest.param(1, [100, 1600, 100, 1600, 100], id="second"),
+            pytest.param(2, [100, 1600, 100, 1600, 100, 1600], id="third"),
+        ],
+    )
+    def test_slow_full_runs_do_not_fail_the_check(self, monkeypatch, fast, expected):
         """
-        GIVEN three full runs of which one, in any position, is fast and two are far too slow
+        GIVEN full runs that are far too slow until the first, second or third one
         WHEN the growth is checked
-        THEN the check passes after three rounds, because the fastest full time counts
+        THEN the check passes with that full run and three short ones, because the fastest full
+            time counts
         """
-        full = [2.0, 2.0, 2.0]
-        full[fast] = 0.16
+        full = [2.0] * fast + [0.16, 2.0]
 
-        assert len(_check(monkeypatch, [0.01], full)) == 6
+        assert _check(monkeypatch, [0.01], full) == expected
 
     @pytest.mark.parametrize("fast", [0, 1, 2])
     def test_two_slow_short_runs_do_not_hide_growth(self, monkeypatch, fast):
@@ -259,17 +265,30 @@ class TestExtraRounds:
 
 
 class TestInterleaving:
-    """The two sizes are run in turn, so a slow spell of the machine hits both."""
+    """Short runs stand on both sides of a full one, so a slow spell of the machine hits both."""
 
-    def test_the_runs_alternate_between_the_short_and_the_full_text(self, monkeypatch):
+    def test_the_full_text_is_read_once_between_three_short_runs(self, monkeypatch):
         """
-        GIVEN a check that passes
+        GIVEN a check whose first full run is within the limit
         WHEN the growth is checked
-        THEN the reader saw the short and the full text in turn, three times each
+        THEN the reader saw the full text once, after one short run and before two more
         """
         lengths = _check(monkeypatch, [0.01], [0.16])
 
-        assert lengths == [100, 1600, 100, 1600, 100, 1600]
+        assert lengths == [100, 1600, 100, 100]
+
+    def test_growth_that_a_later_short_run_shows_starts_further_rounds(self, monkeypatch):
+        """
+        GIVEN a slow first short run that hides the growth, and fast ones after it
+        WHEN the growth is checked
+        THEN the check goes on in rounds of a short and a full run, and fails after twelve
+        """
+        lengths: list[int] = []
+
+        with pytest.raises(AssertionError, match="against"):
+            _check(monkeypatch, [0.03, 0.01], [0.7], lengths=lengths)
+
+        assert lengths == [100, 1600, 100] + [100, 1600] * 11
 
 
 class TestBackstop:
@@ -354,7 +373,7 @@ class TestSizeGuard:
 
         assert_linear_time(_text, 16, lambda text: lengths.append(len(text)))
 
-        assert lengths == [1, 16] * 3
+        assert lengths == [1, 16, 1, 1]
 
 
 def _linear(text: str) -> None:
@@ -514,8 +533,8 @@ class TestCollectorState:
         """
         GIVEN the cyclic collector is off, so that no automatic collection can interleave
         WHEN a reader is checked, and every collection, clock read and run is recorded in order
-        THEN a full (generation 2) collection starts before each of the six runs, outside the
-            two clock reads that time it
+        THEN a full (generation 2) collection starts once before the check, and once before each
+            of the four runs, outside the two clock reads that time it
         """
         gc.disable()
         events: list[tuple[str, int | None]] = []
@@ -540,4 +559,35 @@ class TestCollectorState:
         finally:
             gc.callbacks.remove(on_collection)
 
-        assert events == [("start", 2), ("clock", None), ("run", None), ("clock", None)] * 6
+        timed_run = [("start", 2), ("clock", None), ("run", None), ("clock", None)]
+        assert events == [("start", 2), *timed_run * 4]
+
+    def test_the_heap_is_collected_before_it_is_frozen(self, monkeypatch):
+        """
+        GIVEN a collector that records its calls instead of running
+        WHEN a reader is checked
+        THEN the first two calls collect and then freeze, or garbage would stay for the process
+        """
+        calls: list[str] = []
+        monkeypatch.setattr(gc, "collect", lambda: calls.append("collect"))
+        monkeypatch.setattr(gc, "freeze", lambda: calls.append("freeze"))
+
+        assert_linear_time(_text, 40, len)
+
+        assert calls == ["collect", "freeze", *["collect"] * 4]
+
+    def test_what_was_there_before_the_check_is_not_walked_before_each_run(self):
+        """
+        GIVEN an object the collector tracks
+        WHEN a reader is checked, and each run lists the objects a collection would walk
+        THEN the object is not among them, in any run
+        """
+        there_before: list[object] = [[]]
+        walked = []
+
+        def run(text: str) -> None:
+            walked.append(any(tracked is there_before for tracked in gc.get_objects()))
+
+        assert_linear_time(_text, 40, run)
+
+        assert walked == [False] * 4

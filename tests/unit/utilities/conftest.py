@@ -2,31 +2,14 @@
 
 import pytest
 
-from src.calculators.become_calculator import BeCoMeCalculator
 from src.models.expert_opinion import ExpertOpinion
-from src.models.fuzzy_number import FuzzyTriangleNumber
-
-
-@pytest.fixture(scope="class")
-def calculator() -> BeCoMeCalculator:
-    """Provide a BeCoMeCalculator instance for tests.
-
-    :return: BeCoMeCalculator instance for performing calculations
-    """
-    return BeCoMeCalculator()
+from tests.shared.opinions import make_opinions
 
 
 @pytest.fixture
 def sample_three_opinions() -> list[ExpertOpinion]:
-    """Provide standard 3-expert opinions for display tests.
-
-    :return: List of 3 ExpertOpinion objects
-    """
-    return [
-        ExpertOpinion(expert_id="E1", opinion=FuzzyTriangleNumber(10.0, 20.0, 30.0)),
-        ExpertOpinion(expert_id="E2", opinion=FuzzyTriangleNumber(15.0, 25.0, 35.0)),
-        ExpertOpinion(expert_id="E3", opinion=FuzzyTriangleNumber(20.0, 30.0, 40.0)),
-    ]
+    """Provide standard 3-expert opinions for display tests."""
+    return make_opinions((10.0, 20.0, 30.0), (15.0, 25.0, 35.0), (20.0, 30.0, 40.0))
 
 
 @pytest.fixture
@@ -45,19 +28,10 @@ def opinions_factory():
         """
         if is_likert:
             values = [25.0 * (i + 1) for i in range(num_experts)]
-            return [
-                ExpertOpinion(expert_id=f"E{i + 1}", opinion=FuzzyTriangleNumber(v, v, v))
-                for i, v in enumerate(values)
-            ]
+            return make_opinions(*((v, v, v) for v in values))
         else:
-            return [
-                ExpertOpinion(
-                    expert_id=f"E{i + 1}",
-                    opinion=FuzzyTriangleNumber(
-                        lower_bound=10.0 * (i + 1), peak=20.0 * (i + 1), upper_bound=30.0 * (i + 1)
-                    ),
-                )
-                for i in range(num_experts)
-            ]
+            return make_opinions(
+                *((10.0 * (i + 1), 20.0 * (i + 1), 30.0 * (i + 1)) for i in range(num_experts))
+            )
 
     return _create_opinions

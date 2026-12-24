@@ -2,48 +2,21 @@
 
 import pytest
 
-from src.models.expert_opinion import ExpertOpinion
-from src.models.fuzzy_number import FuzzyTriangleNumber
+from tests.shared.opinions import make_opinions
 
 
 @pytest.fixture
 def three_experts_for_sorting():
-    """Provide unsorted opinions for testing centroid sorting.
-
-    :return: List of 3 ExpertOpinion instances in unsorted order
-    """
-    return [
-        ExpertOpinion(
-            expert_id="E3",
-            opinion=FuzzyTriangleNumber(lower_bound=10.0, peak=15.0, upper_bound=20.0),
-        ),
-        ExpertOpinion(
-            expert_id="E1",
-            opinion=FuzzyTriangleNumber(lower_bound=1.0, peak=2.0, upper_bound=3.0),
-        ),
-        ExpertOpinion(
-            expert_id="E2",
-            opinion=FuzzyTriangleNumber(lower_bound=5.0, peak=10.0, upper_bound=15.0),
-        ),
-    ]
+    """Provide unsorted opinions for testing centroid sorting."""
+    return make_opinions(
+        (10.0, 15.0, 20.0), (1.0, 2.0, 3.0), (5.0, 10.0, 15.0), ids=["E3", "E1", "E2"]
+    )
 
 
 @pytest.fixture
 def two_experts_for_immutability_test():
-    """Provide opinions for testing sort immutability.
-
-    :return: List of 2 ExpertOpinion instances in unsorted order
-    """
-    return [
-        ExpertOpinion(
-            expert_id="E2",
-            opinion=FuzzyTriangleNumber(lower_bound=10.0, peak=15.0, upper_bound=20.0),
-        ),
-        ExpertOpinion(
-            expert_id="E1",
-            opinion=FuzzyTriangleNumber(lower_bound=1.0, peak=2.0, upper_bound=3.0),
-        ),
-    ]
+    """Provide opinions for testing sort immutability."""
+    return make_opinions((10.0, 15.0, 20.0), (1.0, 2.0, 3.0), ids=["E2", "E1"])
 
 
 class TestSortByCentroid:

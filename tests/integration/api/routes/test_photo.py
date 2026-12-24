@@ -1,15 +1,16 @@
 """Tests for photo upload, delete, and proxy endpoints."""
 
+import threading
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlmodel import Session
+from sqlalchemy.pool import QueuePool
 
-from api.db.session import get_session
 from api.dependencies import get_storage_service
 from api.services.storage.base import StorageService
 from api.services.storage.exceptions import (
@@ -20,10 +21,11 @@ from api.services.storage.exceptions import (
 from api.utils.stored_object import DEFAULT_CHUNK_SIZE, StoredObject
 from tests.integration.api.conftest import (
     auth_header,
-    create_test_app,
+    build_test_app,
     delete_account,
     register_and_login,
 )
+from tests.shared.database import sqlite_engine
 
 
 def _image_bytes(width: int = 8, height: int = 8, image_format: str = "JPEG") -> bytes:
@@ -78,17 +80,12 @@ def _stored_photo(
 @pytest.fixture
 def client_with_mock_storage(test_engine):
     """Create a test client with a mocked storage service."""
-    test_app = create_test_app()
-
-    def override_get_session():
-        with Session(test_engine) as session:
-            yield session
+    test_app = build_test_app(test_engine)
 
     mock_storage = MagicMock(spec=StorageService)
     mock_storage.upload.return_value = UPLOADED_KEY
     mock_storage.open.side_effect = lambda _key: _stored_photo()
 
-    test_app.dependency_overrides[get_session] = override_get_session
     test_app.dependency_overrides[get_storage_service] = lambda: mock_storage
 
     with TestClient(test_app) as test_client:
@@ -101,13 +98,7 @@ def client_with_mock_storage(test_engine):
 @pytest.fixture
 def client_without_storage(test_engine):
     """Create a test client with the storage service disabled (None)."""
-    test_app = create_test_app()
-
-    def override_get_session():
-        with Session(test_engine) as session:
-            yield session
-
-    test_app.dependency_overrides[get_session] = override_get_session
+    test_app = build_test_app(test_engine)
     test_app.dependency_overrides[get_storage_service] = lambda: None
 
     with TestClient(test_app) as test_client:
@@ -673,6 +664,65 @@ class TestPhotoProxy:
         assert response.status_code == 404
         assert response.json() == {"detail": "Photo not found"}
         assert "private-bucket" not in response.text
+
+    @pytest.mark.parametrize("slow_step", ["open", "read"])
+    def test_holds_no_database_connection_while_the_bucket_is_slow(self, tmp_path, slow_step):
+        """A slow photo leaves the pool's only connection to the other requests.
+
+        ``open`` is the wait for the bucket's first answer, ``read`` the body on its way to
+        the client. Each stops until a second request that needs the database is answered.
+        """
+        # GIVEN a pool of one connection, and storage that stops at the slow step
+        reached, released = threading.Event(), threading.Event()
+
+        def stop() -> None:
+            reached.set()
+            assert released.wait(timeout=20), "the test never let the storage go on"
+
+        body = BytesIO(VALID_JPEG_BYTES)
+
+        def slow_read(size: int) -> bytes:
+            stop()
+            return body.read(size)
+
+        def slow_open(_key: str) -> StoredObject:
+            stream = _photo_stream()
+            if slow_step == "open":
+                stop()
+            else:
+                stream.read.side_effect = slow_read
+            return _stored_photo(stream)
+
+        storage = MagicMock(spec=StorageService)
+        storage.upload.return_value = UPLOADED_KEY
+        storage.open.side_effect = slow_open
+
+        with sqlite_engine(
+            f"sqlite:///{tmp_path / 'pool.db'}",
+            poolclass=QueuePool,
+            pool_size=1,
+            max_overflow=0,
+            pool_timeout=1,
+        ) as engine:
+            app = build_test_app(engine)
+            app.dependency_overrides[get_storage_service] = lambda: storage
+            with TestClient(app) as client, ThreadPoolExecutor(max_workers=1) as pool:
+                user_id = self._user_with_photo(client, "slow@example.com")
+
+                # WHEN one request is in the slow step and another one comes
+                try:
+                    photo = pool.submit(client.get, f"/api/v1/users/{user_id}/photo")
+                    assert reached.wait(timeout=20), "the photo request never got to storage"
+                    held = engine.pool.checkedout()
+                    other = client.get(f"/api/v1/users/{uuid.uuid4()}/photo")
+                finally:
+                    released.set()
+                response = photo.result(timeout=20)
+
+        # THEN
+        assert held == 0
+        assert other.status_code == 404
+        assert response.content == VALID_JPEG_BYTES
 
 
 class TestAccountDeletionRemovesPhoto:

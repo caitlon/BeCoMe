@@ -1,9 +1,9 @@
 """Tests for User, PasswordResetToken, and EmailVerificationToken models."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 
 import pytest
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, StatementError
 
 from api.db.models import EmailVerificationToken, PasswordResetToken, User
 
@@ -267,3 +267,43 @@ class TestEmailVerificationTokenModel:
         # THEN
         session.refresh(user)
         assert len(user.verification_tokens) == 2
+
+
+class TestTimestampColumns:
+    """How a timestamp column takes and returns a value on SQLite."""
+
+    def test_an_aware_value_reads_back_as_utc_at_the_same_instant(self, session):
+        # GIVEN
+        moment = datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=timezone(timedelta(hours=5)))
+        user = User(
+            email="zone@example.com",
+            hashed_password="hash",
+            first_name="Zone",
+            last_name="User",
+            created_at=moment,
+        )
+
+        # WHEN
+        session.add(user)
+        session.commit()
+        session.refresh(user)
+
+        # THEN
+        assert user.created_at == moment
+        assert user.created_at.tzinfo == UTC
+
+    def test_a_naive_value_is_refused(self, session):
+        # GIVEN
+        session.add(
+            User(
+                email="naive@example.com",
+                hashed_password="hash",
+                first_name="Naive",
+                last_name="User",
+                created_at=datetime(2026, 1, 2, 3, 4, 5),
+            )
+        )
+
+        # WHEN / THEN
+        with pytest.raises(StatementError, match="timezone information"):
+            session.commit()

@@ -14,7 +14,7 @@ from typing import Any
 
 import httpx
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
-from langchain_openai import ChatOpenAI, OpenAIEmbeddings
+from langchain_openai import ChatOpenAI, OpenAIEmbeddings, StreamChunkTimeoutError
 from pydantic import SecretStr
 
 from api.assistant.roles import UpstreamRole, tag_role
@@ -52,6 +52,15 @@ class MalformedModelResponseError(Exception):
     so it is listed in :data:`~api.assistant.upstream.UNAVAILABLE_ERRORS`. It is not an
     ``AssistantError``, which the API's error handler would answer by itself. The message
     never holds any of the body.
+    """
+
+
+class StalledStreamError(Exception):
+    """Raised when a model server accepts a streamed request and then sends nothing in time.
+
+    The library's own error for it is a ``TimeoutError``, and the chat service handles that class
+    before :data:`~api.assistant.upstream.UNAVAILABLE_ERRORS`, for its turn deadline. This one is
+    no ``TimeoutError``, so it is found on that list.
     """
 
 
@@ -93,7 +102,8 @@ class _RoleTaggedChatOpenAI(ChatOpenAI):
     below; the synchronous ``_stream`` is not overridden, since nothing in ``api/`` streams
     synchronously. A stream has no body to read: an HTML page yields no chunk, and LangChain
     would then fail with a bare ``ValueError``, so a stream that ends without one is raised
-    here as malformed.
+    here as malformed. The library also times a silent stream itself, from the request on, and
+    its error for that is raised here as :class:`StalledStreamError`.
 
     :ivar upstream_role: The role written on whatever a call raises.
     :ivar name: The name of the model's runs in a trace, kept as the library class's so that
@@ -141,9 +151,14 @@ class _RoleTaggedChatOpenAI(ChatOpenAI):
     async def _astream(self, *args: Any, **kwargs: Any) -> AsyncIterator[ChatGenerationChunk]:
         with _upstream(self.upstream_role, _UNDECODABLE_REPLY):
             yielded = False
-            async for chunk in super()._astream(*args, **kwargs):
-                yielded = True
-                yield chunk
+            try:
+                async for chunk in super()._astream(*args, **kwargs):
+                    yielded = True
+                    yield chunk
+            except StreamChunkTimeoutError as exc:
+                raise StalledStreamError(
+                    f"the {self.upstream_role} server stopped streaming"
+                ) from exc
             if not yielded:
                 raise MalformedModelResponseError(
                     f"the {self.upstream_role} server streamed no chunk at all"
@@ -267,6 +282,7 @@ def make_answer_model(settings: Settings) -> ChatOpenAI:
         failures carry the role ``answer``.
     """
     hosted = settings.assistant_answer_provider == "api"
+    max_retries = _API_MAX_RETRIES if hosted else 0
     return _RoleTaggedChatOpenAI(
         upstream_role="answer",
         base_url=settings.assistant_answer_llm_base_url,
@@ -274,11 +290,14 @@ def make_answer_model(settings: Settings) -> ChatOpenAI:
         model=settings.assistant_answer_llm_model,
         temperature=0,
         max_completion_tokens=settings.assistant_answer_max_tokens,
-        max_retries=_API_MAX_RETRIES if hosted else 0,
+        max_retries=max_retries,
         extra_body=_api_chat_extra_body(settings, hosted),
         # The last streamed chunk then carries the usage, which a streamed turn needs.
         stream_usage=True,
         timeout=settings.assistant_llm_timeout_seconds,
+        # The library's own limit on a silent stream covers all the attempts at opening it, so it
+        # leaves room for each; the request timeout above still bounds one attempt.
+        stream_chunk_timeout=settings.assistant_llm_timeout_seconds * (max_retries + 1),
     )
 
 

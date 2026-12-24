@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from src.models.fuzzy_number import FuzzyTriangleNumber
 
 
+@dataclass(frozen=True, slots=True)
 class ExpertOpinion:
     """
     Immutable representation of single expert's opinion.
@@ -13,43 +16,13 @@ class ExpertOpinion:
     Supports equality and hashing only, with no ordering. Sort opinions with an
     explicit key, such as ``BeCoMeCalculator.sort_by_centroid``.
 
-    :ivar expert_id: Unique identifier for the expert (read-only property)
-    :ivar opinion: Expert's assessment as FuzzyTriangleNumber (read-only property)
+    :ivar expert_id: Unique identifier for the expert
+    :ivar opinion: Expert's assessment as FuzzyTriangleNumber
     :ivar centroid: Centroid of the opinion (computed property)
     """
 
-    _expert_id: str
-    _opinion: FuzzyTriangleNumber
-
-    __slots__ = ("_expert_id", "_opinion")
-
-    def __init__(self, expert_id: str, opinion: FuzzyTriangleNumber) -> None:
-        """
-        Initialize expert opinion.
-
-        :param expert_id: Unique identifier for the expert
-        :param opinion: Expert's assessment as FuzzyTriangleNumber
-        """
-        object.__setattr__(self, "_expert_id", expert_id)
-        object.__setattr__(self, "_opinion", opinion)
-
-    @property
-    def expert_id(self) -> str:
-        """
-        Unique identifier for the expert.
-
-        :return: Expert's identifier
-        """
-        return self._expert_id
-
-    @property
-    def opinion(self) -> FuzzyTriangleNumber:
-        """
-        Expert's fuzzy opinion.
-
-        :return: Fuzzy triangular number representing expert's assessment
-        """
-        return self._opinion
+    expert_id: str
+    opinion: FuzzyTriangleNumber
 
     @property
     def centroid(self) -> float:
@@ -58,47 +31,8 @@ class ExpertOpinion:
 
         :return: Centroid value of the opinion
         """
-        return self._opinion.centroid
-
-    def __setattr__(self, name: str, value: object) -> None:
-        """
-        Prevent attribute modification to ensure immutability.
-
-        :raises AttributeError: Always, as object is immutable
-        """
-        raise AttributeError(f"Cannot modify immutable ExpertOpinion attribute '{name}'")
-
-    def __delattr__(self, name: str) -> None:
-        """
-        Prevent attribute deletion to ensure immutability.
-
-        :raises AttributeError: Always, as object is immutable
-        """
-        raise AttributeError(f"Cannot delete immutable ExpertOpinion attribute '{name}'")
-
-    def __eq__(self, other: object) -> bool:
-        """
-        Equality comparison.
-
-        :param other: Another object to compare with
-        :return: True if both are ExpertOpinion with same expert_id and opinion
-        """
-        if not isinstance(other, ExpertOpinion):
-            return False
-        return self._expert_id == other._expert_id and self._opinion == other._opinion
-
-    def __hash__(self) -> int:
-        """
-        Return hash for use in sets and dicts.
-
-        :return: Hash value based on expert_id and opinion
-        """
-        return hash((self._expert_id, self._opinion))
-
-    def __repr__(self) -> str:
-        """Return string representation of the expert opinion."""
-        return f"ExpertOpinion(expert_id='{self._expert_id}', opinion={self._opinion})"
+        return self.opinion.centroid
 
     def __str__(self) -> str:
         """Return human-readable string representation."""
-        return f"{self._expert_id}: {self._opinion}"
+        return f"{self.expert_id}: {self.opinion}"

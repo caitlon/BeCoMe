@@ -198,7 +198,7 @@ class TestCreateDbAndTables:
         self, mock_create_all: MagicMock, mock_get_settings: MagicMock
     ) -> None:
         """create_db_and_tables should call create_all on PostgreSQL under TESTING=1."""
-        # GIVEN: an ephemeral PostgreSQL test database (e.g. the e2e service container)
+        # GIVEN: an ephemeral PostgreSQL test database (e.g. the e2e container)
         mock_get_settings.return_value.database_url = "postgresql://u:p@h:5432/db"
         mock_get_settings.return_value.debug = False
         mock_get_settings.return_value.testing = True
@@ -295,6 +295,9 @@ class TestEngineHardening:
                 "postgresql://u@[::1]:5432/db",
                 "prefer",
                 id="laptop-::1",
+            ),
+            pytest.param(
+                Environment.DEV, False, None, "postgresql:///db", "prefer", id="laptop-no-host"
             ),
             pytest.param(
                 Environment.DEV,

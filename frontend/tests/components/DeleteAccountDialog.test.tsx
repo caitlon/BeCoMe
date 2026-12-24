@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { projectRows } from '@tests/support/project-rows';
 import { DeleteAccountDialog } from '@/components/modals/DeleteAccountDialog';
 import { HttpError } from '@/lib/errors';
 import type { Member, ProjectWithRole } from '@/types/api';
@@ -13,7 +14,7 @@ const mockApi = {
 };
 vi.mock('@/lib/api', () => ({
   api: {
-    getProjects: () => mockApi.getProjects(),
+    getProjects: (...args: unknown[]) => mockApi.getProjects(...args),
     getMembers: (id: string) => mockApi.getMembers(id),
     deleteAccount: (password: string, dispositions: unknown) =>
       mockApi.deleteAccount(password, dispositions),
@@ -362,7 +363,29 @@ describe('DeleteAccountDialog', () => {
     });
   });
 
-  it('reports a load error and blocks deletion when projects fail to load', async () => {
+  it('offers an owned project from the second page and sends it in the dispositions', async () => {
+    mockApi.getProjects
+      .mockResolvedValueOnce(projectRows(100))
+      .mockResolvedValueOnce([ownedProject({ id: 'proj-late', name: 'Late Project' })]);
+    const user = userEvent.setup();
+    renderDialog();
+
+    expect(await screen.findByText('Late Project')).toBeInTheDocument();
+    expect(mockApi.getProjects).toHaveBeenLastCalledWith({ limit: 100, cursor: 'cursor-99' });
+    await user.click(await fillPassword(user));
+
+    await waitFor(() => {
+      expect(mockApi.deleteAccount).toHaveBeenCalledWith(PASSWORD, [
+        { project_id: 'proj-late', action: 'delete' },
+      ]);
+    });
+  });
+
+  it.each([
+    { page: 'first', pagesBefore: [] },
+    { page: 'second', pagesBefore: [projectRows(100)] },
+  ])('reports a load error and blocks deletion when the $page page fails', async ({ pagesBefore }) => {
+    pagesBefore.forEach((rows) => mockApi.getProjects.mockResolvedValueOnce(rows));
     mockApi.getProjects.mockRejectedValueOnce(new Error('offline'));
     renderDialog();
 

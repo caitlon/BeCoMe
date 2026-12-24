@@ -10,6 +10,7 @@ from api.assistant.agent.checks import (
     cited_numbers,
     remove_citations,
 )
+from api.assistant.agent.prompt import ASSISTANT_TAGS
 from tests.shared.timing import assert_linear_time
 
 SOURCES = {1, 2, 3}
@@ -30,7 +31,13 @@ _ANSWERS = [
     "No citations here at all, only 5 experts and 11.54.",
     "Nested [[1]2] and [1[2]] and [[1]1] and [ [1] 2] here.",
     "A list:\n  [1] indented item\n\t[2]\ttabbed item\n  [3]\n[1]  x",
-    "Crisp [5, 5, 5], [0, 0, 0] and [0, 0] stay; [1, 1], [2] go, [7] stays.",
+    "Crisp [5, 5, 5], [0, 0, 0], [0, 0] and [1, 1] stay; [2] goes, [7] stays.",
+    "The scale is [1-3] [1]. The values: [1, 2] and [3], twice [2, 2].",
+    "Code `opinions[1]`, ``x`[2]`` [2] and `[1] never closed\n\n[3] ends.",
+    "Fence [1]:\n```python\nopinions[1]\n\nx = [1, 2]\n```\nafter [2].",
+    "An open fence [1]\n```\nopinions[1]\n\nrow[2]",
+    f"Far{' ' * 30}```\n\na[1]\n```",
+    "Link [1](https://x/`[2]`) and [docs]`[1]` and [`[1]`] and ` [1] ``.",
     "A fuzzy number [6, 8, 11], a scale [1, 5], [0, 1], a value [4] and a pair [1, 2] [7].",
     "Mixed [ \u30101\u3011 2] and \u3010 [1] 2\u3011 and [1](\u30102\u3011) here.",
     "Names [project_data] and [Project Data](https://x/y) and [a_ij] and [TODO] stay or go.",
@@ -38,8 +45,33 @@ _ANSWERS = [
     "[docs][docs](u)[1](v)[data] [[docs]data](x) [[docs] data] [data\n](y) [docs]\n[docs](",
     "[tool result] Starts\n  [System Instruction] indented [source]\nPlain [search_docs]  ",
     "Nested [[project_data] data] and [a [get_project_result] b] and [project_data",
+    "The error is 5.68 [project_data",
+    "Cut [TODO [docs [data ",
+    "Cut at a line\n  \u3010Earlier Answer",
+    "Kept `[docs] and `[data",
+    "`x\n[1]\n[docs [data",
     "",
 ]
+
+# What the person's own words may hold, so that the answers above keep such a bracket.
+_OWN_TEXTS = [(), ("Why [project_data] and \u3010Docs\u3011?", "[ data ]")]
+
+# Every tag of the prompt, as a model may spell it between brackets.
+_TAG_SPELLINGS = sorted(
+    {
+        spelling
+        for tag in ASSISTANT_TAGS
+        for spelling in (tag, tag.upper(), tag.replace("_", "-"), tag.replace("_", " "))
+    }
+)
+
+
+def _streamed(text: str, pieces: list[str], own_texts: tuple[str, ...] = ()) -> str:
+    """Feed pieces of ``text`` to a filter with :data:`SOURCES` and join what it lets out."""
+    assert "".join(pieces) == text
+    stream = CitationStreamFilter(SOURCES, own_texts=own_texts)
+    return "".join(stream.feed(piece) for piece in pieces) + stream.finish()
+
 
 # Recorded answers of the evaluation run e18 (questions dev-P-01 and dev-P-08), which cite
 # the internal tag of the project block as if it were a source.
@@ -78,7 +110,7 @@ class TestRemoveCitations:
             ("first\n[1] second", "first\nsecond"),
             ("a\n  [1] b", "a\n  b"),
             ("  [1] b", "  b"),
-            ("[1, 1] and [2] and [7]", "and and [7]"),
+            ("[1, 2] and [2] and [7]", "and and [7]"),
             ("a\n  [1]\n[2]  c", "a\n  \nc"),
             ("a [1-3] b [1, 2] c [source 2] d", "a b c d"),
             ("\u30101\u3011 x \u30102, 3\u3011", "x"),
@@ -121,6 +153,89 @@ class TestRemoveCitations:
         THEN the text is unchanged
         """
         assert remove_citations(text, SOURCES) == text
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "The scale is [1-3].",
+            "the values are [1, 2, 3]",
+            "A value between [1, 3] is low.",
+            "**Values:** [1, 2, 3]",
+            "x = [1, 2]",
+            "x \u2208 [1, 3] and $x \\in [1, 3]$ and $x\\in[1, 3]$",
+            "The interval\n[1, 3]",
+            "\u0160k\u00e1la je [1-3].",
+            "pokud by byly hodnoty [1, 2, 3], pak",
+            "na stupnici [1\u20133]",
+            "mezi fuzzy \u010d\u00edslem [1, 2, 3] a st\u0159edem",
+            "They gave [1, 1, 1, 3, 3] in the end.",
+        ],
+    )
+    def test_keeps_several_numbers_that_are_a_value(self, text: str):
+        """
+        GIVEN a bracket of numbers that all name a source, right after a word that a value
+              follows, or with a number written twice
+        WHEN the citations are removed
+        THEN the text is unchanged
+        """
+        assert remove_citations(text, SOURCES) == text
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("how close the mean and median are [1].", "how close the mean and median are."),
+            ("on a five-point scale [3]", "on a five-point scale"),
+            ("within a given range [1][3].", "within a given range."),
+            ("The values are low [1, 2].", "The values are low."),
+            (
+                "It works with triangular fuzzy numbers [1, 2].",
+                "It works with triangular fuzzy numbers.",
+            ),
+            ("The analysis [1, 2] and the upscale [1, 2].", "The analysis and the upscale."),
+            ("The scale [Source 1, Source 1] is wide.", "The scale is wide."),
+        ],
+    )
+    def test_removes_a_citation_near_such_a_word(self, text: str, expected: str):
+        """
+        GIVEN one number or a labelled one after a word that a value may follow, and several
+              numbers after a word that only looks like one
+        WHEN the citations are removed
+        THEN each goes
+        """
+        assert remove_citations(text, SOURCES) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("Read `opinions[1]` first [1].", "Read `opinions[1]` first."),
+            ("Read ``a`[1]`` first [1].", "Read ``a`[1]`` first."),
+            ("A `[docs]` stays, [docs] goes.", "A `[docs]` stays, goes."),
+            ("```\na[1]\n\nb[2]\n```\nThen [1].", "```\na[1]\n\nb[2]\n```\nThen."),
+            ("Open:\n```\na[1]\n\nb[2]", "Open:\n```\na[1]\n\nb[2]"),
+            ("A stray ` sign [1].\n\nThen ` again [2].", "A stray ` sign.\n\nThen ` again."),
+            ("A stray `` sign [1] and ` one [2].", "A stray `` sign and ` one."),
+            (
+                "A stray ` sign [1].\n \t\r\nThen ` again [2].",
+                "A stray ` sign.\n \t\r\nThen ` again.",
+            ),
+            ("Use ``` to fence [1].\n\nThen [2].", "Use ``` to fence.\n\nThen."),
+            ("```\na[1]\n````\nThen [1].", "```\na[1]\n````\nThen."),
+            ("- ```\n  a[1]\n\n  b[2]\n  ```\n- c [1]", "- ```\n  a[1]\n\n  b[2]\n  ```\n- c"),
+            ("> ```\n> a[1]\n>\n\n> b[2]\n> ```\nc [1]", "> ```\n> a[1]\n>\n\n> b[2]\n> ```\nc"),
+            (
+                "1. ```\n   a[1]\n\n   b[2]\n   ```\n2. c [1]",
+                "1. ```\n   a[1]\n\n   b[2]\n   ```\n2. c",
+            ),
+            ("[1]`[2]`", "`[2]`"),
+        ],
+    )
+    def test_leaves_a_bracket_in_code_alone(self, text: str, expected: str):
+        """
+        GIVEN brackets inside a code span or a fenced block, and beside a backtick that opens none
+        WHEN the citations are removed
+        THEN those in code stay as written and the others go
+        """
+        assert remove_citations(text, SOURCES) == expected
 
     @pytest.mark.parametrize(
         "name",
@@ -335,16 +450,125 @@ class TestRemoveCitations:
         """
         assert remove_citations(text, SOURCES) == expected
 
+    @pytest.mark.parametrize("name", _TAG_SPELLINGS)
+    @pytest.mark.parametrize("ending", ["].", ""], ids=["closed", "unclosed"])
+    def test_removes_every_tag_name_of_the_prompt_closed_or_left_open(self, name: str, ending: str):
+        """
+        GIVEN a bracket naming a tag of the prompt, closed or left open at the end of the answer
+        WHEN the citations are removed from the whole text and from the stream, in one piece and
+             character by character
+        THEN the bracket goes with the blank before it
+        """
+        text = f"The error is 5.68 [{name}{ending}"
+        expected = "The error is 5.68" + ("." if ending else "")
+
+        assert remove_citations(text, SOURCES) == expected
+        assert _streamed(text, [text]) == expected
+        assert _streamed(text, list(text)) == expected
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            ("See [docs [data", "See"),
+            ("[docs [data", ""),
+            ("a [TODO [docs", "a [TODO"),
+            ("a \u3010docs [data", "a"),
+            ("a [project_data ", "a"),
+            ("a [project_data\n", "a"),
+            ("a [docs [1]", "a"),
+            ("a [data [docs]", "a"),
+            ("line\n  [docs", "line\n  "),
+            ("A `code` span [docs", "A `code` span"),
+            ("A stray ` sign.\n\nThen [docs", "A stray ` sign.\n\nThen"),
+            ("`x\n[1]\n[docs", "`x\n\n"),
+            ("a [1](`) [docs", "a"),
+        ],
+    )
+    def test_removes_the_names_left_open_at_the_end_from_the_innermost_outwards(
+        self, text: str, expected: str
+    ):
+        """
+        GIVEN brackets that the end of the answer leaves open, the innermost ones naming an
+              internal name, and code that closed or ended with its paragraph before them
+        WHEN the citations are removed
+        THEN each innermost name goes, with the blanks before it, until the bracket then
+             innermost is none, and removing again changes nothing
+        """
+        assert remove_citations(text, SOURCES) == expected
+        assert remove_citations(expected, SOURCES) == expected
+        assert _streamed(text, list(text)) == expected
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "The value [project_d",
+            "A placeholder [TODO",
+            "It says [project_data and more",
+            "A number [1",
+            "Read `opinions[data",
+            "A span `x [project_data",
+            "``two`` then ` [docs",
+            "```\n[project_data",
+            "An open fence:\n```python\n[docs\n\nmore [data",
+            "[docs](u",
+            "[data [TODO",
+        ],
+    )
+    def test_keeps_anything_else_that_the_end_leaves_open(self, text: str):
+        """
+        GIVEN a bracket the end leaves open that is no exact internal name, or one inside a code
+              span or a fenced block that the end cuts short
+        WHEN the citations are removed from the whole text and from the stream
+        THEN the text is unchanged
+        """
+        assert remove_citations(text, SOURCES) == text
+        assert _streamed(text, list(text)) == text
+
+    @pytest.mark.parametrize(
+        "own",
+        ["Why [project_data]?", "What is \u3010Project-Data\u3011", "[ PROJECT data ] it is"],
+    )
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "It is [project_data].",
+            "It is [Project Data] here",
+            "It is [project_data",
+            "It is \u3010project_data",
+        ],
+    )
+    def test_keeps_a_name_that_the_persons_own_words_hold(self, own: str, text: str):
+        """
+        GIVEN own words that hold a bracketed internal name, in either kind of bracket, any case
+              and any separators
+        WHEN the citations are removed from an answer that holds it, closed or left open
+        THEN the answer is unchanged, whole or streamed
+        """
+        assert remove_citations(text, SOURCES, own_texts=[own]) == text
+        assert _streamed(text, list(text), (own,)) == text
+
+    def test_own_words_keep_neither_another_name_nor_a_number(self):
+        """
+        GIVEN own words that hold [project_data] and [1], and a name outside any bracket
+        WHEN the citations are removed from an answer with another name and with [1]
+        THEN both go
+        """
+        own = ["[project_data] [1] and the docs"]
+
+        assert remove_citations("It is [docs] [1].", SOURCES, own_texts=own) == "It is."
+        assert remove_citations("It is [docs", SOURCES, own_texts=own) == "It is"
+
+    @pytest.mark.parametrize("own_texts", _OWN_TEXTS, ids=["no-own-words", "own-words"])
     @pytest.mark.parametrize("text", _ANSWERS)
-    def test_removing_again_changes_nothing(self, text: str):
+    def test_removing_again_changes_nothing(self, text: str, own_texts: tuple[str, ...]):
         """
         GIVEN the result of removing the citations from an answer
         WHEN they are removed again
         THEN the text is the same
         """
-        once = remove_citations(text, SOURCES)
+        once = remove_citations(text, SOURCES, own_texts=own_texts)
 
-        assert remove_citations(once, SOURCES) == once
+        assert remove_citations(once, SOURCES, own_texts=own_texts) == once
 
     def test_random_texts_are_stable_and_independent_of_how_they_are_cut(self):
         """
@@ -356,17 +580,17 @@ class TestRemoveCitations:
         rng = random.Random(7)
         alphabet = [
             *["[", "]", "\u3010", "\u3011", "1", "2", "7", " ", ",", "-", "(", ")", "x", "\n"],
-            *["docs", "data", "project_data", "\u00a0"],
+            *["docs", "data", "project_data", "\u00a0", "`", "``", "```", "\n\n", "is", "="],
+            *["[docs", "[data", "\u3010earlier_answer", "\n[1]\n"],
         ]
-        for _ in range(3000):
+        for _ in range(12000):
             text = "".join(rng.choice(alphabet) for _ in range(rng.randint(0, 24)))
-            whole = remove_citations(text, SOURCES)
-            assert remove_citations(whole, SOURCES) == whole, text
+            own_texts = rng.choice(_OWN_TEXTS)
+            whole = remove_citations(text, SOURCES, own_texts=own_texts)
+            assert remove_citations(whole, SOURCES, own_texts=own_texts) == whole, text
             cuts = sorted(rng.randint(0, len(text)) for _ in range(rng.randint(0, 4)))
             pieces = [text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)], strict=True)]
-            stream = CitationStreamFilter(SOURCES)
-            joined = "".join(stream.feed(piece) for piece in pieces) + stream.finish()
-            assert joined == whole, (text, pieces)
+            assert _streamed(text, pieces, own_texts) == whole, (text, pieces)
 
 
 class TestCitedNumbers:
@@ -385,9 +609,9 @@ class TestCitationStreamFilter:
     """The pieces let out join to the cleaned answer and are never revised."""
 
     @staticmethod
-    def _assert_exact(answer: str, pieces: list[str]) -> None:
-        expected = remove_citations(answer, SOURCES)
-        stream = CitationStreamFilter(SOURCES)
+    def _assert_exact(answer: str, pieces: list[str], own_texts: tuple[str, ...] = ()) -> None:
+        expected = remove_citations(answer, SOURCES, own_texts=own_texts)
+        stream = CitationStreamFilter(SOURCES, own_texts=own_texts)
         joined = ""
         for piece in pieces:
             joined += stream.feed(piece)
@@ -396,8 +620,11 @@ class TestCitationStreamFilter:
         joined += stream.finish()
         assert joined == expected, pieces
 
+    @pytest.mark.parametrize("own_texts", _OWN_TEXTS, ids=["no-own-words", "own-words"])
     @pytest.mark.parametrize("answer", _ANSWERS)
-    def test_every_split_in_two_adds_up_to_the_cleaned_answer(self, answer: str):
+    def test_every_split_in_two_adds_up_to_the_cleaned_answer(
+        self, answer: str, own_texts: tuple[str, ...]
+    ):
         """
         GIVEN an answer and every index at which it can be cut in two
         WHEN the two pieces are fed through the filter
@@ -405,16 +632,19 @@ class TestCitationStreamFilter:
              to it
         """
         for index in range(len(answer) + 1):
-            self._assert_exact(answer, [answer[:index], answer[index:]])
+            self._assert_exact(answer, [answer[:index], answer[index:]], own_texts)
 
+    @pytest.mark.parametrize("own_texts", _OWN_TEXTS, ids=["no-own-words", "own-words"])
     @pytest.mark.parametrize("answer", _ANSWERS)
-    def test_one_character_pieces_add_up_to_the_cleaned_answer(self, answer: str):
+    def test_one_character_pieces_add_up_to_the_cleaned_answer(
+        self, answer: str, own_texts: tuple[str, ...]
+    ):
         """
         GIVEN an answer arriving one character at a time
         WHEN it is fed through the filter
         THEN the text let out joins to the cleaned answer
         """
-        self._assert_exact(answer, list(answer))
+        self._assert_exact(answer, list(answer), own_texts)
 
     @pytest.mark.parametrize(
         ("answer", "clean"),
@@ -474,8 +704,11 @@ class TestCitationStreamFilter:
         assert end.feed("See [docs]") == "See"
         assert end.finish() == ""
 
+    @pytest.mark.parametrize("own_texts", _OWN_TEXTS, ids=["no-own-words", "own-words"])
     @pytest.mark.parametrize("answer", _ANSWERS)
-    def test_every_split_in_three_adds_up_to_the_cleaned_answer(self, answer: str):
+    def test_every_split_in_three_adds_up_to_the_cleaned_answer(
+        self, answer: str, own_texts: tuple[str, ...]
+    ):
         """
         GIVEN an answer cut in three at every pair of indices
         WHEN the pieces are fed through the filter
@@ -483,7 +716,8 @@ class TestCitationStreamFilter:
         """
         for first in range(0, len(answer) + 1, 2):
             for second in range(first, len(answer) + 1, 3):
-                self._assert_exact(answer, [answer[:first], answer[first:second], answer[second:]])
+                pieces = [answer[:first], answer[first:second], answer[second:]]
+                self._assert_exact(answer, pieces, own_texts)
 
     def test_a_citation_split_across_pieces_is_never_let_out(self):
         """
@@ -614,8 +848,7 @@ class TestCitationStreamFilter:
         """
         GIVEN thousands of pieces of blanks, which are all held back until text follows, made
               once at a sixteenth of the run and once at its full length
-        WHEN they are fed through the filter, each run fed at least three times and the
-             shortest time kept
+        WHEN they are fed through the filter, and the shortest time of each size counts
         THEN the blanks are let out once the text arrives, and the time grows in proportion to
              the length
         """
@@ -628,3 +861,33 @@ class TestCitationStreamFilter:
 
         assert feed_in_pieces(" " * 64000) == " " * 64000 + "end"
         assert_linear_time(lambda n: " " * n, 64000, feed_in_pieces)
+
+    @pytest.mark.parametrize(
+        ("opening", "piece", "size"),
+        [
+            ("`", "a ", 64000),
+            ("`", "`a[1]` ", 64000),
+            ("`", "`a\n\n", 64000),
+            ("", "[docs ", 200000),
+            ("", "[docs\n", 200000),
+            ("", "[x ", 200000),
+            ("", "\u3010data [", 200000),
+            ("`", "\n\n[docs ", 200000),
+        ],
+    )
+    def test_code_and_unclosed_brackets_are_read_in_time_that_grows_with_the_answer(
+        self, opening: str, piece: str, size: int
+    ):
+        """
+        GIVEN a backtick and a long text after it (code that never ends, many spans, paragraphs
+              with a backtick that opens none), or many brackets that nothing closes, names that
+              the end removes one by one and others that stay
+        WHEN it is fed one character at a time
+        THEN the time grows with the length of the answer
+        """
+
+        def feed_each(answer: str) -> str:
+            stream = CitationStreamFilter(SOURCES)
+            return "".join([*map(stream.feed, answer), stream.finish()])
+
+        assert_linear_time(lambda n: opening + piece * (n // len(piece)), size, feed_each)

@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.shared.deploy_settings import set_prod_env
 from tests.shared.helpers import captured_log_records
 
 # Not a credential: the host is unroutable and the key is a literal placeholder.
@@ -22,24 +23,6 @@ _FAKE_DSN = "https://placeholder@localhost/0"
 # Repository root, used to give a subprocess a PYTHONPATH so it can import api.main
 # regardless of its own cwd.
 _REPO_ROOT = Path(__file__).resolve().parents[3]
-
-
-def _prod_env(monkeypatch, tmp_path) -> None:
-    """Configure a valid production environment for Settings."""
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setenv("APP_ENV", "prod")
-    monkeypatch.setenv("SECRET_KEY", "a-sufficiently-strong-secret-value")
-    monkeypatch.setenv("DATABASE_URL", "postgresql://user:pass@host:5432/db")
-    monkeypatch.setenv("REDIS_URL", "redis://localhost:6379/0")
-    monkeypatch.setenv("CLOUDFLARE_ORIGIN_SECRET", "an-origin-verify-secret")
-    monkeypatch.setenv("CORS_ORIGINS", '["https://app.example.com"]')
-    monkeypatch.setenv("FRONTEND_BASE_URL", "https://app.example.com")
-    monkeypatch.setenv("EMAIL_PROVIDER", "http")
-    monkeypatch.setenv("EMAIL_API_KEY", "a-resend-api-key")
-    monkeypatch.setenv("MIGRATION_DATABASE_URL", "postgresql://migrator:pass@host:5432/db")
-    monkeypatch.setenv("TURNSTILE_ENABLED", "true")
-    monkeypatch.setenv("TURNSTILE_SECRET_KEY", "a-turnstile-secret")
-    monkeypatch.setenv("TURNSTILE_HOSTNAMES", '["app.example.com"]')
 
 
 class TestDocsExposure:
@@ -58,7 +41,7 @@ class TestDocsExposure:
         from api.config import get_settings
         from api.main import create_app
 
-        _prod_env(monkeypatch, tmp_path)
+        set_prod_env(monkeypatch, tmp_path)
         get_settings.cache_clear()
         try:
             app = create_app()
@@ -592,8 +575,7 @@ class TestBotCheckStartupRecord:
         from api.config import get_settings
         from api.main import create_app
 
-        _prod_env(monkeypatch, tmp_path)
-        monkeypatch.setenv("TURNSTILE_ENABLED", bot_check)
+        set_prod_env(monkeypatch, tmp_path, TURNSTILE_ENABLED=bot_check)
         get_settings.cache_clear()
         try:
             with captured_log_records("api.main") as records:

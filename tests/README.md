@@ -54,6 +54,24 @@ the `tests/` root walks the directories alphabetically, which puts `integration`
 first, so `pytest tests/` pays that every time. `testpaths` names the two in the
 fast order, which is why a bare `uv run pytest` does not.
 
+A full garbage collection walks every tracked object, and the modules and items of the
+whole suite are most of them: 130 ms for one full collection on an M3 Max. The root
+`tests/conftest.py` therefore freezes the heap once the tests are collected
+(`pytest_collection_finish`), and later collections walk only what was made after that
+(`tests/unit/test_frozen_heap.py` checks it).
+The growth check (`tests/shared/timing.py`) collects before each timed run and freezes
+the heap once more at its start, because the heap grows again while the tests run.
+`tests/unit/test_timing.py`, with about 480 timed runs, took 67 s without a freeze and
+takes 4 s now.
+
+An API test signs up and signs in, and one bcrypt hash or check at the application's
+cost of 12 takes 0.2 s. The root `tests/conftest.py` gives `bcrypt.gensalt` the lowest
+cost, 4, as its default (`tests/password_cost.py`), which takes 0.001 s.
+`tests/integration/api/test_eval_answers.py` takes 17 s instead of 86 s. A cost that the
+code names still counts, and `tests/unit/api/auth/test_password.py` checks that the
+application itself hashes at 12. A server started outside pytest, such as
+the one the end-to-end tests call, keeps that cost.
+
 Two more things shape these numbers. Nothing is byte-compiled unless you ask:
 `uv sync` does not do it, so every worker recompiles all of site-packages on every
 run, worth about a tenth of the wall clock (eight workers: 42s against 36s). CI
@@ -155,14 +173,18 @@ tests/
 │   ├── assistant_list_shapes.json # shapes of numbered lines, read by a pytest file and a Vitest file
 │   ├── assistant_probe_fakes.py # probes and doubles for the assistant's security tests
 │   ├── ast_scopes.py         # reads the nodes of a syntax-tree block without entering nested scopes
+│   ├── database.py           # SQLite engine with the tables and foreign keys on
 │   ├── database_errors.py    # database errors built the way the engine raises them
+│   ├── deploy_settings.py    # settings that satisfy every deploy invariant, as fields and as environment variables
 │   ├── emitted_records.py    # reads log records at the moment they are emitted
 │   ├── fake_redis.py         # a fake Redis that several threads can share from the start
 │   ├── helpers.py            # constants and helpers used across tiers
+│   ├── opinions.py           # builds expert opinions from triples of numbers
 │   ├── pdf_inspection.py     # reads colours back out of a rendered PDF
 │   ├── pgvector.py           # skips a module that needs pgvector before a server starts
 │   ├── postgres_servers.py   # stops the PostgreSQL servers of test processes that were killed
 │   ├── resp_stub.py          # loopback Redis stub that answers like a read-only replica
+│   ├── scripts.py            # imports the repository's scripts by path
 │   ├── sentry_capture.py     # starts Sentry against a transport that keeps the envelopes, and reads their spans
 │   └── timing.py             # fails a reader whose time per character grows with the size of its input
 └── reference/
@@ -237,6 +259,10 @@ Drop the colon when the words after it would parse as Python: ruff reports `# TH
 
 Each test runs in isolation: no shared state, fresh fixtures, and deterministic outcomes.
 
+A test outside `tests/integration/api` that needs a database opens `sqlite_engine()` from `tests/shared/database.py`.
+
+A test that builds a deploy profile starts from `set_prod_env` (or `DEPLOY_SETTINGS` for keyword arguments) in `tests/shared/deploy_settings.py` and changes only what it is about. A new deploy invariant gets its value there.
+
 ## Keeping tests on this machine
 
 No test may reach another host, and no unit test opens a database. The root `tests/conftest.py` enforces the first with the environment file and the socket guard; `tests/unit/conftest.py` enforces the second.
@@ -250,6 +276,8 @@ No test may reach another host, and no unit test opens a database. The root `tes
 - `NETWORK_GUARD_LOG=<file>` appends every refused attempt to that file as a JSON line with the test, the operation and the target, which is the quick way to find the test behind a failure.
 - `tests/unit/test_network_guard.py` triggers the guard on purpose and removes what it recorded.
 - The frontend unit tests have a guard of their own over `fetch`, `XMLHttpRequest`, `WebSocket` and `navigator.sendBeacon` (`frontend/tests/support/network-guard.ts`, installed by `frontend/tests/setup.ts`). A test mocks a request with `vi.stubGlobal('fetch', vi.fn(...))` (`vi.spyOn(navigator, 'sendBeacon').mockReturnValue(true)` for sendBeacon); see "Testing" in `frontend/README.md`.
+
+**The answer guard.** `tests/api_answer_guard.py` compares every answer a test client gets from a route of `api/routes` with the app's OpenAPI document. A test of `tests/integration/api/` that got an undeclared status, content type, error body or `code` fails at teardown with `undeclared answer(s)`: declare it on the route with `refusals(...)`.
 
 **The log field guard.** `tests/log_field_guard.py` reads the fields of every record an `api` logger creates while pytest runs. A test during which a field name holds a credential or a raw identifier, at any depth, fails at teardown with `forbidden log field(s): <logger>: <path>`. A record created before a test, while modules are imported or by a session fixture, fails that test, and one created after the last test fails the run. The module holds the forbidden parts and the allowed names, and the root `tests/conftest.py` keeps the `api` logger at DEBUG so that every record is read.
 

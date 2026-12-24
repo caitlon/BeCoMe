@@ -36,6 +36,7 @@ from api.middleware.rate_limit import enforce_default_limits, limiter, rate_limi
 from api.middleware.request_logging import RequestLoggingMiddleware
 from api.middleware.security_headers import SecurityHeadersMiddleware
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
+from api.openapi_responses import APP_RESPONSES
 from api.routes import auth, calculate, health, invitations, opinions, projects, users
 from api.sentry_filter import data_collection, filter_breadcrumb, filter_event, scrub_span
 from api.startup_checks import run_startup_checks
@@ -264,6 +265,7 @@ def create_app() -> FastAPI:
         redoc_url=None if docs_hidden else "/redoc",
         openapi_url=None if docs_hidden else "/openapi.json",
         dependencies=[Depends(enforce_default_limits)],
+        responses=APP_RESPONSES,
     )
 
     # Rate limiting: enforce_default_limits (an app-level dependency, see the FastAPI call above)

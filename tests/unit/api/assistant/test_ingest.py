@@ -1,35 +1,16 @@
 """Unit tests for the ingest CLI's argument handling (fakes only, no network)."""
 
 import argparse
-import importlib.util
 import sys
-from pathlib import Path
 
 import pytest
 
 from api.assistant.rag.chunkers import ChunkerConfig
 from api.assistant.rag.pipeline import BuildReport, CollectionSpec, FlaggedChunksError
 from api.assistant.rag.screening import FlaggedChunk
+from tests.shared.scripts import load_script
 
-ROOT = Path(__file__).resolve().parents[4]
-
-
-def _load():
-    """Import the script by path, since `scripts/` is not a package.
-
-    :return: The imported `ingest` module.
-    """
-    spec = importlib.util.spec_from_file_location(
-        "ingest", ROOT / "scripts" / "assistant" / "ingest.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["ingest"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-ingest = _load()
+ingest = load_script("scripts/assistant/ingest.py")
 
 
 class TestBuildSpec:

@@ -13,6 +13,9 @@ from examples.utils.locales import EN_ANALYSIS, EN_DISPLAY, EN_FORMATTING
 from examples.utils.runner import run_analysis
 from src.calculators.become_calculator import BeCoMeCalculator
 
+# The panel answered on a 0 to 100 scale.
+SCALE_WIDTH = 100.0
+
 
 def main() -> None:
     """
@@ -42,8 +45,8 @@ def main() -> None:
     print(f"Range: [{bc.lower_bound:.2f}, {bc.upper_bound:.2f}] billion CZK")
     print(f"Precision indicator (Δmax): {ar.max_error:.2f}")
 
-    agreement = calculate_agreement_level(ar.max_error, thresholds=(1.0, 3.0), labels=EN_ANALYSIS)
-    print(f"Expert agreement: {agreement.upper()}")
+    confidence = calculate_agreement_level(ar.max_error, SCALE_WIDTH, labels=EN_ANALYSIS)
+    print(f"Confidence: {confidence.upper()}")
 
     print(
         f"\nThe result suggests that approximately {ar.best_compromise_centroid:.2f} billion CZK"

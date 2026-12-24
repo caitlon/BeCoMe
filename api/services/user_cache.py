@@ -2,38 +2,47 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import threading
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
-from typing import Protocol, runtime_checkable
+from typing import Annotated, Protocol, runtime_checkable
 from uuid import UUID
 
 import redis
+from pydantic import AfterValidator, BaseModel, ConfigDict
 
 from api.config import get_settings
 from api.db.models import User
+from api.db.utils import ensure_utc
+from api.redis_timeouts import REDIS_TIMEOUTS
 
 logger = logging.getLogger("api.service.user_cache")
 
+# The version that stored timestamps without a time zone writes them here without an offset.
+_UtcDatetime = Annotated[datetime, AfterValidator(ensure_utc)]
 
-@dataclass(frozen=True)
-class CachedUserData:
+
+class CachedUserData(BaseModel):
     """Serializable snapshot of a user's non-secret profile fields.
 
     Deliberately not an ORM object and deliberately without ``hashed_password``:
     it is what lives in Redis, and ``to_user`` rebuilds a transient ``User`` from it.
+    The two versions of a deploy share the key, so that an invalidation by either one
+    holds for both: each must read the JSON the other writes.
     """
+
+    model_config = ConfigDict(
+        frozen=True, strict=True, from_attributes=True, hide_input_in_errors=True
+    )
 
     id: UUID
     email: str
     first_name: str
     last_name: str
     photo_url: str | None
-    created_at: datetime
-    email_verified_at: datetime | None
+    created_at: _UtcDatetime
+    email_verified_at: _UtcDatetime | None
     assistant_objection: bool
 
     @classmethod
@@ -43,71 +52,7 @@ class CachedUserData:
         :param user: The database user.
         :return: A cacheable snapshot without the password hash.
         """
-        return cls(
-            id=user.id,
-            email=user.email,
-            first_name=user.first_name,
-            last_name=user.last_name,
-            photo_url=user.photo_url,
-            created_at=user.created_at,
-            email_verified_at=user.email_verified_at,
-            assistant_objection=user.assistant_objection,
-        )
-
-    def to_json(self) -> str:
-        """Serialize to a JSON string for Redis.
-
-        :return: JSON text; ``hashed_password`` is never included.
-        """
-        return json.dumps(
-            {
-                "id": str(self.id),
-                "email": self.email,
-                "first_name": self.first_name,
-                "last_name": self.last_name,
-                "photo_url": self.photo_url,
-                "created_at": self.created_at.isoformat(),
-                "email_verified_at": (
-                    self.email_verified_at.isoformat()
-                    if self.email_verified_at is not None
-                    else None
-                ),
-                "assistant_objection": self.assistant_objection,
-            }
-        )
-
-    @classmethod
-    def from_json(cls, raw: str) -> CachedUserData:
-        """Parse a JSON string produced by :meth:`to_json`.
-
-        This is the untrusted-input boundary: any malformed or wrong-typed
-        value raises ``ValueError`` so the caller can treat it as a cache miss.
-
-        :param raw: JSON text from Redis.
-        :return: The reconstructed snapshot.
-        :raises ValueError: If the text is not a valid object for this shape.
-        """
-        data = json.loads(raw)
-        if not isinstance(data, dict):
-            raise ValueError("cached user data must be a JSON object")
-        try:
-            email_verified_at = data["email_verified_at"]
-            return cls(
-                id=UUID(data["id"]),
-                email=data["email"],
-                first_name=data["first_name"],
-                last_name=data["last_name"],
-                photo_url=data["photo_url"],
-                created_at=datetime.fromisoformat(data["created_at"]),
-                email_verified_at=(
-                    datetime.fromisoformat(email_verified_at)
-                    if email_verified_at is not None
-                    else None
-                ),
-                assistant_objection=data["assistant_objection"],
-            )
-        except (KeyError, TypeError, AttributeError) as e:
-            raise ValueError("invalid cached user data") from e
+        return cls.model_validate(user)
 
     def to_user(self) -> User:
         """Rebuild a transient ``User`` (not bound to any session).
@@ -249,8 +194,7 @@ class RedisUserCache:
         if raw is None:
             return None
         try:
-            text = raw.decode() if isinstance(raw, bytes) else str(raw)
-            return CachedUserData.from_json(text)
+            return CachedUserData.model_validate_json(raw)
         except ValueError:
             return None
 
@@ -266,7 +210,7 @@ class RedisUserCache:
         if ttl_seconds < 1:
             return
         try:
-            self._client.set(self._key(data.id), data.to_json(), ex=ttl_seconds)
+            self._client.set(self._key(data.id), data.model_dump_json(), ex=ttl_seconds)
         except redis.RedisError:
             logger.warning(
                 "user cache write failed",
@@ -308,6 +252,6 @@ def get_user_cache() -> UserCacheStore:
     """
     settings = get_settings()
     if settings.redis_url:
-        client = redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
+        client = redis.from_url(settings.redis_url, **REDIS_TIMEOUTS)
         return RedisUserCache(client)
     return InMemoryUserCache()

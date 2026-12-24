@@ -1,33 +1,13 @@
 """Unit tests for the retrieval eval's metrics (fakes only, no network)."""
 
 import argparse
-import importlib.util
-import sys
-from pathlib import Path
 
 import pytest
 
 from api.assistant.rag.retrieval import RetrievalConfig, RetrievedChunk
+from tests.shared.scripts import load_script
 
-ROOT = Path(__file__).resolve().parents[4]
-
-
-def _load():
-    """Import the script by path, since `scripts/` is not a package.
-
-    :return: The imported `eval_retrieval` module.
-    """
-    spec = importlib.util.spec_from_file_location(
-        "eval_retrieval", ROOT / "scripts" / "assistant" / "eval_retrieval.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["eval_retrieval"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-ev = _load()
+ev = load_script("scripts/assistant/eval_retrieval.py")
 
 
 def _chunk(title: str) -> RetrievedChunk:

@@ -32,10 +32,12 @@ from api.assistant.agent.context import AssistantContext, SourceRegistry
 from api.assistant.agent.generation import Generated
 from api.assistant.agent.masking import mask_participants
 from api.assistant.agent.prompt import (
+    ASSISTANT_TAGS,
     FORMULA_NUMBERS,
     PINNED_NUMBERS,
     SYSTEM_PROMPT,
     render_context_block,
+    result_values,
 )
 from api.assistant.agent.service import AssistantService
 from api.assistant.agent.tools import ASSISTANT_TOOLS, render_opinions, render_project
@@ -121,7 +123,7 @@ def _result() -> ResultView:
         median=FuzzyView(lower=6.0, peak=8.0, upper=11.0, centroid=8.33),
         max_error=5.974358974358974,
         num_experts=13,
-        agreement_level="high",
+        agreement_level="moderate",
         likert_value=None,
         likert_decision=None,
         calculated_at=datetime.now(UTC),
@@ -384,9 +386,11 @@ class TestWorkflowMode:
         ctx = _ctx(
             chunks=[_chunk()], project_id=PROJECT_ID, result=_result(), opinions=[_opinion()]
         )
+        wide = _project().model_copy(update={"scale_min": 50.0, "scale_max": 250.0})
+        ctx.client.get_project.return_value = wide
         blocks = [
-            render_project(_project()),
-            render_context_block([], _result()),
+            render_project(wide),
+            render_context_block([], _result(), 200.0),
             render_opinions([_opinion()]),
         ]
 
@@ -396,6 +400,7 @@ class TestWorkflowMode:
         assert content == "\n\n".join([EXCERPTS, *blocks, f"Question: {QUESTION}"]) + ENGLISH_LINE
         assert "Current project id" not in content
         assert ctx.tool_outputs == blocks
+        assert set(result_values(_result(), 200.0)) <= set(ctx.data_values)
         ctx.client.get_opinions.assert_awaited_once_with(PROJECT_ID)
 
     async def test_leaves_out_the_blocks_that_have_nothing_to_show(self):
@@ -581,7 +586,7 @@ class TestHybridMode:
         ctx = _ctx(
             chunks=[_chunk()], project_id=PROJECT_ID, result=_result(), opinions=[_opinion()]
         )
-        blocks = [render_project(_project()), render_context_block([], _result())]
+        blocks = [render_project(_project()), render_context_block([], _result(), 100.0)]
 
         await AssistantService(_settings("hybrid"), model).answer(_request(), ctx)
 
@@ -2059,11 +2064,11 @@ class TestChecks:
 
     async def test_the_pinned_thresholds_and_formula_divisors_are_grounded(self):
         """
-        GIVEN an answer that names the agreement thresholds 20 and 40 and the divisors 2 and 3
+        GIVEN an answer that names the agreement thresholds 5 and 10 and the divisors 2 and 3
         WHEN a turn is answered
         THEN none is reported
         """
-        model = _model(_say("Up to 20 percent, then 40; divide by 2 or by 3."))
+        model = _model(_say("Up to 5 percent, then 10; divide by 2 or by 3."))
 
         response = await AssistantService(_settings(), model).answer(_request(), _ctx())
 
@@ -2794,6 +2799,47 @@ class TestShowSourcesSetting:
 
         assert response.checks.ungrounded_numbers == reported
 
+    @pytest.mark.parametrize(
+        ("answer", "reported"),
+        [
+            ("The budget is [25 000] CZK.", ["25 000"]),
+            ("A scenario costs [500] billion.", ["500"]),
+            ("The values are [64, 85, 97] [1].", ["64", "85", "97"]),
+            ("The value is \u3010500\u3011 [1].", ["500"]),
+            ("Read `opinions[64]` [1].", ["64"]),
+            ("The midpoint [1] of 7 opinions [7].", []),
+        ],
+    )
+    async def test_the_numbers_of_a_bracket_that_stays_are_checked_with_the_sources_hidden(
+        self, answer: str, reported: list[str]
+    ):
+        """
+        GIVEN the setting off, one source that holds a 7, and an answer with a bracket that
+              names no source
+        WHEN the turn is answered
+        THEN the bracket is shown, and each number in it that nothing supports is reported
+        """
+        service = AssistantService(_settings(assistant_show_sources=False), _model(_say(answer)))
+
+        response = await service.answer(_request(), _ctx(chunks=[_chunk("Of 7 experts.")]))
+
+        assert response.answer == answer.replace(" [1]", "")
+        assert response.checks.ungrounded_numbers == reported
+        assert response.checks.numbers_grounded is (not reported)
+
+    async def test_the_numbers_of_a_citation_are_no_values_with_the_sources_shown(self):
+        """
+        GIVEN the setting on and an answer whose bracket names no source
+        WHEN the turn is answered
+        THEN the citation check names it, and the number check does not
+        """
+        service = AssistantService(_settings(), _model(_say("A scenario costs [500] billion.")))
+
+        response = await service.answer(_request(), _ctx(chunks=[_chunk()]))
+
+        assert response.checks.unknown_citations == ["[500]"]
+        assert response.checks.ungrounded_numbers == []
+
     async def test_answer_with_the_setting_on_keeps_sources_and_markers(self):
         """
         GIVEN the setting on
@@ -2821,6 +2867,135 @@ class TestShowSourcesSetting:
         response = await service.answer(_request(), _ctx(chunks=[_chunk()]))
 
         assert response.answer == "The error is 5.68 for [a_ij]."
+
+    @pytest.mark.parametrize("name", ASSISTANT_TAGS)
+    @pytest.mark.parametrize("ending", ["].", ""], ids=["closed", "unclosed"])
+    async def test_the_setting_off_drops_every_tag_name_closed_or_left_open(
+        self, name: str, ending: str
+    ):
+        """
+        GIVEN the setting off and an answer that names a tag of the prompt, its bracket closed
+              or left open at the end
+        WHEN it is answered whole and streamed
+        THEN neither holds it, and the pieces join to the answer of the response
+        """
+        text = f"The error is 5.68 [{name}{ending}"
+        expected = "The error is 5.68" + ("." if ending else "")
+        settings = _settings(assistant_show_sources=False)
+
+        pieces, streamed = await _drain(
+            AssistantService(settings, _model(_say(text))), _request(), _ctx(chunks=[_chunk()])
+        )
+        whole = await AssistantService(settings, _model(_say(text))).answer(
+            _request(), _ctx(chunks=[_chunk()])
+        )
+
+        assert "".join(pieces) == streamed.answer == whole.answer == expected
+
+    @pytest.mark.parametrize("ending", ["].", ""], ids=["closed", "unclosed"])
+    @pytest.mark.parametrize(
+        "source",
+        ["question", "history", "project", "description", "unit", "expert", "position"],
+    )
+    async def test_the_setting_off_keeps_a_bracket_that_the_persons_own_words_hold(
+        self, source: str, ending: str
+    ):
+        """
+        GIVEN the setting off, and a question, an earlier user entry, a project's name,
+              description or scale unit, or an expert's name or position that holds [project_data]
+        WHEN an answer with that bracket, closed or left open, is given whole and streamed
+        THEN both keep it
+        """
+        answer = f"It is [project_data{ending}"
+        request = _request(
+            "What is [project_data]?" if source == "question" else QUESTION,
+            [_turn("user", "I call it [project_data]"), _turn("assistant", "Yes.")]
+            if source == "history"
+            else None,
+        )
+
+        opinion_field = {"expert": "expert_name", "position": "position"}.get(source)
+        opinion = _opinion()
+        if opinion_field is not None:
+            opinion = opinion.model_copy(update={opinion_field: "Jana [project_data]"})
+
+        def context() -> AssistantContext:
+            ctx = _ctx(
+                chunks=[_chunk()], project_id=PROJECT_ID, result=_result(), opinions=[opinion]
+            )
+            field = {"project": "name", "description": "description", "unit": "scale_unit"}.get(
+                source
+            )
+            if field is not None:
+                project = _project().model_copy(update={field: "[project_data]"})
+                ctx.client.get_project.return_value = project
+            return ctx
+
+        settings = _settings(assistant_show_sources=False)
+
+        pieces, streamed = await _drain(
+            AssistantService(settings, _model(_say(answer))), request, context()
+        )
+        whole = await AssistantService(settings, _model(_say(answer))).answer(request, context())
+
+        assert "".join(pieces) == streamed.answer == whole.answer == answer
+
+    async def test_the_setting_off_drops_a_name_that_only_an_earlier_answer_holds(self):
+        """
+        GIVEN the setting off and a history whose earlier answer, which is not the person's own
+              words, holds [project_data]
+        WHEN a new answer holds it
+        THEN it goes
+        """
+        history = [_turn("user", "Hello."), _turn("assistant", "See [project_data].")]
+        service = AssistantService(
+            _settings(assistant_show_sources=False), _model(_say("It is [project_data]."))
+        )
+
+        response = await service.answer(_request(history=history), _ctx())
+
+        assert response.answer == "It is."
+
+    @pytest.mark.parametrize("mode", ["hybrid", "agent"])
+    async def test_the_setting_off_keeps_a_bracket_that_a_tool_reply_holds(self, mode: str):
+        """
+        GIVEN the setting off and a mode with tools, where the model reads a project whose
+              description holds [project_data]
+        WHEN the answer holds that bracket
+        THEN it stays
+        """
+        model = _model(_call("get_project", project_id=PROJECT_ID), _say("It is [project_data]."))
+        service = AssistantService(_settings(mode, assistant_show_sources=False), model)
+        ctx = _ctx()
+        ctx.client.get_project.return_value = _project().model_copy(
+            update={"description": "[project_data]"}
+        )
+
+        response = await service.answer(_request(), ctx)
+
+        assert response.tools_used == ["get_project"]
+        assert response.answer == "It is [project_data]."
+
+    async def test_the_setting_off_drops_a_name_that_only_a_documentation_excerpt_holds(self):
+        """
+        GIVEN the setting off and a documentation excerpt, which is not the person's own words,
+              that holds [project_data]
+        WHEN an answer with that bracket is given whole and streamed
+        THEN it goes in both
+        """
+        settings = _settings(assistant_show_sources=False)
+        chunk = _chunk("The block [project_data] holds the facts.")
+
+        pieces, streamed = await _drain(
+            AssistantService(settings, _model(_say("It is [project_data]."))),
+            _request(),
+            _ctx(chunks=[chunk]),
+        )
+        whole = await AssistantService(settings, _model(_say("It is [project_data]."))).answer(
+            _request(), _ctx(chunks=[chunk])
+        )
+
+        assert "".join(pieces) == streamed.answer == whole.answer == "It is."
 
     async def test_answer_with_the_setting_on_keeps_a_bracketed_internal_tag(self):
         """
@@ -3275,6 +3450,12 @@ _PIECES_OF_REFERENCES = [
 ]  # fmt: skip
 
 
+def _shown_whole(text: str, hidden: set[int] | None) -> str:
+    """Clean a whole answer with the source numbers ``hidden``, or with sources shown."""
+    removal = None if hidden is None else service_module._HiddenSources(frozenset(hidden), ())
+    return service_module._shown_text(text, removal)
+
+
 def _shown_in_stream(pieces: list[str], hidden: set[int] | None) -> str:
     """Feed pieces to a stream text and join what it lets out."""
     stream = service_module._StreamText(None if hidden is None else CitationStreamFilter(hidden))
@@ -3302,7 +3483,7 @@ class TestInvisibleReferences:
         THEN the pieces join to the whole answer as shown, which holds no invisible reference, no
              wrapper tag and, with sources hidden, no citation
         """
-        expected = service_module._shown_text(text, hidden)
+        expected = _shown_whole(text, hidden)
         assert not _holds_an_invisible_reference(expected)
         assert not WRAPPER_TAG_PATTERN.search(expected)
         assert hidden is None or remove_citations(expected, hidden) == expected
@@ -3323,7 +3504,7 @@ class TestInvisibleReferences:
             text = "".join(rng.choice(_PIECES_OF_REFERENCES) for _ in range(rng.randint(0, 25)))
             cuts = sorted(rng.randint(0, len(text)) for _ in range(rng.randint(0, 5)))
             pieces = [text[a:b] for a, b in zip([0, *cuts], [*cuts, len(text)], strict=True)]
-            expected = service_module._shown_text(text, hidden)
+            expected = _shown_whole(text, hidden)
             assert not _holds_an_invisible_reference(expected), text
             assert _shown_in_stream(pieces, hidden) == expected, (text, pieces)
 
@@ -3523,12 +3704,13 @@ class TestWrapperTags:
         assert not response.checks.numbers_grounded
 
     @pytest.mark.parametrize("streamed", [False, True])
-    @pytest.mark.parametrize("text", ["[1]", "<d[1]ocs>"])
+    @pytest.mark.parametrize("text", ["[1]", "<d[1]ocs>", "[earlier_answer]"])
     async def test_an_answer_that_is_empty_once_its_citations_go_is_refused_when_they_are_hidden(
         self, text: str, streamed: bool
     ):
         """
-        GIVEN an answer that is only a citation, or a citation inside a tag name
+        GIVEN an answer that is only a citation or a bracketed tag name, or a citation inside a
+              tag name
         WHEN it is answered whole or streamed with sources hidden
         THEN it is refused as empty
         """

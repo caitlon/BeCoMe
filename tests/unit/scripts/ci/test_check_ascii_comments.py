@@ -1,11 +1,11 @@
 """Unit tests for the ASCII check: code and comments fail, strings and Markdown cells pass."""
 
-import importlib.util
 import json
-import sys
 from pathlib import Path
 
 import pytest
+
+from tests.shared.scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[4]
 ARROW = "→"
@@ -13,19 +13,7 @@ E_ACUTE = "é"
 HIT = "non-ASCII in code or comment:"
 
 
-def _load():
-    """Import the script by path, since `scripts/` is not a package."""
-    spec = importlib.util.spec_from_file_location(
-        "check_ascii_comments", ROOT / "scripts" / "ci" / "check_ascii_comments.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["check_ascii_comments"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-check = _load()
+check = load_script("scripts/ci/check_ascii_comments.py")
 
 
 def _write(tmp_path: Path, name: str, text: str) -> Path:

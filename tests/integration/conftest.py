@@ -4,18 +4,6 @@ from pathlib import Path
 
 import pytest
 
-from src.calculators.become_calculator import BeCoMeCalculator
-
-
-@pytest.fixture(scope="class")
-def calculator() -> BeCoMeCalculator:
-    """
-    BeCoMeCalculator instance for tests.
-
-    :return: BeCoMeCalculator instance
-    """
-    return BeCoMeCalculator()
-
 
 @pytest.fixture(scope="session")
 def example_data_dir() -> Path:

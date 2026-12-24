@@ -37,12 +37,20 @@ describe('returning to the requested page after signing in', () => {
     vi.clearAllMocks()
   })
 
-  it('takes a visitor from the sign-in form back to the page they asked for', async () => {
+  // An API deployed before the answer carried the user sends none, and the session is probed.
+  it.each([
+    ['with the user', { user: createUser({ id: '1' }) }, 1],
+    ['without one', {}, 2],
+  ])('takes a visitor from the sign-in form back to the page they asked for, answered %s', async (
+    _case,
+    answered,
+    probes
+  ) => {
     const user = userEvent.setup()
     mockGetCurrentUser
       .mockRejectedValueOnce(new UnauthorizedError())
       .mockResolvedValue(createUser({ id: '1' }))
-    mockLogin.mockResolvedValue(undefined)
+    mockLogin.mockResolvedValue({ access_token: 't', token_type: 'bearer', ...answered })
 
     render(
       <AuthProvider>
@@ -78,5 +86,6 @@ describe('returning to the requested page after signing in', () => {
     })
     expect(screen.queryByText('projects list')).not.toBeInTheDocument()
     expect(mockLogin).toHaveBeenCalledWith('test@example.com', 'password123', null)
+    expect(mockGetCurrentUser).toHaveBeenCalledTimes(probes)
   })
 })

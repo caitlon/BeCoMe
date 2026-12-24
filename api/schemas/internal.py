@@ -6,8 +6,6 @@ work with well-defined types instead of anonymous tuples.
 """
 
 from dataclasses import dataclass
-from datetime import datetime
-from uuid import UUID
 
 from api.db.models import (
     ExpertOpinion,
@@ -30,16 +28,6 @@ class ProjectWithMemberCountAndRole:
     member_count: int
     role: MemberRole
 
-    @property
-    def id(self) -> UUID:
-        """Get project ID."""
-        return self.project.id
-
-    @property
-    def name(self) -> str:
-        """Get project name."""
-        return self.project.name
-
 
 @dataclass(frozen=True)
 class MemberWithUser:
@@ -51,36 +39,6 @@ class MemberWithUser:
     membership: ProjectMember
     user: User
 
-    @property
-    def user_id(self) -> UUID:
-        """Get user ID."""
-        return self.user.id
-
-    @property
-    def email(self) -> str:
-        """Get user email."""
-        return self.user.email
-
-    @property
-    def first_name(self) -> str:
-        """Get user first name."""
-        return self.user.first_name
-
-    @property
-    def last_name(self) -> str | None:
-        """Get user last name."""
-        return self.user.last_name
-
-    @property
-    def role(self) -> MemberRole:
-        """Get member role."""
-        return self.membership.role
-
-    @property
-    def joined_at(self) -> datetime:
-        """Get join timestamp."""
-        return self.membership.joined_at
-
 
 @dataclass(frozen=True)
 class OpinionWithUser:
@@ -91,31 +49,6 @@ class OpinionWithUser:
 
     opinion: ExpertOpinion
     user: User
-
-    @property
-    def user_id(self) -> UUID:
-        """Get user ID."""
-        return self.user.id
-
-    @property
-    def position(self) -> str:
-        """Get expert position."""
-        return self.opinion.position
-
-    @property
-    def lower_bound(self) -> float:
-        """Get fuzzy number lower bound."""
-        return self.opinion.lower_bound
-
-    @property
-    def peak(self) -> float:
-        """Get fuzzy number peak."""
-        return self.opinion.peak
-
-    @property
-    def upper_bound(self) -> float:
-        """Get fuzzy number upper bound."""
-        return self.opinion.upper_bound
 
 
 @dataclass(frozen=True)

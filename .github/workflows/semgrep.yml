@@ -9,13 +9,13 @@ name: Semgrep
 # a `dev` commit only after the checks on it pass, so a red full scan there would hold the
 # deploy over findings that were already in the tree.
 #
-# `semgrep/ci` is a required check in the branch protection of `dev` and `prod`. Policies on the
-# platform fail it for a malicious dependency and for a new code finding of high or critical
-# severity with high confidence. All else is only reported. The policies block diff scans only,
-# so the weekly and manual runs do not fail on findings. A promotion pull request is compared
-# with `prod`: it scans everything since the last promotion, the Dependabot changes skipped on
-# `dev` included, and a rule newer than the merged code can match there first. A job skipped by
-# its `if:` reports success, so Dependabot and fork pull requests can still merge.
+# `SAST / Semgrep` is a required check in the branch protection of `dev` and `prod`. Policies on
+# the platform fail it for a malicious dependency and for a new code finding of high or critical
+# severity with high confidence. All else is only reported. The policies block diff scans only, so
+# the weekly and manual runs do not fail on findings. A promotion pull request is compared with
+# `prod`: it scans everything since the last promotion, the Dependabot changes skipped on `dev`
+# included, and a rule newer than the merged code can match there first. A job skipped by its
+# `if:` reports success, so Dependabot and fork pull requests can still merge.
 # `semgrep ci` turns its own errors into exit code 0, an unreachable platform and a rejected
 # token included, so the check passes without a scan rather than holding every merge over an
 # outage.
@@ -35,7 +35,7 @@ concurrency:
 
 jobs:
   semgrep:
-    name: semgrep/ci
+    name: SAST / Semgrep
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Dependabot and fork pull requests get no repository secrets, so the scan could not
@@ -44,8 +44,9 @@ jobs:
       github.actor != 'dependabot[bot]' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository)
-    container:
-      image: semgrep/semgrep:1.182.1
+    env:
+      # The scan gets a token, so the image is pinned by digest: neither source can swap it.
+      SEMGREP_IMAGE: semgrep/semgrep:1.182.1@sha256:451b3d875c00dac7ed5db5293e584a07de11449a409c10b3c2d2652f429630b6
     outputs:
       exit_code: ${{ steps.scan.outputs.exit_code }}
 
@@ -54,13 +55,27 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      - name: Pull the Semgrep image
+        timeout-minutes: 15
+        run: scripts/ci/pull-image.sh "$SEMGREP_IMAGE"
+
+      # The image runs from a step and is no job `container:`, because GitHub pulls that one
+      # before the mirror is set. Semgrep reads the pull request from the GITHUB_ variables and
+      # the event file, so both are passed in. The checkout belongs to the runner's user and the
+      # container runs as root: git accepts it at /src, the one path the image marks as safe.
       # A later step sees only success or failure, but exit code 1 (the scan blocks) differs
       # from any other non-zero code (the scan failed), so the code itself is passed on.
       - name: Run Semgrep
         id: scan
         run: |
           code=0
-          semgrep ci --json-output=semgrep.json || code=$?
+          names=($(compgen -e GITHUB_))
+          docker run --rm -v "$PWD:/src" -v "$GITHUB_EVENT_PATH:$GITHUB_EVENT_PATH:ro" \
+            -e CI -e SEMGREP_APP_TOKEN "${names[@]/#/--env=}" \
+            "$SEMGREP_IMAGE" semgrep ci --json-output=semgrep.json || code=$?
           echo "exit_code=$code" >> "$GITHUB_OUTPUT"
           exit "$code"
         env:
@@ -157,7 +172,7 @@ jobs:
   # `!cancelled()` rather than `always()`: a run cancelled by a newer push must not touch
   # the shared comment.
   semgrep-summary:
-    name: semgrep/summary
+    name: SAST / Summary
     needs: semgrep
     runs-on: ubuntu-24.04
     # The script waits up to four minutes for CodeQL, then up to fifteen for the DAST job of
@@ -215,7 +230,7 @@ jobs:
   # marker is never overwritten. The condition names the result of the job before, because
   # the default one skips this job whenever the scan is red.
   semgrep-comment:
-    name: semgrep/comment
+    name: SAST / Comment
     needs: semgrep-summary
     runs-on: ubuntu-24.04
     timeout-minutes: 5

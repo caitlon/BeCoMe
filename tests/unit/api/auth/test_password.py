@@ -1,8 +1,10 @@
 """Unit tests for password hashing and verification."""
 
+import bcrypt
 import pytest
 
 from api.auth.password import hash_password, verify_password
+from tests import password_cost
 
 
 class TestHashPassword:
@@ -161,3 +163,33 @@ class TestVerifyPassword:
         # WHEN/THEN
         assert verify_password(password1, hashed1)
         assert not verify_password(password2, hashed1)
+
+
+class TestCost:
+    """The cost of a hash: 12 in the application, the lowest one in the tests."""
+
+    def test_the_application_hashes_at_cost_twelve(self, monkeypatch):
+        """
+        GIVEN bcrypt as the application gets it, without the default of the tests
+        WHEN a password is hashed
+        THEN the hash names the cost 12
+        """
+        monkeypatch.setattr(bcrypt, "gensalt", password_cost.real_gensalt)
+
+        assert hash_password("mypassword").startswith("$2b$12$")
+
+    def test_the_tests_hash_at_the_lowest_cost(self):
+        """
+        GIVEN bcrypt as the root conftest leaves it
+        WHEN a password is hashed
+        THEN the hash names the cost 4, or every sign-in of an API test takes a fifth of a second
+        """
+        assert hash_password("mypassword").startswith("$2b$04$")
+
+    def test_a_cost_the_caller_names_still_counts(self):
+        """
+        GIVEN bcrypt as the root conftest leaves it
+        WHEN a salt is made with a cost and a prefix
+        THEN the salt names both
+        """
+        assert bcrypt.gensalt(5, b"2a").startswith(b"$2a$05$")

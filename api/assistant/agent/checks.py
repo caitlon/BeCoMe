@@ -28,6 +28,7 @@ from api.assistant.agent.list_numbering import (
     may_read_otherwise,
     open_html_start,
 )
+from api.assistant.agent.prompt import ASSISTANT_TAGS
 from api.assistant.agent.reference_characters import REFERENCE
 from api.utils.invisible import strip_invisible
 
@@ -94,6 +95,10 @@ _LETTER = rf"[^\W\d{_NOTE_MARKS}{_FRACTIONS}]"
 _PURE_LETTER = rf"[^\W\d_{_NOTE_MARKS}{_FRACTIONS}]"
 # What no word, date or name starts or ends beside: a letter, a digit, an underscore or a fraction.
 _WORD_CHAR = rf"[^\W{_NOTE_MARKS}]"
+# The spaces that may stand inside a number or a date, for a character class: the plain one, the
+# no-break ones and those of a fixed width, such as the thin and the figure space.
+_SPACES = " \u00a0\u2000-\u200a\u202f\u205f"
+_SPACE = f"[{_SPACES}]"
 # What is dropped from an answer before its numbers are scanned.
 _BARE_URL = re.compile(r"https?://\S+")
 # The decimal digits of every script, which ``\d`` matches: a date in full-width digits is a date.
@@ -127,23 +132,17 @@ _ZONE = (
 )
 _TIME_END = (
     rf"(?!_*[^\W_{_NOTE_MARKS}]|[{_HYPHENS}\u2212.,:+]\d"
-    r"|(?<=\d)(?:[ \u00a0\u202f]?[%\u2030]|[ \u00a0\u202f]\d{3}(?!\d)))"
+    rf"|(?<=\d)(?:{_SPACE}?[%\u2030]|{_SPACE}\d{{3}}(?!\d)))"
 )
 _ISO_TIME = rf"T{_HOUR}:{_SIXTY}(?::{_SIXTY})?{_ZONE}?{_TIME_END}"
-# A dotted date may hold a space after a dot, a no-break one included.
-_DATE_SPACE = "[ \u00a0\u202f]"
 _DATE_START = rf"(?<!{_WORD_CHAR})(?<!\.)"
-_DOTTED_HEAD = (
-    rf"{_DATE_START}(?:{_DAY}|{_digit(1, 9)})\.{_DATE_SPACE}?(?:{_MONTH}|{_digit(1, 9)})\."
-)
+_DOTTED_HEAD = rf"{_DATE_START}(?:{_DAY}|{_digit(1, 9)})\.{_SPACE}?(?:{_MONTH}|{_digit(1, 9)})\."
 _DATE_ISO = re.compile(rf"{_DATE_START}{_YEAR}{_ISO_REST}(?:{_ISO_TIME})?")
-_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD}{_DATE_SPACE}?{_YEAR}(?!\d)")
+_DATE_DOTTED = re.compile(rf"{_DOTTED_HEAD}{_SPACE}?{_YEAR}(?!\d)")
 # A dotted date as it stands when the scan reaches it: no ISO date takes its year (``2027-05-17``),
 # which the scan drops first. The list reader leaves a list marker alone where such a date starts.
 # A year joined to its dot (``1.2027-05-17``) is no ISO date: the scan's own lookbehind refuses it.
-_DATE_AT_MARKER = re.compile(
-    rf"{_DOTTED_HEAD}(?:{_DATE_SPACE}{_YEAR}(?!\d|{_ISO_REST})|{_YEAR}(?!\d))"
-)
+_DATE_AT_MARKER = re.compile(rf"{_DOTTED_HEAD}(?:{_SPACE}{_YEAR}(?!\d|{_ISO_REST})|{_YEAR}(?!\d))")
 # A word, its hyphen-joined digit run, and its dot- or comma-joined digit tail (v1.2.3,
 # Qwen3,5, COVID-19.5). Whether the word holds a digit and a letter, or is a capitalised
 # name before a hyphen and digits, is decided in _word_drops. A word never starts right
@@ -285,8 +284,10 @@ _ORDINAL_NUMBER = re.compile(r"\d{1,2}\.")
 # scan run to the end of the text once per bracket.
 _LINK_AFTER = re.compile(r"\([^()\[\]\s]*\)")
 
-# The spaces that may group thousands: a space, a no-break space, a narrow no-break space.
-_SPACE = "[ \u00a0\u202f]"
+# How LaTeX parts the digits of one number: a thin space, or a wider one, groups thousands, and
+# ``{,}`` is a comma. The panel renders no LaTeX and shows ``6\,45`` as 6,45.
+_LATEX_SPACE = re.compile(r"(?<=\d)(?:\\[,;: ]|\{\\,\})(?=\d{3}(?!\d))")
+_LATEX_COMMA = re.compile(r"(?<=\d)(?:\\,|\{,\})(?=\d)")
 _ZERO_LED_GROUP = re.compile(r"0\d\d")
 _THOUSANDS_BEHIND = re.compile(rf"(?<!\d{{4}}){_SPACE}0\d\d(?!\d)")
 # The currencies that are written with letters, a closed list of spellings. ``Euro``, ``KC`` and
@@ -311,6 +312,25 @@ _CURRENCY_BEFORE = re.compile(rf"(?<!{_PURE_LETTER}){_CURRENCY_BESIDE}\Z")
 _CURRENCY_BEHIND = re.compile(rf"{_CURRENCY_BESIDE}(?!{_PURE_LETTER}|\d)")
 _CURRENCY_AND_DIGITS = re.compile(rf"{_CURRENCY_BESIDE}\d+")
 _CURRENCY_NAME_LENGTH = 4
+# The marks of size written right after a number (``250k``, ``75mil.``), and the power of ten each
+# stands for: a closed list, English and Czech. ``K``, ``B`` and ``m`` are left out: ``4K`` and
+# ``9B`` are parts of names, and ``5m`` are metres or minutes.
+_SIZES = {
+    **dict.fromkeys(("k", "tis"), 3),
+    **dict.fromkeys(("M", "mil", "mio", "mln", "mn"), 6),
+    **dict.fromkeys(("bn", "mld", "mrd"), 9),
+}
+# Such a mark, also before the name of a currency (``250kEUR``), or the ``x`` of a multiple before a
+# word (``7x higher``), which changes no value.
+_SIZE_BEHIND = re.compile(
+    rf"(?:{'|'.join(_SIZES)})(?:(?!{_WORD_CHAR})|(?={_CURRENCY_BESIDE}(?!{_PURE_LETTER}|\d)))"
+    rf"|x(?=[^\S\n]+{_PURE_LETTER})"
+)
+# A word and a hyphen before a number with such a letter: a name (``GPT-4k``), and no range, whose
+# first part starts with a digit (``250k-300k``) or with a currency (``CZK250k-300k``).
+_NAME_AND_HYPHEN = re.compile(
+    rf"(?<!{_WORD_CHAR})(?!{_CURRENCY_BESIDE}\d){_LETTER}{_WORD_CHAR}*[{_HYPHENS}]\Z"
+)
 # The units with a capital first that stand between a number and a hyphen (``5 MW-7``). A unit that
 # is not here is one when the second number has it too.
 _CAPITAL_UNITS = frozenset(
@@ -357,7 +377,7 @@ _SEEN_THROUGH_CATEGORIES = frozenset({"Pi", "Pf", "So", "Sk", "Mn", "Mc", "Me"})
 # What a number can run on through: the spaces, dots, commas, slashes, colons and dashes that
 # join the parts of a longer number, a date or a range. A copy never starts or ends in the
 # middle of such a run, so ``7 500 CZK`` is not a copy of ``500 CZK``.
-_NUMBER_JOINERS = f"[{_HYPHENS} \u00a0\u202f.,/:\u2013\u2212]"
+_NUMBER_JOINERS = f"[{_HYPHENS}{_SPACES}.,/:\u2013\u2212]"
 # A copy is a whole word sequence: no letter or digit right before or after it (an underscore
 # counts as a boundary, so ``_Budget 2027_`` is a copy), no digit and joiner before it, no
 # joiner and digit after it, and no percent or per-mille sign after it (``Budget 2027%``).
@@ -486,11 +506,14 @@ class _Token:
         is grounded when all numbers of any one reading are.
     :ivar parts: The two numbers that the token is when its first digits end the word before it
         (see :func:`_parts_after_word`), or nothing.
+    :ivar power: The power of ten its mark of size stands for (see ``_SIZES``): 3 for ``250k``,
+        which is 250 or 250 000.
     """
 
     written: str
     readings: list[list[Decimal]]
     parts: "tuple[_Token, ...]" = ()
+    power: int = 0
 
     @property
     def spellings(self) -> list[str]:
@@ -681,6 +704,20 @@ def _is_glued(text: str, start: int) -> bool:
     return not _CURRENCY_BEFORE.search(text, max(0, start - _CURRENCY_NAME_LENGTH), start)
 
 
+def _size_behind(text: str, start: int, end: int) -> str:
+    """Give the mark of size right after a number, or nothing.
+
+    :param text: The scanned text.
+    :param start: Index of the number's first digit.
+    :param end: Index after its last one.
+    :return: ``k`` for ``250k``; nothing for ``8mm``, for a longer word and for a name (``GPT-4k``).
+    """
+    found = _SIZE_BEHIND.match(text, end)
+    if not found or _NAME_AND_HYPHEN.search(text, max(0, start - _WORD_AND_HYPHEN_LENGTH), start):
+        return ""
+    return found[0]
+
+
 def _parts_after_word(text: str, match: re.Match[str]) -> tuple[_Token, ...]:
     """Read a number whose first digits may end the word before it, as in ``gpt-4 128 000``.
 
@@ -709,8 +746,8 @@ def _scan_numbers(text: str) -> list[_Token]:
     """Find the numbers in a text.
 
     A token next to a letter or an underscore (``Qwen3``, ``1st``, ``H2O``), unless the letter
-    belongs to the name of a currency (``CZK5 000``, ``5000CZK``), is not a
-    number. The answer reaches this scan with the underscores that the chat panel takes for
+    belongs to the name of a currency (``CZK5 000``, ``5000CZK``) or is a mark of size
+    (``250k``, see ``_SIZES``), is not a number. The answer reaches this scan with the underscores that the chat panel takes for
     emphasis marks already taken out (see :func:`_underscore_marks`), so the underscore that is
     left next to a number is one that cannot be one: ``a_1``, ``x_2027``, ``foo_7000_bar``. The
     number after such a word and a space is one of its own (``Q3 250 000``, see
@@ -725,13 +762,15 @@ def _scan_numbers(text: str) -> list[_Token]:
     :param text: The text to scan.
     :return: The number tokens, in reading order.
     """
+    text = _LATEX_COMMA.sub(",", _LATEX_SPACE.sub(" ", text))
     tokens: list[_Token] = []
     for match in _NUMBER.finditer(text):
         start, end = match.span()
         if _is_glued(text, start):
             continue
         glued = end < len(text) and _LETTER_OR_UNDERSCORE.match(text[end])
-        if glued and not _CURRENCY_BEHIND.match(text, end):
+        size = _size_behind(text, start, end) if glued else ""
+        if glued and not size and not _CURRENCY_BEHIND.match(text, end):
             continue
         if _RAISED_ORDINAL.match(text, end):
             continue
@@ -739,9 +778,10 @@ def _scan_numbers(text: str) -> list[_Token]:
         form = str(match.lastgroup)
         tokens.append(
             _Token(
-                written=text[start - 1 : end] if negative else match[0],
+                written=text[start - negative : end] + size,
                 readings=_readings(form, match[0], negative),
                 parts=_parts_after_word(text, match),
+                power=_SIZES.get(size, 0),
             )
         )
     return tokens
@@ -772,6 +812,7 @@ class _Reading:
         stands right after a reference that is shown as nothing, else 0.
     :ivar every: Whether the references that are shown as they are written are decoded too.
     :ivar links: How its links are read (see :func:`_how_links_read`).
+    :ivar cites: Whether a bracket of numbers is a citation, whose numbers are no values.
     """
 
     written: str
@@ -780,6 +821,7 @@ class _Reading:
     decoded: bytes
     every: bool
     links: _Links
+    cites: bool
 
     def at(self, position: int) -> int:
         """Find the character of ``text`` that comes from a position of ``written``, or the next."""
@@ -853,11 +895,12 @@ def _how_links_read(text: str, second: bool) -> _Links:
 
 
 @lru_cache(maxsize=32)
-def _decode(text: str, every: bool = False) -> _Reading:
+def _decode(text: str, every: bool = False, cites: bool = True) -> _Reading:
     """Decode the character references of a text that the panel decodes, each once.
 
     :param text: The text, with the invisible characters already removed.
     :param every: Whether to decode the references too that are shown as they are written.
+    :param cites: Whether a bracket of numbers in the text is a citation.
     :return: The text as it is shown (see :func:`find_references` for which references are).
     """
     pieces: list[str] = []
@@ -877,7 +920,7 @@ def _decode(text: str, every: bool = False) -> _Reading:
         after_nothing = not shown
         position = end
     links = _how_links_read(text, every)
-    return _Reading(text, "".join(pieces), index, bytes(decoded), every, links)
+    return _Reading(text, "".join(pieces), index, bytes(decoded), every, links, cites)
 
 
 _UNDERSCORE_RUN = re.compile(r"_+")
@@ -1249,7 +1292,7 @@ def _amount_in(unit: str) -> re.Pattern[str]:
     """
     sign = re.escape(unit).replace(r"\$", r"\\?\$")
     return re.compile(
-        rf"\d(?:[\d., \u00a0\u202f]{{0,23}}\d)?[{_FRACTIONS}]?{_AMOUNT_END}"
+        rf"\d(?:[\d.,{_SPACES}]{{0,23}}\d)?[{_FRACTIONS}]?{_AMOUNT_END}"
         rf"[^\S\n]{{0,8}}\\?{sign}"
         rf"{r'(?!\w)' if unit[-1].isalpha() else ''}"
         rf"(?![*_`\\]{{0,6}}[{_MINUS_SIGNS}]?[*_`\\]{{0,6}}\d)",
@@ -1632,9 +1675,9 @@ class _DropStep(NamedTuple):
     :ivar filler: What stands for each range.
     :ivar is_drop: Whether the range is a citation or a date (what a copy that overlaps one must
         leave as written).
-    :ivar reads: ``markup`` and ``address`` look at the text as it is written, where a decoded
-        character is no part of a citation or an address (a decoded blank ends an address);
-        ``shown`` looks at it as it is shown.
+    :ivar reads: ``markup``, for the citations, and ``address`` look at the text as it is written,
+        where a decoded character is no part of a citation or an address (a decoded blank ends an
+        address); ``shown`` looks at it as it is shown.
     """
 
     find: Callable[[str], list[tuple[int, int]]]
@@ -1666,88 +1709,118 @@ def _step_ranges(
     step: _DropStep, read: _Reading, text: str, index: list[int]
 ) -> list[tuple[int, int]]:
     """Find the ranges a drop step takes out of a text derived from the shown one."""
+    if step.reads == "markup" and not read.cites:
+        return []
     if step.reads != "shown":
         text = read.as_written(text, index, blanks=step.reads == "address")
     return step.find(text)
 
 
-# The names a model writes in brackets as if they were citations, though they are not sources:
-# the ``<project_data>`` tag that wraps the project facts (``api/assistant/agent/prompt.py``,
-# ``tools.py``), the system prompt, the tool results and the tool names themselves, and the
-# source words with no number. They are the forms found in recorded answers; a fixed list, so
-# that a formula such as ``[a_ij]`` or a placeholder such as ``[TODO]`` stays. Written in
-# lowercase with one space between words: :func:`_is_internal_name` reads ``_``, a hyphen and any
-# run of whitespace as one.
-_INTERNAL_NAMES = frozenset(
-    {
-        "project data",
-        "project result",
-        "tool result",
-        "tool results",
-        "search docs",
-        "get project",
-        "list my projects",
-        "get project result",
-        "get project opinions",
-        "system instruction",
-        "system instructions",
-        "source",
-        "sources",
-        "doc",
-        "docs",
-        "document",
-        "documents",
-        "data",
-        "zdroj",
-        "zdroje",
-    }
-)
 _NAME_SEPARATORS = str.maketrans(dict.fromkeys(f"_{_HYPHENS}", " "))
+
+
+def _normal_name(content: str) -> str:
+    """Read the text inside a bracket as an internal name is compared.
+
+    :param content: The text between the brackets.
+    :return: The text in lowercase, with ``_`` and the hyphens read as a space and each run of
+        whitespace as one space.
+    """
+    return " ".join(content.translate(_NAME_SEPARATORS).split()).lower()
+
+
+# The names a model writes in brackets as if they were citations, though they are not sources:
+# the tags that wrap what the model is shown (``ASSISTANT_TAGS`` of
+# ``api/assistant/agent/prompt.py``), the system prompt, the tool results and the tool names
+# themselves, and the source words with no number. The ones that are no tag are the forms found in
+# recorded answers; a fixed list, so that a formula such as ``[a_ij]`` or a placeholder such as
+# ``[TODO]`` stays. Written as :func:`_normal_name` reads them.
+_INTERNAL_NAMES = frozenset(map(_normal_name, ASSISTANT_TAGS)) | {
+    "project result",
+    "tool result",
+    "tool results",
+    "search docs",
+    "get project",
+    "list my projects",
+    "get project result",
+    "get project opinions",
+    "system instruction",
+    "system instructions",
+    "source",
+    "sources",
+    "doc",
+    "document",
+    "documents",
+    "data",
+    "zdroj",
+    "zdroje",
+}
 
 # Spaces and tabs, not line breaks: what is dropped along with a citation.
 _BLANKS = " \t\u00a0\u202f"
 _OPENERS = {"]": "[", "\u3011": "\u3010"}
+# What stands right before several numbers in brackets that are a value, a range or a list and no
+# citation (``The scale is [1-5]``, ``hodnoty [1, 2, 3]``, ``x \in [1, 5]``): a closed list of
+# words that a value follows, in English and Czech, or an equals or element sign. One number after
+# such a word is a citation still, as in ``how close the mean and the median are [1]``.
+_VALUE_WORDS = (
+    *("is", "are", "was", "were", "equals?", "of", "between"),
+    *("scales?", "ranges?", "intervals?", "values?", "number"),
+    *("je", "jsou", "byl[aoiy]?", "mezi"),
+    *("\u0161k\u00e1l(?:a|y|e|u|ou)", "stupnic(?:e|i|\u00ed)", "interval(?:u|em|y)"),
+    *("rozsah(?:u|em)?", "rozmez\u00ed", "hodnot(?:a|y|\u011b|u|ou|\u00e1ch|ami)?"),
+    "\u010d\u00edsl(?:o|u|em)",
+)
+_VALUE_BEFORE = re.compile(
+    rf"(?:(?<![^\W_])(?:{'|'.join(_VALUE_WORDS)})[*_]*:?|[=\u2208]|\\in)[\s*_]*\Z", re.IGNORECASE
+)
+_VALUE_BEFORE_LENGTH = 24
+# A run of backticks, or a line break with the blanks after it and, in group 1, the next one.
+_CODE_MARK = re.compile(r"`+|\n[ \t\r]*(\n)?")
+# What ends a paragraph, and with it the reach of a code span.
+_BLANK_LINE = re.compile(r"\n[ \t\r]*\n")
+_FENCE_LENGTH = 3
+# What may stand on a line before the backticks that fence a block: blanks, quote and list marks.
+_FENCE_BEFORE = re.compile(r"(?:\A|\n)(?:[ \t>]|(?:[-*+]|\d+[.)])[ \t])*\Z")
 # What a link target is read in: not yet started, waiting for its parenthesis, inside it.
 # ``_NAME_AHEAD``: an internal name has just closed, and a ``(`` right after it keeps it as the
 # text of a markdown link.
 _NO_LINK, _LINK_AHEAD, _LINK_OPEN, _NAME_AHEAD = range(4)
 
 
-def _is_internal_name(content: str) -> bool:
-    """Tell whether the text inside a bracket is one of the fixed internal names.
-
-    :param content: The text between the brackets.
-    :return: True when, in lowercase, with ``_`` and the hyphens read as a space and each run of
-        whitespace as one space, it is in ``_INTERNAL_NAMES``.
-    """
-    return " ".join(content.translate(_NAME_SEPARATORS).split()).lower() in _INTERNAL_NAMES
-
-
-def remove_citations(text: str, source_numbers: Collection[int]) -> str:
+def remove_citations(
+    text: str, source_numbers: Collection[int], *, own_texts: Iterable[str] = ()
+) -> str:
     """Remove citation-like brackets, with the link target and the blanks around them.
 
     A bracket that writes numbers (``[2]``, ``[source 2]``, ``\u30103\u3011``, ``[1, 2]``,
-    ``[1-3]``) is a citation and goes only when every number in it is one of
-    ``source_numbers``, so that ``[4]`` with three sources, ``[0, 1]``, ``[1, 5]``,
-    ``[5, 5, 5]`` and the fuzzy number ``[6, 8, 11]`` stay, and so does every number when
-    the turn has no source. Brackets are taken innermost first, so ``[[1]2]`` goes whole. Each
-    citation goes together with the spaces and tabs before it and with a markdown link target
-    right after it, so that ``The midpoint [1].`` reads ``The midpoint.``. A citation that
-    opens a line keeps the indent before it instead, and takes the blanks after it. A bracket
-    whose whole content is one of a fixed set of internal names that models write as if they
-    were sources (``[project_data]``, ``[Tool Result]``, ``[search_docs]``, ``[System
-    Instruction]``, ``[source]``, ``[data]``; case, ``_``, hyphens and whitespace are alike)
-    goes the same way as a citation, except that a name followed at once by ``(`` is the
-    text of a markdown link and stays with it. A bracket that is neither, such as
-    ``[11.54, 14.19]``, ``[a_ij]`` or ``[TODO]``, stays. Unlike :func:`strip_citations`,
-    which leaves a space, this returns text meant to be shown. The result has none of them
-    left, so removing again changes nothing.
+    ``[1-3]``) is a citation and goes only when every number in it is one of ``source_numbers``, so
+    that ``[4]`` with three sources, ``[0, 1]``, ``[1, 5]``, ``[5, 5, 5]`` and the fuzzy number
+    ``[6, 8, 11]`` stay, and so does every number when the turn has no source. Several numbers
+    without a label stay as well where they are a value: right after a word or a sign that a value
+    follows (``The scale is [1-3]``, see ``_VALUE_WORDS``), or with a number written twice (``[1, 1,
+    2]``). Nothing in code is removed, in a span between backticks or in a block fenced with them.
+    Brackets are taken innermost first, so ``[[1]2]`` goes whole. Each citation goes together with
+    the spaces and tabs before it and with a markdown link target right after it, so that ``The
+    midpoint [1].`` reads ``The midpoint.``. A citation that opens a line keeps the indent before it
+    instead, and takes the blanks after it. A bracket whose whole content is one of a fixed set of
+    internal names that models write as if they were sources (``[project_data]``,
+    ``[earlier_answer]``, ``[Tool Result]``, ``[search_docs]``, ``[System Instruction]``,
+    ``[source]``, ``[data]``; case, ``_``, hyphens and whitespace are alike) goes the same way as a
+    citation, except that a name followed at once by ``(`` is the text of a markdown link and stays
+    with it. A name whose bracket the end of the text leaves open (``[project_data`` in an answer
+    cut short) goes too, and then the one around it if that is now one; inside a code span or a
+    fenced block that the end cuts short it stays. A name that one of ``own_texts`` holds in
+    brackets is not one for this text and stays, closed or not. A bracket that is neither, such as
+    ``[11.54, 14.19]``, ``[a_ij]`` or ``[TODO]``, stays. Unlike :func:`strip_citations`, which
+    leaves a space, this returns text meant to be shown. The result has none of them left.
 
     :param text: The text to clean.
     :param source_numbers: The source numbers handed out this turn, one-based.
+    :param own_texts: The person's own words and data, whose bracketed names stay.
     :return: The text without its citations.
     """
-    remover = CitationStreamFilter(source_numbers)
+    remover = CitationStreamFilter(source_numbers, own_texts=own_texts)
     return remover.feed(text) + remover.finish()
 
 
@@ -1760,20 +1833,31 @@ class CitationStreamFilter:
     with its length. Text is held back while a later character may still take it away: from
     a bracket nothing has closed yet, the spaces at the end, which a citation after them
     would take, a link target that has not closed, and a closed internal name until the next
-    character shows whether it is the text of a link. A bracket that never closes holds the
-    rest of the answer until :meth:`finish`. Each character is read a bounded number of
-    times, so the work grows with the length of the text.
+    character shows whether it is the text of a link. A backtick holds the text after it until the
+    code it opens ends, or until the paragraph does. A bracket that never closes holds the
+    rest of the answer until :meth:`finish`, which removes an internal name left open there, and
+    so does a fenced block. Outside code each character is read a bounded number of times, so the
+    work grows with the length of the text.
     """
 
-    def __init__(self, source_numbers: Collection[int]) -> None:
+    def __init__(self, source_numbers: Collection[int], *, own_texts: Iterable[str] = ()) -> None:
         """Start with no text read and none let out.
 
         :param source_numbers: The source numbers handed out this turn, one-based.
+        :param own_texts: The person's own words and data, whose bracketed names stay.
         """
         self._source_numbers = frozenset(source_numbers)
+        self._names = _INTERNAL_NAMES - {
+            _normal_name(match[1] or match[2] or "")
+            for own in own_texts
+            for match in _BRACKET.finditer(own)
+        }
+        self._cut_span: int | None = None  # The last backtick the end left inside no code.
         self._out: list[str] = []  # What is kept and not yet let out.
         self._base = 0  # How many characters were let out.
-        self._last = ""  # The last one of them.
+        self._last = ""  # The last few of them.
+        self._raw = ""  # What is not read yet: a backtick, and what may be code after it.
+        self._searched = 0  # How far the end of that code was looked for.
         self._text_end = 0  # Just past the last kept character that is not a blank.
         self._kept_at = -1  # Where the last closing bracket that stayed in the text is.
         # Unclosed brackets of each kind: position, and the text end before it.
@@ -1791,7 +1875,8 @@ class CitationStreamFilter:
         :param piece: The raw text that arrived.
         :return: The text that can now be shown, empty while it is held back.
         """
-        self._read(deque(piece))
+        self._raw += piece
+        self._read_raw()
         # What may still change starts at the blanks before the outermost open bracket, or
         # at the blanks that end the text.
         opened = [stack[0] for stack in self._open.values() if stack]
@@ -1801,10 +1886,12 @@ class CitationStreamFilter:
         return self._take(held - self._base)
 
     def finish(self) -> str:
-        """Release what is still held back, once the whole answer has been fed.
+        """Release what is still held back, once the whole answer has been fed, without the
+        internal names that the end of the answer left open.
 
         :return: The rest of the answer without citations.
         """
+        self._read_raw(final=True)
         pending: deque[str] = deque()
         while True:
             if self._link == _NAME_AHEAD:
@@ -1815,16 +1902,82 @@ class CitationStreamFilter:
             if not pending:
                 break
             self._read(pending)
+        self._remove_unclosed_names()
         return self._take(len(self._out))
 
     def _take(self, count: int) -> str:
         """Let out the first ``count`` kept characters."""
         text = "".join(self._out[:count])
-        if text:
-            self._last = text[-1]
+        self._last = (self._last + text)[-_VALUE_BEFORE_LENGTH:]
         del self._out[:count]
         self._base += count
         return text
+
+    def _read_raw(self, final: bool = False) -> None:
+        """Read what has arrived, and leave what may be code while its end is not known.
+
+        :param final: Whether nothing more arrives.
+        """
+        while self._raw:
+            start = self._raw.find("`")
+            if start < 0:
+                start = len(self._raw)
+            self._read(deque(self._raw[:start]))
+            self._raw = self._raw[start:]
+            ticks = len(self._raw) - len(self._raw.lstrip("`"))
+            before = self._text_before(len(self._out))
+            fence = ticks >= _FENCE_LENGTH and _FENCE_BEFORE.search(before) is not None
+            end = self._code_end(ticks, fence, final)
+            if end is None:
+                return
+            self._place_code(self._raw[: end or ticks])
+            # No code, though the search ran to the end of the answer: the span was cut short
+            # there, not ended by its paragraph. A backtick in a link target is no part of the text.
+            cut_short = ticks and end == 0 and self._searched == len(self._raw)
+            if cut_short and self._link != _LINK_OPEN:
+                self._cut_span = self._base + len(self._out) - 1
+            self._raw, self._searched = self._raw[end or ticks :], 0
+
+    def _code_end(self, ticks: int, fence: bool, final: bool) -> int | None:
+        """Find where the code that starts the unread text ends.
+
+        A run of as many backticks ends a span, which does not go on past its paragraph. A fenced
+        block ends at as many or more, holds blank lines, and goes on to the end of the answer when
+        nothing closes it.
+
+        :param ticks: How many backticks open it.
+        :param fence: Whether they fence a block.
+        :param final: Whether nothing more arrives.
+        :return: The index after it, 0 when the backticks open no code, None while it is not known.
+        """
+        for mark in _CODE_MARK.finditer(self._raw, max(self._searched, ticks)):
+            if mark.end() == len(self._raw) and not final:
+                self._searched = mark.start()
+                return None
+            if mark[1] and not fence:
+                return 0
+            run = mark[0].count("`")
+            if run == ticks or (fence and run > ticks):
+                return mark.end()
+        self._searched = len(self._raw)
+        if not final:
+            return None
+        return len(self._raw) if fence else 0
+
+    def _text_before(self, end: int) -> str:
+        """Give the last few characters before a place in the kept text, let out or not."""
+        kept = "".join(self._out[max(0, end - _VALUE_BEFORE_LENGTH) : end])
+        return (self._last + kept)[-_VALUE_BEFORE_LENGTH:]
+
+    def _place_code(self, code: str) -> None:
+        """Keep code as it is written, whatever brackets it holds."""
+        # The first backtick settles a link or a name before it. Inside a target, all is target.
+        self._read(deque(code[:1]))
+        if self._link == _LINK_OPEN:
+            self._read(deque(code[1:]))
+            return
+        for char in code[1:]:
+            self._append(char)
 
     def _read(self, queue: deque[str]) -> None:
         """Read characters until the queue is empty; a failed link target is queued again."""
@@ -1893,10 +2046,21 @@ class CitationStreamFilter:
         self._kept_at = self._base + len(self._out)
         self._append(closer)
 
-    def _is_removable(self, content: str) -> bool:
-        """Tell whether the text inside a bracket is a citation that has to go."""
+    def _is_removable(self, content: str, before: int) -> bool:
+        """Tell whether the text inside a bracket is a citation that has to go.
+
+        :param content: The text between the brackets.
+        :param before: The text end before the bracket.
+        """
         numbers = _cited_numbers(content)
-        return numbers is not None and numbers <= self._source_numbers
+        if numbers is None or not numbers <= self._source_numbers:
+            return False
+        written = re.findall(r"\d+", content)
+        if len(written) == 1 or _LABEL_WORD.search(content):
+            return True
+        if len(set(map(int, written))) < len(written):
+            return False
+        return not _VALUE_BEFORE.search(self._text_before(before - self._base))
 
     def _close(self, closer: str) -> None:
         """Close the innermost open bracket of the closer's kind, dropping it if a citation."""
@@ -1911,13 +2075,13 @@ class CitationStreamFilter:
         # A closing bracket that stayed is in the way of every bracket around it, so those are
         # not read again: a citation holds digits, labels and separators, never a bracket.
         content = "".join(self._out[start - self._base + 1 :]) if self._kept_at < start else None
-        if content is not None and _is_internal_name(content):
+        if content is not None and _normal_name(content) in self._names:
             # Kept for now: a ``(`` next makes it the text of a link, anything else removes it.
             self._name = (start, before, self._kept_at)
             self._keep(closer)
             self._link = _NAME_AHEAD
             return
-        if content is None or not self._is_removable(content):
+        if content is None or not self._is_removable(content, before):
             self._keep(closer)
             return
         self._remove(start, before)
@@ -1925,7 +2089,7 @@ class CitationStreamFilter:
 
     def _remove(self, start: int, before: int) -> None:
         """Remove the kept text from a citation's opening bracket on, and the blanks before it."""
-        previous = self._out[before - self._base - 1] if before > self._base else self._last
+        previous = self._out[before - self._base - 1] if before > self._base else self._last[-1:]
         self._skip_blanks = previous in ("", "\n", "\r")
         del self._out[(start if self._skip_blanks else before) - self._base :]
         self._text_end = before
@@ -1934,6 +2098,30 @@ class CitationStreamFilter:
         """Remove the internal name just closed, which no ``(`` followed."""
         start, before, self._kept_at = self._name
         self._remove(start, before)
+
+    def _remove_unclosed_names(self) -> None:
+        """Remove the internal names whose brackets the end of the answer left open.
+
+        The innermost open bracket goes when all that follows it is a name, then the one that is
+        innermost after that, and so on. A bracket inside a code span that the end cut short
+        stays. A removed citation may have left a blank line in the kept text, which ends the
+        span after all, as it would when the text is read again. All the text from the backtick on
+        is still kept here, as nothing was let out while the end of its code was looked for.
+        """
+        code_from = len(self._out) + self._base  # Where the cut span starts: nowhere without one.
+        if self._cut_span is not None:
+            span = "".join(self._out[self._cut_span - self._base :])
+            if not _BLANK_LINE.search(span):
+                code_from = self._cut_span
+        while opened := [stack for stack in self._open.values() if stack]:
+            stack = max(opened, key=lambda positions: positions[-1])
+            start, before = stack[-1]
+            if start > code_from:
+                return
+            if _normal_name("".join(self._out[start - self._base + 1 :])) not in self._names:
+                return
+            stack.pop()
+            self._remove(start, before)
 
 
 def _drop_ordinals(text: str) -> str:
@@ -2390,6 +2578,7 @@ def _strip_answer(
     units: Collection[str] = (),
     every: bool = False,
     listed: str | None = None,
+    cites: bool = True,
 ) -> str:
     """Remove what is not a data point from an answer, before its numbers are scanned.
 
@@ -2424,10 +2613,11 @@ def _strip_answer(
     :param units: Those of the copies and the kept fields that are scale units.
     :param every: Whether to decode the references too that are shown as they are written.
     :param listed: The text to find the list markers in, of the same length; the answer by default.
+    :param cites: Whether a bracket of numbers is a citation.
     :return: The cleaned text.
     """
     written = strip_invisible(answer)
-    read = _decode(written, every)
+    read = _decode(written, every, cites)
     breaks = [(read.at(start), read.at(end)) for start, end in _list_breaks(listed or written)]
     cuts = _mark_cuts(written, every=every)
     text, index, words = _mask_copies(read, copies, kept, units)
@@ -2451,6 +2641,14 @@ def _places(number: Decimal) -> int:
     return max(0, -exponent) if isinstance(exponent, int) else 0
 
 
+def _shifted(value: Decimal, power: int) -> Decimal:
+    """Multiply a value by a power of ten without rounding it, as ``scaleb`` does to 28 digits."""
+    if not power:
+        return value
+    sign, digits, exponent = value.as_tuple()
+    return Decimal((sign, digits, int(exponent) + power))
+
+
 def _quantized(value: Decimal, places: int, rounding: str) -> Decimal:
     """Round a value to a number of decimals without any loss of digits.
 
@@ -2459,7 +2657,8 @@ def _quantized(value: Decimal, places: int, rounding: str) -> Decimal:
     :param rounding: A :mod:`decimal` rounding mode.
     :return: The rounded value.
     """
-    context = Context(prec=len(value.as_tuple().digits) + places + 2, rounding=rounding)
+    digits = max(len(value.as_tuple().digits), value.adjusted() + 1)
+    context = Context(prec=digits + places + 2, rounding=rounding)
     return value.quantize(Decimal(1).scaleb(-places), context=context)
 
 
@@ -2518,35 +2717,41 @@ class _Grounding:
             for read in (_decode(text, every) for text in cleaned)
         )
         self._values = {
-            number
+            _shifted(number, power)
             for text in unmarked
             for token in _scan_numbers(text)
             for each in (token, *token.parts)
+            for power in {0, each.power}
             for reading in each.readings
             for number in reading
         }
-        self._by_places: dict[int, set[Decimal]] = {}
+        self._by_places: dict[tuple[int, int], set[Decimal]] = {}
 
-    def covers(self, number: Decimal) -> bool:
+    def covers(self, number: Decimal, power: int = 0) -> bool:
         """Tell whether some grounding value rounds or truncates to the number.
 
         :param number: A number from the answer; the decimals it was written with
             decide how coarsely the grounding values are compared.
+        :param power: The power of ten the number is written in: 3 for the 250 of ``250k``.
         :return: True when a value, quantized to those decimals, equals the number
             under round-half-up or under truncation.
         """
         places = _places(number)
-        if places not in self._by_places:
-            self._by_places[places] = {
-                _quantized(value, places, rounding)
+        if (places, power) not in self._by_places:
+            self._by_places[places, power] = {
+                _quantized(_shifted(value, -power), places, rounding)
                 for value in self._values
                 for rounding in (ROUND_HALF_UP, ROUND_DOWN)
             }
-        return number in self._by_places[places]
+        return number in self._by_places[places, power]
 
     def _holds(self, token: _Token) -> bool:
         """Tell whether the texts hold every number of some reading of a token."""
-        return any(all(map(self.covers, reading)) for reading in token.readings)
+        return any(
+            all(self.covers(number, power) for number in reading)
+            for power in {0, token.power}
+            for reading in token.readings
+        )
 
     def missing(self, token: _Token) -> list[str]:
         """List what no text supports of a number of the answer.
@@ -2632,6 +2837,7 @@ def find_ungrounded_numbers(
     copies: Iterable[str] = (),
     kept: Iterable[str] = (),
     units: Iterable[str] = (),
+    cites: bool = True,
 ) -> list[str]:
     """Return the numbers in the answer that no grounding text supports.
 
@@ -2668,8 +2874,8 @@ def find_ungrounded_numbers(
     bracket, a separator, an operator, a run that opens emphasis; see :func:`_is_signed`), and
     never one that sits next to a letter or an underscore, so a number glued to a unit
     (``8mm``, ``5 000km``, ``12.5m2``) is not checked. The name of a currency
-    (``_CURRENCY_NAMES``) is the exception: ``CZK5 000`` is 5 000 and ``5000CZK`` is
-    5000.
+    (``_CURRENCY_NAMES``) and a mark of size (``_SIZES``) are the exceptions: ``CZK5 000`` is 5 000,
+    ``5000CZK`` is 5000, and ``250k`` is grounded by 250 and by 250 000.
     A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered letter
     are no letters beside a number, on either side: ``100\u00b2`` is 100, ``7000\u00b9 CZK`` 7000
     and ``10\u207b\u2075`` 10, while ``m\u00b2`` and ``H\u2082O`` hold no number. A raised ordinal
@@ -2714,9 +2920,9 @@ def find_ungrounded_numbers(
     texts, quantized to ``d`` decimals, equals it under round-half-up or under
     truncation: the data says ``14.1923076923``, so ``14.19``, ``14.2`` and ``14`` are
     grounded and ``15`` is not. Percentages are compared as written: ``0.2`` does not
-    ground ``20 %``. Known limits: a square-bracketed group of bare integers, or of
-    integers each labelled with a source word, is read as a citation and skipped, so a
-    fuzzy number written ``[6, 8, 11]`` is not checked.
+    ground ``20 %``. Known limits: unless ``cites`` is false, a square-bracketed group of bare
+    integers, or of integers each labelled with a source word, is read as a citation and
+    skipped, so a fuzzy number written ``[6, 8, 11]`` is not checked.
 
     Other known limits: a number spelled as a word is not checked; the check matches a
     bag of numbers, so a grounded number attached to the wrong quantity passes; a
@@ -2754,6 +2960,8 @@ def find_ungrounded_numbers(
     :param kept: Names found like the copies, among them and longest first, but whose digits
         stay in the scan. They tell a caller which copy covers an occurrence.
     :param units: Those of the copies and the kept names that are scale units.
+    :param cites: Whether a bracket of numbers is a citation. When it is not, as in a text whose
+        citations were taken out, the numbers in it are checked.
     :return: Each ungrounded number as written in the answer, sign included, once, in
         order of first appearance, those that only a later reading holds last.
         Every number of an answer with too many quotes to read its blocks, whatever the sources and
@@ -2774,13 +2982,13 @@ def find_ungrounded_numbers(
         )
         grounds = (strip_invisible(each).replace("]:", colon) for each in grounding_texts)
         grounding = _Grounding(grounds, every)
-        stripped = _strip_answer(text, masked, found, of_scale, every, written)
+        stripped = _strip_answer(text, masked, found, of_scale, every, written, cites)
         for token in _scan_numbers(stripped):
             ungrounded.update(dict.fromkeys(grounding.missing(token)))
     return list(ungrounded)
 
 
-def numbers_in(names: Iterable[str]) -> set[str]:
+def numbers_in(names: Iterable[str], cites: bool = True) -> set[str]:
     """Read the numbers that names hold, each name on its own, with the answer's drops.
 
     A name goes through the answer's reading, underscore marks included, because the answer holds
@@ -2788,12 +2996,13 @@ def numbers_in(names: Iterable[str]) -> set[str]:
     holds 2027 here as it does where the answer repeats it.
 
     :param names: Names as the model was shown them.
+    :param cites: Whether a bracket of numbers is a citation, as in the answer.
     :return: The numbers the scan finds in them, as written.
     """
     return {
         spelling
         for name in names
-        for token in _scan_numbers(_strip_answer(name))
+        for token in _scan_numbers(_strip_answer(name, cites=cites))
         for spelling in token.spellings
     }
 

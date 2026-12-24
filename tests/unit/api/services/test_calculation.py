@@ -273,6 +273,75 @@ class TestCalculationServiceRecalculate:
         mock_session.add.assert_called()
         mock_session.commit.assert_called()
 
+    @pytest.mark.parametrize("stored", [False, True], ids=["new-row", "stale-row"])
+    def test_every_number_lands_in_its_own_column(self, stored):
+        """
+        GIVEN three opinions whose mean, median and compromise all differ
+        WHEN the project is recalculated, with no stored result and with a stale one
+        THEN each column of the row holds its own number
+        """
+        # GIVEN
+        project_id = uuid4()
+        expected = {
+            "best_compromise_lower": 25.0,
+            "best_compromise_peak": 45.0,
+            "best_compromise_upper": 61.5,
+            "arithmetic_mean_lower": 30.0,
+            "arithmetic_mean_peak": 50.0,
+            "arithmetic_mean_upper": 63.0,
+            "median_lower": 20.0,
+            "median_peak": 40.0,
+            "median_upper": 60.0,
+            "max_error": pytest.approx(23 / 6),
+            "num_experts": 3,
+        }
+        row = CalculationResult(project_id=project_id, **dict.fromkeys(expected, -1))
+        mock_session = MagicMock()
+        mock_session.exec.return_value.all.return_value = [
+            ExpertOpinion(user_id=uuid4(), lower_bound=lower, peak=peak, upper_bound=upper)
+            for lower, peak, upper in [(10.0, 20.0, 30.0), (20.0, 40.0, 60.0), (60.0, 90.0, 99.0)]
+        ]
+        mock_session.exec.return_value.first.return_value = row if stored else None
+
+        # WHEN
+        result = CalculationService(mock_session).recalculate(project_id)
+
+        # THEN
+        assert (result is row) is stored
+        assert result.project_id == project_id
+        assert result.model_dump(exclude={"id", "project_id", "calculated_at"}) == expected
+
+    @pytest.mark.parametrize(
+        ("peak", "time_moves"), [(60.0, True), (50.0, False)], ids=["new-numbers", "same-numbers"]
+    )
+    def test_the_time_of_the_result_is_that_of_its_numbers(self, peak, time_moves):
+        """
+        GIVEN a result stored earlier
+        WHEN a recalculation finds other numbers, or the same ones
+        THEN the time of the row moves with new numbers and stays with the same ones
+        """
+        # GIVEN
+        earlier = datetime(2026, 1, 1, tzinfo=UTC)
+        service, project_id = _build_single_opinion_service(20.0, 50.0, 80.0)
+        row = service.recalculate(project_id)
+        assert row is not None
+        row.calculated_at = earlier
+        opinion = ExpertOpinion(user_id=uuid4(), lower_bound=20.0, peak=peak, upper_bound=80.0)
+        service.session.exec.return_value.all.return_value = [opinion]
+        service.session.exec.return_value.first.return_value = row
+
+        # WHEN
+        before = datetime.now(UTC)
+        result = service.recalculate(project_id)
+
+        # THEN
+        assert result is row
+        assert result.best_compromise_peak == peak
+        if time_moves:
+            assert before <= result.calculated_at <= datetime.now(UTC)
+        else:
+            assert result.calculated_at == earlier
+
 
 class TestCalculationServiceStageRecalculation:
     """Tests for CalculationService.stage_recalculation method."""

@@ -57,7 +57,10 @@ Sessions are stateless JWTs signed with `SECRET_KEY` (HS256). Login returns a sh
 access token and a longer-lived refresh token. Refresh tokens rotate: each refresh mints a
 fresh pair tied to a rotation family (a `sid` claim). The API treats the reuse of an
 already-rotated refresh token as theft and revokes the entire family, so a stolen token
-stops working the moment the legitimate client refreshes. A refresh token minted before the
+stops working the moment the legitimate client refreshes. The tabs of a browser share the refresh
+cookie, so the web app refreshes from one tab at a time (`frontend/src/lib/refresh-lock.ts`). That
+needs the Web Locks API, and a tab goes on by itself after 10 to 20 seconds behind one that hangs.
+A refresh token minted before the
 session model carries no `sid`, and `/auth/refresh` migrates it rather than rejecting it: the
 route revokes the old `jti` and starts a fresh family, so its holder keeps a working session.
 Changing the password stamps a
@@ -350,11 +353,15 @@ assistant's conversations of every other account from its storage. Leaving or de
 project, or a 404 on its project page, posts the project's id on a second channel of the same
 origin, `become-assistant`, and every open tab then erases its conversation of that project. A
 message without a project's id in the right form is ignored. The id stands in the page address
-and in the storage key already. A tab that was not open also misses this message. When a session
-starts in it and it holds a project's conversation, it asks for the project list once and erases
-the conversations of projects missing from a complete list. With 100 projects or more, or without
-an answer, it erases nothing, and they stay until the project's page or the assistant answers 404
-for the project, the person signs out, or a later session start gets a complete list.
+and in the storage key already. A tab that was not open also misses this message, and a removal
+by a project's admin posts none to any tab of the member. For both, a tab that holds a project's
+conversation reads the whole project list, page by page, when a session starts and again when the
+person comes back to the tab, and erases the conversations of projects missing from the list. A
+return within five minutes of the last read asks for nothing, unless the network failed that read.
+An incomplete list erases nothing: a page failed, or there are 5,000 projects or more. Such a
+conversation then stays until the project's page or the assistant answers 404 for the project, the
+person signs out, or a later look gets a complete list. A tab that nobody comes back to keeps it
+until then.
 
 Reading the `sid` deliberately skips expiry, revocation, and the per-user cutoff
 (`session_id_from_access_token`). It still verifies the signature, but the rest is the
@@ -573,7 +580,8 @@ rather than a default nobody notices.
 ## Input validation
 
 Request DTOs are Pydantic models with `extra="forbid"` (`api/schemas/`), so an unexpected field
-draws a `422` rather than passing as a silently ignored parameter. String fields carry length caps,
+draws a `422` rather than passing as a silently ignored parameter. So does a text with half of a
+UTF-16 pair (`\ud800`), which UTF-8 cannot store. String fields carry length caps,
 free-text names go through HTML sanitization, numeric fields that feed the calculation (fuzzy
 bounds, the project scale) refuse `NaN` and infinity, and list endpoints clamp their page size
 (`MAX_PAGE_SIZE = 100`, `api/pagination.py`) so a single request cannot ask the database for an
@@ -866,24 +874,29 @@ The client `ip` is logged on purpose. Every API request except the health check 
 preflights writes it to its access record (`api/middleware/request_logging.py`), and the auth,
 CSRF and rate-limit events carry it too.
 The value comes from `get_client_ip`, so a request without the origin secret logs the
-`unverified-origin` constant instead of an address. The privacy notice discloses this. The
-backend's Sentry events leave the address out, including the `ip` field of the log records the
-SDK turns into breadcrumbs and event extras (`api/sentry_filter.py`, below).
+`unverified-origin` constant instead of an address. The privacy notice discloses this.
+Sentry events hold no client address. The backend leaves it out, including the `ip` field of
+the log records the SDK turns into breadcrumbs and event extras (`api/sentry_filter.py`,
+below). The browser SDK runs with `userInfo` off (`reportingOptions` in
+`frontend/src/lib/sentry.ts`), which tells Sentry not to infer the address of the sender.
+Sentry would still look up the city of that address, so the browser's events carry an empty
+`user.geo`, which stops the lookup.
 
 Retention depends on the provider, not on this code. Better Stack keeps log records for 3
 days, a setting on each of the two backend sources. The backend also writes those records to
 stdout, and Railway makes that copy available for 7 days on the Hobby plan. It publishes no
-fixed date for deleting that copy. Sentry keeps crash reports, session records and
-performance traces for 30 days, which comes with the free Developer plan. A plan change moves
+fixed date for deleting that copy. Sentry keeps crash reports and performance
+traces for 30 days, which comes with the free Developer plan. A plan change moves
 Railway's period or Sentry's. All three were checked on 2 November 2026, Railway's against its
 documentation and the age of the records `railway logs` returned. The privacy notice states the
 same periods, and `frontend/tests/pages/Privacy.test.tsx` pins its wording to them. Nothing pins
 this page or [`data-location.md`](data-location.md), so a change of period means editing all
 three.
 
-Two specific traps are worth naming. First, `_digest()` in `api/auth/login_throttle.py`,
-`api/auth/email_throttle.py` and `api/assistant/rate_limit.py` is a **plain, unkeyed** SHA-256 of
-the identifier. It exists to key the store, not to reach a log. Writing it out would rebuild
+Two specific traps are worth naming. First, the digest that `api/auth/login_throttle.py` and
+`api/auth/email_throttle.py` share (`api/auth/identifier_digest.py`), like the one in
+`api/assistant/rate_limit.py`, is a **plain, unkeyed** SHA-256 of the identifier. It exists to
+key the store, not to reach a log. Writing it out would rebuild
 exactly the oracle the key in `hash_email` prevents, so no record in those modules names the
 account. That covers the traceback too: redis-py writes the text of a failed pipeline command, key
 included, into the error's message. A log traceback prints only the class of the error, and the
@@ -1007,7 +1020,7 @@ receive, so that trigger stays unwatched until it is decided where metrics live.
 What Sentry receives of a request, and the frame locals of a traceback, are limited by separate
 settings, and the product needs both. Two layers keep request data out, and each is tested without
 the other (`tests/unit/api/test_sentry_collection.py`). The first is the SDK's own `data_collection`
-option (sentry-sdk 3.0.2), which `data_collection()` in `api/sentry_filter.py` builds and
+option (sentry-sdk 3.1.0), which `data_collection()` in `api/sentry_filter.py` builds and
 `api/main.py` passes to `sentry_sdk.init`. The SDK's defaults for it collect widely: the user, the
 query string, request bodies, model and GraphQL data, the parameters of a query and frame locals. So
 every key is set on purpose. `user_info` is off, which leaves the client address off events and
@@ -1216,7 +1229,7 @@ one writes a record of the logger `asyncio`, reduced like any library's. The `wa
 the `handleError` method of `logging` still write to stderr, and so does uvicorn's own
 startup output.
 
-Sentry still receives the failure. Under sentry-sdk 3.0.2 `ExcepthookIntegration`,
+Sentry still receives the failure. Under sentry-sdk 3.1.0 `ExcepthookIntegration`,
 `ThreadingIntegration` and `UnraisablehookIntegration` are on, and `AsyncioIntegration` is not.
 Each captures the exception before the hook above runs, and the dedupe integration drops the event
 of the log record, so a lost thread, an unraisable exception and the end of the process are one
@@ -1233,9 +1246,9 @@ process, and for a thread and a finaliser before, inside and after the lifespan,
 application under uvicorn in a process of its own.
 
 The browser SDK needs its own guard, since the reset link carries its token in the query
-string: `frontend/src/main.tsx` installs `beforeSend` and `beforeBreadcrumb` hooks
-(`frontend/src/lib/sentry.ts`) that redact `token`, `access_token`, and `refresh_token` from
-event URLs and from navigation and fetch breadcrumbs.
+string: `reportingOptions` in `frontend/src/lib/sentry.ts`, which `frontend/src/main.tsx`
+passes to the SDK, holds `beforeSend` and `beforeBreadcrumb` hooks that redact `token`,
+`access_token`, and `refresh_token` from event URLs and from navigation and fetch breadcrumbs.
 
 Those hooks were inert until a 2026 fix. `frontend/Dockerfile` declared only `ARG
 VITE_API_URL`, so `VITE_SENTRY_DSN` never reached the Vite build even though every
@@ -1274,19 +1287,19 @@ rotation steps, is in [`secrets.md`](secrets.md).
 
 What watches the dependencies and the code, as read from `.github/` and the GitHub API on 11
 November 2026, with the exact-pins row added on 23 November 2026, the pip-audit row updated on
-24 November 2026 and the CodeQL and Semgrep rows updated on 22 December 2026. Some of it blocks a
+24 November 2026 and the CodeQL and Semgrep rows updated on 23 December 2026. Some of it blocks a
 merge and some only reports, so the last column says which.
 
 | Check | What it covers | Where it runs | Blocks a merge |
 |-------|----------------|---------------|----------------|
-| Bandit | `src` and `api`, medium severity and above | `Lint (Python)` in `ci.yml` | Yes |
-| detect-secrets | Tracked files against `.secrets.baseline`, except migrations, translation files and the two lock files | `Lint (Python)` in `ci.yml` | Yes |
-| Exact pins | The dependency arrays of `pyproject.toml` (project, optional, dependency groups and the `[tool.uv]` lists, not the build backend in `[build-system]`; any `[tool.uv.sources]` entry is refused) and the two `package.json` files must each name one exact version, with no range, tag or URL, so a refresh cannot widen what is installed | `Lint (Python)` in `ci.yml` | Yes |
-| pip-audit | An export of every locked extra, which includes the notebook and viz extras that CI does not install | `Dependency Audit` in `ci.yml` | Yes |
-| npm audit | The production dependencies of `frontend`, moderate severity and above | `Dependency Audit` in `ci.yml` | Yes |
+| Bandit | `src` and `api`, medium severity and above | `Quality / Lint Python` in `ci.yml` | Yes |
+| detect-secrets | Tracked files against `.secrets.baseline`, except migrations, translation files and the two lock files | `Quality / Lint Python` in `ci.yml` | Yes |
+| Exact pins | The dependency arrays of `pyproject.toml` (project, optional, dependency groups and the `[tool.uv]` lists, not the build backend in `[build-system]`; any `[tool.uv.sources]` entry is refused) and the two `package.json` files must each name one exact version, with no range, tag or URL, so a refresh cannot widen what is installed | `Quality / Lint Python` in `ci.yml` | Yes |
+| pip-audit | An export of every locked extra, which includes the notebook and viz extras that CI does not install | `Dependencies / Audit` in `ci.yml` | Yes |
+| npm audit | The production dependencies of `frontend`, moderate severity and above | `Dependencies / Audit` in `ci.yml` | Yes |
 | Trivy | Fixable high and critical vulnerabilities in the operating system and language packages of the built API and web images, reported to code scanning | `image-scan.yml`, on pull requests into `dev` that change a Dockerfile, a lock file or the workflow, and weekly | No. A pull request shows the alerts it adds, and the weekly run fails while any is open |
-| CodeQL | Python, JavaScript/TypeScript and Actions, extended query suite | GitHub default setup, on pull requests and weekly | On `dev` only |
-| SonarCloud | Code quality and security issues | `SonarCloud Analysis` in `ci.yml`, on pull requests and pushes to `prod` | Not on the quality gate |
+| CodeQL | Python, JavaScript/TypeScript and Actions, extended query suite | GitHub default setup, on pull requests and weekly | On an alert of High or above, or at error level |
+| SonarCloud | Code quality and security issues | `Quality / SonarCloud` in `ci.yml`, on pull requests and pushes to `prod` | Not on the quality gate |
 | Semgrep | The diff on a pull request, the whole tree on the weekly and manual runs | `semgrep.yml`, on pull requests into `dev` and `prod` | On a new code finding of high or critical severity with high confidence, or a malicious dependency. Other findings only report |
 | Dependabot version updates | uv (the application and the scanner tooling in `scripts/dast`), npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the Node and nginx images of the frontend, weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
 | Dependabot alerts and security updates | Known advisories in the dependency graph | GitHub repository settings | No |
@@ -1298,14 +1311,13 @@ the step gives the reason, and the task tracker holds an item for its removal.
 `tests/unit/scripts/ci/test_audit_exceptions.py` ties each exception to the pinned version it was
 accepted for, so an update of the package fails the test until someone reviews the exception.
 
-`ci.yml` runs on every pull request into `dev` and `prod` and on every push to them. On
-`dev` the required check `Check` demands that every job pass or skip, the SonarCloud job
-included. On `prod`, `Code Quality Checks` and `Dependency Audit` are among the
-checks required by name. `semgrep/ci` is required by name on both branches; on a promotion
-it covers the Dependabot changes that Semgrep skips on `dev`. No branch requires the SonarCloud
-quality gate.
+`ci.yml` runs on every pull request into `dev` and `prod` and on every push to them. On both
+branches the required check `Check` demands that every job pass or skip, the SonarCloud job
+included. `PR / Merge guard` and `SAST / Semgrep` are required by name as well, and `prod` also
+requires `PR / Promotion chain`. On a promotion the Semgrep check covers the Dependabot changes that
+it skips on `dev`. No branch requires the SonarCloud quality gate.
 
-Two policies on the Semgrep platform decide which findings fail `semgrep/ci`. One blocks a pull
+Two policies on the Semgrep platform decide which findings fail `SAST / Semgrep`. One blocks a pull
 request whose diff adds a code finding of high or critical severity with high confidence. The
 other blocks a malicious dependency. The scan only reports every other finding, and policies block
 diff scans only, so the weekly and manual runs do not fail on a finding. The summary comment says
@@ -1326,9 +1338,8 @@ reason, and run the failed workflow again. That needs no push, and the triage al
 finding on other branches. A reply to the app's comment does not triage anything, because Semgrep
 does not accept that in a public repository. Only the repository owner accepts a real finding.
 
-The ruleset `dev code scanning` covers `dev` and has no bypass actors. It refuses a merge when
-CodeQL reports a security alert of High or above, or an alert at error level. `prod`
-carries no such rule, and code reaches it only through `dev`.
+The ruleset `dev code scanning` covers `dev` and `prod` and has no bypass actors. It refuses a merge
+when CodeQL reports a security alert of High or above, or an alert at error level.
 
 The summary comment on a pull request counts Semgrep's findings and CodeQL's alerts apart, each by
 severity. For CodeQL it counts the alerts that the pull request adds, not the ones already known on
@@ -1380,6 +1391,30 @@ A manual run with `control` set starts an app with one planted fault,
 `GET /api/v1/dast-control/fault`. It passes only when Schemathesis and the ZAP API scan both
 finished and each reports a blocking finding on that route. A finding on another route does not
 count.
+
+A warning does not block. The kinds that stay, and why:
+
+- Schemathesis, "Schema-valid request rejected": the API refuses a request for a rule it checks in
+  code and the OpenAPI document does not state. These include the kinds of character a password
+  needs and a name may have, the full length of an email address, the order of the bounds of a
+  scale or an opinion, the limit of 1e15 on an opinion's values, and a link that is unknown or
+  expired.
+- Schemathesis, "Schema-violating request accepted": the API reads `false` and `true` for a number
+  as 0 and 1, and `0` for a boolean as false.
+- ZAP's informational alerts.
+- ZAP's "Unexpected Content-Type was returned" on the export (rule 100001). The script behind it
+  accepts JSON, YAML, XML, plain text and an octet stream, and does not read the schema, so the
+  declared `application/pdf` and `text/csv` do not change its answer.
+
+ZAP's informational alert for a client error answer is not counted, because the scanner sends
+invalid input on purpose and a 4xx is the right answer. It shares the rule id 100000 with the
+server error alert, so `rules-api.conf` ignores the rule and `BY_DESIGN` in `gate.py` narrows that
+to the client alert. The server error alert is still counted.
+
+A new refusal is declared on its route with `refusals(...)` from `api/openapi_responses.py`.
+The API integration tests compare the answers of the app's routes with the OpenAPI document
+(`tests/api_answer_guard.py`). They fail on an undeclared status or content type and, for a
+refusal, on an undeclared body shape or `code`. The `detail` texts are not compared.
 
 A finding that is already known and tracked can be let through by its fingerprint, which
 `gate.json` in the private report gives. The secret `DAST_OPEN_FINGERPRINTS` lists them, one per
@@ -1550,7 +1585,7 @@ for the Alembic connection too, so the pre-deploy migration follows the same rul
   becomes `require`.
 - With no `sslmode` in the URL, a laptop run outside tests requires TLS unless its database is
   on a loopback host or a Unix socket, where it uses `prefer`, so a local server without TLS
-  still connects. A test run uses `prefer`, since CI's service containers serve no TLS.
+  still connects. A test run uses `prefer`, since the PostgreSQL containers of CI serve no TLS.
 
 The mode is always passed to the driver, `prefer` included, because an explicit `sslmode`
 keyword wins over `PGSSLMODE` and a service file. For that reason a migration or the app run

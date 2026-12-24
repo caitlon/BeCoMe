@@ -9,23 +9,6 @@ from src.models.become_result import BeCoMeResult
 from src.models.fuzzy_number import FuzzyTriangleNumber
 
 
-@pytest.fixture
-def become_result(standard_fuzzy):
-    """Fixture providing a BeCoMeResult instance for tests.
-
-    :param standard_fuzzy: FuzzyTriangleNumber fixture
-    :return: BeCoMeResult instance with 5 experts (odd)
-    """
-    return BeCoMeResult(
-        best_compromise=standard_fuzzy,
-        arithmetic_mean=FuzzyTriangleNumber(4.0, 9.0, 14.0),
-        median=FuzzyTriangleNumber(6.0, 11.0, 16.0),
-        max_error=1.5,
-        num_experts=5,
-        is_even=False,
-    )
-
-
 class TestBeCoMeResultCreation:
     """Test cases for BeCoMeResult object creation."""
 
@@ -43,7 +26,6 @@ class TestBeCoMeResultCreation:
             median=median,
             max_error=1.5,
             num_experts=5,
-            is_even=False,
         )
 
         # THEN
@@ -63,7 +45,6 @@ class TestBeCoMeResultCreation:
             median=FuzzyTriangleNumber(lower_bound=5.0, peak=10.0, upper_bound=15.0),
             max_error=0.0,
             num_experts=4,
-            is_even=True,
         )
 
         # THEN
@@ -79,7 +60,6 @@ class TestBeCoMeResultCreation:
             median=FuzzyTriangleNumber(lower_bound=5.0, peak=10.0, upper_bound=15.0),
             max_error=0.0,
             num_experts=3,
-            is_even=False,
         )
 
         # THEN
@@ -98,15 +78,13 @@ class TestBeCoMeResultStringRepresentation:
             median=FuzzyTriangleNumber(lower_bound=6.0, peak=11.0, upper_bound=16.0),
             max_error=1.5,
             num_experts=5,
-            is_even=False,
         )
 
         # WHEN
         str_repr = str(result)
 
         # THEN
-        assert "5 experts" in str_repr
-        assert "odd" in str_repr
+        assert "(5 experts, odd)" in str_repr
         assert "Best Compromise" in str_repr
         assert "Arithmetic Mean" in str_repr
         assert "Median" in str_repr
@@ -122,15 +100,13 @@ class TestBeCoMeResultStringRepresentation:
             median=FuzzyTriangleNumber(lower_bound=5.0, peak=10.0, upper_bound=15.0),
             max_error=0.0,
             num_experts=4,
-            is_even=True,
         )
 
         # WHEN
         str_repr = str(result)
 
         # THEN
-        assert "4 experts" in str_repr
-        assert "even" in str_repr
+        assert "(4 experts, even)" in str_repr
         assert "0.0" in str_repr
 
     def test_str_representation_contains_fuzzy_numbers(self):
@@ -142,7 +118,6 @@ class TestBeCoMeResultStringRepresentation:
             median=FuzzyTriangleNumber(lower_bound=8.5, peak=13.3, upper_bound=19.9),
             max_error=2.7,
             num_experts=7,
-            is_even=False,
         )
 
         # WHEN
@@ -167,7 +142,6 @@ class TestBeCoMeResultImmutability:
             median=FuzzyTriangleNumber(8.0, 11.0, 14.0),
             max_error=1.0,
             num_experts=5,
-            is_even=False,
         )
 
         # WHEN/THEN
@@ -184,7 +158,6 @@ class TestBeCoMeResultImmutability:
             median=FuzzyTriangleNumber(8.0, 11.0, 14.0),
             max_error=1.0,
             num_experts=5,
-            is_even=False,
         )
 
         # WHEN/THEN
@@ -200,7 +173,6 @@ class TestBeCoMeResultImmutability:
             median=FuzzyTriangleNumber(8.0, 11.0, 14.0),
             max_error=1.0,
             num_experts=5,
-            is_even=False,
         )
 
         # WHEN/THEN
@@ -216,7 +188,6 @@ class TestBeCoMeResultImmutability:
             median=FuzzyTriangleNumber(8.0, 11.0, 14.0),
             max_error=1.0,
             num_experts=5,
-            is_even=False,
         )
         original_num_experts = result.num_experts
         original_max_error = result.max_error

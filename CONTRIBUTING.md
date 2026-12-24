@@ -39,7 +39,7 @@ promotion pull request from `dev` to `prod` is opened by the maintainer.
   `refactor`, `test`, `docs`, `chore`, `ci`, `style`. The type is in small letters and has no
   scope, and a colon and one space follow it, as in `fix: keep the chat history after Stop`. The
   title has at most 72 characters, because the squash merge makes it the commit on `dev`. The
-  number that GitHub adds to that commit does not count. The `Merge guard` check blocks the merge
+  number that GitHub adds to that commit does not count. The `PR / Merge guard` check blocks the merge
   into `dev` on any other title, and runs again as soon as you edit the title. Dependabot's pull
   requests are exempt.
 - GitHub titles the pull request of a revert `Revert "..."`. Rename it to the same form, with the

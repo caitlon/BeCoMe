@@ -17,25 +17,10 @@ from tests.integration.api.conftest import (
     auth_header,
     create_project,
     delete_account,
+    join_project,
     register_and_login,
 )
 from tests.shared.helpers import insert_demo_experts
-
-
-def _add_expert(client, owner_token, project_id, email):
-    """Invite an expert into the project, accept, and return (token, user_id)."""
-    expert_token = register_and_login(client, email)
-    client.post(
-        f"/api/v1/projects/{project_id}/invite",
-        json={"email": email},
-        headers=auth_header(owner_token),
-    )
-    invitations = client.get("/api/v1/invitations", headers=auth_header(expert_token)).json()
-    accept = client.post(
-        f"/api/v1/invitations/{invitations[0]['id']}/accept",
-        headers=auth_header(expert_token),
-    )
-    return expert_token, accept.json()["user_id"]
 
 
 class TestAssistantObjection:
@@ -256,7 +241,7 @@ class TestDeleteAccountDispositions:
         owner = register_and_login(client, "leaving-owner@example.com")
         project = create_project(client, owner, "Handover")
         project_id = project["id"]
-        expert_token, expert_id = _add_expert(client, owner, project_id, "heir@example.com")
+        expert_token, expert_id = join_project(client, owner, project_id, "heir@example.com")
 
         # WHEN the owner deletes their account, transferring the project to the member
         response = delete_account(
@@ -397,7 +382,7 @@ class TestDeleteAccountRequiresPassword:
         # GIVEN an owner with a project and a member who could take it over
         owner = register_and_login(client, "pw-owner@example.com")
         project_id = create_project(client, owner, "Kept")["id"]
-        _member, member_id = _add_expert(client, owner, project_id, "pw-heir@example.com")
+        _member, member_id = join_project(client, owner, project_id, "pw-heir@example.com")
         owner_id = self._user_id(client, owner)
 
         # WHEN the deletion names a valid transfer but the wrong password
@@ -511,7 +496,7 @@ class TestDeleteAccountRequiresPassword:
         # GIVEN
         owner = register_and_login(client, "pw-right-owner@example.com")
         project_id = create_project(client, owner, "Handed")["id"]
-        _member, member_id = _add_expert(client, owner, project_id, "pw-right-heir@example.com")
+        _member, member_id = join_project(client, owner, project_id, "pw-right-heir@example.com")
 
         # WHEN
         response = delete_account(
@@ -569,7 +554,7 @@ class TestDeleteAccountRecalculatesResults:
         # GIVEN a project where the owner and a member both gave an opinion
         owner = register_and_login(client, "recalc-owner@example.com")
         project_id = create_project(client, owner, "Recalc")["id"]
-        member, _ = _add_expert(client, owner, project_id, "recalc-member@example.com")
+        member, _ = join_project(client, owner, project_id, "recalc-member@example.com")
         self._submit(client, owner, project_id, 10.0, 20.0, 30.0)
         self._submit(client, member, project_id, 70.0, 80.0, 90.0)
         before = client.get(f"/api/v1/projects/{project_id}/result", headers=auth_header(owner))
@@ -592,7 +577,7 @@ class TestDeleteAccountRecalculatesResults:
         # GIVEN a project where the owner and a member both gave an opinion
         owner = register_and_login(client, "csv-owner@example.com")
         project_id = create_project(client, owner, "Csv Recalc")["id"]
-        member, _ = _add_expert(client, owner, project_id, "csv-member@example.com")
+        member, _ = join_project(client, owner, project_id, "csv-member@example.com")
         self._submit(client, owner, project_id, 10.0, 20.0, 30.0)
         self._submit(client, member, project_id, 70.0, 80.0, 90.0)
 
@@ -615,7 +600,7 @@ class TestDeleteAccountRecalculatesResults:
         # GIVEN a project where only the member gave an opinion
         owner = register_and_login(client, "solo-owner@example.com")
         project_id = create_project(client, owner, "Solo")["id"]
-        member, _ = _add_expert(client, owner, project_id, "solo-member@example.com")
+        member, _ = join_project(client, owner, project_id, "solo-member@example.com")
         self._submit(client, member, project_id, 40.0, 50.0, 60.0)
 
         # WHEN the member deletes their account

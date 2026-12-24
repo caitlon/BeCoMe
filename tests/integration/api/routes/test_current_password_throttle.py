@@ -6,7 +6,6 @@ stored hash, the account row), to show the mechanism ran.
 """
 
 import logging
-from contextlib import contextmanager
 from uuid import UUID
 
 import fakeredis
@@ -34,6 +33,7 @@ from tests.integration.api.conftest import (
     delete_account,
     register_and_login,
 )
+from tests.shared.helpers import captured_log_records
 
 WRONG_PASSWORD = "NotThePassword1!"  # pragma: allowlist secret
 NEW_PASSWORD = "NewSecurePass456!"  # pragma: allowlist secret
@@ -72,23 +72,6 @@ def login_throttle(client: TestClient, store) -> RedisLoginThrottle:
     chosen = RedisLoginThrottle(store, key_prefix=LOGIN_KEY_PREFIX)
     client.app.dependency_overrides[get_login_throttle] = lambda: chosen
     return chosen
-
-
-@contextmanager
-def _captured(name: str):
-    """Yield the records ``name`` emits inside the block, whatever the logging setup did."""
-    target = logging.getLogger(name)
-    records: list[logging.LogRecord] = []
-    handler = logging.Handler()
-    handler.emit = records.append  # type: ignore[method-assign]
-    previous = target.level
-    target.addHandler(handler)
-    target.setLevel(logging.DEBUG)
-    try:
-        yield records
-    finally:
-        target.removeHandler(handler)
-        target.setLevel(previous)
 
 
 def _change(client: TestClient, token: str, current: str, new: str = NEW_PASSWORD):
@@ -284,7 +267,7 @@ class TestStoreUnavailable:
         user_id = _user_id(client, token)
         hash_before = _stored_hash(client, user_id)
 
-        with _captured("api.security") as records:
+        with captured_log_records("api.security") as records:
             wrong = _change(client, token, WRONG_PASSWORD)
             right = _change(client, token, DEFAULT_TEST_PASSWORD)
 
@@ -329,7 +312,7 @@ class TestRefusal:
         """
         remote = TestClient(client.app, client=("198.51.100.7", 50000))
 
-        with _captured("api.security") as records:
+        with captured_log_records("api.security") as records:
             response = _change(remote, locked_token, DEFAULT_TEST_PASSWORD)
 
         locked = [r for r in records if getattr(r, "event", None) == "current_password_locked"]

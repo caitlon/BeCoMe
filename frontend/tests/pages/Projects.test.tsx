@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll, type MockContext } from 'vitest';
 
 // The assistant hooks are chosen when components/assistant is first imported, so the
 // flag is set before any import below runs.
@@ -8,8 +8,9 @@ vi.hoisted(() => vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true'));
 afterAll(() => {
   vi.unstubAllEnvs();
 });
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { focusManager } from '@tanstack/react-query';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
 import { HttpError } from '@/lib/errors';
@@ -17,8 +18,13 @@ import Projects from '@/pages/Projects';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
-import { createProjectWithRole, createInvitation } from '@tests/factories/project';
+import {
+  createProjectListItem,
+  createProjectWithRole,
+  createInvitation,
+} from '@tests/factories/project';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
+import { setLanguage, setTimeZone } from '@tests/support/reader-settings';
 
 // Mock api
 const mockApi = {
@@ -32,7 +38,7 @@ const mockApi = {
 
 vi.mock('@/lib/api', () => ({
   api: {
-    getProjects: (params?: { limit?: number; offset?: number }) => mockApi.getProjects(params),
+    getProjects: (params?: { limit?: number; cursor?: string }) => mockApi.getProjects(params),
     getInvitations: () => mockApi.getInvitations(),
     acceptInvitation: (id: string) => mockApi.acceptInvitation(id),
     declineInvitation: (id: string) => mockApi.declineInvitation(id),
@@ -234,6 +240,52 @@ describe('Projects', () => {
     });
   });
 
+  describe('Fade-in', () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** Checks that each of the cards that hold these names fades by itself, and nothing above it. */
+    async function expectOneFadeEach(animate: { mock: MockContext<Element['animate']> }, names: Element[]) {
+      const fadesAround = (name: Element) =>
+        animate.mock.calls
+          .filter((_call, n) => (animate.mock.contexts[n] as Element).contains(name))
+          .map(([, options]) => options);
+      await waitFor(() => expect(names.map(fadesAround).flat()).toHaveLength(names.length));
+      for (const name of names) {
+        expect(fadesAround(name)).toEqual([
+          expect.objectContaining({ delay: expect.closeTo(0), duration: 200 }),
+        ]);
+      }
+    }
+
+    it('shows every project card at once, without a fade of the list', async () => {
+      const animate = vi.spyOn(Element.prototype, 'animate');
+      mockApi.getProjects.mockResolvedValue(
+        ['First', 'Second', 'Third'].map((name, n) => createProjectWithRole({ id: `p${n}`, name }))
+      );
+
+      render(<Projects />);
+
+      const names = await screen.findAllByRole('link', { name: /First|Second|Third/ });
+      expect(names).toHaveLength(3);
+      await expectOneFadeEach(animate, names);
+    });
+
+    it('shows every invitation at once, without a fade of the list', async () => {
+      const animate = vi.spyOn(Element.prototype, 'animate');
+      mockApi.getInvitations.mockResolvedValue(
+        ['First', 'Second', 'Third'].map((name, n) => createInvitation({ id: `i${n}`, project_name: name }))
+      );
+
+      await openInvitationsTab();
+
+      const names = await screen.findAllByRole('heading', { name: /First|Second|Third/ });
+      expect(names).toHaveLength(3);
+      await expectOneFadeEach(animate, names);
+    });
+  });
+
   describe('Project Actions', () => {
     it('admin project has role admin badge', async () => {
       const projects = [createProjectWithRole({ name: 'Admin Project', role: 'admin' })];
@@ -346,6 +398,22 @@ describe('Projects', () => {
       await waitFor(() => {
         expect(screen.getByText(/Mar 15, 2024/)).toBeInTheDocument();
       });
+    });
+
+    it.each([
+      ['en', /Jul 19, 2026/],
+      ['cs', /19\. 7\. 2026/],
+    ] as const)('shows the invited date of the reader\'s time zone in %s', async (language, shown) => {
+      setTimeZone('Europe/Prague');
+      mockApi.getInvitations.mockResolvedValue([
+        createInvitation({ invited_at: '2026-07-18T22:30:00.123456Z' }),
+      ]);
+
+      await openInvitationsTab();
+      // Switched once the tab is open, because the tab is found by its English name.
+      await act(() => setLanguage(language));
+
+      expect(await screen.findByText(shown)).toBeInTheDocument();
     });
 
     it('accept invitation calls API and refreshes', async () => {
@@ -782,57 +850,108 @@ describe('Projects', () => {
 });
 
 describe('Projects - Pagination', () => {
+  const fullPage = () =>
+    Array.from({ length: 24 }, (_, i) => createProjectListItem({ name: `Project ${i + 1}` }));
+  const loadMore = () => screen.queryByRole('button', { name: /load more/i });
+
+  // The tab regaining focus, which refetches every page already loaded.
+  const refetchInBackground = () =>
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+
   beforeEach(() => {
     vi.clearAllMocks();
+    mockApi.getProjects.mockReset();
     mockApi.getInvitations.mockResolvedValue([]);
   });
 
+  afterEach(() => {
+    focusManager.setFocused(undefined);
+  });
+
   it('shows the load-more button when a full page is returned', async () => {
-    mockApi.getProjects.mockResolvedValue(
-      Array.from({ length: 24 }, () => createProjectWithRole())
-    );
+    mockApi.getProjects.mockResolvedValue(fullPage());
 
     render(<Projects />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /load more/i })).toBeInTheDocument();
-    });
+    expect(await screen.findByRole('button', { name: /load more/i })).toBeInTheDocument();
   });
 
-  it('hides the load-more button when a short page is returned', async () => {
-    mockApi.getProjects.mockResolvedValue([createProjectWithRole()]);
+  it.each([
+    ['a short page', [createProjectListItem({ name: 'Only' })]],
+    [
+      'a full page without cursors, as an older API sends',
+      Array.from({ length: 24 }, (_, i) =>
+        createProjectWithRole({ name: i === 0 ? 'Only' : `Project ${i + 1}` })
+      ),
+    ],
+  ])('hides the load-more button after %s', async (_case, page) => {
+    mockApi.getProjects.mockResolvedValue(page);
 
     render(<Projects />);
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /new project/i })).toBeInTheDocument();
-    });
-    expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument();
+    expect(await screen.findByText('Only')).toBeInTheDocument();
+    expect(loadMore()).not.toBeInTheDocument();
   });
 
-  it('appends the next page when load more is clicked', async () => {
-    const firstPage = Array.from({ length: 24 }, (_, i) =>
-      createProjectWithRole({ name: `Project ${i + 1}` })
-    );
-    const secondPage = [createProjectWithRole({ name: 'Project 25' })];
+  it('asks for the next page after the cursor of the last row and appends it', async () => {
+    const firstPage = fullPage();
     mockApi.getProjects
       .mockResolvedValueOnce(firstPage)
-      .mockResolvedValueOnce(secondPage);
+      .mockResolvedValueOnce([createProjectListItem({ name: 'Project 25' })]);
 
     const user = userEvent.setup();
     render(<Projects />);
+    await user.click(await screen.findByRole('button', { name: /load more/i }));
 
-    await waitFor(() => {
-      expect(screen.getByRole('button', { name: /load more/i })).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole('button', { name: /load more/i }));
-
-    await waitFor(() => {
-      expect(screen.getByText('Project 25')).toBeInTheDocument();
-    });
-    expect(mockApi.getProjects).toHaveBeenNthCalledWith(1, { limit: 24, offset: 0 });
-    expect(mockApi.getProjects).toHaveBeenNthCalledWith(2, { limit: 24, offset: 24 });
+    expect(await screen.findByText('Project 25')).toBeInTheDocument();
     expect(screen.getByText('Project 1')).toBeInTheDocument();
+    expect(mockApi.getProjects.mock.calls).toEqual([
+      [{ limit: 24, cursor: undefined }],
+      [{ limit: 24, cursor: firstPage[23].cursor }],
+    ]);
+  });
+
+  it('drops the button when the page after an exactly full list is empty', async () => {
+    mockApi.getProjects.mockResolvedValueOnce(fullPage()).mockResolvedValueOnce([]);
+
+    const user = userEvent.setup();
+    render(<Projects />);
+    await user.click(await screen.findByRole('button', { name: /load more/i }));
+
+    await waitFor(() => expect(loadMore()).not.toBeInTheDocument());
+    expect(screen.getByText('Project 24')).toBeInTheDocument();
+  });
+
+  it('refetches the second page after the cursor of the fresh first page', async () => {
+    const stale = fullPage();
+    const fresh = fullPage();
+    const second = [createProjectListItem({ name: 'Project 25' })];
+    mockApi.getProjects.mockResolvedValueOnce(stale).mockResolvedValueOnce(second);
+    const user = userEvent.setup();
+    render(<Projects />);
+    await user.click(await screen.findByRole('button', { name: /load more/i }));
+    await screen.findByText('Project 25');
+
+    mockApi.getProjects.mockResolvedValueOnce(fresh).mockResolvedValueOnce(second);
+    refetchInBackground();
+
+    await waitFor(() => expect(mockApi.getProjects).toHaveBeenCalledTimes(4));
+    expect(mockApi.getProjects).toHaveBeenLastCalledWith({ limit: 24, cursor: fresh[23].cursor });
+  });
+
+  it('disables the load-more button while the list is refetching', async () => {
+    mockApi.getProjects.mockResolvedValueOnce(fullPage());
+    render(<Projects />);
+    const button = await screen.findByRole('button', { name: /load more/i });
+    expect(button).toBeEnabled();
+
+    mockApi.getProjects.mockImplementation(() => new Promise(() => {}));
+    refetchInBackground();
+
+    await waitFor(() => expect(button).toBeDisabled());
   });
 });
 

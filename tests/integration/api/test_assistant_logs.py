@@ -24,16 +24,14 @@ import sentry_sdk
 from fastapi.testclient import TestClient
 from langchain_core.messages import BaseMessage
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
-from sqlmodel import Session
 
 from api.assistant import deps
 from api.assistant.agent import tracing
 from api.assistant.agent.generation import raised_at
-from api.db.session import get_session
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from api.routes import assistant as assistant_routes
 from tests.integration.api import test_assistant_chat as chat_tests
-from tests.integration.api.conftest import _HeaderOnlyClient, create_test_app
+from tests.integration.api.conftest import _HeaderOnlyClient, build_test_app
 from tests.integration.api.test_assistant_chat import (
     _ALL_MODES,
     _ANSWER_SENTINEL,
@@ -505,14 +503,8 @@ def guarded_client(test_engine) -> Iterator[TestClient]:
     once the response has started, as in the real app. List ``assistant_settings`` before this
     fixture.
     """
-    app = create_test_app()
+    app = build_test_app(test_engine)
     app.add_middleware(UnhandledErrorMiddleware)
-
-    def override_get_session() -> Iterator[Session]:
-        with Session(test_engine) as session:
-            yield session
-
-    app.dependency_overrides[get_session] = override_get_session
     with _HeaderOnlyClient(app) as test_client:
         yield test_client
 

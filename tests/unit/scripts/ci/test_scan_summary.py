@@ -1,16 +1,15 @@
 """Unit tests for the scan summary comment: every state of Semgrep, CodeQL and DAST."""
 
-import importlib.util
 import json
 import re
 import subprocess
-import sys
 from collections.abc import Sequence
 from pathlib import Path
-from types import ModuleType
 from typing import Any
 
 import pytest
+
+from tests.shared.scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[4]
 RUN_URL = "https://github.com/owner/name/actions/runs/1"
@@ -32,7 +31,7 @@ NOTE = (
     "Semgrep could not parse these lines, so no rule looked at them. The base commit is "
     "scanned too, so a range can refer to the file before this pull request."
 )
-JOB_NAME = "DAST / DAST (Schemathesis + ZAP)"
+JOB_NAME = "DAST / Schemathesis and ZAP"
 JOB_URL = "https://github.com/owner/name/actions/runs/5/job/6"
 JOB_LINK = f"[Workflow run]({JOB_URL})"
 CLEAN = "schemathesis 0 0 finished; zap-api 0 0 finished; zap-web 0 0 finished"
@@ -41,17 +40,7 @@ NOT_PASSED = "No scan has a blocking item, but the DAST job did not pass. The ru
 UNJUDGED = "The DAST job ended before its scans were judged, so there are no totals."
 
 
-def _load(name: str, path: str) -> ModuleType:
-    """Import a script by path, since its folder is not a package."""
-    spec = importlib.util.spec_from_file_location(name, ROOT / path)
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[name] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-scan = _load("scan_summary", "scripts/ci/scan_summary.py")
+scan = load_script("scripts/ci/scan_summary.py")
 
 
 def _run(**changes: object) -> dict[str, Any]:
@@ -1143,7 +1132,7 @@ def test_dast_wait_starts_after_the_wait_for_codeql(tmp_path: Path) -> None:
 def test_dast_reads_the_notice_the_gate_writes(tmp_path: Path) -> None:
     """The writer and the reader of the notice agree on its title and form."""
     # GIVEN the gate's own line for a run with warnings and one unfinished scan
-    gate = _load("dast_gate_writer", ".github/dast/gate.py")
+    gate = load_script(".github/dast/gate.py", "dast_gate_writer")
     command = gate.totals_notice(
         [
             gate.ToolResult("schemathesis", 0, errored=25),

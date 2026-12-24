@@ -29,21 +29,19 @@ from langchain_core.messages import (
 )
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 from pydantic import Field
-from sqlalchemy import event
 from sqlalchemy.pool import QueuePool
-from sqlmodel import Session, SQLModel, create_engine
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from api.assistant import deps
 from api.assistant.client import UserApiClient
-from api.db.session import get_session
 from tests.integration.api.conftest import (
+    build_test_app,
     create_project,
-    create_test_app,
     register_verified,
     submit_opinion,
 )
 from tests.shared.assistant_fakes import ScriptedToolCallingModel, ToolEchoingModel
+from tests.shared.database import sqlite_engine
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header
 
 
@@ -316,31 +314,14 @@ def pooled_app_client(directory: Path) -> Iterator[TestClient]:
 
     :param directory: Where the database file goes.
     """
-    engine = create_engine(
+    with sqlite_engine(
         f"sqlite:///{directory / 'interleaved.db'}",
-        connect_args={"check_same_thread": False},
         poolclass=QueuePool,
         pool_size=1,
         max_overflow=0,
         pool_timeout=20,
-    )
+    ) as engine:
+        app = build_test_app(engine)
 
-    @event.listens_for(engine, "connect")
-    def _enforce_foreign_keys(dbapi_connection, _connection_record):
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
-
-    SQLModel.metadata.create_all(engine)
-    app = create_test_app()
-
-    def pooled_session() -> Iterator[Session]:
-        with Session(engine) as session:
-            yield session
-
-    app.dependency_overrides[get_session] = pooled_session
-    try:
         with TestClient(app) as test_client:
             yield test_client
-    finally:
-        engine.dispose()

@@ -8,7 +8,7 @@ Software that helps a panel of experts turn genuine disagreement into one defens
 ![TypeScript](https://img.shields.io/badge/typescript-6.0+-blue.svg)
 ![FastAPI](https://img.shields.io/badge/fastapi-0.141+-green.svg)
 ![React](https://img.shields.io/badge/react-19+-blue.svg)
-![Tests](https://img.shields.io/badge/tests-18312%20passed-brightgreen)
+![Tests](https://img.shields.io/badge/tests-19306%20passed-brightgreen)
 ![Coverage](https://img.shields.io/badge/coverage-99%25-brightgreen)
 
 ## Contents
@@ -35,7 +35,7 @@ The usual move is to average everything, and it fails quietly here. The plain av
 
 Each expert gives three numbers instead of one: the lowest value they would accept, the value they prefer most, and the highest. That is a fuzzy triangular number, and it lets someone say "around 40, but I could live with 37" without claiming a precision they do not have.
 
-The method then computes two things the panel already implies. The average shows where the opinions sit in aggregate. The median shows where the middle of the panel sits, and it barely moves when one person takes an extreme position. BeCoMe combines the two into a best compromise, and it reports the distance between them as a number in its own right.
+The method then computes two things the panel already implies. The average shows where the opinions sit in aggregate. The median shows where the middle of the panel sits, and it barely moves when one person takes an extreme position. BeCoMe combines the two into a best compromise, and it reports half the distance between them, the maximum error, as a number in its own right.
 
 That second number is the useful part. On the flood panel the average landed at 20.3 percent and the median at 8.3, so the compromise came out at 14.3, with a maximum error of 5.97. When the average and the median sit close together the number is small: the authors' illustrative budget example scores 2.20. A small number means the two summaries agree with each other, which is not the same as the experts agreeing. The method does not hide the gap under a single confident-looking figure. It reports it next to the result.
 

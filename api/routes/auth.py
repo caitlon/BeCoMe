@@ -9,7 +9,8 @@ from collections.abc import Awaitable
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, Cookie, Depends, Request, Response, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.security import OAuth2PasswordRequestForm
 from starlette.concurrency import run_in_threadpool
 
@@ -54,7 +55,7 @@ from api.auth.login_throttle import (
 from api.auth.password import hash_password
 from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import get_settings
-from api.current_user import CurrentUser, get_current_token_payload
+from api.current_user import SIGNED_IN, CurrentUser, get_current_token_payload, unauthorized
 from api.dependencies import (
     PreferredEmailLanguage,
     get_email_address_policy,
@@ -66,15 +67,31 @@ from api.dependencies import (
     get_user_service,
 )
 from api.exceptions import (
+    DisposableEmailDomainError,
     EmailNotVerifiedError,
     InvalidCredentialsError,
+    InvalidResetTokenError,
+    InvalidVerificationTokenError,
     LoginThrottledError,
+    ResetTokenExpiredError,
+    TurnstileVerificationError,
+    UnresolvableEmailDomainError,
     VerificationPasswordMismatchError,
+    VerificationTokenExpiredError,
 )
 from api.human_check import require_human
 from api.middleware.rate_limit import LIMIT_AUTH_ENDPOINTS, LIMIT_PWD_RESET, limiter
+from api.openapi_responses import (
+    CSRF_REFUSED,
+    RATE_LIMITED,
+    STORE_UNAVAILABLE,
+    UNREADABLE_BODY,
+    Refusal,
+    refusals,
+)
 from api.schemas.auth import (
     ForgotPasswordRequest,
+    LoginResponse,
     RefreshTokenRequest,
     RegisterRequest,
     ResendVerificationRequest,
@@ -83,6 +100,7 @@ from api.schemas.auth import (
     UserResponse,
     VerifyEmailRequest,
 )
+from api.schemas.validators import UNENCODABLE_TEXT, validate_encodable
 from api.services.email.base import EmailSender
 from api.services.email.exceptions import EmailSendError
 from api.services.email_policy import EmailAddressPolicy
@@ -92,7 +110,7 @@ from api.services.password_reset_service import PasswordResetService
 from api.services.registration_service import RegistrationService
 from api.services.user_service import UserService
 
-router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
+router = APIRouter(prefix="/api/v1/auth", tags=["auth"], responses=refusals(RATE_LIMITED))
 
 logger = logging.getLogger("api.route.auth")
 
@@ -107,10 +125,13 @@ _RESEND_ACCEPTED = "If that address still needs confirming, a new link is on its
 _VERIFICATION_COMPLETE = "Your email address is confirmed. You can sign in now."
 
 _INVALID_REFRESH_DETAIL = "Invalid or expired refresh token"
+_REFRESH_REFUSED = Refusal(401, _INVALID_REFRESH_DETAIL)
 
 
-def _set_session_cookies(response: Response, token_pair: TokenPair) -> None:
+def _session_answer(response: Response, token_pair: TokenPair) -> TokenResponse:
     """Attach the access, refresh, and CSRF cookies for a freshly issued token pair.
+
+    The same pair goes out in the body, which is what this returns.
 
     The CSRF token goes out in a response header as well; see
     :func:`~api.auth.cookies.set_csrf_header` for why the header exists. It is derived
@@ -120,6 +141,7 @@ def _set_session_cookies(response: Response, token_pair: TokenPair) -> None:
 
     :param response: The response to set cookies on.
     :param token_pair: The newly minted access/refresh pair.
+    :return: The answer's body, with the pair in it.
     """
     csrf_token = csrf_token_for(token_pair.sid)
     set_auth_cookies(
@@ -131,6 +153,11 @@ def _set_session_cookies(response: Response, token_pair: TokenPair) -> None:
         refresh_ttl=refresh_token_ttl_seconds(),
     )
     set_csrf_header(response, csrf_token)
+    return TokenResponse(
+        access_token=token_pair.access_token,
+        refresh_token=token_pair.refresh_token,
+        expires_in=token_pair.expires_in,
+    )
 
 
 def _may_mail(throttle: EmailSendThrottle, email: str, *, created: bool) -> bool:
@@ -183,6 +210,12 @@ async def _send_quietly(send: Awaitable[None], event: str) -> None:
     status_code=status.HTTP_202_ACCEPTED,
     summary="Register a new user and send an activation link",
     dependencies=[Depends(require_human("register"))],
+    responses=refusals(
+        DisposableEmailDomainError,
+        UnresolvableEmailDomainError,
+        TurnstileVerificationError,
+        UNREADABLE_BODY,
+    ),
 )
 @limiter.limit(LIMIT_AUTH_ENDPOINTS)
 async def register(
@@ -266,20 +299,58 @@ async def register(
     return {"detail": _REGISTRATION_ACCEPTED}
 
 
+def get_login_form(
+    form: Annotated[OAuth2PasswordRequestForm, Depends()],
+) -> OAuth2PasswordRequestForm:
+    """Return the login form, refusing text that the throttle and the hash cannot encode.
+
+    A multipart form names its own charset, and some of them decode to a lone surrogate.
+
+    :param form: OAuth2 form with username (email) and password
+    :return: The same form
+    :raises RequestValidationError: If a field holds a lone surrogate
+    """
+    for field in ("username", "password"):
+        value = getattr(form, field)
+        try:
+            validate_encodable(value)
+        except ValueError:
+            raise RequestValidationError(
+                [
+                    {
+                        "type": "value_error",
+                        "loc": ("body", field),
+                        "msg": UNENCODABLE_TEXT,
+                        "input": value,
+                    }
+                ]
+            ) from None
+    return form
+
+
 @router.post(
     "/login",
     summary="Login and get access + refresh tokens",
     dependencies=[Depends(require_human("login"))],
+    responses=refusals(
+        InvalidCredentialsError,
+        EmailNotVerifiedError,
+        TurnstileVerificationError,
+        LoginThrottledError,
+        RATE_LIMITED,
+        STORE_UNAVAILABLE,
+        UNREADABLE_BODY,
+    ),
 )
 @limiter.limit(LIMIT_AUTH_ENDPOINTS)
 def login(
     request: Request,
     response: Response,
-    form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
+    form_data: Annotated[OAuth2PasswordRequestForm, Depends(get_login_form)],
     service: Annotated[UserService, Depends(get_user_service)],
     store: Annotated[RevocationStore, Depends(get_revocation_store)],
     throttle: Annotated[LoginThrottle, Depends(get_login_throttle)],
-) -> TokenResponse:
+) -> LoginResponse:
     """Authenticate user and return JWT tokens.
 
     Uses OAuth2 password flow: username field contains email.
@@ -299,7 +370,7 @@ def login(
     :param service: User service
     :param store: Revocation store (records the new session's current token)
     :param throttle: Per-account login throttle (lockout after repeated failures)
-    :return: JWT access and refresh tokens
+    :return: JWT access and refresh tokens, and the signed-in user's profile
     :raises EmailNotVerifiedError: If the account has not confirmed its address
     """
     if not throttle.reserve(form_data.username):
@@ -325,21 +396,26 @@ def login(
     throttle.reset(form_data.username)
     token_pair = create_token_pair(user.id)
     store.start_session(token_pair.sid, token_pair.jti, refresh_token_ttl_seconds())
-    _set_session_cookies(response, token_pair)
+    tokens = _session_answer(response, token_pair)
+    answer = LoginResponse(**tokens.model_dump(), user=UserResponse.from_user(user))
 
     log_login_success(user.id, user.email, request)
 
-    return TokenResponse(
-        access_token=token_pair.access_token,
-        refresh_token=token_pair.refresh_token,
-        expires_in=token_pair.expires_in,
-    )
+    return answer
 
 
 @router.post(
     "/verify-email",
     status_code=status.HTTP_200_OK,
     summary="Confirm an email address using an activation token",
+    responses=refusals(
+        InvalidVerificationTokenError,
+        VerificationTokenExpiredError,
+        VerificationPasswordMismatchError,
+        LoginThrottledError,
+        RATE_LIMITED,
+        UNREADABLE_BODY,
+    ),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 def verify_email(
@@ -475,6 +551,7 @@ def verify_email(
     status_code=status.HTTP_202_ACCEPTED,
     summary="Request a fresh activation link",
     dependencies=[Depends(require_human("resend_verification"))],
+    responses=refusals(TurnstileVerificationError, UNREADABLE_BODY),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 async def resend_verification(
@@ -529,7 +606,11 @@ async def resend_verification(
     return {"detail": _RESEND_ACCEPTED}
 
 
-@router.post("/refresh", summary="Refresh access token")
+@router.post(
+    "/refresh",
+    summary="Refresh access token",
+    responses=refusals(_REFRESH_REFUSED, STORE_UNAVAILABLE, UNREADABLE_BODY),
+)
 @limiter.limit(LIMIT_AUTH_ENDPOINTS)
 def refresh_token(
     request: Request,
@@ -561,11 +642,7 @@ def refresh_token(
             "Refresh refused: no token presented",
             extra={"event": "refresh_rejected", "reason": "missing_token"},
         )
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=_INVALID_REFRESH_DETAIL,
-            headers={"WWW-Authenticate": "Bearer"},
-        )
+        raise unauthorized(_INVALID_REFRESH_DETAIL)
     try:
         payload = decode_refresh_token(refresh, store)
     except TokenError:
@@ -574,11 +651,7 @@ def refresh_token(
             "Refresh refused: token rejected",
             extra={"event": "refresh_rejected", "reason": "invalid_token"},
         )
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=_INVALID_REFRESH_DETAIL,
-            headers={"WWW-Authenticate": "Bearer"},
-        ) from None
+        raise unauthorized(_INVALID_REFRESH_DETAIL) from None
 
     ttl = refresh_token_ttl_seconds()
     if payload.sid:
@@ -593,35 +666,22 @@ def refresh_token(
                 "Refresh token reuse detected; session revoked",
                 extra={"event": "refresh_reuse_detected"},
             )
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail=_INVALID_REFRESH_DETAIL,
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        _set_session_cookies(response, token_pair)
-        return TokenResponse(
-            access_token=token_pair.access_token,
-            refresh_token=token_pair.refresh_token,
-            expires_in=token_pair.expires_in,
-        )
+            raise unauthorized(_INVALID_REFRESH_DETAIL)
+        return _session_answer(response, token_pair)
 
     # Legacy refresh token minted before sessions existed: revoke it and migrate to
     # the session model by starting a fresh family.
     revoke_token(payload.jti, store)
     token_pair = create_token_pair(payload.user_id)
     store.start_session(token_pair.sid, token_pair.jti, ttl)
-    _set_session_cookies(response, token_pair)
-    return TokenResponse(
-        access_token=token_pair.access_token,
-        refresh_token=token_pair.refresh_token,
-        expires_in=token_pair.expires_in,
-    )
+    return _session_answer(response, token_pair)
 
 
 @router.post(
     "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Logout and revoke current token",
+    responses=refusals(*SIGNED_IN, CSRF_REFUSED, STORE_UNAVAILABLE),
 )
 def logout(
     response: Response,
@@ -649,6 +709,7 @@ def logout(
     status_code=status.HTTP_202_ACCEPTED,
     summary="Request a password reset email",
     dependencies=[Depends(require_human("password_reset"))],
+    responses=refusals(TurnstileVerificationError, UNREADABLE_BODY),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 async def forgot_password(
@@ -695,6 +756,9 @@ async def forgot_password(
     "/reset-password",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Reset password using a token",
+    responses=refusals(
+        InvalidResetTokenError, ResetTokenExpiredError, STORE_UNAVAILABLE, UNREADABLE_BODY
+    ),
 )
 @limiter.limit(LIMIT_PWD_RESET)
 def reset_password(
@@ -745,7 +809,7 @@ def reset_password(
     log_password_reset_completed(user.id, request)
 
 
-@router.get("/me", summary="Get current user profile")
+@router.get("/me", summary="Get current user profile", responses=refusals(*SIGNED_IN))
 def get_me(
     request: Request,
     response: Response,

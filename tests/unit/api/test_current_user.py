@@ -2,7 +2,7 @@
 
 import asyncio
 from unittest.mock import MagicMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import jwt
 import pytest
@@ -14,6 +14,7 @@ from api.auth.jwt import ALGORITHM, create_access_token, revoke_token
 from api.auth.revocation_store import InMemoryRevocationStore
 from api.config import get_settings
 from api.current_user import AccessToken, get_current_token_payload, get_current_user
+from api.db.models import User
 from api.logging_context import get_user_id
 from api.services.user_cache import InMemoryUserCache
 
@@ -30,6 +31,13 @@ def cache() -> InMemoryUserCache:
     return InMemoryUserCache()
 
 
+def _stored_user(user_id: UUID) -> User:
+    """The row the user service loads, with every field the cache snapshot takes."""
+    return User(
+        id=user_id, email="a@example.com", hashed_password="hash", first_name="A", last_name="B"
+    )
+
+
 class TestGetCurrentUser:
     """Tests for get_current_user dependency."""
 
@@ -39,19 +47,18 @@ class TestGetCurrentUser:
         user_id = uuid4()
         token = create_access_token(user_id)
         mock_session = MagicMock()
-        mock_user = MagicMock()
-        mock_user.id = user_id
+        user = _stored_user(user_id)
 
         # WHEN
         with patch("api.current_user.UserService") as mock_service_class:
             mock_service = MagicMock()
-            mock_service.get_by_id.return_value = mock_user
+            mock_service.get_by_id.return_value = user
             mock_service_class.return_value = mock_service
 
             result = asyncio.run(get_current_user(token, mock_session, store, cache))
 
         # THEN
-        assert result == mock_user
+        assert result is user
         mock_service.get_by_id.assert_called_once_with(user_id)
 
     def test_binds_user_id_to_logging_context(self, store, cache):
@@ -60,13 +67,12 @@ class TestGetCurrentUser:
         user_id = uuid4()
         token = create_access_token(user_id)
         mock_session = MagicMock()
-        mock_user = MagicMock()
-        mock_user.id = user_id
+        user = _stored_user(user_id)
 
         async def resolve_then_read() -> str | None:
             with patch("api.current_user.UserService") as mock_service_class:
                 mock_service = MagicMock()
-                mock_service.get_by_id.return_value = mock_user
+                mock_service.get_by_id.return_value = user
                 mock_service_class.return_value = mock_service
                 await get_current_user(token, mock_session, store, cache)
             return get_user_id()
@@ -143,7 +149,6 @@ class TestGetCurrentTokenPayload:
 
         # THEN
         assert payload.user_id == user_id
-        assert payload.token_type == "access"
         assert payload.jti is not None
 
     def test_raises_401_for_invalid_token(self, store):

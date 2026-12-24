@@ -324,8 +324,7 @@ class TestWrapperTagStreamFilter:
         """
         GIVEN a less-than sign and name, then thousands of pieces of blanks, made once at a
               sixteenth of the run and once at its full length
-        WHEN they are fed through the filter, each run fed at least three times and the
-             shortest time kept
+        WHEN they are fed through the filter, and the shortest time of each size counts
         THEN the closing sign still removes the tag, and the time grows in proportion to the
              length
         """
@@ -344,8 +343,7 @@ class TestWrapperTagStreamFilter:
         """
         GIVEN tens of thousands of opening signs followed by as many closing ones, made once at
               a sixteenth of the depth and once at its full depth
-        WHEN they are removed, each text read at least three times and the shortest time
-             kept
+        WHEN they are removed, and the shortest time of each size counts
         THEN the time grows in proportion to the length
         """
 

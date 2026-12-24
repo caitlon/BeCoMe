@@ -7,6 +7,25 @@ import math
 # payload cannot smuggle absurd magnitudes past the finite check.
 MAX_ABS_FUZZY_VALUE = 1e15
 
+UNENCODABLE_TEXT = "Text must not contain half of a UTF-16 pair"
+
+
+def validate_encodable(value: str) -> str:
+    """Refuse text with a lone surrogate, half of a UTF-16 pair, which UTF-8 has no bytes for.
+
+    For a field with no other constraint: Pydantic makes this check itself where a string has
+    one, such as a length limit.
+
+    :param value: Text as parsed from the request
+    :return: The same text
+    :raises ValueError: If the text cannot be encoded as UTF-8
+    """
+    try:
+        value.encode()
+    except UnicodeEncodeError:
+        raise ValueError(UNENCODABLE_TEXT) from None
+    return value
+
 
 def validate_fuzzy_constraints(lower: float, peak: float, upper: float) -> None:
     """Validate fuzzy triangular number constraints.

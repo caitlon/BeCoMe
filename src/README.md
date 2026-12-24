@@ -27,7 +27,7 @@ Core implementation of the BeCoMe method for aggregating expert opinions express
 Three layers handle different responsibilities. **Models** define the immutable data structures:
 fuzzy numbers, expert opinions, and calculation results. **Calculators** hold the aggregation
 logic for the arithmetic mean, the median, and the best compromise. **Interpreters** translate a
-result into decision-making language through a Likert scale mapping.
+result into decision-making language: a Likert scale mapping and a confidence level.
 
 The code passes mypy in strict mode and has 100% test coverage.
 
@@ -44,6 +44,7 @@ src/
 ├── calculators/         # Calculation logic
 │   └── become_calculator.py     # Main BeCoMe implementation
 ├── interpreters/        # Result interpretation
+│   ├── agreement_level.py       # Confidence level from the maximum error
 │   └── likert_interpreter.py    # Likert scale decision interpreter
 ├── exceptions.py        # Custom exception hierarchy
 └── __init__.py         # Package marker
@@ -71,7 +72,7 @@ ones above it.
 #### [fuzzy_number.py](https://github.com/caitlon/BeCoMe/blob/prod/src/models/fuzzy_number.py)
 
 `FuzzyTriangleNumber` represents a triangular fuzzy number (lower_bound, peak, upper_bound). The class validates that lower ≤ peak ≤ upper and calculates the centroid as
-(lower + peak + upper) / 3. `__slots__` and an overridden `__setattr__` enforce immutability.
+(lower + peak + upper) / 3. It is a frozen dataclass, so assigning to a field raises `FrozenInstanceError`.
 
 ```python
 from src.models.fuzzy_number import FuzzyTriangleNumber
@@ -138,8 +139,9 @@ result = calculator.calculate_compromise(opinions)
 #### [likert_interpreter.py](https://github.com/caitlon/BeCoMe/blob/prod/src/interpreters/likert_interpreter.py)
 
 `LikertDecisionInterpreter` maps fuzzy number centroids to a 5-point Likert scale
-(0, 25, 50, 75, 100) and generates the decision text. It is what the Pendlers case needs, where
-experts rated policies on an ordinal scale.
+(0, 25, 50, 75, 100) and generates the decision text. A computed centroid exactly halfway between
+two points takes the lower one. It is what the Pendlers case needs, where experts rated policies on
+an ordinal scale.
 
 ```python
 from src.interpreters.likert_interpreter import LikertDecisionInterpreter
@@ -148,6 +150,20 @@ interpreter = LikertDecisionInterpreter()
 decision = interpreter.interpret(result.best_compromise)
 print(decision.likert_value)  # 75
 print(decision.decision_text)  # "Rather agree"
+```
+
+#### [agreement_level.py](https://github.com/caitlon/BeCoMe/blob/prod/src/interpreters/agreement_level.py)
+
+`interpret_agreement` divides the maximum error by the width of the scale and returns an
+`AgreementLevel`, which the application shows as the confidence badge. The bounds are
+`HIGH_SHARE` and `MODERATE_SHARE`, both inclusive. The level says how close the mean and the
+median are, not whether the experts agree, so a panel split into two camps can read high.
+
+```python
+from src.interpreters.agreement_level import interpret_agreement
+
+level = interpret_agreement(result.max_error, scale_width=100.0)
+print(level)  # high
 ```
 
 ### Exception hierarchy (`exceptions.py`)
@@ -166,10 +182,9 @@ except EmptyOpinionsError as e:
 
 ## Design patterns
 
-**Value object.** `FuzzyTriangleNumber`, `ExpertOpinion`, and `LikertDecision` are immutable.
-The first two use `__slots__` and override `__setattr__` to block modification, and
-`LikertDecision` is a frozen dataclass. All three are hashable, so they can serve as dictionary
-keys.
+**Value object.** `FuzzyTriangleNumber`, `ExpertOpinion`, and `LikertDecision` are frozen
+dataclasses: assigning to a field raises `FrozenInstanceError`, and two objects with equal fields
+are equal. All three are hashable, so they can serve as dictionary keys.
 
 **Factory method.** `BeCoMeResult.from_calculations()` takes the arithmetic mean and the
 median, then derives the best compromise and the maximum error. It keeps the construction logic
@@ -178,9 +193,9 @@ in one place.
 ## Type safety
 
 Every function has type annotations, and the code passes `uv run mypy src/` in strict mode.
-`src/` carries a single `type: ignore`, on `become_result.py:52`, where mypy and Pydantic's
-`@computed_field` decorator disagree about the property type. Pydantic models also validate at
-runtime.
+`src/` carries a single `type: ignore`, on `is_even` in `become_result.py`, where mypy and
+Pydantic's `@computed_field` decorator disagree about the property type. Pydantic models also
+validate at runtime.
 
 ## Importing modules
 
@@ -193,6 +208,7 @@ from src.models.expert_opinion import ExpertOpinion
 from src.models.become_result import BeCoMeResult
 from src.calculators.become_calculator import BeCoMeCalculator
 from src.interpreters.likert_interpreter import LikertDecisionInterpreter
+from src.interpreters.agreement_level import AgreementLevel, interpret_agreement
 from src.exceptions import BeCoMeError, EmptyOpinionsError
 
 # Incorrect (absolute import without the src. prefix)

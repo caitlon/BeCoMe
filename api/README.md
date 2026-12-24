@@ -41,6 +41,7 @@ api/
 │   ├── revocation_store.py # Token revocation store (in-memory / Redis)
 │   ├── login_throttle.py   # Lockouts: failed logins, activation guesses, current-password checks
 │   ├── email_throttle.py   # Per-address cooldown for reset and activation emails
+│   ├── identifier_digest.py # Digest both throttles use as a store key, never logged
 │   └── logging.py          # Auth event logging
 ├── db/                 # Database layer
 │   ├── models.py           # SQLModel entities
@@ -71,6 +72,7 @@ api/
 │   ├── invitation.py       # Project invitations
 │   ├── calculation.py      # BeCoMe calculation I/O
 │   └── ...
+├── openapi_responses.py # The refusals the OpenAPI document declares
 ├── services/           # Business logic
 │   ├── user_service.py
 │   ├── project_service.py         # + membership / query services
@@ -91,7 +93,7 @@ api/
 │   ├── stored_object.py    # Chunked read handle over a stored object
 │   └── streaming.py        # Streaming response that releases a stored object
 ├── config.py           # Settings (Pydantic Settings) + deploy invariants
-├── pagination.py       # Shared limit/offset params (cap 100)
+├── pagination.py       # Shared limit/offset params (cap 100) and the list cursor
 ├── logging_config.py   # Centralized logging + JSON formatter (test/prod)
 ├── logging_context.py  # Request-scoped correlation (request_id/user_id) via contextvars
 ├── dependencies.py     # DI factories + authorization
@@ -100,6 +102,7 @@ api/
 ├── exceptions.py       # API exception hierarchy
 ├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
 ├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
+├── redis_timeouts.py   # Connect and read timeouts every Redis client takes
 ├── error_hooks.py      # Loop, thread and unraisable-exception handlers that log the type, never the message
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```
@@ -125,7 +128,7 @@ session and answer 401 without one. Their behavior is in the
 | POST | `/api/v1/auth/register` | Register new user, email an activation link; a refused address is a 400 with code `disposable_email_domain` or `unresolvable_email_domain` |
 | POST | `/api/v1/auth/verify-email` | Confirm an address with an activation token and its password |
 | POST | `/api/v1/auth/resend-verification` | Request a fresh activation link for an address |
-| POST | `/api/v1/auth/login` | Login, get tokens; a wrong password and an unknown address both give a 401 with code `invalid_credentials` |
+| POST | `/api/v1/auth/login` | Login, get tokens and, in `user`, the same profile `/auth/me` returns; a wrong password and an unknown address both give a 401 with code `invalid_credentials` |
 | POST | `/api/v1/auth/logout` | Revoke refresh token |
 | POST | `/api/v1/auth/refresh` | Refresh access token |
 | POST | `/api/v1/auth/forgot-password` | Request a password reset email |
@@ -317,6 +320,15 @@ An invitation is not emailed. The invitee finds it in their list of pending invi
 so responses stay bounded. `offset` must be at most 2147483647 (`MAX_OFFSET`); a larger value
 answers 422, while an oversized `limit` is clamped to the page maximum. The GDPR export is the
 one exception: it always returns the full dataset.
+
+The project list comes newest first and can also be paged by cursor. Each row has a `cursor`
+field; send the last row's value back as `?cursor=` to get the rows after it. A project created or
+deleted between two pages then repeats or skips no row, which paging by `offset` cannot promise. A
+cursor that cannot be read, or one sent with a non-zero `offset`, answers 422.
+
+**Errors.** A refusal is `{"detail": "..."}`, with a `code` where a client has to branch on it. A request the schema rejects gets a 422 with a list under `detail`, a domain 422 sends a string there like any refusal, and the rate limiter's 429 is `{"error": "..."}`. The OpenAPI document declares every answer of every operation, a 500 aside.
+
+**Timestamps.** Every timestamp in a response is UTC in ISO 8601 with an offset (`Z`).
 
 ## Configuration
 

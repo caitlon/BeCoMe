@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import secrets
 from dataclasses import dataclass
@@ -15,7 +14,7 @@ from sqlmodel import Session, col, select
 from api.auth.password import verify_password
 from api.config import get_settings
 from api.db.models import EmailVerificationToken, User
-from api.db.utils import ensure_utc, utc_now
+from api.db.utils import utc_now
 from api.exceptions import (
     InvalidVerificationTokenError,
     VerificationPasswordMismatchError,
@@ -23,6 +22,7 @@ from api.exceptions import (
 )
 from api.services.base import BaseService
 from api.services.query_helpers import select_account_by_email
+from api.services.token_hash import hash_token
 from api.services.user_cache import UserCacheStore
 
 logger = logging.getLogger("api.service.email_verification")
@@ -37,15 +37,6 @@ _INVALID_MESSAGE = "Invalid or expired verification link"
 # The password posted with the link is not the one the link carries. Kept separate from
 # the message above on purpose. See VerificationPasswordMismatchError.
 _MISMATCH_MESSAGE = "Password does not match this activation link"
-
-
-def _hash_token(raw_token: str) -> str:
-    """Return the SHA-256 hex digest of a raw verification token.
-
-    :param raw_token: The raw, high-entropy token sent to the user.
-    :return: 64-character hex digest stored in the database.
-    """
-    return hashlib.sha256(raw_token.encode()).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,7 +135,7 @@ class EmailVerificationService(BaseService):
         ttl = timedelta(hours=settings.email_verification_token_ttl_hours)
         token = EmailVerificationToken(
             user_id=user.id,
-            token_hash=_hash_token(raw_token),
+            token_hash=hash_token(raw_token),
             hashed_password=credentials.hashed_password,
             first_name=credentials.first_name,
             last_name=credentials.last_name,
@@ -196,7 +187,7 @@ class EmailVerificationService(BaseService):
             it is already verified. The caller must respond identically either way to
             avoid user enumeration.
         """
-        user = self._get_user_by_email(email)
+        user = self._session.exec(select_account_by_email(email)).first()
         if user is None or user.email_verified_at is not None:
             logger.info(
                 "Verification resend had nothing to send",
@@ -295,15 +286,13 @@ class EmailVerificationService(BaseService):
         """
         record = self._session.exec(
             select(EmailVerificationToken).where(
-                EmailVerificationToken.token_hash == _hash_token(token)
+                EmailVerificationToken.token_hash == hash_token(token)
             )
         ).first()
 
         if record is None or record.used_at is not None:
             raise InvalidVerificationTokenError(_INVALID_MESSAGE)
-        # expires_at is a naive TIMESTAMP WITHOUT TIME ZONE; comparing it raw against an
-        # aware utc_now() raises TypeError, so it has to be made aware first.
-        if ensure_utc(record.expires_at) < utc_now():
+        if record.expires_at < utc_now():
             raise VerificationTokenExpiredError(_INVALID_MESSAGE)
         return record
 
@@ -319,11 +308,3 @@ class EmailVerificationService(BaseService):
         if user is None or user.email_verified_at is not None:
             raise InvalidVerificationTokenError(_INVALID_MESSAGE)
         return user
-
-    def _get_user_by_email(self, email: str) -> User | None:
-        """Find a user by normalized email.
-
-        :param email: Email address (case-insensitive).
-        :return: The user, or None when not found.
-        """
-        return self._session.exec(select_account_by_email(email)).first()

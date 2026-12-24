@@ -45,7 +45,7 @@ concurrency:
 
 jobs:
   scan:
-    name: Image scan (${{ matrix.image }})
+    name: Dependencies / Image scan (${{ matrix.image }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -71,8 +71,17 @@ jobs:
         with:
           persist-credentials: false
 
-      # --pull fetches the current base image, the one Railway's next build would get, rather
-      # than whatever the runner happens to cache.
+      - name: Read Docker Hub images through a mirror
+        run: scripts/ci/docker-mirror.sh
+
+      # The current base images, the ones Railway's next build would get, rather than whatever
+      # the runner happens to cache. A tag that has just moved can come a little later.
+      - name: Pull the base images
+        timeout-minutes: 15
+        env:
+          DOCKERFILE: ${{ matrix.dockerfile }}
+        run: scripts/ci/pull-base-images.sh "$DOCKERFILE"
+
       - name: Build the image
         env:
           CONTEXT: ${{ matrix.context }}
@@ -82,12 +91,12 @@ jobs:
         run: |
           args=()
           if [ -n "$BUILD_ARGS" ]; then args+=(--build-arg "$BUILD_ARGS"); fi
-          docker build --pull "${args[@]}" -f "$DOCKERFILE" -t "$IMAGE" "$CONTEXT"
+          docker build "${args[@]}" -f "$DOCKERFILE" -t "$IMAGE" "$CONTEXT"
 
       # Trivy runs from its release image pinned by digest, not through aquasecurity/trivy-action:
       # the action's tags were hijacked in March 2026, and a digest cannot be moved. To update,
       # take the multi-platform index digest from `docker buildx imagetools inspect
-      # aquasec/trivy:<version>`, not a single-platform one.
+      # ghcr.io/aquasecurity/trivy:<version>`, not a single-platform one.
       # The working directory is the checkout, so a `.trivyignore` at the repository root, if one
       # is ever added, accepts a finding: one CVE id per line, with a comment saying why.
       - name: Scan the image (Trivy 0.76.1)
@@ -97,7 +106,7 @@ jobs:
           docker run --rm \
             -v /var/run/docker.sock:/var/run/docker.sock \
             -v "$PWD:/out" -w /out \
-            aquasec/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c \
+            ghcr.io/aquasecurity/trivy@sha256:790fd66d1697395d8693d1acaa1ea702406a20f109b6fc7bac8db623eca6c06c \
             image --quiet --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed \
             --format sarif --output /out/trivy.sarif "$IMAGE"
 
@@ -108,7 +117,7 @@ jobs:
           github.actor != 'dependabot[bot]' &&
           (github.event_name != 'pull_request' ||
           github.event.pull_request.head.repo.full_name == github.repository)
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           sarif_file: trivy.sarif
           category: image-${{ matrix.image }}

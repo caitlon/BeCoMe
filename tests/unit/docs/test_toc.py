@@ -6,31 +6,18 @@ carry the method's notation, once eating the `1.` off a heading because a bare r
 read it as a numbered list. Neither was caught by reading the code.
 """
 
-import importlib.util
-import sys
 from pathlib import Path
 
 import pytest
+
+from tests.shared.scripts import load_script
 
 pytest.importorskip("pymdownx", reason="the docs extra supplies the slug function")
 
 ROOT = Path(__file__).resolve().parents[3]
 
 
-def _load():
-    """Import the script by path, since `scripts/` is not a package.
-
-    :return: The imported `toc` module
-    """
-    spec = importlib.util.spec_from_file_location("toc", ROOT / "scripts" / "docs" / "toc.py")
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["toc"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-toc = _load()
+toc = load_script("scripts/docs/toc.py")
 
 
 class TestSlug:

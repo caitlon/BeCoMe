@@ -1,12 +1,12 @@
 """Unit tests for the coverage path check: a collision, a gap or the old naming fails it."""
 
-import importlib.util
 import subprocess
-import sys
 from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
+
+from tests.shared.scripts import load_script
 
 ROOT = Path(__file__).resolve().parents[4]
 
@@ -19,19 +19,7 @@ TRACKED = {
 }
 
 
-def _load():
-    """Import the script by path, since `scripts/` is not a package."""
-    spec = importlib.util.spec_from_file_location(
-        "check_coverage_paths", ROOT / "scripts" / "ci" / "check_coverage_paths.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["check_coverage_paths"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-check = _load()
+check = load_script("scripts/ci/check_coverage_paths.py")
 REAL_TRACKED_FILES = check.tracked_files
 
 

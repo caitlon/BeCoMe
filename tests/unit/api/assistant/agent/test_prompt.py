@@ -31,6 +31,7 @@ from api.assistant.views import FuzzyView, ResultView
 from api.db.models import Project
 from api.services.agreement_level import derive_agreement
 from src.calculators.become_calculator import BeCoMeCalculator
+from src.interpreters.agreement_level import AgreementLevel
 from src.models.expert_opinion import ExpertOpinion
 from src.models.fuzzy_number import FuzzyTriangleNumber
 
@@ -65,7 +66,7 @@ def _result(
         median=FuzzyView(lower=6.0, peak=8.0, upper=11.0, centroid=8.33),
         max_error=max_error,
         num_experts=13,
-        agreement_level="high",
+        agreement_level="moderate",
         likert_value=likert_value,
         likert_decision=likert_decision,
         calculated_at=datetime(2026, 9, 1, tzinfo=UTC),
@@ -172,6 +173,14 @@ class TestSystemPrompt:
         assert "Do not guess, compute or attribute the missing opinions" in STYLE
 
 
+def _crisp_opinions(values: list[float]) -> list[ExpertOpinion]:
+    """Build one opinion per value, each a triangle with no width."""
+    return [
+        ExpertOpinion(str(i), FuzzyTriangleNumber(lower_bound=x, peak=x, upper_bound=x))
+        for i, x in enumerate(values)
+    ]
+
+
 class TestPinnedThresholds:
     """The thresholds the prompt states are the ones the agreement rule applies."""
 
@@ -188,6 +197,39 @@ class TestPinnedThresholds:
 
         assert at_threshold != just_above
 
+    def test_the_split_the_pinned_facts_describe_reads_high(self):
+        """
+        GIVEN a camp of four and a camp of three, the case the pinned facts describe
+        WHEN their compromise is calculated and read by the agreement rule
+        THEN the mean falls between the camps, the median inside one, and the level is high
+        """
+        larger, smaller = [38.0, 40.0, 41.0, 42.0], [59.0, 60.0, 61.0]
+        project = Project(name="P", scale_min=0.0, scale_max=100.0, scale_unit="%")
+
+        result = BeCoMeCalculator().calculate_compromise(_crisp_opinions(larger + smaller))
+
+        assert (
+            "a panel split into two camps can still produce a small maximum error when the mean "
+            "falls between the camps and the median falls inside one of them"
+        ) in PINNED_FACTS
+        assert max(larger) < result.arithmetic_mean.centroid < min(smaller)
+        assert min(larger) <= result.median.centroid <= max(larger)
+        assert derive_agreement(project, result.max_error) is AgreementLevel.HIGH
+
+    def test_two_equal_camps_that_mirror_each_other_read_high(self):
+        """
+        GIVEN two equal camps that mirror each other, the case the user guide describes
+        WHEN their compromise is calculated and read by the agreement rule
+        THEN the mean and the median coincide and the level is high
+        """
+        camps = [10.0, 10.0, 15.0, 85.0, 90.0, 90.0]
+        project = Project(name="P", scale_min=0.0, scale_max=100.0, scale_unit="%")
+
+        max_error = BeCoMeCalculator().calculate_compromise(_crisp_opinions(camps)).max_error
+
+        assert max_error == pytest.approx(0.0)
+        assert derive_agreement(project, max_error) is AgreementLevel.HIGH
+
     def test_the_pinned_facts_state_no_other_number(self):
         """
         GIVEN the pinned facts
@@ -195,6 +237,21 @@ class TestPinnedThresholds:
         THEN they are exactly the pinned numbers
         """
         assert set(re.findall(r"[0-9]+", PINNED_FACTS)) == set(PINNED_NUMBERS)
+
+    def test_the_maximum_error_is_half_the_difference_the_facts_speak_of(self):
+        """
+        GIVEN a panel split unevenly, calculated by the real calculator
+        WHEN the pinned facts say that the maximum error is half the difference between the
+            mean and the median
+        THEN that is what the calculator returns
+        """
+        result = BeCoMeCalculator().calculate_compromise(_crisp_opinions([5.0, 5.0, 10.0, 45.0]))
+        difference = abs(result.arithmetic_mean.centroid - result.median.centroid)
+
+        assert "the maximum error is half of it" in PINNED_FACTS
+        assert "the mean and the median are, give the difference" in PINNED_FACTS
+        assert difference > 1
+        assert result.max_error == pytest.approx(difference / 2)
 
     def test_the_level_is_described_as_the_confidence_badge_not_expert_agreement(self):
         """
@@ -764,6 +821,42 @@ class TestRenderContextBlock:
         assert "peak=8.00" in block
         assert "Number of experts: 13\n" in block
 
+    def test_gives_the_difference_beside_the_error_that_is_half_of_it(self):
+        """
+        GIVEN a project result on a scale 200 wide
+        WHEN the block is rendered
+        THEN the difference between the mean and the median, the maximum error and the
+            error's share of that scale are lines of their own
+        """
+        block = render_context_block([], _result(), scale_width=200.0)
+
+        assert (
+            "Difference between the mean and the median (their centroids): 11.95\n"
+            "Maximum error: 5.97 (half of that difference)\n"
+            "Maximum error as a share of the scale width: 2.99 %\n"
+        ) in block
+
+    def test_the_difference_has_no_sign_when_the_median_is_the_larger(self):
+        """
+        GIVEN a result whose median lies above its mean
+        WHEN the block is rendered
+        THEN the difference is the same positive number
+        """
+        result = _result()
+        swapped = result.model_copy(
+            update={"arithmetic_mean": result.median, "median": result.arithmetic_mean}
+        )
+
+        assert "(their centroids): 11.95\n" in render_context_block([], swapped)
+
+    def test_leaves_the_share_out_when_the_scale_is_not_known(self):
+        """
+        GIVEN a project result and no scale width
+        WHEN the block is rendered
+        THEN there is no line on the share of the scale
+        """
+        assert "share of the scale" not in render_context_block([], _result())
+
     def test_shows_the_centroids_of_the_mean_and_the_median(self):
         """
         GIVEN a project result
@@ -778,11 +871,11 @@ class TestRenderContextBlock:
 
     def test_shows_the_agreement_level(self):
         """
-        GIVEN a project result with agreement level "high"
+        GIVEN a project result with agreement level "moderate"
         WHEN the block is rendered
         THEN the level is in the block
         """
-        assert "Agreement level: high" in render_context_block([], _result())
+        assert "Agreement level: moderate" in render_context_block([], _result())
 
     def test_the_enumerated_strings_cannot_close_the_data_block(self):
         """
@@ -844,18 +937,19 @@ class TestRenderContextBlock:
 class TestResultValues:
     """The numbers of a result, written as the block writes them."""
 
-    def test_lists_the_nine_fuzzy_numbers_the_error_and_the_expert_count(self):
+    def test_lists_the_fuzzy_numbers_the_error_numbers_and_the_expert_count(self):
         """
-        GIVEN a result with no Likert reading
+        GIVEN a result with no Likert reading, on a scale 200 wide
         WHEN its values are listed
         THEN they are the twelve numbers of the three fuzzy numbers in the block's order,
-             then the maximum error and the number of experts, as the block writes them
+             then the difference, the maximum error, its share of the scale and the number
+             of experts, as the block writes them
         """
-        assert result_values(_result()) == [
+        assert result_values(_result(), 200.0) == [
             "11.54", "14.19", "17.19", "14.31",
             "17.08", "20.38", "23.38", "20.28",
             "6.00", "8.00", "11.00", "8.33",
-            "5.97", "13",
+            "11.95", "5.97", "2.99", "13",
         ]  # fmt: skip
 
     def test_every_value_is_written_in_the_block(self):
@@ -865,9 +959,9 @@ class TestResultValues:
         THEN each value appears in the block
         """
         result = _result(likert_value=4, likert_decision="agree")
-        block = render_context_block([], result)
+        block = render_context_block([], result, 200.0)
 
-        assert all(value in block for value in result_values(result))
+        assert all(value in block for value in result_values(result, 200.0))
 
     def test_free_text_is_never_a_value(self):
         """

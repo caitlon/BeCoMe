@@ -82,6 +82,68 @@ test.describe('A page whose chunk is gone', () => {
   });
 });
 
+test.describe("The projects page's chunk", () => {
+  const pages = [
+    'Landing', 'Login', 'Register', 'ForgotPassword', 'ResetPassword', 'VerifyEmail', 'Projects', 'ProjectDetail',
+    'Profile', 'CaseStudies', 'CaseStudy', 'About', 'Documentation', 'FAQ', 'Privacy', 'Terms', 'Onboarding', 'NotFound',
+  ];
+
+  test('is asked for while the login form is open, and no other page is', async ({ page }) => {
+    const scripts: string[] = [];
+    page.on('request', (request) => scripts.push(new URL(request.url()).pathname));
+    // Held for the whole test: the form must not wait for it.
+    let held = 0;
+    await page.route(/\/assets\/Projects-[^/]+\.js$/, () => {
+      held += 1;
+    });
+
+    await openApp(page, '/login');
+
+    await expect(page.getByPlaceholder('you@example.com')).toBeVisible();
+    await expect.poll(() => held).toBe(1);
+    const asked = pages.filter((name) => scripts.some((path) => new RegExp(`^/assets/${name}-[^/]+\\.js$`).test(path)));
+    expect(asked).toEqual(['Login', 'Projects']);
+  });
+
+  test('that failed once ahead shows nothing, and the sign-in still ends on the projects page', async ({ page }) => {
+    const missed = await removeChunk(page, 'Projects', 1);
+    const user = { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: null, photo_url: null };
+    let signedIn = false;
+    const loads = await openApp(page, '/login', async () => {
+      await page.route('**/api/v1/auth/me', (route) =>
+        signedIn
+          ? route.fulfill({ json: user })
+          : route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
+      );
+      await page.route('**/api/v1/auth/login', (route) => {
+        signedIn = true;
+        return route.fulfill({ json: { access_token: 'token', token_type: 'bearer', user } });
+      });
+      await page.route('**/api/v1/projects?*', (route) => route.fulfill({ json: [] }));
+      await page.route('**/api/v1/invitations', (route) => route.fulfill({ json: [] }));
+      await page.route('**/api/v1/assistant/config', (route) =>
+        route.fulfill({ json: { enabled: false, mode: 'workflow' } }),
+      );
+    });
+
+    await expect.poll(() => missed.length).toBe(1);
+    await expect(page.getByRole('heading', { level: 1, name: 'Welcome Back' })).toBeVisible();
+    await expect(errorScreen(page)).toBeHidden();
+    expect(loads).toEqual([]);
+
+    await page.getByPlaceholder('you@example.com').fill('ada@example.com');
+    await page.getByPlaceholder('Enter your password').fill('TestPass123!@#');
+    await page.getByRole('button', { name: 'Sign In' }).click();
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
+    await expect(page).toHaveURL(`${app.origin}/projects`);
+    await expect(errorScreen(page)).toBeHidden();
+    // A browser either asks for the failed chunk again, or keeps the failure until the address is
+    // loaded in full, which the router's page then does once.
+    expect([[], ['/projects']]).toContainEqual(loads);
+  });
+});
+
 test.describe('A chunk of the assistant', () => {
   /** Signs the app in, with the assistant switched on. */
   async function openSignedIn(page: Page) {

@@ -5,8 +5,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Session, select
 
 from api.auth.password import hash_password, verify_password
 from api.db.models import PasswordResetToken, User
@@ -14,6 +13,7 @@ from api.db.utils import utc_now
 from api.exceptions import InvalidResetTokenError, ResetTokenExpiredError
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
 from api.services.password_reset_service import PasswordResetService
+from tests.shared.database import foreign_keys_off
 
 
 def _hash(raw: str) -> str:
@@ -24,20 +24,6 @@ def _hash(raw: str) -> str:
 def _token_from_url(url: str) -> str:
     """Extract the raw token from a reset URL (the part after ``token=``)."""
     return url.split("token=")[1]
-
-
-@pytest.fixture
-def session():
-    """In-memory SQLite session with all tables created."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as db_session:
-        yield db_session
-    engine.dispose()
 
 
 def _make_user(session: Session, email: str = "user@example.com", verified: bool = False) -> User:
@@ -283,16 +269,16 @@ class TestResetPassword:
         WHEN the password reset is attempted
         THEN InvalidResetTokenError is raised
         """
-        # GIVEN: a token row pointing at a user id that was never created
+        # GIVEN a row the foreign key refuses: an account deleted after its token was read
         raw = "orphan-token-value"
-        session.add(
-            PasswordResetToken(
-                user_id=uuid4(),
-                token_hash=_hash(raw),
-                expires_at=utc_now() + timedelta(hours=1),
+        with foreign_keys_off(session):
+            session.add(
+                PasswordResetToken(
+                    user_id=uuid4(),
+                    token_hash=_hash(raw),
+                    expires_at=utc_now() + timedelta(hours=1),
+                )
             )
-        )
-        session.commit()
         service = PasswordResetService(session)
 
         # WHEN/THEN

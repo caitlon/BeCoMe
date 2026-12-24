@@ -1,6 +1,7 @@
 """Pytest fixtures and helpers for API integration tests."""
 
 import os
+from collections.abc import Iterator
 from contextlib import contextmanager
 
 # The suite never inherits a developer's local switch from .env or the shell; a test
@@ -13,21 +14,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pytest_postgresql import factories
 from slowapi.errors import RateLimitExceeded
-from sqlalchemy import event
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import Engine
 from sqlmodel import Session, SQLModel, create_engine, select
 
 from api.config import get_settings
-from api.db.models import (  # noqa: F401 - models required for SQLModel.metadata.create_all
-    CalculationResult,
-    EmailVerificationToken,
-    ExpertOpinion,
-    Invitation,
-    PasswordResetToken,
-    Project,
-    ProjectMember,
-    User,
-)
+from api.db.models import User
 from api.db.session import get_session
 from api.db.utils import utc_now
 from api.dependencies import get_email_address_policy
@@ -35,17 +26,15 @@ from api.middleware.csrf import CSRFMiddleware
 from api.middleware.exception_handlers import register_exception_handlers
 from api.middleware.rate_limit import limiter, rate_limit_handler
 from api.middleware.request_logging import RequestLoggingMiddleware
+from api.openapi_responses import APP_RESPONSES
 from api.routes import auth, calculate, health, invitations, opinions, projects, users
 from api.services.email_policy import EmailAddressPolicy
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
 from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
-from tests.shared.helpers import (  # noqa: F401
-    DEFAULT_TEST_PASSWORD,
-    auth_header,
-    insert_demo_experts,
-    mock_datetime_offset,
-)
+from tests import api_answer_guard
+from tests.shared.database import sqlite_engine
+from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, insert_demo_experts
 from tests.shared.pgvector import PG_CTL
 from tests.shared.postgres_servers import prepare_for_server
 
@@ -62,6 +51,18 @@ _OFFLINE_EMAIL_POLICY = EmailAddressPolicy(
 )
 
 
+api_answer_guard.install()
+
+
+@pytest.fixture(autouse=True)
+def _every_answer_is_declared() -> Iterator[None]:
+    """Fail a test whose client got an answer the OpenAPI document does not declare."""
+    api_answer_guard.take_violations()  # What a unit test left behind is not this tier's.
+    yield
+    if found := api_answer_guard.take_violations():
+        pytest.fail("undeclared answer(s):\n" + "\n".join(found), pytrace=False)
+
+
 def create_test_app() -> FastAPI:
     """Create FastAPI app without lifespan for testing.
 
@@ -74,6 +75,7 @@ def create_test_app() -> FastAPI:
     app = FastAPI(
         title="BeCoMe API Test",
         version=settings.api_version,
+        responses=APP_RESPONSES,
     )
 
     app.dependency_overrides[get_email_address_policy] = lambda: _OFFLINE_EMAIL_POLICY
@@ -132,6 +134,22 @@ def create_test_app() -> FastAPI:
         # No integration test may reach a real vector database or embedding server; a
         # test that needs particular passages overrides this again with its own fake.
         app.dependency_overrides[get_docs_retriever] = lambda: StaticDocsRetriever([])
+    return app
+
+
+def build_test_app(engine: Engine) -> FastAPI:
+    """Create the test app with a new database session for every request.
+
+    :param engine: Engine the sessions are bound to.
+    :return: The app of ``create_test_app()`` with ``get_session`` overridden.
+    """
+    app = create_test_app()
+
+    def override_get_session() -> Iterator[Session]:
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override_get_session
     return app
 
 
@@ -335,34 +353,36 @@ def submit_opinion(
     return response.json()
 
 
+def join_project(
+    client: TestClient, owner_token: str, project_id: str, email: str
+) -> tuple[str, str]:
+    """Register an expert, invite them into the project and accept as them.
+
+    :param client: Test client instance
+    :param owner_token: Access token of the project's admin, who sends the invitation
+    :param project_id: Project UUID string
+    :param email: Address of the expert to register and invite
+    :return: The expert's access token and user id
+    """
+    expert_token = register_and_login(client, email)
+    invitation = client.post(
+        f"/api/v1/projects/{project_id}/invite",
+        json={"email": email},
+        headers=auth_header(owner_token),
+    ).json()
+    accept = client.post(
+        f"/api/v1/invitations/{invitation['id']}/accept",
+        headers=auth_header(expert_token),
+    )
+    assert accept.status_code == 201
+    return expert_token, accept.json()["user_id"]
+
+
 @pytest.fixture
 def test_engine():
-    """Create in-memory SQLite engine for testing.
-
-    Uses yield to ensure proper cleanup with engine.dispose()
-    to avoid ResourceWarning about unclosed database connections.
-    """
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-
-    # SQLite ignores foreign keys unless each connection asks for them, so without this
-    # the ondelete rules declared on the models are decorative here: a broken CASCADE or
-    # a missing RESTRICT stays green on this tier and only fails on Postgres. The pragma
-    # is set on connect rather than once, because the flag is per connection; StaticPool
-    # hands out a single one, so this fires once in practice. Registered before
-    # create_all so the connection that builds the schema is already enforcing.
-    @event.listens_for(engine, "connect")
-    def _enforce_foreign_keys(dbapi_connection, _connection_record):
-        cursor = dbapi_connection.cursor()
-        cursor.execute("PRAGMA foreign_keys=ON")
-        cursor.close()
-
-    SQLModel.metadata.create_all(engine)
-    yield engine
-    engine.dispose()
+    """In-memory SQLite engine with the tables created and foreign keys enforced."""
+    with sqlite_engine() as engine:
+        yield engine
 
 
 @pytest.fixture
@@ -489,15 +509,7 @@ class _HeaderOnlyClient(TestClient):
 @pytest.fixture
 def client(test_engine):
     """Create a header-auth test client (session cookies are not retained)."""
-    test_app = create_test_app()
-
-    def override_get_session():
-        with Session(test_engine) as session:
-            yield session
-
-    test_app.dependency_overrides[get_session] = override_get_session
-
-    with _HeaderOnlyClient(test_app) as test_client:
+    with _HeaderOnlyClient(build_test_app(test_engine)) as test_client:
         yield test_client
 
 
@@ -512,15 +524,7 @@ def cookie_client(test_engine):
     cookies at all, which reads as "authentication is broken" rather than as the
     transport mismatch it is.
     """
-    test_app = create_test_app()
-
-    def override_get_session():
-        with Session(test_engine) as session:
-            yield session
-
-    test_app.dependency_overrides[get_session] = override_get_session
-
-    with TestClient(test_app, base_url="https://testserver") as test_client:
+    with TestClient(build_test_app(test_engine), base_url="https://testserver") as test_client:
         yield test_client
 
 

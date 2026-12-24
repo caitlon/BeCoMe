@@ -212,8 +212,8 @@ class TestOrdinalRunsInLinearTime:
         """
         GIVEN one repeated unit of a run of numbers, made once at 6 250 characters and once at
               100 000
-        WHEN the numbers are checked, and checked again with a copy of a name, each text read
-             at least three times and the shortest time kept
+        WHEN the numbers are checked, and checked again with a copy of a name,
+             and the shortest time of each size counts
         THEN the time grows in proportion to the length
         """
 

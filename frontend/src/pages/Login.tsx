@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -11,6 +11,7 @@ import {
   SubmitButton,
   TurnstileField,
   TurnstileFieldHandle,
+  takeTurnstileToken,
 } from "@/components/forms";
 import { ResendVerification } from "@/components/auth/ResendVerification";
 import { AuthLayout } from "@/components/layout/AuthLayout";
@@ -18,7 +19,6 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useAuthSubmit } from "@/hooks/use-auth-submit";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { ForbiddenError, isTurnstileRefusal } from "@/lib/errors";
-import { isTurnstileRequired } from "@/lib/turnstile";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
 
 type LoginFormData = {
@@ -32,6 +32,12 @@ const Login = () => {
   const { login } = useAuth();
   useDocumentTitle(tCommon("pageTitle.login"));
 
+  // The page that usually follows a sign-in, fetched while the form is being filled in. A failure is
+  // left to the router's lazy page, which asks for the chunk again (lib/lazy-page.ts).
+  useEffect(() => {
+    import("./Projects").catch(() => {});
+  }, []);
+
   // Set on a 403 (account not verified yet); carries the credentials the user
   // just typed so the resend control below does not have to ask again.
   const [notVerified, setNotVerified] = useState<{ email: string; password: string } | null>(
@@ -39,8 +45,6 @@ const Login = () => {
   );
 
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const awaitingTurnstile = isTurnstileRequired() && turnstileToken === null;
 
   const { isLoading, execute } = useAuthSubmit({
     successTitle: t("login.successTitle"),
@@ -69,10 +73,13 @@ const Login = () => {
 
   const onSubmit = (data: LoginFormData) =>
     execute(
-      () => login(data.email, data.password, turnstileToken),
+      async () => {
+        const token = await takeTurnstileToken(turnstileRef.current);
+        await login(data.email, data.password, token);
+      },
       (error) => {
-        // The token was spent on the attempt that just failed. Without a fresh one
-        // every retry on this page would be refused for a reason that has nothing
+        // A token that went out was spent on the attempt that just failed. Without a fresh
+        // one every retry on this page would be refused for a reason that has nothing
         // to do with the credentials the user is correcting.
         turnstileRef.current?.reset();
         // Two unrelated refusals answer 403 on this route, and only one of them is
@@ -149,13 +156,12 @@ const Login = () => {
           </Link>
         </div>
 
-        <TurnstileField action="login" ref={turnstileRef} onToken={setTurnstileToken} />
+        <TurnstileField action="login" ref={turnstileRef} />
 
         <SubmitButton
           className="w-full"
           isLoading={isLoading}
           loadingText={t("login.signingIn")}
-          disabled={awaitingTurnstile}
         >
           {t("login.signIn")}
         </SubmitButton>

@@ -6,6 +6,7 @@ from collections.abc import Sequence
 from api.assistant.rag.retrieval import RetrievedChunk
 from api.assistant.views import FuzzyView, ResultView
 from api.utils.invisible import strip_invisible
+from src.interpreters.agreement_level import HIGH_SHARE, MODERATE_SHARE
 
 _OPENING = (
     "You are the BeCoMe assistant. You answer two kinds of questions: how the BeCoMe "
@@ -40,7 +41,11 @@ assistant. Do not guess, compute or attribute the missing opinions.
 - Keep answers short by default: a few sentences. If the user asks for a simple \
 explanation, a brief answer or a detailed one, follow that request."""
 
-PINNED_FACTS = """\
+#: The thresholds of the agreement rule as the percentages the prompt states.
+_HIGH_PERCENT = f"{HIGH_SHARE * 100:g}"
+_MODERATE_PERCENT = f"{MODERATE_SHARE * 100:g}"
+
+PINNED_FACTS = f"""\
 Three facts about the method are easy to misread; state them exactly this way when \
 they are relevant:
 - Widening an expert's range by the same amount on both sides of the same peak does \
@@ -54,10 +59,14 @@ small maximum error when the mean falls between the camps and the median falls \
 inside one of them.
 
 The agreement level divides the maximum error by the width of the project's scale: \
-up to 20 percent of that width is "high", up to 40 percent is "moderate", beyond that \
+up to {_HIGH_PERCENT} percent of that width is "high", up to {_MODERATE_PERCENT} percent is \
+"moderate", beyond that \
 is "low". The results screen shows it as the confidence badge, for example "High \
 Confidence". It tells how close the mean and the median are, not whether the experts \
-agree with each other. Report the level a tool gives you; do not recompute it."""
+agree with each other. The difference between the mean and the median is a number of \
+its own in the project data, and the maximum error is half of it: asked how far apart \
+the mean and the median are, give the difference. Report the level a tool gives you; do \
+not recompute it."""
 
 SYSTEM_PROMPT = f"{_OPENING}\n\n{STYLE}\n\n{PINNED_FACTS}"
 
@@ -73,7 +82,7 @@ ASSISTANT_TAGS: tuple[str, ...] = (PROJECT_DATA_TAG, DOCS_TAG, EARLIER_ANSWER_TA
 #: The numbers the prompt itself hands the model (the agreement thresholds). The chat
 #: service passes them to the number check as grounding, so a correct mention of a
 #: threshold is not reported as a number the model invented.
-PINNED_NUMBERS: tuple[str, ...] = ("20", "40")
+PINNED_NUMBERS: tuple[str, ...] = (_HIGH_PERCENT, _MODERATE_PERCENT)
 
 #: The divisors of the method's own formulas: the midpoint and the half-distance divide
 #: by 2, the centroid of a triangular number by 3. The chat service passes them to the
@@ -278,18 +287,39 @@ def _fuzzy(label: str, value: FuzzyView) -> str:
     )
 
 
-def _project_block(project: ResultView) -> str:
+def _derived_numbers(result: ResultView, scale_width: float | None) -> tuple[str, str | None]:
+    """Work out the two numbers that a question on the maximum error needs beside it.
+
+    The model may not compute, and without the difference it gives the maximum error, which is
+    half of it, as the distance between the mean and the median. Without the share it compares
+    the difference with the thresholds, which are for the maximum error.
+
+    :param result: The result to read.
+    :param scale_width: The width of the project's scale, or None when it is not known.
+    :return: The difference between the centroids of the mean and the median, and the maximum
+        error in percent of the scale width, None without a width.
+    """
+    difference = abs(result.arithmetic_mean.centroid - result.median.centroid)
+    share = format_number(100 * result.max_error / scale_width) if scale_width else None
+    return format_number(difference), share
+
+
+def _project_block(project: ResultView, scale_width: float | None) -> str:
     """Render a project result inside ``<project_data>`` tags, one fact per line.
 
     :param project: The result to show.
+    :param scale_width: The width of the project's scale, or None when it is not known.
     :return: The tagged block.
     """
+    difference, share = _derived_numbers(project, scale_width)
     lines = [
         f"<{PROJECT_DATA_TAG}>",
         _fuzzy("Best compromise", project.best_compromise),
         _fuzzy("Arithmetic mean", project.arithmetic_mean),
         _fuzzy("Median", project.median),
-        f"Maximum error: {format_number(project.max_error)}",
+        f"Difference between the mean and the median (their centroids): {difference}",
+        f"Maximum error: {format_number(project.max_error)} (half of that difference)",
+        *([f"Maximum error as a share of the scale width: {share} %"] if share else []),
         f"Number of experts: {project.num_experts}",
         f"Agreement level: {clean_text(project.agreement_level, LABEL_LIMIT)}",
     ]
@@ -300,14 +330,16 @@ def _project_block(project: ResultView) -> str:
     return "\n".join(lines)
 
 
-def result_values(result: ResultView) -> list[str]:
+def result_values(result: ResultView, scale_width: float | None = None) -> list[str]:
     """List the numbers :func:`_project_block` writes for a result, as it writes them.
 
     These are the structured values of the result, with none of its free text: the four
-    numbers of the best compromise, the mean and the median, the maximum error, the number
-    of experts and, when the block shows a Likert reading, its value.
+    numbers of the best compromise, the mean and the median, the difference between the last
+    two, the maximum error with its share of the scale, the number of experts and, when the
+    block shows a Likert reading, its value.
 
     :param result: The result to read.
+    :param scale_width: The width of the project's scale, as the block got it.
     :return: The numbers as strings: floats with two decimals, integers as they are.
     """
     values = [
@@ -315,14 +347,18 @@ def result_values(result: ResultView) -> list[str]:
         for fuzzy in (result.best_compromise, result.arithmetic_mean, result.median)
         for number in (fuzzy.lower, fuzzy.peak, fuzzy.upper, fuzzy.centroid)
     ]
-    values += [format_number(result.max_error), str(result.num_experts)]
+    difference, share = _derived_numbers(result, scale_width)
+    values += [difference, format_number(result.max_error), *([share] if share else [])]
+    values.append(str(result.num_experts))
     if result.likert_value is not None and result.likert_decision is not None:
         values.append(str(result.likert_value))
     return values
 
 
 def render_context_block(
-    chunks: list[tuple[int, RetrievedChunk]], project: ResultView | None
+    chunks: list[tuple[int, RetrievedChunk]],
+    project: ResultView | None,
+    scale_width: float | None = None,
 ) -> str:
     """Render retrieved chunks and the current project's result into one block.
 
@@ -340,11 +376,13 @@ def render_context_block(
         :class:`~api.assistant.agent.context.SourceRegistry` assigned it.
     :param project: The result of the project the user is viewing, or None when the
         request carries no project or the project has no result yet.
+    :param scale_width: The width of the project's scale, for the maximum error's share of
+        it. Without it the block leaves the share out.
     :return: The block, or an empty string when there is nothing to show.
     """
     parts: list[str] = []
     if chunks:
         parts.append(render_excerpts(chunks))
     if project is not None:
-        parts.append(_project_block(project))
+        parts.append(_project_block(project, scale_width))
     return "\n\n".join(parts)

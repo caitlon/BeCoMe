@@ -669,8 +669,7 @@ class TestNumberingIsReadInLinearTime:
         """
         GIVEN a list of about 100 000 characters, with one number or a new indentation per line,
               made once at a sixteenth of its size and once at its full size
-        WHEN the numbers are checked, each list read at least three times and the shortest
-             time kept
+        WHEN the numbers are checked, and the shortest time of each size counts
         THEN the time grows in proportion to the length
         """
 

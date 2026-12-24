@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import secrets
 from datetime import timedelta
@@ -13,10 +12,11 @@ from sqlmodel import Session, col, select
 from api.auth.password import hash_password
 from api.config import get_settings
 from api.db.models import PasswordResetToken, User
-from api.db.utils import ensure_utc, utc_now
+from api.db.utils import utc_now
 from api.exceptions import InvalidResetTokenError, ResetTokenExpiredError
 from api.services.base import BaseService
 from api.services.query_helpers import select_account_by_email
+from api.services.token_hash import hash_token
 from api.services.user_cache import UserCacheStore
 
 logger = logging.getLogger("api.service.password_reset")
@@ -27,15 +27,6 @@ _TOKEN_BYTES = 32
 # One opaque message for unknown, used, and expired tokens so a caller cannot
 # tell them apart (avoids a token-state oracle).
 _INVALID_MESSAGE = "Invalid or expired reset token"
-
-
-def _hash_token(raw_token: str) -> str:
-    """Return the SHA-256 hex digest of a raw reset token.
-
-    :param raw_token: The raw, high-entropy token sent to the user.
-    :return: 64-character hex digest stored in the database.
-    """
-    return hashlib.sha256(raw_token.encode()).hexdigest()
 
 
 class PasswordResetService(BaseService):
@@ -68,7 +59,7 @@ class PasswordResetService(BaseService):
             that email. The caller must respond identically either way to avoid
             user enumeration.
         """
-        user = self._get_user_by_email(email)
+        user = self._session.exec(select_account_by_email(email)).first()
         if user is None:
             logger.info(
                 "Password reset requested for unknown email",
@@ -83,7 +74,7 @@ class PasswordResetService(BaseService):
         ttl = timedelta(minutes=settings.password_reset_token_ttl_minutes)
         token = PasswordResetToken(
             user_id=user.id,
-            token_hash=_hash_token(raw_token),
+            token_hash=hash_token(raw_token),
             expires_at=utc_now() + ttl,
         )
         # Commits the invalidations queued above together with the new token.
@@ -199,12 +190,12 @@ class PasswordResetService(BaseService):
         :raises ResetTokenExpiredError: If the token has expired.
         """
         record = self._session.exec(
-            select(PasswordResetToken).where(PasswordResetToken.token_hash == _hash_token(token))
+            select(PasswordResetToken).where(PasswordResetToken.token_hash == hash_token(token))
         ).first()
 
         if record is None or record.used_at is not None:
             raise InvalidResetTokenError(_INVALID_MESSAGE)
-        if ensure_utc(record.expires_at) < utc_now():
+        if record.expires_at < utc_now():
             raise ResetTokenExpiredError(_INVALID_MESSAGE)
         return record
 
@@ -219,14 +210,6 @@ class PasswordResetService(BaseService):
         if user is None:
             raise InvalidResetTokenError(_INVALID_MESSAGE)
         return user
-
-    def _get_user_by_email(self, email: str) -> User | None:
-        """Find a user by normalized email.
-
-        :param email: Email address (case-insensitive).
-        :return: The user, or None when not found.
-        """
-        return self._session.exec(select_account_by_email(email)).first()
 
     def _invalidate_outstanding(self, user: User) -> None:
         """Queue all of the user's not-yet-used tokens to be marked used.

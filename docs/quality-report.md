@@ -16,21 +16,21 @@
 
 ## Summary
 
-Measured on 2026-12-23 at `dev` commit `2ec71f0d`. Two machines give the figures, and each row names its own:
+Measured on 2026-12-24 at `dev` commit `eb1c078c`. Two machines give the figures, and each row names its own:
 
-- **CI**: run [51316828167](https://github.com/caitlon/BeCoMe/actions/runs/51316828167) of the CI workflow on that commit (2026-12-23). It is the one machine with everything the full backend run needs: `pg_ctl` from PostgreSQL 16, the pgvector extension next to it, and a Docker daemon.
-- **Local**: a macOS machine on 2026-12-23, with PostgreSQL 16 and Docker but without pgvector.
+- **CI**: run [51572098883](https://github.com/caitlon/BeCoMe/actions/runs/51572098883) of the CI workflow on that commit (2026-12-24). It is the one machine with everything the full backend run needs: `pg_ctl` from PostgreSQL 16, the pgvector extension next to it, and a Docker daemon.
+- **Local**: a macOS machine on 2026-12-24, with PostgreSQL 16 and Docker but without pgvector.
 
 | Check | Status | Result | Machine |
 |-------|--------|--------|---------|
-| mypy (strict) | Pass | No errors in 153 files (`src/` and `api/`) | CI |
+| mypy (strict) | Pass | No errors in 159 files (`src/` and `api/`) | CI |
 | ruff check | Pass | No issues | CI |
 | ruff format | Pass | All files formatted | CI |
-| pytest, unit and integration | Pass | 14788 collected: 14787 passed, 1 skipped | CI |
+| pytest, unit and integration | Pass | 15652 collected: 15651 passed, 1 skipped | CI |
 | pytest, end-to-end | Pass | 61 collected, 61 passed | CI |
-| coverage | Pass | 100% on `src/` (160 statements), and 99.27% on `src/` and `api/` together (11323 statements, 83 uncovered). CI fails the run below 98% | CI |
-| Vitest | Pass | 3466 tests in 166 files: 3464 passed, 2 expected to fail | CI |
-| Playwright | Listed | 325 tests in six projects (see [Test breakdown](#test-breakdown)) | Local |
+| coverage | Pass | 100% on `src/` (132 statements), and 99.30% on `src/` and `api/` together (11493 statements, 81 uncovered). CI fails the run below 98% | CI |
+| Vitest | Pass | 3596 tests in 171 files: 3594 passed, 2 expected to fail | CI |
+| Playwright | Listed | 346 tests in six projects (see [Test breakdown](#test-breakdown)) | Local |
 
 The one skip in CI is `test_refuses_an_excluded_page_spelled_in_another_case` in `tests/unit/api/assistant/rag/test_loaders.py`, which skips on a case-sensitive filesystem. On macOS it runs and passes. The two Vitest tests expected to fail are `it.fails` cases in `frontend/tests/network-guard.test.ts` and `frontend/tests/network-guard.node.test.ts`: each makes a request and swallows the refusal, so it passes only while the `afterEach` hook in `frontend/tests/setup.ts` fails it.
 
@@ -38,8 +38,8 @@ With fewer services, more of the backend run skips. Measured locally with the py
 
 | Missing | Skipped | Passed | Coverage |
 |---------|---------|--------|----------|
-| pgvector | 22: the three assistant files that need it (`test_assistant_store.py`, `test_assistant_pipeline.py` and `test_assistant_retrieval.py` in `tests/integration/api/`) | 14766 | 99.12% (100 uncovered) |
-| pgvector and `pg_ctl` | 101: all seven PostgreSQL files | 14687 | 99.12%, the same uncovered lines |
+| pgvector | 22: the three assistant files that need it (`test_assistant_store.py`, `test_assistant_pipeline.py` and `test_assistant_retrieval.py` in `tests/integration/api/`) | 15630 | 99.15% (98 uncovered) |
+| pgvector and `pg_ctl` | 115: all nine PostgreSQL files | 15537 | 99.15%, the same uncovered lines |
 | a Docker daemon | 7: the `TestOriginLockInNginx` items in `tests/integration/test_frontend_origin_lock.py`, counted with `--collect-only` | not run | not run |
 
 The local machine is macOS, where the loader test that CI skips runs and passes. On a case-sensitive filesystem, as on Linux, it skips too, so each of the first two rows there has one skip more and one pass fewer. To take `pg_ctl` off `PATH`, drop every directory that holds one (Homebrew puts one in `/opt/homebrew/bin` as well), and check that `command -v pg_ctl` prints nothing. Keep `node` on it, which Homebrew installs in the same directory: without it the 12 tests of `tests/unit/scripts/ci/test_check_prerender.py` skip as well.
@@ -53,33 +53,34 @@ uv run ruff format --check .
 (. scripts/ci/test-env.sh; SECRET_KEY=test-secret-key-for-ci uv run pytest tests/unit/ tests/integration/ --cov --cov-fail-under=98 --cov-report=term-missing)
 ```
 
-These are the commands of the lint job and the Python Tests job in `.github/workflows/ci.yml`, and they give the figures above on the machine each row names. `scripts/ci/test-env.sh` exports the variables of `tests/test.env`, the list CI pins, so they keep their pinned values whatever a local `.env` says. `addopts` in `pyproject.toml` adds `--cov` to every run, and `source_dirs` under `[tool.coverage.run]` names the two packages, so a plain `uv run pytest` measures both too. `examples/` is not in the lint job. `uv run mypy examples/` passes on its own (12 files, local).
+These are the commands of the `Quality / Lint Python` and `Tests / Python` jobs in `.github/workflows/ci.yml`, and they give the figures above on the machine each row names. `scripts/ci/test-env.sh` exports the variables of `tests/test.env`, the list CI pins, so they keep their pinned values whatever a local `.env` says. `addopts` in `pyproject.toml` adds `--cov` to every run, and `source_dirs` under `[tool.coverage.run]` names the two packages, so a plain `uv run pytest` measures both too. The mypy run of `Quality / Lint Python` leaves `examples/` out. `uv run mypy examples/` passes on its own (12 files, local).
 
 ## Coverage by module
 
-`src/`, from CI run 51316828167:
+`src/`, from CI run 51572098883:
 
 | Module | Statements | Coverage |
 |--------|------------|----------|
 | calculators/become_calculator.py | 28 | 100% |
 | exceptions.py | 4 | 100% |
-| interpreters/likert_interpreter.py | 24 | 100% |
+| interpreters/agreement_level.py | 24 | 100% |
+| interpreters/likert_interpreter.py | 15 | 100% |
 | models/become_result.py | 24 | 100% |
-| models/expert_opinion.py | 32 | 100% |
-| models/fuzzy_number.py | 48 | 100% |
-| **Total** | **160** | **100%** |
+| models/expert_opinion.py | 12 | 100% |
+| models/fuzzy_number.py | 25 | 100% |
+| **Total** | **132** | **100%** |
 
-The four `__init__.py` files of `src/` hold no statements. The 83 lines the same run leaves uncovered all sit in `api/`:
+The four `__init__.py` files of `src/` hold no statements. The 81 lines the same run leaves uncovered all sit in `api/`:
 
 | File | Uncovered lines |
 |------|-----------------|
 | `api/auth/revocation_store.py` | 18 |
 | `api/db/error_text.py` | 9 |
-| `api/assistant/agent/list_numbering.py` | 6 |
+| `api/assistant/agent/list_numbering.py` | 7 |
 | `api/assistant/rag/corpus.py` | 6 |
-| `api/routes/auth.py` | 5 |
 | `api/assistant/agent/checks.py` | 4 |
 | `api/assistant/rag/chunkers.py` | 4 |
+| `api/routes/auth.py` | 4 |
 | `api/services/user_cache.py` | 4 |
 | `api/assistant/rag/retrieval.py` | 3 |
 | `api/assistant/agent/masking.py` | 2 |
@@ -88,19 +89,18 @@ The four `__init__.py` files of `src/` hold no statements. The 83 lines the same
 | `api/auth/login_throttle.py` | 2 |
 | `api/config.py` | 2 |
 | `api/error_hooks.py` | 2 |
-| `api/middleware/body_size.py` | 2 |
 | 10 other files, one line each | 10 |
-| **Total** | **83** |
+| **Total** | **81** |
 
 The line numbers are in the `Missing` column of the run's coverage output, which `--cov-report=term-missing` prints. HTML report: `uv run pytest --cov-report=html` generates `htmlcov/index.html`.
 
 ## Test breakdown
 
-An item is one test function, or one case of a parametrized test. Collected locally at `2ec71f0d`, the unit tier holds 13140 items and the integration tier 1648, together the 14788 that CI collects.
+An item is one test function, or one case of a parametrized test. Collected locally at `eb1c078c`, the unit tier holds 13926 items and the integration tier 1726, together the 15652 that CI collects.
 
-Unit tests cover models, calculators, interpreters, utilities, and API components (auth, schemas, services, middleware, logging). Integration tests validate core calculations against Excel reference data for all three case studies and test API routes with a real database. End-to-end tests (61 items) exercise full API workflows. They skip on a machine without a live PostgreSQL and API server, and CI runs them. The frontend adds the Vitest tests in the summary, which CI holds to coverage thresholds of 98% statements, 95% branches, 97% functions and 98% lines (`frontend/vitest.config.ts`), and 325 Playwright tests in six projects: `chromium`, `firefox` and `webkit` run 99 each, `wcag-audit` 16, `visual-regression` 9 and `docs-screenshots` 3. CI runs every project but `docs-screenshots`. The 15 tests of the two assistant specs (`e2e/assistant-*.spec.ts`) need a build with the assistant panel, so CI runs them in chromium in a shard of their own, and they skip in the other shards. Firefox skips one test more, the skip-link focus check in `e2e/accessibility.spec.ts`, because headless Firefox on CI does not focus the page. Edge cases include a single expert, identical opinions, empty lists, and boundary values.
+Unit tests cover models, calculators, interpreters, utilities, and API components (auth, schemas, services, middleware, logging). Integration tests validate core calculations against Excel reference data for all three case studies and test API routes with a real database. End-to-end tests (61 items) exercise full API workflows. They skip on a machine without a live PostgreSQL and API server, and CI runs them. The frontend adds the Vitest tests in the summary, which CI holds to coverage thresholds of 98% statements, 95% branches, 97% functions and 98% lines (`frontend/vitest.config.ts`), and 346 Playwright tests in six projects: `chromium`, `firefox` and `webkit` run 106 each, `wcag-audit` 16, `visual-regression` 9 and `docs-screenshots` 3. CI runs every project but `docs-screenshots`. The 15 tests of the two assistant specs (`e2e/assistant-*.spec.ts`) need a build with the assistant panel, so CI runs them in chromium in a shard of their own, and they skip in the other shards. Firefox skips one test more, the skip-link focus check in `e2e/accessibility.spec.ts`, because headless Firefox on CI does not focus the page. Edge cases include a single expert, identical opinions, empty lists, and boundary values.
 
-The Tests badge in `README.md` counts passed tests: the backend unit and integration run (14787), the end-to-end tier (61) and Vitest (3464), 18312 in all, from CI run 51316828167. Playwright is not in it. The Coverage badge shows the `src/` and `api/` figure, 99%.
+The Tests badge in `README.md` counts passed tests: the backend unit and integration run (15651), the end-to-end tier (61) and Vitest (3594), 19306 in all, from CI run 51572098883. Playwright is not in it. The Coverage badge shows the `src/` and `api/` figure, 99%.
 
 Each count has its command, run from the repository root unless it says `frontend/`:
 
@@ -113,20 +113,20 @@ Logging has its own guard in six parts. `tests/unit/api/test_logging_events.py` 
 
 ## Mutation testing
 
-Run date: 2026-11-23, against commit `c17652cc`.
+Run date: 2026-12-24, against `dev` commit `b1dd3eeb`.
 
 Mutation testing measures test suite quality. mutmut introduces small code changes called mutants, replacing `+` with `-` and `<=` with `<`, and swapping constants. It then checks whether the existing tests detect each change. A "killed" mutant means the tests caught the defect. A "survived" mutant means they did not.
 
 | Metric | Value |
 |--------|-------|
-| Tool | mutmut 3.8.1 |
+| Tool | mutmut 3.10.0 |
 | Target | `src/` (core library) |
 | Tests run against each mutant | `tests/unit/models`, `tests/unit/calculators`, `tests/unit/interpreters`, `tests/integration/test_excel_reference.py`, `tests/integration/test_data_loading.py` |
-| Total mutants | 237 |
-| Killed | 204 |
-| Survived | 33 |
+| Total mutants | 148 |
+| Killed | 136 |
+| Survived | 12 |
 | Timeout | 0 |
-| **Raw mutation score** | **86.1%** |
+| **Raw mutation score** | **91.9%** |
 
 Raw mutation score = killed / (killed + survived + timeout + suspicious + segfault). Only killed and survived mutants occurred in this run.
 
@@ -134,35 +134,29 @@ Raw mutation score = killed / (killed + survived + timeout + suspicious + segfau
 
 | Module | Total | Killed | Survived | Kill rate |
 |--------|-------|--------|----------|-----------|
-| `models.fuzzy_number` | 58 | 56 | 2 | 97% |
-| `models.become_result` | 28 | 26 | 2 | 93% |
-| `models.expert_opinion` | 23 | 22 | 1 | 96% |
+| `models.fuzzy_number` | 25 | 24 | 1 | 96% |
+| `models.become_result` | 28 | 28 | 0 | 100% |
 | `calculators.become_calculator` | 52 | 43 | 9 | 83% |
-| `interpreters.likert_interpreter` | 76 | 57 | 19 | 75% |
+| `interpreters.likert_interpreter` | 16 | 16 | 0 | 100% |
+| `interpreters.agreement_level` | 27 | 25 | 2 | 93% |
 
-Only the modules that mutmut generated mutants for are listed. The arithmetic of the calculator and the model classes is covered well: every survivor in `become_calculator` and `fuzzy_number` sits in the operation name of an error message, an error message or a hash function, none in a calculation.
+Only the modules that mutmut generated mutants for are listed. mutmut changes the bodies of functions. It leaves alone properties, values set outside a function and the methods that `@dataclass` generates. The Likert texts, the two confidence bounds and the field limits of `BeCoMeResult` therefore have no mutants, and neither has `models.expert_opinion`, whose one other method returns an f-string that mutmut does not change. The scores say nothing about any of them. The tests pin the full text of each Likert level and the confidence level on both sides of each bound.
 
 ### Surviving mutants
 
-Each of the 33 survivors was read with `mutmut show` and sorted by what the change does:
+Each of the 12 survivors was read with `mutmut show`:
 
-| Category | Count | Example | Excluded from the effective score? |
-|----------|-------|---------|-------------|
-| Likert recommendation text values | 15 | `"Policy is recommended with minor adjustments"` becomes upper case, lower case or wrapped in `XX` | Yes |
-| Operation name in the empty-opinions error message | 9 | `"arithmetic mean"` becomes `None`, upper case or wrapped in `XX` | Yes |
-| `__str__` text of `BeCoMeResult` | 2 | `'even'` and `'odd'` wrapped in `XX` | Yes |
-| Error message of `FuzzyTriangleNumber.average` | 1 | `"Cannot average empty list of fuzzy numbers"` | Yes |
-| Fallback text for a Likert value outside the decision map | 4 | `f"Unknown ({likert_value})"` becomes `None` | No |
-| `__hash__` of `ExpertOpinion` and `FuzzyTriangleNumber` | 2 | `hash((...))` becomes `hash(None)` | No |
+| Category | Count | Example | Mutants |
+|----------|-------|---------|---------|
+| Operation name in the empty-opinions error message | 9 | `"arithmetic mean"` becomes `None`, upper case or wrapped in `XX` | 2, 5 and 6 of `calculate_arithmetic_mean`, `calculate_median` and `calculate_compromise` in `BeCoMeCalculator` |
+| Error message of `FuzzyTriangleNumber.average` | 1 | `"Cannot average empty list of fuzzy numbers"` is wrapped in `XX` | 3 of `average` |
+| Same behavior as the original | 2 | `share <= bound` becomes `share < bound` | 2 and 8 of `_within` in `agreement_level` |
 
-27 of 33 survivors are excluded from the effective score. They change a string literal that only appears in a recommendation, an error message or a `__str__` output, and no computed result changes. The 15 recommendation strings are returned by the API, but no test asserts the exact wording (the interpreter test checks one keyword, ignoring case) and the UI shows its own translated copy instead. Writing tests that assert the exact wording would add maintenance cost without improving defect detection.
+The first ten change only the text of an error. The tests check that the error is raised and that its message contains an expected text. For the first nine that is the word "empty". For the tenth it is the whole message, which the mutant still contains between its two `XX`. None of these changes affects the type of the error or when it is raised, so the tests do not require an exact match.
 
-The other 6 change what the code does, and the tests do not check it:
+No test can kill the other two. `_within` returns `share <= bound or math.isclose(share, bound, rel_tol=1e-9)`. With `<` in the first part, `math.isclose` still accepts a share equal to the bound. The second mutant drops `rel_tol=1e-9`, which is the default of `math.isclose`.
 
-- The two fallback branches in `LikertDecisionInterpreter` (`_get_decision_text` and `_get_recommendation`) are reached only when a custom Likert scale contains a value that is not in the built-in map. The mutants make them return `None` instead of a string. No test uses such a scale.
-- The two `__hash__` mutants make every instance hash to the same value. Equal objects still hash equally, so sets and dictionaries stay correct, but they would degrade to linear lookups. No test compares a hash with the hash of the field tuple.
-
-**Effective mutation score** (excluding the 27 string mutants): 204 / (237 − 27) = 204 / 210 = **97.1%**.
+**Effective mutation score** (excluding these 12 mutants): 136 / (148 − 12) = 136 / 136 = **100%**.
 
 ### Running
 

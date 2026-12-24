@@ -4,28 +4,28 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.interpreters.agreement_level import AgreementLevel, interpret_agreement
+
 if TYPE_CHECKING:
     from examples.utils.labels import AnalysisLabels
 
 
 def calculate_agreement_level(
     max_error: float,
-    thresholds: tuple[float, float] = (1.0, 3.0),
+    scale_width: float,
     labels: AnalysisLabels | None = None,
 ) -> str:
     """
-    Determine expert agreement level based on maximum error.
+    Label the confidence level of a result, by the rule the application applies.
 
     :param max_error: Maximum error value from BeCoMe calculation
-    :param thresholds: Tuple of (good_threshold, moderate_threshold)
+    :param scale_width: Upper bound of the scale minus its lower bound
     :param labels: Locale-specific labels. Defaults to English.
-    :return: Agreement level string: "good", "moderate", or "low"
+    :return: The label of the level, "high", "moderate" or "low" in English
 
-    >>> calculate_agreement_level(0.5)
-    'good'
-    >>> calculate_agreement_level(2.0)
-    'moderate'
-    >>> calculate_agreement_level(5.0)
+    >>> calculate_agreement_level(0.0, 100.0)
+    'high'
+    >>> calculate_agreement_level(100.0, 100.0)
     'low'
     """
     if labels is None:
@@ -33,10 +33,9 @@ def calculate_agreement_level(
 
         labels = EN_ANALYSIS
 
-    good_threshold, moderate_threshold = thresholds
-    if max_error < good_threshold:
-        return labels.good
-    elif max_error < moderate_threshold:
-        return labels.moderate
-    else:
-        return labels.low
+    by_level = {
+        AgreementLevel.HIGH: labels.high,
+        AgreementLevel.MODERATE: labels.moderate,
+        AgreementLevel.LOW: labels.low,
+    }
+    return by_level[interpret_agreement(max_error, scale_width)]

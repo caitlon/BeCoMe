@@ -72,8 +72,8 @@ class FormattingLabels:
 
 @dataclass(frozen=True, slots=True)
 class AnalysisLabels:
-    """Labels for expert agreement level results."""
+    """Labels for confidence level results."""
 
-    good: str
+    high: str
     moderate: str
     low: str

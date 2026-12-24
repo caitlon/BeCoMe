@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, EmailStr, Field, field_validator
 
+from api.schemas.validators import validate_encodable
 from api.utils.invisible import strip_invisible
 from api.utils.photo_links import build_photo_url
 
@@ -72,6 +73,19 @@ AsciiEmail = Annotated[
     AfterValidator(validate_email_ascii),
 ]
 
+# The length is in the type, ahead of the validator, so a short value is refused for its
+# length and not for what it lacks.
+StrongPassword = Annotated[
+    str,
+    Field(min_length=12, max_length=128, repr=False),
+    AfterValidator(validate_password_strength),
+]
+PersonName = Annotated[
+    str,
+    Field(min_length=1, max_length=100),
+    AfterValidator(validate_name_format),
+]
+
 
 class RegisterRequest(BaseModel):
     """User registration request."""
@@ -79,27 +93,9 @@ class RegisterRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: AsciiEmail
-    password: str = Field(..., min_length=12, max_length=128, description="Password", repr=False)
-    first_name: str = Field(..., min_length=1, max_length=100, description="First name")
-    last_name: str = Field(..., min_length=1, max_length=100, description="Last name")
-
-    @field_validator("password")
-    @classmethod
-    def password_strength(cls, v: str) -> str:
-        """Validate password strength."""
-        return validate_password_strength(v)
-
-    @field_validator("first_name")
-    @classmethod
-    def first_name_format(cls, v: str) -> str:
-        """Validate first name format."""
-        return validate_name_format(v)
-
-    @field_validator("last_name")
-    @classmethod
-    def last_name_format(cls, v: str) -> str:
-        """Validate last name format."""
-        return validate_name_format(v)
+    password: StrongPassword = Field(..., description="Password")
+    first_name: PersonName = Field(..., description="First name")
+    last_name: PersonName = Field(..., description="Last name")
 
 
 class TokenResponse(BaseModel):
@@ -121,7 +117,9 @@ class RefreshTokenRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    refresh_token: str = Field(..., description="Refresh token", repr=False)
+    refresh_token: Annotated[str, AfterValidator(validate_encodable)] = Field(
+        ..., description="Refresh token", repr=False
+    )
 
 
 class UserResponse(BaseModel):
@@ -149,6 +147,16 @@ class UserResponse(BaseModel):
             photo_url=build_photo_url(user.id, user.photo_url),
             assistant_objection=user.assistant_objection,
         )
+
+
+class LoginResponse(TokenResponse):
+    """The tokens of a new session and the profile of who signed in.
+
+    ``repr=False`` on the user for the reason the tokens have it: an address and a name
+    must not reach a log record or an error-tracker event through a frame local.
+    """
+
+    user: UserResponse = Field(..., repr=False)
 
 
 class UpdateUserRequest(BaseModel):
@@ -183,15 +191,7 @@ class ChangePasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     current_password: str = Field(..., min_length=1, description="Current password", repr=False)
-    new_password: str = Field(
-        ..., min_length=12, max_length=128, description="New password", repr=False
-    )
-
-    @field_validator("new_password")
-    @classmethod
-    def password_strength(cls, v: str) -> str:
-        """Validate password strength."""
-        return validate_password_strength(v)
+    new_password: StrongPassword = Field(..., description="New password")
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -208,15 +208,7 @@ class ResetPasswordRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     token: str = Field(..., min_length=1, max_length=512, description="Reset token", repr=False)
-    new_password: str = Field(
-        ..., min_length=12, max_length=128, description="New password", repr=False
-    )
-
-    @field_validator("new_password")
-    @classmethod
-    def password_strength(cls, v: str) -> str:
-        """Validate password strength."""
-        return validate_password_strength(v)
+    new_password: StrongPassword = Field(..., description="New password")
 
 
 class VerifyEmailRequest(BaseModel):
@@ -253,13 +245,7 @@ class ResendVerificationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     email: AsciiEmail
-    password: str = Field(..., min_length=12, max_length=128, description="Password", repr=False)
-
-    @field_validator("password")
-    @classmethod
-    def password_strength(cls, v: str) -> str:
-        """Validate password strength."""
-        return validate_password_strength(v)
+    password: StrongPassword = Field(..., description="Password")
 
 
 class ProjectDisposition(BaseModel):

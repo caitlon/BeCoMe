@@ -16,6 +16,7 @@ from api.exceptions import (
 from api.schemas.project import ProjectCreate, ProjectUpdate
 from api.services.base import BaseService
 from api.services.calculation_service import CalculationService
+from api.services.query_helpers import select_membership
 
 logger = logging.getLogger("api.service.project")
 
@@ -162,7 +163,8 @@ class ProjectService(BaseService):
             select(Project).where(Project.id == project_id).with_for_update()
         ).first()
 
-        self._delete_and_commit(project)
+        self._session.delete(project)
+        self._session.commit()
         logger.info(
             "Project deleted",
             extra={"event": "project_deleted", "project_id": str(project_id)},
@@ -224,10 +226,7 @@ class ProjectService(BaseService):
                 f"Project {project.id} changed owner before the transfer could run"
             )
         new_admin_membership = self._session.exec(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project.id,
-                ProjectMember.user_id == new_admin_id,
-            )
+            select_membership(project.id, new_admin_id)
         ).first()
         new_admin = self._session.get(User, new_admin_id)
         # A demo account can never log in, so handing it the project would stand up an
@@ -242,10 +241,7 @@ class ProjectService(BaseService):
 
         old_admin_id = project.admin_id
         old_admin_membership = self._session.exec(
-            select(ProjectMember).where(
-                ProjectMember.project_id == project.id,
-                ProjectMember.user_id == old_admin_id,
-            )
+            select_membership(project.id, old_admin_id)
         ).first()
 
         if old_admin_membership:

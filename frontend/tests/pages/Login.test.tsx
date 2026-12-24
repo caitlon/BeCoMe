@@ -1,8 +1,8 @@
-import { forwardRef, useImperativeHandle } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { mockTurnstileReset } from '@tests/support/turnstile-field';
 import Login from '@/pages/Login';
 import {
   ServerError,
@@ -33,38 +33,10 @@ vi.mock('@/contexts/AuthContext', () => ({
   }),
 }));
 
-// A real TurnstileField needs Cloudflare's script, which never loads in this suite.
-// The Turnstile-specific describe block below swaps in a fake that mints a token on
-// click and exposes reset() the same way the real widget does, so the page's own
-// wiring (disabled-until-token, the action it asks for, reset-after-failure) can be
-// exercised without simulating a real challenge.
-const mockTurnstileReset = vi.fn();
-vi.mock('@/components/forms', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/forms')>();
-  const { isTurnstileRequired } = await import('@/lib/turnstile');
-  return {
-    ...actual,
-    TurnstileField: forwardRef<
-      { reset: () => void },
-      { action: string; onToken: (token: string | null) => void }
-    >(function TurnstileFieldMock({ action, onToken }, ref) {
-      useImperativeHandle(ref, () => ({ reset: mockTurnstileReset }));
-      // Mirrors the real widget's own contract (renders nothing without a sitekey),
-      // so every test that does not opt into Turnstile -- the whole file, minus the
-      // describe block below, including the not-verified state's nested
-      // ResendVerification and its own TurnstileField -- sees exactly what it saw
-      // before this mock existed.
-      if (!isTurnstileRequired()) {
-        return null;
-      }
-      return (
-        <button type="button" onClick={() => onToken('mock-turnstile-token')}>
-          {`mint ${action} token`}
-        </button>
-      );
-    }),
-  };
-});
+vi.mock('@/components/forms', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/forms')>()),
+  TurnstileField: (await import('@tests/support/turnstile-field')).TurnstileFieldStandIn,
+}));
 
 // The not-verified state's resend control calls api.resendVerification directly.
 const mockResendVerification = vi.fn();
@@ -74,6 +46,9 @@ vi.mock('@/lib/api', () => ({
       mockResendVerification(email, password, language),
   },
 }));
+
+// The page loads the projects page's module ahead. A stub, so that no test here evaluates that page.
+vi.mock('@/pages/Projects', () => ({ default: () => null }));
 
 // Mock useNavigate
 const mockNavigate = vi.fn();
@@ -403,31 +378,54 @@ describe('Login', () => {
     });
   });
 
-  describe('Turnstile bot check', () => {
-    afterEach(() => {
-      vi.unstubAllEnvs();
+  describe('the projects page, loaded ahead', () => {
+    // A fresh registry, so that each test sees an import of its own.
+    beforeEach(() => {
+      vi.resetModules();
     });
 
-    it('renders the widget for the login action and keeps submit disabled until it mints a token', async () => {
-      vi.stubEnv('VITE_TURNSTILE_SITE_KEY', 'test-site-key');
-      const user = userEvent.setup();
+    // The tests below register a module of their own, which would stay for the rest of the file.
+    afterEach(() => {
+      vi.doMock('@/pages/Projects', () => ({ default: () => null }));
+    });
+
+    it('imports it when the form opens', async () => {
+      const imported = vi.fn(() => ({ default: () => null }));
+      vi.doMock('@/pages/Projects', imported);
+
       render(<Login />);
+      await vi.dynamicImportSettled();
+
+      expect(imported).toHaveBeenCalledOnce();
+    });
+
+    it('shows nothing and keeps the form usable when the import fails', async () => {
+      const importFails = vi.fn(() => {
+        throw new Error('chunk gone');
+      });
+      vi.doMock('@/pages/Projects', importFails);
+      const user = userEvent.setup();
+
+      render(<Login />);
+      await vi.dynamicImportSettled();
+
+      expect(importFails).toHaveBeenCalled();
+      expect(mockToast).not.toHaveBeenCalled();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
       await user.type(getEmailInput(), 'test@example.com');
       await user.type(getPasswordInput(), 'password123');
+      await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-      // The exact defect this guards: a widget rendered under the wrong action (or
-      // none at all) mints a token the API refuses as action_mismatch, so the
-      // literal action string reaching the widget is what this asserts.
-      const mintButton = screen.getByRole('button', { name: /mint login token/i });
-      const submitButton = screen.getByRole('button', { name: /sign in/i });
-      expect(submitButton).toBeDisabled();
+      await waitFor(() => {
+        expect(mockLogin).toHaveBeenCalledWith('test@example.com', 'password123', null);
+      });
+    });
+  });
 
-      await user.click(submitButton);
-      expect(mockLogin).not.toHaveBeenCalled();
-
-      await user.click(mintButton);
-      await waitFor(() => expect(submitButton).not.toBeDisabled());
+  describe('Turnstile bot check', () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
     });
 
     it('does not read a refused bot check as an unverified account', async () => {

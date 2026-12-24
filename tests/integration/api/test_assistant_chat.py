@@ -30,10 +30,9 @@ from fastapi.testclient import TestClient
 from langchain_core.messages import AIMessage
 from langchain_core.outputs import ChatGenerationChunk
 from pydantic import Field
-from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
-from sqlalchemy.pool import QueuePool, StaticPool
-from sqlmodel import Session, SQLModel, create_engine
+from sqlalchemy.pool import QueuePool
+from sqlmodel import Session
 
 from api.assistant import deps
 from api.assistant.agent import tracing
@@ -56,8 +55,8 @@ from api.logging_context import ContextFilter
 from api.middleware.rate_limit import LIMIT_ASSISTANT_CHAT, limiter
 from api.services.user_cache import InMemoryUserCache, get_user_cache
 from tests.integration.api.conftest import (
+    build_test_app,
     create_project,
-    create_test_app,
     register_and_login,
     register_verified,
     stored_accounts,
@@ -69,6 +68,7 @@ from tests.shared.assistant_fakes import (
     StaticDocsRetriever,
     ToolEchoingModel,
 )
+from tests.shared.database import sqlite_engine
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, captured_log_records
 
 CHAT = "/api/v1/assistant/chat"
@@ -2578,7 +2578,7 @@ class TestNoTransactionAcrossTheTurn:
 class TestGetAssistantUser:
     """The caller lookup gives its database connection back as soon as the user is loaded."""
 
-    def test_the_session_is_released_and_the_loaded_fields_stay_readable(self):
+    def test_the_session_is_released_and_the_loaded_fields_stay_readable(self, test_engine):
         """
         GIVEN a stored user and an empty user cache, so the lookup reads the database
         WHEN the dependency resolves the caller
@@ -2586,35 +2586,28 @@ class TestGetAssistantUser:
             read correctly without beginning another one
         """
         # GIVEN
-        engine = create_engine(
-            "sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool
-        )
-        SQLModel.metadata.create_all(engine)
         stored = User(
             email="lookup@example.com",
             hashed_password="not-a-real-hash",  # pragma: allowlist secret
             first_name="Lookup",
             last_name="Caller",
         )
-        with Session(engine) as seeding:
+        with Session(test_engine) as seeding:
             seeding.add(stored)
             seeding.commit()
             user_id = stored.id
         token = create_access_token(user_id)
 
-        try:
-            with Session(engine) as session:
-                # WHEN
-                user = asyncio.run(
-                    deps.get_assistant_user(
-                        token, session, InMemoryRevocationStore(), InMemoryUserCache()
-                    )
+        with Session(test_engine) as session:
+            # WHEN
+            user = asyncio.run(
+                deps.get_assistant_user(
+                    token, session, InMemoryRevocationStore(), InMemoryUserCache()
                 )
-                released = not session.in_transaction()
-                fields = (user.id, user.email, user.first_name, user.last_name)
-                still_released = not session.in_transaction()
-        finally:
-            engine.dispose()
+            )
+            released = not session.in_transaction()
+            fields = (user.id, user.email, user.first_name, user.last_name)
+            still_released = not session.in_transaction()
 
         # THEN
         assert released
@@ -2637,35 +2630,19 @@ class TestTurnsOnAOneConnectionPool:
         THEN both are answered with 200, so neither turn held the connection while it ran
         """
         # GIVEN
-        engine = create_engine(
+        with sqlite_engine(
             f"sqlite:///{tmp_path / 'pool.db'}",
-            connect_args={"check_same_thread": False},
             poolclass=QueuePool,
             pool_size=1,
             max_overflow=0,
             pool_timeout=2,
-        )
+        ) as engine:
+            app = build_test_app(engine)
+            retriever = _BarrierRetriever()
+            app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
+            model = _scripted("first answer", "second answer")
+            app.dependency_overrides[deps.get_answer_model] = lambda: model
 
-        @event.listens_for(engine, "connect")
-        def _enforce_foreign_keys(dbapi_connection, _connection_record):
-            cursor = dbapi_connection.cursor()
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.close()
-
-        SQLModel.metadata.create_all(engine)
-        app = create_test_app()
-
-        def pooled_session():
-            with Session(engine) as session:
-                yield session
-
-        app.dependency_overrides[get_session] = pooled_session
-        retriever = _BarrierRetriever()
-        app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
-        model = _scripted("first answer", "second answer")
-        app.dependency_overrides[deps.get_answer_model] = lambda: model
-
-        try:
             with TestClient(app) as client:
                 tokens = [
                     register_and_login(client, "pool-one@example.com"),
@@ -2680,8 +2657,6 @@ class TestTurnsOnAOneConnectionPool:
                 with ThreadPoolExecutor(max_workers=2) as pool:
                     futures = [pool.submit(send, token) for token in tokens]
                     responses = [future.result(timeout=30) for future in futures]
-        finally:
-            engine.dispose()
 
         # THEN
         assert [response.status_code for response in responses] == [200, 200]

@@ -8,6 +8,9 @@ import csv
 import io
 import threading
 from abc import ABC, abstractmethod
+from datetime import UTC
+from functools import partial
+from html import escape
 
 from reportlab.graphics.shapes import Drawing, Rect
 from reportlab.lib import colors
@@ -24,7 +27,6 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from api.schemas.calculation import AgreementLevel
 from api.services.export.data import ExportFormat, ResultExportData
 from api.services.export.fonts import (
     FONT_DISPLAY,
@@ -41,6 +43,7 @@ from api.services.export.fuzzy_chart import (
 )
 from api.services.export.labels import ResultLabels
 from api.services.export.theme import ExportPalette, ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 
 # reportlab keeps per-document font subset state on the process-global TTFont faces and
 # builds the subset when the document is saved, which is not thread-safe: two builds
@@ -109,10 +112,8 @@ def _mono(text: str) -> str:
     return f'<font name="{FONT_MONO}">{text}</font>'
 
 
-def _escape(text: str) -> str:
-    """Escape the XML special characters reportlab Paragraph markup parses."""
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-
+# Escapes what reportlab reads as Paragraph markup and leaves quote marks as they are.
+_escape = partial(escape, quote=False)
 
 _CSV_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
 
@@ -268,15 +269,14 @@ class PdfResultRenderer(ResultRenderer):
         :param labels: Localized report labels.
         :return: PDF bytes.
         """
-        register_fonts()
         buffer = io.BytesIO()
         doc = SimpleDocTemplate(
             buffer,
             pagesize=A4,
-            leftMargin=36,
-            rightMargin=36,
-            topMargin=36,
-            bottomMargin=36,
+            leftMargin=_MARGIN,
+            rightMargin=_MARGIN,
+            topMargin=_MARGIN,
+            bottomMargin=_MARGIN,
             title=f"{data.project_name} - {labels.report_title}",
         )
         story = self._story(data, labels)
@@ -340,7 +340,7 @@ class PdfResultRenderer(ResultRenderer):
                 f"<b>{_escape(labels.experts)}:</b> {_mono(str(data.num_experts))}", body_style
             )
         )
-        generated = data.generated_at.strftime("%Y-%m-%d %H:%M UTC")
+        generated = data.generated_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
         story.extend(
             [
                 Paragraph(f"<b>{_escape(labels.generated_at)}:</b> {generated}", body_style),
@@ -379,6 +379,14 @@ class PdfResultRenderer(ResultRenderer):
         )
         return story
 
+    def _agreement_color(self, level: AgreementLevel) -> colors.Color:
+        """Return the colour the theme gives an agreement level."""
+        return {
+            AgreementLevel.HIGH: self._palette.agreement_high,
+            AgreementLevel.MODERATE: self._palette.agreement_moderate,
+            AgreementLevel.LOW: self._palette.agreement_low,
+        }[level]
+
     def _badge(self, data: ResultExportData, labels: ResultLabels) -> Table:
         """Build the coloured agreement badge, as the page shows it.
 
@@ -386,11 +394,7 @@ class PdfResultRenderer(ResultRenderer):
         :param labels: Localized report labels.
         :return: A one-cell table filled with that level's colour.
         """
-        fill = {
-            AgreementLevel.HIGH: self._palette.agreement_high,
-            AgreementLevel.MODERATE: self._palette.agreement_moderate,
-            AgreementLevel.LOW: self._palette.agreement_low,
-        }[data.agreement]
+        fill = self._agreement_color(data.agreement)
         # The report's badge uses the wording of the card badge on the page
         # ("High Confidence").
         text = f"{labels.confidence_levels[data.agreement.value]} {labels.confidence}"
@@ -516,11 +520,7 @@ class PdfResultRenderer(ResultRenderer):
         :param labels: Localized report labels.
         :return: A two-column row holding the caption and the bar.
         """
-        fill = {
-            AgreementLevel.HIGH: self._palette.agreement_high,
-            AgreementLevel.MODERATE: self._palette.agreement_moderate,
-            AgreementLevel.LOW: self._palette.agreement_low,
-        }[data.agreement]
+        fill = self._agreement_color(data.agreement)
         width = 260.0
         span = data.scale_max - data.scale_min
         share = min(data.max_error / span, 1.0) if span else 0.0
@@ -540,7 +540,7 @@ class PdfResultRenderer(ResultRenderer):
         text = (
             f"<b>{_escape(labels.max_error)}:</b> {_mono(_n2(data.max_error))}"
             f'<font color="{self._palette.subtitle.hexval()}"> '
-            f"({_escape(labels.confidence_share).format(percent=f'{share * 100:.0f}')})</font>"
+            f"({_escape(labels.confidence_share).format(percent=f'{round(share * 100, 2):g}')})</font>"
         )
         row = Table(
             [[Paragraph(text, caption), drawing]],

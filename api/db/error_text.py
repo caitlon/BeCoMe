@@ -127,9 +127,6 @@ _CONNECTION_FAILURE_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
 )
 
-# Every value ``connection_failure_label`` can return.
-CONNECTION_FAILURE_LABELS = (*(label for label, _ in _CONNECTION_FAILURE_RULES), "other")
-
 # The exception classes that keep the first line of their message in a traceback and in an
 # error event. Membership is exact: a subclass is not in it unless it is marked itself.
 _KEEPING_THEIR_MESSAGE: set[type[BaseException]] = set()
@@ -306,8 +303,8 @@ def connection_failure_label(exc: BaseException) -> str | None:
     psycopg 3's multi-attempt text the last one.
 
     :param exc: A driver error, or a SQLAlchemy error wrapping one.
-    :return: One of :data:`CONNECTION_FAILURE_LABELS`, or None when ``exc`` is no connect
-        failure. Never raises.
+    :return: A label of ``_CONNECTION_FAILURE_RULES`` or ``other``, or None when ``exc`` is no
+        connect failure. Never raises.
     """
     try:
         err = _driver_error(exc)

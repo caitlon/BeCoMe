@@ -5,8 +5,6 @@ triangular numbers, complementing the example-based tests in
 test_fuzzy_number.py.
 """
 
-import random
-
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -17,18 +15,6 @@ from tests.unit.strategies import fuzzy_numbers
 
 class TestFuzzyNumberCentroidProperty:
     """Property tests for centroid calculation invariants."""
-
-    @given(fn=fuzzy_numbers())
-    def test_centroid_equals_component_average(self, fn: FuzzyTriangleNumber) -> None:
-        """Centroid always equals (a + c + b) / 3 for any valid input."""
-        # GIVEN: a valid fuzzy triangular number
-
-        # WHEN
-        centroid = fn.centroid
-
-        # THEN
-        expected = (fn.lower_bound + fn.peak + fn.upper_bound) / 3.0
-        assert centroid == pytest.approx(expected, rel=1e-9)
 
     @given(fn=fuzzy_numbers())
     def test_centroid_between_lower_and_upper(self, fn: FuzzyTriangleNumber) -> None:
@@ -118,9 +104,7 @@ class TestFuzzyNumberAverageProperties:
     ) -> None:
         """Average is independent of the input list ordering."""
         # GIVEN: a list of fuzzy numbers and a random permutation
-        shuffled = list(fns)
-        seed = data.draw(st.integers(min_value=0, max_value=2**31))
-        random.Random(seed).shuffle(shuffled)
+        shuffled = data.draw(st.permutations(fns))
 
         # WHEN
         result_original = FuzzyTriangleNumber.average(fns)

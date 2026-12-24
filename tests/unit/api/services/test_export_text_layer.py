@@ -18,11 +18,12 @@ worth knowing, so this file is not mistaken for covering it.
 
 from dataclasses import replace
 from datetime import UTC, datetime
+from io import BytesIO
 
 import pytest
+from pypdf import PdfReader
 from reportlab.pdfbase import pdfmetrics
 
-from api.schemas.calculation import AgreementLevel
 from api.services.export.data import (
     FuzzyTriple,
     OpinionRow,
@@ -33,6 +34,7 @@ from api.services.export.fonts import register_fonts
 from api.services.export.labels import get_labels
 from api.services.export.renderers import PdfResultRenderer
 from api.services.export.theme import ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 from tests.shared.pdf_inspection import embedded_fonts, text_characters
 
 # The method's own notation, and the Czech letters most likely to be dropped by a
@@ -42,6 +44,8 @@ from tests.shared.pdf_inspection import embedded_fonts, text_characters
 # make this test assert about a character the document never had reason to contain.
 _METHOD_SYMBOLS = "ΓΩΔ"
 _CZECH_LETTERS = "ňřížáéčš"
+# Unescaped, reportlab draws this as one bold "<".
+_MARKUP = "<b>&lt;</b>"
 
 
 def _data() -> ResultExportData:
@@ -55,7 +59,7 @@ def _data() -> ResultExportData:
         generated_at=datetime(2026, 9, 10, tzinfo=UTC),
         num_experts=2,
         max_error=5.97,
-        agreement=AgreementLevel.HIGH,
+        agreement=AgreementLevel.MODERATE,
         best_compromise=FuzzyTriple(11.54, 14.19, 17.19),
         arithmetic_mean=FuzzyTriple(10.0, 13.0, 16.0),
         median=FuzzyTriple(12.0, 15.0, 18.0),
@@ -112,6 +116,35 @@ class TestTheTextLayerCarriesWhatWasDrawn:
         # THEN none of the letters was lost
         missing = [letter for letter in _CZECH_LETTERS if letter not in characters]
         assert not missing, f"{''.join(missing)} did not reach the text layer"
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"project_name": _MARKUP},
+            {"project_description": _MARKUP},
+            {"scale_unit": _MARKUP},
+            {"opinions": (OpinionRow(_MARKUP, "", 10.0, 14.0, 18.0),)},
+            {"opinions": (OpinionRow("", _MARKUP, 10.0, 14.0, 18.0),)},
+        ],
+        ids=["project-name", "description", "scale-unit", "expert-name", "position"],
+    )
+    def test_markup_typed_by_a_user_is_printed_as_text(self, changes):
+        """
+        GIVEN a report with tags and an entity in one of the texts people type
+        WHEN it is rendered
+        THEN they are readable as typed, because reportlab did not act on them
+        """
+        # GIVEN
+        data = replace(_data(), **changes)
+
+        # WHEN
+        content = PdfResultRenderer(get_palette(ReportTheme.LIGHT)).render(
+            data, get_labels(ReportLang.EN)
+        )
+
+        # THEN
+        pages = PdfReader(BytesIO(content)).pages
+        assert _MARKUP in "".join(page.extract_text() for page in pages)
 
     def test_a_character_reaches_the_text_layer_exactly_when_a_face_has_it(self):
         """The rule, not today's font list: coverage decides, and nothing raises.

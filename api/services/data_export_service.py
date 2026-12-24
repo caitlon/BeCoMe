@@ -110,8 +110,8 @@ class DataExportService(BaseService):
         )
         return ExportResult.from_model(
             result,
-            likert_value=verdict.value if verdict else None,
-            likert_decision=verdict.decision if verdict else None,
+            likert_value=verdict.likert_value if verdict else None,
+            likert_decision=verdict.decision_text if verdict else None,
         )
 
     def _memberships(self, user_id: UUID) -> list[ExportMembership]:

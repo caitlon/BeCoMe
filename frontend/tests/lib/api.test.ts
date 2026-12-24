@@ -499,6 +499,39 @@ describe('ApiClient', () => {
       expect(onSessionExpired).toHaveBeenCalledTimes(2);
     });
 
+    it.each([
+      ['a successful login re-arms it', { ok: true, status: 200 }, 2],
+      ['a refused login does not', { ok: false, status: 401 }, 1],
+    ])(
+      'after onSessionExpired has fired, %s with no other request in between',
+      async (_case, loginAnswer, calls) => {
+        const onSessionExpired = vi.fn();
+        api.setOnSessionExpired(onSessionExpired);
+        const terminal401 = () =>
+          Promise.resolve({
+            ok: false,
+            status: 401,
+            json: () => Promise.resolve({ detail: 'Unauthorized' }),
+          });
+        mockFetch.mockImplementation(() => terminal401());
+        await api.getProjects().catch(() => undefined);
+        expect(onSessionExpired).toHaveBeenCalledTimes(1);
+
+        mockFetch.mockReset();
+        mockFetch.mockResolvedValueOnce({
+          ...loginAnswer,
+          json: () => Promise.resolve({ access_token: 'tok', token_type: 'bearer' }),
+        });
+        await api.login('user@example.com', 'pass').catch(() => undefined);
+
+        mockFetch.mockReset();
+        mockFetch.mockImplementation(() => terminal401());
+        await api.getProjects().catch(() => undefined);
+
+        expect(onSessionExpired).toHaveBeenCalledTimes(calls);
+      }
+    );
+
     it('(f) surfaces a ServerError instead of a false logout when refresh itself 5xxs', async () => {
       const onSessionExpired = vi.fn();
       api.setOnSessionExpired(onSessionExpired);
@@ -1861,11 +1894,11 @@ describe('ApiClient', () => {
       expect(url).toMatch(/\/projects$/);
     });
 
-    it('appends limit and offset when provided', async () => {
-      await api.getProjects({ limit: 24, offset: 48 });
+    it('appends limit and the url-encoded cursor when provided', async () => {
+      await api.getProjects({ limit: 24, cursor: 'a+b/c&d=e' });
 
       expect(mockFetch).toHaveBeenCalledWith(
-        expect.stringContaining('/projects?limit=24&offset=48'),
+        expect.stringContaining('/projects?limit=24&cursor=a%2Bb%2Fc%26d%3De'),
         expect.anything()
       );
     });

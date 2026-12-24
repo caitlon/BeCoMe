@@ -25,6 +25,7 @@ from alembic import context
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.engine import make_url
 from sqlmodel import SQLModel
+from sqlmodel.sql.sqltypes import UTCDateTime
 
 from api.config import get_settings
 from api.db import models  # noqa: F401, imported so tables register on SQLModel.metadata
@@ -55,12 +56,14 @@ def _database_url() -> str:
 
 
 def _render_item(type_: str, obj: object, autogen_context: object) -> str | Literal[False]:
-    """Render SQLModel string types as plain SQLAlchemy strings.
+    """Render SQLModel column types as plain SQLAlchemy types.
 
-    ``AutoString`` is equivalent to ``sa.String`` for DDL, so rendering it
-    directly keeps generated migrations free of a ``sqlmodel`` import that
-    linters would strip (leaving an undefined name).
+    For DDL ``UTCDateTime`` is ``sa.DateTime(timezone=True)`` and ``AutoString`` is
+    ``sa.String``, so rendering them directly keeps generated migrations free of a
+    ``sqlmodel`` import that linters would strip (leaving an undefined name).
     """
+    if type_ == "type" and isinstance(obj, UTCDateTime):
+        return "sa.DateTime(timezone=True)"
     if type_ == "type" and obj.__class__.__module__.startswith("sqlmodel"):
         length = getattr(obj, "length", None)
         return f"sa.String(length={length})" if length else "sa.String()"

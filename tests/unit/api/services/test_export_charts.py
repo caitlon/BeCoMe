@@ -12,7 +12,6 @@ import pytest
 from reportlab.graphics.shapes import Circle, Drawing, Line, PolyLine, String
 from reportlab.pdfbase.pdfmetrics import stringWidth
 
-from api.schemas.calculation import AgreementLevel
 from api.services.export.data import (
     FuzzyTriple,
     OpinionRow,
@@ -27,6 +26,7 @@ from api.services.export.fuzzy_chart import (
 from api.services.export.labels import get_labels
 from api.services.export.renderers import PdfResultRenderer
 from api.services.export.theme import ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 
 
 def _data(opinion_count: int = 5) -> ResultExportData:
@@ -44,7 +44,7 @@ def _data(opinion_count: int = 5) -> ResultExportData:
         generated_at=datetime(2026, 9, 9, tzinfo=UTC),
         num_experts=opinion_count,
         max_error=5.97,
-        agreement=AgreementLevel.HIGH,
+        agreement=AgreementLevel.MODERATE,
         best_compromise=FuzzyTriple(11.54, 14.19, 17.19),
         arithmetic_mean=FuzzyTriple(10.0, 13.0, 16.0),
         median=FuzzyTriple(12.0, 15.0, 18.0),

@@ -15,6 +15,11 @@ full run.
 Each run is timed in the CPU time of the calling thread with the cyclic collector off, so that a
 pause of the machine, another thread's work or a collection that falls in one run does not read
 as growth. The readers are single-threaded, so nothing of theirs is left out.
+
+Noise only ever adds time, so the two sizes need different care. A full run under the limit is
+final: without the noise it would be further under. A slow short run is what can hide growth, so
+the shortest of at least three counts, and they stand on both sides of the full run, where a slow
+spell of the machine that covers all of them covers the full run too.
 """
 
 import gc
@@ -29,8 +34,9 @@ _MAX_GROWTH = 4
 # The shortest time of the short run that counts. On a text sixteen times as long, a full run
 # under 40 ms (this times the ratio and the limit) therefore passes whatever its growth.
 _FLOOR = 0.000625
-# The rounds every check runs, and the most it runs while the growth is over the limit.
+# The fewest short runs behind a verdict, and the fewest rounds before a check fails.
 _ROUNDS = 3
+# The most rounds a check runs while the growth is over the limit.
 _MAX_ROUNDS = 12
 # The seconds of timed runs after which no further round starts, so that a slow reader that really
 # grows too much fails before the time limit of a CI job.
@@ -66,14 +72,18 @@ def assert_linear_time(
 ) -> None:
     """Fail when ``run`` takes much more time per character on ``size`` than on ``size // 16``.
 
-    The two inputs are timed in turn (short, full, short, full, ...), three times each, and the
-    shortest time of each counts. While the growth is over the limit, further rounds follow, up
-    to twelve in all or until the runs have taken 10 s: noise only ever adds time, so more rounds
-    bring both times closer to the true ones, and a reader that really grows too much fails after
-    any number of them. The comparison is per character of the text ``build`` returned, not per
-    unit of ``size``, so a builder whose text is not proportional to its size is still compared
-    fairly. A short time under 0.625 ms is read as 0.625 ms. The full run must also take at most
-    30 s, whatever the growth.
+    A round times the short input and then the full one. When the full run is within the limit, the
+    short input is timed again until it has three times, and the check passes if the growth over
+    the shortest of them is still within the limit. While it is over, further rounds follow, up to
+    twelve in all or until the runs have taken 10 s, and the shortest time of each size counts:
+    more rounds bring both times closer to the true ones, and a reader that really grows too much
+    fails after any number of them. The comparison is per character of the text ``build``
+    returned, not per unit of ``size``, so a builder whose text is not proportional to its size is
+    still compared fairly. A short time under 0.625 ms is read as 0.625 ms. The full run must also
+    take at most 30 s, whatever the growth.
+
+    The heap is frozen first and stays so, because late in a run it holds much that was made after
+    the tests were collected. The collection before each run then walks only what the runs left.
 
     :param build: makes the input from its size (the units are the caller's)
     :param size: the full size, at least 16 so that the short input is not empty
@@ -82,22 +92,31 @@ def assert_linear_time(
     """
     if size < _RATIO:
         raise ValueError(f"size must be at least {_RATIO}, got {size}")
+    gc.collect()
+    gc.freeze()
     short_text = build(size // _RATIO)
     full_text = build(size)
-    short = full = float("inf")
-    spent = 0.0
+    shorts: list[float] = []
+    fulls: list[float] = []
+
+    def within_limits() -> bool:
+        limit = _MAX_GROWTH * max(min(shorts), _FLOOR) / len(short_text)
+        return min(fulls) <= _BACKSTOP and min(fulls) / len(full_text) <= limit
+
     for done in range(1, _MAX_ROUNDS + 1):
-        times = _timed(run, short_text), _timed(run, full_text)
-        short, full = min(short, times[0]), min(full, times[1])
-        spent += sum(times)
+        shorts.append(_timed(run, short_text))
+        fulls.append(_timed(run, full_text))
+        while within_limits():
+            if len(shorts) >= _ROUNDS:
+                return
+            shorts.append(_timed(run, short_text))
         if done < _ROUNDS:
             continue
-        assert full <= _BACKSTOP, f"{full:.1f} s on {len(full_text)} characters"
-        if full / len(full_text) <= _MAX_GROWTH * max(short, _FLOOR) / len(short_text):
-            return
-        if spent >= _ROUNDS_BUDGET:
+        assert min(fulls) <= _BACKSTOP, f"{min(fulls):.1f} s on {len(full_text)} characters"
+        if sum(shorts) + sum(fulls) >= _ROUNDS_BUDGET:
             break
 
     raise AssertionError(
-        f"{full:.3f} s on {len(full_text)} characters against {short:.4f} s on {len(short_text)}"
+        f"{min(fulls):.3f} s on {len(full_text)} characters "
+        f"against {min(shorts):.4f} s on {len(short_text)}"
     )

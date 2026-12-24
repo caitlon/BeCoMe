@@ -93,6 +93,22 @@ class UserService(BaseService):
         """
         return self._session.get(User, user_id)
 
+    def read_photo_key(self, user_id: UUID) -> str | None:
+        """Read the storage key of a user's photo, then close the session.
+
+        The caller goes on to wait for the bucket and to send the photo at the client's pace.
+        A session left open for that time would hold a pool connection and its transaction.
+        Closing it also detaches every object it has loaded, so call this only where the
+        request needs nothing else from the database.
+
+        :param user_id: User UUID
+        :return: Object key, or None when there is no such user or no photo
+        """
+        user = self.get_by_id(user_id)
+        photo_key = user.photo_url if user else None
+        self._session.close()
+        return photo_key
+
     def authenticate(self, email: str, password: str) -> User:
         """Authenticate user with email and password.
 

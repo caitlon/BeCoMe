@@ -46,6 +46,7 @@ import redis
 
 from api.config import get_settings
 from api.exceptions import DisposableEmailDomainError, UnresolvableEmailDomainError
+from api.redis_timeouts import REDIS_TIMEOUTS
 
 logger = logging.getLogger("api.service.email_policy")
 
@@ -225,7 +226,7 @@ def get_domain_verdict_cache() -> DomainVerdictCache:
     """
     settings = get_settings()
     if settings.redis_url:
-        client = redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
+        client = redis.from_url(settings.redis_url, **REDIS_TIMEOUTS)
         return RedisDomainVerdictCache(client)
     return InMemoryDomainVerdictCache()
 
@@ -380,21 +381,13 @@ class EmailAddressPolicy:
             ``INCONCLUSIVE`` if the resolver never gave a definitive answer.
         """
         mx_result = await self._lookup(domain, "MX")
-        if mx_result is _LookupOutcome.FOUND:
-            return _LookupOutcome.FOUND
-        if mx_result is _LookupOutcome.DOMAIN_MISSING:
-            return _LookupOutcome.DOMAIN_MISSING
-        if mx_result is _LookupOutcome.MAIL_REFUSED:
-            # RFC 7505 requires the null MX to override the A/AAAA fallback below:
-            # the domain has stated it accepts no mail, which is as definitive as
-            # an answer gets, so do not go looking for a way to contradict it.
-            return _LookupOutcome.MAIL_REFUSED
-        if mx_result is _LookupOutcome.INCONCLUSIVE:
-            return _LookupOutcome.INCONCLUSIVE
+        # MAIL_REFUSED ends the lookup too: RFC 7505 requires the null MX to override
+        # the A/AAAA fallback below, since the domain has stated it accepts no mail.
+        if mx_result is not _LookupOutcome.ABSENT:
+            return mx_result
 
-        # mx_result is ABSENT: the domain exists but carries no MX record. Some
-        # domains still receive mail straight to their A/AAAA address, so check
-        # those before rejecting.
+        # The domain exists but carries no MX record. Some domains still receive mail
+        # straight to their A/AAAA address, so check those before rejecting.
         for rdtype in ("A", "AAAA"):
             record_result = await self._lookup(domain, rdtype)
             if record_result is _LookupOutcome.FOUND:

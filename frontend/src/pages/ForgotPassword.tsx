@@ -10,6 +10,7 @@ import {
   SubmitButton,
   TurnstileField,
   TurnstileFieldHandle,
+  takeTurnstileToken,
 } from "@/components/forms";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
@@ -17,8 +18,7 @@ import { useToast } from "@/hooks/use-toast";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
-import { isRateLimited, isTurnstileRefusal } from "@/lib/errors";
-import { isTurnstileRequired } from "@/lib/turnstile";
+import { isRateLimited, isTurnstileRefusal, TurnstileUnfinishedError } from "@/lib/errors";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
 
 type ForgotPasswordFormData = {
@@ -35,8 +35,6 @@ const ForgotPassword = () => {
   const [submitted, setSubmitted] = useState(false);
 
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
-  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
-  const awaitingTurnstile = isTurnstileRequired() && turnstileToken === null;
 
   const schema = useMemo(
     () =>
@@ -58,11 +56,8 @@ const ForgotPassword = () => {
   const onSubmit = async (data: ForgotPasswordFormData) => {
     setIsLoading(true);
     try {
-      await api.forgotPassword(
-        data.email,
-        toSupportedLanguage(i18n.language),
-        turnstileToken
-      );
+      const token = await takeTurnstileToken(turnstileRef.current);
+      await api.forgotPassword(data.email, toSupportedLanguage(i18n.language), token);
       setSubmitted(true);
     } catch (error) {
       // A refused bot check and a 429 are the failures this screen must not hide.
@@ -71,10 +66,14 @@ const ForgotPassword = () => {
       // account exists — while the confirmation panel would claim a link is on its
       // way when nothing was sent, and unmount the widget, so the user could not even
       // earn a fresh challenge to retry with. The bot check runs before the limiter,
-      // so after a 429 its token may already be spent too.
-      if (isTurnstileRefusal(error) || isRateLimited(error)) {
+      // so after a 429 its token may already be spent too. A widget that handed over
+      // no token belongs here as well: nothing was sent.
+      if (
+        error instanceof TurnstileUnfinishedError ||
+        isTurnstileRefusal(error) ||
+        isRateLimited(error)
+      ) {
         turnstileRef.current?.reset();
-        setTurnstileToken(null);
         toast({
           title: t("forgotPassword.errorTitle"),
           description: describeError(error, tCommon, tCommon("errors.turnstileRefused")),
@@ -124,17 +123,12 @@ const ForgotPassword = () => {
           {...register("email")}
         />
 
-        <TurnstileField
-          action="password_reset"
-          ref={turnstileRef}
-          onToken={setTurnstileToken}
-        />
+        <TurnstileField action="password_reset" ref={turnstileRef} />
 
         <SubmitButton
           className="w-full"
           isLoading={isLoading}
           loadingText={t("forgotPassword.submitting")}
-          disabled={awaitingTurnstile}
         >
           {t("forgotPassword.submit")}
         </SubmitButton>

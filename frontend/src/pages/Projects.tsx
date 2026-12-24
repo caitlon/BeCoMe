@@ -35,22 +35,16 @@ import { formatDate } from "@/lib/formatDate";
 // Multiple of the 1/2/3-column grid so every full page fills whole rows.
 const PAGE_SIZE = 24;
 
-const containerVariants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: { staggerChildren: 0.08, delayChildren: 0.1 },
-  },
-};
-
-const itemVariants = {
-  hidden: { opacity: 0, y: 20 },
-  visible: {
+// Every card at once: cards that take turns keep the last one of a full page hidden for about two
+// seconds, and a list that fades adds its own fade on top.
+const cardFade = {
+  initial: { opacity: 0, y: 20 },
+  animate: {
     opacity: 1,
     y: 0,
-    transition: { duration: 0.4, ease: [0.25, 0.46, 0.45, 0.94] as const },
+    transition: { duration: 0.2, ease: [0.25, 0.46, 0.45, 0.94] },
   },
-};
+} as const;
 
 const Projects = () => {
   const { t, i18n } = useTranslation("projects");
@@ -66,12 +60,12 @@ const Projects = () => {
 
   const projectsQuery = useInfiniteQuery({
     queryKey: queryKeys.projects,
-    queryFn: ({ pageParam }) => api.getProjects({ limit: PAGE_SIZE, offset: pageParam }),
-    initialPageParam: 0,
+    queryFn: ({ pageParam }) => api.getProjects({ limit: PAGE_SIZE, cursor: pageParam }),
+    initialPageParam: undefined as string | undefined,
     // The list endpoint returns no total count: a full page means there may
     // be more, a short page means the end was reached.
-    getNextPageParam: (lastPage, allPages) =>
-      lastPage.length === PAGE_SIZE ? allPages.flat().length : undefined,
+    getNextPageParam: (lastPage) =>
+      lastPage.length === PAGE_SIZE ? lastPage[lastPage.length - 1].cursor : undefined,
   });
   const invitationsQuery = useQuery({
     queryKey: queryKeys.invitations,
@@ -218,16 +212,11 @@ const Projects = () => {
               </EmptyState>
             ) : (
               <>
-              <motion.div
-                className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
-                variants={containerVariants}
-                initial="hidden"
-                animate="visible"
-              >
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
                 {projects.map((project) => (
                   <motion.div
                     key={project.id}
-                    variants={itemVariants}
+                    {...cardFade}
                     whileHover={{ y: -4, transition: { duration: 0.2 } }}
                   >
                     <Card className="relative h-full hover:shadow-lg transition-shadow duration-300 cursor-pointer">
@@ -323,13 +312,15 @@ const Projects = () => {
                     </Card>
                   </motion.div>
                 ))}
-              </motion.div>
+              </div>
               {projectsQuery.hasNextPage && (
                 <div className="flex justify-center pt-2">
                   <Button
                     variant="outline"
                     onClick={() => projectsQuery.fetchNextPage()}
-                    disabled={projectsQuery.isFetchingNextPage}
+                    // fetchNextPage cancels a refetch in flight and would append to the
+                    // stale pages.
+                    disabled={projectsQuery.isFetching}
                     className="gap-2"
                   >
                     {projectsQuery.isFetchingNextPage && (
@@ -351,18 +342,13 @@ const Projects = () => {
                 description={t("invitations.empty.description")}
               />
             ) : (
-              <motion.div
-                className="space-y-4 max-w-2xl"
-                variants={containerVariants}
-                initial="hidden"
-                animate="visible"
-              >
+              <div className="space-y-4 max-w-2xl">
                 <p className="text-muted-foreground">
                   {t("invitations.pending", { count: invitations.length })}
                 </p>
 
                 {invitations.map((invitation) => (
-                  <motion.div key={invitation.id} variants={itemVariants}>
+                  <motion.div key={invitation.id} {...cardFade}>
                     <Card>
                       <CardContent className="p-6">
                         <div className="flex items-start gap-4">
@@ -419,7 +405,7 @@ const Projects = () => {
                     </Card>
                   </motion.div>
                 ))}
-              </motion.div>
+              </div>
             )}
           </TabsContent>
         </Tabs>

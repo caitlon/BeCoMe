@@ -102,7 +102,7 @@ def _result() -> ResultView:
         median=FuzzyView(lower=6.0, peak=8.0, upper=11.0, centroid=8.33),
         max_error=5.974358974358974,
         num_experts=13,
-        agreement_level="high",
+        agreement_level="moderate",
         likert_value=None,
         likert_decision=None,
         calculated_at=datetime.now(UTC),
@@ -790,7 +790,7 @@ class TestGetProjectResult:
 
         assert result == render_context_block([], _result())
         assert "centroid=14.31" in result
-        assert "Maximum error: 5.97\n" in result
+        assert "Maximum error: 5.97 (half of that difference)\n" in result
         assert ctx.tool_outputs == [result]
 
 
@@ -1618,7 +1618,7 @@ class TestDataValues:
                     *("11.54", "14.19", "17.19", "14.31"),
                     *("17.08", "20.38", "23.38", "20.28"),
                     *("6.00", "8.00", "11.00", "8.33"),
-                    *("5.97", "13"),
+                    *("11.95", "5.97", "13"),
                 ],
             ),
             (

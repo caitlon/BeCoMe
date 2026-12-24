@@ -28,11 +28,11 @@ prefer most, and the highest. That is a fuzzy triangular number, and it lets som
 The method then computes two things the panel already implies. The **average** shows where the
 opinions sit in aggregate. The **median** shows where the middle of the panel sits, and it barely
 moves when one person takes an extreme position. BeCoMe takes the midpoint of the two, and reports
-the distance between them as a separate number.
+half the distance between them as a separate number, the maximum error.
 
-That second number is the part most methods leave out. It says how far apart the average and the
-median landed. A divided panel can still produce a small one, so read it together with the chart of
-the individual opinions, as [reading the result](reading-the-result.md) explains.
+That second number is the part most methods leave out. It says how far the answer lies from the
+average and from the median. A divided panel can still produce a small one, so read it together with
+the chart of the individual opinions, as [reading the result](reading-the-result.md) explains.
 
 ## When it fits
 

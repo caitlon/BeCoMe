@@ -110,11 +110,14 @@ PostgreSQL has no Czech text-search configuration.
 
 Most documents are in English, so a word search for a Czech question finds nothing. A Czech
 question is therefore translated into English before the search, by a model at temperature 0. A
-question that already reads as English is searched as written. On a held-out set of 37 questions,
-translation by a small local model raised the share of Czech questions with the right passage among
-the first five from 80% to 95%. That small model has no host in the EU, so the deployed services
-translate with `Qwen3.5-9B` instead, and with it the share is 85%. English questions gained nothing
-from translation, so they skip it and save almost half a second.
+question that already reads as English is searched as written. Some labels of the Czech interface
+have an English name that a plain translation misses: the badge "Spolehlivost" is "Confidence", not
+"reliability". A question with such a label goes to the translator together with the English name.
+On a held-out set of 37 questions, translation by a small local model raised the share of Czech
+questions with the right passage among the first five from 80% to 95%. That small model has no host
+in the EU, so the deployed services translate with `Qwen3.5-9B` instead, and with it the share is
+85%. English questions gained nothing from translation, so they skip it and save almost half a
+second.
 
 The search returns three passages. With the small local translator, three passages held the right
 one for 92% of the held-out questions, against 97% for five. With the deployed translator, the same
@@ -187,8 +190,14 @@ The instructions tell the model to state a fact only when a passage or the proje
 it, to say so when it does not know, and never to compute a number itself. They also pin three
 facts about the method that are easy to misread. One of them is that a small maximum error does
 not mean the experts agree: every model tested made that mistake. The instructions also give the
-agreement levels, which follow from the maximum error as a share of the scale width: up to 20% is
-high and up to 40% is moderate.
+agreement levels, which follow from the maximum error as a share of the scale width: up to 5% is
+high and up to 10% is moderate.
+
+Because the model may not compute, the server gives it two numbers beside the result: the difference
+between the mean and the median, and the maximum error as a share of the scale. The maximum error is
+half of that difference, and without the two numbers the model mixed them up. In 110 questions about
+the example project, judged without knowing which version had answered, the answers that did so fell
+from 23 to 8.
 
 The answer is in the language of the question. When the server is sure the question is Czech or
 English, it adds a line that names the language, because the passages are mostly English and pull
@@ -219,7 +228,7 @@ without calling any model.
   whole price, a run of ordinals, the end of a repeated name), it may also be U+2010 or the
   non-breaking U+2011.
 - **Numbers.** Every number in the answer must appear in the passages, in your own messages, or
-  among the few constants the instructions pin (the 20% and 40% thresholds and the divisors of the
+  among the few constants the instructions pin (the 5% and 10% thresholds and the divisors of the
   formulas). A project number counts only when it is one of the project's calculated or entered
   values: the result, the opinions' values, the scale bounds and the counts the assistant is
   shown. A number that appears only in the project's name, description or unit, or in an
@@ -243,25 +252,28 @@ without calling any model.
   continuation.
 
   The number a section starts with is read the same way, on one chain of its own for the whole
-  answer, which headings and bold titles share. At the start of a paragraph or a heading,
-  `**1. Title**`, `**1.** Title`, `***1.*** Title`, `__2.__ Title`, `## 1. Intro` and
-  `### **2.** Method` count when the number is 1, or equals the last title number that counted or is
-  one more, and text follows the number. Emphasis counts only when it opens and closes around the
-  number: `**1. Million` and `*1. Million` never close, so the number is checked, and a lone
-  `**1.**`, or one that runs into punctuation (`**1.**-5`), has no title text. Any other number,
-  such as a lone `**7.** Million`, is checked, and so is one that starts a paragraph or a heading
-  of more than 4,000 characters. Such a heading, or such a paragraph when it starts with emphasis,
-  also ends the chain of titles. A dotted date that starts at a list marker or at a number the
-  check reads is kept whole, so `9. 11. 1989 padla zeď`, `1. 2. 2027 Kickoff`,
-  `## 12. 3. 2027 Kickoff` and `**12. 3. 2027** zahájení` report nothing, as the date does in a
-  sentence. A date, dotted or ISO, has a day up to 31, a month up to 12 and a year from 1000 to
-  2199. Digits outside that are numbers to check: `1. 1. 7001` is a list inside a list and reports
-  7001, and so does `on 1. 1. 7001`, along with the 1. Within those bounds nothing tells a date
-  from such a list, so `1. 1. 2000` is always a date, also where the panel shows a list whose text
-  is 2000. The space after a dot may be a no-break one. The time joined to an ISO date goes with
-  it: hours and minutes, with or without seconds and a zone (`2027-05-17T10:30:00+02:00`).
-  Anything else after the date is checked: a fraction of a second, and a time whose last digits
-  belong to an amount (`2027-05-17T12:50 000`, `2027-05-17T10:50 %`).
+  answer, which headings and bold titles share. At the start of a paragraph or a heading, `**1.
+  Title**`, `**1.** Title`, `***1.*** Title`, `__2.__ Title`, `## 1. Intro` and `### **2.** Method`
+  count when the number is 1, or equals the last title number that counted or is one more, and text
+  follows the number. A heading may also start with the number of a section, such as `### 1.1 Lower
+  bound`, of two or three levels and before a word that is no size, unit or currency (`## 1.1
+  million` is a value). It counts when it is all ones, opens a level below the last title number
+  that counted, or is one more than it on one level with ones below: `1.2` and `2.1` after `1.1`,
+  and not `1.3`. Emphasis counts only when it opens and closes around the number: `**1. Million` and
+  `*1. Million` never close, so the number is checked, and a lone `**1.**`, or one that runs into
+  punctuation (`**1.**-5`), has no title text. Any other number, such as a lone `**7.** Million`, is
+  checked, and so is one that starts a paragraph or a heading of more than 4,000 characters. Such a
+  heading, or such a paragraph when it starts with emphasis, also ends the chain of titles. A dotted
+  date that starts at a list marker or at a number the check reads is kept whole, so `9. 11. 1989
+  padla zeď`, `1. 2. 2027 Kickoff`, `## 12. 3. 2027 Kickoff` and `**12. 3. 2027** zahájení` report
+  nothing, as the date does in a sentence. A date, dotted or ISO, has a day up to 31, a month up to
+  12 and a year from 1000 to 2199. Digits outside that are numbers to check: `1. 1. 7001` is a list
+  inside a list and reports 7001, and so does `on 1. 1. 7001`, along with the 1. Within those bounds
+  nothing tells a date from such a list, so `1. 1. 2000` is always a date, also where the panel
+  shows a list whose text is 2000. The space after a dot may be a no-break one. The time joined to
+  an ISO date goes with it: hours and minutes, with or without seconds and a zone
+  (`2027-05-17T10:30:00+02:00`). Anything else after the date is checked: a fraction of a second,
+  and a time whose last digits belong to an amount (`2027-05-17T12:50 000`, `2027-05-17T10:50 %`).
 
   The check reads as text, and so checks, whatever the panel shows as text: a line that joins the
   paragraph above it (`The total is`, then `3. Million` on the next line, because a number other
@@ -317,7 +329,9 @@ and the panel shows an orange warning under it: numbers not confirmed, or a cita
 invalid. The citation warning quotes the brackets it means ("A citation points to no source:
 [1, 9]"); the answer and its markers stay as they are. The numbers from a name or the unit are not a
 failed check: they come on their own neutral line and do not raise the warning. With sources hidden,
-as on production, only the number warning can appear.
+as on production, only the number warning can appear, and it covers the numbers of a bracket that is
+still shown (see
+[Sources on production and on the dev environment](#sources-on-production-and-on-the-dev-environment)).
 Answering again would cost another model call and could fail the same way, while the warning tells
 you what to verify. On the sealed set, 3% of the answers had a number the check could not confirm,
 and 1% cited a passage that did not exist. That figure was measured before numbers from names got
@@ -352,13 +366,29 @@ character joins is no name either, so `W/m²K-0.30` reports 0.30. Nor is it a na
 group that starts with 0 follow the digits, as such a group is no number of its own: `Change-5 000`
 is read as 5 000.
 
+A space may group thousands: the plain one, a no-break one, or one of a fixed width such as the
+thin, the figure or the punctuation space (U+2000 to U+200A and U+205F), also when it is written as
+a character reference (`40&thinsp;000`). The panel renders no LaTeX, but the check reads how LaTeX
+parts the digits of a number. Before a group of three digits `\,`, `{\,}`, `\:`, `\;` and a
+backslash with a space are such a space, so `$40\,000$` is 40 000. `{,}` is a comma, and the number
+has the values that a plain one gives it, so `$6{,}45$` is 6.45, and `$40{,}000$` passes when the
+data holds 40 000 or, as `40,000` does, 40. A `\,` before other digits is a comma too, as the panel
+shows it. The warning names such a number with a plain space or comma.
+
+A mark of size right after a number belongs to it: `k` and `tis.` for thousands, `M`, `mil.`, `mio`,
+`mln` and `mn` for millions, `bn`, `mld.` and `mrd` for billions (`_SIZES`). The data supports
+`250k` when it holds 250 or a value that rounds to 250 thousand, and a source that writes `250k`
+states both. The `x` of a multiple before a word (`7x higher`) is no part of a unit either, so the 7
+is checked. The list is closed. `K`, `B` and `m` stay out of it, because `4K` and `9B` are parts of
+names and `5m` is a length or a time, and so does a number after a word and a hyphen (`GPT-4k`).
+
 After a word, a hyphen and digits, two or more groups of thousands may be one number with those
 digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, in the answer
 and in a source, and when only 128 000 is supported, the report names the 4 alone. The number is
 only read whole with one group (`peak-3 500`), before a group that starts with 0 (`peak-3 000 000`),
 after the name of a currency, and after a word that follows a number (`5 mil-7 500 000`).
 
-A number next to a letter or an underscore is not checked, so that a unit, a model name or an
+Any other number next to a letter or an underscore is not checked, so that a unit, a model name or an
 identifier is not read as data: `8mm`, `Qwen3`, `a_1`, `x_2027`, `foo_7000_bar`. The number after
 such a word and a space is checked (`Q3 250 000`). The name of a currency is one exception (the ones
 `_CURRENCY_NAMES` lists, with k, m or t before them, in any case beside a digit, except `sek` in
@@ -440,11 +470,12 @@ unsupported is reported. markdown-it and the panel read a few odd shapes differe
 reference that only the panel decodes is still checked. After an HTML block that has no end of its
 own and may go on further for the panel (`<!--` in a list item or in a quote inside a quote), the
 references are read as written too. The same holds for a CDATA section closed after an odd number of
-brackets (`]]]>`), which the panel reads as still open, and for a tag or a declaration in nested
-quotes and lists that the two parsers may end in different places. The cost is a warning about a
-number that is shown as a reference, in code for example. A reference to a character that changes
-the direction of text is read both ways too, because the browser may draw the digits around it as
-one number or in another order.
+brackets (`]]]>`), which the panel reads as still open, for a tag or a declaration in nested
+quotes and lists that the two parsers may end in different places, and from a quote mark four
+columns in on the line after a quoted one, which the panel may read as code. The cost is a warning
+about a number that is shown as a reference, in code for example. A reference to a character that
+changes the direction of text is read both ways too, because the browser may draw the digits around
+it as one number or in another order.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
@@ -515,11 +546,24 @@ source.
 Production does not show sources for now. The setting `ASSISTANT_SHOW_SOURCES` is off there, and it
 works on the server, not only in the panel. The server removes the `[n]` markers that name a source
 of the turn from the answer, also while it streams, and sends an empty list of sources, so no title
-or excerpt reaches the browser at all. A bracket with a number that is no source of the turn, such
-as a range of values, stays as written, and the panel shows it as plain text. The search, the
-instructions and both checks stay the same. The citation flag is always reported as valid there, and
-`unknown_citations` is empty, because a warning about a link you cannot see would only confuse. The
-server log still records which sources each answer used.
+or excerpt reaches the browser at all. Three kinds of bracket stay as written, and the panel shows
+them as plain text:
+
+- a bracket with a number that is no source of the turn, such as `[25 000]`, `[500]` or `[0, 1]`;
+- several numbers that are a value: right after a word or a sign that a value follows, from a fixed
+  list in English and Czech (`The scale is [1-5]`, `hodnoty [1, 2, 3]`, `x = [1, 2]`), or with a
+  number written twice (`[1, 1, 2]`);
+- a bracket in code, in a span between backticks or in a block fenced with them.
+
+The numbers of a bracket that stays are checked like any other number, because the reader sees a
+number there and no citation. That holds for a citation of a source that does not exist too, so
+`[4]` in a turn with three sources is reported when nothing in the data says 4. One limit is left: a
+bracket with a single number that is also a source, such as `The value is [3]` in a turn with three
+sources, reads as a citation and is taken out, and so are several such numbers after any other word.
+
+The search, the instructions and the citation check stay the same. The citation flag is always
+reported as valid there, and `unknown_citations` is empty, because a warning about a link you cannot
+see would only confuse. The server log still records which sources each answer used.
 
 ## How the panel displays an answer
 

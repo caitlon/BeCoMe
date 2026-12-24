@@ -1,6 +1,7 @@
-import { describe, it, expect } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import * as Sentry from '@sentry/react';
 import type { Breadcrumb, ErrorEvent } from '@sentry/react';
-import { scrubBreadcrumb, scrubEvent, scrubUrl } from '@/lib/sentry';
+import { reportingOptions, scrubBreadcrumb, scrubEvent, scrubUrl } from '@/lib/sentry';
 
 const RESET_TOKEN = 'live-single-use-reset-token';
 
@@ -93,5 +94,91 @@ describe('scrubBreadcrumb', () => {
     const crumb = { category: 'ui.click' } as Breadcrumb;
 
     expect(scrubBreadcrumb(crumb)).toBe(crumb);
+  });
+});
+
+describe('what the SDK sends', () => {
+  afterEach(async () => {
+    await Sentry.close();
+    vi.restoreAllMocks();
+  });
+
+  /** Start the SDK with the options of the app and collect what would leave the browser. */
+  function startSdk(options: Sentry.BrowserOptions = {}): string[] {
+    const sent: string[] = [];
+    Sentry.init({
+      dsn: 'https://public@sentry.invalid/1',
+      ...reportingOptions,
+      ...options,
+      transport: (transportOptions) =>
+        Sentry.createTransport(transportOptions, async ({ body }) => {
+          sent.push(typeof body === 'string' ? body : new TextDecoder().decode(body));
+          return { statusCode: 200 };
+        }),
+    });
+    return sent;
+  }
+
+  // scrubEvent leaves the Referer header alone: the SDK filters it before the event gets there.
+  it.each(['/reset-password', '/verify-email'])(
+    'carries no token of a page opened before at %s',
+    async (path) => {
+      // GIVEN
+      vi.spyOn(document, 'referrer', 'get').mockReturnValue(
+        `${window.location.origin}${path}?token=${RESET_TOKEN}`,
+      );
+      const sent = startSdk();
+
+      // WHEN
+      Sentry.captureException(new Error('boom'));
+      await Sentry.flush();
+
+      // THEN
+      const event = sent.find((envelope) => envelope.includes('boom'));
+      expect(event).toContain(`"Referer":"${window.location.origin}${path}?token=`);
+      expect(event).not.toContain(RESET_TOKEN);
+    },
+  );
+
+  it('leaves Sentry no place to look up with an error event', async () => {
+    // GIVEN
+    const sent = startSdk();
+
+    // WHEN
+    Sentry.captureException(new Error('boom'));
+    await Sentry.flush();
+
+    // THEN
+    const event = sent.find((envelope) => envelope.includes('boom'));
+    expect(event).toContain('"user":{"geo":{}}');
+  });
+
+  it('asks for no IP address with an error event', async () => {
+    // GIVEN
+    const sent = startSdk();
+
+    // WHEN
+    Sentry.captureException(new Error('boom'));
+    await Sentry.flush();
+
+    // THEN
+    const event = sent.find((envelope) => envelope.includes('boom'));
+    expect(event).toContain('"infer_ip":"never"');
+    expect(event).not.toContain('ip_address');
+  });
+
+  it('asks for no IP address with a session record', async () => {
+    // GIVEN a release, without which the SDK drops session records
+    const sent = startSdk({ release: 'become@test' });
+
+    // WHEN
+    Sentry.startSession();
+    Sentry.captureSession();
+    await Sentry.flush();
+
+    // THEN
+    const session = sent.find((envelope) => envelope.includes('"type":"session"'));
+    expect(session).toContain('become@test');
+    expect(session).not.toContain('ip_address');
   });
 });

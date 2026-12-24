@@ -6,10 +6,9 @@ contributed (profile, owned projects, memberships, opinions, invitations) and
 never expose password material.
 """
 
-from datetime import datetime
 from typing import TYPE_CHECKING
 
-from pydantic import BaseModel
+from pydantic import AwareDatetime, BaseModel, Field
 
 from api.schemas.calculation import FuzzyNumberOutput
 from api.utils.photo_links import build_photo_url
@@ -36,7 +35,7 @@ class ExportMetadata(BaseModel):
     """Metadata describing the export document itself."""
 
     format_version: str
-    generated_at: datetime
+    generated_at: AwareDatetime
     description: str
 
 
@@ -48,10 +47,10 @@ class ExportProfile(BaseModel):
     first_name: str
     last_name: str
     photo_url: str | None = None
-    created_at: datetime
+    created_at: AwareDatetime
     # When the account holder proved control of the address, or null if they never
     # did. Personal data about them under Article 15, so the export carries it.
-    email_verified_at: datetime | None = None
+    email_verified_at: AwareDatetime | None = None
     assistant_objection: bool
 
     @classmethod
@@ -83,7 +82,7 @@ class ExportResult(BaseModel):
     num_experts: int
     likert_value: int | None = None
     likert_decision: str | None = None
-    calculated_at: datetime
+    calculated_at: AwareDatetime = Field(..., description="Since when these numbers hold")
 
     @classmethod
     def from_model(
@@ -96,7 +95,7 @@ class ExportResult(BaseModel):
         """Build the result section from a calculation result model.
 
         The Likert verdict is the five-point reading of the compromise itself, and not the
-        same thing as :class:`~api.schemas.calculation.AgreementLevel`, which reads the
+        same thing as :class:`~src.interpreters.agreement_level.AgreementLevel`, which reads the
         maximum error against the width of the scale. This export deliberately carries only
         the former.
 
@@ -138,7 +137,7 @@ class ExportOwnedProject(BaseModel):
     scale_min: float
     scale_max: float
     scale_unit: str
-    created_at: datetime
+    created_at: AwareDatetime
     result: ExportResult | None = None
 
     @classmethod
@@ -171,7 +170,7 @@ class ExportMembership(BaseModel):
     project_id: str
     project_name: str
     role: str
-    joined_at: datetime
+    joined_at: AwareDatetime
 
     @classmethod
     def from_model(cls, member: "ProjectMember", project: "Project") -> "ExportMembership":
@@ -200,8 +199,8 @@ class ExportOpinion(BaseModel):
     peak: float
     upper_bound: float
     centroid: float
-    created_at: datetime
-    updated_at: datetime
+    created_at: AwareDatetime
+    updated_at: AwareDatetime
 
     @classmethod
     def from_model(cls, opinion: "ExpertOpinion", project: "Project") -> "ExportOpinion":
@@ -232,7 +231,7 @@ class ExportReceivedInvitation(BaseModel):
     project_id: str
     project_name: str
     inviter_email: str
-    invited_at: datetime
+    invited_at: AwareDatetime
 
     @classmethod
     def from_model(

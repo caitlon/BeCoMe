@@ -6,8 +6,7 @@ from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import Session, select
 
 from api.auth.password import hash_password
 from api.db.models import EmailVerificationToken, User
@@ -18,6 +17,7 @@ from api.exceptions import (
     VerificationTokenExpiredError,
 )
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
+from tests.shared.database import foreign_keys_off
 
 # Hashed once at import: bcrypt costs 100-300 ms and every test here needs a real hash,
 # since redemption runs the password through bcrypt rather than comparing strings.
@@ -48,20 +48,6 @@ def _token_from_url(url: str) -> str:
 def _redeem(service: EmailVerificationService, token: str, password: str) -> User:
     """Resolve a raw token and redeem it, the way the route does."""
     return service.activate(service.resolve_pending_activation(token), password)
-
-
-@pytest.fixture
-def session():
-    """In-memory SQLite session with all tables created."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as db_session:
-        yield db_session
-    engine.dispose()
 
 
 def _make_user(session: Session, email: str = "user@example.com", verified: bool = False) -> User:
@@ -159,7 +145,7 @@ class TestCreateVerificationUrl:
 
         # THEN: 24h by default, so comfortably more than an hour away
         record = session.exec(select(EmailVerificationToken)).one()
-        assert record.expires_at > utc_now().replace(tzinfo=None) + timedelta(hours=23)
+        assert record.expires_at > utc_now() + timedelta(hours=23)
 
 
 class TestCreateResendUrl:
@@ -409,29 +395,11 @@ class TestActivate:
         with pytest.raises(VerificationTokenExpiredError):
             service.resolve_pending_activation("stale")
 
-    def test_accepts_a_token_whose_expiry_is_stored_without_a_timezone(self, session):
-        """The column is TIMESTAMP WITHOUT TIME ZONE, so the comparison must add UTC.
-
-        Comparing a naive expires_at against an aware now() raises TypeError, which
-        would surface as a 500 on a perfectly valid activation link.
-        """
-        # GIVEN: an expiry stored the way the database hands it back: naive
-        user = _make_user(session)
-        naive_future = datetime.now() + timedelta(hours=12)
-        assert naive_future.tzinfo is None
-        _store_token(session, user.id, "naive", naive_future)
-        service = EmailVerificationService(session)
-
-        # WHEN
-        verified = _redeem(service, "naive", SUBMITTED_PASSWORD)
-
-        # THEN
-        assert verified.email_verified_at is not None
-
     def test_rejects_a_token_whose_user_is_gone(self, session):
         """A token outliving its account is treated like any other bad token."""
-        # GIVEN: a token pointing at a user id that no longer exists
-        _store_token(session, uuid4(), "orphan", utc_now() + timedelta(hours=1))
+        # GIVEN a row the foreign key refuses: an account deleted after its token was read
+        with foreign_keys_off(session):
+            _store_token(session, uuid4(), "orphan", utc_now() + timedelta(hours=1))
         service = EmailVerificationService(session)
 
         # WHEN/THEN

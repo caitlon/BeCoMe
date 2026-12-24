@@ -5,6 +5,7 @@ from fastapi import status
 from tests.integration.api.conftest import (
     auth_header,
     create_project,
+    join_project,
     register_and_login,
     submit_opinion,
 )
@@ -71,19 +72,8 @@ class TestDataExport:
         """A project the user joined as an expert shows up under memberships."""
         # GIVEN: owner invites an expert who accepts
         owner = register_and_login(client, "m-owner@example.com")
-        expert = register_and_login(client, "m-expert@example.com")
         project = create_project(client, owner, "Shared Project")
-        project_id = project["id"]
-        client.post(
-            f"/api/v1/projects/{project_id}/invite",
-            json={"email": "m-expert@example.com"},
-            headers=auth_header(owner),
-        )
-        invitations = client.get("/api/v1/invitations", headers=auth_header(expert)).json()
-        client.post(
-            f"/api/v1/invitations/{invitations[0]['id']}/accept",
-            headers=auth_header(expert),
-        )
+        expert, _ = join_project(client, owner, project["id"], "m-expert@example.com")
 
         # WHEN: the expert exports their data
         data = client.get(_EXPORT_URL, headers=auth_header(expert)).json()

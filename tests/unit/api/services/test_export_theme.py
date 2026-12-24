@@ -12,11 +12,11 @@ from pathlib import Path
 
 import pytest
 
-from api.schemas.calculation import AgreementLevel
 from api.services.export.data import FuzzyTriple, OpinionRow, ReportLang, ResultExportData
 from api.services.export.labels import get_labels
 from api.services.export.renderers import PdfResultRenderer
 from api.services.export.theme import ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 from tests.shared.pdf_inspection import embedded_fonts
 
 _INDEX_CSS = Path(__file__).resolve().parents[4] / "frontend" / "src" / "index.css"
@@ -33,7 +33,7 @@ def _export_data() -> ResultExportData:
         generated_at=datetime(2026, 9, 8, tzinfo=UTC),
         num_experts=1,
         max_error=5.97,
-        agreement=AgreementLevel.HIGH,
+        agreement=AgreementLevel.MODERATE,
         best_compromise=FuzzyTriple(11.54, 14.19, 17.19),
         arithmetic_mean=FuzzyTriple(10.0, 13.0, 16.0),
         median=FuzzyTriple(12.0, 15.0, 18.0),

@@ -16,17 +16,17 @@ dev = [
     "pytest==9.2.0",
     "pytest-asyncio==1.5.0",
     "pytest-cov==7.1.0",
-    "pytest-postgresql==10.0.0",
-    "pytest-xdist==3.8.0",
-    "hypothesis==6.170.27",
-    "ruff==0.17.6",
-    "mypy==2.4.1",
+    "pytest-postgresql==11.0.0",
+    "pytest-xdist==3.9.0",
+    "hypothesis==6.177.0",
+    "ruff==0.17.7",
+    "mypy==2.5.0",
     "pip-audit==2.10.1",
     "bandit[toml]==1.9.4",
     "detect-secrets==1.5.0",
     "pre-commit==4.7.0",
-    "pip==26.3",
-    "boto3-stubs[s3]==1.44.18",
+    "pip==26.3.1",
+    "boto3-stubs[s3]==1.45.1",
     "mutmut==3.10.0",
     "locust==2.48.0",
     "fakeredis==2.41.0",
@@ -46,7 +46,7 @@ notebook = [
     "jupyter==1.1.1",
     "ipykernel==7.4.0",
     "ipywidgets==8.1.9",
-    "notebook==7.6.5",
+    "notebook==7.7.0",
 ]
 docs = [
     "mkdocs==1.6.1",
@@ -55,17 +55,17 @@ docs = [
     # pulls the per-directory READMEs onto the site instead of copying them, and because
     # `scripts/docs/toc.py` imports its slug function to get the same anchors the site
     # and GitHub use.
-    "pymdown-extensions==13.1.2",
+    "pymdown-extensions==14.0",
     # Arrives with mkdocs anyway. Named because that same script imports it directly,
     # and an undeclared import is one dependency bump away from a puzzling failure.
     "markdown==3.11.4",
 ]
 api = [
-    "fastapi==0.165.1",
-    "uvicorn[standard]==0.55.0",
+    "fastapi==0.168.1",
+    "uvicorn[standard]==0.58.0",
     "pydantic-settings==2.16.4",
     "httpx==0.29.0",
-    "sqlmodel==0.0.44",
+    "sqlmodel==0.0.51",
     "alembic==1.20.1",
     "psycopg2==2.9.13",
     # Lowercase on purpose: Dependabot's uv updater matches names case-sensitively.
@@ -73,35 +73,35 @@ api = [
     "bcrypt==5.1.0",
     "python-multipart==0.0.34",
     "email-validator==2.4.0",
-    "boto3==1.44.18",
+    "boto3==1.45.2",
     "slowapi==0.1.10",
     "bleach==6.4.0",
     "pillow==13.0.0",
-    "sentry-sdk==3.0.2",
+    "sentry-sdk==3.1.0",
     "logtail-python==0.5.5",
     "reportlab==5.1.3",
-    "redis==8.2.0",
+    "redis==8.2.1",
     "dnspython==2.9.2",
 ]
 assistant = [
-    # Newest mutually compatible releases, audited with pip-audit: the agent stack
-    # (langchain, langgraph, openai) on 2026-09-29, langsmith on 2026-12-11, the rest on
-    # 2026-09-23.
-    # pgvector is intentionally absent: langchain-postgres 0.0.18 requires pgvector<0.4 and pulls it
+    # langgraph is intentionally absent: langchain allows only one minor version of it, so with an
+    # exact pin of each Dependabot, which moves one package at a time, cannot take the next minor.
+    # langchain pulls it in, uv.lock pins it, and our code never imports it directly. Its version
+    # stays until a langchain update no longer allows it; uv then takes the newest one allowed.
+    # pgvector is intentionally absent: langchain-postgres requires pgvector<0.4 and pulls it
     # in transitively; our code never imports it directly.
     # Keep this order: each package comes after the packages it depends on. Dependabot
     # bumps a group one package at a time in the order listed here, so a package listed
     # before its dependency is tried against the old pin and the whole run fails.
-    "langsmith==0.16.12",
-    "langchain-core==1.9.0",
+    "langsmith==0.17.0",
+    "langchain-core==1.9.5",
     "langchain-text-splitters==1.2.0",
-    "openai==3.63.0",
-    "langchain-openai==1.8.6",
-    "psycopg[binary]==3.3.9",
+    "openai==3.71.0",
+    "langchain-openai==1.8.10",
+    "psycopg[binary]==3.3.10",
     "langchain-postgres==0.0.19",
-    "langgraph==1.2.25",
-    "langchain==1.5.2",
-    "pypdf==7.2.0",  # security fixes
+    "langchain==1.7.0",
+    "pypdf==7.4.0",  # security fixes
     "pylatexenc==2.11",
     # langchain_core.embeddings.fake wraps its own `import numpy as np` in
     # contextlib.suppress(ImportError), so DeterministicFakeEmbedding - which the
@@ -112,7 +112,7 @@ assistant = [
     # The list numbering reader (api/assistant/agent/list_numbering.py) reads an answer's block
     # structure with it, as the chat panel's markdown parser does. It needs only mdurl, which
     # comes with it.
-    "markdown-it-py==4.0.0",
+    "markdown-it-py==4.4.0",
 ]
 
 [build-system]
@@ -250,6 +250,12 @@ data_file = ".cache/coverage/.coverage"
 # overwrites the other. `source_dirs` names them from the repository root, so the report
 # keeps the `api/` and `src/` prefix and still lists files that no test imports.
 source_dirs = ["api", "src"]
+# The interpreter's own line events (sys.monitoring) instead of a trace function on every
+# line. The API tests take 57 s on four workers with it, 88 s with the default core and 56 s
+# without coverage. On Python 3.13 this core measures lines and not branches, and it takes no
+# coverage plugin. It has no contexts either: `--cov-context=test` would credit a line only to
+# the first test that runs it, so such a run needs COVERAGE_CORE=ctrace in the environment.
+core = "sysmon"
 
 [tool.mutmut]
 source_paths = ["src/"]

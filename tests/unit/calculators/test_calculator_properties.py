@@ -5,8 +5,6 @@ opinion sets, complementing the example-based tests in the
 calculators test suite.
 """
 
-import random
-
 import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
@@ -24,9 +22,7 @@ class TestCalculatorMedianStability:
     def test_median_independent_of_input_order(self, calculator, opinions, data) -> None:
         """Median is the same regardless of how opinions are ordered."""
         # GIVEN: a list of expert opinions and a random permutation
-        shuffled = list(opinions)
-        seed = data.draw(st.integers(min_value=0, max_value=2**31))
-        random.Random(seed).shuffle(shuffled)
+        shuffled = data.draw(st.permutations(opinions))
 
         # WHEN
         result_original = calculator.calculate_median(opinions)
@@ -42,9 +38,7 @@ class TestCalculatorMedianStability:
     def test_compromise_independent_of_input_order(self, calculator, opinions, data) -> None:
         """Full compromise result is the same regardless of input ordering."""
         # GIVEN: a list of expert opinions and a random permutation
-        shuffled = list(opinions)
-        seed = data.draw(st.integers(min_value=0, max_value=2**31))
-        random.Random(seed).shuffle(shuffled)
+        shuffled = data.draw(st.permutations(opinions))
 
         # WHEN
         result_original = calculator.calculate_compromise(opinions)

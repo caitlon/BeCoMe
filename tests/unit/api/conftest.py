@@ -1,4 +1,4 @@
-"""Shared constants, helpers and Redis stub fixtures for API unit tests."""
+"""Shared Redis stub and Sentry capture fixtures for API unit tests."""
 
 import os
 from collections.abc import Callable, Iterator
@@ -10,11 +10,6 @@ import redis
 # that needs the assistant on sets it explicitly with monkeypatch.
 os.environ["ASSISTANT_ENABLED"] = "false"
 
-from tests.shared.helpers import (  # noqa: F401
-    DEFAULT_TEST_PASSWORD,
-    auth_header,
-    mock_datetime_offset,
-)
 from tests.shared.resp_stub import RespStub, resp_stub
 from tests.shared.sentry_capture import KeepEnvelopes, app_sentry
 

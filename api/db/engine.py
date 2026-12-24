@@ -11,12 +11,14 @@ from sqlalchemy import Engine, text
 from sqlalchemy.engine import URL, make_url
 from sqlmodel import SQLModel, create_engine
 
-from api.config import LOOPBACK_HOSTS, TLS_REQUIRING_SSLMODES, Settings, get_settings
+from api.config import TLS_REQUIRING_SSLMODES, Settings, get_settings
 
 logger = logging.getLogger("api.db.engine")
 
 
 _LOOPBACK_ADDRESSES = frozenset({"127.0.0.1", "::1"})
+# An empty host is libpq's default Unix socket.
+_LOCAL_HOSTS = _LOOPBACK_ADDRESSES | {"localhost", ""}
 
 
 def _query_entries(url: URL, key: str) -> list[str] | None:
@@ -55,7 +57,7 @@ def _is_local_database(database_url: str) -> bool:
     hosts = _query_entries(url, "host")
     if hosts is None:
         hosts = [url.host or ""]
-    return all(host in LOOPBACK_HOSTS or host.startswith("/") for host in hosts)
+    return all(host in _LOCAL_HOSTS or host.startswith("/") for host in hosts)
 
 
 def database_sslmode(database_url: str, settings: Settings) -> str:

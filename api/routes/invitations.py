@@ -7,14 +7,17 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Request, status
 
 from api.auth.logging import hash_email
-from api.current_user import CurrentUser
-from api.dependencies import ProjectAdmin, get_invitation_service
+from api.current_user import SIGNED_IN, CurrentUser
+from api.dependencies import ADMIN_REFUSALS, ProjectAdmin, get_invitation_service
 from api.exceptions import (
     AlreadyInvitedError,
     ExampleProjectInvitationError,
+    InvitationNotFoundError,
+    UserAlreadyMemberError,
     UserNotFoundForInvitationError,
 )
 from api.middleware.rate_limit import LIMIT_WRITE, limiter
+from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, refusals
 from api.pagination import PaginationParams
 from api.schemas.invitation import (
     InvitationListItemResponse,
@@ -27,7 +30,7 @@ from api.services.invitation_service import InvitationService
 
 logger = logging.getLogger("api.route.invitations")
 
-router = APIRouter(prefix="/api/v1", tags=["invitations"])
+router = APIRouter(prefix="/api/v1", tags=["invitations"], responses=refusals(RATE_LIMITED))
 
 
 def _log_invitation_rejected(reason: str, project_id: UUID, inviter_id: UUID, email: str) -> None:
@@ -62,6 +65,15 @@ def _log_invitation_rejected(reason: str, project_id: UUID, inviter_id: UUID, em
     "/projects/{project_id}/invite",
     status_code=status.HTTP_201_CREATED,
     summary="Invite user by email",
+    responses=refusals(
+        *ADMIN_REFUSALS,
+        CSRF_REFUSED,
+        UNREADABLE_BODY,
+        UserNotFoundForInvitationError,
+        UserAlreadyMemberError,
+        AlreadyInvitedError,
+        ExampleProjectInvitationError,
+    ),
 )
 @limiter.limit(LIMIT_WRITE)
 def invite_by_email(
@@ -109,6 +121,7 @@ def invite_by_email(
 @router.get(
     "/projects/{project_id}/invitations",
     summary="List pending invitations for a project",
+    responses=refusals(*ADMIN_REFUSALS),
 )
 def list_project_invitations(
     project_id: UUID,
@@ -142,6 +155,7 @@ def list_project_invitations(
     "/projects/{project_id}/invitations/{invitation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Revoke a pending invitation",
+    responses=refusals(*ADMIN_REFUSALS, CSRF_REFUSED, InvitationNotFoundError),
 )
 def revoke_invitation(
     project_id: UUID,
@@ -162,7 +176,7 @@ def revoke_invitation(
     invitation_service.revoke_invitation(project.id, invitation_id, current_user.id)
 
 
-@router.get("/invitations", summary="List my invitations")
+@router.get("/invitations", summary="List my invitations", responses=refusals(*SIGNED_IN))
 def list_my_invitations(
     current_user: CurrentUser,
     invitation_service: Annotated[InvitationService, Depends(get_invitation_service)],
@@ -201,6 +215,13 @@ def list_my_invitations(
     "/invitations/{invitation_id}/accept",
     status_code=status.HTTP_201_CREATED,
     summary="Accept invitation",
+    responses=refusals(
+        *SIGNED_IN,
+        CSRF_REFUSED,
+        InvitationNotFoundError,
+        ExampleProjectInvitationError,
+        UserAlreadyMemberError,
+    ),
 )
 def accept_invitation(
     invitation_id: UUID,
@@ -226,6 +247,7 @@ def accept_invitation(
     "/invitations/{invitation_id}/decline",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Decline invitation",
+    responses=refusals(*SIGNED_IN, CSRF_REFUSED, InvitationNotFoundError),
 )
 def decline_invitation(
     invitation_id: UUID,

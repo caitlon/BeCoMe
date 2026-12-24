@@ -16,6 +16,7 @@ outside this middleware, so its access line records the 403 and the unverified a
 its ``X-Request-ID`` header is set on it.
 """
 
+import json
 import logging
 
 from starlette.datastructures import Headers
@@ -26,6 +27,7 @@ from api.utils.client_ip import UNVERIFIED_ORIGIN, origin_secret_matches
 logger = logging.getLogger("api.request")
 
 ORIGIN_VERIFY_HEADER = "x-origin-verify"
+ORIGIN_REFUSED_DETAIL = "Forbidden"
 
 # The route a platform probe may call without the secret.
 _PROBE_METHOD = "GET"
@@ -92,7 +94,7 @@ class OriginLockMiddleware:
 
         :param send: The ASGI send callable.
         """
-        body = b'{"detail":"Forbidden"}'
+        body = json.dumps({"detail": ORIGIN_REFUSED_DETAIL}, separators=(",", ":")).encode()
         headers = [
             (b"content-type", b"application/json"),
             (b"content-length", str(len(body)).encode()),

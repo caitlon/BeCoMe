@@ -5,10 +5,12 @@ from pydantic import ValidationError
 
 from api.schemas.auth import (
     ChangePasswordRequest,
+    LoginResponse,
     RefreshTokenRequest,
     RegisterRequest,
     ResetPasswordRequest,
     UpdateUserRequest,
+    UserResponse,
     VerifyEmailRequest,
     validate_name_format,
     validate_password_strength,
@@ -469,6 +471,35 @@ class TestCredentialFieldsStayOutOfRepr:
         # THEN
         assert "a-long-lived-refresh-token" not in rendered
 
+    def test_login_answer_hides_the_tokens_and_the_user(self):
+        """
+        GIVEN the answer to a sign-in
+        WHEN the model is repr'd
+        THEN neither a token nor anything of the user appears
+        """
+        # GIVEN
+        answer = LoginResponse(
+            access_token="a-live-access-token",
+            refresh_token="a-live-refresh-token",
+            user=UserResponse(
+                id="5b0e3c2a-9d1f-4a7e-8c55-0f1d2e3a4b5c",
+                email="someone@example.com",
+                first_name="Ada",
+                last_name="Lovelace",
+                assistant_objection=False,
+            ),
+        )
+
+        # WHEN
+        rendered = repr(answer)
+
+        # THEN
+        assert "a-live-access-token" not in rendered
+        assert "a-live-refresh-token" not in rendered
+        for private in ("someone@example.com", "Ada", "Lovelace", answer.user.id):
+            assert private not in rendered
+        assert answer.user.email == "someone@example.com"
+
 
 class TestVerifyEmailRequestLanguage:
     """The UI language the activation carries, which the example is seeded in."""
@@ -494,3 +525,29 @@ class TestVerifyEmailRequestLanguage:
         # GIVEN/WHEN / THEN
         with pytest.raises(ValidationError):
             VerifyEmailRequest(token="t", password="p", language="de")
+
+
+class TestLengthIsCheckedBeforeTheContent:
+    """A value of the wrong length is refused for its length, not for what it lacks."""
+
+    @pytest.mark.parametrize(
+        ("model", "field", "value", "error"),
+        [
+            (RegisterRequest, "password", "abc", "string_too_short"),
+            (RegisterRequest, "password", "a" * 129, "string_too_long"),
+            (ChangePasswordRequest, "new_password", "abc", "string_too_short"),
+            (ResetPasswordRequest, "new_password", "abc", "string_too_short"),
+            (RegisterRequest, "first_name", "", "string_too_short"),
+            (RegisterRequest, "last_name", "1" * 101, "string_too_long"),
+        ],
+    )
+    def test_the_length_error_is_the_only_one(self, model, field, value, error):
+        """
+        GIVEN a value that breaks both the length limit and the content rule
+        WHEN the model is validated
+        THEN the field reports the length error alone
+        """
+        with pytest.raises(ValidationError) as refused:
+            model(**{field: value})
+
+        assert [e["type"] for e in refused.value.errors() if e["loc"] == (field,)] == [error]

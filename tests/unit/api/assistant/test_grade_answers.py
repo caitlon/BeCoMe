@@ -1,34 +1,15 @@
 """Unit tests for the answer grader (invented answers, no model and no database)."""
 
-import importlib.util
 import json
 import random
 import statistics
-import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[4]
+from tests.shared.scripts import load_script
 
-
-def _load():
-    """Import the script by path, since `scripts/` is not a package.
-
-    :return: The imported `grade_answers` module.
-    """
-    spec = importlib.util.spec_from_file_location(
-        "grade_answers", ROOT / "scripts" / "assistant" / "grade_answers.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["grade_answers"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-ga = _load()
+ga = load_script("scripts/assistant/grade_answers.py")
 
 ENGLISH_ANSWERS = [
     "The best compromise is 30.68.",

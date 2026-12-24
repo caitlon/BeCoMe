@@ -31,7 +31,7 @@ from itertools import accumulate, pairwise
 from typing import Literal, NamedTuple
 
 from markdown_it import MarkdownIt
-from markdown_it.rules_block import StateBlock, blockquote
+from markdown_it.rules_block import StateBlock, blockquote, html_block
 from markdown_it.token import Token
 from markdown_it.utils import EnvType
 
@@ -82,13 +82,30 @@ def _bounded_quote(state: StateBlock, line: int, end: int, silent: bool) -> bool
     return found
 
 
+def _html_unless_text(state: StateBlock, line: int, end: int, silent: bool) -> bool:
+    """Read a block of HTML as markdown-it does, but not a declaration that may be text.
+
+    The parameters and the result are those of a block rule. Under ``declarations_are_text`` in the
+    ``env`` of the parse (see :func:`_parsed_blocks`) a line that starts with a declaration in small
+    letters opens no block, so it stays in the paragraph above.
+    """
+    if state.env.get("declarations_are_text") and _LOWER_DECLARATION.match(
+        state.src, state.bMarks[line] + state.tShift[line]
+    ):
+        return False
+    return html_block(state, line, end, silent)
+
+
 _BLOCKS.block.ruler.at(
     "blockquote", _bounded_quote, {"alt": ["paragraph", "reference", "blockquote", "list"]}
 )
-# The longest block that is read for a title number, in characters. The inline parse grows with the
-# square of the length on unpaired ``_`` runs and on unclosed ``<!--`` (markdown-it-py 4.0.0). A
-# longer block has no title, so its number is checked, and so are the titles after it, until one
-# numbered 1. The longest one in a stored answer has 685.
+_BLOCKS.block.ruler.at(
+    "html_block", _html_unless_text, {"alt": ["paragraph", "reference", "blockquote"]}
+)
+# The longest block that is read for a title number, in characters. It bounds the time of the inline
+# parse, which a block of unusual markup makes longest. A longer block has no title, so its number is
+# checked, and so are the titles after it, until one numbered 1. The longest one in a stored answer
+# has 685.
 _TITLE_BLOCK_LIMIT = 4000
 # ``strip_invisible`` has turned every ``\r`` into a line break before an answer reaches the panel,
 # so a line ends at ``\r\n``, ``\r`` or ``\n`` here as it does for the panel.
@@ -120,6 +137,21 @@ _INDENTED_CODE = re.compile(r"(?: {4}|\t)")
 _BEFORE_MARKER = re.compile(r"[ \t>]*")
 _BULLET_MARKER = re.compile(r"[-+*](?=[ \t]|\Z)")
 _ORDERED_MARKER = re.compile(r"([0-9]{1,9})([.)])(?=[ \t]|\Z)")
+# The number of a section below the first level, at the start of a heading: ``1.2``, ``1.2.`` or
+# ``1.2.3``.
+_SECTION_NUMBER = re.compile(r"([0-9]{1,2}(?:\.[0-9]{1,2}){1,2})\.?(?=[ \t]|\Z)")
+# The text after it starts with a word that is no size, unit or currency, so that a value
+# (``### 1.1 %``, ``## 1.1 million``) is no number of a section.
+_QUANTITY_WORDS = (
+    *("thousands?", "millions?", "billions?", "bn", "mn", "times", "percent", "pp"),
+    *("tis", r"tis\u00edc\w{0,3}", "mil", "mio", "mln", r"mili[o\u00f3]n\w{0,3}"),
+    *("mld", "mrd", r"miliard\w{0,3}", "kr\u00e1t", "procent[ao]?"),
+    *("CZK", "K\u010d", "EUR", "USD", "GBP"),
+)
+_SECTION_TEXT = re.compile(
+    r"[ \t*_\"'(\u201c\u201e\u00ab]*"
+    rf"(?!(?i:{'|'.join(_QUANTITY_WORDS)})(?![^\W_]))[^\W\d_]"
+)
 _MARK_OR_INDENT = re.compile(
     rf" {{4}}| *(?:\t|>|{_BULLET_MARKER.pattern}|{_ORDERED_MARKER.pattern})"
 )
@@ -147,15 +179,17 @@ _AUTOLINK = (
     r"|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
     r"(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*>"
 )
-# An address that starts with another character is no exception: ``<!a@b.c>`` is a declaration for
-# the panel and a paragraph for markdown-it.
+# An address that starts with another character is no exception: ``<!a@b.c>`` is a declaration.
 _HTML_START = re.compile(rf"<(?:[/!?]|(?!{_AUTOLINK})[A-Za-z])")
-# A line that opens a block of HTML for the panel and a paragraph for markdown-it, which wants a
-# capital letter there. Written with one, it is parsed as the panel parses it.
-_LOWER_DECLARATION = re.compile(r"^([ \t>*+\-0-9.)]*<!)([a-z])", re.MULTILINE)
-# The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item the
-# panel looks for the mark past a blank line too, and markdown-it does not. The mark of a CDATA block
-# is the panel's: it reads the brackets in pairs, so ``]]]>`` ends none, though it does for
+# The start of a declaration in small letters, and a line that starts with one after its quote and
+# list marks.
+_LOWER_DECLARATION = re.compile(r"<![a-z]")
+_LOWER_DECLARATION_LINE = re.compile(
+    rf"^[ \t>*+\-0-9.)]*{_LOWER_DECLARATION.pattern}", re.MULTILINE
+)
+# The blocks of HTML that end at a mark of their own: how each opens, and the mark. In a list item
+# beside tabs and quotes the two parsers may still end one in different places. The mark of a CDATA
+# block is the panel's: it reads the brackets in pairs, so ``]]]>`` ends none, though it does for
 # markdown-it.
 _LONG_HTML = tuple(
     (re.compile(opening, re.IGNORECASE), re.compile(mark, re.IGNORECASE))
@@ -166,6 +200,14 @@ _LONG_HTML = tuple(
         (r"<![a-z]", ">"),
         (r"<(?:script|pre|style|textarea)\b", "</(?:script|pre|style|textarea)>"),
     )
+)
+# A line with a quote mark four columns in, after a line of a quote: the quote again for
+# markdown-it, and code for the panel when the quote has no paragraph open (it is empty, or the line
+# is a heading, a thematic break or the end of a block).
+_FAR_QUOTE = re.compile(
+    r"^(?:[ \t>*+\-0-9.)]*>[ \t]*|(?:[ \t]*(?:[-*+]|[0-9]{1,9}[.)]))* {0,3}>[^\n]*)\n"
+    r"((?: {0,3}>)*(?: {4}| {0,3}\t)[ \t]*>)",
+    re.MULTILINE,
 )
 # A declaration four columns in, and a quote in a quote, see ``_has_misread_prefix``.
 _FAR_DECLARATION = re.compile(r"(?:[ \t]*>)*(?: {4}| {0,3}\t)[ \t]*<!")
@@ -1010,7 +1052,13 @@ def _opens_and_closes_on_one_line(children: list[Token], start: int) -> bool:
     return True
 
 
-def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
+def _number_at_start(text: str, heading: bool) -> re.Match[str] | None:
+    """Match the number that opens a title: ``1.``, or in a heading that of a section, ``1.2``."""
+    found = _ORDERED_MARKER.match(text)
+    return found if found or not heading else _SECTION_NUMBER.match(text)
+
+
+def _title_number(block: _TitleBlock) -> tuple[int, str, int] | None:
     """Read the number a title starts with.
 
     A model numbers its sections in the text: ``**1. Title**``, ``**1.** Title``, ``## 1. Intro``.
@@ -1029,11 +1077,12 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     direction. The text after the number is read as the block holds it, with the marks of the
     emphasis that closes right after the number taken off, not as the parser trims the line,
     because the panel shows what stands there: a no-break space after ``1.`` makes it part of a
-    word.
+    word. A heading may also start with the number of a section below the first level, before a
+    word (``### 1.2 Peak``).
 
     :param block: The paragraph or heading.
-    :return: How many characters of emphasis come before the number and the number as written;
-        None for no title number.
+    :return: How many characters of emphasis come before the number, the number as written, and
+        its length with the closing mark; None for no title number.
     """
     run = _emphasis_run(block.children)
     if run is None:
@@ -1044,7 +1093,7 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
         return None
     if offset and not _opens_and_closes_on_one_line(children, index):
         return None
-    found = _ORDERED_MARKER.match(children[index].content)
+    found = _number_at_start(children[index].content, block.heading)
     if not found:
         return None
     ends = found.end() == len(children[index].content)
@@ -1053,7 +1102,9 @@ def _title_number(block: _TitleBlock) -> tuple[int, str] | None:
     text = tail.rstrip().removesuffix("\\")
     if tail[:1] not in (" ", "\t") or all(char in "*_" or char.isspace() for char in text):
         return None
-    return offset, found[1]
+    if found.re is _SECTION_NUMBER and not _SECTION_TEXT.match(text):
+        return None
+    return offset, found[1], len(found[0])
 
 
 @dataclass(frozen=True)
@@ -1113,7 +1164,7 @@ class _MarkerReader:
         self.ordinal = ordinal
         self.date = date
         self.markers: list[_Marker] = []
-        self.last_title: int | None = None
+        self.last_title: tuple[int, ...] = ()
         self.blocked: set[int] = set()
 
     def _add(self, number: int, start: int, stop: int, numbering: bool) -> None:
@@ -1175,14 +1226,32 @@ class _MarkerReader:
         read = _title_number(block)
         if read is None:
             return
-        offset, digits = read
-        value = int(digits)
-        last = self.last_title
-        counted = value == 1 or (last is not None and value in (last, last + 1))
+        offset, digits, length = read
+        value = tuple(map(int, digits.split(".")))
+        counted = self._goes_on(value)
+        if not counted and len(value) > 1:
+            return
         start = position + offset
         if counted and not _starts_date(self.date, line, start):
             self.last_title = value
-        self._add(number, start, start + len(digits) + 1, counted)
+        self._add(number, start, start + length, counted)
+
+    def _goes_on(self, value: tuple[int, ...]) -> bool:
+        """Tell whether a title number goes on from the last one that counted, or starts at 1.
+
+        :param value: The number of each level: 1 and 2 for ``1.2``.
+        :return: For a number of one level, whether it is 1, the last one or one more. For a number
+            of several, whether it is all ones, opens a level below the last number, or is one more
+            on one of its levels, with ones below.
+        """
+        last = self.last_title
+        if len(value) == 1:
+            return value == (1,) or (bool(last) and value[0] in (last[0], last[0] + 1))
+        ones = (1,) * len(value)
+        return value in (ones, (*last, 1)) or any(
+            value == (*last[:level], last[level] + 1, *ones[level + 1 :])
+            for level in range(len(last))
+        )
 
 
 def _starts_date(date: re.Pattern[str], line: str, start: int) -> bool:
@@ -1233,7 +1302,8 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
 
     A number is numbering where the panel shows list numbering (see :class:`_ListReader`), and a
     title number is numbering by the same kind of rule on a chain of its own: it is 1, or equals
-    or is one more than the number of the last title that counted (see :func:`_title_number`).
+    or is one more than the number of the last title that counted (see :func:`_title_number`). The
+    number of a section in a heading (``1.2``) goes on from the last one on any of its levels.
     Only a title that counted moves the chain, so a number the check reports
     (``**7.** Million``) never makes the next one numbering, and neither does a number kept
     whole because a dotted date starts at it (``## 1. 2. 2027``), which is left for the check
@@ -1284,7 +1354,7 @@ def _ordered_markers(text: str, ordinal: re.Pattern[str], date: re.Pattern[str])
         if number not in reader.blocked:
             reader.read_line(number, items.get(number, []), titles.get(number))
         if number in titles and titles[number] is None:
-            reader.last_title = None
+            reader.last_title = ()
     return reader.markers
 
 
@@ -1498,8 +1568,10 @@ def open_html_start(text: str) -> int:
         elif token.map and _may_go_on(token, token.map[1], lines, items > 0):
             places.append(starts[token.map[0]])
             break
-    if _has_misread_prefix(text) and (declaration := _LOWER_DECLARATION.search(text)):
+    if _has_misread_prefix(text) and (declaration := _LOWER_DECLARATION_LINE.search(text)):
         places.append(declaration.start())
+    if quote := _FAR_QUOTE.search(text):
+        places.append(quote.start(1))
     return min(places)
 
 
@@ -1564,12 +1636,10 @@ def _parsed_blocks(text: str) -> tuple[list[int], list[Token] | None]:
     neutral = _neutralise_definitions(text)
     neutral.encode()
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
-    # A small letter is parsed as its capital, see ``_LOWER_DECLARATION``. Not where markdown-it may
-    # take a line for one of a quote that the panel takes for text of the paragraph above, which the
-    # block would cut in two.
-    if not _has_misread_prefix(neutral):
-        neutral = _LOWER_DECLARATION.sub(lambda found: found[1] + found[2].upper(), neutral)
+    # markdown-it may take a line for one of a quote that the panel takes for text of the paragraph
+    # above. A declaration there would cut that paragraph in two.
+    env: EnvType = {"declarations_are_text": _has_misread_prefix(neutral)}
     try:
-        return starts, _BLOCKS.parse(neutral)
+        return starts, _BLOCKS.parse(neutral, env)
     except _TooManyQuotesError:
         return starts, None

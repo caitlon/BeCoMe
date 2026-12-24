@@ -43,6 +43,16 @@ def hash_email(email: str) -> str:
     return tag.hexdigest()[:_EMAIL_TAG_LENGTH]
 
 
+def _event_fields(request: "Request | None", **fields: str) -> dict[str, str]:
+    """Return what a security record carries besides its event name, in the log's order.
+
+    :param request: FastAPI request (for IP extraction)
+    :param fields: What this event adds; never a raw address.
+    :return: The given fields, then the client IP.
+    """
+    return {**fields, "ip": get_client_ip(request)}
+
+
 def log_login_success(user_id: UUID, email: str, request: "Request | None" = None) -> None:
     """Log successful login attempt.
 
@@ -50,14 +60,11 @@ def log_login_success(user_id: UUID, email: str, request: "Request | None" = Non
     :param email: User's email address
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.info(
         "Login successful",
         extra={
             "event": "login_success",
-            "user_id": str(user_id),
-            "email_hash": hash_email(email),
-            "ip": ip,
+            **_event_fields(request, user_id=str(user_id), email_hash=hash_email(email)),
         },
     )
 
@@ -69,14 +76,11 @@ def log_login_failure(email: str, reason: str, request: "Request | None" = None)
     :param reason: Failure reason
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.warning(
         "Login failed",
         extra={
             "event": "login_failure",
-            "email_hash": hash_email(email),
-            "reason": reason,
-            "ip": ip,
+            **_event_fields(request, email_hash=hash_email(email), reason=reason),
         },
     )
 
@@ -97,13 +101,11 @@ def log_registration_attempt(email: str, request: "Request | None" = None) -> No
     :param email: Email address the registration was submitted for
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.info(
         "Registration attempted",
         extra={
             "event": "registration_attempt",
-            "email_hash": hash_email(email),
-            "ip": ip,
+            **_event_fields(request, email_hash=hash_email(email)),
         },
     )
 
@@ -117,14 +119,9 @@ def log_login_blocked_unverified(user_id: UUID, request: "Request | None" = None
     :param user_id: ID of the account that was refused
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.warning(
         "Login blocked for an unverified account",
-        extra={
-            "event": "login_blocked_unverified",
-            "user_id": str(user_id),
-            "ip": ip,
-        },
+        extra={"event": "login_blocked_unverified", **_event_fields(request, user_id=str(user_id))},
     )
 
 
@@ -145,13 +142,11 @@ def log_verification_email_requested(email: str, request: "Request | None" = Non
     :param email: Email address from the request
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.info(
         "Verification email requested",
         extra={
             "event": "verification_email_requested",
-            "email_hash": hash_email(email),
-            "ip": ip,
+            **_event_fields(request, email_hash=hash_email(email)),
         },
     )
 
@@ -167,13 +162,11 @@ def log_verification_password_mismatch(user_id: UUID, request: "Request | None" 
     :param user_id: ID of the account the link belongs to
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.warning(
         "Activation password did not match the link",
         extra={
             "event": "verification_password_mismatch",
-            "user_id": str(user_id),
-            "ip": ip,
+            **_event_fields(request, user_id=str(user_id)),
         },
     )
 
@@ -184,14 +177,9 @@ def log_email_verified(user_id: UUID, request: "Request | None" = None) -> None:
     :param user_id: ID of the account that was activated
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.info(
         "Email address verified",
-        extra={
-            "event": "email_verified",
-            "user_id": str(user_id),
-            "ip": ip,
-        },
+        extra={"event": "email_verified", **_event_fields(request, user_id=str(user_id))},
     )
 
 
@@ -201,14 +189,9 @@ def log_password_change(user_id: UUID, request: "Request | None" = None) -> None
     :param user_id: User's ID
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.info(
         "Password changed",
-        extra={
-            "event": "password_change",
-            "user_id": str(user_id),
-            "ip": ip,
-        },
+        extra={"event": "password_change", **_event_fields(request, user_id=str(user_id))},
     )
 
 
@@ -222,12 +205,11 @@ def log_password_change_failure(request: "Request | None" = None) -> None:
 
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.warning(
         "Current password refused",
         extra={
             "event": "password_change_failure",
-            "ip": ip,
+            **_event_fields(request),
             "path": request.url.path if request else None,
         },
     )
@@ -242,12 +224,11 @@ def log_current_password_locked(request: "Request | None" = None) -> None:
 
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.warning(
         "Current password check refused, account locked",
         extra={
             "event": "current_password_locked",
-            "ip": ip,
+            **_event_fields(request),
             "path": request.url.path if request else None,
         },
     )
@@ -259,13 +240,11 @@ def log_password_reset_requested(email: str, request: "Request | None" = None) -
     :param email: Email address from the request
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.info(
         "Password reset requested",
         extra={
             "event": "password_reset_requested",
-            "email_hash": hash_email(email),
-            "ip": ip,
+            **_event_fields(request, email_hash=hash_email(email)),
         },
     )
 
@@ -276,14 +255,9 @@ def log_password_reset_completed(user_id: UUID, request: "Request | None" = None
     :param user_id: User's ID
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.info(
         "Password reset completed",
-        extra={
-            "event": "password_reset_completed",
-            "user_id": str(user_id),
-            "ip": ip,
-        },
+        extra={"event": "password_reset_completed", **_event_fields(request, user_id=str(user_id))},
     )
 
 
@@ -294,14 +268,11 @@ def log_account_deletion(user_id: UUID, email: str, request: "Request | None" = 
     :param email: User's email address
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.info(
         "Account deleted",
         extra={
             "event": "account_deletion",
-            "user_id": str(user_id),
-            "email_hash": hash_email(email),
-            "ip": ip,
+            **_event_fields(request, user_id=str(user_id), email_hash=hash_email(email)),
         },
     )
 
@@ -312,12 +283,7 @@ def log_data_export(user_id: UUID, request: "Request | None" = None) -> None:
     :param user_id: ID of the user who exported their data
     :param request: FastAPI request (for IP extraction)
     """
-    ip = get_client_ip(request)
     logger.info(
         "Data export downloaded",
-        extra={
-            "event": "data_export",
-            "user_id": str(user_id),
-            "ip": ip,
-        },
+        extra={"event": "data_export", **_event_fields(request, user_id=str(user_id))},
     )

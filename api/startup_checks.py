@@ -17,6 +17,7 @@ import logging
 from redis import asyncio as aioredis
 
 from api.config import Settings
+from api.redis_timeouts import REDIS_TIMEOUTS
 
 logger = logging.getLogger("api.startup_checks")
 
@@ -36,7 +37,7 @@ async def check_redis(settings: Settings) -> None:
     if not settings.redis_url:
         return
     try:
-        client = aioredis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
+        client = aioredis.from_url(settings.redis_url, **REDIS_TIMEOUTS)
         try:
             await client.ping()
         finally:

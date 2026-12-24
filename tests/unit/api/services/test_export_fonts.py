@@ -16,7 +16,6 @@ import pytest
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 
-from api.schemas.calculation import AgreementLevel
 from api.services.export import fonts as fonts_module
 from api.services.export.data import (
     FuzzyTriple,
@@ -35,6 +34,7 @@ from api.services.export.fonts import (
 from api.services.export.labels import ResultLabels, get_labels
 from api.services.export.renderers import PdfResultRenderer
 from api.services.export.theme import ReportTheme, get_palette
+from src.interpreters.agreement_level import AgreementLevel
 
 
 def _export_data() -> ResultExportData:
@@ -48,7 +48,7 @@ def _export_data() -> ResultExportData:
         generated_at=datetime(2026, 9, 8, tzinfo=UTC),
         num_experts=1,
         max_error=5.97,
-        agreement=AgreementLevel.HIGH,
+        agreement=AgreementLevel.MODERATE,
         best_compromise=FuzzyTriple(11.54, 14.19, 17.19),
         arithmetic_mean=FuzzyTriple(10.0, 13.0, 16.0),
         median=FuzzyTriple(12.0, 15.0, 18.0),

@@ -16,7 +16,7 @@ language (see :func:`~api.assistant.agent.generation.user_message`).
 import asyncio
 import contextvars
 import logging
-from collections.abc import AsyncGenerator, Collection
+from collections.abc import AsyncGenerator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
@@ -113,7 +113,9 @@ _ROSTER_FETCH_SECONDS = 5.0
 _CHECK_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="answer-check")
 
 
-def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> NumberCheck:
+def _check_numbers(
+    text: str, grounds: list[str], ctx: AssistantContext, *, cites: bool = True
+) -> NumberCheck:
     """Find the numbers of a text that its grounds do not support, and sort out the copies.
 
     A number is ungrounded when it is unsupported even with every name and unit this turn
@@ -128,13 +130,15 @@ def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> Numb
     :param text: The answer, as written or as shown.
     :param grounds: The texts that support a number.
     :param ctx: The turn's context, with the names and units the model was shown.
+    :param cites: Whether a bracket of numbers in the text is a citation.
     :return: The four lists, which share no number. Each is in order of first appearance,
         except that an ungrounded number the plain scan did not read comes last.
     """
     kinds = [ctx.project_name_copies, ctx.expert_name_copies, ctx.scale_unit_copies]
     shown = [each for kind in kinds for each in kind]
-    unsupported = find_ungrounded_numbers(text, grounds)
-    explained = find_ungrounded_numbers(text, grounds, copies=shown, units=ctx.scale_unit_copies)
+    find = partial(find_ungrounded_numbers, text, grounds, cites=cites)
+    unsupported = find()
+    explained = find(copies=shown, units=ctx.scale_unit_copies)
     left = [number for number in unsupported if number not in explained]
     if not left:
         return NumberCheck(explained, [], [], [])
@@ -150,13 +154,9 @@ def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> Numb
         later = [each for other in kinds[place + 1 :] for each in other]
         here = [each for other in kinds[: place + 1] for each in other]
         covered = (
-            find_ungrounded_numbers(
-                text, grounds, copies=later, kept=here, units=ctx.scale_unit_copies
-            )
-            if later
-            else unsupported
+            find(copies=later, kept=here, units=ctx.scale_unit_copies) if later else unsupported
         )
-        held = numbers_in(each for each in kind if each in repeated)
+        held = numbers_in((each for each in kind if each in repeated), cites)
         placed.append([number for number in left if number in covered and number in held])
         left = [number for number in left if number not in covered]
     named = {number for numbers in placed for number in numbers}
@@ -166,29 +166,43 @@ def _check_numbers(text: str, grounds: list[str], ctx: AssistantContext) -> Numb
     )
 
 
-def _shown_text(text: str, source_numbers: Collection[int] | None) -> str:
+@dataclass(frozen=True)
+class _HiddenSources:
+    """What removing the citations of a turn needs, when sources are hidden.
+
+    :ivar numbers: The source numbers of the turn.
+    :ivar own_texts: The person's own words and the project data the model was shown, whose
+        bracketed names stay in the answer.
+    """
+
+    numbers: frozenset[int]
+    own_texts: tuple[str, ...]
+
+
+def _shown_text(text: str, hidden: _HiddenSources | None) -> str:
     """Return an answer as the client is shown it.
 
     :param text: The answer as the generator wrote it.
-    :param source_numbers: The source numbers of the turn when sources are hidden, else None.
+    :param hidden: What to remove the citations with when sources are hidden, else None.
     :return: The text without invisible characters, references to them and wrapper tags and,
         when sources are hidden, without citations, and without the tags and references that
         removing them joined. Such a joined reference leaves U+FFFD.
     """
     tagless = remove_wrapper_tags(remove_invisible_references(strip_invisible(text)))
-    if source_numbers is not None:
-        tagless = remove_wrapper_tags(remove_citations(tagless, source_numbers))
+    if hidden is not None:
+        cleaned = remove_citations(tagless, hidden.numbers, own_texts=hidden.own_texts)
+        tagless = remove_wrapper_tags(cleaned)
     return remove_invisible_references(tagless, keeps_apart=True)
 
 
-def _is_blank_answer(text: str, source_numbers: Collection[int] | None = None) -> bool:
+def _is_blank_answer(text: str, hidden: _HiddenSources | None = None) -> bool:
     """Tell whether an answer shows nothing, as :func:`_shown_text` reads it.
 
     :param text: The answer as the generator wrote it.
-    :param source_numbers: The source numbers of the turn when sources are hidden, else None.
+    :param hidden: What to remove the citations with when sources are hidden, else None.
     :return: True when what is shown is empty or only blanks.
     """
-    return not _shown_text(text, source_numbers).strip()
+    return not _shown_text(text, hidden).strip()
 
 
 @dataclass(frozen=True)
@@ -211,7 +225,7 @@ class _CheckedAnswer:
 
 def _check_answer(
     generated_text: str,
-    hidden: set[int] | None,
+    hidden: _HiddenSources | None,
     source_numbers: set[int],
     grounds: list[str],
     ctx: AssistantContext,
@@ -222,7 +236,7 @@ def _check_answer(
     it writes nothing that the event loop reads.
 
     :param generated_text: The answer as the generator wrote it.
-    :param hidden: The source numbers of the turn when sources are hidden, else None.
+    :param hidden: What to remove the citations with when sources are hidden, else None.
     :param source_numbers: The source numbers handed out this turn.
     :param grounds: The texts that support a number.
     :param ctx: The turn's context, with the names and units the model was shown.
@@ -234,11 +248,16 @@ def _check_answer(
     citations_valid = check_citations(text, source_numbers)
     unknown = unknown_citations(text, source_numbers)
     shown = _shown_text(generated_text, hidden)
-    numbers = _check_numbers(unlink_citations(text, hidden or ()), grounds, ctx)
-    if shown != text:
-        # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
-        # check also reads the text as shown.
-        numbers = numbers.merge(_check_numbers(shown, grounds, ctx))
+    if hidden is None:
+        numbers = _check_numbers(text, grounds, ctx)
+    else:
+        # A bracket that is still shown is no citation for the reader, so its numbers count.
+        numbers = _check_numbers(shown, grounds, ctx, cites=False)
+        if shown != text:
+            # Removing a citation can join two numbers (``2[1]3`` shows 23), so the number
+            # check also reads the text as written.
+            written = _check_numbers(unlink_citations(text, hidden.numbers), grounds, ctx)
+            numbers = written.merge(numbers)
     return _CheckedAnswer(shown, cited, citations_valid, unknown, numbers)
 
 
@@ -492,7 +511,7 @@ class AssistantService:
                         except CutOffAnswerError:
                             text, tools_used, empty_reason = "", [], "cut_off"
                     text = strip_invisible(text)
-                    if _is_blank_answer(text, self._hidden_numbers(ctx)):
+                    if _is_blank_answer(text, self._hidden_sources(turn)):
                         raise self._empty_answer(mode, empty_reason)
             except TimeoutError:
                 if not deadline.expired():
@@ -553,7 +572,7 @@ class AssistantService:
                 raise self._unavailable(exc, mode) from None
             finally:
                 await items.aclose()
-            generated = self._complete(generated, mode, empty_reason, turn.ctx)
+            generated = self._complete(generated, mode, empty_reason, turn)
             if rest := text.finish():
                 yield rest
             response = await self._finish(turn, generated, ttft_ms=ttft_ms, streamed=True)
@@ -565,14 +584,15 @@ class AssistantService:
     def _citation_filter(self, turn: TurnDraft) -> CitationStreamFilter | None:
         """Build the filter for the streamed text (only the workflow mode has any), if needed.
 
-        The filter is built from the registry before the model is called because the workflow
-        mode registers every source in :meth:`prepare`. The other modes register sources while
+        The filter is built from the registry and the data blocks before the model is called
+        because the workflow mode fills both in :meth:`prepare`. The other modes fill them while
         they run but yield no text, so their answer is cleaned in :meth:`_finish` against the
-        full registry.
+        full registry and every block.
         """
-        if self._settings.assistant_show_sources:
+        hidden = self._hidden_sources(turn)
+        if hidden is None:
             return None
-        return CitationStreamFilter({number for number, _chunk in turn.ctx.sources.numbered()})
+        return CitationStreamFilter(hidden.numbers, own_texts=hidden.own_texts)
 
     async def _next_item(
         self, items: AsyncGenerator[str | Generated], turn: TurnDraft, mode: str
@@ -591,17 +611,32 @@ class AssistantService:
         """Return the time to first token, measured now unless it is known already."""
         return known if known is not None else round((loop.time() - started) * 1000)
 
-    def _hidden_numbers(self, ctx: AssistantContext) -> set[int] | None:
-        """Return the source numbers of the turn when sources are hidden, else None."""
+    def _hidden_sources(self, turn: TurnDraft) -> _HiddenSources | None:
+        """Return what removing the citations needs when sources are hidden, else None.
+
+        The person's own texts are the question, the earlier questions of the kept history, and
+        what the data tools replied, which holds a project's name, description and unit and its
+        experts' names and positions. Documentation excerpts are not among them.
+
+        :param turn: What :meth:`prepare` built.
+        """
         if self._settings.assistant_show_sources:
             return None
-        return {number for number, _chunk in ctx.sources.numbered()}
+        ctx = turn.ctx
+        own_texts = (
+            turn.request.message,
+            *(turn_.content for turn_ in turn.kept if turn_.role == "user"),
+            *ctx.tool_outputs,
+        )
+        return _HiddenSources(
+            frozenset(number for number, _chunk in ctx.sources.numbered()), own_texts
+        )
 
     def _complete(
-        self, generated: Generated | None, mode: str, empty_reason: str, ctx: AssistantContext
+        self, generated: Generated | None, mode: str, empty_reason: str, turn: TurnDraft
     ) -> Generated:
         """Return what the generator produced, or refuse a missing answer or an empty one."""
-        if generated is None or _is_blank_answer(generated.text, self._hidden_numbers(ctx)):
+        if generated is None or _is_blank_answer(generated.text, self._hidden_sources(turn)):
             raise self._empty_answer(mode, empty_reason)
         return generated
 
@@ -641,7 +676,7 @@ class AssistantService:
                 contextvars.copy_context().run,
                 _check_answer,
                 generated.text,
-                self._hidden_numbers(ctx),
+                self._hidden_sources(turn),
                 {source.n for source in sources},
                 grounds,
                 ctx,
@@ -904,8 +939,9 @@ class AssistantService:
             ctx.project_name_copies.extend(project_copies(project))
             ctx.scale_unit_copies.extend(scale_unit_copies(project))
             if result is not None:
-                project_blocks.append(render_context_block([], result))
-                ctx.data_values.extend(result_values(result))
+                scale_width = project.scale_max - project.scale_min
+                project_blocks.append(render_context_block([], result, scale_width))
+                ctx.data_values.extend(result_values(result, scale_width))
             ctx.roster.add(opinions)
             if opinions:
                 project_blocks.append(render_opinions(opinions))

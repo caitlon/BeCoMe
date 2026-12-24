@@ -13,10 +13,8 @@ data and then stored again is a cache, and a cache with no invalidation is a def
 waiting for its next writer.
 """
 
-from dataclasses import dataclass
-
 from api.db.models import Project
-from src.interpreters.likert_interpreter import LikertDecisionInterpreter
+from src.interpreters.likert_interpreter import LikertDecision, LikertDecisionInterpreter
 from src.models.fuzzy_number import FuzzyTriangleNumber
 
 # The agreement scale runs 0 to 100. Constants rather than parameters because nothing in
@@ -26,20 +24,6 @@ LIKERT_SCALE_MIN = 0.0
 LIKERT_SCALE_MAX = 100.0
 
 _INTERPRETER = LikertDecisionInterpreter()
-
-
-@dataclass(frozen=True)
-class LikertVerdict:
-    """The agreement reading of a compromise, for a project measured on that scale.
-
-    :ivar value: Closest Likert point, one of 0, 25, 50, 75, 100
-    :ivar decision: Human-readable text for that point
-    :ivar recommendation: Action sentence for that point
-    """
-
-    value: int
-    decision: str
-    recommendation: str
 
 
 def is_likert_scale(project: Project) -> bool:
@@ -62,7 +46,7 @@ def is_likert_scale(project: Project) -> bool:
 
 def derive_verdict(
     project: Project, lower: float, peak: float, upper: float
-) -> LikertVerdict | None:
+) -> LikertDecision | None:
     """Read the compromise as an agreement verdict, when the project is on that scale.
 
     Takes the three bounds rather than a domain object because every caller has them as
@@ -77,11 +61,6 @@ def derive_verdict(
     if not is_likert_scale(project):
         return None
 
-    decision = _INTERPRETER.interpret(
+    return _INTERPRETER.interpret(
         FuzzyTriangleNumber(lower_bound=lower, peak=peak, upper_bound=upper)
-    )
-    return LikertVerdict(
-        value=decision.likert_value,
-        decision=decision.decision_text,
-        recommendation=decision.recommendation,
     )

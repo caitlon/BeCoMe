@@ -1,34 +1,22 @@
 """Unit tests for the DAST gate: what blocks, what only warns and what the public output holds."""
 
-import importlib.util
 import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 
+from tests.shared.scripts import load_script
+
 ROOT = Path(__file__).resolve().parents[4]
 PROJECT_ID = "6c1f0a52-7f7e-4a5e-9f0e-0d6a3a8f1b11"
 
 
-def _load():
-    """Import the gate by path, since `.github/dast/` is not a package."""
-    spec = importlib.util.spec_from_file_location(
-        "dast_gate", ROOT / ".github" / "dast" / "gate.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["dast_gate"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-gate = _load()
+gate = load_script(".github/dast/gate.py", "dast_gate")
 
 SERVER_ERROR = "schemathesis:not_a_server_error:GET /api/v1/projects"
 STYLE_SRC = "CSP: style-src unsafe-inline"
@@ -235,6 +223,40 @@ def test_ignore_rule_of_the_web_scan_drops_the_style_src_alert_only(run, tool, a
     assert tool_detail["blocking"] == blocking
     assert tool_detail["warnings"] == []
     assert detail["blocking"] == len(blocking)
+
+
+CLIENT_ERROR = "A Client Error response code was returned by the server"
+SERVER_ALERT = "A Server Error response code was returned by the server"
+ERROR_PRINT = f"zap-api:100000:{HEALTH_PRINT}"
+
+
+@pytest.mark.parametrize(
+    ("risk", "name", "blocking", "warnings"),
+    [
+        (0, CLIENT_ERROR, [], []),
+        (1, CLIENT_ERROR, [], [ERROR_PRINT]),
+        (2, CLIENT_ERROR, [ERROR_PRINT], []),
+        (1, SERVER_ALERT, [], [ERROR_PRINT]),
+        (2, SERVER_ALERT, [ERROR_PRINT], []),
+    ],
+    ids=[
+        "client-dropped",
+        "low-client-counted",
+        "medium-client-blocks",
+        "server-counted",
+        "medium-server-blocks",
+    ],
+)
+def test_ignore_rule_of_the_api_scan_drops_the_client_error_alert_only(
+    run, risk, name, blocking, warnings
+):
+    """Plugin 100000 also reports server errors; only an informational client one is by design."""
+    alert = _alert("100000", risk, name=name)
+
+    tool = run(zap_api=_zap_report(alert))["tools"]["zap-api"]
+
+    assert tool["blocking"] == blocking
+    assert tool["warnings"] == warnings
 
 
 def _with(key: str, value: Any, base: dict[str, Any]) -> dict[str, Any]:
@@ -532,7 +554,7 @@ def test_parsers_and_shipped_rules(tmp_path):
     assert gate.open_fingerprints("\n  \n# note\n a \nb\n") == {"a", "b"}
     assert gate.ignored_plugins(rules) == {"10055"}
     assert gate.ignored_plugins(tmp_path / "missing.conf") == set()
-    assert gate.ignored_plugins(dast / "rules-api.conf") == {"10062"}
+    assert gate.ignored_plugins(dast / "rules-api.conf") == {"10062", "100000"}
     assert gate.ignored_plugins(dast / "rules-web.conf") == {"10055"}
 
 

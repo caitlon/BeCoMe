@@ -1,12 +1,11 @@
 """BeCoMe calculation schemas."""
 
-from datetime import datetime
-from enum import StrEnum
 from typing import Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from api.schemas.validators import validate_fuzzy_constraints
+from src.interpreters.agreement_level import AgreementLevel
 from src.models.fuzzy_number import FuzzyTriangleNumber, triangular_centroid
 
 
@@ -85,14 +84,6 @@ class CalculateResponse(BaseModel):
     num_experts: int
 
 
-class AgreementLevel(StrEnum):
-    """How closely the mean and the median of a panel landed together."""
-
-    HIGH = "high"
-    MODERATE = "moderate"
-    LOW = "low"
-
-
 class CalculationResultResponse(CalculateResponse):
     """BeCoMe calculation result for a project.
 
@@ -105,4 +96,4 @@ class CalculationResultResponse(CalculateResponse):
     likert_value: int | None = Field(None, ge=0, le=100)
     likert_decision: str | None = None
     likert_recommendation: str | None = None
-    calculated_at: datetime
+    calculated_at: AwareDatetime = Field(..., description="Since when these numbers hold")

@@ -4,14 +4,12 @@ import logging
 import re
 import unicodedata
 from time import perf_counter
-from uuid import UUID
-
-from sqlmodel import select
 
 from api.db.models import CalculationResult, Project, User
 from api.db.utils import utc_now
 from api.services.agreement_level import derive_agreement
 from api.services.base import BaseService
+from api.services.calculation_service import CalculationService
 from api.services.export.data import (
     ExportedFile,
     ExportFormat,
@@ -56,7 +54,7 @@ class ResultExportService(BaseService):
             without having to ask.
         :return: The rendered file, or None when the project has no result.
         """
-        result = self._get_result(project.id)
+        result = CalculationService(self._session).get_result(project.id)
         if result is None:
             return None
         start = perf_counter()
@@ -75,11 +73,6 @@ class ResultExportService(BaseService):
             },
         )
         return ExportedFile(content=content, media_type=renderer.media_type, filename=filename)
-
-    def _get_result(self, project_id: UUID) -> CalculationResult | None:
-        """Load the cached calculation result for a project, if any."""
-        statement = select(CalculationResult).where(CalculationResult.project_id == project_id)
-        return self._session.exec(statement).first()
 
     def _assemble(self, project: Project, result: CalculationResult) -> ResultExportData:
         """Build the render-ready data structure from ORM rows."""
@@ -121,8 +114,8 @@ class ResultExportService(BaseService):
                 result.arithmetic_mean_upper,
             ),
             median=FuzzyTriple(result.median_lower, result.median_peak, result.median_upper),
-            likert_value=verdict.value if verdict else None,
-            likert_decision=verdict.decision if verdict else None,
+            likert_value=verdict.likert_value if verdict else None,
+            likert_decision=verdict.decision_text if verdict else None,
             opinions=rows,
         )
 

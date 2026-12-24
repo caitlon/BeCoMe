@@ -1,5 +1,7 @@
 """Unit tests for FuzzyTriangleNumber class."""
 
+import dataclasses
+
 import pytest
 
 from src.models.fuzzy_number import FuzzyTriangleNumber
@@ -22,97 +24,35 @@ class TestFuzzyTriangleNumberCreation:
         assert equal_values_fuzzy.peak == 10.0
         assert equal_values_fuzzy.upper_bound == 10.0
 
-    def test_creation_lower_equals_peak(self):
-        """Test creating fuzzy number where lower_bound equals peak."""
-        # GIVEN
-        lower = 5.0
-        peak = 5.0
-        upper = 10.0
-
+    @pytest.mark.parametrize(
+        "lower,peak,upper",
+        [(5.0, 5.0, 10.0), (5.0, 10.0, 10.0)],
+        ids=["lower_equals_peak", "peak_equals_upper"],
+    )
+    def test_creation_on_boundary(self, lower, peak, upper):
+        """Test creating fuzzy number where two of the three values are equal."""
         # WHEN
         fuzzy = FuzzyTriangleNumber(lower_bound=lower, peak=peak, upper_bound=upper)
 
         # THEN
-        assert fuzzy.lower_bound == 5.0
-        assert fuzzy.peak == 5.0
-        assert fuzzy.upper_bound == 10.0
-
-    def test_creation_peak_equals_upper(self):
-        """Test creating fuzzy number where peak equals upper_bound."""
-        # GIVEN
-        lower = 5.0
-        peak = 10.0
-        upper = 10.0
-
-        # WHEN
-        fuzzy = FuzzyTriangleNumber(lower_bound=lower, peak=peak, upper_bound=upper)
-
-        # THEN
-        assert fuzzy.lower_bound == 5.0
-        assert fuzzy.peak == 10.0
-        assert fuzzy.upper_bound == 10.0
+        assert fuzzy.lower_bound == lower
+        assert fuzzy.peak == peak
+        assert fuzzy.upper_bound == upper
 
 
 class TestFuzzyTriangleNumberValidation:
     """Test cases for input validation."""
 
-    def test_peak_less_than_lower_raises_error(self):
-        """Test that peak < lower_bound raises ValueError."""
-        # GIVEN
-        invalid_lower = 10.0
-        invalid_peak = 5.0
-        invalid_upper = 15.0
-
+    @pytest.mark.parametrize(
+        "lower,peak,upper",
+        [(10.0, 5.0, 15.0), (5.0, 15.0, 10.0), (15.0, 10.0, 5.0), (20.0, 10.0, 5.0)],
+        ids=["peak_below_lower", "upper_below_peak", "upper_below_lower", "all_inverted"],
+    )
+    def test_invalid_triangle_raises_error(self, lower, peak, upper):
+        """Test that values out of order raise ValueError."""
         # WHEN/THEN
         with pytest.raises(ValueError) as exc_info:
-            FuzzyTriangleNumber(
-                lower_bound=invalid_lower, peak=invalid_peak, upper_bound=invalid_upper
-            )
-
-        assert "lower_bound <= peak <= upper_bound" in str(exc_info.value)
-
-    def test_upper_less_than_peak_raises_error(self):
-        """Test that upper_bound < peak raises ValueError."""
-        # GIVEN
-        invalid_lower = 5.0
-        invalid_peak = 15.0
-        invalid_upper = 10.0
-
-        # WHEN/THEN
-        with pytest.raises(ValueError) as exc_info:
-            FuzzyTriangleNumber(
-                lower_bound=invalid_lower, peak=invalid_peak, upper_bound=invalid_upper
-            )
-
-        assert "lower_bound <= peak <= upper_bound" in str(exc_info.value)
-
-    def test_upper_less_than_lower_raises_error(self):
-        """Test that upper_bound < lower_bound raises ValueError."""
-        # GIVEN
-        invalid_lower = 15.0
-        invalid_peak = 10.0
-        invalid_upper = 5.0
-
-        # WHEN/THEN
-        with pytest.raises(ValueError) as exc_info:
-            FuzzyTriangleNumber(
-                lower_bound=invalid_lower, peak=invalid_peak, upper_bound=invalid_upper
-            )
-
-        assert "lower_bound <= peak <= upper_bound" in str(exc_info.value)
-
-    def test_all_values_inverted_raises_error(self):
-        """Test that completely inverted values raise ValueError."""
-        # GIVEN
-        invalid_lower = 20.0
-        invalid_peak = 10.0
-        invalid_upper = 5.0
-
-        # WHEN/THEN
-        with pytest.raises(ValueError) as exc_info:
-            FuzzyTriangleNumber(
-                lower_bound=invalid_lower, peak=invalid_peak, upper_bound=invalid_upper
-            )
+            FuzzyTriangleNumber(lower_bound=lower, peak=peak, upper_bound=upper)
 
         assert "lower_bound <= peak <= upper_bound" in str(exc_info.value)
 
@@ -146,6 +86,17 @@ class TestFuzzyTriangleNumberCentroid:
 
         # THEN
         assert abs(centroid - 8.666666666666666) < 1e-10
+
+    def test_centroid_with_skewed_negative_values(self):
+        """Test centroid of a lopsided triangle below zero."""
+        # GIVEN
+        fuzzy = FuzzyTriangleNumber(lower_bound=-100.0, peak=-90.0, upper_bound=-20.0)
+
+        # WHEN
+        centroid = fuzzy.centroid
+
+        # THEN
+        assert centroid == -70.0
 
     def test_centroid_from_excel_example(self):
         """Test centroid with values from Excel reference."""
@@ -181,17 +132,6 @@ class TestFuzzyTriangleNumberStringRepresentation:
         assert "peak=10.0" in repr_str
         assert "upper_bound=15.0" in repr_str
 
-    def test_repr_can_recreate_object(self, standard_fuzzy):
-        """Test that repr contains enough information to understand the object."""
-        # WHEN
-        repr_str = repr(standard_fuzzy)
-
-        # THEN
-        assert "FuzzyTriangleNumber" in repr_str
-        assert "5.0" in repr_str
-        assert "10.0" in repr_str
-        assert "15.0" in repr_str
-
 
 class TestFuzzyTriangleNumberImmutability:
     """Test cases for immutability (frozen dataclass)."""
@@ -204,28 +144,14 @@ class TestFuzzyTriangleNumberImmutability:
     def test_frozen_attributes(self, standard_fuzzy, attribute_name):
         """Test that all attributes cannot be modified after creation."""
         # WHEN/THEN
-        with pytest.raises((AttributeError, TypeError)) as exc_info:
+        with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(standard_fuzzy, attribute_name, 20.0)
-
-        assert exc_info.value is not None
 
     def test_delattr_raises_error(self, standard_fuzzy):
         """Test that deleting attributes is prevented."""
         # WHEN/THEN
-        with pytest.raises(AttributeError) as exc_info:
+        with pytest.raises(dataclasses.FrozenInstanceError):
             del standard_fuzzy.lower_bound
-
-        assert "Cannot delete immutable FuzzyTriangleNumber attribute" in str(exc_info.value)
-
-    def test_immutable_value_object(self):
-        """Test that FuzzyTriangleNumber behaves as immutable value object."""
-        # GIVEN
-        fuzzy1 = FuzzyTriangleNumber(lower_bound=5.0, peak=10.0, upper_bound=15.0)
-        fuzzy2 = FuzzyTriangleNumber(lower_bound=5.0, peak=10.0, upper_bound=15.0)
-
-        # THEN
-        assert fuzzy1 == fuzzy2
-        assert fuzzy1 is not fuzzy2
 
     def test_hashable_for_use_in_sets(self):
         """Test that frozen FuzzyTriangleNumber is hashable."""

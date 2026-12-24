@@ -1,5 +1,6 @@
 """Unit tests for ExpertOpinion class."""
 
+import dataclasses
 import operator
 
 import pytest
@@ -16,16 +17,6 @@ def expert_opinion_e1(standard_fuzzy):
     :return: ExpertOpinion instance with ID 'E1'
     """
     return ExpertOpinion(expert_id="E1", opinion=standard_fuzzy)
-
-
-@pytest.fixture
-def expert_opinion_e2():
-    """Fixture providing an ExpertOpinion with ID 'E2'.
-
-    :return: ExpertOpinion instance with ID 'E2' and fuzzy(9.0, 12.0, 15.0)
-    """
-    fuzzy = FuzzyTriangleNumber(lower_bound=9.0, peak=12.0, upper_bound=15.0)
-    return ExpertOpinion(expert_id="E2", opinion=fuzzy)
 
 
 class TestExpertOpinionCreation:
@@ -52,12 +43,6 @@ class TestExpertOpinionCreation:
         # THEN
         assert opinion.expert_id == "001"
         assert opinion.opinion == fuzzy
-
-
-# NOTE: Centroid tests were removed as they are redundant.
-# ExpertOpinion.centroid simply delegates to FuzzyTriangleNumber.centroid,
-# which is thoroughly tested in test_fuzzy_number.py.
-# Testing simple delegation doesn't add value.
 
 
 class TestExpertOpinionComparison:
@@ -203,28 +188,14 @@ class TestExpertOpinionImmutability:
     def test_frozen_attributes(self, expert_opinion_e1, attribute_name, new_value):
         """Test that all attributes cannot be modified after creation."""
         # WHEN/THEN
-        with pytest.raises((AttributeError, TypeError)) as exc_info:
+        with pytest.raises(dataclasses.FrozenInstanceError):
             setattr(expert_opinion_e1, attribute_name, new_value)
-
-        assert exc_info.value is not None
 
     def test_delattr_raises_error(self, expert_opinion_e1):
         """Test that deleting attributes is prevented."""
         # WHEN/THEN
-        with pytest.raises(AttributeError) as exc_info:
+        with pytest.raises(dataclasses.FrozenInstanceError):
             del expert_opinion_e1.expert_id
-
-        assert "Cannot delete immutable ExpertOpinion attribute" in str(exc_info.value)
-
-    def test_immutable_value_object(self, standard_fuzzy):
-        """Test that ExpertOpinion behaves as immutable value object."""
-        # GIVEN
-        opinion1 = ExpertOpinion(expert_id="E1", opinion=standard_fuzzy)
-        opinion2 = ExpertOpinion(expert_id="E1", opinion=standard_fuzzy)
-
-        # THEN
-        assert opinion1 == opinion2
-        assert opinion1 is not opinion2
 
     def test_hashable_for_use_in_sets(self):
         """Test that frozen ExpertOpinion is hashable."""

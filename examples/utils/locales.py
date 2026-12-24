@@ -60,7 +60,7 @@ EN_FORMATTING = FormattingLabels(
     not_available_label="N/A",
 )
 
-EN_ANALYSIS = AnalysisLabels(good="good", moderate="moderate", low="low")
+EN_ANALYSIS = AnalysisLabels(high="high", moderate="moderate", low="low")
 
 # ---------------------------------------------------------------------------
 # Czech
@@ -119,4 +119,4 @@ CS_FORMATTING = FormattingLabels(
     not_available_label="Nedostupné",
 )
 
-CS_ANALYSIS = AnalysisLabels(good="vysoká", moderate="střední", low="nízká")
+CS_ANALYSIS = AnalysisLabels(high="vysoká", moderate="střední", low="nízká")

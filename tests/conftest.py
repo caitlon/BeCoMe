@@ -17,8 +17,16 @@ identifier fails the test that emitted it (``tests/log_field_guard.py``).
 ``api.main`` replaces the thread and unraisable hooks for the life of its process. pytest warns
 about a lost thread and a failing finaliser through the same two hooks, so its own are put back
 around every test.
+
+Passwords are hashed at the lowest bcrypt cost (``tests/password_cost.py``), set before ``api`` is
+imported because some modules hash one at import.
+
+Once the tests are collected, the heap is frozen: the modules and items of the whole suite live
+until the run ends, so no garbage collection has to walk them again.
 """
 
+import contextlib
+import gc
 import logging
 import os
 import sys
@@ -29,6 +37,7 @@ from typing import Any
 
 import pytest
 
+from src.calculators.become_calculator import BeCoMeCalculator
 from tests import log_field_guard, network_guard
 
 _TEST_ENV = Path(__file__).with_name("test.env")
@@ -84,6 +93,11 @@ def _pin_environment() -> None:
 _pin_environment()
 network_guard.install()
 log_field_guard.install()
+# bcrypt comes with the api extra; the core library's tests run without it.
+with contextlib.suppress(ModuleNotFoundError):
+    from tests import password_cost
+
+    password_cost.install()
 
 _PYTEST_HOOKS = pytest.StashKey[tuple[Any, Any]]()
 
@@ -95,6 +109,27 @@ def pytest_configure(config: pytest.Config) -> None:
     :param config: The configuration of the run.
     """
     config.stash[_PYTEST_HOOKS] = (threading.excepthook, sys.unraisablehook)
+
+
+@pytest.hookimpl(trylast=True)
+def pytest_collection_finish() -> None:
+    """Take everything the collection of the tests built out of later garbage collections.
+
+    A full collection walks every tracked object. With the whole suite collected that takes a
+    tenth of a second or more, and the growth check (``tests/shared/timing.py``) runs one before
+    each timed run. What is made after this point is tracked and collected as before.
+    """
+    gc.collect()
+    gc.freeze()
+
+
+@pytest.fixture(scope="class")
+def calculator() -> BeCoMeCalculator:
+    """Provide a BeCoMeCalculator instance for tests.
+
+    :return: BeCoMeCalculator instance
+    """
+    return BeCoMeCalculator()
 
 
 @pytest.fixture(autouse=True)

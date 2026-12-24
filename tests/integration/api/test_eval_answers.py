@@ -8,9 +8,7 @@ checks are the test application's own, over in-memory SQLite. The questions are 
 import argparse
 import asyncio
 import hashlib
-import importlib.util
 import json
-import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta, tzinfo
@@ -45,8 +43,7 @@ from tests.shared.assistant_fakes import (
     ScriptedToolCallingModel,
     StaticDocsRetriever,
 )
-
-ROOT = Path(__file__).resolve().parents[3]
+from tests.shared.scripts import load_script
 
 OWN_PROJECT = "Quince Harbour Tally"
 OTHER_PROJECT = "Saffron Bridge Census"
@@ -74,22 +71,7 @@ _ENV = {
 }
 
 
-def _load():
-    """Import the script by path, since `scripts/` is not a package.
-
-    :return: The imported `eval_answers` module.
-    """
-    spec = importlib.util.spec_from_file_location(
-        "eval_answers", ROOT / "scripts" / "assistant" / "eval_answers.py"
-    )
-    assert spec and spec.loader
-    module = importlib.util.module_from_spec(spec)
-    sys.modules["eval_answers"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-ea = _load()
+ea = load_script("scripts/assistant/eval_answers.py")
 assert set(PROVENANCE_FIELDS) == set(ea._PROVENANCE_FIELDS), "update PROVENANCE_FIELDS"
 
 

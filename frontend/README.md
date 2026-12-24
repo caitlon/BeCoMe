@@ -212,6 +212,9 @@ The error screen with its reload button appears instead in these cases:
 
 For a page, Sentry gets an event only when the error screen appears.
 
+The sign-in page loads the chunk of the projects page ahead, once its form is on screen. A failure of
+that load is ignored, and `lazyPage` asks for the chunk again when the page is opened.
+
 Only pages reload the document. A chunk that belongs to no navigation must not, because the person is
 still on the page and may be typing. The assistant's chunks use `retriedChunk`
 (`src/lib/retried-chunk.ts`) instead. A chunk that failed to load leaves its button, card or section
@@ -373,11 +376,12 @@ The projects in `playwright.config.ts`:
   the tracked images in `docs/user/img/`, so name the project with `--project=` and do not
   rely on a bare `npm run test:e2e`.
 
-`e2e/page-chunk.spec.ts` is the one spec that does not use the dev server, which has no chunks. It
-builds the app into a temporary folder, once per browser, and serves that build (`e2e/built-app.ts`).
-It needs no API:
+`e2e/page-chunk.spec.ts` and `e2e/turnstile.spec.ts` do not use the dev server: the first needs
+chunks, which the dev server does not make, and the second a build with a Turnstile site key. Each
+builds the app into a temporary folder, once per browser, and serves that build
+(`e2e/built-app.ts`). Neither needs an API:
 ```bash
-npx playwright test page-chunk
+npx playwright test page-chunk turnstile
 ```
 
 CI repeats a failed test up to two times. A functional or `wcag-audit` test that passes only on a

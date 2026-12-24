@@ -46,6 +46,8 @@ _SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS", "TRACE"})
 _AUTH_PREFIX = "/api/v1/auth/"
 _CSRF_PROTECTED_AUTH_PATHS = frozenset({"/api/v1/auth/logout"})
 
+CSRF_REFUSED_DETAIL = "CSRF token missing or invalid"
+
 
 def _csrf_exempt(path: str) -> bool:
     """Return whether a path is a pre-session auth endpoint exempt from the CSRF check."""
@@ -101,5 +103,5 @@ class CSRFMiddleware(BaseHTTPMiddleware):
         )
         return JSONResponse(
             status_code=status.HTTP_403_FORBIDDEN,
-            content={"detail": "CSRF token missing or invalid", "code": CSRF_INVALID_CODE},
+            content={"detail": CSRF_REFUSED_DETAIL, "code": CSRF_INVALID_CODE},
         )

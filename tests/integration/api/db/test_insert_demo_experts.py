@@ -10,27 +10,11 @@ proves about the migration. If the two ever drift, every test that calls this he
 would otherwise go on validating a pool shape production does not have.
 """
 
-import pytest
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, create_engine, select
+from sqlmodel import select
 
 from api.data.example_project import EXAMPLE_EXPERTS
 from api.db.models import User
 from tests.shared.helpers import insert_demo_experts
-
-
-@pytest.fixture
-def session():
-    """In-memory SQLite session with all tables created."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as db_session:
-        yield db_session
-    engine.dispose()
 
 
 class TestInsertDemoExperts:

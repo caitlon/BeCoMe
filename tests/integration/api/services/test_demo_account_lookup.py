@@ -9,12 +9,11 @@ address, and all four go through one helper so a fifth cannot forget.
 """
 
 import pytest
-from sqlalchemy.pool import StaticPool
-from sqlmodel import Session, SQLModel, col, create_engine, select
+from sqlmodel import col, select
 
 from api.auth.password import hash_password
 from api.data.example_project import EXAMPLE_EXPERTS
-from api.db.models import Project, User
+from api.db.models import User
 from api.exceptions import UserNotFoundForInvitationError
 from api.services.email_verification_service import EmailVerificationService
 from api.services.invitation_service import InvitationService
@@ -22,34 +21,26 @@ from api.services.password_reset_service import PasswordResetService
 from api.services.query_helpers import select_account_by_email
 from api.services.registration_service import RegistrationService
 from api.services.user_service import UserService
-from tests.shared.helpers import insert_demo_experts
+from tests.shared.helpers import add_project, insert_demo_experts
 
 DEMO_EMAIL = EXAMPLE_EXPERTS[0].email
 REAL_EMAIL = "real.person@example.com"
 
 
 @pytest.fixture
-def session():
+def session(session):
     """In-memory SQLite session holding the demo pool and one real account."""
-    engine = create_engine(
-        "sqlite:///:memory:",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    SQLModel.metadata.create_all(engine)
-    with Session(engine) as db_session:
-        insert_demo_experts(db_session)
-        db_session.add(
-            User(
-                email=REAL_EMAIL,
-                hashed_password=hash_password("RealPassword1!"),
-                first_name="Real",
-                last_name="Person",
-            )
+    insert_demo_experts(session)
+    session.add(
+        User(
+            email=REAL_EMAIL,
+            hashed_password=hash_password("RealPassword1!"),
+            first_name="Real",
+            last_name="Person",
         )
-        db_session.commit()
-        yield db_session
-    engine.dispose()
+    )
+    session.commit()
+    return session
 
 
 class TestUserServiceLookup:
@@ -86,8 +77,7 @@ class TestInvitationLookup:
         """Inviting a demo expert fails the way an unknown address fails."""
         # GIVEN
         owner = session.exec(select(User).where(User.email == REAL_EMAIL)).first()
-        project = Project(name="Real project", admin_id=owner.id)
-        session.add(project)
+        project = add_project(session, owner, name="Real project")
         session.commit()
         session.refresh(project)
         service = InvitationService(session)
@@ -121,7 +111,10 @@ class TestVerificationLookup:
 
     def test_demo_account_is_not_pending(self, session):
         """Resending an activation link to a demo address finds nothing to resend."""
-        # GIVEN
+        # GIVEN a demo account that only the lookup can refuse, since it is not verified
+        demo = session.exec(select(User).where(User.email == DEMO_EMAIL)).one()
+        demo.email_verified_at = None
+        session.commit()
         service = EmailVerificationService(session)
 
         # WHEN
@@ -132,17 +125,7 @@ class TestVerificationLookup:
 
 
 class TestSelectAccountByEmailHelper:
-    """select_account_by_email itself, the one statement all four call sites share.
-
-    ``test_demo_account_is_not_pending`` above exercises this helper only by
-    accident: a demo account is inserted already verified, so
-    ``find_unverified_account`` returns None from its own already-verified branch
-    before the helper's exclusion is ever consulted. Reverting
-    ``EmailVerificationService._get_user_by_email`` to an inline query that skips
-    the ``is_demo`` filter would leave that test green. Driving the helper
-    directly closes that gap for all four call sites at once, since none of them
-    do anything but pass its result through.
-    """
+    """select_account_by_email itself, the one statement all four call sites share."""
 
     def test_demo_address_yields_nothing_and_real_address_is_found(self, session):
         """The exclusion sits in the statement, not in any one caller."""
