@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -9,6 +10,14 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { Member, Opinion } from "@/types/api";
 import { formatDate } from "@/lib/formatDate";
 import { fullName, initials } from "@/lib/names";
@@ -26,6 +35,7 @@ export const MemberProfileDialog = ({
 }: MemberProfileDialogProps) => {
   const { t, i18n } = useTranslation("projects");
   const { t: tCommon } = useTranslation();
+  const opinionLabelId = useId();
 
   if (!member) return null;
 
@@ -68,33 +78,28 @@ export const MemberProfileDialog = ({
           )}
 
           <div>
-            <p className="text-sm text-muted-foreground mb-2">
+            <p id={opinionLabelId} className="text-sm text-muted-foreground mb-2">
               {t("memberProfile.opinion")}
             </p>
             {opinion ? (
-              <>
-                <span className="sr-only">
-                  {tCommon("a11y.opinionValues", {
-                    lower: opinion.lower_bound.toFixed(2),
-                    peak: opinion.peak.toFixed(2),
-                    upper: opinion.upper_bound.toFixed(2),
-                    centroid: opinion.centroid.toFixed(2),
-                  })}
-                </span>
-                <div className="grid grid-cols-4 gap-3 text-center" aria-hidden="true">
-                  {[
-                    { label: tCommon("fuzzy.lower"), value: opinion.lower_bound },
-                    { label: tCommon("fuzzy.peak"), value: opinion.peak },
-                    { label: tCommon("fuzzy.upper"), value: opinion.upper_bound },
-                    { label: tCommon("fuzzy.centroid"), value: opinion.centroid },
-                  ].map(({ label, value }) => (
-                    <div key={label}>
-                      <div className="text-xs text-muted-foreground">{label}</div>
-                      <div className="font-mono font-medium">{value.toFixed(2)}</div>
-                    </div>
-                  ))}
-                </div>
-              </>
+              <Table aria-labelledby={opinionLabelId}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="text-center">{tCommon("fuzzy.lower")}</TableHead>
+                    <TableHead className="text-center">{tCommon("fuzzy.peak")}</TableHead>
+                    <TableHead className="text-center">{tCommon("fuzzy.upper")}</TableHead>
+                    <TableHead className="text-center">{tCommon("fuzzy.centroid")}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  <TableRow>
+                    <TableCell className="text-center font-mono">{opinion.lower_bound.toFixed(2)}</TableCell>
+                    <TableCell className="text-center font-mono">{opinion.peak.toFixed(2)}</TableCell>
+                    <TableCell className="text-center font-mono">{opinion.upper_bound.toFixed(2)}</TableCell>
+                    <TableCell className="text-center font-mono font-medium">{opinion.centroid.toFixed(2)}</TableCell>
+                  </TableRow>
+                </TableBody>
+              </Table>
             ) : (
               <p className="text-sm text-muted-foreground italic">
                 {t("memberProfile.noOpinion")}
