@@ -94,6 +94,9 @@
   --color-card: hsl(var(--card));
   --color-card-foreground: hsl(var(--card-foreground));
 
+  --color-inverse: hsl(var(--inverse));
+  --color-inverse-foreground: hsl(var(--inverse-foreground));
+
   --color-success: hsl(var(--success));
   --color-success-foreground: hsl(var(--success-foreground));
 
@@ -229,6 +232,10 @@
     --primary: 0 0% 0%;
     --primary-foreground: 0 0% 100%;
     
+    /* Inverse: the one band or card of a page that stands out. Black here, a raised grey in the dark theme. */
+    --inverse: 0 0% 0%;
+    --inverse-foreground: 0 0% 100%;
+    
     /* Secondary: Light Gray */
     --secondary: 0 0% 96%;
     --secondary-foreground: 0 0% 10%;
@@ -290,6 +297,9 @@
     
     --primary: 0 0% 100%;
     --primary-foreground: 0 0% 0%;
+    
+    --inverse: 0 0% 15%;
+    --inverse-foreground: 0 0% 98%;
     
     --secondary: 0 0% 15%;
     --secondary-foreground: 0 0% 98%;

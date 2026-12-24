@@ -205,10 +205,10 @@ const Landing = () => {
       </section>
 
       {/* CTA Section */}
-      <section className="relative py-16 md:py-24 bg-primary text-primary-foreground overflow-hidden">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-1/3 h-px bg-gradient-to-r from-transparent via-primary-foreground/20 to-transparent" aria-hidden="true" />
-        <div className="absolute top-10 left-10 w-32 h-32 rounded-full bg-primary-foreground/5 blur-2xl" aria-hidden="true" />
-        <div className="absolute bottom-10 right-10 w-40 h-40 rounded-full bg-primary-foreground/5 blur-2xl" aria-hidden="true" />
+      <section className="relative py-16 md:py-24 bg-inverse text-inverse-foreground overflow-hidden">
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-1/3 h-px bg-gradient-to-r from-transparent via-inverse-foreground/20 to-transparent" aria-hidden="true" />
+        <div className="absolute top-10 left-10 w-32 h-32 rounded-full bg-inverse-foreground/5 blur-2xl" aria-hidden="true" />
+        <div className="absolute bottom-10 right-10 w-40 h-40 rounded-full bg-inverse-foreground/5 blur-2xl" aria-hidden="true" />
         <div className="container mx-auto px-6">
           <motion.div
             className="max-w-2xl mx-auto text-center"
@@ -220,8 +220,8 @@ const Landing = () => {
             <h2 className="text-section-title-lg mb-6">
               {t("cta.title")}
             </h2>
-            <p className="text-primary-foreground/80 mb-8">{t("cta.subtitle")}</p>
-            <Button variant="secondary" size="lg" className="group gap-2 shadow-md hover:shadow-xl hover:scale-[1.03] transition-all duration-300" asChild>
+            <p className="text-inverse-foreground/80 mb-8">{t("cta.subtitle")}</p>
+            <Button variant="inverse" size="lg" className="group gap-2 shadow-md hover:shadow-xl hover:scale-[1.03] transition-all duration-300" asChild>
               <Link to={isAuthenticated ? "/projects" : "/register"}>
                 {isAuthenticated ? t("hero.goToProjects") : t("cta.button")}
                 <ArrowRight className="icon-sm transition-transform duration-300 group-hover:translate-x-1" />

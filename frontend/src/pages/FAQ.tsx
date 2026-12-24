@@ -120,24 +120,19 @@ const FAQ = () => {
       </section>
 
       {/* CTA Section */}
-      <section className="py-16 bg-primary text-primary-foreground">
+      <section className="py-16 bg-inverse text-inverse-foreground">
         <div className="container mx-auto px-6 text-center">
           <h2 className="text-section-title mb-4">
             {t("cta.title")}
           </h2>
-          <p className="text-primary-foreground/80 mb-8 max-w-xl mx-auto">
+          <p className="text-inverse-foreground/80 mb-8 max-w-xl mx-auto">
             {t("cta.subtitle")}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button variant="secondary" size="lg" asChild>
+            <Button variant="inverse" size="lg" asChild>
               <Link to="/docs">{t("cta.viewDocs")}</Link>
             </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              className="gap-2 bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10"
-              asChild
-            >
+            <Button variant="inverseOutline" size="lg" asChild>
               <a
                 href="https://github.com/caitlon/BeCoMe/issues/new"
                 target="_blank"

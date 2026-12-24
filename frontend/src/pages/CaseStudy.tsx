@@ -230,7 +230,7 @@ const CaseStudy = () => {
                 transition={{ delay: 0.2, duration: 0.5 }}
                 className="sticky top-24"
               >
-                <Card className="bg-primary text-primary-foreground">
+                <Card className="bg-inverse text-inverse-foreground">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
                       <BarChart3 className="icon-md" />
