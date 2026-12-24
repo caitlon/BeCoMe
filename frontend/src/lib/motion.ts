@@ -20,7 +20,7 @@ export const fadeInUpAfter = (delay: number) => ({
 
 /**
  * The same fade, played once when the element scrolls into view. The delay would hold back a
- * `whileHover` on the same element too, so the lift of a card is CSS.
+ * `whileHover` on the same element too, so a card revealed this way lifts with CSS.
  */
 export const revealInView = (delay = 0) => ({
   initial: fadeInUp.initial,
