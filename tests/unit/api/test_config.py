@@ -574,13 +574,24 @@ class TestProductionInvariants:
             "[::1]",
             "[0:0:0:0:0:0:0:1]",
             "[::ffff:127.0.0.1]",
+            "app.localhost",
+            "127.1",
+            "127.0.1",
+            "2130706433",
+            "0x7f000001",
+            "0177.0.0.1",
+            "0.0.0.0",  # noqa: S104 - the value under test
+            "0",
+            "[::]",
+            "[::ffff:0.0.0.0]",
         ],
     )
     def test_rejects_localhost_and_loopback_addresses_in_production(
         self, monkeypatch, tmp_path, setting, host
     ):
         """
-        GIVEN a production profile where one setting has localhost or a loopback address as its host
+        GIVEN a production profile where one setting has a localhost name, a loopback address or
+              the unspecified address as its host
         WHEN Settings is constructed
         THEN validation fails and names that setting
         """
@@ -592,6 +603,29 @@ class TestProductionInvariants:
         # WHEN/THEN
         with pytest.raises(ValidationError, match=f"{setting} must"):
             Settings()
+
+    @pytest.mark.parametrize("setting", ["cors_origins", "frontend_base_url"])
+    @pytest.mark.parametrize(
+        "host", ["8.8.8.8", "example.com", "localhost.example.com", "notlocalhost"]
+    )
+    def test_accepts_a_remote_host_in_production(self, monkeypatch, tmp_path, setting, host):
+        """
+        GIVEN a production profile where one setting has a remote host, some of them spelled
+              close to a localhost name
+        WHEN Settings is constructed
+        THEN it is valid
+        """
+        # GIVEN
+        url = f"https://{host}"
+        value = [url] if setting == "cors_origins" else url
+        set_prod_env(monkeypatch, tmp_path)
+        monkeypatch.setenv(setting.upper(), json.dumps(value) if setting == "cors_origins" else url)
+
+        # WHEN
+        settings = Settings()
+
+        # THEN
+        assert getattr(settings, setting) == value
 
     def test_rejects_a_cors_origin_without_a_host_in_production(self, monkeypatch, tmp_path):
         """
