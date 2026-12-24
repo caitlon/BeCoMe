@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -31,6 +31,12 @@ const Login = () => {
   const { t: tCommon } = useTranslation();
   const { login } = useAuth();
   useDocumentTitle(tCommon("pageTitle.login"));
+
+  // The page that usually follows a sign-in, fetched while the form is being filled in. A failure is
+  // left to the router's lazy page, which asks for the chunk again (lib/lazy-page.ts).
+  useEffect(() => {
+    import("./Projects").catch(() => {});
+  }, []);
 
   // Set on a 403 (account not verified yet); carries the credentials the user
   // just typed so the resend control below does not have to ask again.
