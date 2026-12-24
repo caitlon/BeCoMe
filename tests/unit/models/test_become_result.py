@@ -84,8 +84,7 @@ class TestBeCoMeResultStringRepresentation:
         str_repr = str(result)
 
         # THEN
-        assert "5 experts" in str_repr
-        assert "odd" in str_repr
+        assert "(5 experts, odd)" in str_repr
         assert "Best Compromise" in str_repr
         assert "Arithmetic Mean" in str_repr
         assert "Median" in str_repr
@@ -107,8 +106,7 @@ class TestBeCoMeResultStringRepresentation:
         str_repr = str(result)
 
         # THEN
-        assert "4 experts" in str_repr
-        assert "even" in str_repr
+        assert "(4 experts, even)" in str_repr
         assert "0.0" in str_repr
 
     def test_str_representation_contains_fuzzy_numbers(self):
