@@ -8,7 +8,7 @@ never expose password material.
 
 from typing import TYPE_CHECKING
 
-from pydantic import AwareDatetime, BaseModel
+from pydantic import AwareDatetime, BaseModel, Field
 
 from api.schemas.calculation import FuzzyNumberOutput
 from api.utils.photo_links import build_photo_url
@@ -82,7 +82,7 @@ class ExportResult(BaseModel):
     num_experts: int
     likert_value: int | None = None
     likert_decision: str | None = None
-    calculated_at: AwareDatetime
+    calculated_at: AwareDatetime = Field(..., description="Since when these numbers hold")
 
     @classmethod
     def from_model(
