@@ -96,7 +96,7 @@ describe('MemberProfileDialog - Basic Rendering', () => {
 });
 
 describe('MemberProfileDialog - Opinion Content', () => {
-  it('displays opinion values and position in profile dialog', () => {
+  it('displays the position of the expert', () => {
     const member = createMember({ first_name: 'Jane', last_name: 'Smith', role: 'expert' });
     const opinion = createOpinion({
       user_id: member.user_id,
@@ -119,8 +119,8 @@ describe('MemberProfileDialog - Opinion Content', () => {
       user_id: member.user_id,
       lower_bound: 10,
       peak: 20,
-      upper_bound: 30,
-      centroid: 20,
+      upper_bound: 36,
+      centroid: 22,
     });
 
     render(<MemberProfileDialog member={member} opinion={opinion} onOpenChange={vi.fn()} />);
@@ -128,7 +128,7 @@ describe('MemberProfileDialog - Opinion Content', () => {
     const table = screen.getByRole('table', { name: 'Opinion' });
     const texts = (role: string) => within(table).getAllByRole(role).map((cell) => cell.textContent);
     expect(texts('columnheader')).toEqual(['Lower', 'Peak', 'Upper', 'Centroid']);
-    expect(texts('cell')).toEqual(['10.00', '20.00', '30.00', '20.00']);
+    expect(texts('cell')).toEqual(['10.00', '20.00', '36.00', '22.00']);
   });
 
   it('shows no opinion message when member has no opinion', () => {

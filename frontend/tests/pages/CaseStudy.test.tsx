@@ -82,6 +82,7 @@ describe('CaseStudy - Budget', () => {
     // Budget case has 22 experts
     const rows = table.querySelectorAll('tbody tr');
     expect(rows.length).toBe(22);
+    expect(Array.from(rows[0].children, (cell) => cell.textContent)).toEqual(['Chairman', '40', '70', '90']);
   });
 
   it('main content area has id="main-content"', () => {

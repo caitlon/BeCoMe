@@ -67,7 +67,9 @@ export const MemberProfileDialog = ({
 
         <Separator />
 
-        <div className="space-y-4">
+        {/* A grid item is as wide as its content unless told otherwise, and a wide table would push
+            the dialog past the edge of the screen instead of scrolling. */}
+        <div className="min-w-0 space-y-4">
           {opinion?.position && (
             <div>
               <p className="text-sm text-muted-foreground">
@@ -82,7 +84,7 @@ export const MemberProfileDialog = ({
               {t("memberProfile.opinion")}
             </p>
             {opinion ? (
-              <Table aria-labelledby={opinionLabelId}>
+              <Table aria-labelledby={opinionLabelId} className="[&_:is(th,td)]:px-2">
                 <TableHeader>
                   <TableRow>
                     <TableHead className="text-center">{tCommon("fuzzy.lower")}</TableHead>
