@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { streamAssistantMessage } from '@/components/assistant/assistant-api';
+import { NetworkError } from '@/lib/errors';
 import type { AssistantChatRequest } from '@/types/api';
 
 // Unlike assistant-api.test.ts, this file leaves the real ApiClient in place and stubs only
@@ -72,6 +73,6 @@ describe('streamAssistantMessage through the real ApiClient', () => {
 
     await expect(
       streamAssistantMessage(request, new AbortController().signal)
-    ).rejects.toMatchObject({ kind: 'network' });
+    ).rejects.toBeInstanceOf(NetworkError);
   });
 });
