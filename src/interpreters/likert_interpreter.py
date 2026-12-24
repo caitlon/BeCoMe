@@ -46,7 +46,7 @@ class LikertDecisionInterpreter:
     - 75:  Rather agree
     - 100: Strongly agree
 
-    A centroid halfway between two levels reads as the lower one.
+    A computed centroid exactly halfway between two levels reads as the lower one.
     """
 
     def interpret(self, fuzzy_number: FuzzyTriangleNumber) -> LikertDecision:

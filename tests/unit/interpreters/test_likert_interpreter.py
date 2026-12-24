@@ -68,13 +68,20 @@ class TestLikertDecisionInterpreter:
         assert decision.decision_text == expected_text
         assert recommendation_keyword in decision.recommendation.lower()
 
-    def test_a_tie_between_two_levels_takes_the_lower_one(self, interpreter):
-        """Test that a centroid halfway between two levels reads as the lower one."""
+    @pytest.mark.parametrize(
+        "bounds,expected_value",
+        [((35, 37.5, 40), 25), ((30, 35, 49), 50)],
+        ids=["tie", "centroid_above_the_midpoint_peak_below"],
+    )
+    def test_the_centroid_picks_the_level_and_a_tie_the_lower_one(
+        self, interpreter, bounds, expected_value
+    ):
+        """Test both sides of the midpoint between two levels."""
         # GIVEN
-        fuzzy = FuzzyTriangleNumber(35, 37.5, 40)
+        fuzzy = FuzzyTriangleNumber(*bounds)
 
         # WHEN
         decision = interpreter.interpret(fuzzy)
 
         # THEN
-        assert decision.likert_value == 25
+        assert decision.likert_value == expected_value
