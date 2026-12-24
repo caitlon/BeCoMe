@@ -128,13 +128,11 @@ describe('Onboarding', () => {
     const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
 
-    // Step 1 of 6 → ~16.7%
-    expect(screen.getByText(/step 1 of 6/i)).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: /step 1 of 6/i })).toHaveAttribute('aria-valuetext', '17%');
 
     await user.click(screen.getByRole('button', { name: /get started/i }));
 
-    // Step 2 of 6
-    expect(screen.getByText(/step 2 of 6/i)).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: /step 2 of 6/i })).toHaveAttribute('aria-valuetext', '33%');
   });
 
   it('step counter label updates', async () => {

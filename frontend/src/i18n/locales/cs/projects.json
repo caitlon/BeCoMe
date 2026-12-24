@@ -112,6 +112,7 @@
     "supportingCalcs": "Pomocné výpočty",
     "confidence": "Spolehlivost",
     "confidenceHint": "Jak blízko jsou si průměr a medián. Čím blíž, tím přesnější kompromis.",
+    "maxErrorShare": "Maximální chyba jako podíl škály",
     "confidenceLevel": {
       "high": "Vysoká spolehlivost",
       "moderate": "Střední spolehlivost",

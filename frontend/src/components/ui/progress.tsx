@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 function Progress({ className, value, ...props }: React.ComponentProps<typeof ProgressPrimitive.Root>) {
   return (
     <ProgressPrimitive.Root
+      value={value}
       className={cn("relative h-4 w-full overflow-hidden rounded-full bg-secondary", className)}
       {...props}
     >

@@ -222,7 +222,11 @@ export const ResultsSection = ({
             </span>
           </div>
           <p className="text-xs text-muted-foreground mb-2">{t("detail.confidenceHint")}</p>
-          <Progress value={Math.min(errorPercent, 100)} className={cn("h-2", agreementClasses.progress)} />
+          <Progress
+            value={Math.min(errorPercent, 100)}
+            className={cn("h-2", agreementClasses.progress)}
+            aria-label={t("detail.maxErrorShare")}
+          />
           <div className="flex justify-between items-center mt-4 text-sm text-muted-foreground">
             <span>{t("detail.experts")}</span>
             <span className="font-mono">{result.num_experts}</span>
