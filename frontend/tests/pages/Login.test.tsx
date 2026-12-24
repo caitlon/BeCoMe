@@ -1,8 +1,8 @@
-import { forwardRef, useImperativeHandle } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { mockTurnstileReset } from '@tests/support/turnstile-field';
 import Login from '@/pages/Login';
 import {
   ServerError,
@@ -33,38 +33,10 @@ vi.mock('@/contexts/AuthContext', () => ({
   }),
 }));
 
-// A real TurnstileField needs Cloudflare's script, which never loads in this suite.
-// The Turnstile-specific describe block below swaps in a fake that mints a token on
-// click and exposes reset() the same way the real widget does, so the page's own
-// wiring (disabled-until-token, the action it asks for, reset-after-failure) can be
-// exercised without simulating a real challenge.
-const mockTurnstileReset = vi.fn();
-vi.mock('@/components/forms', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/forms')>();
-  const { isTurnstileRequired } = await import('@/lib/turnstile');
-  return {
-    ...actual,
-    TurnstileField: forwardRef<
-      { reset: () => void },
-      { action: string; onToken: (token: string | null) => void }
-    >(function TurnstileFieldMock({ action, onToken }, ref) {
-      useImperativeHandle(ref, () => ({ reset: mockTurnstileReset }));
-      // Mirrors the real widget's own contract (renders nothing without a sitekey),
-      // so every test that does not opt into Turnstile -- the whole file, minus the
-      // describe block below, including the not-verified state's nested
-      // ResendVerification and its own TurnstileField -- sees exactly what it saw
-      // before this mock existed.
-      if (!isTurnstileRequired()) {
-        return null;
-      }
-      return (
-        <button type="button" onClick={() => onToken('mock-turnstile-token')}>
-          {`mint ${action} token`}
-        </button>
-      );
-    }),
-  };
-});
+vi.mock('@/components/forms', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/forms')>()),
+  TurnstileField: (await import('@tests/support/turnstile-field')).TurnstileFieldStandIn,
+}));
 
 // The not-verified state's resend control calls api.resendVerification directly.
 const mockResendVerification = vi.fn();

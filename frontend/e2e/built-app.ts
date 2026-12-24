@@ -18,18 +18,19 @@ export interface BuiltApp {
  * The other specs run against the dev server, which has no chunks: only a build gives every
  * page a file of its own with a hash in its name. The build includes the assistant, as the
  * deployed ones do. It has no prerendered pages, so every address gets the empty shell.
+ * With a sitekey the forms draw the bot check, and the spec has to answer for Cloudflare's script.
  */
-export async function startBuiltApp(): Promise<BuiltApp> {
+export async function startBuiltApp({ turnstileSiteKey = '' } = {}): Promise<BuiltApp> {
   const outDir = await mkdtemp(path.join(tmpdir(), 'become-built-app-'));
   try {
-    return await buildAndServe(outDir);
+    return await buildAndServe(outDir, turnstileSiteKey);
   } catch (error) {
     await rm(outDir, { recursive: true, force: true });
     throw error;
   }
 }
 
-async function buildAndServe(outDir: string): Promise<BuiltApp> {
+async function buildAndServe(outDir: string, turnstileSiteKey: string): Promise<BuiltApp> {
   await promisify(execFile)(
     process.execPath,
     // Vite refuses a second build of a project while one runs. The workers of other browsers build
@@ -45,7 +46,7 @@ async function buildAndServe(outDir: string): Promise<BuiltApp> {
         // Empty, so that a developer's own env file cannot point the test at a live service.
         VITE_API_URL: '',
         VITE_SENTRY_DSN: '',
-        VITE_TURNSTILE_SITE_KEY: '',
+        VITE_TURNSTILE_SITE_KEY: turnstileSiteKey,
       },
     },
   );
