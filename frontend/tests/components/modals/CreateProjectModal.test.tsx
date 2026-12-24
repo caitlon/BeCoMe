@@ -163,11 +163,13 @@ describe('CreateProjectModal', () => {
     );
   });
 
-  it('shows each scale caption next to its field, hidden from a screen reader', () => {
+  it('shows each scale caption right after its field, hidden from a screen reader', () => {
     render(<CreateProjectModal {...defaultProps} />);
 
     for (const caption of ['Minimum', 'Maximum', 'Unit']) {
-      expect(screen.getByText(caption, { selector: 'span' })).toHaveAttribute('aria-hidden', 'true');
+      const shown = screen.getByLabelText(caption).nextElementSibling;
+      expect(shown).toHaveTextContent(caption);
+      expect(shown).toHaveAttribute('aria-hidden', 'true');
     }
   });
 
