@@ -142,21 +142,11 @@ def declares_authentication(route: APIRoute) -> bool:
 
     ``RequireProjectAccess`` is not listed because it takes ``CurrentUser``, so its
     routes already hold ``get_current_user``; ``_get_access_token`` only reads the token.
-    The assistant chat calls ``get_current_user`` as a function from
-    ``get_assistant_user``, so that wrapper is listed instead. It is imported here so
-    importing this module does not load the assistant package.
 
     :param route: The route to inspect.
     :return: True when an authentication dependency sits anywhere in its tree.
     """
-    from api.assistant.deps import get_assistant_user
-
-    known = (
-        get_current_user,
-        get_current_user_fresh,
-        get_current_token_payload,
-        get_assistant_user,
-    )
+    known = (get_current_user, get_current_user_fresh, get_current_token_payload)
     return any(sub.call in known for sub in iter_dependants(route.dependant))
 
 

@@ -574,9 +574,9 @@ logged at WARNING with the exception's class in `reason`.
   process: with several processes the ceiling is the setting times their number. At start, with
   the assistant on, each worker logs the number of workers (`UVICORN_WORKERS`), the per-process
   limit and the ceiling in one INFO record, `assistant_turn_ceiling`.
-- **Database session.** The chat routes look the caller up through their own dependency
-  (`get_assistant_user` in `api/assistant/deps.py`), which closes its database session as soon as
-  the caller is loaded. On a user-cache miss neither route therefore keeps a connection of the
+- **Database session.** The dependency that looks the caller up (`get_current_user` in
+  `api/current_user.py`) closes its database session as soon as the caller is loaded. On a
+  user-cache miss neither chat route therefore keeps a connection of the
   application's pool checked out, and no transaction stays open across a turn.
 - **Shutdown.** When the application stops with the assistant on, it closes what the process built:
   the corpus engine, the two chat models' clients and the throttles' Redis clients. Nothing is

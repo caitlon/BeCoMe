@@ -1,6 +1,7 @@
 """The auth dependency serves cached users and bypasses the DB on a hit."""
 
 from datetime import UTC, datetime
+from unittest.mock import MagicMock
 from uuid import uuid4
 
 import pytest
@@ -99,7 +100,7 @@ async def test_cache_id_mismatch_falls_through_to_the_database(monkeypatch):
     monkeypatch.setattr("api.services.user_service.UserService.get_by_id", _fake_get_by_id)
 
     user = await deps.get_current_user(
-        token="t", session=object(), store=object(), cache=_MismatchedCache(mismatched)
+        token="t", session=MagicMock(), store=object(), cache=_MismatchedCache(mismatched)
     )
     assert user.id == token_user_id
     assert user.email == "db@example.com"

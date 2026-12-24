@@ -271,6 +271,7 @@ async def register(
         first_name=data.first_name,
         last_name=data.last_name,
     )
+    await run_in_threadpool(verification.release_connection)
 
     # Every branch is capped per address (a hashed key), so posting a victim's address
     # here from rotating IPs cannot flood their inbox past the per-IP limiter. The
@@ -510,37 +511,34 @@ def verify_email(
     # account that is already verified, which is what keeps this endpoint from being
     # able to lock a live account out of its own login.
     pending = service.resolve_pending_activation(data.token)
-    if not throttle.reserve(pending.record.token_hash):
+    # Read now: the activation expires the token's row, and the session is closed by then.
+    token_hash, email = pending.record.token_hash, pending.email
+    service.release_connection()
+    if not throttle.reserve(token_hash):
         raise LoginThrottledError
     try:
         user = service.activate(pending, data.password)
     except VerificationPasswordMismatchError:
-        throttle.confirm_failure(pending.record.token_hash)
-        login_throttle.record_failure(pending.email)
+        throttle.confirm_failure(token_hash)
+        login_throttle.record_failure(email)
         log_verification_password_mismatch(pending.user_id, request)
         raise
     except Exception:
         # An error is not a failed guess, so it must not spend the budget.
-        throttle.release(pending.record.token_hash)
+        throttle.release(token_hash)
         raise
-    # Captured immediately, before anything else touches the session: seed_for's own
-    # commit expires every attribute on `user`, and a later commit inside the seeding
-    # path (recalculate) can fail and leave the session needing rollback. At that point
-    # reading an expired attribute would raise PendingRollbackError instead of
-    # returning a value. Everything below reads this plain value instead of `user`.
-    user_id = user.id
-    throttle.reset(pending.record.token_hash)
+    throttle.reset(token_hash)
     # And the login counter this endpoint's own mismatches spent from, or a user who
     # fumbled the password a few times would be told their address is confirmed and
     # then locked out of the sign-in that follows.
-    login_throttle.reset(pending.email)
+    login_throttle.reset(email)
 
     # Demo content, and nothing more: an account that could not be logged into because
     # its example project failed to write would be a far worse outcome than an account
     # without one. Broad except on purpose, for the same reasoning _send_quietly applies
     # to the mail this endpoint's siblings send.
     try:
-        example_projects.seed_for(user_id, data.language)
+        example_projects.seed_for(user.id, data.language)
     except Exception:
         # A failed commit inside the seeding path leaves the session needing rollback.
         # Clearing that here keeps the session usable for the rest of the request
@@ -548,11 +546,11 @@ def verify_email(
         example_projects.session.rollback()
         logger.warning(
             "Example project seeding failed",
-            extra={"event": "example_project_seed_failed", "user_id": str(user_id)},
+            extra={"event": "example_project_seed_failed", "user_id": str(user.id)},
             exc_info=True,
         )
 
-    log_email_verified(user_id, request)
+    log_email_verified(user.id, request)
     return {"detail": _VERIFICATION_COMPLETE}
 
 
@@ -603,6 +601,7 @@ async def resend_verification(
     # else's address here, and a spent budget silently suppresses the mail a genuine
     # signup depends on.
     pending = service.find_unverified_account(data.email)
+    await run_in_threadpool(service.release_connection)
     if pending is not None and throttle.allow(data.email):
         verify_url = service.create_resend_url(pending, hashed_password)
         await _send_quietly(

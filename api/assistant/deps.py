@@ -57,15 +57,11 @@ from api.assistant.rate_limit import (
     get_assistant_throttle,
 )
 from api.assistant.upstream import UNAVAILABLE_ERRORS, role_of
-from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import Settings, get_settings
-from api.current_user import AccessToken, get_current_user
-from api.db.models import User
-from api.db.session import DbSession
+from api.current_user import AccessToken, CurrentUser
 from api.exceptions import ValidationError
 from api.middleware.rate_limit import LIMIT_ASSISTANT_CHAT, limiter
 from api.schemas.assistant import AssistantChatRequest
-from api.services.user_cache import UserCacheStore, get_user_cache
 from api.utils.client_ip import get_client_ip
 
 logger = logging.getLogger(__name__)
@@ -408,38 +404,6 @@ def get_assistant_service(
     return AssistantService(settings, answer_model)
 
 
-async def get_assistant_user(
-    token: AccessToken,
-    session: DbSession,
-    store: Annotated[RevocationStore, Depends(get_revocation_store)],
-    cache: Annotated[UserCacheStore, Depends(get_user_cache)],
-) -> User:
-    """Return the authenticated caller of a chat route, without holding a database session.
-
-    The same lookup as :func:`~api.current_user.get_current_user`, called as a function,
-    and the session is closed as soon as the user is loaded, so no connection stays checked out
-    and no transaction stays open while the turn runs. That holds for the streamed route and for
-    the one that answers in a single response. ``get_current_user``'s own session lasts until the
-    route function returns, and the route that answers in a single response runs the turn inside
-    that function, so on a user-cache miss it would keep a pool connection checked out for the
-    whole turn. This dependency is separate, and not a change to that one, because the other
-    routes share the request's session through the dependency cache. The chat dependencies
-    that need the caller all take this one, so they all get the same user. The user is detached
-    once the session closes, and its loaded fields stay readable.
-
-    :param token: JWT access token.
-    :param session: Database session, used only on a user-cache miss and closed before return.
-    :param store: Revocation store consulted during token validation.
-    :param cache: User profile cache.
-    :return: The authenticated user.
-    :raises HTTPException: 401 if the token is invalid or the user is not found.
-    """
-    user = await get_current_user(token, session, store, cache)
-    await run_in_threadpool(session.close)
-    return user
-
-
-AssistantUser = Annotated[User, Depends(get_assistant_user)]
 AssistantServiceDep = Annotated[AssistantService, Depends(get_assistant_service)]
 AssistantThrottleDep = Annotated[AssistantThrottle, Depends(get_assistant_throttle)]
 AssistantGlobalThrottleDep = Annotated[AssistantThrottle, Depends(get_assistant_global_throttle)]
@@ -490,7 +454,7 @@ class CountedRequest:
 
 
 async def enforce_message_limit(
-    current_user: AssistantUser,
+    current_user: CurrentUser,
     throttle: AssistantThrottleDep,
     global_throttle: AssistantGlobalThrottleDep,
     data: ChatRequestDep,
@@ -656,7 +620,7 @@ async def charge_address_turn(
 AddressChargeDep = Annotated[AddressCharge, Depends(charge_address_turn)]
 
 
-async def hold_turn_slot(current_user: AssistantUser, slots: TurnSlotsDep) -> AsyncIterator[None]:
+async def hold_turn_slot(current_user: CurrentUser, slots: TurnSlotsDep) -> AsyncIterator[None]:
     """Hold one of the process's turn slots until the response is done, or refuse at once.
 
     A route dependency listed right after the per-address limit and the address cap on both
