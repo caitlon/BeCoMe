@@ -1,5 +1,11 @@
 import { test, expect } from './fixtures/base';
-import { registerUser, uniqueId } from './helpers';
+import {
+  activateAccount,
+  registerUser,
+  submitRegistration,
+  TEST_PASSWORD,
+  uniqueId,
+} from './helpers';
 
 test.describe('Authentication Flows', () => {
   test('login page renders form with all fields', async ({ page }) => {
@@ -50,6 +56,38 @@ test.describe('Authentication Flows', () => {
       page.getByRole('heading', { name: /Welcome Back/i, level: 1 })
     ).toBeVisible();
     await expect(page.getByLabel(/^Email$/i)).toBeVisible();
+  });
+
+  test('signing in reads the user from the login answer, with no session probe', async ({
+    page,
+  }) => {
+    const email = `login-answer-${uniqueId()}@test.com`;
+    await submitRegistration(page, email, 'Login', 'Answer');
+    await activateAccount(page, email);
+
+    // The anonymous probe of this page load must be over before requests are counted.
+    const loginProbed = page.waitForResponse(
+      (r) => r.url().includes('/api/v1/auth/refresh') && r.status() === 401
+    );
+    await page.goto('/login');
+    await loginProbed;
+
+    const requested: string[] = [];
+    page.on('request', (request) => requested.push(new URL(request.url()).pathname));
+
+    await page.getByPlaceholder('you@example.com').fill(email);
+    await page.getByPlaceholder('Enter your password').fill(TEST_PASSWORD);
+    await page.getByRole('button', { name: /sign in/i }).click();
+
+    await expect(page).toHaveURL('/projects', { timeout: 15000 });
+    await expect(
+      page
+        .getByRole('navigation', { name: 'Main navigation' })
+        .getByRole('button', { name: /Login Answer/ })
+    ).toBeVisible();
+
+    expect(requested).toContain('/api/v1/auth/login');
+    expect(requested).not.toContain('/api/v1/auth/me');
   });
 
   test('sign-in and registration pages follow the session', async ({ page }) => {

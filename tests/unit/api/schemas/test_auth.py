@@ -5,10 +5,12 @@ from pydantic import ValidationError
 
 from api.schemas.auth import (
     ChangePasswordRequest,
+    LoginResponse,
     RefreshTokenRequest,
     RegisterRequest,
     ResetPasswordRequest,
     UpdateUserRequest,
+    UserResponse,
     VerifyEmailRequest,
     validate_name_format,
     validate_password_strength,
@@ -468,6 +470,35 @@ class TestCredentialFieldsStayOutOfRepr:
 
         # THEN
         assert "a-long-lived-refresh-token" not in rendered
+
+    def test_login_answer_hides_the_tokens_and_the_user(self):
+        """
+        GIVEN the answer to a sign-in
+        WHEN the model is repr'd
+        THEN neither a token nor anything of the user appears
+        """
+        # GIVEN
+        answer = LoginResponse(
+            access_token="a-live-access-token",
+            refresh_token="a-live-refresh-token",
+            user=UserResponse(
+                id="5b0e3c2a-9d1f-4a7e-8c55-0f1d2e3a4b5c",
+                email="someone@example.com",
+                first_name="Ada",
+                last_name="Lovelace",
+                assistant_objection=False,
+            ),
+        )
+
+        # WHEN
+        rendered = repr(answer)
+
+        # THEN
+        assert "a-live-access-token" not in rendered
+        assert "a-live-refresh-token" not in rendered
+        for private in ("someone@example.com", "Ada", "Lovelace", answer.user.id):
+            assert private not in rendered
+        assert answer.user.email == "someone@example.com"
 
 
 class TestVerifyEmailRequestLanguage:

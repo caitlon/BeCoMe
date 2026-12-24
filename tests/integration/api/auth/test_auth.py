@@ -268,6 +268,48 @@ class TestLogin:
         assert response.status_code == 200
         assert "access_token" in response.json()
 
+    def test_login_answer_carries_the_profile_me_returns(self, client):
+        """The user in the login answer is exactly what GET /auth/me says for that session."""
+        # GIVEN: a profile with a value that differs from the default
+        register_verified(client, "answer@example.com", password=PASSWORD, first_name="Ada")
+        credentials = {"username": "answer@example.com", "password": PASSWORD}
+        first_token = client.post("/api/v1/auth/login", data=credentials).json()["access_token"]
+        saved = client.put(
+            "/api/v1/users/me",
+            json={"assistant_objection": True},
+            headers=auth_header(first_token),
+        )
+        assert saved.status_code == 200
+
+        # WHEN
+        login = client.post("/api/v1/auth/login", data=credentials)
+        me = client.get("/api/v1/auth/me", headers=auth_header(login.json()["access_token"]))
+
+        # THEN
+        assert me.status_code == 200
+        assert me.json()["assistant_objection"] is True
+        assert login.json()["user"] == me.json()
+
+    def test_login_answer_adds_only_the_user_to_the_tokens(self, client):
+        """The login answer is the token answer plus the user, and nothing else."""
+        # GIVEN
+        register_verified(client, "keys@example.com", password=PASSWORD)
+
+        # WHEN
+        response = client.post(
+            "/api/v1/auth/login",
+            data={"username": "keys@example.com", "password": PASSWORD},
+        )
+
+        # THEN
+        assert set(response.json()) == {
+            "access_token",
+            "refresh_token",
+            "token_type",
+            "expires_in",
+            "user",
+        }
+
 
 class TestMe:
     """Tests for GET /api/v1/auth/me."""
@@ -707,6 +749,25 @@ class TestRefreshToken:
         assert "access_token" in data
         assert data["refresh_token"]  # rotation returns a fresh refresh token
         assert data["expires_in"] > 0
+
+    def test_refresh_answer_carries_no_user(self, client):
+        """Only a sign-in hands out the profile; a rotation hands out tokens alone."""
+        # GIVEN
+        register_verified(client, "tokensonly@example.com", password=PASSWORD)
+        login_response = client.post(
+            "/api/v1/auth/login",
+            data={"username": "tokensonly@example.com", "password": PASSWORD},
+        )
+
+        # WHEN
+        response = client.post(
+            "/api/v1/auth/refresh",
+            json={"refresh_token": login_response.json()["refresh_token"]},
+        )
+
+        # THEN
+        assert response.status_code == 200
+        assert set(response.json()) == {"access_token", "refresh_token", "token_type", "expires_in"}
 
     def test_refresh_rotates_and_reuse_revokes_the_family(self, client):
         """Refresh rotates the pair; reusing the old token revokes the whole family."""

@@ -13,6 +13,8 @@ export interface User {
 export interface AuthResponse {
   access_token: string;
   token_type: string;
+  // Optional: an API deployed before the field does not send it.
+  user?: User;
 }
 
 export interface Project {
