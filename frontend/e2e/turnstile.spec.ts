@@ -95,9 +95,9 @@ test.describe('The sign-in form with the bot check', () => {
 
     await failWidget(page);
 
-    // The toast repeats its text for screen readers, hence the first match.
+    // The widget's own line says the same, so the toast is looked for among the list items.
     await expect(
-      page.getByText("We couldn't confirm you are human. Try again, and reload the page if it keeps failing.").first(),
+      page.getByRole('listitem').filter({ hasText: "We couldn't confirm you are human. Try again" }),
     ).toBeVisible();
     await expect(signInButton(page)).toBeEnabled();
     expect(tokens).toEqual([]);

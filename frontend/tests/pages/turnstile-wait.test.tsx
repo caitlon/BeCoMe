@@ -25,6 +25,8 @@ vi.mock('@/pages/Projects', () => ({ default: () => null }));
 const mockToast = vi.fn();
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
 
+const PASSWORD = 'TestPass123!@#'; // pragma: allowlist secret
+const FAILED = "We couldn't confirm you are human. Try again, and reload the page if it keeps failing.";
 const LATE =
   'The check that you are human has not finished yet. If it asks you for something, do that first, then try again.';
 
@@ -53,9 +55,9 @@ const forms = [
     button: /sign(ing)? in/i,
     fill: async (user: User) => {
       await type(user, 'you@example.com', 'ada@example.com');
-      await type(user, 'Enter your password', 'TestPass123!@#');
+      await type(user, 'Enter your password', PASSWORD);
     },
-    sent: ['ada@example.com', 'TestPass123!@#'],
+    sent: ['ada@example.com', PASSWORD],
   },
   {
     name: 'Register',
@@ -65,13 +67,13 @@ const forms = [
     button: /creat(e|ing) account/i,
     fill: async (user: User) => {
       await type(user, 'you@example.com', 'ada@example.com');
-      await type(user, 'Min. 12 characters', 'TestPass123!@#');
-      await type(user, 'Confirm your password', 'TestPass123!@#');
+      await type(user, 'Min. 12 characters', PASSWORD);
+      await type(user, 'Confirm your password', PASSWORD);
       await type(user, 'John', 'Ada');
       await type(user, 'Doe', 'Lovelace');
     },
     sent: [
-      { email: 'ada@example.com', password: 'TestPass123!@#', first_name: 'Ada', last_name: 'Lovelace' },
+      { email: 'ada@example.com', password: PASSWORD, first_name: 'Ada', last_name: 'Lovelace' },
       'en',
     ],
   },
@@ -87,14 +89,20 @@ const forms = [
   {
     name: 'ResendVerification',
     action: 'resend_verification',
-    ui: <ResendVerification email="ada@example.com" password="TestPass123!@#" />,
+    ui: <ResendVerification email="ada@example.com" password={PASSWORD} />,
     send: api.resendVerification,
     button: /resend confirmation|sending/i,
     fill: async (_user: User) => {},
-    sent: ['ada@example.com', 'TestPass123!@#', 'en'],
+    sent: ['ada@example.com', PASSWORD, 'en'],
   },
 ];
 const [login, , , resend] = forms;
+
+/** What the form has said: a toast on the pages, plus every alert line on screen. */
+const said = () => [
+  mockToast.mock.calls[0]?.[0].description,
+  ...screen.queryAllByRole('alert').map((line) => line.textContent),
+];
 
 /** Draws the form and its widget and fills it in; no token has arrived. */
 async function open({ ui, fill }: (typeof forms)[number]) {
@@ -145,41 +153,36 @@ describe('A form pressed before its bot check has a token', () => {
     fireEvent.click(button);
     await advance(15_000);
 
-    // A toast on the pages, the control's own line on ResendVerification.
-    expect([
-      mockToast.mock.calls[0]?.[0].description,
-      screen.queryByRole('alert')?.textContent,
-    ]).toContain(LATE);
+    expect(said()).toContain(LATE);
     expect(form.send).not.toHaveBeenCalled();
     expect(screen.queryByText(/reset link is on its way/i)).not.toBeInTheDocument();
     expect(button).not.toHaveAttribute('aria-busy', 'true');
 
     fireEvent.click(button);
     await advance(0);
+    // The old result is gone while the new press waits.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await mint('second-try');
     expect(form.send).toHaveBeenCalledWith(...form.sent, 'second-try');
   });
 
-  it('Login says the check failed, sends nothing and can be pressed again', async () => {
-    const { user } = await open(login);
-    const button = screen.getByRole('button', { name: login.button });
+  it.each(forms)('$name says the check failed, sends nothing and can be pressed again', async (form) => {
+    const { user } = await open(form);
+    const button = screen.getByRole('button', { name: form.button });
     await user.click(button);
     await waitFor(() => expect(button).toHaveAttribute('aria-busy', 'true'));
 
     await act(async () => widget()['error-callback']());
 
-    expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        variant: 'destructive',
-        description:
-          "We couldn't confirm you are human. Try again, and reload the page if it keeps failing.",
-      })
-    );
-    expect(api.login).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: /resend/i })).not.toBeInTheDocument();
+    const isResend = form.name === 'ResendVerification';
+    // The widget's line, and on the pages a toast.
+    expect(said().filter((text) => text === FAILED)).toHaveLength(isResend ? 1 : 2);
+    expect(form.send).not.toHaveBeenCalled();
+    // A refused check is not read as an unverified account, which would offer a resend.
+    expect(screen.queryAllByRole('button', { name: /resend/i })).toHaveLength(isResend ? 1 : 0);
     await user.click(button);
     await mint('second-try');
-    expect(api.login).toHaveBeenCalledWith(...login.sent, 'second-try');
+    expect(form.send).toHaveBeenCalledWith(...form.sent, 'second-try');
   });
 
   it('Login sends nothing when the person leaves the page during the wait', async () => {

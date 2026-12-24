@@ -9,7 +9,6 @@ import {
 } from "@/components/forms";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
 import { TurnstileUnfinishedError } from "@/lib/errors";
 
 interface ResendVerificationProps {
@@ -17,7 +16,7 @@ interface ResendVerificationProps {
   readonly password: string;
 }
 
-type ResendStatus = "idle" | "success" | "error";
+type ResendStatus = "idle" | "success" | "error" | "late";
 
 /**
  * Resend affordance for a fresh activation link. Only ever rendered where the
@@ -31,19 +30,23 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
   const [isLoading, setIsLoading] = useState(false);
   const [status, setStatus] = useState<ResendStatus>("idle");
 
-  const [unfinished, setUnfinished] = useState<TurnstileUnfinishedError | null>(null);
-
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
 
   const handleResend = async () => {
     setIsLoading(true);
+    // A second refusal is then announced again, and no old result stands beside the spinner.
+    setStatus("idle");
     try {
       const token = await takeTurnstileToken(turnstileRef.current);
       await api.resendVerification(email, password, toSupportedLanguage(i18n.language), token);
       setStatus("success");
     } catch (error) {
-      setUnfinished(error instanceof TurnstileUnfinishedError ? error : null);
-      setStatus("error");
+      if (!(error instanceof TurnstileUnfinishedError)) {
+        setStatus("error");
+      } else if (error.reason === "late") {
+        // A check that failed is told by the widget's own line.
+        setStatus("late");
+      }
     } finally {
       setIsLoading(false);
       // Unlike the three auth pages, this control stays on screen whatever happened:
@@ -72,11 +75,9 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
           {t("resendVerification.success")}
         </output>
       )}
-      {status === "error" && (
+      {(status === "error" || status === "late") && (
         <p role="alert" className="text-sm text-destructive">
-          {unfinished
-            ? describeError(unfinished, tCommon, t("resendVerification.error"))
-            : t("resendVerification.error")}
+          {status === "late" ? tCommon("errors.turnstileLate") : t("resendVerification.error")}
         </p>
       )}
     </div>

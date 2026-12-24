@@ -29,7 +29,8 @@ export interface TurnstileFieldHandle {
    * when there is one. Otherwise it waits for the next token the widget mints, through
    * a rebuild of the widget if the theme or the language changes meanwhile, and rejects
    * with TurnstileUnfinishedError when that takes too long ("late") or the widget fails
-   * ("failed").
+   * ("failed"). A call after a failure starts the check over, loading the script again
+   * if no widget was drawn.
    *
    * The promise can also never settle: when a newer call takes the wait over, and when
    * the field is unmounted. The caller's request then never starts, and no message
@@ -78,6 +79,8 @@ const TurnstileField = React.forwardRef<TurnstileFieldHandle, TurnstileFieldProp
     const tokenRef = React.useRef<string | null>(null);
     const takenRef = React.useRef(false);
     const waitRef = React.useRef<TokenWait | null>(null);
+    // Raised to run the drawing effect again when there is no widget to restart.
+    const [attempt, setAttempt] = React.useState(0);
 
     const markFailed = React.useCallback((value: boolean) => {
       failedRef.current = value;
@@ -122,12 +125,11 @@ const TurnstileField = React.forwardRef<TurnstileFieldHandle, TurnstileFieldProp
             takenRef.current = true;
             return Promise.resolve(held);
           }
-          // No widget means the script never drew one, so nothing is left to wait for.
-          if (failedRef.current && widgetRef.current === null) {
-            return Promise.reject(new TurnstileUnfinishedError("failed"));
-          }
           // A challenge that failed, or whose token is already gone, mints no other by itself.
           if (failedRef.current || takenRef.current) {
+            if (widgetRef.current === null) {
+              setAttempt((count) => count + 1);
+            }
             markFailed(false);
             restartWidget();
           }
@@ -167,7 +169,7 @@ const TurnstileField = React.forwardRef<TurnstileFieldHandle, TurnstileFieldProp
       }
 
       // This effect runs again whenever the widget has to be rebuilt (theme, language,
-      // action, sitekey), and the new widget has not failed at anything yet.
+      // action, sitekey, a new attempt), and the new widget has not failed at anything yet.
       markFailed(false);
 
       let active = true;
@@ -216,7 +218,7 @@ const TurnstileField = React.forwardRef<TurnstileFieldHandle, TurnstileFieldProp
           widget.api.remove(widget.id);
         }
       };
-    }, [siteKey, action, resolvedTheme, language, markFailed, endWait, fail, restartWidget]);
+    }, [siteKey, action, resolvedTheme, language, attempt, markFailed, endWait, fail, restartWidget]);
 
     if (siteKey === "") {
       return null;

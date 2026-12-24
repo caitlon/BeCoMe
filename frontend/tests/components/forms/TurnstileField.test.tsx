@@ -42,6 +42,16 @@ function watch(promise: Promise<unknown>) {
 
 const flush = () => act(async () => {});
 
+/** Switches the language, which tears the widget down and draws another. */
+async function rebuild(api: ReturnType<typeof makeFakeApi>) {
+  await act(async () => {
+    await i18n.changeLanguage('cs');
+  });
+  await waitFor(() => expect(api.render).toHaveBeenCalledTimes(2));
+}
+
+type Widget = Awaited<ReturnType<typeof renderWidget>>;
+
 const advance = (ms: number) =>
   act(async () => {
     await vi.advanceTimersByTimeAsync(ms);
@@ -62,12 +72,14 @@ describe('TurnstileField', () => {
     }
   });
 
-  it('renders nothing, and never touches the Turnstile script, when the build has no sitekey', () => {
+  it('renders nothing, and never touches the Turnstile script, when the build has no sitekey', async () => {
     mockGetTurnstileSiteKey.mockReturnValue('');
-    const { container } = render(<TurnstileField action="login" />);
+    const ref = createRef<TurnstileFieldHandle>();
+    const { container } = render(<TurnstileField ref={ref} action="login" />);
 
     expect(container).toBeEmptyDOMElement();
     expect(mockLoadTurnstileScript).not.toHaveBeenCalled();
+    await expect(ref.current!.takeToken()).resolves.toBeNull();
   });
 
   it('renders the widget for the action it was given', async () => {
@@ -86,14 +98,6 @@ describe('TurnstileField', () => {
     const [, options] = api.render.mock.calls[0] as [HTMLElement, TurnstileRenderOptions];
     expect(options.action).toBe('register');
     expect(options.sitekey).toBe('test-site-key');
-  });
-
-  it('hands over no token at once when the build has no sitekey', async () => {
-    mockGetTurnstileSiteKey.mockReturnValue('');
-    const ref = createRef<TurnstileFieldHandle>();
-    render(<TurnstileField ref={ref} action="login" />);
-
-    await expect(ref.current!.takeToken()).resolves.toBeNull();
   });
 
   it('is refused a token, not handed none, when there is no field to ask', async () => {
@@ -121,12 +125,8 @@ describe('TurnstileField', () => {
   it('keeps a wait going through a rebuild, and the new widget answers it', async () => {
     const { api, options, takeToken } = await renderWidget();
     const token = takeToken();
-    api.render.mockReturnValue('widget-2');
 
-    await act(async () => {
-      await i18n.changeLanguage('cs');
-    });
-    await waitFor(() => expect(api.render).toHaveBeenCalledTimes(2));
+    await rebuild(api);
     act(() => options().callback('from-the-new-widget'));
 
     await expect(token).resolves.toBe('from-the-new-widget');
@@ -197,7 +197,7 @@ describe('TurnstileField', () => {
     await refused;
     expect(vi.getTimerCount()).toBe(0);
     expect(
-      screen.getByText("We couldn't confirm you are human. Reload the page and try again.")
+      screen.getByText("We couldn't confirm you are human. Try again, and reload the page if it keeps failing.")
     ).toBeInTheDocument();
   });
 
@@ -207,7 +207,7 @@ describe('TurnstileField', () => {
       'Cloudflare draws no widget',
       () => Promise.resolve({ ...makeFakeApi(), render: vi.fn() }),
     ],
-  ])('ends a wait when %s, and refuses the next press at once', async (_case, load) => {
+  ])('ends a wait when %s, and each next press loads it again', async (_case, load) => {
     let start!: () => void;
     const started = new Promise<void>((resolve) => {
       start = resolve;
@@ -221,11 +221,26 @@ describe('TurnstileField', () => {
 
     await act(async () => start());
     await refused;
-    vi.useFakeTimers();
 
-    await expect(ref.current!.takeToken()).rejects.toEqual(new TurnstileUnfinishedError('failed'));
-    expect(vi.getTimerCount()).toBe(0);
+    mockLoadTurnstileScript.mockImplementation(load);
+    let refusedAgain!: Promise<void>;
+    await act(async () => {
+      refusedAgain = expect(ref.current!.takeToken()).rejects.toEqual(new TurnstileUnfinishedError('failed'));
+    });
+    await refusedAgain;
     expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    const api = makeFakeApi();
+    api.render.mockReturnValue('widget-1');
+    mockLoadTurnstileScript.mockResolvedValue(api);
+    let token!: Promise<string | null>;
+    await act(async () => {
+      token = ref.current!.takeToken();
+    });
+    expect(mockLoadTurnstileScript).toHaveBeenCalledTimes(3);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    act(() => (api.render.mock.calls[0][1] as TurnstileRenderOptions).callback('at-last'));
+    await expect(token).resolves.toBe('at-last');
   });
 
   it('starts a fresh challenge when pressed after the widget failed', async () => {
@@ -243,16 +258,19 @@ describe('TurnstileField', () => {
     await expect(token).resolves.toBe('after-the-retry');
   });
 
-  it('forgets a held token when the widget reports an error', async () => {
-    const { options, takeToken } = await renderWidget();
-    act(() => options().callback('held'));
-    act(() => options()['error-callback']());
+  it.each([
+    ['the widget reports an error', async ({ options }: Widget) => act(() => options()['error-callback']())],
+    ['a rebuild replaces the widget', ({ api }: Widget) => rebuild(api)],
+  ])('forgets a held token when %s', async (_case, happen) => {
+    const widget = await renderWidget();
+    act(() => widget.options().callback('held'));
+    await happen(widget);
 
     let token!: Promise<string | null>;
     act(() => {
-      token = takeToken();
+      token = widget.takeToken();
     });
-    act(() => options().callback('fresh'));
+    act(() => widget.options().callback('fresh'));
 
     await expect(token).resolves.toBe('fresh');
   });
@@ -288,11 +306,7 @@ describe('TurnstileField', () => {
     const { api, ref, options, takeToken } = await renderWidget();
     act(() => options().callback('spent'));
     await takeToken();
-    api.render.mockReturnValue('widget-2');
-    await act(async () => {
-      await i18n.changeLanguage('cs');
-    });
-    await waitFor(() => expect(api.render).toHaveBeenCalledTimes(2));
+    await rebuild(api);
 
     act(() => ref.current!.reset());
 
