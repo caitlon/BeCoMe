@@ -3,7 +3,7 @@ import { Link } from "react-router";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Rocket } from "lucide-react";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, fadeInUpAfter } from "@/lib/motion";
 
 export function StepComplete() {
   const { t } = useTranslation("onboarding");
@@ -37,9 +37,7 @@ export function StepComplete() {
       </motion.h1>
 
       <motion.p
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
+        {...fadeInUpAfter(0.2)}
         className="text-muted-foreground max-w-md mb-8"
       >
         {t("steps.complete.description")}

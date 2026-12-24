@@ -6,6 +6,7 @@ import { HeroSection } from "@/components/layout/HeroSection";
 import { CaseStudyCard } from "@/components/CaseStudyCard";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useLocalizedCaseStudies } from "@/hooks/useLocalizedCaseStudies";
+import { revealInView } from "@/lib/motion";
 
 const CaseStudies = () => {
   const { t } = useTranslation("caseStudies");
@@ -32,11 +33,8 @@ const CaseStudies = () => {
               {studies.map((study, index) => (
                 <motion.div
                   key={study.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
+                  {...revealInView(index * 0.1)}
                   whileHover={{ y: -4 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: index * 0.1, duration: 0.5 }}
                 >
                   <CaseStudyCard study={study} showScale />
                 </motion.div>

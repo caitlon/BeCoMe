@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { fadeInUpAfter } from "@/lib/motion";
 import { StepHeader } from "./StepHeader";
 
 const SAMPLES = [
@@ -25,9 +26,7 @@ export function StepInviteExperts() {
       />
 
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
+        {...fadeInUpAfter(0.2)}
         className="w-full max-w-md"
       >
         <Card>

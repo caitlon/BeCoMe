@@ -4,16 +4,8 @@ import { FolderPlus } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, stagger } from "@/lib/motion";
 import { StepHeader } from "./StepHeader";
-
-const stagger = {
-  animate: {
-    transition: {
-      staggerChildren: 0.1,
-    },
-  },
-};
 
 export function StepCreateProject() {
   const { t } = useTranslation("onboarding");
@@ -27,7 +19,7 @@ export function StepCreateProject() {
       />
 
       <motion.div
-        variants={stagger}
+        variants={stagger(0.1)}
         initial="initial"
         animate="animate"
         className="w-full max-w-md"

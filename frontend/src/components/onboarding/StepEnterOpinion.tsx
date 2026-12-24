@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { scaleToX, trianglePoints, type TriangleScale } from "@/components/project/triangle-geometry";
+import { fadeInUpAfter } from "@/lib/motion";
 import { StepHeader } from "./StepHeader";
 
 const SCALE: TriangleScale = { scaleMin: 0, scaleMax: 100, x0: 20, width: 260 };
@@ -47,9 +48,7 @@ export function StepEnterOpinion() {
       />
 
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
+        {...fadeInUpAfter(0.2)}
         className="w-full max-w-lg"
       >
         <Card>

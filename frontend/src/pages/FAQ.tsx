@@ -24,6 +24,7 @@ import { PageShell } from "@/components/layout/PageShell";
 import { SidebarNav, type SidebarNavItem } from "@/components/layout/SidebarNav";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useScrollSpy } from "@/hooks/useScrollSpy";
+import { revealInView } from "@/lib/motion";
 
 const categories = [
   { id: "method", icon: BookOpen, labelKey: "categories.method" },
@@ -84,10 +85,7 @@ const FAQ = () => {
                   key={cat.id}
                   id={cat.id}
                   className="mb-12"
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.5 }}
+                  {...revealInView()}
                 >
                   <h2 className="text-section-title mb-4 flex items-center gap-3">
                     <cat.icon className="icon-md text-primary" />

@@ -9,7 +9,7 @@ import { PageShell } from "@/components/layout/PageShell";
 import { HeroSection } from "@/components/layout/HeroSection";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, revealInView } from "@/lib/motion";
 
 const About = () => {
   const { t } = useTranslation("about");
@@ -50,12 +50,7 @@ const About = () => {
       <section className="py-12 md:py-16 bg-card">
         <div className="container mx-auto px-6">
           <div className="max-w-3xl mx-auto">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
-            >
+            <motion.div {...revealInView()}>
               <h2 className="text-section-title mb-6">
                 {t("method.title")}
               </h2>
@@ -82,12 +77,7 @@ const About = () => {
       <section className="py-12 md:py-16">
         <div className="container mx-auto px-6">
           <div className="max-w-3xl mx-auto">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
-            >
+            <motion.div {...revealInView()}>
               <h2 className="text-section-title mb-6">
                 {t("applications.title")}
               </h2>
@@ -123,12 +113,7 @@ const About = () => {
       <section className="py-12 md:py-16 bg-card">
         <div className="container mx-auto px-6">
           <div className="max-w-3xl mx-auto">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true }}
-              transition={{ duration: 0.5 }}
-            >
+            <motion.div {...revealInView()}>
               <h2 className="text-section-title mb-6">
                 {t("authors.title")}
               </h2>
