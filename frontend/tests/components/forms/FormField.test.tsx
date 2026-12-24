@@ -26,32 +26,6 @@ describe('FormField', () => {
     expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('displays description when no error', () => {
-    render(
-      <FormField
-        label="Email"
-        name="email"
-        description="Enter your work email"
-      />
-    )
-
-    expect(screen.getByText('Enter your work email')).toBeInTheDocument()
-  })
-
-  it('hides description when error is present', () => {
-    render(
-      <FormField
-        label="Email"
-        name="email"
-        description="Enter your work email"
-        error={{ type: 'required', message: 'Email is required' }}
-      />
-    )
-
-    expect(screen.queryByText('Enter your work email')).not.toBeInTheDocument()
-    expect(screen.getByText('Email is required')).toBeInTheDocument()
-  })
-
   it('calls onChange when user types', async () => {
     const user = userEvent.setup()
     const handleChange = vi.fn()
@@ -73,40 +47,11 @@ describe('FormField', () => {
 })
 
 describe('FormField - aria-describedby', () => {
-  it('sets aria-describedby to description id when only description is present', () => {
-    render(
-      <FormField
-        label="Email"
-        name="email"
-        description="Enter your email"
-      />
-    )
-
-    const input = screen.getByLabelText('Email')
-    const describedBy = input.getAttribute('aria-describedby')
-    expect(describedBy).toContain('description')
-  })
-
   it('sets aria-describedby to error id when only error is present', () => {
     render(
       <FormField
         label="Email"
         name="email"
-        error={{ type: 'required', message: 'Required' }}
-      />
-    )
-
-    const input = screen.getByLabelText('Email')
-    const describedBy = input.getAttribute('aria-describedby')
-    expect(describedBy).toContain('error')
-  })
-
-  it('sets aria-describedby to error id when both description and error are present', () => {
-    render(
-      <FormField
-        label="Email"
-        name="email"
-        description="Enter your email"
         error={{ type: 'required', message: 'Required' }}
       />
     )
@@ -171,20 +116,6 @@ describe('FormTextarea', () => {
     )
 
     expect(screen.getByText('Description is required')).toBeInTheDocument()
-  })
-
-  it('sets aria-describedby for description', () => {
-    render(
-      <FormTextarea
-        label="Description"
-        name="description"
-        description="Write a detailed description"
-      />
-    )
-
-    const textarea = screen.getByLabelText('Description')
-    const describedBy = textarea.getAttribute('aria-describedby')
-    expect(describedBy).toContain('description')
   })
 
   it('generates id when neither id nor name provided', () => {

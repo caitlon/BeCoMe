@@ -6,33 +6,38 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
-interface FormFieldWrapperProps {
+interface FieldControl {
+  id: string;
+  name?: string;
+  "aria-describedby"?: string;
+  "aria-invalid": boolean;
+  className: string;
+}
+
+interface FormFieldBodyProps {
   readonly label: string;
   readonly error?: FieldError;
-  readonly description?: string;
-  readonly fieldId: string;
-  readonly children: React.ReactNode;
+  readonly id?: string;
+  readonly name?: string;
+  readonly className?: string;
+  readonly children: (control: FieldControl) => React.ReactNode;
 }
 
-function getDescribedBy(error: FieldError | undefined, errorId: string, description: string | undefined, descriptionId: string): string | undefined {
-  if (error) return errorId;
-  if (description) return descriptionId;
-  return undefined;
-}
-
-function FormFieldWrapper({ label, error, description, fieldId, children }: FormFieldWrapperProps) {
+function FormFieldBody({ label, error, id, name, className, children }: FormFieldBodyProps) {
+  const reactId = React.useId();
+  const fieldId = id ?? name ?? reactId;
   const errorId = `${fieldId}-error`;
-  const descriptionId = `${fieldId}-description`;
 
   return (
     <div className="space-y-2">
       <Label htmlFor={fieldId}>{label}</Label>
-      {children}
-      {description && !error && (
-        <p id={descriptionId} className="text-xs text-muted-foreground">
-          {description}
-        </p>
-      )}
+      {children({
+        id: fieldId,
+        name,
+        "aria-describedby": error ? errorId : undefined,
+        "aria-invalid": !!error,
+        className: cn(error && "border-destructive", className),
+      })}
       {error && (
         <p id={errorId} role="alert" className="text-sm text-destructive">
           {error.message}
@@ -45,26 +50,13 @@ function FormFieldWrapper({ label, error, description, fieldId, children }: Form
 interface FormFieldProps extends React.ComponentProps<"input"> {
   readonly label: string;
   readonly error?: FieldError;
-  readonly description?: string;
 }
 
-function FormField({ label, error, description, id, className, name, ...props }: Readonly<FormFieldProps>) {
-  const reactId = React.useId();
-  const fieldId = id ?? name ?? reactId;
-  const errorId = `${fieldId}-error`;
-  const descriptionId = `${fieldId}-description`;
-
+function FormField({ label, error, id, className, name, ...props }: Readonly<FormFieldProps>) {
   return (
-    <FormFieldWrapper label={label} error={error} description={description} fieldId={fieldId}>
-      <Input
-        id={fieldId}
-        name={name}
-        aria-describedby={getDescribedBy(error, errorId, description, descriptionId)}
-        aria-invalid={!!error}
-        className={cn(error && "border-destructive", className)}
-        {...props}
-      />
-    </FormFieldWrapper>
+    <FormFieldBody label={label} error={error} id={id} name={name} className={className}>
+      {(control) => <Input {...control} {...props} />}
+    </FormFieldBody>
   );
 }
 
@@ -72,27 +64,14 @@ interface FormTextareaProps
   extends React.ComponentProps<"textarea"> {
   readonly label: string;
   readonly error?: FieldError;
-  readonly description?: string;
 }
 
-function FormTextarea({ label, error, description, id, className, name, ...props }: Readonly<FormTextareaProps>) {
-  const reactId = React.useId();
-  const fieldId = id ?? name ?? reactId;
-  const errorId = `${fieldId}-error`;
-  const descriptionId = `${fieldId}-description`;
-
+function FormTextarea({ label, error, id, className, name, ...props }: Readonly<FormTextareaProps>) {
   return (
-    <FormFieldWrapper label={label} error={error} description={description} fieldId={fieldId}>
-      <Textarea
-        id={fieldId}
-        name={name}
-        aria-describedby={getDescribedBy(error, errorId, description, descriptionId)}
-        aria-invalid={!!error}
-        className={cn(error && "border-destructive", className)}
-        {...props}
-      />
-    </FormFieldWrapper>
+    <FormFieldBody label={label} error={error} id={id} name={name} className={className}>
+      {(control) => <Textarea {...control} {...props} />}
+    </FormFieldBody>
   );
 }
 
-export { FormField, FormTextarea };
+export { FormField, FormFieldBody, FormTextarea };
