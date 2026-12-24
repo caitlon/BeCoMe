@@ -500,9 +500,17 @@ def _printable(value: str) -> str:
     return value.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
+# The start of a body tells what was sent, and an escape is up to five times as long as its byte.
+_QUOTED_BYTES = 1024
+
+
 def _bytes_as_text(value: bytes) -> str:
-    """Return the bytes as UTF-8 text, with those that are no text as escapes, such as ``\\xff``."""
-    return value.decode("utf-8", "backslashreplace")
+    """Return the bytes as UTF-8 text, with those that are no text as escapes, such as ``\\xff``.
+
+    Of more than ``_QUOTED_BYTES`` only the start is quoted, followed by the whole size.
+    """
+    text = value[:_QUOTED_BYTES].decode("utf-8", "backslashreplace")
+    return text if len(value) <= _QUOTED_BYTES else f"{text}... ({len(value)} bytes)"
 
 
 def _upload_name(value: UploadFile) -> str:
@@ -516,7 +524,8 @@ def request_validation_error_handler(request: Request, exc: RequestValidationErr
     Pydantic echoes the rejected input back in the error, and ``JSONResponse`` cannot render
     three things a body may hold: a non-finite float; a lone surrogate, half of a UTF-16 pair,
     which UTF-8 has no bytes for; and bytes that are no UTF-8, in a body not sent as JSON. Each
-    goes into the answer as readable text, and an uploaded file as its file name alone.
+    goes into the answer as readable text, and an uploaded file as its file name alone. A
+    body not sent as JSON is quoted whole when it is short and by its start when it is long.
 
     :param request: FastAPI request
     :param exc: The request validation error
