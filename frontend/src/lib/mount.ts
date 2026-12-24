@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import * as Sentry from "@sentry/react";
 import type { SupportedLanguage } from "@/i18n";
-import { setHydrating, shouldHydrate } from "@/lib/hydration";
+import { setHydrating, setOverServerPage, shouldHydrate } from "@/lib/hydration";
 import { logger } from "@/lib/logger";
 
 /**
@@ -27,6 +27,7 @@ export function mountApp(rootElement: HTMLElement, tree: ReactNode, language: Su
       }),
     });
   } else {
+    setOverServerPage(rootElement.childElementCount > 0);
     createRoot(rootElement).render(tree);
   }
 }

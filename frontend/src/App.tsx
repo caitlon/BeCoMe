@@ -18,7 +18,7 @@ import { RouteAnnouncer } from "@/components/RouteAnnouncer";
 import { LanguageRetry } from "@/components/LanguageRetry";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageLoader } from "@/components/PageLoader";
-import { isHydrating } from "@/lib/hydration";
+import { isHydrating, isOverServerPage } from "@/lib/hydration";
 import { lazyPage } from "@/lib/lazy-page";
 import { createQueryClient } from "@/lib/queryClient";
 import { AssistantProvider, AssistantEntry, useProjectsLeftElsewhere } from "@/components/assistant";
@@ -84,15 +84,20 @@ const AT_REST: Presence = { ...ENTERING, initial: false };
  * can commit a new session without passing it into a boundary that is still dehydrated: the page
  * then hydrates signed in over signed-out HTML, and React drops the server HTML.
  *
- * Until then, and in the prerender, the page is at rest: an entrance would write its elements into the
- * HTML at opacity 0, where a visitor cannot read them before the JavaScript has loaded.
+ * In the prerender and until the page that replaces or hydrates its HTML has mounted, the page is at
+ * rest: an entrance would write its elements into the HTML at opacity 0, where a visitor cannot read
+ * them before the JavaScript has loaded, and would hide them again afterwards.
  */
 function PageWithAssistant({ children }: { readonly children: ReactNode }) {
-  const [pageReady, setPageReady] = useState(() => typeof window !== "undefined" && !isHydrating());
-  const markPageReady = useCallback(() => setPageReady(true), []);
+  const [pageReady, setPageReady] = useState(() => !isHydrating());
+  const [atRest, setAtRest] = useState(() => typeof window === "undefined" || isOverServerPage());
+  const markPageReady = useCallback(() => {
+    setPageReady(true);
+    setAtRest(false);
+  }, []);
   return (
     <>
-      <PresenceContext.Provider value={pageReady ? ENTERING : AT_REST}>
+      <PresenceContext.Provider value={atRest ? AT_REST : ENTERING}>
         <Suspense fallback={<PageLoader />}>
           {children}
           <BoundaryMounted onMount={markPageReady} />

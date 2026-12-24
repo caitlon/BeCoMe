@@ -23,6 +23,21 @@ export function setHydrating(value: boolean): void {
 }
 
 /**
+ * Whether the visitor could already see a page when the app mounted: the server's, which React
+ * hydrates or, for a Czech visitor and on the 404 page, replaces. The first page is then shown at
+ * rest, because an entrance would hide what is on the screen and bring it in again.
+ */
+let overServerPage = false;
+
+export function isOverServerPage(): boolean {
+  return hydrating || overServerPage;
+}
+
+export function setOverServerPage(value: boolean): void {
+  overServerPage = value;
+}
+
+/**
  * Whether mountApp should hydrate the root element instead of mounting a fresh
  * tree. Only English visitors hydrate: the prerendered HTML is English, so a
  * Czech visitor would get a language mismatch, and a fresh render replaces it

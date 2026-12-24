@@ -98,7 +98,7 @@ async function renderChecked(url) {
   }
   if (html.trim() === "") fail(`rendering ${url} gave an empty root`);
   // An element that waits for its entrance: nobody could read it before the JavaScript has loaded.
-  if (/opacity:\s*0(?:\.0\d*)?[;"]/.test(html)) fail(`the HTML of ${url} hides an element with an opacity near 0`);
+  if (/(?<![\w-])opacity:\s*0(?:\.[0-4]\d*)?\s*[;"]/.test(html)) fail(`the HTML of ${url} hides an element behind a low opacity`);
   if (/<script/i.test(html)) fail(`the HTML of ${url} contains a <script>, which the Content-Security-Policy would block`);
   return html;
 }

@@ -20,22 +20,22 @@ test.afterAll(async () => {
 
 declare global {
   interface Window {
-    /** What a person sees of the page's heading, one entry per change, looked at in each frame. */
-    headingSeen: { text: string; opacity: number; top: number }[];
+    /** The page's heading and how many elements are hidden, one entry per change, looked at in each frame. */
+    headingSeen: { text: string; opacity: number; top: number; hidden: number }[];
   }
 }
 
 const NAV = { name: 'Main navigation' };
 
-/** Signs the visitor out, in English, and follows the heading of the page from its first frame. */
-async function openPage(page: Page, address: string) {
+/** Signs the visitor out and follows the heading of the page from its first frame. */
+async function openPage(page: Page, address: string, language: 'en' | 'cs' = 'en') {
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
-  await page.addInitScript(() => {
-    localStorage.setItem('become-language', 'en');
+  await page.addInitScript((stored) => {
+    localStorage.setItem('become-language', stored);
     window.headingSeen = [];
     const look = () => {
       const heading = document.querySelector('#root h1');
-      if (heading) {
+      if (heading && getComputedStyle(heading).visibility === 'visible') {
         let opacity = 1;
         for (let node: Element | null = heading; node; node = node.parentElement) {
           opacity *= Number(getComputedStyle(node).opacity);
@@ -44,6 +44,9 @@ async function openPage(page: Page, address: string) {
           text: heading.textContent ?? '',
           opacity: Math.round(opacity * 100) / 100,
           top: Math.round(heading.getBoundingClientRect().top + window.scrollY),
+          hidden: [...document.querySelectorAll('#root main *')].filter(
+            (element) => Number(getComputedStyle(element).opacity) < 0.5,
+          ).length,
         };
         if (JSON.stringify(window.headingSeen[window.headingSeen.length - 1]) !== JSON.stringify(now)) {
           window.headingSeen.push(now);
@@ -52,7 +55,7 @@ async function openPage(page: Page, address: string) {
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
-  });
+  }, language);
   await page.goto(`${app.origin}${address}`, { waitUntil: 'domcontentloaded' });
 }
 
@@ -102,10 +105,34 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 
     const states = await seen(page, 'About BeCoMe');
     expect(states.map((state) => state.opacity)).toEqual(states.map(() => 1));
+    expect(states.map((state) => state.hidden)).toEqual(states.map(() => 0));
     expect(new Set(states.map((state) => state.top)).size).toBe(1);
     expect(errors).toEqual([]);
   });
 }
+
+test('A Czech visitor sees nothing disappear, however late the app comes', async ({ page }) => {
+  // Later than the three seconds after which the page shows its English HTML.
+  await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    await route.continue();
+  });
+
+  await openPage(page, '/about', 'cs');
+  await expect(page.getByRole('heading', { level: 1, name: 'O metodě BeCoMe' })).toBeVisible({ timeout: 15_000 });
+  await page.waitForTimeout(800);
+
+  const states = await page.evaluate(() => window.headingSeen);
+  expect(states.map((state) => state.opacity)).toEqual(states.map(() => 1));
+  expect(states.map((state) => state.hidden)).toEqual(states.map(() => 0));
+});
+
+test('A page without prerendered HTML plays its entrance', async ({ page }) => {
+  await openPage(page, '/login');
+
+  await expect.poll(() => lastOpacity(page, 'Welcome Back')).toBe(1);
+  expect((await seen(page, 'Welcome Back'))[0].opacity).toBeLessThan(0.5);
+});
 
 test('A card of the page a person opens still rises under the pointer', async ({ page }) => {
   await openPage(page, '/');

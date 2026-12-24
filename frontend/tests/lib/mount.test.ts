@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { isHydrating, setHydrating } from '@/lib/hydration';
+import { isHydrating, isOverServerPage, setHydrating, setOverServerPage } from '@/lib/hydration';
 
 const mocks = vi.hoisted(() => ({
   hydrateRoot: vi.fn(),
@@ -39,7 +39,28 @@ describe('mountApp', () => {
     mocks.reactErrorHandler.mockReset().mockReturnValue(handler);
   });
 
-  afterEach(() => setHydrating(false));
+  afterEach(() => {
+    setHydrating(false);
+    setOverServerPage(false);
+  });
+
+  it.each([
+    ['hydrates', '<main>About</main>', '/about', 'en', true],
+    ['replaces for a Czech visitor', '<main>About</main>', '/about', 'cs', true],
+    ['replaces on the 404 page', '<main>404</main>', undefined, 'en', true],
+    ['does not find', '', undefined, 'en', false],
+  ] as const)('knows, before it renders, whether there is a page that it %s', (_what, html, route, language, expected) => {
+    let known: boolean | undefined;
+    const look = () => {
+      known = isOverServerPage();
+    };
+    mocks.hydrateRoot.mockImplementation(look);
+    mocks.render.mockImplementation(look);
+
+    mountApp(rootWith(html, route), tree, language);
+
+    expect(known).toBe(expected);
+  });
 
   it('sets the hydrating flag before it hydrates prerendered English content', () => {
     let hydratingWhenCalled: boolean | undefined;
