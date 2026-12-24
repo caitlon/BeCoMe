@@ -107,7 +107,6 @@ test.describe("The projects page's chunk", () => {
 
   test('that failed once ahead shows nothing, and the sign-in still ends on the projects page', async ({ page }) => {
     const missed = await removeChunk(page, 'Projects', 1);
-    const failed = page.waitForResponse(/\/assets\/Projects-[^/]+\.js$/);
     let signedIn = false;
     const loads = await openApp(page, '/login', async () => {
       await page.route('**/api/v1/auth/me', (route) =>
@@ -126,7 +125,7 @@ test.describe("The projects page's chunk", () => {
       );
     });
 
-    await failed;
+    await expect.poll(() => missed.length).toBe(1);
     await expect(page.getByRole('heading', { level: 1, name: 'Welcome Back' })).toBeVisible();
     await expect(errorScreen(page)).toBeHidden();
     expect(loads).toEqual([]);
@@ -138,7 +137,6 @@ test.describe("The projects page's chunk", () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Projects' })).toBeVisible();
     await expect(page).toHaveURL(`${app.origin}/projects`);
     await expect(errorScreen(page)).toBeHidden();
-    expect(missed).toHaveLength(1);
     // A browser either asks for the failed chunk again, or keeps the failure until the address is
     // loaded in full, which the router's page then does once.
     expect([[], ['/projects']]).toContainEqual(loads);
