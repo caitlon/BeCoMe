@@ -5,6 +5,7 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.types import Message, Scope
 
 from api.assistant.client import UserApiClient
 from api.assistant.errors import AssistantNotFoundError
@@ -121,6 +122,41 @@ class TestRefusal:
 
         assert response.status_code == 200
         assert response.json()["status"] == "ok"
+
+
+@pytest.mark.asyncio
+async def test_the_403_messages_are_exactly_these() -> None:
+    """
+    GIVEN a request without the secret
+    WHEN the lock refuses it
+    THEN the status, the header names, order and values and the body are these, and the
+        app is not run and the body is not read
+    """
+
+    async def untouched(*args: object) -> None:
+        raise AssertionError("neither the app nor the body may be touched")
+
+    sent: list[Message] = []
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    scope: Scope = {"type": "http", "method": "GET", "path": _PROTECTED, "headers": []}
+
+    await OriginLockMiddleware(untouched)(scope, untouched, send)
+
+    assert sent == [
+        {
+            "type": "http.response.start",
+            "status": 403,
+            "headers": [
+                (b"content-type", b"application/json"),
+                (b"content-length", b"22"),
+                (b"cache-control", b"no-store"),
+            ],
+        },
+        {"type": "http.response.body", "body": b'{"detail":"Forbidden"}'},
+    ]
 
 
 class TestRotation:

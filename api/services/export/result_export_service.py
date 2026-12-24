@@ -2,7 +2,6 @@
 
 import logging
 import re
-import unicodedata
 from time import perf_counter
 
 from api.db.models import CalculationResult, Project, User
@@ -23,6 +22,7 @@ from api.services.export.renderers import get_renderer
 from api.services.export.theme import ReportTheme
 from api.services.likert_verdict import derive_verdict
 from api.services.opinion_service import OpinionService
+from api.utils.diacritics import strip_diacritics
 
 logger = logging.getLogger("api.service.result_export")
 
@@ -132,8 +132,5 @@ class ResultExportService(BaseService):
         Accented letters keep their base letter (an e with a caron becomes e);
         letters with no ASCII base become separators, like punctuation.
         """
-        base = "".join(
-            ch for ch in unicodedata.normalize("NFKD", name) if not unicodedata.combining(ch)
-        )
-        slug = _SLUG_RE.sub("-", base.lower()).strip("-")
+        slug = _SLUG_RE.sub("-", strip_diacritics(name).lower()).strip("-")
         return slug or "project"

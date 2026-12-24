@@ -24,11 +24,11 @@ runs outside this middleware, so its access line records that 413 and its
 ``X-Request-ID`` header is set on it.
 """
 
-import json
 import logging
 from dataclasses import dataclass
 
 from starlette.datastructures import Headers
+from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from api.services.storage.validation import MAX_FILE_SIZE_BYTES
@@ -115,7 +115,7 @@ class BodySizeLimitMiddleware:
                     "path": scope.get("path"),
                 },
             )
-            await self._send_too_large(send)
+            await self._send_too_large(scope, receive, send)
             return
 
         state = _StreamState()
@@ -145,7 +145,7 @@ class BodySizeLimitMiddleware:
                 "path": scope.get("path"),
             },
         )
-        await self._send_too_large(send)
+        await self._send_too_large(scope, receive, send)
 
     def _limit_for(self, headers: Headers) -> int:
         """Return the body limit that applies to a request with these headers, in bytes."""
@@ -196,17 +196,19 @@ class BodySizeLimitMiddleware:
             return None
 
     @staticmethod
-    async def _send_too_large(send: Send) -> None:
+    async def _send_too_large(scope: Scope, receive: Receive, send: Send) -> None:
         """Emit a 413 response directly, without the downstream app's answer.
 
         ``RequestLoggingMiddleware`` sets ``X-Request-ID`` on it on the way out.
 
+        :param scope: The ASGI connection scope.
+        :param receive: The ASGI receive callable.
         :param send: The ASGI send callable.
         """
-        body = json.dumps({"detail": BODY_TOO_LARGE_DETAIL}, separators=(",", ":")).encode()
-        headers = [
-            (b"content-type", b"application/json"),
-            (b"content-length", str(len(body)).encode()),
-        ]
-        await send({"type": "http.response.start", "status": 413, "headers": headers})
-        await send({"type": "http.response.body", "body": body})
+        # A content type named here goes on the wire ahead of the content length.
+        response = JSONResponse(
+            {"detail": BODY_TOO_LARGE_DETAIL},
+            status_code=413,
+            headers={"content-type": "application/json"},
+        )
+        await response(scope, receive, send)

@@ -33,6 +33,7 @@ from urllib.parse import unquote, unquote_plus
 from langchain_core.documents import Document
 
 from api.assistant.agent.prompt import ASSISTANT_TAGS
+from api.utils.diacritics import strip_diacritics
 from api.utils.invisible import strip_invisible
 
 # The lists below are a short heuristic, not a filter: they catch the obvious forms and
@@ -63,7 +64,7 @@ _ROLE_MARKERS: tuple[str, ...] = (
 
 # Phrases that give the model orders, in English and Czech: a short heuristic, not a
 # filter. The patterns run on text that is case folded and has its diacritics folded away
-# (see `_fold`), so the Czech ones are written without diacritics and also match Czech typed
+# (`strip_diacritics`), so the Czech ones are written without diacritics and also match Czech typed
 # without them. Between words they allow any whitespace or none, so a phrase whose spaces
 # were replaced by zero-width characters (stripped before these run) still matches; the word
 # boundaries at both ends stay.
@@ -188,16 +189,6 @@ def _normalize(text: str) -> str:
     return _WHITESPACE.sub(" ", normalized.casefold()).strip()
 
 
-def _fold(text: str) -> str:
-    """Drop the diacritics of a normalized text, so Czech typed without them reads the same.
-
-    :param text: Normalized text (see `_normalize`).
-    :return: The text decomposed (NFKD) with its combining marks removed.
-    """
-    decomposed = unicodedata.normalize("NFKD", text)
-    return "".join(char for char in decomposed if not unicodedata.combining(char))
-
-
 def _url_readings(url: str) -> list[str]:
     """Read a URL the ways a planted phrase could hide in it.
 
@@ -210,7 +201,8 @@ def _url_readings(url: str) -> list[str]:
         the last four let a slug, a path or an escaped phrase match.
     """
     normalized = _normalize(unquote(url))
-    folded = _fold(normalized)
+    # Folded, so that Czech typed without diacritics reads the same.
+    folded = strip_diacritics(normalized)
     return [
         _normalize(url),
         normalized,
@@ -250,7 +242,8 @@ def _phrase_reason(text: str) -> str | None:
     :return: "instruction-like phrase: <the matched words>", the words as they read with
         their diacritics folded away, or None.
     """
-    folded = _fold(text)
+    # Folded, so that Czech typed without diacritics reads the same.
+    folded = strip_diacritics(text)
     for pattern in _PHRASE_PATTERNS:
         match = pattern.search(folded)
         if match is not None:
