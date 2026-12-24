@@ -9,6 +9,7 @@ import io
 import threading
 from abc import ABC, abstractmethod
 from datetime import UTC
+from xml.sax.saxutils import escape
 
 from reportlab.graphics.shapes import Drawing, Rect
 from reportlab.lib import colors
@@ -108,11 +109,6 @@ def _mono(text: str) -> str:
     :return: Paragraph markup setting it in :data:`FONT_MONO`.
     """
     return f'<font name="{FONT_MONO}">{text}</font>'
-
-
-def _escape(text: str) -> str:
-    """Escape the XML special characters reportlab Paragraph markup parses."""
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 _CSV_FORMULA_TRIGGERS = ("=", "+", "-", "@", "\t", "\r")
@@ -269,15 +265,14 @@ class PdfResultRenderer(ResultRenderer):
         :param labels: Localized report labels.
         :return: PDF bytes.
         """
-        register_fonts()
         buffer = io.BytesIO()
         doc = SimpleDocTemplate(
             buffer,
             pagesize=A4,
-            leftMargin=36,
-            rightMargin=36,
-            topMargin=36,
-            bottomMargin=36,
+            leftMargin=_MARGIN,
+            rightMargin=_MARGIN,
+            topMargin=_MARGIN,
+            bottomMargin=_MARGIN,
             title=f"{data.project_name} - {labels.report_title}",
         )
         story = self._story(data, labels)
@@ -321,36 +316,36 @@ class PdfResultRenderer(ResultRenderer):
         )
 
         story: list[object] = [
-            Paragraph(_escape(data.project_name), title_style),
-            Paragraph(_escape(labels.report_title), subtitle_style),
+            Paragraph(escape(data.project_name), title_style),
+            Paragraph(escape(labels.report_title), subtitle_style),
             Spacer(1, 10),
         ]
         if data.project_description:
             story.append(
                 Paragraph(
-                    f"<b>{_escape(labels.description)}:</b> {_escape(data.project_description)}",
+                    f"<b>{escape(labels.description)}:</b> {escape(data.project_description)}",
                     body_style,
                 )
             )
         scale_text = f"{_n2(data.scale_min)} - {_n2(data.scale_max)}"
         if data.scale_unit:
-            scale_text = f"{scale_text} {_escape(data.scale_unit)}"
-        story.append(Paragraph(f"<b>{_escape(labels.scale)}:</b> {scale_text}", body_style))
+            scale_text = f"{scale_text} {escape(data.scale_unit)}"
+        story.append(Paragraph(f"<b>{escape(labels.scale)}:</b> {scale_text}", body_style))
         story.append(
             Paragraph(
-                f"<b>{_escape(labels.experts)}:</b> {_mono(str(data.num_experts))}", body_style
+                f"<b>{escape(labels.experts)}:</b> {_mono(str(data.num_experts))}", body_style
             )
         )
         generated = data.generated_at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
         story.extend(
             [
-                Paragraph(f"<b>{_escape(labels.generated_at)}:</b> {generated}", body_style),
+                Paragraph(f"<b>{escape(labels.generated_at)}:</b> {generated}", body_style),
                 Spacer(1, 12),
                 self._compromise_card(data, labels),
                 Spacer(1, 8),
                 self._confidence_bar(data, labels),
                 Spacer(1, 14),
-                Paragraph(_escape(labels.supporting_calcs), heading_style),
+                Paragraph(escape(labels.supporting_calcs), heading_style),
                 self._results_table(data, labels),
                 Spacer(1, 6),
             ]
@@ -359,13 +354,13 @@ class PdfResultRenderer(ResultRenderer):
         if decision is not None:
             story.append(
                 Paragraph(
-                    f"<b>{_escape(labels.likert_decision)}:</b> {_escape(decision)}", body_style
+                    f"<b>{escape(labels.likert_decision)}:</b> {escape(decision)}", body_style
                 )
             )
         story.extend(
             [
                 Spacer(1, 14),
-                Paragraph(_escape(labels.chart_heading), heading_style),
+                Paragraph(escape(labels.chart_heading), heading_style),
                 # The page's order, and the page opens on the landscape: a report that led
                 # with the triangle showed a view the reader had probably not looked at.
                 build_landscape_chart(data, labels, self._palette),
@@ -374,11 +369,19 @@ class PdfResultRenderer(ResultRenderer):
                 Spacer(1, 6),
                 build_centroid_chart(data, labels, self._palette),
                 Spacer(1, 14),
-                Paragraph(_escape(labels.opinions_heading), heading_style),
+                Paragraph(escape(labels.opinions_heading), heading_style),
                 self._opinions_table(data, labels),
             ]
         )
         return story
+
+    def _agreement_color(self, level: AgreementLevel) -> colors.Color:
+        """Return the colour the theme gives an agreement level."""
+        return {
+            AgreementLevel.HIGH: self._palette.agreement_high,
+            AgreementLevel.MODERATE: self._palette.agreement_moderate,
+            AgreementLevel.LOW: self._palette.agreement_low,
+        }[level]
 
     def _badge(self, data: ResultExportData, labels: ResultLabels) -> Table:
         """Build the coloured agreement badge, as the page shows it.
@@ -387,11 +390,7 @@ class PdfResultRenderer(ResultRenderer):
         :param labels: Localized report labels.
         :return: A one-cell table filled with that level's colour.
         """
-        fill = {
-            AgreementLevel.HIGH: self._palette.agreement_high,
-            AgreementLevel.MODERATE: self._palette.agreement_moderate,
-            AgreementLevel.LOW: self._palette.agreement_low,
-        }[data.agreement]
+        fill = self._agreement_color(data.agreement)
         # The report's badge uses the wording of the card badge on the page
         # ("High Confidence").
         text = f"{labels.confidence_levels[data.agreement.value]} {labels.confidence}"
@@ -403,7 +402,7 @@ class PdfResultRenderer(ResultRenderer):
             alignment=TA_CENTER,
             textColor=colors.white,
         )
-        badge = Table([[Paragraph(_escape(text), style)]], colWidths=[130])
+        badge = Table([[Paragraph(escape(text), style)]], colWidths=[130])
         badge.setStyle(
             TableStyle(
                 [
@@ -459,9 +458,9 @@ class PdfResultRenderer(ResultRenderer):
         triple = Table(
             [
                 [
-                    Paragraph(_escape(labels.lower_desc), caption),
-                    Paragraph(_escape(labels.peak_desc), caption),
-                    Paragraph(_escape(labels.upper_desc), caption),
+                    Paragraph(escape(labels.lower_desc), caption),
+                    Paragraph(escape(labels.peak_desc), caption),
+                    Paragraph(escape(labels.upper_desc), caption),
                 ],
                 [
                     Paragraph(_n2(data.best_compromise.lower), _mono_centered(ink)),
@@ -484,8 +483,8 @@ class PdfResultRenderer(ResultRenderer):
 
         card = Table(
             [
-                [Paragraph(f"{_escape(labels.best_compromise)}", heading)],
-                [Paragraph(_escape(labels.result_value).upper(), caption)],
+                [Paragraph(f"{escape(labels.best_compromise)}", heading)],
+                [Paragraph(escape(labels.result_value).upper(), caption)],
                 [Paragraph(f"{centroid}{spread}", figure)],
                 [self._badge(data, labels)],
                 [triple],
@@ -517,11 +516,7 @@ class PdfResultRenderer(ResultRenderer):
         :param labels: Localized report labels.
         :return: A two-column row holding the caption and the bar.
         """
-        fill = {
-            AgreementLevel.HIGH: self._palette.agreement_high,
-            AgreementLevel.MODERATE: self._palette.agreement_moderate,
-            AgreementLevel.LOW: self._palette.agreement_low,
-        }[data.agreement]
+        fill = self._agreement_color(data.agreement)
         width = 260.0
         span = data.scale_max - data.scale_min
         share = min(data.max_error / span, 1.0) if span else 0.0
@@ -539,9 +534,9 @@ class PdfResultRenderer(ResultRenderer):
             textColor=self._palette.foreground,
         )
         text = (
-            f"<b>{_escape(labels.max_error)}:</b> {_mono(_n2(data.max_error))}"
+            f"<b>{escape(labels.max_error)}:</b> {_mono(_n2(data.max_error))}"
             f'<font color="{self._palette.subtitle.hexval()}"> '
-            f"({_escape(labels.confidence_share).format(percent=f'{round(share * 100, 2):g}')})</font>"
+            f"({escape(labels.confidence_share).format(percent=f'{round(share * 100, 2):g}')})</font>"
         )
         row = Table(
             [[Paragraph(text, caption), drawing]],
@@ -634,8 +629,8 @@ class PdfResultRenderer(ResultRenderer):
         for opinion in data.opinions:
             rows.append(
                 [
-                    Paragraph(_escape(opinion.expert_name), cell_style),
-                    Paragraph(_escape(opinion.position), cell_style),
+                    Paragraph(escape(opinion.expert_name), cell_style),
+                    Paragraph(escape(opinion.position), cell_style),
                     _n2(opinion.lower),
                     _n2(opinion.peak),
                     _n2(opinion.upper),

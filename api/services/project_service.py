@@ -163,7 +163,8 @@ class ProjectService(BaseService):
             select(Project).where(Project.id == project_id).with_for_update()
         ).first()
 
-        self._delete_and_commit(project)
+        self._session.delete(project)
+        self._session.commit()
         logger.info(
             "Project deleted",
             extra={"event": "project_deleted", "project_id": str(project_id)},
