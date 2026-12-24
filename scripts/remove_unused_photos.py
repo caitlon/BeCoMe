@@ -8,15 +8,16 @@ an object recorded in between is seen as used. A listed object is one of:
   be recording it;
 - ``unused`` in a dry run, ``removed`` with ``--apply``: no account names it and it is older.
 
-``missing`` counts accounts whose object is not listed, which includes a photo uploaded while the
-script runs. The accounts are read again before each batch of deletions, and what became used is
-left out. ``failed`` counts the objects of a batch that did not go through, some of which may be
-gone. A second run is safe.
+``missing`` counts accounts whose object is not stored. The bucket and the accounts are asked again
+about such a photo, so one that was uploaded or replaced while the script runs is not among them.
+The accounts are read again before each batch of deletions, and what became used is left out.
+``failed`` counts the objects of a batch that did not go through, some of which may be gone. A
+second run is safe.
 
 It works on the database and the bucket that the settings of its environment name. When more
-objects are unused than used, the two may not belong together, or the database may be an old copy:
-``--apply`` then removes nothing, unless ``--force`` says that the counts of the dry run are
-right. Without ``--apply`` it is a dry run, so run it that way first::
+objects are unused than used, or an object is missing, the two may not belong together, or the
+database may be an old copy: ``--apply`` then removes nothing, unless ``--force`` says that the
+counts of the dry run are right. Without ``--apply`` it is a dry run, so run it that way first::
 
     python scripts/remove_unused_photos.py
     python scripts/remove_unused_photos.py --apply
@@ -51,8 +52,8 @@ from api.services.storage.base import PHOTO_ROOT, ListedObject, StorageService
 _BATCH_SIZE = 1000
 
 
-class MostlyUnusedError(Exception):
-    """Raised when a removal would take more objects than the accounts name."""
+class DoubtfulCountsError(Exception):
+    """Raised when the counts do not look like those of a bucket and its own database."""
 
 
 def _hours(text: str) -> int:
@@ -87,6 +88,22 @@ def _unused_and_old(
     return unused, counts
 
 
+def _still_missing(engine: Engine, storage: StorageService, absent: set[str]) -> set[str]:
+    """Return the keys that are not stored now either, and that an account still names."""
+    gone = {key for key in absent if all(item.key != key for item in storage.list_objects(key))}
+    return gone & _used_keys(engine)
+
+
+def _doubts(counts: Counter[str]) -> str:
+    """Say what speaks against a removal, or nothing."""
+    doubts = []
+    if counts["unused"] > counts["in_use"]:
+        doubts.append("more objects are unused than in use")
+    if counts["missing"]:
+        doubts.append("accounts name photos that are not stored")
+    return " and ".join(doubts)
+
+
 def _remove(
     engine: Engine, storage: StorageService, keys: list[str]
 ) -> tuple[Counter[str], set[str]]:
@@ -116,20 +133,22 @@ def remove_unused_photos(
     :param storage: Storage that holds the photos.
     :param apply: False for a dry run, which removes nothing.
     :param older_than: Age from which an unused object is removed.
-    :param force: True to remove even when more objects are unused than used.
+    :param force: True to remove whatever the counts say.
     :return: A count for each outcome, and the type names of the exceptions behind the failures.
-    :raises MostlyUnusedError: If ``force`` is False and more objects would go than are in use.
+    :raises DoubtfulCountsError: If ``force`` is False and more objects would go than are in use,
+        or an object is missing.
     """
     # The bucket before the database: see the module docstring.
     objects = list(storage.list_objects(PHOTO_ROOT))
     used = _used_keys(engine)
     unused, counts = _unused_and_old(objects, used, older_than)
-    counts["missing"] = len(used - {item.key for item in objects})
+    absent = used - {item.key for item in objects}
+    counts["missing"] = len(_still_missing(engine, storage, absent))
+    counts["unused"] = len(unused)
     if not apply:
-        counts["unused"] = len(unused)
         return counts, set()
-    if len(unused) > counts["in_use"] and not force:
-        raise MostlyUnusedError
+    if (doubts := _doubts(counts)) and not force:
+        raise DoubtfulCountsError(doubts)
     removal, failures = _remove(engine, storage, unused)
     return counts + removal, failures
 
@@ -140,8 +159,8 @@ def _report(counts: Counter[str], failures: set[str], *, apply: bool) -> None:
         print("dry run, nothing removed")
     for outcome in ("in_use", "recent", "removed" if apply else "unused", "missing", "failed"):
         print(f"{outcome}: {counts[outcome]}")
-    if counts["unused"] > counts["in_use"]:
-        print("more unused than in use: check the database and the bucket; --apply needs --force")
+    if not apply and (doubts := _doubts(counts)):
+        print(f"{doubts}: check the database and the bucket; --apply needs --force")
     if failures:
         print(f"failure types: {', '.join(sorted(failures))}")
 
@@ -161,7 +180,9 @@ def main(argv: list[str] | None = None) -> int:
         help="keep unused objects younger than this (default 24, at least 1)",
     )
     parser.add_argument(
-        "--force", action="store_true", help="remove even when more objects are unused than used"
+        "--force",
+        action="store_true",
+        help="remove although the dry run says that the counts are odd",
     )
     arguments = parser.parse_args(argv)
 
@@ -181,10 +202,10 @@ def main(argv: list[str] | None = None) -> int:
                 older_than=timedelta(hours=arguments.older_than_hours),
                 force=arguments.force,
             )
-        except MostlyUnusedError:
+        except DoubtfulCountsError as doubts:
             print(
-                "refused: more objects are unused than in use, so the database and the bucket "
-                "may not belong together; run without --apply, then with --force if it is right"
+                f"refused: {doubts}, so the database and the bucket may not belong together, or "
+                "the database is an old copy; run without --apply, then with --force if it is right"
             )
             return 1
         except Exception as error:

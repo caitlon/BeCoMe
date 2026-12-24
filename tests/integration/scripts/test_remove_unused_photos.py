@@ -88,6 +88,8 @@ def test_a_dry_run_removes_nothing(engine, bucket, run):
     assert code == 0
     assert output == (
         "dry run, nothing removed\nin_use: 1\nrecent: 1\nunused: 1\nmissing: 1\nfailed: 0\n"
+        "accounts name photos that are not stored: check the database and the bucket; "
+        "--apply needs --force\n"
     )
     assert bucket.objects == before
     assert bucket.batches == []
@@ -196,9 +198,72 @@ def test_more_unused_than_used_objects_need_force(engine, bucket, run, in_use):
 
 
 def test_an_empty_bucket_is_not_refused(engine, run):
-    _account(engine, "profiles/nowhere/photo.jpg")
+    _account(engine)
 
-    assert run("--apply") == (0, "in_use: 0\nrecent: 0\nremoved: 0\nmissing: 1\nfailed: 0\n")
+    assert run("--apply") == (0, "in_use: 0\nrecent: 0\nremoved: 0\nmissing: 0\nfailed: 0\n")
+
+
+def test_an_empty_bucket_that_accounts_name_is_refused(engine, run):
+    _account(engine, "profiles/elsewhere/photo.jpg")
+
+    code, output = run()
+    assert (code, "--apply needs --force\n" in output) == (0, True)
+    code, output = run("--apply")
+    assert code == 1
+    assert output.startswith("refused: accounts name photos that are not stored, so ")
+
+
+def test_a_missing_photo_needs_force(engine, bucket, run):
+    # GIVEN a database that names a photo the bucket does not have, as an old copy does
+    used = [_used(engine, bucket) for _ in range(3)]
+    _account(engine, "profiles/replaced/photo.jpg")
+    _unused(bucket)
+
+    # WHEN/THEN
+    code, output = run("--apply")
+    assert code == 1
+    assert output.startswith("refused: accounts name photos that are not stored, so ")
+    assert len(bucket.objects) == 4
+    code, output = run("--apply", "--force")
+    assert (code, "removed: 1\nmissing: 1\n" in output) == (0, True)
+    assert list(bucket.objects) == used
+
+
+@pytest.mark.parametrize("replaced", [False, True], ids=["uploaded", "replaced"])
+def test_a_photo_that_changes_during_the_run_is_not_missing(
+    engine, bucket, run, monkeypatch, replaced
+):
+    # GIVEN a photo that is stored and recorded after the listing, and may be replaced again
+    _used(engine, bucket)
+    _unused(bucket)
+    read = script._used_keys
+
+    def upload() -> None:
+        bucket.after_list = lambda: None
+        bucket.store("profiles/late/first.jpg")
+        account = _account(engine, "profiles/late/first.jpg")
+
+        def read_then_replace(source: object) -> set[str]:
+            monkeypatch.setattr(script, "_used_keys", read)
+            keys = read(source)
+            with Session(engine) as session:
+                bucket.store("profiles/late/second.jpg")
+                session.get_one(User, account).photo_url = "profiles/late/second.jpg"
+                session.commit()
+            del bucket.objects["profiles/late/first.jpg"]
+            return keys
+
+        if replaced:
+            monkeypatch.setattr(script, "_used_keys", read_then_replace)
+
+    bucket.after_list = upload
+
+    # WHEN
+    code, output = run("--apply")
+
+    # THEN
+    assert code == 0
+    assert "removed: 1\nmissing: 0\n" in output
 
 
 def test_a_failed_batch_is_counted_and_the_rest_goes_on(engine, bucket, run, monkeypatch):
