@@ -671,7 +671,23 @@ describe('useAssistantChat', () => {
 
       await waitFor(() => expect(result.current.messages[1].status).toBe('error'));
       expect(result.current.messages[1].error).toEqual({ code, detail: failure.message });
+      expect(result.current.messages[1].error?.reason).toBeUndefined();
       expect(result.current.draft).toBe('hi');
+    });
+
+    it('keeps the reason of a refusal that names one, also after a reload', async () => {
+      mockStreamAssistantMessage.mockRejectedValueOnce(
+        new ServerError('Service Unavailable', 503, 'assistant_busy')
+      );
+      const refusal = { code: 503, detail: 'Service Unavailable', reason: 'assistant_busy' };
+      const first = setup();
+
+      ask(first.result, 'hi');
+
+      await waitFor(() => expect(first.result.current.messages[1].status).toBe('error'));
+      expect(first.result.current.messages[1].error).toEqual(refusal);
+      first.unmount();
+      expect(setup().result.current.messages[1].error).toEqual(refusal);
     });
 
     it('reports an unclassified failure as code 0', async () => {
@@ -1202,6 +1218,7 @@ describe('useAssistantChat', () => {
       ['an error without a numeric code', { error: { code: '500', detail: 'x' } }],
       ['an error without a string detail', { error: { code: 500, detail: 7 } }],
       ['an error with a retryAfter that is not a number', { error: { code: 429, detail: 'x', retryAfter: '30' } }],
+      ['an error with a reason that is not a string', { error: { code: 503, detail: 'x', reason: 7 } }],
       ['a null error', { error: null }],
       ['sources that are not a list', { sources: { n: 1 } }],
       ['toolsUsed that is not a list', { toolsUsed: 'search_docs' }],

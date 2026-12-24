@@ -539,8 +539,8 @@ logged at WARNING with the exception's class in `reason`.
   set and in memory otherwise, and refuses a turn when the store errors, as the message limit
   does. It is spent after the user's own budget, so an account whose budget is spent cannot drain
   it; a turn the ceiling refuses gives the user's message back, so it spends none of the user's
-  own budget. A turn over the ceiling is `503`, the same body as an unreachable model server, with
-  `Retry-After` set to the seconds until the window closes; the record
+  own budget. A turn over the ceiling is `503`, the body of an unreachable model server plus
+  `code: assistant_busy`, with `Retry-After` set to the seconds until the window closes; the record
   `assistant_global_cap_reached` carries `reason: global` and no user. Set it to `0` to switch it
   off on a laptop; a deployed service refuses `0`. A Better Stack alert on that record, one each
   for dev and prod, opens one incident when the ceiling refuses a turn and sends an e-mail; the
@@ -564,7 +564,8 @@ logged at WARNING with the exception's class in `reason`.
 - **Concurrent turns.** `ASSISTANT_MAX_CONCURRENT_TURNS` (default 8, above zero, at most 64) is the
   most turns one process answers at once, and one user may run at most two of them, so a single
   account cannot take every slot. A turn that finds no free slot is refused at once, not queued,
-  with `503`, the same body as an unreachable model server and `Retry-After: 5`; the record
+  with `503`, the body of an unreachable model server plus `code: assistant_busy`, and
+  `Retry-After: 5`; the record
   `assistant_concurrency_cap_reached` names the limit (`process` or `user`) and no user, and a
   refusal writes just that one. The slot is taken after the per-address limit and the address cap
   and before the message limit, so a turn refused for a full process spends no message of the hourly

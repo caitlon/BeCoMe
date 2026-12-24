@@ -76,6 +76,8 @@
       "rateLimitedGeneric": "Limit zpráv vyčerpán. Zkuste to znovu později.",
       "unavailable": "Asistent je dočasně nedostupný.",
       "unavailableHint": "Model neodpovídá.",
+      "busy": "Asistent je právě vytížený.",
+      "busyHint": "Další otázku teď nemůže přijmout. Zkuste to znovu později.",
       "notFound": "Tento projekt není dostupný.",
       "notFoundHint": "Mohl být smazán nebo už nejste jeho členem.",
       "generic": "Něco se pokazilo. Zkuste to prosím znovu.",

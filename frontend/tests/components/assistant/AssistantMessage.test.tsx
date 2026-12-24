@@ -440,6 +440,41 @@ describe('AssistantMessage', () => {
       expect(screen.getByText('It may have been deleted or you are no longer a member.')).toBeInTheDocument();
     });
 
+    it.each([
+      [
+        'en',
+        'The assistant is busy.',
+        'It cannot take another question right now. Try again later.',
+        'The model is not responding.',
+      ],
+      [
+        'cs',
+        'Asistent je právě vytížený.',
+        'Další otázku teď nemůže přijmout. Zkuste to znovu později.',
+        'Model neodpovídá.',
+      ],
+    ])('says a busy assistant is busy and does not blame the model (%s)', async (lang, title, hint, modelHint) => {
+      await i18n.changeLanguage(lang);
+
+      renderMessage({ status: 'error', content: '', error: { code: 503, detail: DETAIL, reason: 'assistant_busy' } });
+
+      expect(screen.getByText(title)).toBeInTheDocument();
+      expect(screen.getByText(hint)).toBeInTheDocument();
+      expect(screen.queryByText(modelHint)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['en', 'The assistant is temporarily unavailable.', 'The model is not responding.'],
+      ['cs', 'Asistent je dočasně nedostupný.', 'Model neodpovídá.'],
+    ])('keeps the unavailable texts for a 503 with no reason (%s)', async (lang, title, hint) => {
+      await i18n.changeLanguage(lang);
+
+      renderMessage({ status: 'error', content: '', error: { code: 503, detail: DETAIL } });
+
+      expect(screen.getByText(title)).toBeInTheDocument();
+      expect(screen.getByText(hint)).toBeInTheDocument();
+    });
+
     it('reads a 404 outside a project as the assistant being unavailable, with no hint', () => {
       renderMessage({ status: 'error', content: '', error: { code: 404, detail: 'x' } }, undefined, false);
 

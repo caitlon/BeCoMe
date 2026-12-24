@@ -447,13 +447,16 @@ class TestErrorsAnswerWithFixedBodies:
         """
         # GIVEN
         status, detail, retries = _ANSWERS[error_class]
+        body = {"detail": detail}
+        if error_class is AssistantBusyError:
+            body["code"] = "assistant_busy"
 
         # WHEN
         response = probe_client.get(f"/probe/{error_class.__name__}")
 
         # THEN
         assert response.status_code == status
-        assert response.json() == {"detail": detail}
+        assert response.json() == body
         assert ("Retry-After" in response.headers) is retries
         # the request id is a random UUID and can hold any digits, so it is left out
         headers = {k: v for k, v in response.headers.items() if k.lower() != "x-request-id"}
