@@ -13,9 +13,10 @@ script runs. The accounts are read again before each batch of deletions, and wha
 left out. ``failed`` counts the objects of a batch that did not go through, some of which may be
 gone. A second run is safe.
 
-It works on the database and the bucket that the settings of its environment name. When the
-bucket has objects and no account names any of them, the two do not belong together, and nothing
-is removed. Without ``--apply`` it is a dry run, so run it that way first::
+It works on the database and the bucket that the settings of its environment name. When more
+objects are unused than used, the two may not belong together, or the database may be an old copy:
+``--apply`` then removes nothing, unless ``--force`` says that the counts of the dry run are
+right. Without ``--apply`` it is a dry run, so run it that way first::
 
     python scripts/remove_unused_photos.py
     python scripts/remove_unused_photos.py --apply
@@ -50,8 +51,8 @@ from api.services.storage.base import PHOTO_ROOT, ListedObject, StorageService
 _BATCH_SIZE = 1000
 
 
-class UnrelatedDataError(Exception):
-    """Raised when no account names any object of the bucket."""
+class MostlyUnusedError(Exception):
+    """Raised when a removal would take more objects than the accounts name."""
 
 
 def _hours(text: str) -> int:
@@ -93,21 +94,21 @@ def _remove(
     counts: Counter[str] = Counter()
     failures: set[str] = set()
     for batch in batched(keys, _BATCH_SIZE, strict=False):
-        used = _used_keys(engine)
-        doomed = [key for key in batch if key not in used]
-        counts["in_use"] += len(batch) - len(doomed)
         try:
+            used = _used_keys(engine)
+            doomed = [key for key in batch if key not in used]
             storage.delete_many(doomed)
         except Exception as error:
-            counts["failed"] += len(doomed)
+            counts["failed"] += len(batch)
             failures.add(type(error).__name__)
         else:
             counts["removed"] += len(doomed)
+            counts["in_use"] += len(batch) - len(doomed)
     return counts, failures
 
 
 def remove_unused_photos(
-    engine: Engine, storage: StorageService, *, apply: bool, older_than: timedelta
+    engine: Engine, storage: StorageService, *, apply: bool, older_than: timedelta, force: bool
 ) -> tuple[Counter[str], set[str]]:
     """Compare the bucket with the accounts, and remove what no account names.
 
@@ -115,20 +116,20 @@ def remove_unused_photos(
     :param storage: Storage that holds the photos.
     :param apply: False for a dry run, which removes nothing.
     :param older_than: Age from which an unused object is removed.
+    :param force: True to remove even when more objects are unused than used.
     :return: A count for each outcome, and the type names of the exceptions behind the failures.
-    :raises UnrelatedDataError: If there are objects and no account names any of them.
+    :raises MostlyUnusedError: If ``force`` is False and more objects would go than are in use.
     """
     # The bucket before the database: see the module docstring.
     objects = list(storage.list_objects(PHOTO_ROOT))
     used = _used_keys(engine)
-    listed = {item.key for item in objects}
-    if listed and not listed & used:
-        raise UnrelatedDataError
     unused, counts = _unused_and_old(objects, used, older_than)
-    counts["missing"] = len(used - listed)
+    counts["missing"] = len(used - {item.key for item in objects})
     if not apply:
         counts["unused"] = len(unused)
         return counts, set()
+    if len(unused) > counts["in_use"] and not force:
+        raise MostlyUnusedError
     removal, failures = _remove(engine, storage, unused)
     return counts + removal, failures
 
@@ -139,6 +140,8 @@ def _report(counts: Counter[str], failures: set[str], *, apply: bool) -> None:
         print("dry run, nothing removed")
     for outcome in ("in_use", "recent", "removed" if apply else "unused", "missing", "failed"):
         print(f"{outcome}: {counts[outcome]}")
+    if counts["unused"] > counts["in_use"]:
+        print("more unused than in use: check the database and the bucket; --apply needs --force")
     if failures:
         print(f"failure types: {', '.join(sorted(failures))}")
 
@@ -157,6 +160,9 @@ def main(argv: list[str] | None = None) -> int:
         default=24,
         help="keep unused objects younger than this (default 24, at least 1)",
     )
+    parser.add_argument(
+        "--force", action="store_true", help="remove even when more objects are unused than used"
+    )
     arguments = parser.parse_args(argv)
 
     # Log records and library warnings can name accounts and keys.
@@ -173,11 +179,12 @@ def main(argv: list[str] | None = None) -> int:
                 storage,
                 apply=arguments.apply,
                 older_than=timedelta(hours=arguments.older_than_hours),
+                force=arguments.force,
             )
-        except UnrelatedDataError:
+        except MostlyUnusedError:
             print(
-                "refused: no listed object is named by an account, "
-                "so the database and the bucket do not belong together"
+                "refused: more objects are unused than in use, so the database and the bucket "
+                "may not belong together; run without --apply, then with --force if it is right"
             )
             return 1
         except Exception as error:

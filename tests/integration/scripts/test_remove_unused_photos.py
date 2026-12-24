@@ -1,6 +1,7 @@
 """Tests for the script that removes unused photos (SQLite and an S3 client in memory)."""
 
 import logging
+import warnings
 from datetime import timedelta
 from uuid import UUID
 
@@ -40,7 +41,8 @@ def run(engine, bucket, monkeypatch, capsys):
             code = script.main(list(arguments))
         finally:
             logging.disable(logging.NOTSET)
-        return code, capsys.readouterr().out
+        captured = capsys.readouterr()
+        return code, captured.out + captured.err
 
     return invoke
 
@@ -94,7 +96,7 @@ def test_apply_removes_only_old_unused_objects(engine, bucket, run):
     # GIVEN listings of two keys a page, and an object outside the photos
     bucket.page_size = 2
     used = [_used(engine, bucket), _used(engine, bucket, age=timedelta(minutes=5))]
-    unused = [_unused(bucket) for _ in range(3)]
+    unused = [_unused(bucket) for _ in range(2)]
     recent = _unused(bucket, age=timedelta(hours=23))
     bucket.store("exports/report.pdf", age=OLD)
 
@@ -103,7 +105,7 @@ def test_apply_removes_only_old_unused_objects(engine, bucket, run):
 
     # THEN
     assert code == 0
-    assert output == "in_use: 2\nrecent: 1\nremoved: 3\nmissing: 0\nfailed: 0\n"
+    assert output == "in_use: 2\nrecent: 1\nremoved: 2\nmissing: 0\nfailed: 0\n"
     assert set(bucket.objects) == {*used, recent, "exports/report.pdf"}
     assert sorted(bucket.batches[0]) == sorted(unused)
 
@@ -163,7 +165,7 @@ def test_the_rows_are_read_again_before_each_batch(engine, bucket, run, monkeypa
     bucket.after_delete = lambda: _account(engine, second)
 
     # WHEN
-    code, output = run("--apply")
+    code, output = run("--apply", "--force")
 
     # THEN
     assert code == 0
@@ -173,23 +175,23 @@ def test_the_rows_are_read_again_before_each_batch(engine, bucket, run, monkeypa
     assert bucket.batches == [[first]]
 
 
-@pytest.mark.parametrize("arguments", [[], ["--apply"]], ids=["dry-run", "apply"])
-@pytest.mark.parametrize("photo_url", [None, "profiles/elsewhere/photo.jpg"])
-def test_a_database_that_names_no_object_is_refused(engine, bucket, run, arguments, photo_url):
-    # GIVEN a database that does not belong to the bucket
-    _account(engine, photo_url)
+@pytest.mark.parametrize("in_use", [0, 1])
+def test_more_unused_than_used_objects_need_force(engine, bucket, run, in_use):
+    # GIVEN a bucket that the database may not belong to
+    used = [_used(engine, bucket) for _ in range(in_use)]
+    _unused(bucket)
     _unused(bucket)
 
-    # WHEN
-    code, output = run(*arguments)
-
-    # THEN
+    # WHEN/THEN the dry run says so, the removal is refused, and --force overrides it
+    code, output = run()
+    assert (code, "--apply needs --force\n" in output) == (0, True)
+    code, output = run("--apply")
     assert code == 1
-    assert output == (
-        "refused: no listed object is named by an account, "
-        "so the database and the bucket do not belong together\n"
-    )
-    assert len(bucket.objects) == 1
+    assert output.startswith("refused: more objects are unused than in use")
+    assert len(bucket.objects) == in_use + 2
+    code, output = run("--apply", "--force")
+    assert (code, "removed: 2\n" in output) == (0, True)
+    assert list(bucket.objects) == used
 
 
 def test_an_empty_bucket_is_not_refused(engine, run):
@@ -206,7 +208,7 @@ def test_a_failed_batch_is_counted_and_the_rest_goes_on(engine, bucket, run, mon
     bucket.refused.add(refused)
 
     # WHEN
-    code, output = run("--apply")
+    code, output = run("--apply", "--force")
 
     # THEN the whole output is counts and a type name: no key or id
     assert code == 1
@@ -215,6 +217,49 @@ def test_a_failed_batch_is_counted_and_the_rest_goes_on(engine, bucket, run, mon
         "failure types: StorageDeleteError\n"
     )
     assert set(bucket.objects) == {used, refused}
+
+
+def test_a_database_that_stops_answering_is_counted(engine, bucket, run, monkeypatch):
+    # GIVEN batches of one, and accounts that cannot be read for the second one
+    monkeypatch.setattr(script, "_BATCH_SIZE", 1)
+    _used(engine, bucket)
+    _used(engine, bucket)
+    first, second = sorted([_unused(bucket), _unused(bucket)])
+
+    def lost(_engine: object) -> set[str]:
+        raise ConnectionError(second)
+
+    bucket.after_delete = lambda: monkeypatch.setattr(script, "_used_keys", lost)
+
+    # WHEN
+    code, output = run("--apply")
+
+    # THEN what is done is reported, and the object that was not checked stays
+    assert code == 1
+    assert "removed: 1\nmissing: 0\nfailed: 1\nfailure types: ConnectionError\n" in output
+    assert first not in bucket.objects
+    assert second in bucket.objects
+    assert second not in output
+
+
+def test_nothing_else_is_printed(engine, bucket, run, monkeypatch):
+    """Log records and warnings of the layers below can name accounts and keys."""
+    _used(engine, bucket)
+    key = _unused(bucket)
+    handler = logging.StreamHandler()
+    logger = logging.getLogger("api.service.storage")
+    monkeypatch.setattr(logger, "handlers", [handler])
+
+    def noisy() -> None:
+        logger.error("deleting %s", key)
+        warnings.warn(key, stacklevel=1)
+
+    bucket.after_delete = noisy
+
+    code, output = run("--apply")
+
+    assert code == 0
+    assert output == "in_use: 1\nrecent: 0\nremoved: 1\nmissing: 0\nfailed: 0\n"
 
 
 def test_a_listing_that_fails_is_reported_by_type(engine, bucket, run):
