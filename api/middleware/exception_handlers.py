@@ -6,8 +6,11 @@ requires only adding a new entry to EXCEPTION_MAP, not modifying route handlers.
 """
 
 import codecs
+import json
 import logging
 import math
+from collections.abc import Sequence
+from typing import Any
 
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
@@ -496,31 +499,91 @@ def _finite_or_str(value: float) -> float | str:
     return value if math.isfinite(value) else str(value)
 
 
+# The start of a value tells what was sent, and escapes make an answer longer than its body.
+_QUOTED_LENGTH = 1024
+
+# One body can hold more refused values than anybody reads, one error for each.
+_MAX_DETAIL_LENGTH = 64 * 1024
+
+
 def _printable(value: str) -> str:
     """Return the text with every lone surrogate written out as its escape, such as ``\\ud800``."""
     return value.encode("utf-8", "backslashreplace").decode("utf-8")
 
 
-# The start of a body tells what was sent, and escapes make an answer longer than its body.
-_QUOTED_BYTES = 1024
+def _quoted(value: str) -> str:
+    """Return printable text, of more than ``_QUOTED_LENGTH`` characters the start and the size."""
+    if len(value) <= _QUOTED_LENGTH:
+        return _printable(value)
+    return f"{_printable(value[:_QUOTED_LENGTH])}... ({len(value)} characters)"
 
 
 def _bytes_as_text(value: bytes) -> str:
     """Return the bytes as UTF-8 text, with those that are no text as escapes, such as ``\\xff``.
 
-    Of more than ``_QUOTED_BYTES`` only the start is quoted, up to the last whole character,
+    Of more than ``_QUOTED_LENGTH`` only the start is quoted, up to the last whole character,
     followed by the size of all of them.
     """
-    if len(value) <= _QUOTED_BYTES:
+    if len(value) <= _QUOTED_LENGTH:
         return value.decode("utf-8", "backslashreplace")
     # Not final, so a character that the cut divides is left out and not taken for no text.
     decoder = codecs.getincrementaldecoder("utf-8")("backslashreplace")
-    return f"{decoder.decode(value[:_QUOTED_BYTES])}... ({len(value)} bytes)"
+    return f"{decoder.decode(value[:_QUOTED_LENGTH])}... ({len(value)} bytes)"
 
 
 def _upload_name(value: UploadFile) -> str:
-    """Return the file name of an upload as printable text, or ``""`` when it has none."""
-    return _printable(value.filename or "")
+    """Return the file name of an upload as quoted text, or ``""`` when it has none."""
+    return _quoted(value.filename or "")
+
+
+def _is_long_container(value: object) -> bool:
+    """Return whether an object or a list holds more than ``_QUOTED_LENGTH`` characters.
+
+    The count stops at the limit, so a large value costs no more than a small one.
+    """
+    if not isinstance(value, dict | list):
+        return False
+    room = _QUOTED_LENGTH
+    parts: list[object] = [value]
+    while parts and room >= 0:
+        part = parts.pop()
+        if isinstance(part, dict | list):
+            # At least one character for each entry, so a longer one is not even opened.
+            room -= len(part) + 2
+            if room >= 0:
+                parts.extend(part)
+                if isinstance(part, dict):
+                    parts.extend(part.values())
+        else:
+            room -= len(part) if isinstance(part, str) else len(str(part))
+    return room < 0
+
+
+def _encoded_errors(errors: Sequence[Any]) -> list[Any]:
+    """Return the validation errors as JSON values that take ``_MAX_DETAIL_LENGTH`` at most.
+
+    :param errors: Errors of Pydantic, each a dict with ``type``, ``loc``, ``msg`` and ``input``
+    :return: The errors in their order, without the ones past the limit; always the first one
+    """
+    detail: list[Any] = []
+    room = _MAX_DETAIL_LENGTH
+    for error in errors:
+        if _is_long_container(error.get("input")):
+            error = {key: part for key, part in error.items() if key != "input"}
+        encoded = jsonable_encoder(
+            error,
+            custom_encoder={
+                float: _finite_or_str,
+                str: _quoted,
+                bytes: _bytes_as_text,
+                UploadFile: _upload_name,
+            },
+        )
+        room -= len(json.dumps(encoded))
+        if detail and room < 0:
+            break
+        detail.append(encoded)
+    return detail
 
 
 def request_validation_error_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
@@ -529,26 +592,20 @@ def request_validation_error_handler(request: Request, exc: RequestValidationErr
     Pydantic echoes the rejected input back in the error, and ``JSONResponse`` cannot render
     three things a body may hold: a non-finite float; a lone surrogate, half of a UTF-16 pair,
     which UTF-8 has no bytes for; and bytes that are no UTF-8, in a body not sent as JSON. Each
-    goes into the answer as readable text, and an uploaded file as its file name alone. A
-    body not sent as JSON is quoted whole when it is short and by its start when it is long.
+    goes into the answer as readable text, and an uploaded file as its file name alone.
+
+    The answer stays short whatever was sent: a long text, or a long body not sent as JSON, is
+    quoted by its start, a long object or list is left out, and the list of errors ends at
+    ``_MAX_DETAIL_LENGTH``.
 
     :param request: FastAPI request
     :param exc: The request validation error
     :return: 422 JSON response with ``{"detail": [...]}``, non-finite inputs as strings, lone
         surrogates and undecodable bytes as escapes, uploads as file names
     """
-    detail = jsonable_encoder(
-        exc.errors(),
-        custom_encoder={
-            float: _finite_or_str,
-            str: _printable,
-            bytes: _bytes_as_text,
-            UploadFile: _upload_name,
-        },
-    )
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-        content={"detail": detail},
+        content={"detail": _encoded_errors(exc.errors())},
     )
 
 
