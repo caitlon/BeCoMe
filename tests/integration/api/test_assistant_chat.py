@@ -4063,11 +4063,14 @@ class TestAnswerMark:
     """What the model wrote is marked as written by an AI, and nothing else is."""
 
     @pytest.mark.parametrize("mode", _ALL_MODES)
-    def test_the_done_event_carries_the_mark(self, assistant_settings, client, configure, mode):
+    def test_the_done_event_and_the_first_token_carry_the_mark(
+        self, assistant_settings, client, configure, mode
+    ):
         """
         GIVEN the assistant in the given mode
         WHEN a question is posted to the stream route
-        THEN the done event carries the mark and no token event does
+        THEN the done event carries the mark, and of the token events, which only the workflow
+            mode sends, the first one alone does
         """
         # GIVEN
         configure(ASSISTANT_MODE=mode)
@@ -4081,13 +4084,16 @@ class TestAnswerMark:
         events = _events(response.text)
         assert events[-1][0] == "done"
         assert events[-1][1]["digital_source_type"] == AI_SOURCE_TYPE
-        assert all("digital_source_type" not in payload for _, payload in events[:-1])
+        marks = [payload.get("digital_source_type") for _, payload in events[:-1]]
+        assert marks == ([AI_SOURCE_TYPE, None, None] if mode == "workflow" else [])
 
-    def test_the_error_event_carries_no_mark(self, assistant_settings, client):
+    def test_a_stream_that_breaks_off_was_marked_by_its_first_token(
+        self, assistant_settings, client
+    ):
         """
         GIVEN a model that dies after its first piece
         WHEN the question is posted to the stream route
-        THEN the stream ends in an error event, and no event carries the mark
+        THEN the token event carries the mark and the error event does not
         """
         # GIVEN
         token = register_and_login(client, "mark-error@example.com")
@@ -4100,8 +4106,10 @@ class TestAnswerMark:
         response = client.post(STREAM, json={"message": "hi"}, headers=auth_header(token))
 
         # THEN
-        assert [name for name, _ in _events(response.text)] == ["token", "error"]
-        assert "digital_source_type" not in response.text
+        events = _events(response.text)
+        assert [name for name, _ in events] == ["token", "error"]
+        assert events[0][1]["digital_source_type"] == AI_SOURCE_TYPE
+        assert "digital_source_type" not in events[1][1]
 
     @pytest.mark.parametrize("route", [CHAT, STREAM], ids=["chat", "stream"])
     @pytest.mark.parametrize(
@@ -4128,7 +4136,7 @@ class TestAnswerMark:
         # THEN
         if route == STREAM and status_code == 503:
             # The stream is open before the model is called, so this failure is an event.
-            assert _events(response.text)[-1][0] == "error"
+            assert [name for name, _ in _events(response.text)] == ["error"]
         else:
             assert response.status_code == status_code
         assert "digital_source_type" not in response.text

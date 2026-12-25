@@ -279,6 +279,90 @@ class TestReasoningThatNeverCloses:
         assert record.reason == "cut_off"
 
 
+AI_SOURCE_TYPE = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
+
+
+async def _events_of(model: ScriptedToolCallingModel, **overrides) -> tuple[list[str], list]:
+    """Stream one turn of the model, and return the body's blocks and its parsed events."""
+    settings = Settings(
+        secret_key="test-secret-key",  # pragma: allowlist secret
+        assistant_answer_llm_model="test-answer-model",
+        **overrides,
+    )
+    response = await chat_stream(
+        _QuietRequest(),  # type: ignore[arg-type]
+        _turn(),
+        AssistantService(settings, model),
+        settings,
+    )
+    blocks = [block async for block in response.body_iterator]
+    events = [
+        (lines[0].removeprefix("event: "), json.loads(lines[1].removeprefix("data: ")))
+        for block in blocks
+        if (lines := block.strip().split("\n"))[0].startswith("event: ")
+    ]
+    return blocks, events
+
+
+@pytest.mark.asyncio
+class TestMarkOfTheStreamedText:
+    """The first token says that an AI wrote the text, so a broken-off answer is marked too."""
+
+    async def test_the_first_piece_shown_is_marked_and_the_later_ones_are_not(self):
+        """
+        GIVEN a heartbeat of 50 ms and a model that pauses 150 ms before each piece, the first
+            of which is a zero-width space that the stream shows nothing of
+        WHEN the whole body is read
+        THEN a keep-alive comes first, the first token event carries the mark beside its text,
+            and every later token event holds its text alone
+        """
+        # GIVEN
+        model = ScriptedToolCallingModel(
+            responses=[AIMessage(content="\u200bOne two")],
+            stream_chunks=["\u200b", "One ", "two"],
+            stream_delay_s=0.15,
+        )
+
+        # WHEN
+        blocks, events = await _events_of(model, assistant_stream_heartbeat_seconds=0.05)
+
+        # THEN
+        assert blocks[0] == KEEP_ALIVE
+        first, *later = [payload for name, payload in events if name == "token"]
+        assert first == {"text": first["text"], "digital_source_type": AI_SOURCE_TYPE}
+        assert first["text"].startswith("One")
+        assert later
+        assert all(set(payload) == {"text"} for payload in later)
+
+    @pytest.mark.parametrize(
+        ("pieces_before_the_failure", "expected"),
+        [
+            (0, [("error", None)]),
+            (1, [("token", AI_SOURCE_TYPE), ("error", None)]),
+        ],
+        ids=["before any text", "after one piece"],
+    )
+    async def test_a_failure_is_marked_only_by_the_text_sent_before_it(
+        self, pieces_before_the_failure: int, expected: list[tuple[str, str | None]]
+    ):
+        """
+        GIVEN a model that dies before its first piece, or after it
+        WHEN the whole body is read
+        THEN the mark is on the piece that was sent, and never on the error event
+        """
+        # GIVEN
+        model = ScriptedToolCallingModel(
+            responses=[AIMessage(content="One two three.")],
+            fail_after_chunks=pieces_before_the_failure,
+        )
+
+        # WHEN
+        _, events = await _events_of(model)
+
+        # THEN
+        assert [(name, p.get("digital_source_type")) for name, p in events] == expected
+
+
 class _RecordingClient(tracing.MaskingClient):
     """A LangSmith client that sends nothing and records the traces it was told to release.
 

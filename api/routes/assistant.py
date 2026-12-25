@@ -47,6 +47,9 @@ logger = logging.getLogger(__name__)
 # request log and the metrics can tell from a success and from a server fault.
 CLIENT_CLOSED_REQUEST = 499
 
+# The mark that an AI wrote the text, as every JSON answer of the assistant carries it.
+_AI_SOURCE_TYPE = AssistantChatResponse.model_fields["digital_source_type"].default
+
 # The guards of a chat turn, in the order of the checks: the address cap, the address charge,
 # then the turn slot.
 _TURN_GUARDS = [
@@ -205,11 +208,14 @@ def _error_frame(exc: Exception) -> str:
     return format_event("error", {"code": code, "detail": detail})
 
 
-def _frame(item: str | AssistantChatResponse | Exception) -> tuple[str, bool]:
+def _frame(item: str | AssistantChatResponse | Exception, *, first_piece: bool) -> tuple[str, bool]:
     """Frame one queued item as a server-sent event.
 
     :param item: A piece of the answer, the final response, or the exception that ended the
         stream.
+    :param first_piece: Whether no piece of the answer was framed before this one. The first
+        ``token`` event carries the mark that an AI wrote the answer, so that a client whose
+        stream breaks off before ``done`` has it too.
     :return: The event, and whether it is the last: the response and an error end the stream.
     """
     try:
@@ -217,7 +223,8 @@ def _frame(item: str | AssistantChatResponse | Exception) -> tuple[str, bool]:
             raise item
         if isinstance(item, AssistantChatResponse):
             return format_event("done", item.model_dump(mode="json")), True
-        return format_event("token", {"text": item}), False
+        mark = {"digital_source_type": _AI_SOURCE_TYPE} if first_piece else {}
+        return format_event("token", {"text": item, **mark}), False
     except Exception as exc:
         return _error_frame(exc), True
 
@@ -239,6 +246,7 @@ async def _event_frames(
     """
     queue: asyncio.Queue[_Queued] = asyncio.Queue()
     producer = asyncio.ensure_future(_produce(items, queue))
+    first_piece = True
     try:
         while True:
             try:
@@ -250,7 +258,9 @@ async def _event_frames(
                 continue
             if item is None:
                 break
-            frame, last = _frame(item)
+            frame, last = _frame(item, first_piece=first_piece)
+            if isinstance(item, str):
+                first_piece = False
             yield frame
             if last:
                 break
@@ -398,7 +408,8 @@ async def chat_stream(
     model call is sent as an ``error`` event with the code and text the handlers would have used
     (any other exception is sent as code 500), and the stream ends. The events are ``token``
     (``{"text": ...}``) for each piece of the answer, then ``done`` with the body ``/chat``
-    returns, or ``error`` (``{"code", "detail"}``).
+    returns, or ``error`` (``{"code", "detail"}``). The first ``token`` event also carries
+    ``digital_source_type``, the mark ``done`` has.
 
     While the stream waits for the model, which in the ``hybrid`` and ``agent`` modes sends nothing
     until the final response, a comment block, ``: keep-alive``, is sent every
