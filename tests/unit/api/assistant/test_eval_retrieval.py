@@ -326,7 +326,7 @@ class TestFinalizeReport:
 
     def test_records_the_retrieval_settings_next_to_the_versions(self):
         """
-        GIVEN a retrieval config with a non-default mode, query_transform, and k
+        GIVEN a retrieval config with a non-default mode, k and word weight
         WHEN _finalize_report merges it into the report
         THEN the report carries them, the candidates and the query model, so two reports of the same
              collection measured under different settings can be told apart
@@ -346,13 +346,14 @@ class TestFinalizeReport:
         """
         GIVEN a config that searches the query as it is, with 7 candidates
         WHEN _finalize_report merges it
-        THEN query_model is None and candidates is 7
+        THEN query_model is None, query_transform is "none" and candidates is 7
         """
         config = RetrievalConfig(k=3, candidates=7, query_transform="none")
 
         report = ev._finalize_report({}, "docs_default", "v1", "c1", config, "query-model")
 
         assert report["query_model"] is None
+        assert report["query_transform"] == "none"
         assert report["candidates"] == 7
 
 

@@ -602,9 +602,12 @@ class TestTranslation:
         assert query == "What does BeCoMe combine?"
 
     @pytest.mark.asyncio
-    async def test_falls_back_to_the_original_query_on_an_empty_reply(self):
+    @pytest.mark.parametrize(
+        "reply", ["   ", "<think>Still deciding.</think>"], ids=["whitespace", "think block"]
+    )
+    async def test_falls_back_to_the_original_query_on_an_empty_reply(self, reply):
         """
-        GIVEN a fake model that replies with only whitespace
+        GIVEN a fake model that replies with only whitespace, or only a think block
         WHEN _search_query runs
         THEN it falls back to the original query instead of searching with an
              empty string
@@ -612,7 +615,7 @@ class TestTranslation:
         # GIVEN
         embeddings = DeterministicFakeEmbedding(size=16)
         store = InMemoryVectorStore(embeddings)
-        llm = FakeListChatModel(responses=["   "])
+        llm = FakeListChatModel(responses=[reply])
         retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=llm)
 
         # WHEN
