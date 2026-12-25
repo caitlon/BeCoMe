@@ -854,11 +854,11 @@ class TestGetResult:
         # THEN the level comes from the server, not from whoever renders it
         assert response.json()["agreement_level"] == "high"
 
-    def test_the_agreement_level_follows_the_max_error(self, client):
+    def test_the_readings_follow_the_stored_numbers(self, client):
         """A panel whose mean and median lie apart is not labelled as high agreement.
 
         Peaks of 10, 30 and 90 put Δmax at 6.67, between the bounds of 5 and 10 percent
-        of the 0-100 scale.
+        of the 0-100 scale. The compromise is read as a verdict of 25, the mean would be 50.
         """
         # GIVEN three opinions, one of them far from the other two
         admin_token = register_and_login(client, "admin@example.com")
@@ -875,10 +875,11 @@ class TestGetResult:
             headers=auth_header(admin_token),
         )
 
-        # THEN the level is read from the stored max error
+        # THEN the level is read from the stored max error, the verdict from the compromise
         data = response.json()
         assert data["max_error"] == pytest.approx(20 / 3)
         assert data["agreement_level"] == "moderate"
+        assert data["likert_value"] == 25
 
     def test_skips_likert_for_custom_scale(self, client):
         """Skips Likert for non 0-100 scale."""
