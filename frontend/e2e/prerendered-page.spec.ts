@@ -163,7 +163,8 @@ for (const { language, heading } of [
       await route.continue();
     });
     await openPage(page, '/about', language);
-    await expect(page.getByRole('heading', { level: 1, name: 'About BeCoMe' })).toBeVisible({ timeout: 10_000 });
+    // Once it is painted, not once it is in a document that still waits for its stylesheet.
+    await expect.poll(() => lastOpacity(page, 'About BeCoMe'), { timeout: 10_000 }).toBe(1);
     await page.evaluate(() => window.scrollTo(0, 500));
 
     arrive();

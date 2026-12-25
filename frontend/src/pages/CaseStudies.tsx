@@ -1,3 +1,4 @@
+import "@/i18n/english/caseStudies";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { PageShell } from "@/components/layout/PageShell";

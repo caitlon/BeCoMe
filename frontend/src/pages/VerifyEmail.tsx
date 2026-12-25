@@ -1,3 +1,4 @@
+import "@/i18n/english/auth";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useForm } from "react-hook-form";

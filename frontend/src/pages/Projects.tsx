@@ -1,3 +1,4 @@
+import "@/i18n/english/projects";
 import { useState } from "react";
 import { Link } from "react-router";
 import { motion } from "framer-motion";

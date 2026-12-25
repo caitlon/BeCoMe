@@ -5,45 +5,35 @@ import * as Sentry from "@sentry/react";
 import { logger } from "@/lib/logger";
 
 import enCommon from "./locales/en/common.json";
-import enLanding from "./locales/en/landing.json";
-import enAuth from "./locales/en/auth.json";
-import enAbout from "./locales/en/about.json";
-import enProjects from "./locales/en/projects.json";
-import enProfile from "./locales/en/profile.json";
-import enCaseStudies from "./locales/en/caseStudies.json";
-import enDocs from "./locales/en/docs.json";
-import enOnboarding from "./locales/en/onboarding.json";
-import enFaq from "./locales/en/faq.json";
-import enPrivacy from "./locales/en/privacy.json";
-import enTerms from "./locales/en/terms.json";
 
 export const defaultNS = "common";
 
-/** English comes with the app: it is what the prerendered pages show and the fallback of every key. */
-export const resources = {
-  en: {
-    common: enCommon,
-    landing: enLanding,
-    auth: enAuth,
-    about: enAbout,
-    projects: enProjects,
-    profile: enProfile,
-    caseStudies: enCaseStudies,
-    docs: enDocs,
-    onboarding: enOnboarding,
-    faq: enFaq,
-    privacy: enPrivacy,
-    terms: enTerms,
-  },
-} as const;
-
-const namespaces = Object.keys(resources.en);
+/**
+ * The English texts that every page shows. A page brings those of its own (i18n/english), so that
+ * they are there together with it and nobody waits for the texts of the other pages.
+ */
+export const resources = { en: { common: enCommon } } as const;
 
 // The two languages resources exist for, and the only two the backend accepts
 // (Literal["en", "cs"] in api/schemas/auth.py and friends).
 export type SupportedLanguage = "en" | "cs";
 
 type CzechTexts = typeof import("./cs").default;
+
+const namespaces: (keyof CzechTexts)[] = [
+  "common",
+  "landing",
+  "auth",
+  "about",
+  "projects",
+  "profile",
+  "caseStudies",
+  "docs",
+  "onboarding",
+  "faq",
+  "privacy",
+  "terms",
+];
 
 /** After this long a Czech visitor gets the English page instead of waiting on. */
 const CZECH_TIMEOUT_MS = 5_000;
@@ -81,11 +71,16 @@ function loadCzech(): Promise<CzechTexts> {
   return czech;
 }
 
-/** Gives i18next the texts that `resources` lacks: it asks before it switches to Czech, never for English. */
+/** Gives i18next the texts that `resources` lacks: the Czech ones, before it switches to Czech. */
 const czechOnDemand: BackendModule = {
   type: "backend",
   init() {},
-  read(_language, namespace, callback) {
+  read(language, namespace, callback) {
+    if (language === "en") {
+      // Nothing to wait for: the page that needs these texts brings them.
+      callback(null, null);
+      return;
+    }
     loadCzech().then(
       (texts) => callback(null, texts[namespace as keyof CzechTexts]),
       // `true` marks the failure as one to try again, which the next changeLanguage then does.

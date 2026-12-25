@@ -153,13 +153,16 @@ describe('the Czech texts', () => {
 
   it('that fail to download ahead are left to the switch to report', async () => {
     chunk.gone = true;
-    const { prepareLanguage } = await start({ language: 'en-US' });
+    const { i18n, prepareLanguage } = await start({ language: 'en-US' });
 
     prepareLanguage('cs');
 
     await vi.waitFor(() => expect(chunk.asked).toBe(1));
     await vi.dynamicImportSettled();
     expect(sentry.captureException).not.toHaveBeenCalled();
+
+    await i18n.changeLanguage('cs');
+    expect(sentry.captureException).toHaveBeenCalledTimes(1);
   });
 
   it('that take too long leave the page English instead of keeping it waiting', async () => {

@@ -12,7 +12,7 @@ import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { build } from "vite";
 
-const LANDING_LIMIT_KB = 283;
+const LANDING_LIMIT_KB = 270;
 const PAGES = ["Landing", "Login", "Projects", "ProjectDetail"];
 
 const root = path.resolve(import.meta.dirname, "..");

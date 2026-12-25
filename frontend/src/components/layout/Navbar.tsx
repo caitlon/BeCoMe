@@ -23,7 +23,6 @@ import { fullName, initials } from "@/lib/names";
 
 export function Navbar() {
   const { t } = useTranslation();
-  const { t: tOnboarding } = useTranslation("onboarding");
   const { isAuthenticated, user, logout } = useAuth();
   const { toast } = useToast();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -99,7 +98,7 @@ export function Navbar() {
 
   const authNavItems = [
     { to: "/projects", label: t("nav.projects") },
-    { to: "/onboarding", label: tOnboarding("navbar.takeTour") },
+    { to: "/onboarding", label: t("nav.takeTour") },
   ];
 
   const links = isAuthenticated ? [...navItems, ...authNavItems] : navItems;

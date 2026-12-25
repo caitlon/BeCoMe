@@ -1,3 +1,4 @@
+import "@/i18n/english/projects";
 import { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";

@@ -1,3 +1,5 @@
+// A component rendered without its page needs the texts that the page would bring.
+import '@/i18n/english/all'
 import { createContext, ReactElement, ReactNode, useState } from 'react'
 import { render, RenderOptions, screen } from '@testing-library/react'
 import { MemoryRouter, MemoryRouterProps } from 'react-router'
