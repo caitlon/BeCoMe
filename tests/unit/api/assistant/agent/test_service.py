@@ -447,23 +447,6 @@ class TestWorkflowMode:
         masked = mask_participants("; ".join(ctx.expert_name_copies), ctx.roster)
         assert not [name for name in ctx.expert_name_copies if name in masked]
 
-    async def test_the_trace_roster_keeps_places_for_the_experts_the_tool_shows(self):
-        """
-        GIVEN 150 opinions, registered for the trace mask before the model asks for them
-        WHEN a hybrid turn reads them through the tool
-        THEN every name the block shows is masked
-        """
-        ctx = _ctx(project_id=PROJECT_ID, opinions=shuffled_opinions())
-        model = _model(_call("get_project_opinions", project_id=PROJECT_ID), _say())
-
-        deadline_at = asyncio.get_running_loop().time() + 30
-        await AssistantService._register_participants(ctx, deadline_at)
-        await AssistantService(_settings("hybrid"), model).answer(_request(), ctx)
-
-        assert len(ctx.expert_name_copies) == 50
-        masked = mask_participants("; ".join(ctx.expert_name_copies), ctx.roster)
-        assert not [name for name in ctx.expert_name_copies if name in masked]
-
     async def test_leaves_out_the_blocks_that_have_nothing_to_show(self):
         """
         GIVEN a named project with no result yet and no opinions
@@ -635,6 +618,23 @@ class TestTools:
 @pytest.mark.asyncio
 class TestHybridMode:
     """Hybrid mode fetches the project and its result, then lets the model use the tools."""
+
+    async def test_the_trace_roster_keeps_places_for_the_experts_the_tool_shows(self):
+        """
+        GIVEN 150 opinions, registered for the trace mask before the model asks for them
+        WHEN a hybrid turn reads them through the tool
+        THEN every name the block shows is masked
+        """
+        ctx = _ctx(project_id=PROJECT_ID, opinions=shuffled_opinions())
+        model = _model(_call("get_project_opinions", project_id=PROJECT_ID), _say())
+
+        deadline_at = asyncio.get_running_loop().time() + 30
+        await AssistantService._register_participants(ctx, deadline_at)
+        await AssistantService(_settings("hybrid"), model).answer(_request(), ctx)
+
+        assert len(ctx.expert_name_copies) == 50
+        masked = mask_participants("; ".join(ctx.expert_name_copies), ctx.roster)
+        assert not [name for name in ctx.expert_name_copies if name in masked]
 
     async def test_fetches_the_project_and_result_but_leaves_opinions_to_the_tool(self):
         """

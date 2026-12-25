@@ -268,9 +268,9 @@ def sort_opinions_by_centroid(opinions: Sequence[OpinionView]) -> list[OpinionVi
 def from_both_ends(opinions: Sequence[OpinionView]) -> list[OpinionView]:
     """Order sorted opinions from both ends inwards: lowest, highest, second lowest and so on.
 
-    A turn's roster registers only the first 100 experts it is given, and a block shows both
-    ends of a long list. Given the roster in this order, the experts at both ends have places,
-    so the trace mask knows the names the model was shown.
+    A turn's roster registers only the first 100 experts it is given. In this order the ends a
+    block shows have places while this is the first list the roster meets and no more than 25
+    experts at an end asked not to share their opinion with the assistant.
 
     :param opinions: The project's opinions, sorted by :func:`sort_opinions_by_centroid`.
     :return: Every opinion once.

@@ -995,7 +995,8 @@ class TestRenderOpinions:
         lines = block.splitlines()
         assert lines[1:4] == [
             "The opinions are listed by centroid, from the lowest to the highest.",
-            "The first 25 rows are the lowest, the last 25 are the highest. Left out between them: 10.",
+            "The first 25 rows are the lowest, the last 25 are the highest. "
+            "Left out between them: 10.",
             "Number of opinions: 60",
         ]
         assert [line.split(" (")[0] for line in lines[4:-1]] == [
