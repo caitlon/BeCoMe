@@ -17,7 +17,7 @@ from api.assistant.errors import SetupError
 from api.db.error_text import keeps_its_message
 from api.error_hooks import loop_exception_handler
 
-# PostgreSQL's own identifier limit is 63 bytes. langchain-postgres 0.0.18 escapes
+# PostgreSQL's own identifier limit is 63 bytes. langchain-postgres 0.0.19 escapes
 # table_name in create_collection's own CREATE TABLE call (PGEngine.ainit_vectorstore_table
 # doubles an embedded double quote), but open_store's later PGVectorStore/AsyncPGVectorStore
 # interpolates table_name straight into its insert, search and delete SQL with no escaping
