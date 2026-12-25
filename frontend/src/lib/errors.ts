@@ -120,16 +120,10 @@ export class ServerError extends HttpError {
   }
 }
 
-export const isNetworkError = (error: unknown): error is NetworkError =>
-  error instanceof NetworkError;
-
-// These two answer a plain boolean. Their classes have the shape of HttpError, so after a type
+// A plain boolean, not a type predicate: the class has the shape of HttpError, so after a
 // predicate that said no TypeScript would take an HttpError for `never`.
 export const isUnauthorized = (error: unknown): boolean =>
   error instanceof UnauthorizedError;
-
-export const isServerError = (error: unknown): boolean =>
-  error instanceof ServerError;
 
 export const isRateLimited = (error: unknown): error is RateLimitError =>
   error instanceof RateLimitError;
@@ -151,7 +145,7 @@ export const isCurrentPasswordIncorrect = (error: unknown): boolean =>
 
 /** A network hiccup or a 5xx: the service itself is the problem, not the request. */
 export const isServiceUnavailable = (error: unknown): boolean =>
-  isNetworkError(error) || isServerError(error);
+  error instanceof NetworkError || error instanceof ServerError;
 
 /**
  * A silent refresh that failed without saying the session is over: the service is down

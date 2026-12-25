@@ -7,10 +7,8 @@ import {
   ForbiddenError,
   RateLimitError,
   ServerError,
-  isNetworkError,
   isUnauthorized,
   isRateLimited,
-  isServerError,
   isServiceUnavailable,
   isTurnstileRefusal,
   isCurrentPasswordIncorrect,
@@ -121,12 +119,6 @@ describe('ServerError', () => {
 });
 
 describe('type guards', () => {
-  it('isNetworkError only matches NetworkError', () => {
-    expect(isNetworkError(new NetworkError())).toBe(true);
-    expect(isNetworkError(new ServerError())).toBe(false);
-    expect(isNetworkError(new Error('plain'))).toBe(false);
-  });
-
   it('isUnauthorized only matches UnauthorizedError', () => {
     expect(isUnauthorized(new UnauthorizedError())).toBe(true);
     expect(isUnauthorized(new ForbiddenError())).toBe(false);
@@ -138,17 +130,13 @@ describe('type guards', () => {
     expect(isRateLimited(new HttpError('x', 429))).toBe(false);
   });
 
-  it('isServerError only matches ServerError', () => {
-    expect(isServerError(new ServerError())).toBe(true);
-    expect(isServerError(new HttpError('x', 500))).toBe(false);
-  });
-
   it('isServiceUnavailable matches network and server errors only', () => {
     expect(isServiceUnavailable(new NetworkError())).toBe(true);
     expect(isServiceUnavailable(new ServerError())).toBe(true);
     expect(isServiceUnavailable(new UnauthorizedError())).toBe(false);
     expect(isServiceUnavailable(new RateLimitError())).toBe(false);
     expect(isServiceUnavailable(new HttpError('x', 400))).toBe(false);
+    expect(isServiceUnavailable(new HttpError('x', 500))).toBe(false);
     expect(isServiceUnavailable(new Error('plain'))).toBe(false);
   });
 });
