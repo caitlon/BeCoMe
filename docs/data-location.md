@@ -30,6 +30,9 @@ Ekaterina Kuzmina is the controller. Each service below processes data on the co
 | Better Stack | Server logs, including IP addresses | EU data region `eu-central-1a`. Logs are kept for 3 days. | Source settings read through the Better Stack API | Processor |
 | LangSmith (LangChain, Inc., a US company) | Assistant traces: the question, the history, the documents found, the opinions block, the model calls, the tool replies and the answer, with experts' names and positions masked | EU, GCP `europe-west4` (Netherlands). Traces are kept for 14 days. | The backend uses `eu.api.smith.langchain.com`, and its configuration refuses any other host on a deployed service. The trace tier `shortlived` is 14 days, read through the API. LangSmith documentation maps the EU instance to GCP `europe-west4`. Sign-in data for the EU instance sits in AWS `eu-central-1` (Germany). | Processor |
 
+Profile photos are stored in a private storage bucket at Railway, in Amsterdam, without their
+embedded metadata. A page loads them through the application's API and never from the bucket itself.
+
 What the assistant sends to the model and to the trace store is described for users in
 [What the assistant sends](user/security.md#what-the-assistant-sends). Why the model provider was
 chosen is in [The model provider](assistant.md#the-model-provider).
