@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures/base';
+import { test, expect } from '@playwright/test';
 import {
   activateAccount,
   registerUser,

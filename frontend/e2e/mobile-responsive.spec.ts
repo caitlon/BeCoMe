@@ -1,32 +1,17 @@
 import { test, expect } from '@playwright/test';
-import { uniqueId, registerUser } from './helpers';
+import { uniqueId, registerUser, createProjectAndNavigate, submitOpinion } from './helpers';
 
 test.describe('Mobile Responsive', () => {
   test('mobile shows tab layout on project detail', async ({ browser }) => {
     // Start with normal viewport for registration, then resize
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
     const email = `mobile-tabs-${uniqueId()}@test.com`;
     await registerUser(page, email);
 
     // Create project at normal viewport
-    const createBtn = page.getByRole('button', { name: /Create.*Project/i }).first();
-    await expect(createBtn).toBeVisible({ timeout: 10000 });
-    await createBtn.click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-
-    const projectName = `Mobile Tabs ${Date.now()}`;
-    await dialog.getByPlaceholder('Enter project name').fill(projectName);
-    await dialog.getByLabel('Unit').fill('%');
-    await dialog.getByRole('button', { name: 'Create Project' }).click();
-    await expect(dialog).toBeHidden({ timeout: 10000 });
-
-    // Navigate to project
-    await page.getByRole('link', { name: projectName }).click();
-    await expect(page).toHaveURL(/\/projects\//, { timeout: 10000 });
+    await createProjectAndNavigate(page, `Mobile Tabs ${Date.now()}`);
 
     // Now resize to mobile viewport
     await page.setViewportSize({ width: 375, height: 812 });
@@ -57,23 +42,15 @@ test.describe('Mobile Responsive', () => {
   test('the profile of a member fits a narrow screen with long words and values', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
     await registerUser(page, `mobile-profile-${uniqueId()}@test.com`, 'Narrow', 'Wolfeschlegelsteinhausenbergerdorffwelch');
-    await page.getByRole('button', { name: 'Create Your First Project' }).click();
-    const createDialog = page.getByRole('dialog');
-    const projectName = `Narrow ${Date.now()}`;
-    await createDialog.getByPlaceholder('Enter project name').fill(projectName);
-    await createDialog.getByLabel('Max').fill('9000000');
-    await createDialog.getByLabel('Unit').fill('CZK');
-    await createDialog.getByRole('button', { name: 'Create Project' }).click();
-    await page.getByRole('link', { name: projectName }).click();
+    await createProjectAndNavigate(page, `Narrow ${Date.now()}`, { max: '9000000', unit: 'CZK' });
 
-    await page.getByLabel('Position').first().fill('Donaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamte');
-    await page.getByLabel('Lower (pessimistic)').first().fill('1500000');
-    await page.getByLabel('Peak (most preferred)').first().fill('2500000');
-    await page.getByLabel('Upper (optimistic)').first().fill('3500000');
-    await page.getByRole('button', { name: 'Save Opinion' }).click();
+    await submitOpinion(page, 'Donaudampfschifffahrtselektrizitaetenhauptbetriebswerkbauunterbeamte', [
+      '1500000',
+      '2500000',
+      '3500000',
+    ]);
     await expect(page.getByRole('button', { name: 'Update Opinion' })).toBeVisible({ timeout: 10000 });
 
     await page.setViewportSize({ width: 320, height: 700 });
@@ -138,7 +115,6 @@ test.describe('Mobile Responsive', () => {
       viewport: { width: 375, height: 812 },
     });
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
     await page.goto('/');
 
@@ -165,7 +141,6 @@ test.describe('Mobile Responsive', () => {
 
   test('mobile menu closes when Back brings the previous page', async ({ page }) => {
     await page.setViewportSize({ width: 375, height: 812 });
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
     await page.goto('/about');
     await page.getByRole('button', { name: 'Open menu' }).click();
     const menu = page.getByRole('region', { name: 'Mobile navigation' });

@@ -1,30 +1,20 @@
-import { test, expect, BrowserContext, Page } from '@playwright/test';
-import { uniqueId, registerUser } from './helpers';
+import { test, expect, Page } from '@playwright/test';
+import { uniqueId, registerUser, openOwnerAndExpert } from './helpers';
 
 test.describe.serial('Invitation Flow', () => {
-  let ownerContext: BrowserContext;
-  let expertContext: BrowserContext;
   let ownerPage: Page;
   let expertPage: Page;
+  let closeBoth: () => Promise<void>;
   let projectName: string;
   const ownerEmail = `owner-${uniqueId()}@test.com`;
   const expertEmail = `expert-${uniqueId()}@test.com`;
 
   test.beforeAll(async ({ browser }) => {
-    ownerContext = await browser.newContext();
-    expertContext = await browser.newContext();
-    ownerPage = await ownerContext.newPage();
-    expertPage = await expertContext.newPage();
-
-    await ownerPage.addInitScript(() => localStorage.setItem('become-language', 'en'));
-    await expertPage.addInitScript(() => localStorage.setItem('become-language', 'en'));
+    ({ ownerPage, expertPage, close: closeBoth } = await openOwnerAndExpert(browser));
   });
 
   test.afterAll(async () => {
-    await ownerPage.close();
-    await expertPage.close();
-    await ownerContext.close();
-    await expertContext.close();
+    await closeBoth();
   });
 
   test('owner registers account', async () => {

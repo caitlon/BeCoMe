@@ -4,6 +4,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import type { Page, Request } from '@playwright/test';
 import { preview, type Plugin } from 'vite';
 
 const FRONTEND = path.resolve(import.meta.dirname, '..');
@@ -104,4 +105,30 @@ async function buildAndServe(outDir: string, turnstileSiteKey: string, prerender
       await rm(outDir, { recursive: true, force: true });
     },
   };
+}
+
+export const BUILT_APP_USER = { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: '', photo_url: null };
+
+/**
+ * Answers for the API to a visitor who signs in on the login form: the session probe is refused
+ * until the sign-in, the projects page is empty and the assistant is off. `onLogin` gets every
+ * sign-in request.
+ */
+export async function mockSignIn(page: Page, onLogin?: (request: Request) => void) {
+  let signedIn = false;
+  await page.route('**/api/v1/auth/me', (route) =>
+    signedIn
+      ? route.fulfill({ json: BUILT_APP_USER })
+      : route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
+  );
+  await page.route('**/api/v1/auth/login', (route) => {
+    onLogin?.(route.request());
+    signedIn = true;
+    return route.fulfill({ json: { access_token: 'token', token_type: 'bearer', user: BUILT_APP_USER } });
+  });
+  await page.route('**/api/v1/projects?*', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/invitations', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/assistant/config', (route) =>
+    route.fulfill({ json: { enabled: false, mode: 'workflow' } }),
+  );
 }

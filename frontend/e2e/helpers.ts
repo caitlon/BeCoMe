@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, type Browser, type Locator, type Page } from '@playwright/test';
 import { createHmac } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 
@@ -182,4 +182,65 @@ export async function expectDialogOpened(dialog: Locator) {
     await Promise.allSettled(element.getAnimations().map((animation) => animation.finished));
   });
   await expect(dialog).toHaveAttribute('data-state', 'open');
+}
+
+/** Create a project from the empty projects page and open it. */
+export async function createProjectAndNavigate(
+  page: Page,
+  name: string,
+  { unit = '%', max }: { unit?: string; max?: string } = {},
+) {
+  const createButton = page.getByRole('button', { name: 'Create Your First Project' });
+  await expect(createButton).toBeVisible({ timeout: 10000 });
+  await createButton.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByPlaceholder('Enter project name').fill(name);
+  if (max) await dialog.getByLabel('Max').fill(max);
+  await dialog.getByLabel('Unit').fill(unit);
+  await dialog.getByRole('button', { name: 'Create Project' }).click();
+  await expect(dialog).toBeHidden({ timeout: 10000 });
+
+  await page.getByRole('link', { name }).click();
+  await expect(page).toHaveURL(/\/projects\//, { timeout: 10000 });
+}
+
+/** Fill the opinion form of the open project and save it. What the save leads to is the caller's to check. */
+export async function submitOpinion(
+  page: Page,
+  position: string,
+  [lower, peak, upper]: readonly [string, string, string],
+) {
+  await page.getByLabel('Position').first().fill(position);
+  await page.getByLabel('Lower (pessimistic)').first().fill(lower);
+  await page.getByLabel('Peak (most preferred)').first().fill(peak);
+  await page.getByLabel('Upper (optimistic)').first().fill(upper);
+  await page.getByRole('button', { name: 'Save Opinion' }).click();
+}
+
+/** Invite an address to the open project. */
+export async function inviteExpert(page: Page, email: string) {
+  await page.getByRole('button', { name: 'Invite Experts' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+
+  await dialog.getByPlaceholder('expert@example.com').fill(email);
+  await dialog.getByRole('button', { name: 'Invite', exact: true }).click();
+  await expect(dialog.getByText('Invitation created')).toBeVisible({ timeout: 10000 });
+  await dialog.getByRole('button', { name: 'Done' }).click();
+}
+
+/** A page for a project owner and one for an expert, each in a context, and so a session, of its own. */
+export async function openOwnerAndExpert(browser: Browser) {
+  const ownerContext = await browser.newContext();
+  const expertContext = await browser.newContext();
+  return {
+    ownerPage: await ownerContext.newPage(),
+    expertPage: await expertContext.newPage(),
+    close: async () => {
+      await ownerContext.close();
+      await expertContext.close();
+    },
+  };
 }

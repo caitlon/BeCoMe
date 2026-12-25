@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures/base';
+import { test, expect } from '@playwright/test';
 import { uniqueId, registerUser, expectDialogOpened } from './helpers';
 
 async function countTabbableElements(page: import('@playwright/test').Page): Promise<number> {
@@ -118,7 +118,6 @@ test.describe('Accessibility: Dialog Focus', () => {
   test('dialog opens and closes with Escape', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
     const email = `a11y-dialog-${uniqueId()}@test.com`;
     await registerUser(page, email, 'Dialog', 'Tester');

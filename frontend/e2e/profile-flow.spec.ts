@@ -11,9 +11,6 @@ test.describe.serial('Profile Page Flow', () => {
   test.beforeAll(async ({ browser }) => {
     context = await browser.newContext();
     page = await context.newPage();
-    await page.addInitScript(() => {
-      localStorage.setItem('become-language', 'en');
-    });
   });
 
   test.afterAll(async () => {
@@ -97,8 +94,6 @@ test.describe.serial('Profile Page Flow', () => {
 });
 
 test('the deletion dialog holds the longest project name in both languages', async ({ page }) => {
-  await page.goto('/');
-  await page.evaluate(() => localStorage.setItem('become-language', 'en'));
   await registerUser(page, `profile-long-name-${uniqueId()}@test.com`);
 
   // One word as long as the form accepts: nothing in it offers a place to break the line.
