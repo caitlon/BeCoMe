@@ -198,6 +198,25 @@ describe('AssistantRoot when the session turns out to be another account', () =>
     expect(screen.queryByText('Project “Alpha”')).not.toBeInTheDocument();
   });
 
+  it('forgets the unsent text of every conversation at a sign-out, for the same user too', async () => {
+    mockGetCurrentUser.mockResolvedValue(USER_A);
+    render(<Tree />);
+    await openWithDraft();
+    await userEvent.click(screen.getByRole('button', { name: 'open general' }));
+    expect(screen.getByRole('textbox', BOX)).toHaveValue('');
+    await userEvent.type(screen.getByRole('textbox', BOX), 'a general draft of A');
+
+    await userEvent.click(screen.getByRole('button', { name: 'sign out' }));
+    await waitFor(() => expect(screen.getByTestId('ui')).toHaveTextContent('"user":null'));
+    await userEvent.click(screen.getByRole('button', { name: 'sign in' }));
+    await waitFor(() => expect(screen.getByTestId('ui')).toHaveTextContent('"user":"user-a"'));
+
+    await userEvent.click(screen.getByRole('button', { name: 'open' }));
+    expect(await screen.findByRole('textbox', BOX)).toHaveValue('');
+    await userEvent.click(screen.getByRole('button', { name: 'open general' }));
+    expect(screen.getByRole('textbox', BOX)).toHaveValue('');
+  });
+
   it('keeps what B stored between A signing out and B signing in', async () => {
     mockGetCurrentUser.mockResolvedValueOnce(USER_A).mockResolvedValue(USER_B);
     render(<Tree />);

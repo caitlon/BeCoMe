@@ -268,7 +268,10 @@ The feature lives in `src/components/assistant/`. Its backend half needs `ASSIST
 on the API and runs on a developer machine and on the dev and prod services (`api/assistant/README.md`).
 
 A panel that failed to render is tried again on the next page, and a healthy one keeps its typed
-question and running answer across pages.
+question and running answer across pages. A typed question belongs to its conversation: what is typed
+about a project does not show in the general window or in another project, and waits until the person
+comes back. Only "Ask without the project" takes it along, in place of what waited in the general window.
+It is in memory and nowhere else, so a reload or a sign-out ends it.
 
 `e2e/assistant-panel.spec.ts` and `e2e/assistant-outbound.spec.ts` need no backend: they answer every
 API request with a route, and the outbound spec aborts and records any request to another origin.

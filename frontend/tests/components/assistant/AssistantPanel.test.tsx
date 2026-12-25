@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import { MemoryRouter } from 'react-router';
 import i18n from '@/i18n';
 import { api } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
@@ -38,6 +39,7 @@ function makeChat(overrides: Record<string, unknown> = {}) {
     messages: [] as AssistantMessage[],
     draft: '',
     setDraft: vi.fn(),
+    takeDraftToGeneral: vi.fn(),
     sendMessage: vi.fn(),
     retry: vi.fn(),
     cancel: vi.fn(),
@@ -53,7 +55,9 @@ function renderPanel(props: Partial<React.ComponentProps<typeof AssistantPanel>>
   const client = new QueryClient();
   if (seededName) client.setQueryData(queryKeys.project('p1'), { id: 'p1', name: seededName });
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    <QueryClientProvider client={client}>
+      <MemoryRouter>{children}</MemoryRouter>
+    </QueryClientProvider>
   );
   const onOpenChange = vi.fn();
   const { unmount } = render(
@@ -293,6 +297,20 @@ describe('AssistantPanel', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
 
       expect(chat.retry).toHaveBeenCalledWith('Why?');
+    });
+
+    it('hands the feed the way of the hook to take the typed text out of a project that is gone', async () => {
+      chat = makeChat({
+        messages: [
+          answered[0],
+          { id: 'm3', role: 'assistant', content: '', status: 'error', error: { code: 404, detail: 'x' }, createdAt: 2 },
+        ],
+      });
+      renderPanel({ projectId: 'p1' });
+
+      await userEvent.click(screen.getByRole('button', { name: 'Ask without the project' }));
+
+      expect(chat.takeDraftToGeneral).toHaveBeenCalledOnce();
     });
 
     it('hands the feed the mode: a hybrid answer in flight shows a phase, not a cursor', () => {

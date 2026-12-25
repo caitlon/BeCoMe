@@ -38,6 +38,7 @@ function props(overrides: Partial<AssistantFeedProps> = {}): AssistantFeedProps 
     pendingSeconds: 0,
     mode: 'workflow',
     onRetry: vi.fn(),
+    onAskWithout: vi.fn(),
     projectId: 'p1',
     ...overrides,
   };
@@ -527,13 +528,16 @@ describe('AssistantFeed', () => {
       expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
     });
 
-    it('switches the panel to the general thread', async () => {
-      renderGone();
+    it('takes the unsent question along and switches the panel to the general thread', async () => {
+      const { onAskWithout } = renderGone();
       await userEvent.click(screen.getByRole('button', { name: 'open' }));
       expect(screen.getByTestId('ui')).toHaveTextContent('true/p1');
 
+      expect(onAskWithout).not.toHaveBeenCalled();
+
       await userEvent.click(screen.getByRole('button', { name: 'Ask without the project' }));
 
+      expect(onAskWithout).toHaveBeenCalledOnce();
       expect(screen.getByTestId('ui')).toHaveTextContent('true/general');
     });
 
