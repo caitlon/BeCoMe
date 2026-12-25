@@ -405,7 +405,7 @@ class TestDeletionBesideAnotherWriter:
         ("holder", "writer", "removed"),
         [
             *(("writer", writer, UUID(int=1)) for writer in _WRITERS),
-            # An invitation locks no project, so only its own row can hold the deletion up.
+            # The invitation is to a project the deletion does not lock, so it only goes first.
             *(("deletion", writer, UUID(int=1)) for writer in _WRITERS if writer != _INVITING),
             # Each place of the removed project in the id order catches one wrong lock order.
             ("writer", "second account deleted", UUID(int=9)),

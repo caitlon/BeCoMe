@@ -1262,6 +1262,9 @@ class TestAccountDeletionDuringPhotoChange:
             ThreadPoolExecutor(max_workers=2) as executor,
         ):
             event.listen(change, "before_flush", hold)
+            # The session holds the row as it was, so the lock has to read it again.
+            before = deletion.get(User, user_id)
+            assert before.photo_url == "profiles/old.jpg"
             replaced = executor.submit(
                 UserService(change).replace_photo_key, user_id, "profiles/new.jpg"
             )
