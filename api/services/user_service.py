@@ -202,7 +202,7 @@ class UserService(BaseService):
     def verify_current_password(self, user: User, current_password: str) -> None:
         """Check a password against the stored hash without writing anything.
 
-        Split out of :meth:`change_password` so a caller can place its own side effects
+        Kept apart from :meth:`set_password` so a caller can place its own side effects
         between the check and the write. The password-change route revokes existing
         sessions in that gap, which must not happen when the check fails.
 
@@ -224,18 +224,6 @@ class UserService(BaseService):
         saved = self._save_and_refresh(user)
         self._invalidate_cache(saved.id)
         return saved
-
-    def change_password(self, user: User, current_password: str, new_password: str) -> User:
-        """Change user password.
-
-        :param user: User to update
-        :param current_password: Current password for verification
-        :param new_password: New password
-        :return: Updated User instance
-        :raises CurrentPasswordIncorrectError: If current password is incorrect
-        """
-        self.verify_current_password(user, current_password)
-        return self.set_password(user, new_password)
 
     def _commit_went_through(
         self,
