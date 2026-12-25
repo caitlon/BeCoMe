@@ -16,9 +16,9 @@
 
 ## Summary
 
-Measured on 2026-12-25 at `dev` commit `f4f35607`. Two machines give the figures, and each row names its own:
+Measured on 2026-12-25 at `dev` commit `280ef88d`. Two machines give the figures, and each row names its own:
 
-- **CI**: run [51736738187](https://github.com/caitlon/BeCoMe/actions/runs/51736738187) of the CI workflow on that commit (2026-12-25). It is the one machine with everything the full backend run needs: `pg_ctl` from PostgreSQL 16, the pgvector extension next to it, and a Docker daemon.
+- **CI**: run [51777628446](https://github.com/caitlon/BeCoMe/actions/runs/51777628446) of the CI workflow on that commit (2026-12-25). It is the one machine with everything the full backend run needs: `pg_ctl` from PostgreSQL 16, the pgvector extension next to it, and a Docker daemon.
 - **Local**: a macOS machine on 2026-12-25, with PostgreSQL 16 and Docker but without pgvector.
 
 | Check | Status | Result | Machine |
@@ -26,10 +26,10 @@ Measured on 2026-12-25 at `dev` commit `f4f35607`. Two machines give the figures
 | mypy (strict) | Pass | No errors in 161 files (`src/` and `api/`) | CI |
 | ruff check | Pass | No issues | CI |
 | ruff format | Pass | All files formatted | CI |
-| pytest, unit and integration | Pass | 16057 collected: 16056 passed, 1 skipped | CI |
+| pytest, unit and integration | Pass | 16061 collected: 16060 passed, 1 skipped | CI |
 | pytest, end-to-end | Pass | 61 collected, 61 passed | CI |
 | coverage | Pass | 100% on `src/` (132 statements), and 99.29% on `src/` and `api/` together (11917 statements, 85 uncovered). CI fails the run below 98% | CI |
-| Vitest | Pass | 3821 tests in 187 files: 3819 passed, 2 expected to fail | CI |
+| Vitest | Pass | 3843 tests in 188 files: 3841 passed, 2 expected to fail | CI |
 | Playwright | Listed | 453 tests in six projects (see [Test breakdown](#test-breakdown)) | Local |
 
 The one skip in CI is `test_refuses_an_excluded_page_spelled_in_another_case` in `tests/unit/api/assistant/rag/test_loaders.py`, which skips on a case-sensitive filesystem. On macOS it runs and passes. The two Vitest tests expected to fail are `it.fails` cases in `frontend/tests/network-guard.test.ts` and `frontend/tests/network-guard.node.test.ts`: each makes a request and swallows the refusal, so it passes only while the `afterEach` hook in `frontend/tests/setup.ts` fails it.
@@ -38,8 +38,8 @@ With fewer services, more of the backend run skips. Measured locally with the py
 
 | Missing | Skipped | Passed | Coverage |
 |---------|---------|--------|----------|
-| pgvector | 22: the three assistant files that need it (`test_assistant_store.py`, `test_assistant_pipeline.py` and `test_assistant_retrieval.py` in `tests/integration/api/`) | 16035 | 99.14% (102 uncovered) |
-| pgvector and `pg_ctl` | 125: all ten PostgreSQL files | 15932 | 99.14% (103 uncovered) |
+| pgvector | 22: the three assistant files that need it (`test_assistant_store.py`, `test_assistant_pipeline.py` and `test_assistant_retrieval.py` in `tests/integration/api/`) | 16039 | 99.14% (102 uncovered) |
+| pgvector and `pg_ctl` | 125: all ten PostgreSQL files | 15936 | 99.14% (103 uncovered) |
 | a Docker daemon | 7: the `TestOriginLockInNginx` items in `tests/integration/test_frontend_origin_lock.py`, counted with `--collect-only` | not run | not run |
 
 The local machine is macOS, where the loader test that CI skips runs and passes. On a case-sensitive filesystem, as on Linux, it skips too, so each of the first two rows there has one skip more and one pass fewer. To take `pg_ctl` off `PATH`, drop every directory that holds one (Homebrew puts one in `/opt/homebrew/bin` as well), and check that `command -v pg_ctl` prints nothing. Keep `node` on it, which Homebrew installs in the same directory: without it the 12 tests of `tests/unit/scripts/ci/test_check_prerender.py` skip as well.
@@ -57,7 +57,7 @@ These are the commands of the `Quality / Lint Python` and `Tests / Python` jobs 
 
 ## Coverage by module
 
-`src/`, from CI run 51736738187:
+`src/`, from CI run 51777628446:
 
 | Module | Statements | Coverage |
 |--------|------------|----------|
@@ -96,11 +96,11 @@ The line numbers are in the `Missing` column of the run's coverage output, which
 
 ## Test breakdown
 
-An item is one test function, or one case of a parametrized test. Collected locally at `f4f35607`, the unit tier holds 14148 items and the integration tier 1909, together the 16057 that CI collects.
+An item is one test function, or one case of a parametrized test. Collected locally at `280ef88d`, the unit tier holds 14148 items and the integration tier 1913, together the 16061 that CI collects.
 
 Unit tests cover models, calculators, interpreters, utilities, and API components (auth, schemas, services, middleware, logging). Integration tests validate core calculations against Excel reference data for all three case studies and test API routes with a real database. End-to-end tests (61 items) exercise full API workflows. They skip on a machine without a live PostgreSQL and API server, and CI runs them. The frontend adds the Vitest tests in the summary, which CI holds to coverage thresholds of 98% statements, 95% branches, 97% functions and 98% lines (`frontend/vitest.config.ts`), and 453 Playwright tests in six projects: `chromium`, `firefox` and `webkit` run 138 each, `wcag-audit` 27, `visual-regression` 9 and `docs-screenshots` 3. CI runs every project but `docs-screenshots`. The 15 tests of the two assistant specs (`e2e/assistant-*.spec.ts`) need a build with the assistant panel, so CI runs them in chromium in a shard of their own, and they skip in the other shards. Firefox skips one test more, the skip-link focus check in `e2e/accessibility.spec.ts`, because headless Firefox on CI does not focus the page. Edge cases include a single expert, identical opinions, empty lists, and boundary values.
 
-The Tests badge in `README.md` counts passed tests: the backend unit and integration run (16056), the end-to-end tier (61) and Vitest (3819), 19936 in all, from CI run 51736738187. Playwright is not in it. The Coverage badge shows the `src/` and `api/` figure, 99%.
+The Tests badge in `README.md` counts passed tests: the backend unit and integration run (16060), the end-to-end tier (61) and Vitest (3841), 19962 in all, from CI run 51777628446. Playwright is not in it. The Coverage badge shows the `src/` and `api/` figure, 99%.
 
 Each count has its command, run from the repository root unless it says `frontend/`:
 
