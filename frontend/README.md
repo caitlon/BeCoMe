@@ -355,9 +355,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   headers; the asset location repeats them, because a location with its own `add_header` stops
   inheriting.
 - nginx also chooses the language of a public page, by the first of the two languages in
-  `Accept-Language`. A crawler sends none and gets English. The answer names the header in `Vary`, and
-  `if_modified_since off` keeps a browser from being told that its copy in the other language still
-  holds. When a person has chosen another language than the page came in, the app draws the page anew.
+  `Accept-Language`. A crawler sends none and gets English. The answer names the header in `Vary`. The two
+  files of a page have dates one second apart in the image (`Dockerfile`), so a browser is never told that its copy in the other
+  language still holds. When a person has chosen another language than the page came in, the app draws the page anew.
   `tests/shared/reader_languages.json` lists what browsers send, and both nginx
   (`check-prerender.sh --docker`) and the inline script of `index.html` are held to it.
 - `tests/seo/routes-in-nginx.test.ts` reads the `<Route path>` values from `src/App.tsx` and the
@@ -396,18 +396,21 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   hash, so editing the script means updating the hash there; `tests/integration/test_frontend_csp.py`
   checks it.
 
-`scripts/ci/check-prerender.sh` checks a build: every public route has its file in both languages with a
-non-empty root that names its route, its language, title, description, skip link and canonical link, `spa.html` has the noindex tag
-and an empty root, `404.html` has its title, the noindex tag, no canonical link and no `data-route`, and
-every inline script of every built page has its hash in the Content-Security-Policy. With `--docker` it
-also builds the image, runs it and fetches `/`, `/about`, `/about/`, a case study and every app route
-of the nginx allowlist (`/projects/123` for the project page, `/profile/` for the trailing slash),
-expecting status 200 with no redirect, the security headers, `no-cache` and the right page (the shell
-for the app routes). It then fetches `/no-such-page` and `/case-study/unknown`, expecting status 404
-with the not-found page and the security headers, `/about` for every list of languages, and `/assets/missing.js` and `/projects/x.js`,
-expecting 404 with the security headers and no app shell. The script reads the app routes from the
-allowlist line in `nginx.conf`, so a route added there is fetched too, and stops with an error when it
-cannot read that line. CI runs both after the frontend build.
+`scripts/ci/check-prerender.sh` checks a build: every public route has its file in both languages
+with a non-empty root that names its route, its language, title, description, skip link and
+canonical link, `spa.html` has the noindex tag and an empty root, `404.html` has its title, the
+noindex tag, no canonical link and no `data-route`, and every inline script of every built page has
+its hash in the Content-Security-Policy. With `--docker` it also builds the image, runs it and
+fetches `/`, `/about`, `/about/`, a case study and every app route of the nginx allowlist
+(`/projects/123` for the project page, `/profile/` for the trailing slash), expecting status 200
+with no redirect, the security headers, `no-cache` and the right page (the shell for the app
+routes). It then fetches `/no-such-page` and `/case-study/unknown`, expecting status 404 with the
+not-found page and the security headers, and `/assets/missing.js` and `/projects/x.js`, expecting
+404 with the security headers and no app shell. It asks for `/about` once for every list of
+languages, expecting the page in the right one and `Vary`, and once more with the date of an English
+copy, expecting 304 for an English reader and the page for a Czech one. The script reads the app
+routes from the allowlist line in `nginx.conf`, so a route added there is fetched too, and stops
+with an error when it cannot read that line. CI runs both after the frontend build.
 
 ## Testing
 

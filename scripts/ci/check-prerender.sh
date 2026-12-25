@@ -286,19 +286,25 @@ if [ "$DOCKER" = true ]; then
     check_language "$expected" "the list \"$header\"" -H "Accept-Language: $header"
   done < "$WORK/readers.tsv"
 
-  # A copy in the other language is never "not modified", although both files come from one build.
+  # A browser asks with the date of its copy: a copy in the same language still holds, and one in the
+  # other language never does, although both files come from one build.
   fetch /about -H "Accept-Language: en"
   modified="$(sed -n 's/^[Ll]ast-[Mm]odified: *//p' "$WORK/headers" | tr -d '\r')"
-  fetch /about -H "Accept-Language: cs" -H "If-Modified-Since: $modified"
-  if [ "$STATUS" = "200" ]; then
-    pass "GET /about after a switch: sent anew"
-  else
-    fail "GET /about after a switch: expected 200, got $STATUS"
-  fi
+  for expected in "304 en" "200 cs"; do
+    fetch /about -H "Accept-Language: ${expected#* }" -H "If-Modified-Since: $modified"
+    if [ -n "$modified" ] && [ "$STATUS" = "${expected% *}" ]; then
+      pass "GET /about (${expected#* }) with an English copy: $STATUS"
+    else
+      fail "GET /about (${expected#* }) with an English copy of \"$modified\": expected ${expected% *}, got $STATUS"
+    fi
+  done
 
-  for request in /login /no-such-page /sitemap.xml /healthz; do
+  for expected in "200 /login" "404 /no-such-page" "200 /sitemap.xml" "200 /healthz"; do
+    request="${expected#* }"
     fetch "$request" -H "Accept-Language: cs"
-    if grep -qi '^vary:.*accept-language' "$WORK/headers"; then
+    if [ "$STATUS" != "${expected% *}" ]; then
+      fail "GET $request: expected ${expected% *}, got $STATUS"
+    elif grep -qi '^vary:.*accept-language' "$WORK/headers"; then
       fail "GET $request: names Accept-Language in Vary, although it has one language for all"
     else
       pass "GET $request: the same for every language"
