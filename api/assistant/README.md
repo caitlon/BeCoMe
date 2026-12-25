@@ -151,13 +151,12 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    rig where the limiter is off. The hourly caps are not paced: a long run still needs
    `ASSISTANT_RATE_LIMIT_PER_HOUR=0` and, since the pacing sends about 1140 questions an hour
    from one address, `ASSISTANT_ADDRESS_TURNS_PER_HOUR=0` and `ASSISTANT_GLOBAL_TURNS_PER_HOUR=0`
-   as well. Tracing is off unless `--trace` is given and
-   `ASSISTANT_LANGSMITH_ENABLED` is on; it sends the question and answer text to LangSmith, with
-   the names and positions of the project's experts replaced first (see [Tracing](#tracing)).
-   In the running service, with the setting on, one chat turn is one trace: an `assistant_turn`
-   run holding the query translation, the document search and the answer calls. In the agent
-   mode the search shows as the tool call instead. The trace reaches LangSmith only when the
-   turn ends.
+   as well. Tracing is off unless `--trace` is given and `ASSISTANT_LANGSMITH_ENABLED` is on. Even
+   then only a `workflow` turn whose question names no project is recorded (see
+   [Tracing](#tracing)): a question about a project, and every question in the `hybrid` and `agent`
+   modes, leaves no trace. In the running service a recorded turn is one trace: an `assistant_turn`
+   run holding the query translation, the document search and the answer call. The trace reaches
+   LangSmith only when the turn ends.
 
    `--stream` asks `POST /api/v1/assistant/chat/stream` instead of `/chat` and reads its events,
    so the rows carry a first-token time, except in the agent and hybrid modes, which yield the
@@ -425,8 +424,7 @@ Whatever the mode, the model reads the opinions through `GET .../opinions?for_as
 `users.assistant_objection`) except the caller. The result block still counts them and includes
 their values in the aggregates, so with a single objector their values follow from the aggregates
 and the visible rows; the system prompt forbids the model to compute them and says the list can be
-shorter than the number of experts. Only the trace mask reads the complete list
-(`get_opinions(..., full=True)`).
+shorter than the number of experts.
 
 In every mode the system prompt is the same constant. The code ends the turn's user message
 with `Answer in Czech.` or `Answer in English.` only when the question is recognisably Czech
@@ -521,9 +519,9 @@ receives. Once a stream is open the server cancels it when the client disconnect
 the disconnect. This relies on the server reporting ASGI spec 2.3 (uvicorn 0.54 does, so Starlette's `StreamingResponse` listens for
 the disconnect); on a server reporting 2.4 the vanished client is noticed at the next write, a
 keep-alive at the latest. A stream whose body is never read, because the client left before the
-first write, still ends its turn's trace, as a disconnect mid-stream does. If the watch for the
-disconnect itself fails, the turn runs on without it and `assistant_disconnect_watch_failed` is
-logged at WARNING with the exception's class in `reason`.
+first write, still ends the trace of a recorded turn, as a disconnect mid-stream does. If the watch
+for the disconnect itself fails, the turn runs on without it and `assistant_disconnect_watch_failed`
+is logged at WARNING with the exception's class in `reason`.
 
 ### Limits
 
@@ -636,82 +634,41 @@ logged at WARNING with the exception's class in `reason`.
 
 ### Tracing
 
-With `ASSISTANT_LANGSMITH_ENABLED` on, one chat turn is one LangSmith trace. The trace holds the
-question, the history, the documents found, the opinions block, every model call, the tool
-replies, the answer, the errors and the run metadata, with the turn's participants hidden.
+A chat turn is recorded in LangSmith only when it certainly holds nothing of a project. All of
+these have to hold, and they are checked before anything is recorded:
 
-The participants are the experts of every opinions list the turn fetched: the list `workflow`
-mode reads ahead, the one the opinions tool returns, and, in every mode when the request names a
-project, the project's complete opinions fetched for this purpose alone, before the model is
-called. The complete list includes members who objected to the assistant, so a name the asker
-types is masked too; the model never sees it. That fetch is cut off after five seconds, and a
-failure or timeout does not change the turn but drops its trace (see below). Each expert gets
-a label, `Expert 1`, `Expert 2` and so on, in the order the roster meets them. In the trace, a row of
-the opinions block reads `- Expert 1: lower=...`, the label standing where the model read the
-name and the position. In every other string of the trace:
+- `ASSISTANT_LANGSMITH_ENABLED` is on;
+- the mode is `workflow`, which has no tools, so nothing can be read later in the turn;
+- neither the request nor the turn's context names a project.
 
-- a name is replaced by the expert's label, as the whole name and as each of its words, in the
-  Czech cases a word takes (Nováková, Novákové, Novákovou) and without diacritics (Novak). The
-  whole name and any word of five letters or more match in any case of the first letter; a
-  shorter word keeps the case it was written in. A word is replaced only as a whole word, so
-  `Eva` is replaced and `evaluation`, `Evropa` and the verb `will` for an expert named `Will`
-  are not;
-- a position is replaced as a whole phrase, never word by word, by `[position of Expert 1]`, or
-  by `[position]` when several experts hold it.
+In every other case no run of the turn is made, whether it is streamed or not, answers, fails,
+times out or is cancelled. That covers the query translation and the document search inside the
+turn. The modes `hybrid` and `agent` record nothing: a tool may read a project at any moment,
+so the code cannot know when the turn starts. The `assistant_turn` log record is written either
+way.
 
-The chat panel shows a character reference decoded and draws nothing for an invisible character, so
-each string is also read as the panel shows it: references decoded, `&#90;` as `Z`, and invisible
-characters removed. A reference in code is decoded too, although the panel shows it as written. When
-that reading holds something to hide, the trace holds the decoded text with the labels in it.
-Otherwise the string stays as it was written. Several readings of the string are searched and what
-any of them finds is hidden, so a name that a sign or a reference glues to the letters beside it
-(`Zdenka&trade;`) is still found.
+The rule leans on the chat panel, which keeps one conversation per project and one for the
+general window, so the history of a turn without a project holds none of a project's turns. A
+request built by hand sends whatever its author put into it.
 
-The runs of a turn are kept in memory and sent when the turn ends, because in `agent` mode the
-question and the first model call start before any opinions are fetched. A worker thread of the
-tracing client masks and sends them, so the work does not hold up other requests. A trace
-appears in LangSmith only after the answer, a process that dies mid-turn loses that trace, and
-so does shutdown for a turn still running; shutdown first finishes the traces already handed to
-the worker. A call that belongs to no known turn is dropped and logged with
-`reason=unknown_trace` (a call with no trace id is also logged once at WARNING); a call that
-cannot be masked is dropped and logged with the exception class only. Neither is ever sent as
-it is. A second layer masks any opinions block by its shape, whoever its rows name.
+A recorded turn is one trace. It holds the question, the history, the documents found, the model
+calls, the answer, the errors and the run metadata. A name somebody types into such a question
+is recorded.
 
-If the turn is about a project and its experts could not be read into the roster (the fetch
-failed or timed out, in `workflow` mode the project read failed, or in `hybrid` mode any fetch
-ahead failed, the document search included), the trace could miss a name, so it is dropped
-whole, with one INFO record (`event=assistant_trace_dropped`, `reason=roster_incomplete`), and late
-calls of the turn are dropped too, logged at DEBUG. A turn that names no project is not dropped
-for this reason.
+The runs of a turn are kept in memory and sent when the turn ends. A worker thread of the
+tracing client sends them, so the work does not hold up other requests. A trace appears in
+LangSmith only after the answer, a process that dies mid-turn loses that trace, and so does
+shutdown for a turn still running. Shutdown first finishes the traces already handed to the
+worker.
 
-A turn that has participants is also dropped whole when anything its trace would carry holds a
-letter of a script other than Latin. That covers the question, the history, the documents, the
-answer and the participants' names, each read as written and as the panel shows it, so a letter
-written as a character reference counts too. The mask looks for a name as it is stored and does not find
-it in another alphabet. The INFO record is the same one with `reason=other_script`, and late calls
-of the turn are dropped, logged at DEBUG. A late call that brings such a letter to a turn already
-sent is not sent either, and its INFO record says `reason=other_script_late`; the calls after it
-are dropped at DEBUG. A run of up to four Greek letters without an acute accent, a single letter
-included, is a symbol such as `Δmax` or `ΓΩMean` and does not count; in a participant's name every
-letter counts. A call the check cannot read counts as one that holds another script. A turn without
-participants is sent in any language, so a question in Russian about the method is traced and one
-about a project with opinions is not.
-
-What the mask misses: typos, diminutives, and forms that change the stem (Kupka, Kupce); a name
-respelled in Latin letters (`Benesh`); a Greek run of up to four letters without an acute accent;
-a position the model translates or paraphrases; a few words of a long position quoted alone (a
-position is found only as a whole phrase); of a stranger's name that a block shows cut, a last
-word of fewer than four letters and whatever the cut hid (the rest of a word, or the words after
-it); a name split between two strings of a run; a name behind a reference that is encoded twice
-(`&amp;#90;`); a name or a position typed as one word with other letters, digits or an underscore
-(`Novakx`, `jan_novak`); a name inside an e-mail
-address, where a lower-case word of fewer than five letters stays (a name stored as `Jana` is
-matched only with its capital, so `jana.novakova@example.com` becomes
-`jana.Expert 1@example.com`); a name in the history that belongs to a project the turn did not
-fetch, unless it sits in an opinions block; and, in a project of more than 100 experts, the names
-of the rest outside an opinions block (their rows are still masked). A run that ends after its
-turn, for example when the client disconnects, is masked with the roster the turn had and sent
-behind that turn's runs; past the last 256 turns it is dropped.
+The client still masks experts' names and positions before it sends a run. A recorded turn
+fetches no opinions, so this concerns only an opinions block that the turn's own text holds: its
+rows get the labels `Expert 1`, `Expert 2` and so on, and a turn that holds such a block and a
+letter of a script other than Latin is not sent, with one INFO record
+(`event=assistant_trace_dropped`, `reason=other_script`). A call that belongs to no known turn
+is dropped and logged with `reason=unknown_trace` (a call with no trace id is also logged once
+at WARNING), and a call that cannot be masked is dropped and logged with the exception class
+only. Neither is ever sent as it is.
 
 ## Private corpus layer
 
