@@ -24,14 +24,23 @@ class TestDescribeSpread:
             (
                 CLOSE,
                 100.0,
-                "The 7 opinions lie from 48.00 to 53.00, which is 5.00 % of the scale width. "
+                "The 7 opinions lie from 48.00 to 53.00, a distance of 5.00, which is 5.00 % of "
+                "the scale width. "
                 "No separate groups can be named: the widest gap between neighbours is 1.00.",
             ),
             (
                 EVEN,
                 100.0,
-                "The 7 opinions lie from 10.00 to 90.00, which is 80.00 % of the scale width. "
+                "The 7 opinions lie from 10.00 to 90.00, a distance of 80.00, which is 80.00 % of "
+                "the scale width. "
                 "No separate groups can be named: the widest gap between neighbours is 16.00.",
+            ),
+            (
+                [3.0, 3.1, 3.3, 3.6],
+                10.0,
+                "The 4 opinions lie from 3.00 to 3.60, a distance of 0.60, which is 6.00 % of the "
+                "scale width. "
+                "No separate groups can be named: the widest gap between neighbours is 0.30.",
             ),
             (
                 TWO_GROUPS,
@@ -64,7 +73,16 @@ class TestDescribeSpread:
                 "The two opinions are 130.00 apart, which is 26.00 % of the scale width.",
             ),
         ],
-        ids=["close", "even", "two", "one-aside", "three", "four", "two-experts"],
+        ids=[
+            "close",
+            "even",
+            "narrow-scale",
+            "two",
+            "one-aside",
+            "three",
+            "four",
+            "two-experts",
+        ],
     )
     def test_says_how_the_opinions_lie(self, centroids, width, text):
         """
@@ -138,13 +156,23 @@ class TestSpreadValues:
         [
             (CLOSE, 100.0),
             (EVEN, 100.0),
+            ([3.0, 3.1, 3.3, 3.6], 10.0),
             (TWO_GROUPS, 100.0),
             (ONE_ASIDE, 100.0),
             (THREE_GROUPS, 200.0),
             ([180.0, 310.0], 500.0),
             ([-40.0, -39.0, -5.5, -5.0], 100.0),
         ],
-        ids=["close", "even", "two", "one-aside", "three", "two-experts", "below-zero"],
+        ids=[
+            "close",
+            "even",
+            "narrow-scale",
+            "two",
+            "one-aside",
+            "three",
+            "two-experts",
+            "below-zero",
+        ],
     )
     def test_lists_exactly_the_numbers_of_the_text(self, centroids, width):
         """
