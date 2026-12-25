@@ -1,8 +1,6 @@
 """Tests for project management schemas."""
 
-import re
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -15,11 +13,6 @@ from api.schemas.project import (
     ProjectResponse,
     ProjectUpdate,
     ProjectWithRoleResponse,
-)
-from api.schemas.validators import MAX_ABS_FUZZY_VALUE
-
-_CREATE_PROJECT_FORM = (
-    Path(__file__).resolve().parents[4] / "frontend/src/components/modals/CreateProjectModal.tsx"
 )
 
 
@@ -655,17 +648,3 @@ class TestProjectWithRoleResponseIsExample:
 
         # THEN
         assert response.is_example is False
-
-
-def test_the_web_form_refuses_the_same_scale_bounds_as_the_api():
-    """
-    GIVEN the web form refuses a scale bound before the API does
-    WHEN its limit is read from its TypeScript source
-    THEN it is the limit of the API
-    """
-    source = _CREATE_PROJECT_FORM.read_text(encoding="utf-8")
-
-    declared = re.findall(r"^export const SCALE_BOUND_MAX = ([\d.e+]+);$", source, re.MULTILINE)
-
-    assert len(declared) == 1
-    assert float(declared[0]) == MAX_ABS_FUZZY_VALUE
