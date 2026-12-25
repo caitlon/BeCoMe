@@ -1,7 +1,5 @@
-import { ReactNode } from 'react'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { QueryClient } from '@tanstack/react-query'
 import {
   useAuth,
   registerSignInListener,
@@ -290,12 +288,7 @@ describe('AuthContext', () => {
     const mockUser = createUser({ id: '1', email: 'test@example.com', first_name: 'Test' })
     vi.mocked(api.getCurrentUser).mockResolvedValue(mockUser)
 
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <AuthTestProviders queryClient={queryClient}>{children}</AuthTestProviders>
-    )
-
-    const { result } = renderHook(() => useAuth(), { wrapper })
+    const { result, queryClient } = mountTab(useAuth)
 
     await waitFor(() => {
       expect(result.current.isAuthenticated).toBe(true)
@@ -579,10 +572,7 @@ describe('AuthContext', () => {
     it('notifies only after the query cache is cleared', async () => {
       vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
       vi.mocked(api.logout).mockResolvedValue(undefined)
-      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      const wrapper = ({ children }: { children: ReactNode }) => (
-        <AuthTestProviders queryClient={queryClient}>{children}</AuthTestProviders>
-      )
+      const { result, queryClient } = mountTab(useAuth)
       let cacheSeenByListener: unknown = 'not called'
       track(
         registerSignOutListener(() => {
@@ -590,7 +580,6 @@ describe('AuthContext', () => {
         })
       )
 
-      const { result } = renderHook(() => useAuth(), { wrapper })
       await waitFor(() => {
         expect(result.current.isAuthenticated).toBe(true)
       })
@@ -952,12 +941,14 @@ describe('AuthContext', () => {
       expect(api.getCurrentUser).not.toHaveBeenCalled()
     })
 
-    it('changes nothing when the login is refused', async () => {
+    it('changes nothing when the login is refused, and tells the other tabs of the next one', async () => {
       const tab = await anonymousTab()
       const other = otherTab()
       const signedIn = vi.fn()
       track(registerSignInListener(signedIn))
-      vi.mocked(api.login).mockRejectedValue(new Error('Invalid credentials'))
+      vi.mocked(api.login)
+        .mockRejectedValueOnce(new Error('Invalid credentials'))
+        .mockResolvedValueOnce(answerFor(createUser({ id: '1' })))
 
       await act(async () => {
         await expect(tab.result.current.login('a@example.com', 'wrong')).rejects.toThrow(
@@ -970,6 +961,12 @@ describe('AuthContext', () => {
       expect(api.getCurrentUser).not.toHaveBeenCalled()
       expect(signedIn).not.toHaveBeenCalled()
       expect(other.received).toEqual([])
+
+      await act(async () => {
+        await tab.result.current.login('a@example.com', 'pw')
+      })
+
+      expect(other.received).toEqual([{ type: 'signed-in' }])
     })
   })
 })
