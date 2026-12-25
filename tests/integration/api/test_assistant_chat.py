@@ -4100,7 +4100,7 @@ class TestAnswerMark:
         response = client.post(STREAM, json={"message": "hi"}, headers=auth_header(token))
 
         # THEN
-        assert _events(response.text)[-1][0] == "error"
+        assert [name for name, _ in _events(response.text)] == ["token", "error"]
         assert "digital_source_type" not in response.text
 
     @pytest.mark.parametrize("route", [CHAT, STREAM], ids=["chat", "stream"])
