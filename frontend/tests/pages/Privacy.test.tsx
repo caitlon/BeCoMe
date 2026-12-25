@@ -69,7 +69,7 @@ describe('Privacy', () => {
     expect(screen.getByText(/__Secure-refresh_token .* It lasts 7 days/)).toBeInTheDocument();
     expect(screen.getByText(/__Host-csrf_token protects forms/)).toBeInTheDocument();
     // src/i18n/index.ts sets no Max-Age.
-    expect(screen.getByText(/become_language holds that language.* It lasts until you close the browser\./)).toBeInTheDocument();
+    expect(screen.getByText(/become_language holds that language.* It lasts until the browser session ends/)).toBeInTheDocument();
   });
 
   it('gives the one-time link lifetimes the config sets', () => {
