@@ -13,7 +13,6 @@ from api import startup_checks
 from api.assistant import startup
 from api.assistant.errors import AssistantUnavailableError
 from api.assistant.rag.models import make_answer_model
-from api.assistant.rag.retrieval import RetrievalConfig
 from api.assistant.roles import tag_role
 from api.config import get_settings
 from tests.shared.helpers import captured_log_records
@@ -80,7 +79,7 @@ def settings():
 
 @pytest.fixture
 def backends(monkeypatch):
-    """Replace every backend the check reaches; the config asks for a query model."""
+    """Replace every backend the check reaches."""
     fake = _Backends()
 
     def get_docs_retriever():
@@ -92,17 +91,7 @@ def backends(monkeypatch):
     monkeypatch.setattr(startup, "get_answer_model", lambda: fake.answer)
     monkeypatch.setattr(startup, "get_query_model", lambda: fake.query)
     monkeypatch.setattr(startup, "make_embeddings", lambda _settings: fake.embeddings)
-    _configure(monkeypatch, query_transform="translate_en")
     return fake
-
-
-def _configure(monkeypatch, **fields) -> None:
-    """Make the check read a retrieval config with the given fields."""
-    monkeypatch.setattr(
-        startup,
-        "retrieval_config",
-        lambda settings: RetrievalConfig(k=settings.assistant_retrieval_k, **fields),
-    )
 
 
 def _records(caplog, level: int) -> list[logging.LogRecord]:
@@ -118,7 +107,7 @@ def _failures(caplog) -> dict[str, logging.LogRecord]:
 class TestWhenEveryBackendAnswers:
     async def test_logs_one_summary_and_no_error(self, settings, backends, caplog):
         """
-        GIVEN every backend healthy and a config that asks for a query model
+        GIVEN every backend healthy
         WHEN the check runs
         THEN there is no ERROR and one INFO record counting the four backends checked
         """
@@ -260,29 +249,6 @@ class TestWhenABackendFails:
 
         # THEN
         assert set(_failures(caplog)) == {"answer", "embedding"}
-
-
-@pytest.mark.asyncio
-class TestWhichBackendsAreChecked:
-    async def test_skips_the_query_model_when_no_query_is_transformed(
-        self, settings, backends, monkeypatch, caplog
-    ):
-        """
-        GIVEN a retrieval config with no query transform
-        WHEN the check runs
-        THEN the query model is not asked, and the summary counts three backends
-        """
-        # GIVEN
-        caplog.set_level(logging.INFO, logger=_LOGGER)
-        _configure(monkeypatch, query_transform="none")
-
-        # WHEN
-        await startup.check_assistant_backends(settings)
-
-        # THEN
-        assert backends.query.prompts == []
-        (summary,) = _records(caplog, logging.INFO)
-        assert summary.checked == 3
 
 
 def _completion_cut_off_by_the_cap(request: httpx.Request) -> httpx.Response:

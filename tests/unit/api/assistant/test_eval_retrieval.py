@@ -11,7 +11,7 @@ from langchain_core.vectorstores import InMemoryVectorStore
 
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig, RetrievedChunk
 from api.config import Settings
-from tests.shared.assistant_fakes import stub_rankings
+from tests.shared.assistant_fakes import stub_rankings, verbatim_query_model
 from tests.shared.git_repo import track_files
 from tests.shared.scripts import load_script
 
@@ -301,7 +301,7 @@ class TestFinalizeReport:
         """
         # GIVEN
         metrics = {"per_query": [], "hit_at_1": 1.0, "mrr": 1.0, "ndcg_at_5": 1.0}
-        config = RetrievalConfig(mode="dense", k=5, query_transform="none")
+        config = RetrievalConfig(k=5)
 
         # WHEN
         report = ev._finalize_report(
@@ -320,41 +320,25 @@ class TestFinalizeReport:
         WHEN _finalize_report merges it
         THEN corpus_version stays None in the report rather than being coerced
         """
-        config = RetrievalConfig(mode="dense", k=5, query_transform="none")
+        config = RetrievalConfig(k=5)
         report = ev._finalize_report({}, "docs_default", "v1.2.3", None, config, "query-model")
         assert report["corpus_version"] is None
 
     def test_records_the_retrieval_settings_next_to_the_versions(self):
         """
-        GIVEN a retrieval config with a non-default mode, k and word weight
+        GIVEN a retrieval config with a non-default k and word weight
         WHEN _finalize_report merges it into the report
         THEN the report carries them, the candidates and the query model, so two reports of the same
              collection measured under different settings can be told apart
         """
-        config = RetrievalConfig(mode="bm25", k=3, word_weight=2.0)
+        config = RetrievalConfig(k=3, candidates=7, word_weight=2.0)
 
         report = ev._finalize_report({}, "docs_default", "v1.2.3", "wave-1", config, "query-model")
 
-        assert report["mode"] == "bm25"
-        assert report["query_transform"] == "translate_en"
         assert report["k"] == 3
-        assert report["candidates"] == 12
+        assert report["candidates"] == 7
         assert report["word_weight"] == 2.0
         assert report["query_model"] == "query-model"
-
-    def test_records_no_query_model_when_the_query_is_not_transformed(self):
-        """
-        GIVEN a config that searches the query as it is, with 7 candidates
-        WHEN _finalize_report merges it
-        THEN query_model is None, query_transform is "none" and candidates is 7
-        """
-        config = RetrievalConfig(k=3, candidates=7, query_transform="none")
-
-        report = ev._finalize_report({}, "docs_default", "v1", "c1", config, "query-model")
-
-        assert report["query_model"] is None
-        assert report["query_transform"] == "none"
-        assert report["candidates"] == 7
 
 
 def _assistant_settings(monkeypatch, tmp_path) -> Settings:
@@ -390,8 +374,6 @@ class TestBuildRetrievalConfig:
     @pytest.mark.parametrize(
         ("flags", "field", "value"),
         [
-            (["--mode", "bm25"], "mode", "bm25"),
-            (["--query-transform", "none"], "query_transform", "none"),
             (["--k", "2"], "k", 2),
             (["--candidates", "9"], "candidates", 9),
             (["--word-weight", "2.5"], "word_weight", 2.5),
@@ -459,13 +441,13 @@ class TestScoringConfig:
         WHEN a config with three candidates and its scoring config both search
         THEN the scored list is longer and starts with the measured one
         """
-        measured = RetrievalConfig(k=3, candidates=3, query_transform="none")
+        measured = RetrievalConfig(k=3, candidates=3)
         results = []
         for config in (measured, ev._scoring_config(measured)):
             retriever = DocsRetriever(
                 store=InMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
                 config=config,
-                llm=None,
+                llm=verbatim_query_model(),
             )
             stub_rankings(monkeypatch, retriever, {"q": "ABCDE"}, {"q": "FGEDH"})
             results.append([chunk.title for chunk in await retriever.search("q")])
@@ -522,7 +504,7 @@ class TestMain:
         report = json.loads(written.read_text(encoding="utf-8"))
         assert (report["k"], report["candidates"], report["word_weight"]) == (3, 12, 1.25)
         assert "candidates=12 word_weight=1.25" in capsys.readouterr().out
-        assert (report["mode"], report["query_transform"]) == ("hybrid", "translate_en")
+        assert report["query_model"] == settings.assistant_llm_model
 
 
 class TestWordWeightFlag:

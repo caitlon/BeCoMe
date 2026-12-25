@@ -12,6 +12,7 @@ from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
 from api.assistant.rag.store import create_collection, make_engine, open_store
 from api.config import Settings
+from tests.shared.assistant_fakes import verbatim_query_model
 from tests.shared.pgvector import needs_pgvector
 
 pytestmark = needs_pgvector
@@ -111,8 +112,8 @@ class TestDocsRetrieverAgainstRealPgvector:
                     )
                 ]
             )
-            config = RetrievalConfig(mode="dense", k=1, query_transform="none")
-            retriever = DocsRetriever(store=store, config=config, llm=None)
+            config = RetrievalConfig(k=1)
+            retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
             # WHEN
             results = await retriever.search("mean and median")
@@ -132,12 +133,13 @@ class TestDocsRetrieverAgainstRealPgvector:
         """
         GIVEN a PGVectorStore with one document matching the query exactly and one
               document with no textual relation to it
-        WHEN DocsRetriever searches for the exact-match text
-        THEN the exact-match document comes back first, its score is the higher of
-             the two, and the scores are in descending order - proving score means
-             "higher is more relevant" against the real store, not the raw distance
-             (lower is more relevant) that PGVectorStore's own similarity search
-             returns underneath
+        WHEN DocsRetriever searches for the exact-match text, and runs the meaning
+             ranking for it
+        THEN the exact-match document comes back first from both, its meaning score is
+             the higher of the two, and the meaning scores are in descending order -
+             proving score means "higher is more relevant" against the real store, not
+             the raw distance (lower is more relevant) that PGVectorStore's own
+             similarity search returns underneath
         """
         # GIVEN: the embeddings client comes from the same factory production code uses,
         # same as test_searches_a_real_pgvector_backed_store above.
@@ -176,17 +178,22 @@ class TestDocsRetrieverAgainstRealPgvector:
                     ),
                 ]
             )
-            config = RetrievalConfig(mode="dense", k=2, query_transform="none")
-            retriever = DocsRetriever(store=store, config=config, llm=None)
+            config = RetrievalConfig(k=2)
+            retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
             # WHEN
             results = await retriever.search(query_text)
+            ranking = await retriever._search_dense(query_text, 2)
 
             # THEN
             assert len(results) == 2
             assert results[0].title == "Method"
-            scores = [chunk.score for chunk in results]
-            assert results[0].score == max(scores)
+            merged = [chunk.score for chunk in results]
+            assert merged == sorted(merged, reverse=True)
+            assert len(ranking) == 2
+            assert ranking[0][0].metadata["title"] == "Method"
+            scores = [score for _, score in ranking]
+            assert scores[0] == max(scores)
             assert scores == sorted(scores, reverse=True)
         finally:
             await engine.close()

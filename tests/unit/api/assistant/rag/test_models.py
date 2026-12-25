@@ -133,7 +133,7 @@ class TestMakeAnswerModel:
         GIVEN Settings with a distinct answer model and token cap
         WHEN make_answer_model and make_chat_model build clients
         THEN the answer client uses the answer settings and the chat client keeps the
-             query-transform ones
+             query translation ones
         """
         # GIVEN
         settings = _settings(

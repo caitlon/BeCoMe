@@ -18,6 +18,7 @@ from api.assistant.rag.pipeline import CollectionSpec, build_collection
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
 from api.assistant.rag.store import make_engine, open_store
 from api.config import Settings
+from tests.shared.assistant_fakes import verbatim_query_model
 from tests.shared.git_repo import track_files
 from tests.shared.pgvector import needs_pgvector
 from tests.shared.scripts import load_script
@@ -410,9 +411,7 @@ class TestBuildCollectionWithCaptions:
                 engine, table="docs_test_captions_retrieval", embeddings=make_embeddings(settings)
             )
             retriever = DocsRetriever(
-                store=store,
-                config=RetrievalConfig(mode="dense", k=1, query_transform="none"),
-                llm=None,
+                store=store, config=RetrievalConfig(k=1), llm=verbatim_query_model()
             )
 
             # WHEN
