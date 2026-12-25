@@ -130,6 +130,7 @@ export function ThemeProvider({
   }, [theme, hydrating])
 
   const handleSetTheme = useCallback((newTheme: Theme) => {
+    pendingTheme.current = null
     setTheme(newTheme)
     try {
       window.localStorage.setItem(storageKey, newTheme)

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import type { SupportedLanguage } from "@/i18n";
+import { keepOnlyServerClicks } from "@/lib/early-click";
 import { reportError } from "@/lib/error-reporting";
 import { setHydrating, setOverServerPage, shouldHydrate } from "@/lib/hydration";
 import { logger } from "@/lib/logger";
@@ -26,6 +27,7 @@ export async function mountApp(
 ): Promise<void> {
   const overServerPage = rootElement.childElementCount > 0;
   setOverServerPage(overServerPage);
+  keepOnlyServerClicks(rootElement);
   if (shouldHydrate(rootElement, language, window.location.pathname)) {
     setHydrating(true);
     hydrateRoot(rootElement, tree, {

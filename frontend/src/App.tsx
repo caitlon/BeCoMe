@@ -17,6 +17,7 @@ import { LanguageRetry } from "@/components/LanguageRetry";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Entrances, Motion } from "@/components/Motion";
 import { PageLoader } from "@/components/PageLoader";
+import { repeatEarlyClick } from "@/lib/early-click";
 import { isHydrating, isOverServerPage } from "@/lib/hydration";
 import { lazyPage, type LazyPage } from "@/lib/lazy-page";
 import { createQueryClient } from "@/lib/queryClient";
@@ -81,6 +82,7 @@ function PageWithAssistant({ children }: { readonly children: ReactNode }) {
   const markPageReady = useCallback(() => {
     setPageReady(true);
     setAtRest(false);
+    repeatEarlyClick();
   }, []);
   return (
     <>

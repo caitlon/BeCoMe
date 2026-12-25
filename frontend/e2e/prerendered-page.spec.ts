@@ -110,6 +110,60 @@ for (const { what, address, language, first, last } of [
   });
 }
 
+test.describe('A click before the app is there is answered once it is', () => {
+  test.use({ colorScheme: 'dark' });
+
+  for (const { what, address, stored = null, button, result } of [
+    {
+      what: 'the theme',
+      address: '/about',
+      button: 'Switch to dark mode',
+      result: (page: Page) => expect(page.locator('html')).toHaveClass(/\blight\b/),
+    },
+    {
+      what: 'the theme, chosen on an earlier visit',
+      address: '/about',
+      stored: 'dark',
+      button: 'Switch to dark mode',
+      result: (page: Page) => expect(page.locator('html')).toHaveClass(/\blight\b/),
+    },
+    {
+      what: 'the theme, on the 404 page',
+      address: '/nowhere',
+      button: 'Switch to dark mode',
+      result: (page: Page) => expect(page.locator('html')).toHaveClass(/\blight\b/),
+    },
+    {
+      what: 'a question',
+      address: '/faq',
+      button: 'What is BeCoMe?',
+      result: (page: Page) =>
+        expect(page.getByRole('button', { name: 'What is BeCoMe?' })).toHaveAttribute('aria-expanded', 'true'),
+    },
+  ]) {
+    test(what, async ({ page }) => {
+      let arrive = () => {};
+      const held = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.addInitScript((theme) => {
+        if (theme) localStorage.setItem('become-theme', theme);
+      }, stored);
+      await openPage(page, address);
+      await standsStill(page, '');
+      await page.getByRole('button', { name: button }).click();
+
+      arrive();
+      await hydrated(page);
+      await result(page);
+    });
+  }
+});
+
 for (const { language, heading } of [
   { language: 'en', heading: 'About BeCoMe' },
   { language: 'cs', heading: 'O metodě BeCoMe' },

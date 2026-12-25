@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { startBuiltApp, type BuiltApp } from './built-app';
+import { hydrated, isHydrated } from './heading-watch';
 
 // One worker for the file, so that each browser builds the app once.
 test.describe.configure({ mode: 'default' });
@@ -91,9 +92,7 @@ for (const { path, english, czech } of [
     await expect(heading(page, new RegExp(english))).toBeVisible();
     // React reports a page that differs from its HTML while it takes the page over, which has
     // happened once it holds the heading.
-    await expect
-      .poll(() => page.locator('h1').evaluate((h1) => Object.keys(h1).some((key) => key.startsWith('__reactFiber$'))))
-      .toBe(true);
+    await hydrated(page);
 
     const shown = await page.evaluate(() => window.shownTexts);
     for (const text of shown) {
@@ -105,7 +104,11 @@ for (const { path, english, czech } of [
   });
 }
 
-test('a switch goes from complete English to complete Czech and back', async ({ page }) => {
+test('a switch goes from complete English to complete Czech and back, also when it comes before the app', async ({ page }) => {
+  await page.route(/\/assets\/About-[^/]+\.js$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await route.continue();
+  });
   // Held back, so that the page has to live with the wait.
   let arrive = () => {};
   const held = new Promise<void>((resolve) => {
@@ -119,6 +122,7 @@ test('a switch goes from complete English to complete Czech and back', async ({ 
   await expect(heading(page, 'About BeCoMe')).toBeVisible();
 
   const asked = page.waitForRequest(CZECH_TEXTS);
+  expect(await isHydrated(page)).toBe(false);
   await switcher(page).click();
   await asked;
   await expect(heading(page, 'About BeCoMe')).toBeVisible();

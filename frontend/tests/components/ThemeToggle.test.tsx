@@ -7,6 +7,13 @@ const mockSetTheme = vi.fn();
 let mockTheme = 'light';
 let mockResolvedTheme = 'light';
 
+/** What the page shows, and the setting it comes from. */
+function showTheme(resolved: 'light' | 'dark', theme: string = resolved) {
+  mockTheme = theme;
+  mockResolvedTheme = resolved;
+  document.documentElement.className = resolved;
+}
+
 vi.mock('@/components/ThemeProvider', () => ({
   useTheme: () => ({
     theme: mockTheme,
@@ -18,8 +25,7 @@ vi.mock('@/components/ThemeProvider', () => ({
 describe('ThemeToggle', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockTheme = 'light';
-    mockResolvedTheme = 'light';
+    showTheme('light');
   });
 
   it('renders button with sr-only text', () => {
@@ -48,8 +54,7 @@ describe('ThemeToggle', () => {
   });
 
   it('toggles dark to light on click', async () => {
-    mockTheme = 'dark';
-    mockResolvedTheme = 'dark';
+    showTheme('dark');
     const user = userEvent.setup();
     render(<ThemeToggle />);
 
@@ -59,8 +64,7 @@ describe('ThemeToggle', () => {
   });
 
   it('resolves theme="system" with a light OS preference to a light toggle state', async () => {
-    mockTheme = 'system';
-    mockResolvedTheme = 'light';
+    showTheme('light', 'system');
     const user = userEvent.setup();
     render(<ThemeToggle />);
 
@@ -74,12 +78,21 @@ describe('ThemeToggle', () => {
   });
 
   it('resolves theme="system" with a dark OS preference to a dark toggle state', async () => {
-    mockTheme = 'system';
-    mockResolvedTheme = 'dark';
+    showTheme('dark', 'system');
     const user = userEvent.setup();
     render(<ThemeToggle />);
 
     expect(screen.getByRole('button')).toHaveAttribute('aria-label', 'Switch to light mode');
+
+    await user.click(screen.getByRole('button'));
+
+    expect(mockSetTheme).toHaveBeenCalledWith('light');
+  });
+
+  it('toggles what the page shows while the state of a hydrating page is still the default', async () => {
+    document.documentElement.className = 'dark';
+    const user = userEvent.setup();
+    render(<ThemeToggle />);
 
     await user.click(screen.getByRole('button'));
 

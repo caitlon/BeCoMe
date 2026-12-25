@@ -845,7 +845,8 @@ Its `script-src` also allows exactly one inline script, by its sha256 hash and n
 `'unsafe-inline'`: the pre-paint script in `frontend/index.html`, which sets the theme class
 and a language flag on `<html>` before first paint. It reads two `localStorage` keys
 (`become-theme`, `become-language`) and the browser's language list, and takes no input from
-the URL. Changing one byte of it changes the hash, and the same test fails until `nginx.conf`
+the URL. It also keeps the last click on a button that comes before the app, in memory only, and the app
+then makes that click again. Changing one byte of it changes the hash, and the same test fails until `nginx.conf`
 carries the new one.
 
 The build prerenders the public pages, and nginx sends their HTML with `expires -1`, which gives

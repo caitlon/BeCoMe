@@ -56,12 +56,11 @@ export async function openPage(page: Page, url: string, language: 'en' | 'cs' = 
   await page.goto(url, { waitUntil: 'commit' });
 }
 
-export const hydrated = (page: Page) =>
-  expect
-    .poll(() => page.locator('h1').evaluate((h1) => Object.keys(h1).some((key) => key.startsWith('__reactFiber$'))), {
-      timeout: 15_000,
-    })
-    .toBe(true);
+/** Whether React holds the page. The heading tells: React marks the buttons above it while the page's code is still on its way. */
+export const isHydrated = (page: Page) =>
+  page.locator('h1').evaluate((h1) => Object.keys(h1).some((key) => key.startsWith('__reactFiber$')));
+
+export const hydrated = (page: Page) => expect.poll(() => isHydrated(page), { timeout: 15_000 }).toBe(true);
 
 export const seen = (page: Page, text: string) =>
   page.evaluate((wanted) => window.headingSeen.filter((entry) => entry.text.includes(wanted)), text);
