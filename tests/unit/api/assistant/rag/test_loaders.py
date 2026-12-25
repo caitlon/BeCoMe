@@ -518,6 +518,7 @@ class TestLatexLoader:
             ("\\emph{see Fig.\\ \\ref{a}} and more", "see Fig. and more"),
             ("If in doubt, see Table~\\ref{a} for all.", "If in doubt, see Table for all."),
             ("\\Cref{a} and \\autoref{b} show it", "show it"),
+            ("(\\cref{a}) It grows", "It grows"),
         ],
     )
     def test_a_reference_leaves_no_placeholder(self, tmp_path, latex, expected):
@@ -544,3 +545,28 @@ class TestLatexLoader:
 
         # THEN
         assert document.page_content.strip() == expected
+
+    def test_the_names_of_code_stay_in_the_sentence(self, tmp_path):
+        """
+        GIVEN a sentence with names of code in \\texttt, one with an escaped underscore
+        WHEN load_source reads it
+        THEN the names are in the text
+        """
+        # GIVEN
+        tex_path = tmp_path / "chapter5.tex"
+        _touch(tex_path, "The class \\texttt{MedianStrategy} reads \\texttt{created\\_by}.")
+        source = CorpusSource(
+            path=tex_path,
+            layer="local",
+            kind="latex",
+            title="Chapter 5",
+            lang="en",
+            url=None,
+            wave=1,
+        )
+
+        # WHEN
+        [document] = load_source(source)
+
+        # THEN
+        assert document.page_content == "The class MedianStrategy reads created_by."
