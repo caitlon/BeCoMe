@@ -139,6 +139,17 @@ describe('DeleteAccountDialog', () => {
     expect(mockApi.getMembers).not.toHaveBeenCalled();
   });
 
+  it('names each list after its project', async () => {
+    mockApi.getProjects.mockResolvedValue([
+      ownedProject({ id: 'proj-1', name: 'Flood protection' }),
+      ownedProject({ id: 'proj-2', name: 'Bus network' }),
+    ]);
+    renderDialog();
+
+    expect(await screen.findByRole('combobox', { name: 'Flood protection' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Bus network' })).toBeInTheDocument();
+  });
+
   it('asks for the members of the regular project only and deletes the example project', async () => {
     mockApi.getProjects.mockResolvedValue([
       ownedProject({ id: 'example-1', name: 'Example Project', is_example: true }),
@@ -288,6 +299,7 @@ describe('DeleteAccountDialog', () => {
   it('stays open while the deletion is sent, and shows its refusal in the same opening', async () => {
     const deletion = deferred<void>();
     mockApi.deleteAccount.mockReturnValueOnce(deletion.promise);
+    mockApi.getProjects.mockResolvedValue([ownedProject()]);
     const onOpenChange = vi.fn();
     const user = userEvent.setup();
     render(
@@ -300,6 +312,7 @@ describe('DeleteAccountDialog', () => {
     );
     await user.click(await fillPassword(user));
     expect(mockApi.deleteAccount).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('combobox')).toBeDisabled();
 
     await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
@@ -308,6 +321,7 @@ describe('DeleteAccountDialog', () => {
     await act(async () => deletion.reject(new HttpError('wrong', 400, 'current_password_incorrect')));
     expect(screen.getByRole('alert')).toHaveTextContent('Current password is incorrect.');
     expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(screen.getByRole('combobox')).toBeEnabled();
 
     await user.keyboard('{Escape}');
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);

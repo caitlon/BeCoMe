@@ -57,6 +57,7 @@ export function DeleteAccountDialog({
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [password, setPassword] = useState("");
   const passwordHintId = useId();
+  const projectNameId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
 
@@ -171,12 +172,18 @@ export function DeleteAccountDialog({
                         key={p.id}
                         className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                       >
-                        <span className="text-sm font-medium wrap-anywhere">{p.name}</span>
+                        <span id={`${projectNameId}-${p.id}`} className="text-sm font-medium wrap-anywhere">
+                          {p.name}
+                        </span>
                         <Select
                           value={choiceFor(p.id)}
                           onValueChange={(v) => setChoices((c) => ({ ...c, [p.id]: v }))}
+                          disabled={submitting}
                         >
-                          <SelectTrigger className="w-full sm:w-56 sm:shrink-0">
+                          <SelectTrigger
+                            aria-labelledby={`${projectNameId}-${p.id}`}
+                            className="w-full sm:w-56 sm:shrink-0"
+                          >
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
