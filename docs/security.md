@@ -1478,10 +1478,11 @@ refused there touches nothing. Then everything stored under the account's prefix
 is removed, then the database transaction runs, then the photo whose key the account held is
 removed, which covers an upload that committed meanwhile, and last the account's tokens are
 revoked. A deletion refused by the transaction, for a project that changed after the first check,
-leaves the projects and the account as they were, without the photo. A connection that drops
-after the database has applied the commit and before it has answered is the other way round: the
-account is gone although the caller gets a `500`, its tokens are not revoked and the deletion is
-not logged. A storage failure is logged and does not stop the deletion.
+leaves the projects and the account as they were, without the photo. When the commit raises,
+because the connection dropped before the database answered, the account's row is read back. If it
+is gone, the deletion went through and the request goes on as usual. If the database cannot answer
+that either, the caller gets a `500`, `account_deletion_unconfirmed` is logged and the cached
+account is dropped, so that the tokens of an account that is gone are refused. A storage failure is logged and does not stop the deletion.
 `scripts/remove_unused_photos.py`, run by an operator, then finds and removes what stayed.
 
 When an admin removes a member from a project, `remove_member`

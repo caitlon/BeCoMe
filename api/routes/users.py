@@ -226,6 +226,7 @@ def _forget_photo(service: UserService, user_id: UUID, removed_keys: list[str]) 
     except Exception:
         logger.warning(
             "Photo key could not be cleared",
+            exc_info=True,
             extra={"event": "photo_key_not_cleared", "user_id": str(user_id)},
         )
     finally:

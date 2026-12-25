@@ -237,6 +237,7 @@ class TestKeyOfARemovedPhoto:
         assert raised.value is _REFUSAL
         logger.warning.assert_called_once_with(
             "Photo key could not be cleared",
+            exc_info=True,
             extra={"event": "photo_key_not_cleared", "user_id": str(user.id)},
         )
         assert _steps(calls)[-1] == "release_connection"

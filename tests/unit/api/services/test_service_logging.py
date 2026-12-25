@@ -215,7 +215,7 @@ class TestAccountDeletionLogging:
         ]
 
     def test_logs_nothing_and_drops_no_cache_when_the_commit_fails(self):
-        """It rolls back, and no record says that something happened which did not."""
+        """It rolls back, and neither the transfer, the removal nor the deletion is on record."""
         # GIVEN
         session = _deletion_session(commit_error=RuntimeError("lost"))
         cache = MagicMock()
