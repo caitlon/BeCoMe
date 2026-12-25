@@ -44,7 +44,7 @@ from api.assistant.rag.models import (
     make_chat_model,
     make_embeddings,
 )
-from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
+from api.assistant.rag.retrieval import DocsRetriever, retrieval_config
 from api.assistant.rag.store import make_engine, open_store
 from api.assistant.rate_limit import (
     GLOBAL_KEY,
@@ -202,7 +202,7 @@ def _build_docs_retriever() -> tuple[DocsRetriever, PGEngine]:
         )
         raise AssistantUnavailableError("the assistant's vector database is not configured")
     with _outage_as_unavailable(settings):
-        config = RetrievalConfig(k=settings.assistant_retrieval_k)
+        config = retrieval_config(settings)
         engine = make_engine(
             settings.assistant_vector_db_url, statement_timeout_ms=_STATEMENT_TIMEOUT_MS
         )

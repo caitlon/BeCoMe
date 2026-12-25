@@ -79,18 +79,27 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    changes it. A key that matches no flagged chunk is
    reported as a note and does not stop the build. The check is a short list of phrases, not a
    filter: it misses paraphrases and flags honest text that quotes such phrases.
-5. Evaluate retrieval quality: `uv run python scripts/assistant/eval_retrieval.py --collection
-   docs_markdown_headers_500_o10_captions_bge_m3 --mode hybrid --query-transform translate_en`
-   scores hit@1/3/5, MRR and nDCG@5 for that collection against the golden set
-   (`scripts/assistant/golden_set.jsonl` by default; point `--golden-set` at another file to use
-   a different one). Every report also records the collection's `app_version` and
-   `corpus_version` from the `assistant_collections` registry, and is written to
-   `supplementary/assistant-eval/<collection>-<timestamp>.json`. Under
-   `--query-transform translate_en`, English questions that the check recognises are searched as written and only
-   non-English ones are translated, so reports for English questions are not directly
-   comparable with reports made before this change. nDCG@5 credits each gold source once and
-   takes its ideal from the number of gold sources, so its values are not comparable with
-   reports made before 2026-11-23 either.
+5. Evaluate retrieval quality:
+   `uv run python scripts/assistant/eval_retrieval.py --collection docs_markdown_headers_500_o10_captions_bge_m3`
+   measures the assistant's own search: hybrid, the question translated to English, and
+   `ASSISTANT_RETRIEVAL_K` passages. It scores hit@1/3/5, MRR and nDCG@5 for that collection
+   against the golden set (`scripts/assistant/golden_set.jsonl` by default; point `--golden-set` at
+   another file to use a different one). The flags `--mode`, `--query-transform`, `--k`,
+   `--candidates`, `--rerank` and `--no-rerank` try another search, and each replaces only what it
+   names. The model gets the first k passages. hit@5 and nDCG@5 look at the first five of the same
+   merged list, built from the same number of passages per ranking (`candidates`), and MRR is over
+   that list too. A hybrid or reranked list built from fewer than five passages a ranking can be
+   shorter than five. The default search translates the question, so the run needs the chat server
+   as well. Every report records `mode`, `rerank`, `query_transform`, `k`, `candidates`,
+   `query_model` (the translating model, `null` without a transform) and the collection's
+   `app_version` and `corpus_version` from the `assistant_collections` registry, and is written to
+   `supplementary/assistant-eval/<collection>-<timestamp>.json`. Under `translate_en`, English
+   questions that the check recognises are searched as written and only non-English ones are
+   translated, so reports for English questions are not directly comparable with reports made
+   before this change. nDCG@5 credits each gold source once and takes its ideal from the number of
+   gold sources, so its values are not comparable with reports made before 2026-11-23 either.
+   Until 2026-12-25 the command asked for five passages from each ranking, so its reports are not
+   comparable with those of the command above.
 6. Seed the data for questions about "my project": `uv run python
    scripts/assistant/seed_eval_fixtures.py --output supplementary/assistant-eval/fixtures.json`
    creates in the configured local database one activated user, `eval-owner@example.test`,
@@ -910,9 +919,9 @@ a warning, by count only, when just some chunks miss one.
 not the `assistant-db` container above. Without the `vector` extension next to that
 `postgresql@16`, these tests skip with a clear reason instead of running.
 
-Homebrew's own `pgvector` formula only builds against `postgresql@17`/`postgresql@18`, not
-the `@16` this project pins, so `brew install pgvector` will not help here. Build it from
-source against the right `pg_config` instead, following pgvector's own documented steps:
+Homebrew's own `pgvector` formula only builds against the newest PostgreSQL versions, not the
+`@16` this project pins, so `brew install pgvector` will not help here. Build it from source
+against the right `pg_config` instead, following pgvector's own documented steps:
 
 ```bash
 cd /tmp

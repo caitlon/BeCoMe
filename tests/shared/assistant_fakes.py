@@ -16,8 +16,10 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
 
 import httpx
+import pytest
 import requests
 from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
+from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, ToolMessage
 from langchain_core.messages.ai import UsageMetadata
@@ -27,7 +29,7 @@ from langchain_core.tools import BaseTool
 from pydantic import Field, PrivateAttr
 from requests.adapters import HTTPAdapter
 
-from api.assistant.rag.retrieval import RetrievedChunk
+from api.assistant.rag.retrieval import DocsRetriever, RetrievedChunk
 from api.assistant.roles import UpstreamRole, tag_role
 
 # A wrapper tag as an answer may write it: no tag matching this may reach the client.
@@ -247,6 +249,34 @@ class StaticDocsRetriever:
         """
         self.queries.append(query)
         return list(self._chunks)
+
+
+def stub_rankings(
+    monkeypatch: pytest.MonkeyPatch,
+    retriever: DocsRetriever,
+    dense: dict[str, str],
+    bm25: dict[str, str],
+) -> None:
+    """Fix what a retriever's dense and BM25 searches return.
+
+    :param monkeypatch: The test's monkeypatch.
+    :param retriever: The retriever to stub.
+    :param dense: Per query, the titles dense search ranks, best first, one letter each.
+    :param bm25: The same for BM25 search.
+    """
+
+    def _ranking(titles: dict[str, str]) -> Callable[..., Any]:
+        async def _search(query: str, fetch_k: int) -> list[tuple[Document, float]]:
+            metadata = {"heading_path": "", "url": None, "layer": "public"}
+            return [
+                (Document(page_content=title, metadata={**metadata, "title": title}), 1.0)
+                for title in titles[query][:fetch_k]
+            ]
+
+        return _search
+
+    monkeypatch.setattr(retriever, "_search_dense", _ranking(dense))
+    monkeypatch.setattr(retriever, "_search_bm25", _ranking(bm25))
 
 
 def tagged[ErrorT: Exception](error: ErrorT, role: UpstreamRole) -> ErrorT:

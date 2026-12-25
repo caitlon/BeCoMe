@@ -22,7 +22,7 @@ from langchain_core.language_models import BaseChatModel
 
 from api.assistant.deps import get_answer_model, get_docs_retriever, get_query_model
 from api.assistant.rag.models import LlamaServerReranker, make_embeddings
-from api.assistant.rag.retrieval import RetrievalConfig
+from api.assistant.rag.retrieval import retrieval_config
 from api.assistant.roles import UpstreamRole
 from api.assistant.upstream import role_of
 from api.config import Settings
@@ -76,7 +76,7 @@ def _probes(settings: Settings) -> dict[UpstreamRole, Callable[[], Awaitable[Non
     :param settings: Application settings.
     :return: One probe per backend in use.
     """
-    config = RetrievalConfig(k=settings.assistant_retrieval_k)
+    config = retrieval_config(settings)
 
     async def vector_db() -> None:
         # Builds the retriever and keeps it, so the first question finds it ready.

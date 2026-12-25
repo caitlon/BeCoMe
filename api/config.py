@@ -451,7 +451,7 @@ class Settings(BaseSettings):
     assistant_query_max_tokens: int = Field(default=2048, gt=0, le=8192)
     # The model that writes the chat answers, on its own llama-server. The token cap bounds
     # one reply, up to 4096. The retrieval k is how many passages the chat endpoint's search
-    # returns, up to 20 (the retrieval evaluation keeps its own k, RetrievalConfig.k).
+    # returns, up to 20.
     assistant_answer_llm_base_url: str = "http://127.0.0.1:8084/v1"
     assistant_answer_llm_model: str = "Qwen/Qwen3.5-9B"
     assistant_answer_max_tokens: int = Field(default=800, gt=0, le=4096)

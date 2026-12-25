@@ -26,7 +26,10 @@ from api.assistant.rag.retrieval import (
     _reciprocal_rank_fusion,
     looks_english,
     question_language,
+    retrieval_config,
 )
+from api.config import Settings
+from tests.shared.assistant_fakes import stub_rankings
 
 _GOLDEN_SET = Path(__file__).parents[5] / "scripts" / "assistant" / "golden_set.jsonl"
 
@@ -196,6 +199,120 @@ class TestRetrievalConfigDefaults:
         assert RetrievalConfig() == RetrievalConfig(
             mode="hybrid", k=5, rerank=False, query_transform="translate_en"
         )
+
+    def test_the_assistant_config_takes_only_k_from_the_settings(self, monkeypatch, tmp_path):
+        """
+        GIVEN settings asking for 7 passages
+        WHEN the assistant's retrieval config is built from them
+        THEN k is 7 and every other field keeps its default
+        """
+        monkeypatch.chdir(tmp_path)
+        settings = Settings(
+            secret_key="test-secret-key",  # pragma: allowlist secret
+            assistant_retrieval_k=7,
+        )
+
+        assert retrieval_config(settings) == RetrievalConfig(k=7)
+
+    @pytest.mark.parametrize(
+        ("fields", "depth"),
+        [
+            ({"k": 3}, 3),
+            ({"k": 3, "rerank": True}, 12),
+            ({"k": 5, "candidates": 3}, 3),
+            ({"k": 3, "rerank": True, "candidates": 5}, 5),
+        ],
+    )
+    def test_candidate_depth_is_candidates_or_the_default_for_k(self, fields, depth):
+        """
+        GIVEN a config with or without candidates, with or without reranking
+        WHEN its candidate depth is read
+        THEN it is candidates when set, else 4 times k with reranking, else k
+        """
+        assert RetrievalConfig(**fields).candidate_depth == depth
+
+
+#: Two queries' rankings, best first. With three candidates a ranking, the fusion of the
+#: first pair starts A, F, B; with five it starts E, D, A. D is fourth in both.
+_DENSE = {"question": "ABCDE", "paraphrase": "FGEDH"}
+_BM25 = {"question": "FGEDH", "paraphrase": "FGEDH"}
+
+
+async def _ranked_titles(monkeypatch, **fields) -> list[str]:
+    """The titles a search over the fixed rankings returns under this config."""
+    retriever = DocsRetriever(
+        store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
+        config=RetrievalConfig(**fields),
+        reranker=LlamaServerReranker("http://127.0.0.1:8083/v1", "m", 5.0),
+        llm=FakeListChatModel(responses=["paraphrase"]),
+    )
+    stub_rankings(monkeypatch, retriever, _DENSE, _BM25)
+    return [chunk.title for chunk in await retriever.search("question")]
+
+
+@pytest.mark.asyncio
+class TestCandidates:
+    """candidates fixes what the merge is given, so k only says where the list is cut."""
+
+    @pytest.mark.parametrize(
+        ("mode", "query_transform", "first_three", "five"),
+        [
+            ("hybrid", "none", "AFB", "AFBGC"),
+            ("dense", "none", "ABC", "ABCDE"),
+            ("dense", "multi_query", "AFB", "AFBGC"),
+        ],
+    )
+    async def test_a_larger_k_extends_the_list_and_keeps_its_beginning(
+        self, monkeypatch, mode, query_transform, first_three, five
+    ):
+        """
+        GIVEN rankings in which a deeper merge would give another first three
+        WHEN search() runs with k=3, then with k=5 and 3 candidates
+        THEN the second list is longer and starts with the first
+        """
+        fields = {"mode": mode, "query_transform": query_transform}
+
+        short = await _ranked_titles(monkeypatch, k=3, **fields)
+        long = await _ranked_titles(monkeypatch, k=5, candidates=3, **fields)
+
+        assert short == list(first_three)
+        assert long == list(five)
+
+    async def test_raising_k_alone_changes_the_first_three(self, monkeypatch):
+        """
+        GIVEN the same rankings
+        WHEN a hybrid search runs with k=5 and no candidates
+        THEN each ranking gives five to the merge and the first three are others
+        """
+        titles = await _ranked_titles(monkeypatch, k=5, query_transform="none")
+
+        assert titles[:3] == ["E", "D", "A"]
+
+    async def test_more_candidates_than_k_let_a_lower_passage_in(self, monkeypatch):
+        """
+        GIVEN D fourth in both rankings
+        WHEN a hybrid search for three runs with and without a fourth candidate
+        THEN D leads with it and is missing without it
+        """
+        fields = {"k": 3, "query_transform": "none"}
+
+        assert "D" not in await _ranked_titles(monkeypatch, **fields)
+        assert (await _ranked_titles(monkeypatch, candidates=4, **fields))[0] == "D"
+
+    async def test_the_reranker_gets_the_candidates_and_no_more(self, monkeypatch):
+        """
+        GIVEN a dense ranking of five, reranking on and three candidates
+        WHEN search() runs with k=5
+        THEN the reranker is given three passages
+        """
+        monkeypatch.setattr(httpx, "AsyncClient", _RerankByPositionClient)
+
+        titles = await _ranked_titles(
+            monkeypatch, mode="dense", k=5, candidates=3, rerank=True, query_transform="none"
+        )
+
+        assert _RerankByPositionClient.last_documents == ["A", "B", "C"]
+        assert titles == ["C", "B", "A"]
 
 
 class TestDocsRetrieverDenseSearch:

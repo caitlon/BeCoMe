@@ -54,7 +54,7 @@ from fastapi import FastAPI
 from api.assistant.agent.prompt import SYSTEM_PROMPT
 from api.assistant.agent.tracing import shutdown_tracing, tracing_scope
 from api.assistant.rag.pipeline import git_version
-from api.assistant.rag.retrieval import RetrievalConfig
+from api.assistant.rag.retrieval import retrieval_config
 from api.auth.jwt import create_access_token
 from api.config import Settings, get_settings
 from api.main import create_app
@@ -94,6 +94,7 @@ _PROVENANCE_FIELDS = (
     "retrieval_query_transform",
     "retrieval_rerank",
     "retrieval_k",
+    "retrieval_candidates",
     "answer_max_tokens",
     "query_model",
     "max_tool_calls",
@@ -308,17 +309,6 @@ def _stop_reason(status: str, consecutive: int) -> str | None:
             "--arm or a new --output asks every question again from the start."
         )
     return None
-
-
-def _retrieval_config(settings: Settings) -> RetrievalConfig:
-    """Return the retrieval settings the chat service searches with.
-
-    It repeats what ``deps.get_docs_retriever`` builds; a test compares the two.
-
-    :param settings: The application settings.
-    :return: The config.
-    """
-    return RetrievalConfig(k=settings.assistant_retrieval_k)
 
 
 def _provenance_problem(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str | None:
@@ -576,7 +566,7 @@ async def run_eval(
         route's limit cannot be paced to.
     """
     projects = _project_ids(fixtures)
-    retrieval = _retrieval_config(settings)
+    retrieval = retrieval_config(settings)
     meta = {
         "arm": arm,
         "mode": mode,
@@ -586,6 +576,7 @@ async def run_eval(
         "retrieval_query_transform": retrieval.query_transform,
         "retrieval_rerank": retrieval.rerank,
         "retrieval_k": retrieval.k,
+        "retrieval_candidates": retrieval.candidate_depth,
         "answer_max_tokens": settings.assistant_answer_max_tokens,
         "query_model": settings.assistant_llm_model,
         "max_tool_calls": settings.assistant_max_tool_calls,
