@@ -84,6 +84,8 @@ export interface AssistantFeedProps {
   readonly mode: AssistantConfigResponse["mode"];
   /** Sends the given question again as a new turn. */
   readonly onRetry: (text: string) => void;
+  /** Takes the unsent question along when the person chooses to ask it without the project. */
+  readonly onAskWithout: () => void;
   /** The project the conversation is about; null for the general thread. */
   readonly projectId: string | null;
 }
@@ -100,6 +102,7 @@ export function AssistantFeed({
   pendingSeconds,
   mode,
   onRetry,
+  onAskWithout,
   projectId,
 }: AssistantFeedProps) {
   const { t } = useTranslation("assistant");
@@ -134,9 +137,15 @@ export function AssistantFeed({
   const notFound = useMemo<NotFoundActions | undefined>(
     () =>
       projectGone
-        ? { onAskWithout: () => openAssistant(null), onOpenProjects: closeAssistant }
+        ? {
+            onAskWithout: () => {
+              onAskWithout();
+              openAssistant(null);
+            },
+            onOpenProjects: closeAssistant,
+          }
         : undefined,
-    [projectGone, openAssistant, closeAssistant],
+    [projectGone, onAskWithout, openAssistant, closeAssistant],
   );
 
   // The divider says where the next request's memory begins, so there is nothing to

@@ -38,6 +38,7 @@ function makeChat(overrides: Record<string, unknown> = {}) {
     messages: [] as AssistantMessage[],
     draft: '',
     setDraft: vi.fn(),
+    takeDraftToGeneral: vi.fn(),
     sendMessage: vi.fn(),
     retry: vi.fn(),
     cancel: vi.fn(),

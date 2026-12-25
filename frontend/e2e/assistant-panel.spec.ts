@@ -203,6 +203,29 @@ test.describe('Assistant panel', () => {
     await expect(page.getByRole('log')).toContainText('is the midpoint of the mean and the median');
   });
 
+  test('a question typed in a project waits there and does not go to the general window', async ({ page }) => {
+    await mockApp(page, streamed);
+    await mockProject(page);
+    await openPanel(page, `/projects/${PROJECT_ID}`);
+    const dialog = page.getByRole('dialog', { name: 'Assistant' });
+    await expect(dialog).toHaveAccessibleDescription('Project “Flood prevention”');
+    await box(page).fill('typed in the project');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+
+    await page.getByRole('navigation').getByRole('link', { name: 'Docs' }).click();
+    await page.getByRole('button', { name: 'Assistant' }).first().click();
+    await expect(dialog).toHaveAccessibleDescription('Method and app');
+    await expect(box(page)).toHaveValue('');
+    await expect(dialog.getByRole('button', { name: 'Send' })).toBeDisabled();
+    await box(page).fill('typed in the general window');
+    await dialog.getByRole('button', { name: 'Close' }).click();
+
+    await page.goBack();
+    await page.getByRole('button', { name: 'Assistant' }).first().click();
+    await expect(dialog).toHaveAccessibleDescription('Project “Flood prevention”');
+    await expect(box(page)).toHaveValue('typed in the project');
+  });
+
   test('a stream that breaks keeps the text it delivered and offers to ask again', async ({ page }) => {
     let calls = 0;
     await mockApp(page, (route) =>
