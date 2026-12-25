@@ -295,6 +295,10 @@ plain text, at most 240 characters. When `checks.citations_valid` is false,
 the answer, once: `[9]`, `[1, 9]` or `[Source 9]`. The client needs the spelling, because the panel
 draws a marker only for a plain `[n]`.
 
+Every answer also carries `digital_source_type`, the machine-readable mark that an AI wrote it.
+Its one value is `http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia`, a term
+of the IPTC Digital Source Type vocabulary. A refusal does not carry it.
+
 `ASSISTANT_SHOW_SOURCES` (off by default; meant to be enabled on dev through an
 environment variable) decides whether the client is sent the sources. While it is off, `sources` is
 an empty list, the answer text has no `[n]` marker of a source of the turn and no link target
@@ -475,7 +479,7 @@ event: token
 data: {"text":"It is the midpoint "}
 
 event: done
-data: {"answer":"It is the midpoint [1].","sources":[{...}],"tools_used":[],"checks":{...},"usage":{...},"timing":{"ttft_ms":412,"total_ms":2310}}
+data: {"answer":"It is the midpoint [1].","sources":[{...}],"tools_used":[],"checks":{...},"usage":{...},"timing":{"ttft_ms":412,"total_ms":2310},"digital_source_type":"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"}
 
 event: error
 data: {"code":503,"detail":"The assistant is temporarily unavailable"}
@@ -484,6 +488,8 @@ data: {"code":503,"detail":"The assistant is temporarily unavailable"}
 `token` carries a piece of the answer and the pieces join to the answer in `done`, whose body is
 what `/chat` returns. `error` ends the stream in place of `done`. The events above are those of
 `ASSISTANT_SHOW_SOURCES` on; with it off the answer has no `[1]` and `sources` is `[]`.
+`token` and `error` events do not carry `digital_source_type`, so a client that keeps the text of a
+stream that broke off has to mark it itself.
 
 Everything before the model is called is a plain HTTP error, as on `/chat`: retrieval runs before
 the response opens, so a project the caller cannot see is `404`, an outage of the vector database or

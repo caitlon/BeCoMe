@@ -67,6 +67,19 @@ describe('AssistantPanel with the chat hook', () => {
     expect(mockStream.mock.calls[0][0]).toMatchObject({ message: 'What is it?', project_id: null });
   });
 
+  it('marks the answer of a conversation restored from the tab storage as written by an AI', () => {
+    window.sessionStorage.setItem(
+      `${STORAGE_PREFIX}:u1:general`,
+      JSON.stringify([{ id: 'a1', role: 'assistant', content: 'An answer from before.', status: 'done', createdAt: 1 }])
+    );
+
+    renderPanel();
+
+    const text = screen.getByText('An answer from before.').closest('[itemprop="text"]');
+    expect(text).toBeInTheDocument();
+    expect(text?.parentElement?.querySelector('link[itemprop="digitalSourceType"]')).toBeInTheDocument();
+  });
+
   it('puts a refused question back in the box and re-sends that very question on Try again', async () => {
     mockStream.mockRejectedValueOnce(new HttpError('Service Unavailable', 503));
     renderPanel();

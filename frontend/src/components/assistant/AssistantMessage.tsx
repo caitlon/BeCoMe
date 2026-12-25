@@ -252,19 +252,25 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce, 
   return (
     <div className="text-sm">
       {hasText && (
-        <div
-          className={cn(
-            "[&_code]:whitespace-pre-wrap [&_li]:my-0.5 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-[18px] [&_p]:mb-2 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-[18px]",
-            partial && "border-l-2 border-dashed pl-2.5 opacity-75",
-            status === "pending" && STREAMING_CURSOR,
-          )}
-        >
-          <AssistantMarkdown
-            content={message.content}
-            messageId={message.id}
-            sourceNumbers={status === "done" ? sourceNumbers : undefined}
-            onCite={handleCite}
-          />
+        // schema.org microdata that tells software an AI wrote the text. The link stays outside the
+        // text's element, whose last child draws the streaming cursor.
+        <div itemScope itemType="https://schema.org/CreativeWork">
+          <link itemProp="digitalSourceType" href="https://schema.org/TrainedAlgorithmicMediaDigitalSource" />
+          <div
+            itemProp="text"
+            className={cn(
+              "[&_code]:whitespace-pre-wrap [&_li]:my-0.5 [&_ol]:mb-2 [&_ol]:list-decimal [&_ol]:pl-[18px] [&_p]:mb-2 [&_ul]:mb-2 [&_ul]:list-disc [&_ul]:pl-[18px]",
+              partial && "border-l-2 border-dashed pl-2.5 opacity-75",
+              status === "pending" && STREAMING_CURSOR,
+            )}
+          >
+            <AssistantMarkdown
+              content={message.content}
+              messageId={message.id}
+              sourceNumbers={status === "done" ? sourceNumbers : undefined}
+              onCite={handleCite}
+            />
+          </div>
         </div>
       )}
       {status === "cancelled" && (
