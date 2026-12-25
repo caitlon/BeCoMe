@@ -571,6 +571,9 @@ def test_requests_at_once_get_by_with_one_worker_thread(pool_client, path, prepa
     for request in requests:
         if prepare is not None:
             prepare(pool_client, request["email"])
+    prepared = len(sender.verification_calls)
+    # The sign-ups above started the wait before the next mail to their addresses.
+    get_verification_email_throttle.cache_clear()
     pool_client.portal.call(_leave_one_worker_thread)
 
     def send(request: dict[str, str]) -> int:
@@ -581,8 +584,10 @@ def test_requests_at_once_get_by_with_one_worker_thread(pool_client, path, prepa
     with ThreadPoolExecutor(len(requests)) as threads:
         answers = list(threads.map(send, requests))
 
-    # THEN every one of them is answered
+    # THEN every one of them is answered and mails its link
     assert answers == [202] * len(requests)
+    mailed = len(sender.verification_calls) - prepared + len(sender.calls)
+    assert mailed == len(requests)
 
 
 def test_no_connection_is_held_after_the_account_could_not_be_read(
