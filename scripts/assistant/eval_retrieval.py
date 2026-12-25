@@ -425,7 +425,7 @@ async def _main() -> None:
 
     print(
         f"mode={report['mode']} query_transform={report['query_transform']} "
-        f"k={report['k']} candidates={report['candidates']}"
+        f"k={report['k']} candidates={report['candidates']} rerank={report['rerank']}"
     )
     print(
         f"hit@1={report['hit_at_1']:.2f} hit@3={report['hit_at_3']:.2f} "

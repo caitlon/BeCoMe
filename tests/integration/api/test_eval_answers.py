@@ -1607,28 +1607,6 @@ class TestStream:
         for provider in sorted(providers):
             assert {row[provider] for row in _rows(output)[1:]} == {"local"}
 
-    def test_rows_from_before_the_candidates_existed_count_as_their_own_k(
-        self, assistant_settings, client, tmp_path
-    ):
-        """
-        GIVEN a row of this arm with no retrieval_candidates field
-        WHEN the arm is resumed with the same k
-        THEN the run is accepted and appends its row
-        """
-        # GIVEN
-        fixtures = _setup(client, _scripted("One.", "Two."))
-        output = tmp_path / "out.jsonl"
-        _run(client, fixtures, [{"id": "q1", "question": "One?"}], output)
-        legacy = {k: v for k, v in _rows(output)[0].items() if k != "retrieval_candidates"}
-        output.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
-
-        # WHEN
-        result = _run(client, fixtures, [{"id": "q2", "question": "Two?"}], output)
-
-        # THEN
-        assert result["rows"] == 1
-        assert _rows(output)[1]["retrieval_candidates"] == 3
-
 
 class TestProvenance:
     """Rows of one arm must come from one configuration."""

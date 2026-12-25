@@ -318,16 +318,11 @@ def _provenance_problem(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str
     :param meta: This run's row metadata.
     :return: A message listing the differing fields, or None when the arm is consistent.
     """
-    # A row written before retrieval_candidates existed searched with as many as its k.
-    same_arm = [
-        {**_PROVENANCE_DEFAULTS, "retrieval_candidates": row.get("retrieval_k"), **row}
-        for row in rows
-        if row["arm"] == meta["arm"]
-    ]
+    same_arm = [row for row in rows if row["arm"] == meta["arm"]]
     differing = [
         field
         for field in _PROVENANCE_FIELDS
-        if any(row.get(field) != meta[field] for row in same_arm)
+        if any(row.get(field, _PROVENANCE_DEFAULTS.get(field)) != meta[field] for row in same_arm)
     ]
     if not differing:
         return None

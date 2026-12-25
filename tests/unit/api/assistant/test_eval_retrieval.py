@@ -2,6 +2,8 @@
 
 import argparse
 import dataclasses
+import json
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from langchain_core.embeddings import DeterministicFakeEmbedding
@@ -447,6 +449,57 @@ class TestScoringConfig:
             results.append([chunk.title for chunk in await retriever.search("q")])
 
         assert results == [["A", "F", "B"], ["A", "F", "B", "G", "C"]]
+
+
+class TestMain:
+    """_main searches with the scoring config and reports the measured one."""
+
+    @pytest.mark.asyncio
+    async def test_searches_for_five_and_reports_the_assistant_s_search(
+        self, monkeypatch, tmp_path
+    ):
+        """
+        GIVEN no flag beyond --collection, and every backend stubbed
+        WHEN _main runs
+        THEN the retriever asks for five passages with three candidates a ranking, and the
+             report names the assistant's search
+        """
+        # GIVEN
+        golden_set = tmp_path / "scripts" / "assistant" / "golden_set.jsonl"
+        golden_set.parent.mkdir(parents=True)
+        golden_set.write_text("{}\n", encoding="utf-8")
+        monkeypatch.setattr(ev, "__file__", str(golden_set.with_name("eval_retrieval.py")))
+        monkeypatch.chdir(tmp_path)
+        settings = Settings(
+            secret_key="test-secret-key",  # pragma: allowlist secret
+            assistant_retrieval_k=3,
+        )
+        metrics = dict.fromkeys(["hit_at_1", "hit_at_3", "hit_at_5", "mrr", "ndcg_at_5"], 1.0)
+        retriever_class = MagicMock()
+        for name, stand_in in {
+            "get_settings": MagicMock(return_value=settings),
+            "make_engine": MagicMock(return_value=MagicMock(close=AsyncMock())),
+            "open_store": MagicMock(),
+            "make_embeddings": MagicMock(),
+            "make_chat_model": MagicMock(),
+            "DocsRetriever": retriever_class,
+            "_title_to_path": MagicMock(return_value={}),
+            "_fetch_collection_row": AsyncMock(return_value=("v1", "c1")),
+            "_evaluate": AsyncMock(return_value=metrics),
+        }.items():
+            monkeypatch.setattr(ev, name, stand_in)
+        _parsed(monkeypatch)
+
+        # WHEN
+        await ev._main()
+
+        # THEN
+        searched = retriever_class.call_args.kwargs["config"]
+        assert (searched.k, searched.candidates) == (5, 3)
+        [written] = (tmp_path / "supplementary" / "assistant-eval").iterdir()
+        report = json.loads(written.read_text(encoding="utf-8"))
+        assert (report["k"], report["candidates"]) == (3, 3)
+        assert (report["mode"], report["query_transform"]) == ("hybrid", "translate_en")
 
 
 class TestPositiveInt:
