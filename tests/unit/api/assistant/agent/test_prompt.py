@@ -197,8 +197,7 @@ class TestPinnedThresholds:
 
     def test_two_equal_camps_that_mirror_each_other_read_high(self):
         """
-        GIVEN two equal camps that mirror each other, the case of the pinned facts and the
-              user guide
+        GIVEN two equal camps that mirror each other, the case the user guide describes
         WHEN their compromise is calculated and read by the agreement rule
         THEN the mean and the median coincide and the level is high
         """
@@ -207,11 +206,20 @@ class TestPinnedThresholds:
 
         max_error = BeCoMeCalculator().calculate_compromise(_crisp_opinions(camps)).max_error
 
-        assert (
-            "Two equal camps that mirror each other give a maximum error of zero"
-        ) in PINNED_FACTS
         assert max_error == pytest.approx(0.0)
         assert derive_agreement(project, max_error) is AgreementLevel.HIGH
+
+    def test_the_fact_on_small_errors_describes_no_example_panel(self):
+        """
+        GIVEN the pinned facts, which stand in the prompt of every turn
+        WHEN they are searched for the fact on a small maximum error
+        THEN it says what the error measures and describes no panel, because the model repeats
+             an example as if it were the user's own panel
+        """
+        assert (
+            "It measures how close the mean and the median landed, not how close the experts are"
+        ) in PINNED_FACTS
+        assert "camp" not in PINNED_FACTS
 
     def test_the_pinned_facts_state_no_other_number(self):
         """
