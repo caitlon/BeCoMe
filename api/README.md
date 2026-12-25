@@ -63,6 +63,7 @@ api/
 │   ├── opinions.py         # /api/v1/projects/{id}/opinions
 │   ├── invitations.py      # /api/v1/invitations/*
 │   ├── calculate.py        # /api/v1/calculate
+│   ├── releasing_route.py  # Route class: gives the database connection back after a sync route
 │   ├── assistant.py        # /api/v1/assistant/* (registered when ASSISTANT_ENABLED)
 │   └── health.py           # /api/v1/health
 ├── schemas/            # Pydantic DTOs
@@ -110,6 +111,13 @@ api/
 
 The import rules between these layers are import-linter contracts in `pyproject.toml`, checked
 by `uv run lint-imports`.
+
+FastAPI runs each sync dependency, the sync route and the check of its answer as separate
+worker-thread calls on one session. The call that used the database therefore gives the connection
+back, or requests that wait for a connection take every thread its holder needs. `ReleasingRoute`
+does it after a sync route. An async route does it in each call it sends to a thread, as
+`_run_and_release` in `routes/auth.py`, and a dependency for itself.
+`tests/connection_guard.py` fails a test whose call keeps one.
 
 ## API endpoints
 

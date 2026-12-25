@@ -59,6 +59,7 @@ from api.openapi_responses import (
     binary_content,
     refusals,
 )
+from api.routes.releasing_route import ReleasingRoute
 from api.schemas.auth import (
     ChangePasswordRequest,
     DeleteAccountRequest,
@@ -89,7 +90,12 @@ from api.utils.upload import UploadTooLarge, read_within_limit
 # which it logs itself before raising, since the exception handler records only the type.
 logger = logging.getLogger("api.route.users")
 
-router = APIRouter(prefix="/api/v1/users", tags=["users"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1/users",
+    tags=["users"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 _PHOTO_NOT_FOUND = "Photo not found"
 _PHOTO_UPLOAD_UNAVAILABLE = "Photo upload is not available"

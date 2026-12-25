@@ -33,6 +33,7 @@ from api.exceptions import (
 )
 from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, Refusal, refusals
 from api.pagination import ListCursor, PaginationParams, list_cursor
+from api.routes.releasing_route import ReleasingRoute
 from api.schemas.project import (
     MemberResponse,
     ProjectCreate,
@@ -52,7 +53,12 @@ from api.services.project_service import ProjectService
 # and project_membership_service already emit those events.
 logger = logging.getLogger("api.route.projects")
 
-router = APIRouter(prefix="/api/v1/projects", tags=["projects"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1/projects",
+    tags=["projects"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 _MEMBERSHIP_NOT_FOUND = "Membership not found for this project."
 _SELF_TRANSFER = "You are already the project admin."
