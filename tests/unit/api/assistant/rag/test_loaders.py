@@ -518,6 +518,7 @@ class TestLatexLoader:
             ("\\emph{see Fig.\\ \\ref{a}} and more", "see Fig. and more"),
             ("If in doubt, see Table~\\ref{a} for all.", "If in doubt, see Table for all."),
             ("\\Cref{a} and \\autoref{b} show it", "show it"),
+            ("(\\cref{a}) It grows", "It grows"),
         ],
     )
     def test_a_reference_leaves_no_placeholder(self, tmp_path, latex, expected):
