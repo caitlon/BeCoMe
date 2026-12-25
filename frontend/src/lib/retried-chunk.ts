@@ -1,5 +1,5 @@
 import { startTransition, useEffect, useState } from "react";
-import * as Sentry from "@sentry/react";
+import { reportError } from "@/lib/error-reporting";
 import { logger } from "@/lib/logger";
 
 /**
@@ -36,7 +36,7 @@ export function retriedChunk<T extends object>(
           logger.error(`${name} failed to load`, {
             error: error instanceof Error ? error.message : String(error),
           });
-          Sentry.captureException(error);
+          reportError(error);
         }
         throw error;
       },

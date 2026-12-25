@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { lazy, type ComponentType, type ReactNode } from 'react';
 import { createUser } from '@tests/factories/user';
+import { deferred } from '@tests/support/deferred';
 import { settleImports } from '@tests/support/lazy-chunk';
 import { framerMotionMock } from '@tests/utils';
 import App from '@/App';
@@ -33,6 +34,8 @@ vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => auth.current,
 }));
 vi.mock('framer-motion', () => framerMotionMock);
+const reporting = vi.hoisted(() => ({ reportError: vi.fn(), startErrorReporting: vi.fn() }));
+vi.mock('@/lib/error-reporting', () => reporting);
 
 const session = (status: 'loading' | 'authenticated' | 'unauthenticated' | 'serviceUnavailable') => ({
   isLoading: status === 'loading',
@@ -208,4 +211,32 @@ describe('the navbar across navigations', () => {
       expect(navbar()).toBeInTheDocument();
     }
   );
+});
+
+describe('the error tracker', () => {
+  beforeEach(() => {
+    reporting.startErrorReporting.mockClear();
+  });
+
+  afterEach(() => {
+    projects.Page = null;
+    window.history.replaceState(null, '', '/');
+  });
+
+  it('starts only once the first page is there, after its guard and its chunk', async () => {
+    auth.current = session('loading');
+    const chunk = deferred<{ default: ComponentType }>();
+    projects.Page = lazy(() => chunk.promise);
+    const { rerender } = await openAt('/projects');
+    expect(reporting.startErrorReporting).not.toHaveBeenCalled();
+
+    auth.current = session('authenticated');
+    rerender(<App />);
+    await settleImports();
+    expect(reporting.startErrorReporting).not.toHaveBeenCalled();
+
+    await act(async () => chunk.resolve(page('projects')));
+    onPage('projects');
+    expect(reporting.startErrorReporting).toHaveBeenCalledTimes(1);
+  });
 });

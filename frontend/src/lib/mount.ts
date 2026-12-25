@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
-import * as Sentry from "@sentry/react";
 import type { SupportedLanguage } from "@/i18n";
+import { reportError } from "@/lib/error-reporting";
 import { setHydrating, setOverServerPage, shouldHydrate } from "@/lib/hydration";
 import { logger } from "@/lib/logger";
 
@@ -29,14 +29,14 @@ export async function mountApp(
   if (shouldHydrate(rootElement, language, window.location.pathname)) {
     setHydrating(true);
     hydrateRoot(rootElement, tree, {
-      // A callback makes Sentry record the error as handled. Without one, a recoverable
-      // hydration error (a browser extension or a page translator changing the DOM)
-      // is recorded as unhandled, and React's default console report is lost.
-      onRecoverableError: Sentry.reactErrorHandler((error) => {
+      // React has already recovered (a browser extension or a page translator changed the DOM),
+      // so this goes out as a handled error, and replaces React's own console report.
+      onRecoverableError: (error, { componentStack }) => {
         logger.error("Recoverable hydration error", {
           error: error instanceof Error ? error.message : String(error),
         });
-      }),
+        reportError(error, { contexts: { react: { componentStack } } });
+      },
     });
   } else {
     if (overServerPage && getComputedStyle(rootElement).visibility !== "hidden") {

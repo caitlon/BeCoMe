@@ -25,8 +25,8 @@ vi.mock('@/contexts/AuthContext', () => ({
 vi.mock('framer-motion', () => framerMotionMock);
 
 // Hoisted so the same spy survives vi.resetModules() and reaches the re-imported modules.
-const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
-vi.mock('@sentry/react', () => sentry);
+const reporting = vi.hoisted(() => ({ reportError: vi.fn(), startErrorReporting: vi.fn() }));
+vi.mock('@/lib/error-reporting', () => reporting);
 
 vi.mock('@/components/assistant/useAssistantConfig', () => ({
   useAssistantConfig: () => ({ isSuccess: true, data: { enabled: true, mode: 'chat' } }),
@@ -81,7 +81,7 @@ describe('the assistant panel across navigations', () => {
     panel.throws = false;
     panel.mounts = 0;
     panel.failedOn.clear();
-    sentry.captureException.mockClear();
+    reporting.reportError.mockClear();
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
@@ -135,6 +135,6 @@ describe('the assistant panel across navigations', () => {
 
     onPage('faq');
     expect([...panel.failedOn]).toEqual(['/', '/about', '/faq']);
-    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(reporting.reportError).toHaveBeenCalledTimes(1);
   });
 });

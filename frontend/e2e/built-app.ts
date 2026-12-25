@@ -24,13 +24,18 @@ export interface BuiltApp {
  * deployed ones do. Unless `prerendered` is set, every address gets the empty shell; with it the
  * public pages are the HTML that the deployed build serves, and it takes twice as long to make.
  * With a sitekey the forms draw the bot check, and the spec has to answer for Cloudflare's script.
+ * With a DSN the app reports its errors, and the spec has to answer for the tracker's address.
  */
-export async function startBuiltApp({ turnstileSiteKey = '', prerendered = false } = {}): Promise<BuiltApp> {
+export async function startBuiltApp({
+  turnstileSiteKey = '',
+  sentryDsn = '',
+  prerendered = false,
+} = {}): Promise<BuiltApp> {
   // The renderer imports its packages by name, so its build has to sit inside the project.
   const parent = prerendered ? path.join(FRONTEND, 'node_modules') : tmpdir();
   const outDir = await mkdtemp(path.join(parent, prerendered ? '.become-built-app-' : 'become-built-app-'));
   try {
-    return await buildAndServe(outDir, turnstileSiteKey, prerendered);
+    return await buildAndServe(outDir, turnstileSiteKey, sentryDsn, prerendered);
   } catch (error) {
     await rm(outDir, { recursive: true, force: true });
     throw error;
@@ -61,7 +66,12 @@ function pagesAsNginxServesThem(dist: string): Plugin {
   };
 }
 
-async function buildAndServe(outDir: string, turnstileSiteKey: string, prerendered: boolean): Promise<BuiltApp> {
+async function buildAndServe(
+  outDir: string,
+  turnstileSiteKey: string,
+  sentryDsn: string,
+  prerendered: boolean,
+): Promise<BuiltApp> {
   const dist = path.join(outDir, 'dist');
   const run = (script: string, ...args: string[]) =>
     promisify(execFile)(process.execPath, [path.join(FRONTEND, script), ...args], {
@@ -73,7 +83,7 @@ async function buildAndServe(outDir: string, turnstileSiteKey: string, prerender
         VITE_ASSISTANT_ENABLED: 'true',
         // Empty, so that a developer's own env file cannot point the test at a live service.
         VITE_API_URL: '',
-        VITE_SENTRY_DSN: '',
+        VITE_SENTRY_DSN: sentryDsn,
         VITE_TURNSTILE_SITE_KEY: turnstileSiteKey,
       },
     });

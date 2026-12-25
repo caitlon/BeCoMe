@@ -1,6 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import * as Sentry from '@sentry/react';
 import i18n from '@/i18n';
+import { reportError } from '@/lib/error-reporting';
 import { logger } from '@/lib/logger';
 
 interface ErrorBoundaryProps {
@@ -53,9 +53,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         error: error.message,
         componentStack: info.componentStack,
       });
-      // Forward to Sentry: a caught render error never reaches the global handler,
+      // Forward to the error tracker: a caught render error never reaches the global handler,
       // so without this the most catastrophic frontend failures stay invisible.
-      Sentry.captureException(error, {
+      reportError(error, {
         contexts: { react: { componentStack: info.componentStack } },
       });
     }
