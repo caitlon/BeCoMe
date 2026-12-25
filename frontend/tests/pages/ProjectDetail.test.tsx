@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll, onTestFinished } from 'vitest';
 import { useState } from 'react';
 
 // The assistant hooks are chosen when components/assistant is first imported, so the
@@ -9,16 +9,18 @@ vi.hoisted(() => vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true'));
 afterAll(() => {
   vi.unstubAllEnvs();
 });
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import ProjectDetail from '@/pages/ProjectDetail';
 import { HttpError } from '@/lib/api';
+import { NetworkError } from '@/lib/errors';
 import { queryKeys } from '@/lib/queryKeys';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
+import { reconnect } from '@tests/support/reconnect';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import {
   createProject,
@@ -690,6 +692,47 @@ describe('ProjectDetail - Opinion Save', () => {
         }),
       );
     });
+  });
+
+  it('sends a save at once without a network, keeps what was typed and does not send it again', async () => {
+    const user = userEvent.setup();
+    mockApi.createOrUpdateOpinion.mockRejectedValue(new NetworkError('offline'));
+
+    render(<ProjectDetail />);
+
+    const save = await screen.findByRole('button', { name: 'Save Opinion' });
+    const fields = [
+      [screen.getByLabelText('Position'), 'Manager'],
+      [screen.getByLabelText(/lower/i), '20'],
+      [screen.getByLabelText(/peak/i), '50'],
+      [screen.getByLabelText(/upper/i), '80'],
+    ] as const;
+    for (const [input, typed] of fields) {
+      await user.type(input, typed);
+    }
+    const expectTypedValues = () => {
+      for (const [input, typed] of fields) {
+        expect(input).toHaveDisplayValue(typed);
+      }
+    };
+    onlineManager.setOnline(false);
+    onTestFinished(() => onlineManager.setOnline(true));
+
+    await user.click(save);
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }))
+    );
+    expect(save).toBeEnabled();
+    expect(mockApi.createOrUpdateOpinion).toHaveBeenCalledTimes(1);
+    expectTypedValues();
+
+    const readsBefore = mockApi.getOpinions.mock.calls.length;
+    await reconnect();
+    await waitFor(() => expect(mockApi.getOpinions.mock.calls.length).toBeGreaterThan(readsBefore));
+
+    expect(mockApi.createOrUpdateOpinion).toHaveBeenCalledTimes(1);
+    expectTypedValues();
   });
 
   it('shows error toast when save fails with Error', async () => {

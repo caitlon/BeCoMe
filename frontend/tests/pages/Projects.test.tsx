@@ -25,6 +25,7 @@ import {
   createInvitation,
 } from '@tests/factories/project';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
+import { reconnect } from '@tests/support/reconnect';
 import { setLanguage, setTimeZone } from '@tests/support/reader-settings';
 
 // Mock api
@@ -547,6 +548,31 @@ describe('Projects', () => {
       }
     );
 
+    it.each([
+      ['accept', /accept/i, 'acceptInvitation'],
+      ['decline', /decline/i, 'declineInvitation'],
+    ] as const)(
+      'sends the %s at once without a network, and not again once the network is back',
+      async (_action, buttonName, apiMethod) => {
+        mockApi.getInvitations.mockResolvedValue([createInvitation({ id: 'inv-offline' })]);
+        mockApi[apiMethod].mockRejectedValue(new NetworkError('offline'));
+        const user = await openInvitationsTab();
+        onlineManager.setOnline(false);
+        onTestFinished(() => onlineManager.setOnline(true));
+
+        await user.click(screen.getByRole('button', { name: buttonName }));
+
+        await waitFor(() =>
+          expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }))
+        );
+        expect(screen.getByRole('button', { name: buttonName })).toBeEnabled();
+        expect(mockApi[apiMethod]).toHaveBeenCalledTimes(1);
+
+        await reconnect();
+        expect(mockApi[apiMethod]).toHaveBeenCalledTimes(1);
+      }
+    );
+
     it('shows the Czech text, not the English API detail, when the invitation is gone', async () => {
       mockApi.getInvitations.mockResolvedValue([createInvitation({ id: 'inv-gone' })]);
       mockApi.acceptInvitation.mockRejectedValue(
@@ -834,6 +860,11 @@ describe('Projects', () => {
         expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }))
       );
       expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /delete project/i })).toBeEnabled();
+      expect(mockApi.deleteProject).toHaveBeenCalledTimes(1);
+
+      await reconnect();
+      expect(mockApi.deleteProject).toHaveBeenCalledTimes(1);
     });
 
     it('shows fallback message when delete API fails with non-Error', async () => {

@@ -17,5 +17,10 @@ export const createQueryClient = (): QueryClient =>
         staleTime: 30_000,
         retry: shouldRetryQuery,
       },
+      mutations: {
+        // The default holds a write made without a network back in silence and sends it
+        // whenever the network returns.
+        networkMode: "always",
+      },
     },
   });
