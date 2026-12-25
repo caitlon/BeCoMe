@@ -29,6 +29,7 @@ class TestBuildSpec:
             overlap_pct=10,
             wave=1,
             accept_flagged=["a" * 64],
+            allow_shrink=False,
         )
 
         # WHEN
@@ -91,6 +92,25 @@ class TestParseArgs:
 
         # THEN
         assert accepted == frozenset({"ab12cd"})
+
+    def test_allow_shrink_reaches_the_collection_spec_and_is_off_by_default(self, monkeypatch):
+        """
+        GIVEN CLI arguments with and without --allow-shrink
+        WHEN _parse_args parses them and _build_spec converts the result
+        THEN the spec allows a shrink only when the flag was given
+        """
+        # GIVEN
+        base = ["ingest.py", "--name", "docs_default"]
+        monkeypatch.setattr(sys, "argv", [*base, "--allow-shrink"])
+
+        # WHEN
+        allowed = ingest._build_spec(ingest._parse_args()).allow_shrink
+        monkeypatch.setattr(sys, "argv", base)
+        by_default = ingest._build_spec(ingest._parse_args()).allow_shrink
+
+        # THEN
+        assert allowed is True
+        assert by_default is False
 
 
 class TestMain:

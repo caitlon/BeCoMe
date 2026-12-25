@@ -21,6 +21,7 @@ from api.assistant.rag.loaders import load_source
 from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.screening import FlaggedChunk, screen_chunks
 from api.assistant.rag.store import (
+    collection_chunk_count,
     create_collection,
     libpq_dsn,
     make_engine,
@@ -37,6 +38,10 @@ logger = logging.getLogger(__name__)
 _CHUNKER_STRATEGY = "markdown_headers"
 _CONTEXT_MODE = "captions"
 
+# Losing the private layer loses about half the passages and losing one long chapter over a
+# tenth, while edits between two loads move the count by a few.
+_SMALLEST_REBUILD_SHARE = 0.9
+
 
 @dataclass(frozen=True)
 class CollectionSpec:
@@ -47,12 +52,15 @@ class CollectionSpec:
     :param wave: Highest corpus wave to include (see corpus.py::build_manifest).
     :param accepted_flagged: `screening_key`s of chunks outside the public layer the owner read, judged
         harmless and let through screening.py's stop.
+    :param allow_shrink: Let the build replace a live collection with one that has far fewer
+        chunks.
     """
 
     name: str
     chunker: ChunkerConfig
     wave: int
     accepted_flagged: frozenset[str] = frozenset()
+    allow_shrink: bool = False
 
 
 @dataclass(frozen=True)
@@ -101,6 +109,30 @@ def _corpus_hash(chunks: list[Document]) -> str:
     """
     combined = "".join(sorted(chunk.metadata["sha256"] for chunk in chunks))
     return hashlib.sha256(combined.encode("utf-8")).hexdigest()
+
+
+def _refuse_shrunken_build(spec: CollectionSpec, chunk_count: int, live_count: int | None) -> None:
+    """Stop a build that would replace the live collection with a far smaller one.
+
+    :param spec: The collection being built.
+    :param chunk_count: How many chunks this build has.
+    :param live_count: The live collection's chunk_count in the registry, or None when the
+        registry has no row for it.
+    :return: None.
+    :raises SetupError: If there is a live count, spec.allow_shrink is off and chunk_count
+        is under _SMALLEST_REBUILD_SHARE of it.
+    """
+    if (
+        live_count is not None
+        and not spec.allow_shrink
+        and chunk_count < _SMALLEST_REBUILD_SHARE * live_count
+    ):
+        raise SetupError(
+            f"this build has {chunk_count} chunks and the live collection {spec.name!r} has "
+            f"{live_count}, so nothing was written and the live collection is unchanged; check "
+            "ASSISTANT_PRIVATE_CORPUS_MANIFEST and --wave, or rerun with --allow-shrink if the "
+            "shrink is wanted"
+        )
 
 
 def git_version(repo_dir: Path) -> str | None:
@@ -288,6 +320,10 @@ async def build_collection(
         flagged as looking like planted instructions. A flagged public-layer chunk, or a
         non-public one whose key is in spec.accepted_flagged, is still written and only
         reported.
+    :raises SetupError: If the corpus gives no chunks at spec.wave, raised right after
+        chunking, or if it gives far fewer than the live collection holds and
+        spec.allow_shrink is off (_refuse_shrunken_build), raised before enrichment. Either
+        way no embedding call is made and nothing is written.
     :raises FlaggedChunksError: If screening.py flags a chunk outside the public layer (the
         private layer, or no layer label) whose key is not in spec.accepted_flagged. Raised
         right after screening, before enrichment, the staging table and any database write,
@@ -313,6 +349,12 @@ async def build_collection(
     documents = load_corpus(settings, repo_root, spec.wave)
     embeddings = make_embeddings(settings)
     chunks = split(documents, spec.chunker)
+    if not chunks:
+        local = f"local manifest {local_manifest}" if local_manifest else "no local manifest is set"
+        raise SetupError(
+            f"the corpus gives no passages at wave {spec.wave} (public source: {repo_root}; "
+            f"{local}); nothing was written and the live collection is unchanged"
+        )
     flagged = screen_chunks(chunks)
     if flagged:
         logger.warning(
@@ -330,7 +372,7 @@ async def build_collection(
         raise FlaggedChunksError(flagged, blocking)
     total = len(chunks)
     missing = sum(1 for chunk in chunks if chunk_key(chunk.page_content) not in captions)
-    if chunks and missing == total:
+    if missing == total:
         raise SetupError(
             f"{missing} of {total} chunks have no matching caption; the captions "
             "file probably belongs to another corpus revision or chunker"
@@ -344,6 +386,9 @@ async def build_collection(
                 "total": total,
             },
         )
+    _refuse_shrunken_build(
+        spec, total, collection_chunk_count(settings.assistant_vector_db_url, spec.name)
+    )
     chunks = enrich(chunks, captions)
 
     vector_size = len(embeddings.embed_query("dimension probe"))
@@ -351,8 +396,7 @@ async def build_collection(
     try:
         await create_collection(engine, table=staging, vector_size=vector_size)
         store = open_store(engine, table=staging, embeddings=embeddings)
-        if chunks:
-            await store.aadd_documents(chunks)
+        await store.aadd_documents(chunks)
     finally:
         await engine.close()
     await _publish_collection(
