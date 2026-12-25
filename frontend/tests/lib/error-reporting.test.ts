@@ -93,12 +93,14 @@ describe('error reporting', () => {
 
   it('keeps an error whose tracker did not load and sends it with the next one', async () => {
     sentry.gone = true;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const { reportError, startErrorReporting } = await load();
     const [first, second] = [new Error('first'), new Error('second')];
     reportError(first);
     await startErrorReporting();
     await new Promise((resolve) => setTimeout(resolve));
     expect(sentry.startSentry).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith('[WARN] Error tracker failed to load', expect.anything());
 
     sentry.gone = false;
     vi.doMock('@/lib/sentry', () => ({ startSentry: sentry.startSentry }));
@@ -119,20 +121,20 @@ describe('error reporting', () => {
 
   it('does nothing in the prerender, which has no window', async () => {
     vi.stubGlobal('window', undefined);
-    const { reportError, startErrorReporting } = await load();
+    const { reportError } = await load();
 
     reportError(new Error('boom'));
-    await startErrorReporting();
+    await vi.dynamicImportSettled();
 
     expect(sentry.startSentry).not.toHaveBeenCalled();
   });
 
   it('does nothing in a build without a DSN', async () => {
-    const { reportError, startErrorReporting } = await load({ dsn: '' });
+    const { reportError } = await load({ dsn: '' });
 
     uncaught(new Error('boom'));
     reportError(new Error('boom'));
-    await startErrorReporting();
+    await vi.dynamicImportSettled();
 
     expect(sentry.startSentry).not.toHaveBeenCalled();
   });

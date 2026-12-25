@@ -83,7 +83,8 @@ cd .. && SECRET_KEY=dev-secret uv run uvicorn api.main:app --reload
   a chunk of its own that loads once the first page is on screen, or at the first error.
   `src/lib/error-reporting.ts` keeps the errors that come before it, uncaught ones included, and sends
   them then, with the time and address of that moment and without the steps before it. An error whose tab
-  is closed before the tracker has loaded is lost. Report an error with its `reportError`, never with the SDK, which would pull it back into
+  is closed before the tracker has loaded is lost. Report an error with `reportError` from that module, never
+  with the SDK, which would pull it back into
   what a page waits for.
 - `VITE_APP_ENV`: the `dev` or `prod` tag on Sentry events.
 - `VITE_TURNSTILE_SITE_KEY`: Cloudflare Turnstile site key. When it is empty, the forms draw
