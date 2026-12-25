@@ -1,9 +1,9 @@
-import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createUser } from '@tests/factories/user';
+import { openAssistantTabs, reached, renderApp } from '@tests/support/assistant-tab';
 import { deferred } from '@tests/support/deferred';
-import { settleImports } from '@tests/support/lazy-chunk';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 import { framerMotionMock } from '@tests/utils';
 
@@ -17,10 +17,6 @@ vi.mock('@/components/assistant/useAssistantConfig', () => ({
   useAssistantConfig: () => ({ isSuccess: true, data: { enabled: true, mode: 'chat' } }),
 }));
 
-const panel = vi.hoisted(() => ({ rendered: 0, threw: 0, chunkFailed: 0 }));
-
-type Panel = 'is on screen' | 'threw' | 'did not load';
-
 const PROJECT = '3f2a9c1e-7b4d-4e8a-9c2f-1a5b6d7e8f90';
 const OWN = `assistant-chat:v1:user-a:${PROJECT}`;
 const GENERAL = 'assistant-chat:v1:user-a:general';
@@ -29,57 +25,6 @@ const OTHER_USER = `assistant-chat:v1:user-b:${PROJECT}`;
 const UNRELATED = 'unrelated';
 const ALL_KEYS = [OWN, GENERAL, OTHER_PROJECT, OTHER_USER, UNRELATED];
 const LEFT = { type: 'project-left', projectId: PROJECT };
-
-// Registered anew for each test: the stand-ins import the fresh AuthContext after resetModules.
-function mockPageAndPanel(state: Panel) {
-  vi.doMock('@/pages/Landing', async () => {
-    const { useAuth } = await import('@/contexts/AuthContext');
-    function Landing() {
-      const { user, status, refreshUser } = useAuth();
-      return (
-        <main id="main-content" tabIndex={-1}>
-          <p>
-            {status}: {user?.id ?? 'nobody'}
-          </p>
-          <button type="button" onClick={() => void refreshUser()}>check again</button>
-        </main>
-      );
-    }
-    return { default: Landing };
-  });
-  vi.doMock('@/components/assistant/AssistantPanel', () => ({
-    AssistantPanel: () => {
-      if (state === 'threw') {
-        panel.threw += 1;
-        throw new Error('panel failed');
-      }
-      panel.rendered += 1;
-      return null;
-    },
-  }));
-  if (state === 'did not load') {
-    vi.doMock('@/components/assistant/AssistantRoot', () => {
-      panel.chunkFailed += 1;
-      throw new Error('chunk failed');
-    });
-  } else {
-    vi.doUnmock('@/components/assistant/AssistantRoot');
-  }
-}
-
-const reached: Record<Panel, () => number> = {
-  'is on screen': () => panel.rendered,
-  threw: () => panel.threw,
-  'did not load': () => panel.chunkFailed,
-};
-
-async function renderApp(state: Panel, session = 'authenticated: user-a') {
-  mockPageAndPanel(state);
-  const { default: App } = await import('@/App');
-  render(<App />);
-  await settleImports();
-  await screen.findByText(session);
-}
 
 // Stored after the sign-in, which removes the conversations of every other account.
 function seedConversations() {
@@ -91,41 +36,27 @@ const storedKeys = () => ALL_KEYS.filter((key) => window.sessionStorage.getItem(
 const KEPT = [GENERAL, OTHER_PROJECT, UNRELATED];
 
 describe('a project left or deleted in another tab', () => {
-  let consoleError: MockInstance;
-  let otherTab: FakeBroadcastChannel;
+  let tabs: ReturnType<typeof openAssistantTabs>;
 
   async function fromTheOtherTab(message: unknown) {
-    await act(async () => otherTab.postMessage(message));
+    await act(async () => tabs.otherTab.postMessage(message));
   }
 
   beforeEach(() => {
-    vi.resetModules();
-    vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-    FakeBroadcastChannel.reset();
-    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
-    otherTab = new FakeBroadcastChannel('become-assistant');
-    window.sessionStorage.clear();
+    tabs = openAssistantTabs('become-assistant');
     transport.getCurrentUser.mockReset().mockResolvedValue(createUser({ id: 'user-a' }));
     transport.setOnSessionExpired.mockReset();
-    panel.rendered = 0;
-    panel.threw = 0;
-    panel.chunkFailed = 0;
-    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    otherTab.close();
-    consoleError.mockRestore();
-    window.sessionStorage.clear();
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
+    tabs.close();
   });
 
   it.each(['is on screen', 'threw', 'did not load'] as const)(
     'has its conversation erased, when the panel %s',
     async (state) => {
       await renderApp(state);
-      await waitFor(() => expect(reached[state]()).toBeGreaterThan(0));
+      await waitFor(() => expect(reached(state)).toBeGreaterThan(0));
       seedConversations();
 
       await fromTheOtherTab(LEFT);
