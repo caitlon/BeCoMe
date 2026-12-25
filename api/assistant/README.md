@@ -51,12 +51,12 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    The URL has no default, and both the indexer and the backend read it; every other
    `ASSISTANT_*` variable is listed in `env/.env.example`.
 3. Model servers: `./scripts/assistant/run-llama-servers.sh` starts three: the small chat model
-   for query transforms and index building (:8081, `ASSISTANT_LLM_*`), embeddings (:8082)
+   for query translation and index building (:8081, `ASSISTANT_LLM_*`), embeddings (:8082)
    and the answer model that writes chat answers (:8084, `ASSISTANT_ANSWER_LLM_*`,
    Qwen3.5-9B Q8_0). The answer model adds about 10 GB of memory and downloads on first start.
    `ASSISTANT_ANSWER_MAX_TOKENS` caps one answer (at most 4096), `ASSISTANT_QUERY_MAX_TOKENS`
-   (default 2048, at most 8192) caps one reply of the small model, which writes query transforms and
-   also the context sentences and summaries at index time; it bounds a runaway reply, and a model
+   (default 2048, at most 8192) caps one reply of the small model, which writes query translations
+   and also the context sentences and summaries at index time; it bounds a runaway reply, and a model
    that thinks inline needs a higher value. `ASSISTANT_RETRIEVAL_K` is how many passages the chat
    endpoint's search returns (at most 20).
 4. Index the documentation: `uv run python scripts/assistant/ingest.py --name
@@ -81,26 +81,25 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    filter: it misses paraphrases and flags honest text that quotes such phrases.
 5. Evaluate retrieval quality:
    `uv run python scripts/assistant/eval_retrieval.py --collection docs_markdown_headers_500_o10_captions_bge_m3`
-   measures the assistant's own search: hybrid, the question translated to English, and
-   `ASSISTANT_RETRIEVAL_K` passages. It scores hit@1/3/5, MRR and nDCG@5 for that collection
-   against the golden set (`scripts/assistant/golden_set.jsonl` by default; point `--golden-set` at
-   another file to use a different one). The flags `--mode`, `--query-transform`, `--k`,
-   `--candidates` and `--word-weight` try another search, and each replaces only what it
-   names. By default each ranking gives the merge 12 passages, or
+   measures the assistant's own search: the question translated to English, a ranking by
+   meaning and a ranking by words merged, and `ASSISTANT_RETRIEVAL_K` passages. It scores
+   hit@1/3/5, MRR and nDCG@5 for that collection against the golden set
+   (`scripts/assistant/golden_set.jsonl` by default; point `--golden-set` at another file to use
+   a different one). The flags `--k`, `--candidates` and `--word-weight` try another search, and
+   each replaces only what it names. By default each ranking gives the merge 12 passages, or
    `ASSISTANT_RETRIEVAL_K` when that is larger, and the word ranking weighs 1.25 against 1. The
    model gets the first k passages. hit@5 and nDCG@5 look at the first five of the same merged
    list, built from the same number of passages per ranking (`candidates`), and MRR is over that
-   list too. It can be shorter than five with `--candidates` below five or with
-   `--mode bm25`, which finds only passages that share a word with the query.
-   The default search translates the question, so the run needs the chat server as well. Every
-   report records `mode`, `query_transform`, `k`, `candidates`, `word_weight`,
-   `query_model` (the translating model, `null` without a transform) and the collection's
-   `app_version` and `corpus_version` from the `assistant_collections` registry, and is written to
-   `supplementary/assistant-eval/<collection>-<timestamp>.json`. Under `translate_en`, English
-   questions that the check recognises are searched as written and only non-English ones are
-   translated, so reports for English questions are not directly comparable with reports made
-   before this change. nDCG@5 credits each gold source once and takes its ideal from the number of
-   gold sources, so its values are not comparable with reports made before 2026-11-23 either.
+   list too. It can be shorter than five with `--candidates` below five.
+   The search translates the question, so the run needs the chat server as well. Every report
+   records `k`, `candidates`, `word_weight`, `query_model` (the translating model) and the
+   collection's `app_version` and `corpus_version` from the `assistant_collections` registry, and
+   is written to `supplementary/assistant-eval/<collection>-<timestamp>.json`. A question the
+   check recognises as English is searched as written and only the others are translated, so
+   reports for English questions are not directly comparable with reports made while English
+   questions were translated too. nDCG@5 credits each gold source once and takes its ideal from
+   the number of gold sources, so its values are not comparable with reports made before
+   2026-11-23 either.
    Until 2026-12-25 the command asked for five passages from each ranking, so its reports are not
    comparable with those of the command above.
 6. Seed the data for questions about "my project": `uv run python
@@ -394,8 +393,8 @@ spent message budget answers `429`.
 
 The backends are also checked once when the process starts, in a background task, so the app
 serves at once and a failed check never stops the start or changes `/health`. Each of the answer
-model, the embedding server and the document index gets one small real request, the query model
-only when the retrieval config uses it. A failing one is logged at `ERROR` as
+model, the query model, the embedding server and the document index gets one small real request.
+A failing one is logged at `ERROR` as
 `assistant_backend_check_failed` with the same `role` as above and the class of the error as
 `reason`, never its text; a probe that exceeds `ASSISTANT_LLM_TIMEOUT_SECONDS` has reason
 `TimeoutError`. The document-index probe builds the retriever and keeps it, so the corpus
@@ -866,11 +865,10 @@ there (`ASSISTANT_PRIVATE_CORPUS_DIRS` is a JSON list, `'["/abs/corpus"]'`).
    ends.
 4. Restart that environment's backend service. A restart is enough; no rebuild. The retriever is
    built once per process, and it builds its BM25 index from the collection's documents on the
-   first search that needs one (`hybrid`, the default mode, and `bm25`). The build and every BM25
-   scoring run in a worker thread, and concurrent first searches build one index. Ingest swaps the
-   table under the same name, so dense search in a running process sees the new corpus at once.
-   Only the BM25 index keeps the old chunks until the restart, and in `hybrid` mode the fused ranking
-   then mixes new vectors with the old BM25 index.
+   first search. The build and every BM25 scoring run in a worker thread, and concurrent first
+   searches build one index. Ingest swaps the table under the same name, so the ranking by meaning
+   in a running process sees the new corpus at once. Only the BM25 index keeps the old chunks
+   until the restart, and the merged ranking then mixes new vectors with the old BM25 index.
 5. Ask a question about the changed page and check that the answer comes from it.
 
 ## Chunk captions

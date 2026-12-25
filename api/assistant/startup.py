@@ -22,7 +22,6 @@ from langchain_core.language_models import BaseChatModel
 
 from api.assistant.deps import get_answer_model, get_docs_retriever, get_query_model
 from api.assistant.rag.models import make_embeddings
-from api.assistant.rag.retrieval import retrieval_config
 from api.assistant.roles import UpstreamRole
 from api.assistant.upstream import role_of
 from api.config import Settings
@@ -55,15 +54,14 @@ async def _probe_embedding(settings: Settings) -> None:
 
 
 def _probes(settings: Settings) -> dict[UpstreamRole, Callable[[], Awaitable[None]]]:
-    """List the probes this deployment needs, by the role each one checks.
+    """List the probes of the assistant's backends, by the role each one checks.
 
-    The query model is probed only when the retrieval config uses it, as
-    :func:`api.assistant.deps.get_docs_retriever` builds it.
+    The query model is the one :func:`api.assistant.deps.get_docs_retriever` gives the
+    retriever to translate questions with.
 
     :param settings: Application settings.
-    :return: One probe per backend in use.
+    :return: One probe per backend.
     """
-    config = retrieval_config(settings)
 
     async def vector_db() -> None:
         # Builds the retriever and keeps it, so the first question finds it ready.
@@ -75,14 +73,12 @@ def _probes(settings: Settings) -> dict[UpstreamRole, Callable[[], Awaitable[Non
     async def query() -> None:
         await _probe_chat(get_query_model())
 
-    probes: dict[UpstreamRole, Callable[[], Awaitable[None]]] = {
+    return {
         "vector_db": vector_db,
         "embedding": lambda: _probe_embedding(settings),
         "answer": answer,
+        "query": query,
     }
-    if config.query_transform != "none":
-        probes["query"] = query
-    return probes
 
 
 async def _run_probe(

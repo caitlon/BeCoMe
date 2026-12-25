@@ -210,31 +210,6 @@ class TestGetDocsRetriever:
         )
         assert built.retriever_kwargs["store"] is built.open_store.return_value
 
-    def test_no_query_model_is_asked_for_when_the_config_never_transforms_queries(self):
-        """
-        GIVEN a retrieval config that leaves the query alone
-        WHEN the retriever is built
-        THEN it is given no model
-        """
-        # GIVEN
-        settings = _settings()
-        config = RetrievalConfig(k=3, query_transform="none")
-        with (
-            patch.object(deps, "get_settings", return_value=settings),
-            patch.object(deps, "retrieval_config", return_value=config),
-            patch.object(deps, "get_query_model") as get_query_model,
-            patch.object(deps, "make_engine"),
-            patch.object(deps, "open_store"),
-            patch.object(deps, "make_embeddings"),
-            patch.object(deps, "DocsRetriever") as retriever_cls,
-        ):
-            # WHEN
-            deps.get_docs_retriever()
-
-        # THEN
-        get_query_model.assert_not_called()
-        assert retriever_cls.call_args.kwargs["llm"] is None
-
     def test_the_retriever_is_built_once_per_process(self):
         """
         GIVEN a retriever built through the factory

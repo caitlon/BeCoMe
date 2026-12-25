@@ -425,8 +425,8 @@ class AssistantService:
         which is a known limit. The fetching runs under ``assistant_first_byte_timeout_seconds``
         (or the turn timeout, when that is shorter), so that a caller that streams the answer
         meets its failures before any byte is sent, and sends one before a proxy gives up.
-        Preparation includes the retriever's own query-transform call; the answer model is not
-        called until it returns. Its last step sets ``ctx.prepared``, which tells the route's
+        Preparation includes the retriever's own translation of the query; the answer model is
+        not called until it returns. Its last step sets ``ctx.prepared``, which tells the route's
         dependency that a later failure is no longer a failure of preparation and keeps the
         turn's messages spent.
 

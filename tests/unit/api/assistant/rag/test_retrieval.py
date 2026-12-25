@@ -8,7 +8,6 @@ import unicodedata
 import warnings
 from collections.abc import Callable
 from pathlib import Path
-from typing import Literal
 
 import pytest
 from langchain_core.documents import Document
@@ -18,6 +17,7 @@ from langchain_core.vectorstores import InMemoryVectorStore
 from rank_bm25 import BM25Okapi
 
 from api.assistant.rag.retrieval import (
+    _BM25_FETCH_LIMIT,
     DocsRetriever,
     RetrievalConfig,
     RetrievedChunk,
@@ -88,25 +88,22 @@ class TestRetrievedChunkOwnText:
     """DocsRetriever exposes the chunk's own text apart from the full indexed text."""
 
     @staticmethod
-    async def _search_one(
-        document: Document, mode: Literal["bm25", "dense", "hybrid"] = "dense"
-    ) -> RetrievedChunk:
-        """Index one document and return the single chunk a search in `mode` finds."""
+    async def _search_one(document: Document) -> RetrievedChunk:
+        """Index one document and return the single chunk a search finds."""
         store = _RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         await store.aadd_documents([document])
-        config = RetrievalConfig(mode=mode, k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=1)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
         results = await retriever.search(document.page_content)
         assert len(results) == 1
         return results[0]
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("mode", ["dense", "bm25", "hybrid"])
-    async def test_a_captioned_document_yields_its_own_text_apart_from_the_caption(self, mode):
+    async def test_a_captioned_document_yields_its_own_text_apart_from_the_caption(self):
         """
         GIVEN an indexed document whose page_content starts with a caption and whose
               metadata carries the chunk's own text as chunk_text
-        WHEN search() returns it, in dense, bm25 or hybrid (fused) mode
+        WHEN search() returns it
         THEN chunk_text is the own text alone and text is still the full indexed text
         """
         # GIVEN
@@ -116,7 +113,7 @@ class TestRetrievedChunkOwnText:
         document.metadata["chunk_text"] = own_text
 
         # WHEN
-        chunk = await self._search_one(document, mode)
+        chunk = await self._search_one(document)
 
         # THEN
         assert chunk.chunk_text == own_text
@@ -153,8 +150,8 @@ class TestRetrievedChunkLayer:
         document.metadata["layer"] = layer
         store = _RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         await store.aadd_documents([document])
-        config = RetrievalConfig(mode="dense", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=1)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
         return await retriever.search(document.page_content)
 
     @pytest.mark.asyncio
@@ -190,17 +187,11 @@ class TestRetrievalConfigDefaults:
     def test_defaults_are_the_measured_setting(self):
         """
         GIVEN a RetrievalConfig built with no arguments
-        WHEN compared to the measured setting (hybrid search, k=5, the query translated
-             to English first, twelve candidates a ranking, the word ranking weighing 1.25)
+        WHEN compared to the measured setting (k=5, twelve candidates a ranking, the word
+             ranking weighing 1.25)
         THEN the two are equal, since that combination is what every field defaults to
         """
-        assert RetrievalConfig() == RetrievalConfig(
-            mode="hybrid",
-            k=5,
-            query_transform="translate_en",
-            candidates=12,
-            word_weight=1.25,
-        )
+        assert RetrievalConfig() == RetrievalConfig(k=5, candidates=12, word_weight=1.25)
 
     @pytest.mark.parametrize(("k", "candidates"), [(3, 12), (20, 20)])
     def test_the_assistant_config_takes_only_k_from_the_settings(
@@ -241,39 +232,26 @@ async def _ranked_titles(monkeypatch, **fields) -> list[str]:
 class TestCandidates:
     """candidates fixes what the merge is given, so k only says where the list is cut."""
 
-    @pytest.mark.parametrize(
-        ("mode", "query_transform", "first_three", "five"),
-        [
-            ("hybrid", "none", "FGA", "FGAEB"),
-            ("dense", "none", "ABC", "ABCDE"),
-        ],
-    )
-    async def test_a_larger_k_extends_the_list_and_keeps_its_beginning(
-        self, monkeypatch, mode, query_transform, first_three, five
-    ):
+    async def test_a_larger_k_extends_the_list_and_keeps_its_beginning(self, monkeypatch):
         """
         GIVEN rankings in which a deeper merge would give another first three
         WHEN search() runs with k=3, then with k=5, both with 3 candidates
         THEN the second list is longer and starts with the first
         """
-        fields = {"mode": mode, "query_transform": query_transform, "candidates": 3}
+        short = await _ranked_titles(monkeypatch, k=3, candidates=3)
+        long = await _ranked_titles(monkeypatch, k=5, candidates=3)
 
-        short = await _ranked_titles(monkeypatch, k=3, **fields)
-        long = await _ranked_titles(monkeypatch, k=5, **fields)
-
-        assert short == list(first_three)
-        assert long == list(five)
+        assert short == list("FGA")
+        assert long == list("FGAEB")
 
     async def test_a_passage_fourth_in_both_rankings_reaches_the_three(self, monkeypatch):
         """
         GIVEN D fourth in both rankings
-        WHEN a hybrid search for three runs with the default candidates and with three
+        WHEN a search for three runs with the default candidates and with three
         THEN D is among the three by default and missing with three candidates
         """
-        fields = {"k": 3, "query_transform": "none"}
-
-        assert "D" in await _ranked_titles(monkeypatch, **fields)
-        assert "D" not in await _ranked_titles(monkeypatch, candidates=3, **fields)
+        assert "D" in await _ranked_titles(monkeypatch, k=3)
+        assert "D" not in await _ranked_titles(monkeypatch, k=3, candidates=3)
 
 
 @pytest.mark.asyncio
@@ -290,13 +268,13 @@ class TestWordWeight:
     async def test_it_decides_between_the_two_leaders(self, monkeypatch, fields, order):
         """
         GIVEN A first only by meaning and B first only by words
-        WHEN a hybrid search runs with the default weight and with equal weights
+        WHEN a search runs with the default weight and with equal weights
         THEN B leads by default, and with equal weights the two tie and meaning stays first
         """
         retriever = DocsRetriever(
             store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
-            config=RetrievalConfig(query_transform="none", **fields),
-            llm=None,
+            config=RetrievalConfig(**fields),
+            llm=verbatim_query_model(),
         )
         stub_rankings(monkeypatch, retriever, {"question": "A"}, {"question": "B"})
 
@@ -306,11 +284,11 @@ class TestWordWeight:
 
 
 async def _hybrid_titles(monkeypatch, dense: str, bm25: str, **fields) -> list[str]:
-    """The titles a hybrid search returns when its two rankings are these."""
+    """The titles a search returns when its two rankings are these."""
     retriever = DocsRetriever(
         store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
-        config=RetrievalConfig(query_transform="none", **fields),
-        llm=None,
+        config=RetrievalConfig(**fields),
+        llm=verbatim_query_model(),
     )
     stub_rankings(monkeypatch, retriever, {"question": dense}, {"question": bm25})
     return [chunk.title for chunk in await retriever.search("question")]
@@ -325,12 +303,12 @@ _BY_WORDS = "abcdefghijklzmnopqrs"
 
 @pytest.mark.asyncio
 class TestDenseLeader:
-    """In hybrid search the first passage by meaning stands third at the lowest."""
+    """The first passage by meaning stands third at the lowest."""
 
     async def test_it_keeps_a_place_among_three_when_word_hits_outrank_it(self, monkeypatch):
         """
         GIVEN two rankings that share nothing
-        WHEN a hybrid search asks for three
+        WHEN a search asks for three
         THEN the first of each ranking is among them, the meaning one third
         """
         titles = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_WORDS, k=3)
@@ -346,7 +324,7 @@ class TestDenseLeader:
     ):
         """
         GIVEN a meaning leader that the merge puts first or second
-        WHEN a hybrid search runs
+        WHEN a search runs
         THEN the order is the one of the merge
         """
         assert await _hybrid_titles(monkeypatch, dense, bm25, k=7) == list(order)
@@ -355,7 +333,7 @@ class TestDenseLeader:
     async def test_a_larger_k_still_keeps_the_beginning(self, monkeypatch, k):
         """
         GIVEN twelve candidates and a passage that stands thirteenth in both rankings
-        WHEN a hybrid search asks for 3, 4, 5 or 15, and then for 20
+        WHEN a search asks for 3, 4, 5 or 15, and then for 20
         THEN the longer list starts with the shorter one
         """
         short = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_WORDS, k=k)
@@ -367,7 +345,7 @@ class TestDenseLeader:
     async def test_a_setting_above_the_candidates_is_filled(self, monkeypatch, tmp_path):
         """
         GIVEN a setting of twenty passages and two rankings of the same twenty
-        WHEN a hybrid search runs with the config made from the setting
+        WHEN a search runs with the config made from the setting
         THEN twenty passages come back
         """
         monkeypatch.chdir(tmp_path)
@@ -391,9 +369,10 @@ class TestDocsRetrieverDenseSearch:
     async def test_an_exact_text_match_comes_back_with_its_metadata_mapped(self):
         """
         GIVEN a store with one document matching the query text exactly
-        WHEN search() runs in dense mode
-        THEN that chunk comes back first, with title/section/url/layer mapped from
-             its metadata and a near-1.0 cosine score (identical text, identical vector)
+        WHEN search() and the meaning ranking run for that text
+        THEN that chunk comes back first from search(), with title/section/url/layer mapped
+             from its metadata, and the meaning ranking scores it near 1.0 (identical text,
+             identical vector)
         """
         # GIVEN
         embeddings = DeterministicFakeEmbedding(size=16)
@@ -402,18 +381,15 @@ class TestDocsRetrieverDenseSearch:
         await store.aadd_documents(
             [
                 _doc(query_text, title="Method", heading_path="Overview"),
-                _doc(
-                    "The frontend uses React and TypeScript.",
-                    title="Frontend",
-                    heading_path="Stack",
-                ),
+                _doc("React renders every page.", title="Frontend", heading_path="Stack"),
             ]
         )
-        config = RetrievalConfig(mode="dense", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=1)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN
         results = await retriever.search(query_text)
+        [(_, similarity)] = await retriever._search_dense(query_text, 1)
 
         # THEN
         assert len(results) == 1
@@ -422,7 +398,7 @@ class TestDocsRetrieverDenseSearch:
         assert results[0].section == "Overview"
         assert results[0].url is None
         assert results[0].layer == "public"
-        assert results[0].score > 0.99
+        assert similarity > 0.99
 
     @pytest.mark.asyncio
     async def test_k_bounds_the_number_of_results(self):
@@ -435,8 +411,8 @@ class TestDocsRetrieverDenseSearch:
         embeddings = DeterministicFakeEmbedding(size=16)
         store = _RelevanceScoredInMemoryVectorStore(embeddings)
         await store.aadd_documents([_doc(f"chunk {i}", title=f"T{i}") for i in range(3)])
-        config = RetrievalConfig(mode="dense", k=2, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=2)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN
         results = await retriever.search("chunk 1")
@@ -448,7 +424,7 @@ class TestDocsRetrieverDenseSearch:
     async def test_best_match_scores_highest_and_results_are_descending(self):
         """
         GIVEN a store with an exact-match document and two unrelated ones
-        WHEN search() runs in dense mode over all three
+        WHEN the meaning ranking runs over all three
         THEN the exact-match document's score is the highest of the three, and the
              scores come back in descending order (best match first)
         """
@@ -463,16 +439,16 @@ class TestDocsRetrieverDenseSearch:
                 _doc("Cats are small domesticated carnivorous mammals.", title="Unrelated"),
             ]
         )
-        config = RetrievalConfig(mode="dense", k=3, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=verbatim_query_model())
 
         # WHEN
-        results = await retriever.search(query_text)
+        ranking = await retriever._search_dense(query_text, 3)
 
         # THEN
-        scores = [chunk.score for chunk in results]
-        assert results[0].title == "Method"
-        assert results[0].score == max(scores)
+        scores = [score for _, score in ranking]
+        assert len(scores) == 3
+        assert ranking[0][0].metadata["title"] == "Method"
+        assert scores[0] == max(scores)
         assert scores == sorted(scores, reverse=True)
 
     @pytest.mark.asyncio
@@ -480,7 +456,7 @@ class TestDocsRetrieverDenseSearch:
         """
         GIVEN a bare InMemoryVectorStore, which declares no relevance-score
              conversion (unlike PGVectorStore, which does)
-        WHEN search() runs in dense mode
+        WHEN search() runs
         THEN it raises NotImplementedError rather than silently treating the store's
              raw score as if it meant "higher is more relevant" - a store that
              cannot say what its score means must fail loudly, not guess
@@ -489,8 +465,8 @@ class TestDocsRetrieverDenseSearch:
         embeddings = DeterministicFakeEmbedding(size=16)
         store = InMemoryVectorStore(embeddings)
         await store.aadd_documents([_doc("chunk", title="T")])
-        config = RetrievalConfig(mode="dense", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=1)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN / THEN
         with pytest.raises(NotImplementedError):
@@ -501,8 +477,8 @@ class TestDocsRetrieverDenseSearch:
         """
         GIVEN a document with a clearly negative cosine similarity to the query -
              an anti-correlated candidate, which a cosine relevance score legitimately
-             allows (see RetrievedChunk.score)
-        WHEN search() runs in dense mode
+             allows
+        WHEN the meaning ranking runs
         THEN no "Relevance scores must be between 0 and 1" warning fires - that
              warning would quote the whole fetched batch, page_content included, to
              stderr, outside the app's scrubbed logger - and at least one returned
@@ -522,60 +498,46 @@ class TestDocsRetrieverDenseSearch:
                 ),
             ]
         )
-        config = RetrievalConfig(mode="dense", k=2, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=verbatim_query_model())
 
         # WHEN
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            results = await retriever.search(query_text)
+            ranking = await retriever._search_dense(query_text, 2)
 
         # THEN
         assert not any(
             "Relevance scores must be between 0 and 1" in str(warning.message) for warning in caught
         )
-        assert any(chunk.score < 0 for chunk in results)
+        assert any(score < 0 for _, score in ranking)
 
 
 class TestTranslation:
     """A question that does not look English is searched as its English translation."""
 
-    def test_query_transform_other_than_none_requires_an_llm(self):
-        """
-        GIVEN query_transform="translate_en" but llm=None
-        WHEN DocsRetriever is constructed
-        THEN it raises ValueError rather than failing deep inside search()
-        """
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        config = RetrievalConfig(mode="dense", query_transform="translate_en")
-
-        with pytest.raises(ValueError, match="llm"):
-            DocsRetriever(store=store, config=config, llm=None)
-
     @pytest.mark.asyncio
-    async def test_searches_with_the_translated_query_not_the_original(self):
+    async def test_searches_with_the_translated_query_not_the_original(self, monkeypatch):
         """
-        GIVEN a store whose only document matches an English phrase exactly
-        WHEN search() runs with query_transform="translate_en" and a fake model that
-             "translates" a Czech query to that exact English phrase
-        THEN the document is found, proof the translated text drove the search
+        GIVEN rankings that exist only for an English phrase
+        WHEN search() runs for a Czech query with a fake model that "translates" it to
+             that exact phrase
+        THEN the passage of those rankings comes back, proof the translated text drove
+             both of them
         """
         # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = _RelevanceScoredInMemoryVectorStore(embeddings)
         english_text = "BeCoMe combines the arithmetic mean and the median."
-        await store.aadd_documents([_doc(english_text, title="Method")])
-        llm = FakeListChatModel(responses=[english_text])
-        config = RetrievalConfig(mode="dense", k=1, query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
+        retriever = DocsRetriever(
+            store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
+            config=RetrievalConfig(k=1),
+            llm=FakeListChatModel(responses=[english_text]),
+        )
+        stub_rankings(monkeypatch, retriever, {english_text: "A"}, {english_text: "A"})
 
         # WHEN
         results = await retriever.search("Co kombinuje BeCoMe?")
 
         # THEN
-        assert results[0].title == "Method"
-        assert results[0].score > 0.99
+        assert [chunk.title for chunk in results] == ["A"]
 
     @pytest.mark.asyncio
     async def test_strips_a_think_block_from_the_translation(self):
@@ -1040,7 +1002,7 @@ class TestDocsRetrieverBm25Search:
     async def test_ranks_the_keyword_match_above_the_unrelated_document(self):
         """
         GIVEN three documents, only two of which mention "median"
-        WHEN search() runs with mode="bm25" for the query "median"
+        WHEN the word ranking runs for the query "median"
         THEN the two matching documents come back and the unrelated one does not
         """
         # GIVEN
@@ -1053,71 +1015,68 @@ class TestDocsRetrieverBm25Search:
                 _doc("The median and the mean together form the compromise.", title="Compromise"),
             ]
         )
-        config = RetrievalConfig(mode="bm25", k=3, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=verbatim_query_model())
 
         # WHEN
-        results = await retriever.search("median")
+        ranking = await retriever._search_bm25("median", 3)
 
         # THEN
-        assert {chunk.title for chunk in results} == {"Median", "Compromise"}
+        assert {doc.metadata["title"] for doc, _ in ranking} == {"Median", "Compromise"}
 
     @pytest.mark.asyncio
     async def test_a_passage_that_shares_a_word_is_kept_at_score_zero(self):
         """
         GIVEN two documents, one of which mentions "median", so that BM25 scores it zero
-        WHEN search() runs with mode="bm25" for "median"
+        WHEN the word ranking runs for "median"
         THEN that document comes back
         """
         store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         await store.aadd_documents(
             [_doc("The median.", title="Median"), _doc("The frontend.", title="Frontend")]
         )
-        config = RetrievalConfig(mode="bm25", query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=verbatim_query_model())
 
-        results = await retriever.search("median")
+        ranking = await retriever._search_bm25("median", 5)
 
-        assert [(chunk.title, chunk.score) for chunk in results] == [("Median", 0.0)]
+        assert [(doc.metadata["title"], score) for doc, score in ranking] == [("Median", 0.0)]
 
     @pytest.mark.asyncio
     async def test_reuses_the_cached_index_on_a_second_search(self):
         """
-        GIVEN a retriever that has already run one bm25 search
-        WHEN a second search runs against the same store
-        THEN it still returns correct results without rebuilding from an empty index
-             (a crude proxy: the store is not queried for "all documents" a second
-             time, checked by monkeypatching the store's underlying search call)
+        GIVEN a store that counts the fetches of its whole collection
+        WHEN two searches run one after the other
+        THEN the whole collection was fetched once: the cached index served the second
         """
         # GIVEN
         embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
+        store = _RelevanceScoredInMemoryVectorStore(embeddings)
         await store.aadd_documents([_doc("The median and the mean.", title="Median")])
-        config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
-        await retriever.search("median")
-        calls = []
+        fetches: list[int] = []
         original = store.asimilarity_search_with_score
 
         async def _counting(*args, **kwargs):
-            calls.append((args, kwargs))
+            if kwargs.get("k") == _BM25_FETCH_LIMIT:
+                fetches.append(1)
             return await original(*args, **kwargs)
 
         store.asimilarity_search_with_score = _counting
+        config = RetrievalConfig(k=1)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN
+        await retriever.search("median")
         await retriever.search("mean")
 
         # THEN
-        assert calls == []  # the cached index served the second search; no re-fetch
+        assert len(fetches) == 1
 
     @pytest.mark.asyncio
     async def test_building_and_scoring_the_index_run_off_the_event_loop(self, monkeypatch):
         """
         GIVEN a bm25 index whose build and scoring record the thread they run in
-        WHEN search() runs for the first time, with mode="bm25"
+        WHEN search() runs for the first time
         THEN both the build and the scoring ran in a worker thread, not in the loop's own,
-            and the one chunk that mentions the term comes back with a positive BM25 score
+            and the one chunk that mentions the term leads, with a positive BM25 score
         """
         # GIVEN
         threads: dict[str, int] = {}
@@ -1134,7 +1093,7 @@ class TestDocsRetrieverBm25Search:
 
         monkeypatch.setattr(BM25Okapi, "__init__", _recording_init)
         monkeypatch.setattr(BM25Okapi, "get_scores", _recording_scores)
-        store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
+        store = _RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         await store.aadd_documents(
             [
                 _doc("The median is robust to outliers.", title="Median"),
@@ -1142,8 +1101,8 @@ class TestDocsRetrieverBm25Search:
                 _doc("The database stores every opinion.", title="Database"),
             ]
         )
-        config = RetrievalConfig(mode="bm25", k=3, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=3)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN
         results = await retriever.search("median")
@@ -1152,16 +1111,18 @@ class TestDocsRetrieverBm25Search:
         loop_thread = threading.get_ident()
         assert threads["build"] != loop_thread
         assert threads["score"] != loop_thread
-        assert [chunk.title for chunk in results] == ["Median"]
-        assert results[0].score > 0
+        assert results[0].title == "Median"
+        [(found, score)] = await retriever._search_bm25("median", 3)
+        assert found.metadata["title"] == "Median"
+        assert score > 0
 
     @pytest.mark.asyncio
     async def test_two_concurrent_cold_searches_build_the_index_once(self, monkeypatch):
         """
-        GIVEN a retriever that has not built its index yet and a store whose fetch yields
-            to the loop
+        GIVEN a retriever that has not built its index yet and a store whose fetch of the
+            whole collection yields to the loop
         WHEN two searches start at the same time
-        THEN the store is fetched once and the index built once, and both searches answer
+        THEN the collection is fetched once and the index built once, and both searches answer
         """
         # GIVEN
         builds: list[int] = []
@@ -1172,19 +1133,20 @@ class TestDocsRetrieverBm25Search:
             original_init(self, *args, **kwargs)
 
         monkeypatch.setattr(BM25Okapi, "__init__", _counting_init)
-        store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
+        store = _RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         await store.aadd_documents([_doc("The median and the mean.", title="Median")])
         fetches: list[int] = []
         original_fetch = store.asimilarity_search_with_score
 
         async def _slow_fetch(*args, **kwargs):
-            fetches.append(1)
-            await asyncio.sleep(0.01)
+            if kwargs.get("k") == _BM25_FETCH_LIMIT:
+                fetches.append(1)
+                await asyncio.sleep(0.01)
             return await original_fetch(*args, **kwargs)
 
         store.asimilarity_search_with_score = _slow_fetch
-        config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=1)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN
         first, second = await asyncio.gather(retriever.search("median"), retriever.search("mean"))
@@ -1198,13 +1160,14 @@ class TestDocsRetrieverBm25Search:
     @pytest.mark.asyncio
     async def test_a_failed_build_releases_the_lock_and_a_later_search_retries(self):
         """
-        GIVEN a store whose first fetch fails, as when the database is down
-        WHEN a bm25 search fails and the same retriever is searched again
+        GIVEN a store whose first fetch of the whole collection fails, as when the database
+            is down
+        WHEN a search fails and the same retriever is searched again
         THEN the lock was released, the second search fetches again and builds the index,
             and its answer is the ranked one
         """
         # GIVEN
-        store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
+        store = _RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         await store.aadd_documents(
             [
                 _doc("The median and the mean.", title="Median"),
@@ -1216,14 +1179,15 @@ class TestDocsRetrieverBm25Search:
         fetches: list[int] = []
 
         async def _fails_once(*args, **kwargs):
-            fetches.append(1)
-            if len(fetches) == 1:
-                raise ConnectionError("database down")
+            if kwargs.get("k") == _BM25_FETCH_LIMIT:
+                fetches.append(1)
+                if len(fetches) == 1:
+                    raise ConnectionError("database down")
             return await original_fetch(*args, **kwargs)
 
         store.asimilarity_search_with_score = _fails_once
-        config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=1)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN
         with pytest.raises(ConnectionError):
@@ -1239,16 +1203,16 @@ class TestDocsRetrieverBm25Search:
     async def test_an_empty_collection_raises_a_clear_value_error(self):
         """
         GIVEN a store with no documents added to it
-        WHEN search() runs with mode="bm25"
+        WHEN search() runs
         THEN it raises ValueError naming the empty collection, rather than the
              ZeroDivisionError rank_bm25 raises internally when asked to index
              zero documents
         """
         # GIVEN
         embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        store = _RelevanceScoredInMemoryVectorStore(embeddings)
+        config = RetrievalConfig(k=1)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN / THEN
         with pytest.raises(ValueError, match="empty"):
@@ -1258,17 +1222,17 @@ class TestDocsRetrieverBm25Search:
     async def test_a_collection_that_fills_the_fetch_limit_raises(self, monkeypatch):
         """
         GIVEN a fetch limit of two and a store holding three documents
-        WHEN search() runs with mode="bm25"
+        WHEN search() runs
         THEN it raises ValueError instead of indexing the two documents one fetch
-             returns, which would silently leave the third out of every bm25 result
+             returns, which would silently leave the third out of every word ranking
         """
         # GIVEN
         monkeypatch.setattr("api.assistant.rag.retrieval._BM25_FETCH_LIMIT", 2)
         embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
+        store = _RelevanceScoredInMemoryVectorStore(embeddings)
         await store.aadd_documents([_doc(f"median chunk {i}", title=f"T{i}") for i in range(3)])
-        config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=1)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN / THEN
         with pytest.raises(ValueError, match="fetch limit"):
@@ -1290,8 +1254,8 @@ class TestReciprocalRankFusion:
 
     def test_fuses_two_orderings_by_rank_position(self):
         """
-        GIVEN dense order [A, B, C] and bm25 order [B, C, A], k=60
-        WHEN _reciprocal_rank_fusion combines them
+        GIVEN dense order [A, B, C] and bm25 order [B, C, A]
+        WHEN _reciprocal_rank_fusion combines them with equal weights
         THEN the fused order is B, A, C, matching the rank-formula scores: A is rank 0
              in dense and rank 2 in bm25, B is rank 1 in dense and rank 0 in bm25, C is
              rank 2 in dense and rank 1 in bm25
@@ -1304,7 +1268,7 @@ class TestReciprocalRankFusion:
         bm25 = [(doc_b, 5.0), (doc_c, 4.0), (doc_a, 1.0)]
 
         # WHEN
-        fused = _reciprocal_rank_fusion([dense, bm25], k=60)
+        fused = _reciprocal_rank_fusion([dense, bm25], [1.0, 1.0])
 
         # THEN
         assert [doc.metadata["title"] for doc, _ in fused] == ["B", "A", "C"]
@@ -1320,7 +1284,7 @@ class TestReciprocalRankFusion:
         doc = _doc("bm25 only", title="Only")
 
         # WHEN
-        fused = _reciprocal_rank_fusion([[], [(doc, 3.0)]], k=60)
+        fused = _reciprocal_rank_fusion([[], [(doc, 3.0)]], [1.0, 1.0])
 
         # THEN
         assert len(fused) == 1
@@ -1343,20 +1307,20 @@ class TestReciprocalRankFusion:
         ]
 
         # WHEN
-        fused = _reciprocal_rank_fusion(rankings, k=60)
+        fused = _reciprocal_rank_fusion(rankings, [1.0, 1.0, 1.0])
 
         # THEN
         assert fused[0][0].metadata["title"] == "B"
 
 
 class TestDocsRetrieverHybridSearch:
-    """Hybrid mode fuses dense and bm25 candidates via reciprocal rank fusion."""
+    """search() fuses dense and bm25 candidates via reciprocal rank fusion."""
 
     @pytest.mark.asyncio
     async def test_returns_results_combining_both_search_modes(self):
         """
         GIVEN a store with a keyword-distinctive and a keyword-generic document
-        WHEN search() runs with mode="hybrid"
+        WHEN search() runs
         THEN both documents come back, and the call does not raise
         """
         # GIVEN
@@ -1368,8 +1332,8 @@ class TestDocsRetrieverHybridSearch:
                 _doc("The frontend uses React and TypeScript.", title="Frontend"),
             ]
         )
-        config = RetrievalConfig(mode="hybrid", k=2, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, llm=None)
+        config = RetrievalConfig(k=2)
+        retriever = DocsRetriever(store=store, config=config, llm=verbatim_query_model())
 
         # WHEN
         results = await retriever.search("median")
@@ -1381,18 +1345,18 @@ class TestDocsRetrieverHybridSearch:
     async def test_a_query_with_no_common_word_gives_the_meaning_ranking_alone(self):
         """
         GIVEN documents that share no word with the query
-        WHEN search() runs with mode="hybrid"
-        THEN the order is the dense one and each score is the one of the meaning ranking alone
+        WHEN search() runs
+        THEN the order is the meaning ranking's and each score is the one that ranking
+             alone gives
         """
         store = _RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         await store.aadd_documents(
             [_doc(f"The median chunk {i}.", title=f"T{i}") for i in range(4)]
         )
-        results = {}
-        for mode in ("dense", "hybrid"):
-            config = RetrievalConfig(mode=mode, query_transform="none")
-            retriever = DocsRetriever(store=store, config=config, llm=None)
-            results[mode] = await retriever.search("zzz")
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=verbatim_query_model())
 
-        assert [c.title for c in results["hybrid"]] == [c.title for c in results["dense"]]
-        assert [c.score for c in results["hybrid"]] == [_rrf_score(60, rank) for rank in range(4)]
+        dense = await retriever._search_dense("zzz", 4)
+        results = await retriever.search("zzz")
+
+        assert [c.title for c in results] == [doc.metadata["title"] for doc, _ in dense]
+        assert [c.score for c in results] == [_rrf_score(60, rank) for rank in range(4)]

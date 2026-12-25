@@ -136,8 +136,8 @@ def get_docs_retriever() -> DocsRetriever:
     """Return the process-wide documentation retriever, built once from settings.
 
     ``RetrievalConfig``'s own defaults are the measured setting; only the
-    number of passages comes from ``assistant_retrieval_k``. The query model is built only
-    when the config asks for it.
+    number of passages comes from ``assistant_retrieval_k``. The query model is the one that
+    translates a question that does not look English.
 
     Opening the store reaches the vector database, so the first request of a process can
     meet a database that is down, or a collection that is missing: that, and a missing
@@ -203,8 +203,7 @@ def _build_docs_retriever() -> tuple[DocsRetriever, PGEngine]:
         )
         try:
             store = open_store(engine, settings.assistant_collection, make_embeddings(settings))
-            llm = get_query_model() if config.query_transform != "none" else None
-            retriever = DocsRetriever(store=store, config=config, llm=llm)
+            retriever = DocsRetriever(store=store, config=config, llm=get_query_model())
             return retriever, engine
         except Exception:
             # A failed build is not cached, so every request would build another pool:
@@ -704,8 +703,8 @@ async def open_chat_turn(
     A turn that raises before :meth:`~api.assistant.agent.service.AssistantService.prepare` has
     finished gives back the three messages it spent, the caller's, the ceiling's and the
     address's, and re-raises:
-    a project the caller cannot see, a retrieval error (the query-transform call of the
-    retriever is retrieval, not the answer model), a timeout or any other error while the turn
+    a project the caller cannot see, a retrieval error (the retriever's translation of the
+    query is retrieval, not the answer model), a timeout or any other error while the turn
     is prepared. Once preparation has finished the messages stay spent, whatever happens next:
     an error of the answer model, which in the ``agent`` mode is also where an unknown project
     shows up, and a client that goes away, which ends the turn without an exception. Only an

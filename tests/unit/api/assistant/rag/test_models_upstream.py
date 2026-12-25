@@ -13,6 +13,7 @@ import httpx
 import openai
 import pytest
 from langchain_core.callbacks import AsyncCallbackHandler
+from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.tools import tool
@@ -35,7 +36,7 @@ from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
 from api.assistant.roles import tagged_role
 from api.config import Settings
 from api.schemas.assistant import AssistantChatRequest
-from tests.shared.assistant_fakes import ScriptedToolCallingModel
+from tests.shared.assistant_fakes import ScriptedToolCallingModel, verbatim_query_model
 from tests.shared.helpers import captured_log_records
 
 
@@ -549,12 +550,13 @@ class TestAStreamThatStalls:
         settings = _settings().model_copy(update={"assistant_mode": "workflow"})
         service = AssistantService(settings, _stalling_answer_model(opened))
         request = AssistantChatRequest(message="hi", history=[])
+        store = _Store(DeterministicFakeEmbedding(size=8))
+        metadata = {"title": "Method", "heading_path": "", "url": None, "layer": "public"}
+        await store.aadd_documents([Document(page_content="The median.", metadata=metadata)])
         ctx = AssistantContext(
             client=UserApiClient.__new__(UserApiClient),
             retriever=DocsRetriever(
-                store=_Store(DeterministicFakeEmbedding(size=8)),
-                config=RetrievalConfig(mode="dense", k=1, query_transform="none"),
-                llm=None,
+                store=store, config=RetrievalConfig(k=1), llm=verbatim_query_model()
             ),
             sources=SourceRegistry(),
             tool_outputs=[],
@@ -671,10 +673,11 @@ class TestMalformedRepliesAreAnOutage:
             as the reason and the failing server as the role
         """
         store = _Store(_embeddings_for(_HTML))
-        config = RetrievalConfig(mode="dense", k=1, query_transform="none")
         ctx = AssistantContext(
             client=UserApiClient.__new__(UserApiClient),
-            retriever=DocsRetriever(store=store, config=config, llm=None),
+            retriever=DocsRetriever(
+                store=store, config=RetrievalConfig(k=1), llm=verbatim_query_model()
+            ),
             sources=SourceRegistry(),
             tool_outputs=[],
             current_project_id=None,

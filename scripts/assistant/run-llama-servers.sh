@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Start the three local llama-server processes the local assistant needs: the chat
-# model for query transforms (:8081), embeddings (:8082) and the answer model (:8084).
+# model for query translation (:8081), embeddings (:8082) and the answer model (:8084).
 # Models download from the Hugging Face Hub on first start (about 3.1 GB for the
 # chat and embedding pair, 2.5 GB + 0.6 GB, plus about 10 GB for the answer model, which
 # also stays in memory while it runs). Stop everything with Ctrl-C: the trap kills the
@@ -9,7 +9,7 @@
 # All three servers always start, so indexing and the retrieval evaluation load the answer
 # model too, though neither uses it.
 #
-# CHAT_HF and CHAT_ALIAS swap the query-transform and indexing model for another GGUF
+# CHAT_HF and CHAT_ALIAS swap the query-translation and indexing model for another GGUF
 # repository and its alias; ANSWER_HF and ANSWER_ALIAS swap the answer model the same way.
 # Any arguments to this script go to the 4B chat server only.
 set -euo pipefail

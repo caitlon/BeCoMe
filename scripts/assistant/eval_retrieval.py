@@ -10,14 +10,13 @@ would eventually say about it. The answer evaluation adds the answer-quality hal
         --collection docs_markdown_headers_500_o10_captions_bge_m3
 
 This command measures the assistant's own search (``retrieval_config``). The flags
---mode, --query-transform, --k, --candidates and --word-weight try another one; each
-replaces only what it names.
+--k, --candidates and --word-weight try another one; each replaces only what it names.
 
 The model gets the first k passages of a search. hit@5 and nDCG@5 look at the first five
 of the same merged list: each question is searched once, and each ranking gives the merge
 as many passages as in the measured search (candidates), so the first k are the ones the
 model gets. MRR is over the same list. The list can be shorter than five with --candidates
-below five, and with --mode bm25, which finds only passages that share a word with the query.
+below five.
 
 Needs the "assistant" extra, a running embedding llama-server and, for the query
 translation, the chat llama-server. scripts/assistant/run-llama-servers.sh starts the
@@ -268,22 +267,20 @@ def _finalize_report(
     :param app_version: assistant_collections.app_version for this collection.
     :param corpus_version: assistant_collections.corpus_version for this collection.
     :param config: The retrieval settings this run measured.
-    :param query_model: The model that transforms queries, recorded only when config
-        transforms them, because it changes the numbers.
-    :return: A new dict: metrics plus "collection", "app_version", "corpus_version",
-        "mode", "query_transform", "k", "candidates", "word_weight" and "query_model".
+    :param query_model: The model that translates queries, recorded because it changes the
+        numbers.
+    :return: A new dict: metrics plus "collection", "app_version", "corpus_version", "k",
+        "candidates", "word_weight" and "query_model".
     """
     return {
         **metrics,
         "collection": collection,
         "app_version": app_version,
         "corpus_version": corpus_version,
-        "mode": config.mode,
-        "query_transform": config.query_transform,
         "k": config.k,
         "candidates": config.candidates,
         "word_weight": config.word_weight,
-        "query_model": query_model if config.query_transform != "none" else None,
+        "query_model": query_model,
     }
 
 
@@ -297,7 +294,7 @@ def _build_retrieval_config(args: argparse.Namespace, settings: Settings) -> Ret
     :param settings: Application settings.
     :return: The retrieval config to evaluate.
     """
-    named = ("mode", "k", "query_transform", "candidates", "word_weight")
+    named = ("k", "candidates", "word_weight")
     flags = {name: getattr(args, name) for name in named if getattr(args, name) is not None}
     if args.k is not None:
         settings = settings.model_copy(update={"assistant_retrieval_k": args.k})
@@ -361,17 +358,6 @@ def _parse_args() -> argparse.Namespace:
         help="Path to the golden set JSONL (default: scripts/assistant/golden_set.jsonl)",
     )
     parser.add_argument(
-        "--mode",
-        choices=["bm25", "dense", "hybrid"],
-        help="Retrieval mode to evaluate (default: the assistant's own)",
-    )
-    parser.add_argument(
-        "--query-transform",
-        choices=["none", "translate_en"],
-        dest="query_transform",
-        help="Query transform to apply before retrieval (default: the assistant's own)",
-    )
-    parser.add_argument(
         "--k",
         type=_positive_int,
         help="Number of chunks the model gets, at least 1 (default: the assistant's own)",
@@ -407,7 +393,7 @@ async def _main() -> None:
     settings = get_settings()
     config = _build_retrieval_config(args, settings)
     embeddings = make_embeddings(settings)
-    llm = make_chat_model(settings) if config.query_transform != "none" else None
+    llm = make_chat_model(settings)
     engine = make_engine(settings.assistant_vector_db_url)
     try:
         store = open_store(engine, table=args.collection, embeddings=embeddings)
@@ -432,11 +418,7 @@ async def _main() -> None:
     out_path = out_dir / f"{args.collection}-{report['generated_at'].replace(':', '-')}.json"
     out_path.write_text(json.dumps(report, indent=2), encoding="utf-8")
 
-    print(
-        f"mode={report['mode']} query_transform={report['query_transform']} "
-        f"k={report['k']} candidates={report['candidates']} "
-        f"word_weight={report['word_weight']}"
-    )
+    print(f"k={report['k']} candidates={report['candidates']} word_weight={report['word_weight']}")
     print(
         f"hit@1={report['hit_at_1']:.2f} hit@3={report['hit_at_3']:.2f} "
         f"hit@5={report['hit_at_5']:.2f} MRR={report['mrr']:.2f} nDCG@5={report['ndcg_at_5']:.2f}"
