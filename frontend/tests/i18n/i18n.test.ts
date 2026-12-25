@@ -80,23 +80,49 @@ describe('i18n configuration', () => {
       await i18n.changeLanguage('cs');
       expect(localStorage.getItem('become-language')).toBeNull();
 
+      expect(document.cookie).not.toContain('become_language');
+
       await chooseLanguage('en');
       expect(i18n.language).toBe('en');
       expect(localStorage.getItem('become-language')).toBe('en');
+      expect(document.cookie).toContain('become_language=en');
     } finally {
+      localStorage.removeItem('become-language');
+      document.cookie = 'become_language=; Path=/; Max-Age=-1';
+    }
+  });
+
+  it.each([
+    ['https:', '; Secure'],
+    ['http:', ''],
+  ])('tells the server of a choice for this session, on this host alone, over %s', async (protocol, secure) => {
+    const written = vi.spyOn(document, 'cookie', 'set').mockImplementation(() => {});
+    vi.stubGlobal('location', { protocol });
+    try {
+      await chooseLanguage('en');
+      expect(written.mock.calls).toEqual([
+        [`become_language=en; Path=/; SameSite=Lax${secure}`],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+      written.mockRestore();
       localStorage.removeItem('become-language');
     }
   });
 
   it('changes the language when the choice cannot be stored', async () => {
-    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    // On the object itself: happy-dom binds its methods to it at the first use.
+    const blocked = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
       throw new DOMException('denied', 'SecurityError');
     });
     try {
       await chooseLanguage('cs');
+      expect(blocked).toHaveBeenCalled();
       expect(i18n.language).toBe('cs');
+      expect(document.cookie).toContain('become_language=cs');
     } finally {
       blocked.mockRestore();
+      document.cookie = 'become_language=; Path=/; Max-Age=-1';
       await i18n.changeLanguage('en');
     }
   });

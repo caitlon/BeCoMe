@@ -59,6 +59,26 @@ async function visit(page: Page, address: string, chosen?: 'en' | 'cs') {
   await page.goto(`${app.origin}${address}`, { waitUntil: 'commit' });
 }
 
+/** What the console says when React does not accept a page, and any other error but the refused session. */
+function watchErrors(page: Page) {
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error' && !message.text().includes('401')) errors.push(message.text());
+  });
+  return errors;
+}
+
+const languageCookie = (value: 'en' | 'cs') => ({
+  name: 'become_language',
+  value,
+  domain: 'localhost',
+  path: '/',
+  expires: -1,
+  httpOnly: false,
+  secure: false,
+  sameSite: 'Lax' as const,
+});
+
 const heading = (page: Page, name: string | RegExp) => page.getByRole('heading', { level: 1, name });
 const switcher = (page: Page) => page.getByRole('navigation').getByRole('button', { name: /^(EN|CS), / });
 
@@ -93,10 +113,7 @@ for (const { address, english, czech } of [
     page.on('request', (request) => {
       if (CZECH_TEXTS.test(request.url())) asked.push(request.url());
     });
-    const errors: string[] = [];
-    page.on('console', (message) => {
-      if (message.type() === 'error' && !message.text().includes('401')) errors.push(message.text());
-    });
+    const errors = watchErrors(page);
 
     await visit(page, address, 'en');
     await expect(heading(page, new RegExp(english))).toBeVisible();
@@ -116,15 +133,6 @@ for (const { address, english, czech } of [
 
 test.describe('A browser that asks for Czech', () => {
   test.use({ locale: 'cs-CZ' });
-
-  /** What the console says when React does not accept a page, and any other error but the refused session. */
-  function watchErrors(page: Page) {
-    const errors: string[] = [];
-    page.on('console', (message) => {
-      if (message.type() === 'error' && !message.text().includes('401')) errors.push(message.text());
-    });
-    return errors;
-  }
 
   test('reads every public page in Czech before the app is there, which then keeps the page', async ({ page }) => {
     test.slow();
@@ -206,6 +214,78 @@ test.describe('A browser that asks for Czech', () => {
     await page.getByRole('navigation').getByRole('link', { name: 'FAQ' }).click();
     await expect(heading(page, 'Časté dotazy')).toBeVisible();
   });
+});
+
+// The server decides by the cookie, then by the browser's list, and the app follows it.
+for (const { who, locale, headers, cookie, language } of [
+  { who: 'with the cookie cs', locale: 'en-US', cookie: 'cs', language: 'cs' },
+  { who: 'with the cookie en and a Czech browser', locale: 'cs-CZ', cookie: 'en', language: 'en' },
+  { who: 'with a Czech browser and no cookie', locale: 'cs-CZ', language: 'cs' },
+  { who: 'that says nothing', locale: 'en-US', headers: { 'Accept-Language': '' }, language: 'en' },
+  {
+    who: 'whose list has English before Czech',
+    locale: 'en-GB',
+    headers: { 'Accept-Language': 'en-GB,en;q=0.9,cs;q=0.8' },
+    language: 'en',
+  },
+] as const) {
+  test(`A visitor ${who} reads one language from the first frame on (${language})`, async ({ browser }) => {
+    const context = await browser.newContext({
+      locale,
+      extraHTTPHeaders: headers,
+      storageState: {
+        cookies: cookie ? [languageCookie(cookie)] : [],
+        origins: [],
+      },
+    });
+    const page = await context.newPage();
+    const errors = watchErrors(page);
+    // Late, so that a page that waits for the texts, or changes with them, is seen doing so.
+    await page.route(CZECH_TEXTS, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await route.continue();
+    });
+
+    await visit(page, '/about');
+    const fromTheServer = await page.locator('h1').elementHandle();
+    await hydrated(page);
+
+    const [own, other] = language === 'cs' ? ['O metodě BeCoMe', 'About BeCoMe'] : ['About BeCoMe', 'O metodě BeCoMe'];
+    const shown = await page.evaluate(() => window.shownTexts);
+    expect(shown.length).toBeGreaterThan(0);
+    for (const text of shown) {
+      expect(text).toContain(own);
+      expect(text).not.toContain(other);
+    }
+    expect(await fromTheServer?.evaluate((h1) => h1.isConnected)).toBe(true);
+    await expect(page.locator('html')).toHaveAttribute('lang', language);
+    expect(errors).toEqual([]);
+    // Nobody gets the cookie for looking at a page.
+    expect((await context.cookies()).map(({ name, value }) => `${name}=${value}`)).toEqual(
+      cookie ? [`become_language=${cookie}`] : [],
+    );
+    await context.close();
+  });
+}
+
+test('A choice reaches the server: the next page comes in it, and so does one of an earlier choice', async ({ page, context }) => {
+  await visit(page, '/about');
+  await hydrated(page);
+  await switcher(page).click();
+  await expect(heading(page, 'O metodě BeCoMe')).toBeVisible();
+  expect(await context.cookies()).toMatchObject([{ name: 'become_language', value: 'cs', expires: -1 }]);
+
+  const again = await page.goto(`${app.origin}/faq`);
+  expect(await again?.text()).toContain('data-page-language="cs"');
+  await hydrated(page);
+
+  // The next session has the choice and no cookie: its first page is drawn anew, and the next one comes right.
+  await context.clearCookies();
+  const forgotten = await page.goto(`${app.origin}/faq`);
+  expect(await forgotten?.text()).toContain('data-page-language="en"');
+  await expect(heading(page, 'Časté dotazy')).toBeVisible();
+  const next = await page.goto(`${app.origin}/about`);
+  expect(await next?.text()).toContain('data-page-language="cs"');
 });
 
 test('a switch goes from complete English to complete Czech and back, also when it comes before the app', async ({ page }) => {

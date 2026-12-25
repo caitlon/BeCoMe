@@ -857,9 +857,11 @@ CSP header on each. The prerender fails the build on a `<script>` in the rendere
 `check-prerender.sh` also checks that every inline script of every built page has its hash in the
 policy.
 
-A public page exists in English and in Czech, and nginx picks the file by `Accept-Language`. The header
-only chooses between two file names written in `nginx.conf`, so no value of it reaches a path or an
-answer. `Vary` names it, from a variable at the server level for the reason above. Cloudflare does not
+A public page exists in English and in Czech, and nginx picks the file by the cookie `become_language`, then
+by `Accept-Language`. Both inputs only choose between two file names written in `nginx.conf`, so no
+value of theirs reaches a path or an answer. `Vary` names them. It comes from a variable at the server
+level for the reason above. The cookie holds `en` or `cs` and nothing about the person. A script writes it, so it
+is not `HttpOnly`. It has `SameSite=Lax`, `Secure` on HTTPS and no `Domain`, and it ends with the browser session. Cloudflare does not
 cache the HTML (`cf-cache-status: DYNAMIC`). A cache rule that did would have to switch `Vary` on as
 well, because Cloudflare leaves it out of the cache key otherwise.
 

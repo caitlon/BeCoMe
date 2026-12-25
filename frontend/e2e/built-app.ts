@@ -59,7 +59,9 @@ function pagesAsNginxServesThem(dist: string): Plugin {
       server.middlewares.use((request, _response, next) => {
         const { pathname } = new URL(request.url ?? '/', 'http://localhost');
         if (path.extname(pathname) === '') {
-          const file = readsCzech(request.headers['accept-language']) ? 'index.cs.html' : 'index.html';
+          const chosen = /(?:^|;\s*)become_language=(cs|en)(?:;|$)/.exec(request.headers.cookie ?? '')?.[1];
+          const czech = chosen ? chosen === 'cs' : readsCzech(request.headers['accept-language']);
+          const file = czech ? 'index.cs.html' : 'index.html';
           const page = path.posix.join(pathname, file);
           const fallback = SHELL_ROUTES.test(pathname) ? '/spa.html' : '/404.html';
           request.url = existsSync(path.join(dist, page)) ? page : fallback;
