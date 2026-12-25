@@ -587,13 +587,12 @@ def test_others_are_answered_while_a_link_waits_for_a_connection(pool_client, en
     pool_client.app.dependency_overrides[get_email_service] = lambda: sender
     register(pool_client, _PENDING_ADDRESS)
     sender.verification_calls.clear()
-    # The mail limit is asked on the loop, so the stand-in below takes the connection there.
-    event.remove(engine, "checkout", _refuse_on_the_event_loop)
     with ThreadPoolExecutor() as threads:
         taken: Queue[Connection] = Queue()
 
         def take_the_connection(_address: str) -> bool:
-            taken.put(engine.connect())
+            # From a thread of its own: the other request holds it, not the call that asks.
+            taken.put(threads.submit(engine.connect).result())
             return True
 
         mails = MagicMock(spec=EmailSendThrottle)

@@ -105,6 +105,7 @@ api/
 ├── sentry_filter.py    # What reaches the error tracker: data_collection, request/breadcrumb/span allowlists, exception values
 ├── redis_error_text.py # Cuts a Redis pipeline error back to the server's reason, a second layer for the error event
 ├── redis_timeouts.py   # Connect and read timeouts every Redis client takes
+├── store_threads.py    # Threads of their own for calls to Redis from a coroutine
 ├── error_hooks.py      # Loop, thread and unraisable-exception handlers that log the type, never the message
 └── main.py             # FastAPI application (+ setup_logging, Sentry init)
 ```
@@ -118,6 +119,12 @@ back, or requests that wait for a connection take every thread its holder needs.
 does it after a sync route. An async route does it in each call it sends to a thread, as
 `_run_and_release` in `routes/auth.py`, and a dependency for itself.
 `tests/connection_guard.py` fails a test whose call keeps one.
+
+The Redis clients a request reaches are synchronous, so a coroutine asks a store through
+`run_in_store_thread` (`store_threads.py`), and `tests/store_guard.py` fails a test whose request
+asked a store on the event loop. Those calls wait in 40 threads of their own, further ones queuing
+behind them, while sync routes and dependencies that ask Redis (sign-in, refresh, logout) and the
+assistant's limits wait in ordinary worker threads.
 
 ## API endpoints
 

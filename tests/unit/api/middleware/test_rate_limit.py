@@ -3,7 +3,7 @@
 import inspect
 import logging
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID
 
 from fastapi import Depends, FastAPI, Request
@@ -224,6 +224,25 @@ class TestRetryAfterHeader:
         assert third.status_code == 429
         assert 1 <= int(third.headers["Retry-After"]) <= 10
 
+    def test_a_limiter_switched_off_asks_for_no_thread(self, monkeypatch):
+        """A limiter that is switched off has nothing to count in a store thread."""
+        # GIVEN
+        run = AsyncMock(side_effect=AssertionError("a store thread was asked for"))
+        monkeypatch.setattr("api.middleware.rate_limit.run_in_store_thread", run)
+        app = FastAPI(dependencies=[Depends(enforce_default_limits)])
+        app.state.limiter = Limiter(key_func=lambda: "caller", enabled=False)
+
+        @app.get("/ping")
+        def ping() -> dict[str, str]:
+            return {}
+
+        # WHEN
+        response = TestClient(app).get("/ping")
+
+        # THEN
+        assert response.status_code == 200
+        run.assert_not_called()
+
     def test_keeps_a_retry_after_slowapi_already_set(self):
         """
         GIVEN a slowapi response that already carries Retry-After
@@ -263,8 +282,8 @@ class TestRateLimitWiring:
         """
         GIVEN the full application
         WHEN it is created
-        THEN enforce_default_limits is an app-level dependency, a plain function that FastAPI
-        runs in the threadpool, and SlowAPIMiddleware is not installed
+        THEN enforce_default_limits is an app-level dependency, a coroutine that counts in a
+        store thread, and SlowAPIMiddleware is not installed
         """
         # GIVEN
         from slowapi.middleware import SlowAPIMiddleware
@@ -277,7 +296,7 @@ class TestRateLimitWiring:
         # THEN
         dependencies = [dependency.dependency for dependency in app.router.dependencies]
         assert enforce_default_limits in dependencies
-        assert not inspect.iscoroutinefunction(enforce_default_limits)
+        assert inspect.iscoroutinefunction(enforce_default_limits)
         assert all(middleware.cls is not SlowAPIMiddleware for middleware in app.user_middleware)
 
     def test_the_dependency_adds_no_openapi_parameter(self):

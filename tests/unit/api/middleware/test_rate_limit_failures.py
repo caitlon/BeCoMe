@@ -92,7 +92,7 @@ def _count_here(client: TestClient, path: str = "/ping") -> None:
     (route,) = [route for route in client.app.routes if route.path == path]
     scope = {"type": "http", "method": "GET", "path": path, "headers": []}
     scope |= {"client": (ADDRESS, 50000), "app": client.app, "endpoint": route.endpoint}
-    enforce_default_limits(Request(scope))
+    client.app.state.limiter._check_request_limit(Request(scope), route.endpoint, True)
 
 
 def _events(records: list[logging.LogRecord]) -> list[str]:

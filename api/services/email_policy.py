@@ -47,6 +47,7 @@ import redis
 from api.config import get_settings
 from api.exceptions import DisposableEmailDomainError, UnresolvableEmailDomainError
 from api.redis_timeouts import REDIS_TIMEOUTS
+from api.store_threads import run_in_store_thread
 
 logger = logging.getLogger("api.service.email_policy")
 
@@ -345,6 +346,7 @@ class EmailAddressPolicy:
     async def _domain_accepts_mail(self, domain: str) -> bool:
         """Return the cached verdict for ``domain``, resolving it on a cache miss.
 
+        The cache can be in Redis, so it is read and written in a store thread.
         A definitive verdict (accept or reject) is cached; an inconclusive
         lookup is not cached at all, so a transient resolver fault does not
         pin that domain's verdict for the rest of the TTL window.
@@ -352,7 +354,7 @@ class EmailAddressPolicy:
         :param domain: The lowercased domain to check.
         :return: Whether the domain can plausibly receive mail.
         """
-        cached = self._cache.get(domain)
+        cached = await run_in_store_thread(self._cache.get, domain)
         if cached is not None:
             return cached
 
@@ -366,7 +368,7 @@ class EmailAddressPolicy:
 
         verdict = outcome is _LookupOutcome.FOUND
         ttl = self._cache_ttl_seconds if verdict else self._negative_cache_ttl_seconds
-        self._cache.set(domain, verdict, ttl)
+        await run_in_store_thread(self._cache.set, domain, verdict, ttl)
         return verdict
 
     async def _resolve_domain(self, domain: str) -> _LookupOutcome:
