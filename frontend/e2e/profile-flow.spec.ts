@@ -1,5 +1,5 @@
 import { test, expect, Page, BrowserContext } from '@playwright/test';
-import { uniqueId, TEST_PASSWORD, registerUser } from './helpers';
+import { uniqueId, TEST_PASSWORD, registerUser, expectDialogOpened } from './helpers';
 
 const NEW_PASSWORD = 'NewSecurePass99!';
 
@@ -94,4 +94,50 @@ test.describe.serial('Profile Page Flow', () => {
     // After erasure the user is logged out and returned to the public landing page.
     await expect(page).toHaveURL(/\/(login)?$/, { timeout: 10000 });
   });
+});
+
+test('the deletion dialog holds the longest project name in both languages', async ({ page }) => {
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('become-language', 'en'));
+  await registerUser(page, `profile-long-name-${uniqueId()}@test.com`);
+
+  // One word as long as the form accepts: nothing in it offers a place to break the line.
+  const name = 'W'.repeat(255);
+  await page.getByRole('button', { name: 'Create Your First Project' }).click();
+  const createDialog = page.getByRole('dialog');
+  await createDialog.getByPlaceholder('Enter project name').fill(name);
+  await createDialog.getByRole('button', { name: 'Create Project' }).click();
+  await expect(createDialog).toBeHidden({ timeout: 10000 });
+
+  for (const [language, open, confirm] of [
+    ['en', 'Delete Account', 'Delete My Account'],
+    ['cs', 'Smazat účet', 'Smazat můj účet'],
+  ]) {
+    await page.evaluate((value) => localStorage.setItem('become-language', value), language);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/profile');
+    await page.getByRole('button', { name: open }).click();
+    const dialog = page.getByRole('dialog');
+    await expectDialogOpened(dialog);
+    const shownName = dialog.getByText(name);
+
+    for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(size);
+      await expect(shownName).toBeVisible();
+      // The dialog does not scroll sideways, and the name is not cut inside its own box.
+      for (const box of [dialog, shownName]) {
+        expect(await box.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      }
+      const frame = await dialog.boundingBox();
+      const button = await dialog.getByRole('button', { name: confirm }).boundingBox();
+      expect(button!.x + button!.width).toBeLessThan(frame!.x + frame!.width);
+    }
+
+    // On a phone on its side the dialog is taller than the screen, so its content scrolls.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(async () => (await dialog.boundingBox())?.height).toBeLessThanOrEqual(390);
+    const confirmButton = dialog.getByRole('button', { name: confirm });
+    await confirmButton.scrollIntoViewIfNeeded();
+    await expect(confirmButton).toBeInViewport({ ratio: 1 });
+  }
 });
