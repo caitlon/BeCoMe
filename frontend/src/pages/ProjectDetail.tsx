@@ -204,6 +204,15 @@ const ProjectDetail = () => {
   const invalidateProject = () =>
     queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
 
+  const forgetProject = () => {
+    projectGone.current = true;
+    // If the page was left while the request ran, nothing watches these queries and no unmount
+    // is still to come.
+    queryClient.removeQueries({ queryKey: queryKeys.project(projectId), type: "inactive" });
+    queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
+    forgetAssistantProject(projectId);
+  };
+
   const saveOpinion = useMutation({
     mutationFn: (values: OpinionFormOutput) =>
       api.createOrUpdateOpinion(projectId, {
@@ -245,9 +254,7 @@ const ProjectDetail = () => {
     try {
       await api.deleteProject(projectId);
       toast({ title: t("toast.projectDeleted") });
-      projectGone.current = true;
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
-      forgetAssistantProject(projectId);
+      forgetProject();
       navigate("/projects");
     } catch {
       toast({
@@ -262,9 +269,7 @@ const ProjectDetail = () => {
     try {
       await api.leaveProject(projectId);
       toast({ title: t("toast.leftProject") });
-      projectGone.current = true;
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
-      forgetAssistantProject(projectId);
+      forgetProject();
       navigate("/projects");
     } catch (error) {
       showError(error, t("toast.error"), t("toast.leaveProjectFailed"));
