@@ -62,7 +62,8 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
 4. Index the documentation: `uv run python scripts/assistant/ingest.py --name
    docs_markdown_headers_500_o10_captions_bge_m3 --size 500 --overlap-pct 10`
    builds the collection the backend reads by default; `--help` lists the
-   size, overlap and wave options. Rerunning it with the same `--name`
+   size, overlap and wave options. The build needs `ASSISTANT_CAPTIONS_FILE`
+   ([Chunk captions](#chunk-captions)). Rerunning it with the same `--name`
    replaces that collection: the build writes into a staging table and swaps it in only once
    every chunk is stored, so a build that fails leaves the previous collection in place.
    The ingest also lists chunks that look like planted instructions or carry the assistant's
