@@ -36,7 +36,7 @@ export async function startBuiltApp({ turnstileSiteKey = '', prerendered = false
   }
 }
 
-const SHELL_ROUTES = /^\/(login|register|forgot-password|reset-password|verify-email|projects|profile|onboarding)(\/|$)/;
+const SHELL_ROUTES = /^\/(login|register|forgot-password|reset-password|verify-email|projects(\/[^/]+)?|profile|onboarding)\/?$/;
 
 /**
  * Gives a public address its own page, a page behind a login the empty shell and any other address

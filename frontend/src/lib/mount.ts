@@ -12,7 +12,8 @@ import { logger } from "@/lib/logger";
  *
  * A fresh tree empties the root first. When the visitor can read a page there (the English one that a
  * Czech visitor sees after a long wait, the 404 page), the page that takes its place is loaded before
- * that, so the two change places in one frame and no loader comes between them.
+ * that, so the two change places in one frame and no loader comes between them. However long that
+ * takes, the visitor has a page to read, whose links work.
  *
  * The hydrating flag is set before hydrateRoot because ThemeProvider, which starts from
  * what the server rendered, and the assistant's mount in App.tsx read it once, at mount.

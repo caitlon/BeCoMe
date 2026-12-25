@@ -142,7 +142,7 @@ const pages = () => (
 // eslint-disable-next-line react-refresh/only-export-components -- it reads the routes above
 export async function preloadPage(pathname: string): Promise<void> {
   const page = matchRoutes(createRoutesFromElements(pages()), pathname)?.pop()?.route.element;
-  if (isValidElement(page)) await (page.type as LazyPage).preload();
+  if (isValidElement(page)) await (page.type as Partial<LazyPage>).preload?.();
 }
 
 interface AppWithRouterProps {
