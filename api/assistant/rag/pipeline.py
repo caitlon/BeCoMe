@@ -353,7 +353,7 @@ async def build_collection(
     vector_size = len(embeddings.embed_query("dimension probe"))
     engine = make_engine(settings.assistant_vector_db_url)
     try:
-        await create_collection(engine, table=staging, vector_size=vector_size, hybrid=False)
+        await create_collection(engine, table=staging, vector_size=vector_size)
         store = open_store(engine, table=staging, embeddings=embeddings)
         if chunks:
             await store.aadd_documents(chunks)
