@@ -10,7 +10,6 @@ from typing import Any
 import psycopg
 from langchain_core.embeddings import Embeddings
 from langchain_postgres import PGEngine, PGVectorStore
-from langchain_postgres.v2.hybrid_search_config import HybridSearchConfig
 from psycopg import sql
 from psycopg.errors import UndefinedTable
 
@@ -18,7 +17,7 @@ from api.assistant.errors import SetupError
 from api.db.error_text import keeps_its_message
 from api.error_hooks import loop_exception_handler
 
-# PostgreSQL's own identifier limit is 63 bytes. langchain-postgres 0.0.18 escapes
+# PostgreSQL's own identifier limit is 63 bytes. langchain-postgres 0.0.19 escapes
 # table_name in create_collection's own CREATE TABLE call (PGEngine.ainit_vectorstore_table
 # doubles an embedded double quote), but open_store's later PGVectorStore/AsyncPGVectorStore
 # interpolates table_name straight into its insert, search and delete SQL with no escaping
@@ -164,25 +163,19 @@ def staging_table(table: str) -> str:
     return staging
 
 
-async def create_collection(engine: PGEngine, table: str, vector_size: int, hybrid: bool) -> None:
+async def create_collection(engine: PGEngine, table: str, vector_size: int) -> None:
     """Create the collection's table empty, dropping any table of the same name first.
 
     :param engine: The assistant database's connection pool.
     :param table: Table name to create.
     :param vector_size: Embedding dimensionality, decided by the embedding model.
-    :param hybrid: Whether to also provision a full-text-search column for hybrid
-        search. The ingest pipeline passes False (dense-only), and so do the
-        retrieval experiments: their hybrid mode fuses dense and BM25 search in
-        process, by reciprocal rank fusion, rather than through this column.
     :return: None.
     :raises ValueError: If table is not a plain identifier; see _validate_collection_name.
     """
     _validate_collection_name(table)
-    hybrid_config = HybridSearchConfig() if hybrid else None
     await engine.ainit_vectorstore_table(
         table_name=table,
         vector_size=vector_size,
-        hybrid_search_config=hybrid_config,
         overwrite_existing=True,
     )
 

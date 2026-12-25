@@ -191,7 +191,7 @@ class TestCreateCollectionValidatesTheName:
         """
         # WHEN/THEN
         with pytest.raises(ValueError, match="is not a plain identifier") as exc_info:
-            await create_collection(None, table=name, vector_size=8, hybrid=False)
+            await create_collection(None, table=name, vector_size=8)
         assert repr(name) in str(exc_info.value)
 
 

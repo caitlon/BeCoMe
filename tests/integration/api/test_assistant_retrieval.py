@@ -95,9 +95,7 @@ class TestDocsRetrieverAgainstRealPgvector:
         embeddings = make_embeddings(settings)
         engine = make_engine(_connection_url(postgresql))
         try:
-            await create_collection(
-                engine, table="docs_test_retrieval", vector_size=8, hybrid=False
-            )
+            await create_collection(engine, table="docs_test_retrieval", vector_size=8)
             store = open_store(engine, table="docs_test_retrieval", embeddings=embeddings)
             await store.aadd_documents(
                 [
@@ -152,9 +150,7 @@ class TestDocsRetrieverAgainstRealPgvector:
         embeddings = make_embeddings(settings)
         engine = make_engine(_connection_url(postgresql))
         try:
-            await create_collection(
-                engine, table="docs_test_retrieval_ranking", vector_size=8, hybrid=False
-            )
+            await create_collection(engine, table="docs_test_retrieval_ranking", vector_size=8)
             store = open_store(engine, table="docs_test_retrieval_ranking", embeddings=embeddings)
             await store.aadd_documents(
                 [
