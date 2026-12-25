@@ -3356,7 +3356,7 @@ class TestOnlyATurnWithoutAProjectIsTraced:
             (OWNER_FIRST_NAME, OWNER_LAST_NAME, _OWNER_POSITION_IN_TRACE),
             (_SECOND_FIRST_NAME, _SECOND_LAST_NAME, _SECOND_POSITION),
         ):
-            assert f"- {first} {last} ({position}): lower=" in shown
+            assert f"- {first} {last} ({position}): centroid " in shown
         assert clients == []
 
     @pytest.mark.parametrize("endpoint", [CHAT, STREAM])

@@ -818,8 +818,8 @@ class TestGetProjectOpinions:
         )
 
         assert result == render_opinions([_opinion()])
-        assert "- Jana Novakova (Hydrologist): lower=37.00" in result
-        assert "peak=42.00" in result
+        assert "- Jana Novakova (Hydrologist): centroid 42.00 (lower bound 37.00" in result
+        assert "peak 42.00" in result
         assert ctx.tool_outputs == [result]
 
     async def test_lists_the_lowest_centroid_first(self):
@@ -911,6 +911,97 @@ class TestSortOpinionsByCentroid:
         assert [o.expert_name for o in ordered] == ["First", "Second", "Wide", "Peak", "Lower"]
 
 
+_ORDER = (
+    "The opinions are listed from the lowest value to the highest. "
+    "The value of an opinion is its centroid."
+)
+_ROW_VALUES = "centroid 42.00 (lower bound 37.00, peak 42.00, upper bound 47.00)"
+
+
+def _ranged(name: str, lower: float, peak: float, upper: float) -> OpinionView:
+    """Build an opinion from its three numbers."""
+    numbers = {"lower_bound": lower, "peak": peak, "upper_bound": upper}
+    return _opinion(name).model_copy(update={**numbers, "centroid": (lower + peak + upper) / 3})
+
+
+class TestExtremes:
+    """The line of the opinions block that names the experts at the extremes."""
+
+    @staticmethod
+    def _line(opinions: list[OpinionView]) -> str:
+        """Render the sorted opinions and pick the line."""
+        lines = render_opinions(sort_opinions_by_centroid(opinions)).splitlines()
+        return next(line for line in lines if line.startswith("Lowest value: "))
+
+    def test_names_who_is_lowest_who_is_highest_and_whose_range_is_the_widest(self):
+        """
+        GIVEN three opinions whose highest upper bound is not in the one with the highest centroid
+        WHEN they are rendered
+        THEN the lowest and the highest are those of the centroid, and the widest range is named
+             with its bounds
+        """
+        opinions = [_ranged("Ada", 180, 200, 210), _ranged("Bea", 90, 100, 390)]
+        opinions.append(_ranged("Cyr", 60, 210, 240))
+
+        assert self._line(opinions) == (
+            "Lowest value: Cyr, 170.00. Highest value: Ada, 196.67. "
+            "Widest range between the bounds: Bea, 90.00 to 390.00."
+        )
+
+    def test_names_up_to_three_who_share_an_extreme_and_counts_more(self):
+        """
+        GIVEN three opinions with the lowest value and four with the highest
+        WHEN they are rendered
+        THEN the three are named, the four are counted, and so are the seven equal ranges, whose
+             width stands in place of the bounds
+        """
+        opinions = [_ranged(name, 1, 2, 3) for name in ("Ada", "Bea", "Cyr")]
+        opinions += [_ranged(name, 7, 8, 9) for name in ("Dan", "Eva", "Fin", "Gus")]
+
+        assert self._line(opinions) == (
+            "Lowest value: Ada, Bea and Cyr, 2.00. Highest value: 4 experts, 8.00. "
+            "Widest range between the bounds: 7 experts, 2.00 wide."
+        )
+
+    def test_a_single_opinion_has_no_extremes(self):
+        """
+        GIVEN one opinion
+        WHEN it is rendered
+        THEN no line names a lowest or a highest
+        """
+        assert "Lowest value" not in render_opinions([_opinion()])
+
+    def test_the_numbers_and_the_names_of_the_line_are_known_to_the_check(self):
+        """
+        GIVEN sixty opinions of which the widest range is in a row the block leaves out
+        WHEN the values and the names are listed
+        THEN they hold the bounds and the name that stand only in the line, the name once
+        """
+        opinions = [_at(f"E{i:02d}", float(i)) for i in range(60)]
+        opinions[30] = opinions[30].model_copy(
+            update={"expert_name": "Wide 7", "lower_bound": 11.5, "upper_bound": 48.5}
+        )
+
+        block = render_opinions(opinions)
+
+        assert "Widest range between the bounds: Wide 7, 11.50 to 48.50." in block
+        assert "- Wide 7" not in block
+        assert {"11.50", "48.50"} <= set(opinion_values(opinions))
+        assert opinion_copies(opinions).count("Wide 7") == 1
+        assert opinion_copies(opinions).count("E00") == 1
+
+    def test_a_hostile_name_cannot_close_the_block_from_the_line(self):
+        """
+        GIVEN an expert at an extreme whose name carries a closing tag and a line break
+        WHEN the block is rendered
+        THEN the line stays one line and the block has one closing tag, at the end
+        """
+        block = render_opinions([_at(HOSTILE, 1.0), _at("Ok", 2.0)])
+
+        assert _one_closing_tag_at_the_end(block)
+        assert len(block.splitlines()) == 7
+
+
 class TestRenderOpinions:
     """The opinions block: the order, a count, then at most fifty rows from both ends."""
 
@@ -924,10 +1015,12 @@ class TestRenderOpinions:
 
         assert block.splitlines() == [
             "<project_data>",
-            "The opinions are listed by centroid, from the lowest to the highest.",
+            _ORDER,
             "Number of opinions: 2",
-            "- A (Hydrologist): lower=37.00, peak=42.00, upper=47.00, centroid=42.00",
-            "- B (Hydrologist): lower=37.00, peak=42.00, upper=47.00, centroid=42.00",
+            "Lowest value: A and B, 42.00. Highest value: A and B, 42.00. "
+            "Widest range between the bounds: A and B, 10.00 wide.",
+            f"- A (Hydrologist): {_ROW_VALUES}",
+            f"- B (Hydrologist): {_ROW_VALUES}",
             "</project_data>",
         ]
 
@@ -954,12 +1047,12 @@ class TestRenderOpinions:
 
         lines = block.splitlines()
         assert lines[1:4] == [
-            "The opinions are listed by centroid, from the lowest to the highest.",
+            _ORDER,
             "The first 25 rows are the lowest, the last 25 are the highest. "
             "Left out between them: 10.",
             "Number of opinions: 60",
         ]
-        assert [line.split(" (")[0] for line in lines[4:-1]] == [
+        assert [line.split(" (")[0] for line in lines[5:-1]] == [
             f"- E{i:02d}" for i in [*range(25), *range(35, 60)]
         ]
 
@@ -1038,7 +1131,7 @@ class TestRenderOpinions:
         THEN the position shows at most sixty characters, ending with three dots
         """
         row = render_opinions([_opinion("A", "p" * 200)]).splitlines()[3]
-        position = row.split(" (", 1)[1].split("): lower=", 1)[0]
+        position = row.split(" (", 1)[1].split("): centroid ", 1)[0]
 
         assert len(position) == 60
         assert position.endswith("...")
@@ -1073,10 +1166,7 @@ class TestRenderOpinions:
         block = render_opinions([_opinion(HOSTILE), _opinion("Ok")])
 
         assert _one_closing_tag_at_the_end(block)
-        assert len(block.splitlines()) == 6
-
-
-_ROW_VALUES = "lower=37.00, peak=42.00, upper=47.00, centroid=42.00"
+        assert len(block.splitlines()) == 7
 
 
 @pytest.mark.asyncio
@@ -1251,7 +1341,8 @@ class TestOpinionValues:
         """
         GIVEN two opinions whose names and positions carry digits
         WHEN the values are listed
-        THEN they are the count and each row's four numbers
+        THEN they are the count, the two extremes, the width of the widest range and each row's
+             four numbers
         """
         opinions = [
             _opinion(name=f"Jana {PLANTED}", position=f"Hydrologist {PLANTED}"),
@@ -1260,20 +1351,21 @@ class TestOpinionValues:
 
         values = opinion_values(opinions)
 
-        assert values == ["2", *["37.00", "42.00", "47.00", "42.00"] * 2]
+        assert values == ["2", "42.00", "42.00", "10.00", *["37.00", "42.00", "47.00", "42.00"] * 2]
         assert all(value in render_opinions(opinions) for value in values)
 
     def test_lists_the_numbers_of_the_line_on_the_spread(self):
         """
         GIVEN two opinions and the width of the scale
         WHEN the values are listed
-        THEN the distance and its share stand after the count
+        THEN the distance and its share stand after the count, before the extremes
         """
         opinions = [_at("Low", 20.0), _at("High", 50.0)]
 
         values = opinion_values(opinions, 200.0)
 
-        assert values == ["2", "30.00", "15.00", *["20.00"] * 4, *["50.00"] * 4]
+        assert values[:6] == ["2", "30.00", "15.00", "20.00", "50.00", "0.00"]
+        assert values[6:] == [*["20.00"] * 4, *["50.00"] * 4]
         assert all(value in render_opinions(opinions, 200.0) for value in values)
 
     def test_an_empty_list_has_a_count_of_zero(self):
@@ -1288,12 +1380,12 @@ class TestOpinionValues:
         """
         GIVEN exactly fifty opinions
         WHEN the values are listed
-        THEN they are the count and two hundred numbers
+        THEN they are the count, the six numbers of the extremes and two hundred numbers
         """
         values = opinion_values([_opinion() for _ in range(50)])
 
-        assert len(values) == 201
-        assert values[0] == "50"
+        assert len(values) == 207
+        assert values[:7] == ["50", "50", "42.00", "50", "42.00", "50", "10.00"]
 
     def test_a_cut_list_gives_the_numbers_and_names_of_the_rows_shown(self):
         """
@@ -1307,7 +1399,8 @@ class TestOpinionValues:
 
         values = opinion_values(opinions)
 
-        assert values == ["60", *[f"{i}.00" for i in shown for _ in range(4)], "25", "10"]
+        assert values[:5] == ["60", "0.00", "59.00", "60", "0.00"]
+        assert values[5:] == [*[f"{i}.00" for i in shown for _ in range(4)], "25", "10"]
         assert opinion_copies(opinions) == [f"E{i:02d}" for i in shown]
         block = render_opinions(opinions)
         assert all(value in block for value in values)
