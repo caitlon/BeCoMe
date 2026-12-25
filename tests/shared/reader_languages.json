@@ -1,0 +1,18 @@
+[
+  {"header": "en-US,en;q=0.9", "languages": ["en-US", "en"], "page": "en"},
+  {"header": "cs-CZ,cs;q=0.9,en;q=0.8", "languages": ["cs-CZ", "cs", "en"], "page": "cs"},
+  {"header": "cs", "languages": ["cs"], "page": "cs"},
+  {"header": "CS-cz", "languages": ["CS-cz"], "page": "cs"},
+  {"header": "en;q=0.9,cs;q=0.8", "languages": ["en", "cs"], "page": "en"},
+  {"header": "en-GB,en;q=0.9,cs-CZ;q=0.8,cs;q=0.7", "languages": ["en-GB", "en", "cs-CZ", "cs"], "page": "en"},
+  {"header": "de-DE,de;q=0.9,cs;q=0.8,en;q=0.7", "languages": ["de-DE", "de", "cs", "en"], "page": "cs"},
+  {"header": "sk-SK, sk;q=0.9, cs;q=0.8, en-US;q=0.7", "languages": ["sk-SK", "sk", "cs", "en-US"], "page": "cs"},
+  {"header": "sk,en;q=0.9,cs;q=0.8", "languages": ["sk", "en", "cs"], "page": "en"},
+  {"header": "cs;q=0.9 , en;q=0.8", "languages": ["cs", "en"], "page": "cs"},
+  {"header": "csb,en;q=0.9", "languages": ["csb", "en"], "page": "en"},
+  {"header": "csb,cs;q=0.9", "languages": ["csb", "cs"], "page": "cs"},
+  {"header": "enm,cs;q=0.9", "languages": ["enm", "cs"], "page": "cs"},
+  {"header": "de-DE,de;q=0.9", "languages": ["de-DE", "de"], "page": "en"},
+  {"header": "*", "languages": [], "page": "en"},
+  {"header": "", "languages": [], "page": "en"}
+]
