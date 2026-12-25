@@ -145,6 +145,8 @@ test.describe('A browser that asks for Czech', () => {
 
     for (const address of pages) {
       await page.goto(`${app.origin}${address}`, { waitUntil: 'commit' });
+      // Leaving the page before can have cut off one of its downloads, which it reports.
+      errors.length = 0;
       await expect(page.locator('h1'), address).toBeVisible();
       await expect(page.locator('html'), address).toHaveAttribute('lang', 'cs');
       const fromTheServer = await page.locator('h1').elementHandle();
@@ -160,9 +162,9 @@ test.describe('A browser that asks for Czech', () => {
         expect(text, address).not.toContain('Sign In');
         expect(text, address).not.toMatch(KEY);
       }
+      expect(errors, address).toEqual([]);
     }
     expect(await page.evaluate(() => localStorage.getItem('become-language'))).toBeNull();
-    expect(errors).toEqual([]);
   });
 
   test('shows a reader who chose English earlier no Czech', async ({ page }) => {
