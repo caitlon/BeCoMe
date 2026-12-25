@@ -63,7 +63,6 @@ from api.assistant.agent.prompt import (
     result_values,
 )
 from api.assistant.agent.tools import (
-    from_both_ends,
     opinion_copies,
     opinion_values,
     project_copies,
@@ -906,7 +905,6 @@ class AssistantService:
                 scale_width = project.scale_max - project.scale_min
                 project_blocks.append(render_context_block([], result, scale_width))
                 ctx.data_values.extend(result_values(result, scale_width))
-            ctx.roster.add(from_both_ends(opinions))
             if opinions:
                 project_blocks.append(render_opinions(opinions))
                 ctx.data_values.extend(opinion_values(opinions))

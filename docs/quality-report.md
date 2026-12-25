@@ -83,7 +83,7 @@ The four `__init__.py` files of `src/` hold no statements. The 85 lines the same
 | `api/assistant/rag/chunkers.py` | 4 |
 | `api/services/user_cache.py` | 4 |
 | `api/assistant/rag/retrieval.py` | 3 |
-| `api/assistant/agent/masking.py` | 2 |
+| `api/assistant/agent/masking.py` (removed since this run) | 2 |
 | `api/assistant/rag/loaders.py` | 2 |
 | `api/auth/jwt.py` | 2 |
 | `api/auth/login_throttle.py` | 2 |

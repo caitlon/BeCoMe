@@ -3,7 +3,6 @@
 import unicodedata
 from dataclasses import dataclass, field
 
-from api.assistant.agent.masking import TurnRoster
 from api.assistant.client import UserApiClient
 from api.assistant.rag.retrieval import DocsRetriever, RetrievedChunk
 from api.schemas.assistant import SourceRef
@@ -141,7 +140,6 @@ class AssistantContext:
         ground nothing.
     :ivar expert_name_copies: The same for the names of the experts.
     :ivar scale_unit_copies: The same for the scale units of the projects.
-    :ivar roster: The experts of every opinions list this turn fetched, with their labels.
     :ivar prepared: True once :meth:`~api.assistant.agent.service.AssistantService.prepare` has
         finished, which is the last step before the answer model is called. The route's
         dependency reads it to tell a turn that failed in preparation from one that did not.
@@ -157,5 +155,4 @@ class AssistantContext:
     project_name_copies: list[str] = field(default_factory=list)
     expert_name_copies: list[str] = field(default_factory=list)
     scale_unit_copies: list[str] = field(default_factory=list)
-    roster: TurnRoster = field(default_factory=TurnRoster)
     prepared: bool = False

@@ -7,7 +7,6 @@ import pytest
 from api.assistant.agent.character_references import (
     InvisibleReferenceFilter,
     Reference,
-    as_shown,
     find_references,
     remove_invisible_references,
 )
@@ -162,41 +161,6 @@ def test_a_text_the_parser_cannot_read_has_every_reference_decoded():
     THEN it is decoded
     """
     assert _shown("`&#55;` \ud800") == ["7"]
-
-
-@pytest.mark.parametrize(
-    ("text", "shown"),
-    [
-        ("plain text", "plain text"),
-        ("a\u200bb", "ab"),
-        ("&#90;denka", "Zdenka"),
-        ("&#x5A;denka", "Zdenka"),
-        ("Zdenka&nbsp;Vymyslena", "Zdenka\xa0Vymyslena"),
-        ("a &lt; b &amp; `&#55;`", "a < b & `7`"),
-        ("&foo; & &#55", "&foo; & &#55"),
-        ("&amp;#90;denka", "&#90;denka"),
-        ("&#9\u200b0;denka", "Zdenka"),
-        ("V&#8203;ymyslena", "Vymyslena"),
-        ("V&#x202E;ymyslena", "Vymyslena"),
-    ],
-)
-def test_a_text_is_written_as_the_panel_shows_it(text, shown):
-    """
-    GIVEN a text with references, invisible characters or both
-    WHEN it is written as it is shown
-    THEN each reference is decoded once and no invisible character is left
-    """
-    assert as_shown(text) == shown
-
-
-@pytest.mark.parametrize("unit", ["&#90;", "&", "&amp;"])
-def test_writing_a_text_as_shown_takes_linear_time(unit):
-    """
-    GIVEN a text of many references, or of many ampersands that open none
-    WHEN it grows sixteen times
-    THEN the time per character stays about the same
-    """
-    assert_linear_time(lambda size: unit * size, 160_000, as_shown)
 
 
 @pytest.mark.parametrize(
