@@ -194,6 +194,7 @@ test.describe('A browser that asks for Czech', () => {
     fail();
     await expect(heading(page, 'About BeCoMe')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect.poll(async () => (await shownTexts(page)).pop()).toContain('About BeCoMe');
     const shown = await shownTexts(page);
     const inCzech = shown.map((text) => text.includes('O metodě BeCoMe'));
     // One change from Czech to English, with nothing in between.
