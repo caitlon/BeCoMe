@@ -141,7 +141,7 @@ export function DeleteAccountDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="icon-md" />
@@ -170,7 +170,7 @@ export function DeleteAccountDialog({
                         key={p.id}
                         className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                       >
-                        <span className="text-sm font-medium truncate">{p.name}</span>
+                        <span className="text-sm font-medium wrap-anywhere">{p.name}</span>
                         <Select
                           value={choiceFor(p.id)}
                           onValueChange={(v) => setChoices((c) => ({ ...c, [p.id]: v }))}
