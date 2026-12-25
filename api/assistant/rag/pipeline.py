@@ -18,7 +18,7 @@ from api.assistant.rag.chunkers import ChunkerConfig, split
 from api.assistant.rag.corpus import build_manifest, read_json_file
 from api.assistant.rag.enrich import ContextMode, chunk_key, enrich
 from api.assistant.rag.loaders import load_source
-from api.assistant.rag.models import make_chat_model, make_embeddings
+from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.screening import FlaggedChunk, screen_chunks
 from api.assistant.rag.store import (
     create_collection,
@@ -292,8 +292,8 @@ async def build_collection(
         reported.
     :raises FlaggedChunksError: If screening.py flags a chunk outside the public layer (the
         private layer, or no layer label) whose key is not in spec.accepted_flagged. Raised
-        right after screening, before enrichment, any chat-model call, the staging table and
-        any database write, so the live collection stays as it was.
+        right after screening, before enrichment, the staging table and any database write,
+        so the live collection stays as it was.
     :raises FileNotFoundError: If spec.context is "captions" and the configured
         captions file does not exist.
     :raises ValueError: If spec.context is "captions" and load_captions() rejects the
@@ -331,7 +331,6 @@ async def build_collection(
     ]
     if blocking:
         raise FlaggedChunksError(flagged, blocking)
-    llm = make_chat_model(settings) if spec.context in ("llm_context", "doc_summary") else None
     if captions is not None:
         total = len(chunks)
         missing = sum(1 for chunk in chunks if chunk_key(chunk.page_content) not in captions)
@@ -349,7 +348,7 @@ async def build_collection(
                     "total": total,
                 },
             )
-    chunks = enrich(chunks, spec.context, llm=llm, captions=captions)
+    chunks = enrich(chunks, spec.context, captions=captions)
 
     vector_size = len(embeddings.embed_query("dimension probe"))
     engine = make_engine(settings.assistant_vector_db_url)

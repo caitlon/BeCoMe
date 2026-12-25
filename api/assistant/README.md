@@ -51,12 +51,12 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    The URL has no default, and both the indexer and the backend read it; every other
    `ASSISTANT_*` variable is listed in `env/.env.example`.
 3. Model servers: `./scripts/assistant/run-llama-servers.sh` starts three: the small chat model
-   for query translation and index building (:8081, `ASSISTANT_LLM_*`), embeddings (:8082)
+   for query translation (:8081, `ASSISTANT_LLM_*`), embeddings (:8082)
    and the answer model that writes chat answers (:8084, `ASSISTANT_ANSWER_LLM_*`,
    Qwen3.5-9B Q8_0). The answer model adds about 10 GB of memory and downloads on first start.
    `ASSISTANT_ANSWER_MAX_TOKENS` caps one answer (at most 4096), `ASSISTANT_QUERY_MAX_TOKENS`
    (default 2048, at most 8192) caps one reply of the small model, which writes query translations
-   and also the context sentences and summaries at index time; it bounds a runaway reply, and a model
+   and nothing else; it bounds a runaway reply, and a model
    that thinks inline needs a higher value. `ASSISTANT_RETRIEVAL_K` is how many passages the chat
    endpoint's search returns (at most 20).
 4. Index the documentation: `uv run python scripts/assistant/ingest.py --name
@@ -70,7 +70,7 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    the chunk's key, and prints them after the chunk count. A flagged chunk of the public layer
    is stored like any other: the list is for the owner to read, and a change to those pages goes
    through pull request review. A flagged chunk outside the public layer stops the build before
-   enrichment, any chat-model call, the staging table and any database write: the ingest prints
+   enrichment, the staging table and any database write: the ingest prints
    every flagged line and a stop line, writes nothing, leaves the live collection as it was
    and exits with status 1. Read each flagged chunk, then edit or remove its source, or rerun
    with `--accept-flagged <key>` for each chunk you judged harmless (the option repeats). The
@@ -266,10 +266,9 @@ documentation. In `agent` and `hybrid` modes the model also receives the project
 data its tools read as the signed-in user, and that data goes to the provider too. In
 `workflow` mode the answer role receives the project's details, result and opinions
 (`AssistantService._fetch`). Building the index with an `api` embedding role sends the corpus
-text to the provider. With a hosted query-model role, the context modes `llm_context` and
-`doc_summary` of the index build (`pipeline.py`, `enrich`) also send corpus text to the
-chat provider. The owner accepted this on the grounds that the provider is EU-resident and
-bound by a data processing agreement (DPA). A role left `local` sends nothing off the machine.
+text to the provider. The owner accepted this on the grounds that the provider is EU-resident
+and bound by a data processing agreement (DPA). A role left `local` sends nothing off the
+machine.
 
 The key is read from the environment only, held as a secret, and never logged, returned by
 `GET /api/v1/assistant/config` or written to the evaluation rows. In `api` mode the two chat
