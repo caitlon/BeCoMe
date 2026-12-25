@@ -510,6 +510,14 @@ class TestLatexLoader:
             ("(a CI/CD pipeline, see Section~\\ref{x}) runs", "(a CI/CD pipeline) runs"),
             ("the scale (see the text) stays", "the scale (see the text) stays"),
             ("\\ref{a} a~jeho", "a\u00a0jeho"),
+            ("as formula~(\\eqref{a}) says", "as formula says"),
+            ("the tree~(see Fig.~\\ref{a}) grows", "the tree grows"),
+            ("The tool, see Section~\\ref{a}, runs", "The tool, see Section, runs"),
+            ("One.% note\n\\ref{a} Two.", "One.\n Two."),
+            ("One.\n\n\\ref{a} Two.", "One.\n\n Two."),
+            ("\\emph{see Fig.\\ \\ref{a}} and more", "see Fig. and more"),
+            ("If in doubt, see Table~\\ref{a} for all.", "If in doubt, see Table for all."),
+            ("\\Cref{a} and \\autoref{b} show it", "show it"),
         ],
     )
     def test_a_reference_leaves_no_placeholder(self, tmp_path, latex, expected):

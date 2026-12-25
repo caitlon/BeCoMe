@@ -26,19 +26,21 @@ from api.assistant.rag.corpus import SNIPPET_INCLUDE, CorpusSource, is_excluded_
 
 _CAMEL_BOUNDARY = re.compile(r"(?<!^)(?=[A-Z])")
 
-#: One or more LaTeX cross-references in a row: "\ref{a}, \ref{b}, and~\ref{c}", where the
-#: last is joined with "and" or the Czech "a".
-_REF = r"\\(?:eq|auto|page|name|c|C)?ref\*?\{[^}]*\}"
-_REFS = rf"{_REF}(?:(?:,|,?[\s~]+(?:and|a)(?=[\s~]))[\s~]*{_REF})*"
-#: The space in front of one. It matches only from its first character, so a long row of
-#: spaces is read once.
-_GAP = r"(?<![\s~])[\s~]*"
+#: What stands for a cross-reference in the converted text of a chapter until it is removed. No
+#: source holds this character.
+_REF = "\x00"
+#: One or more of them in a row, "A, B, and C", the last joined with "and" or the Czech "a".
+_REFS = rf"{_REF}(?:(?:,|,?\s+(?:and|a)(?=\s))\s*{_REF})*"
+#: The space in front of one, on the same line. It matches only from its first character, so a
+#: long row of spaces is read once.
+_GAP = r"(?<![^\S\n])[^\S\n]*"
+#: What a note says before its references: "see Section", "obrazek", "viz tabulka", "Fig.".
+_POINTER = r"(?:(?:[Ss]ee|[Vv]iz)\s+)?\w+\.?\s*"
 
-#: A note that only points elsewhere: "(see Section~\ref{a})", "(obrazek~\ref{a})", or the end
-#: of a bracket, ", viz sekce~\ref{a}".
+#: A note that only points elsewhere: a bracket of its own, "(see Section 3)" or "(3.1)", or the
+#: end of another one, "(a pipeline, viz sekce 3)".
 _REFERENCE_NOTE = re.compile(
-    rf"{_GAP}\((?:(?:see|viz)[\s~]+)?\w+[\s~]*{_REFS}\)"
-    rf"|,[\s~]*(?:see|viz)[\s~]+\w+[\s~]*{_REFS}"
+    rf"{_GAP}\((?:{_POINTER})?{_REFS}\)|,\s*(?=[Ss]ee|[Vv]iz){_POINTER}{_REFS}(?=\))"
 )
 _REFERENCE = re.compile(rf"{_GAP}{_REFS}")
 
@@ -220,12 +222,18 @@ def _load_latex(source: CorpusSource) -> list[Document]:
     raw = source.path.read_bytes()
     context = get_default_latex_context_db()
     context.add_context_category(
-        "pictures",
-        macros=[MacroTextSpec("includegraphics", simplify_repl="")],
+        "thesis",
+        macros=[
+            MacroTextSpec("includegraphics", simplify_repl=""),
+            *(
+                MacroTextSpec(name, simplify_repl=_REF)
+                for name in ("ref", "eqref", "autoref", "cref", "Cref")
+            ),
+        ],
         prepend=True,
     )
-    latex = _REFERENCE.sub("", _REFERENCE_NOTE.sub("", raw.decode("utf-8")))
-    text = LatexNodes2Text(latex_context=context).latex_to_text(latex)
+    text = LatexNodes2Text(latex_context=context).latex_to_text(raw.decode("utf-8"))
+    text = _REFERENCE.sub("", _REFERENCE_NOTE.sub("", text))
     return [Document(page_content=text, metadata=_base_metadata(source, raw))]
 
 
