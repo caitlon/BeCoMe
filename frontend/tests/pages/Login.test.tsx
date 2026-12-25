@@ -237,7 +237,7 @@ describe('Login', () => {
 
   it('takes a second attempt after a failed one', async () => {
     const user = userEvent.setup();
-    mockLogin.mockRejectedValue('not an Error');
+    mockLogin.mockRejectedValueOnce('not an Error').mockResolvedValueOnce(undefined);
 
     render(<Login />);
 
@@ -348,9 +348,11 @@ describe('Login', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('does not offer a resend control on a 401 (bad credentials)', async () => {
+    it('names a wrong email or password in our words, with no resend control', async () => {
       const user = userEvent.setup();
-      mockLogin.mockRejectedValueOnce(new UnauthorizedError('Invalid credentials'));
+      mockLogin.mockRejectedValueOnce(
+        new UnauthorizedError('Server wording of a refused sign-in', 'invalid_credentials')
+      );
 
       render(<Login />);
 
@@ -360,7 +362,10 @@ describe('Login', () => {
 
       await waitFor(() => {
         expect(mockToast).toHaveBeenCalledWith(
-          expect.objectContaining({ variant: 'destructive' })
+          expect.objectContaining({
+            variant: 'destructive',
+            description: 'Incorrect email or password.',
+          })
         );
       });
 
