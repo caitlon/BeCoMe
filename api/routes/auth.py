@@ -282,7 +282,9 @@ async def register(
     # both the wrong message and a second charge against the same budget.
     if result.user is not None:
         if _may_mail(throttle, data.email, created=result.created):
-            verify_url = verification.create_verification_url(result.user, result.credentials)
+            verify_url = await run_in_threadpool(
+                verification.create_verification_url, result.user, result.credentials
+            )
             await _send_quietly(
                 email_service.send_email_verification(
                     to_email=data.email, verify_url=verify_url, language=language
@@ -600,10 +602,10 @@ async def resend_verification(
     # not consume that address's budget: it takes no authentication to name someone
     # else's address here, and a spent budget silently suppresses the mail a genuine
     # signup depends on.
-    pending = service.find_unverified_account(data.email)
+    pending = await run_in_threadpool(service.find_unverified_account, data.email)
     await run_in_threadpool(service.release_connection)
     if pending is not None and throttle.allow(data.email):
-        verify_url = service.create_resend_url(pending, hashed_password)
+        verify_url = await run_in_threadpool(service.create_resend_url, pending, hashed_password)
         await _send_quietly(
             email_service.send_email_verification(
                 to_email=data.email, verify_url=verify_url, language=language
