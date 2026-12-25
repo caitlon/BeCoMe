@@ -331,7 +331,9 @@ class TestFinalizeReport:
         THEN the report carries them, the candidates and the query model, so two reports of the same
              collection measured under different settings can be told apart
         """
-        config = RetrievalConfig(mode="bm25", k=3, rerank=True, query_transform="hyde")
+        config = RetrievalConfig(
+            mode="bm25", k=3, rerank=True, query_transform="hyde", word_weight=2.0
+        )
 
         report = ev._finalize_report({}, "docs_default", "v1.2.3", "wave-1", config, "query-model")
 
@@ -340,6 +342,7 @@ class TestFinalizeReport:
         assert report["query_transform"] == "hyde"
         assert report["k"] == 3
         assert report["candidates"] == 12
+        assert report["word_weight"] == 2.0
         assert report["query_model"] == "query-model"
 
     def test_records_no_query_model_when_the_query_is_not_transformed(self):
@@ -395,6 +398,7 @@ class TestBuildRetrievalConfig:
             (["--rerank"], "rerank", True),
             (["--no-rerank"], "rerank", False),
             (["--candidates", "9"], "candidates", 9),
+            (["--word-weight", "2.5"], "word_weight", 2.5),
         ],
     )
     def test_a_flag_replaces_only_its_own_field(self, monkeypatch, tmp_path, flags, field, value):
@@ -418,16 +422,19 @@ class TestScoringConfig:
     @pytest.mark.parametrize(
         ("measured", "searched"),
         [
-            (RetrievalConfig(k=3), RetrievalConfig(k=5, candidates=3)),
-            (RetrievalConfig(k=8), RetrievalConfig(k=8, candidates=8)),
-            (RetrievalConfig(k=3, rerank=True), RetrievalConfig(k=5, rerank=True, candidates=12)),
+            (RetrievalConfig(k=3), RetrievalConfig(k=5)),
+            (RetrievalConfig(k=8), RetrievalConfig(k=8)),
+            (
+                RetrievalConfig(k=3, candidates=3, word_weight=1.0),
+                RetrievalConfig(k=5, candidates=3, word_weight=1.0),
+            ),
         ],
     )
-    def test_asks_for_five_at_least_and_keeps_the_candidates(self, measured, searched):
+    def test_asks_for_five_at_least_and_keeps_the_rest(self, measured, searched):
         """
         GIVEN a measured config
         WHEN the config to search with is made
-        THEN it asks for at least five passages and gives the merge as many as the measured one
+        THEN it asks for at least five passages and every other field is the measured one
         """
         assert ev._scoring_config(measured) == searched
 
@@ -435,10 +442,10 @@ class TestScoringConfig:
     async def test_its_search_starts_with_what_the_assistant_gets(self, monkeypatch):
         """
         GIVEN rankings in which five candidates each would give another first three
-        WHEN the measured config and its scoring config both search
+        WHEN a config with three candidates and its scoring config both search
         THEN the scored list is longer and starts with the measured one
         """
-        measured = RetrievalConfig(k=3, query_transform="none")
+        measured = RetrievalConfig(k=3, candidates=3, query_transform="none")
         results = []
         for config in (measured, ev._scoring_config(measured)):
             retriever = DocsRetriever(
@@ -450,7 +457,7 @@ class TestScoringConfig:
             stub_rankings(monkeypatch, retriever, {"q": "ABCDE"}, {"q": "FGEDH"})
             results.append([chunk.title for chunk in await retriever.search("q")])
 
-        assert results == [["A", "F", "B"], ["A", "F", "B", "G", "C"]]
+        assert results == [["F", "G", "E"], ["F", "G", "E", "A", "B"]]
 
 
 class TestMain:
@@ -458,13 +465,13 @@ class TestMain:
 
     @pytest.mark.asyncio
     async def test_searches_for_five_and_reports_the_assistant_s_search(
-        self, monkeypatch, tmp_path
+        self, monkeypatch, tmp_path, capsys
     ):
         """
         GIVEN no flag beyond --collection, and every backend stubbed
         WHEN _main runs
-        THEN the retriever asks for five passages with three candidates a ranking, and the
-             report names the assistant's search
+        THEN the retriever asks for five passages with the default candidates and weight, and
+             the report and the printed line name the assistant's search
         """
         # GIVEN
         golden_set = tmp_path / "scripts" / "assistant" / "golden_set.jsonl"
@@ -497,11 +504,28 @@ class TestMain:
 
         # THEN
         searched = retriever_class.call_args.kwargs["config"]
-        assert (searched.k, searched.candidates) == (5, 3)
+        assert (searched.k, searched.candidates, searched.word_weight) == (5, 12, 1.25)
         [written] = (tmp_path / "supplementary" / "assistant-eval").iterdir()
         report = json.loads(written.read_text(encoding="utf-8"))
-        assert (report["k"], report["candidates"]) == (3, 3)
+        assert (report["k"], report["candidates"], report["word_weight"]) == (3, 12, 1.25)
+        assert "candidates=12 word_weight=1.25" in capsys.readouterr().out
         assert (report["mode"], report["query_transform"]) == ("hybrid", "translate_en")
+
+
+class TestWordWeightFlag:
+    """--word-weight accepts only a finite number above zero."""
+
+    @pytest.mark.parametrize("text", ["0", "-1", "nan", "inf", "heavy"])
+    def test_refuses_anything_else(self, monkeypatch, capsys, text):
+        """
+        GIVEN zero, a negative number, not-a-number, infinity, or a word
+        WHEN the command line is parsed
+        THEN argparse stops with a usage error that names the flag
+        """
+        with pytest.raises(SystemExit):
+            _parsed(monkeypatch, "--word-weight", text)
+
+        assert "--word-weight" in capsys.readouterr().err
 
 
 class TestPositiveInt:

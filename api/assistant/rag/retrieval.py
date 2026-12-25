@@ -10,6 +10,7 @@ with a model-generated hypothetical answer.
 import asyncio
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
@@ -203,11 +204,14 @@ def question_language(query: str) -> Literal["cs", "en"] | None:
 class RetrievalConfig:
     """Which retrieval mode to run, how many results, and its optional add-ons.
 
-    The defaults are the search lab's measured winner: hybrid search (reciprocal
-    rank fusion of dense and bm25) over the markdown_headers 500/10 chunks with
-    captions, the query translated to English first (a question the check
-    recognises as English is searched as it is), and no reranker - reranking did not earn back its
-    cost against that collection.
+    The defaults are the measured setting: hybrid search (reciprocal rank fusion of
+    dense and bm25) over the markdown_headers 500/10 chunks with captions, the query
+    translated to English first (a question the check recognises as English is
+    searched as it is), and no reranker - reranking did not earn back its cost against
+    that collection. Each ranking gives twelve candidates to the merge, because with
+    three a passage that stands fourth in both rankings is lost before the merge. The
+    word weight decides ties between passages that are high in only one ranking, and
+    any value from 1.1 to 1.5 gave the same result.
 
     :param mode: "dense", "bm25", or "hybrid" (reciprocal rank fusion of the other
         two).
@@ -215,26 +219,19 @@ class RetrievalConfig:
     :param rerank: Whether to rerank the candidates before truncating to k.
     :param query_transform: "none", "translate_en" (skipped for a question that
         looks English), "multi_query", or "hyde".
-    :param candidates: How many passages each ranking gives to the merge; None means k,
-        or 4 times k with rerank (see candidate_depth). With it fixed, the results for a
-        larger k start with those for a smaller one.
+    :param candidates: How many passages each ranking gives to the merge. The results for
+        a larger k start with those for a smaller one. A single dense or bm25 search
+        fetches k when k is larger, and with rerank no more than candidates come back.
+    :param word_weight: The weight of the word (bm25) ranking in hybrid search; the
+        meaning (dense) ranking has weight 1.
     """
 
     mode: Literal["bm25", "dense", "hybrid"] = "hybrid"
     k: int = 5
     rerank: bool = False
     query_transform: Literal["none", "translate_en", "multi_query", "hyde"] = "translate_en"
-    candidates: int | None = None
-
-    @property
-    def candidate_depth(self) -> int:
-        """How many passages each ranking gives to the merge.
-
-        :return: candidates when set, else 4 times k with rerank, else k.
-        """
-        if self.candidates is not None:
-            return self.candidates
-        return self.k * 4 if self.rerank else self.k
+    candidates: int = 12
+    word_weight: float = 1.25
 
 
 def retrieval_config(settings: Settings) -> RetrievalConfig:
@@ -306,9 +303,11 @@ _RRF_K = 60
 
 
 def _reciprocal_rank_fusion(
-    rankings: list[list[tuple[Document, float]]], k: int = _RRF_K
+    rankings: list[list[tuple[Document, float]]],
+    k: int = _RRF_K,
+    weights: Sequence[float] | None = None,
 ) -> list[tuple[Document, float]]:
-    """Combine any number of rankings by reciprocal rank fusion: score = sum(1 / (k + rank + 1)).
+    """Combine rankings by reciprocal rank fusion: score = sum(weight / (k + rank + 1)).
 
     Rank-based, not score-based: dense cosine similarity and BM25 scores live on
     different, incomparable scales, so RRF looks only at each document's position in
@@ -319,15 +318,18 @@ def _reciprocal_rank_fusion(
     :param rankings: Any number of (Document, score) rankings to combine, each
         already sorted best-first; the score half of each pair is ignored.
     :param k: RRF's damping constant.
+    :param weights: One weight per ranking; None means 1 for each.
     :return: Fused (Document, score) pairs, highest fused score first. A document
         appearing in only one ranking is still included, scored from that one alone.
     """
     scores: dict[tuple[str, str], float] = {}
     docs_by_key: dict[tuple[str, str], Document] = {}
-    for ranking in rankings:
+    if weights is None:
+        weights = [1.0] * len(rankings)
+    for ranking, weight in zip(rankings, weights, strict=True):
         for rank, (doc, _) in enumerate(ranking):
             key = (str(doc.metadata.get("source", "")), doc.page_content)
-            scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank + 1)
+            scores[key] = scores.get(key, 0.0) + weight / (k + rank + 1)
             docs_by_key[key] = doc
     ranked_keys = sorted(scores, key=lambda key: scores[key], reverse=True)
     return [(docs_by_key[key], scores[key]) for key in ranked_keys]
@@ -532,7 +534,8 @@ class DocsRetriever:
         """
         dense = await self._search_dense(query, depth)
         bm25 = await self._search_bm25(query, depth)
-        return _reciprocal_rank_fusion([dense, bm25])[:limit]
+        weights = (1.0, self._config.word_weight)
+        return _reciprocal_rank_fusion([dense, bm25], weights=weights)[:limit]
 
     async def _ask_llm(self, prompt: str) -> str:
         """Send one prompt to the chat model and return its cleaned reply.
@@ -670,7 +673,7 @@ class DocsRetriever:
         :raises ValueError: If a retrieved document's layer metadata is not a known
             layer (a corrupt index row).
         """
-        depth = self._config.candidate_depth
+        depth = self._config.candidates
         limit = max(depth, self._config.k)
         search_queries = await self._transformed_queries(query)
         if len(search_queries) == 1:

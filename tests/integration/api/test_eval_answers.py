@@ -52,9 +52,9 @@ DB_URL = "postgresql+psycopg://u:p@127.0.0.1:9/db"  # pragma: allowlist secret
 # Spelled out, not read from the script, so that dropping a field there fails a test.
 PROVENANCE_FIELDS = (  # noqa: SIM905
     "mode prompt_sha256 corpus_version app_version answer_model retrieval_mode "
-    "retrieval_query_transform retrieval_rerank retrieval_k retrieval_candidates answer_max_tokens "
-    "query_model max_tool_calls collection code_version answer_endpoint transport "
-    "answer_provider query_provider embedding_provider"
+    "retrieval_query_transform retrieval_rerank retrieval_k retrieval_candidates "
+    "retrieval_word_weight answer_max_tokens query_model max_tool_calls collection code_version "
+    "answer_endpoint transport answer_provider query_provider embedding_provider"
 ).split()
 GOOD_ROW = json.dumps({"id": "q0", "arm": "cli", "status": "ok"})
 _ENV = {
@@ -223,7 +223,7 @@ class TestRunEval:
             "v1",
             "c2",
         )
-        assert first["retrieval_candidates"] == 3
+        assert (first["retrieval_candidates"], first["retrieval_word_weight"]) == (12, 1.25)
         assert first["timestamp"].endswith("+00:00")
         settings = get_settings()
         assert first["answer_max_tokens"] == settings.assistant_answer_max_tokens

@@ -187,17 +187,23 @@ class TestRetrievedChunkLayer:
 
 
 class TestRetrievalConfigDefaults:
-    """RetrievalConfig's defaults are the search lab's measured winner, not a placeholder."""
+    """RetrievalConfig's defaults are the measured setting, not a placeholder."""
 
     def test_defaults_are_the_measured_winner(self):
         """
         GIVEN a RetrievalConfig built with no arguments
-        WHEN compared to the search lab's measured winner (hybrid search, k=5, no
-             reranker, the query translated to English first)
+        WHEN compared to the measured setting (hybrid search, k=5, no reranker, the query
+             translated to English first, twelve candidates a ranking, the word ranking
+             weighing 1.25)
         THEN the two are equal, since that combination is what every field defaults to
         """
         assert RetrievalConfig() == RetrievalConfig(
-            mode="hybrid", k=5, rerank=False, query_transform="translate_en"
+            mode="hybrid",
+            k=5,
+            rerank=False,
+            query_transform="translate_en",
+            candidates=12,
+            word_weight=1.25,
         )
 
     def test_the_assistant_config_takes_only_k_from_the_settings(self, monkeypatch, tmp_path):
@@ -214,26 +220,9 @@ class TestRetrievalConfigDefaults:
 
         assert retrieval_config(settings) == RetrievalConfig(k=7)
 
-    @pytest.mark.parametrize(
-        ("fields", "depth"),
-        [
-            ({"k": 3}, 3),
-            ({"k": 3, "rerank": True}, 12),
-            ({"k": 5, "candidates": 3}, 3),
-            ({"k": 3, "rerank": True, "candidates": 5}, 5),
-        ],
-    )
-    def test_candidate_depth_is_candidates_or_the_default_for_k(self, fields, depth):
-        """
-        GIVEN a config with or without candidates, with or without reranking
-        WHEN its candidate depth is read
-        THEN it is candidates when set, else 4 times k with reranking, else k
-        """
-        assert RetrievalConfig(**fields).candidate_depth == depth
 
-
-#: Two queries' rankings, best first. With three candidates a ranking, the fusion of the
-#: first pair starts A, F, B; with five it starts E, D, A. D is fourth in both.
+#: Two queries' rankings, best first. With the default weights, the fusion of the first pair
+#: starts F, G, E with three candidates a ranking and E, D, F with five. D is fourth in both.
 _DENSE = {"question": "ABCDE", "paraphrase": "FGEDH"}
 _BM25 = {"question": "FGEDH", "paraphrase": "FGEDH"}
 
@@ -257,7 +246,7 @@ class TestCandidates:
     @pytest.mark.parametrize(
         ("mode", "query_transform", "first_three", "five"),
         [
-            ("hybrid", "none", "AFB", "AFBGC"),
+            ("hybrid", "none", "FGE", "FGEAB"),
             ("dense", "none", "ABC", "ABCDE"),
             ("dense", "multi_query", "AFB", "AFBGC"),
         ],
@@ -267,37 +256,27 @@ class TestCandidates:
     ):
         """
         GIVEN rankings in which a deeper merge would give another first three
-        WHEN search() runs with k=3, then with k=5 and 3 candidates
+        WHEN search() runs with k=3, then with k=5, both with 3 candidates
         THEN the second list is longer and starts with the first
         """
-        fields = {"mode": mode, "query_transform": query_transform}
+        fields = {"mode": mode, "query_transform": query_transform, "candidates": 3}
 
         short = await _ranked_titles(monkeypatch, k=3, **fields)
-        long = await _ranked_titles(monkeypatch, k=5, candidates=3, **fields)
+        long = await _ranked_titles(monkeypatch, k=5, **fields)
 
         assert short == list(first_three)
         assert long == list(five)
 
-    async def test_raising_k_alone_changes_the_first_three(self, monkeypatch):
-        """
-        GIVEN the same rankings
-        WHEN a hybrid search runs with k=5 and no candidates
-        THEN each ranking gives five to the merge and the first three are others
-        """
-        titles = await _ranked_titles(monkeypatch, k=5, query_transform="none")
-
-        assert titles[:3] == ["E", "D", "A"]
-
-    async def test_more_candidates_than_k_let_a_lower_passage_in(self, monkeypatch):
+    async def test_a_passage_fourth_in_both_rankings_reaches_the_three(self, monkeypatch):
         """
         GIVEN D fourth in both rankings
-        WHEN a hybrid search for three runs with and without a fourth candidate
-        THEN D leads with it and is missing without it
+        WHEN a hybrid search for three runs with the default candidates and with three
+        THEN D is among the three by default and missing with three candidates
         """
         fields = {"k": 3, "query_transform": "none"}
 
-        assert "D" not in await _ranked_titles(monkeypatch, **fields)
-        assert (await _ranked_titles(monkeypatch, candidates=4, **fields))[0] == "D"
+        assert "D" in await _ranked_titles(monkeypatch, **fields)
+        assert "D" not in await _ranked_titles(monkeypatch, candidates=3, **fields)
 
     async def test_the_reranker_gets_the_candidates_and_no_more(self, monkeypatch):
         """
@@ -313,6 +292,36 @@ class TestCandidates:
 
         assert _RerankByPositionClient.last_documents == ["A", "B", "C"]
         assert titles == ["C", "B", "A"]
+
+
+@pytest.mark.asyncio
+class TestWordWeight:
+    """word_weight sets how much a place in the word ranking counts against the meaning one."""
+
+    @pytest.mark.parametrize(
+        ("fields", "order"),
+        [
+            ({}, ["B", "A"]),
+            ({"word_weight": 1.0}, ["A", "B"]),
+        ],
+    )
+    async def test_it_decides_between_the_two_leaders(self, monkeypatch, fields, order):
+        """
+        GIVEN A first only by meaning and B first only by words
+        WHEN a hybrid search runs with the default weight and with equal weights
+        THEN B leads by default, and with equal weights the two tie and meaning stays first
+        """
+        retriever = DocsRetriever(
+            store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
+            config=RetrievalConfig(query_transform="none", **fields),
+            reranker=None,
+            llm=None,
+        )
+        stub_rankings(monkeypatch, retriever, {"question": "A"}, {"question": "B"})
+
+        results = await retriever.search("question")
+
+        assert [chunk.title for chunk in results] == order
 
 
 class TestDocsRetrieverDenseSearch:

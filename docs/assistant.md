@@ -109,6 +109,12 @@ The two rankings are merged by reciprocal rank fusion, which scores a passage by
 each list rather than by the raw scores. The merge runs in the app, not in PostgreSQL, because
 PostgreSQL has no Czech text-search configuration.
 
+Each list gives its first twelve passages to the merge, and a place in the word list counts a
+quarter more than the same place in the meaning list. Both were measured on 35 and 37 questions.
+The right document is among the three passages for 91% of the first set instead of 83%, and for 89%
+of the second, as before. The answers were no worse. More candidates alone, another weight alone, or
+a limit on passages from one document did not help both sets.
+
 Most documents are in English, so a word search for a Czech question finds nothing. A Czech question
 is therefore translated into English before the search, by a model at temperature 0. The request
 says that the text is Czech, because the model otherwise can read "chyba" (an error) as the Polish
@@ -118,13 +124,14 @@ is "Confidence", not "reliability". A question with such a label goes to the tra
 with the English name. On a held-out set of 37 questions, translation by a small local model raised
 the share of Czech questions with the right passage among the first five from 80% to 95%. That small
 model has no host in the EU, so the deployed services translate with `Qwen3.5-9B` instead, and with
-it the share is 85%. English questions gained nothing from translation, so they skip it and save
+it the share is 95%. English questions gained nothing from translation, so they skip it and save
 almost half a second.
 
-The search returns three passages. With the small local translator, three passages held the right
-one for 92% of the held-out questions, against 97% for five. With the deployed translator, the same
-measurement gives 89% for three passages and 92% for five. Giving the model five passages did not
-make its answers more complete. It only added claims that the passages do not support.
+The search returns three passages. In an earlier measurement, with five candidates a ranking on an
+older set of documents, the small local translator put the right one among three passages for 92% of
+the held-out questions, against 97% for five. With the deployed translator, the present search gives
+89% for three passages and 97% for five. Giving the model five passages did not make its answers
+more complete. It only added claims that the passages do not support.
 
 Two common additions were measured and left out:
 
@@ -650,7 +657,10 @@ accepting a change written down before the run.
 - **Search** was tuned on 15 development questions and confirmed on 37 held-out questions, 17 in
   English and 20 in Czech, written without seeing any search results. A setup chosen as the best of
   hundreds on 15 questions can be among the worst on new ones, and one was. Defaults are therefore
-  never picked on the development set alone.
+  never picked on the development set alone. The golden set has since grown to 35 questions, 15 of
+  which are also in the held-out set. The last change, to the number of candidates and the word
+  weight, was chosen as the middle of a range of settings that give the same result, not as the best
+  one.
 - **Answers** were confirmed once on a sealed set of 80 questions, 42 in English and 38 in Czech,
   60 about the documents and 20 about a project. The set stayed locked until the rule was written,
   and nothing was tuned on it afterwards.

@@ -85,12 +85,14 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    `ASSISTANT_RETRIEVAL_K` passages. It scores hit@1/3/5, MRR and nDCG@5 for that collection
    against the golden set (`scripts/assistant/golden_set.jsonl` by default; point `--golden-set` at
    another file to use a different one). The flags `--mode`, `--query-transform`, `--k`,
-   `--candidates`, `--rerank` and `--no-rerank` try another search, and each replaces only what it
-   names. The model gets the first k passages. hit@5 and nDCG@5 look at the first five of the same
+   `--candidates`, `--word-weight`, `--rerank` and `--no-rerank` try another search, and each
+   replaces only what it names. By default each ranking gives the merge 12 passages and the word
+   ranking weighs 1.25 against 1; `--candidates 3 --word-weight 1` is the search as it was before.
+   The model gets the first k passages. hit@5 and nDCG@5 look at the first five of the same
    merged list, built from the same number of passages per ranking (`candidates`), and MRR is over
-   that list too. A hybrid or reranked list built from fewer than five passages a ranking can be
+   that list too. With `--candidates` below five a hybrid or reranked list can be
    shorter than five. The default search translates the question, so the run needs the chat server
-   as well. Every report records `mode`, `rerank`, `query_transform`, `k`, `candidates`,
+   as well. Every report records `mode`, `rerank`, `query_transform`, `k`, `candidates`, `word_weight`,
    `query_model` (the translating model, `null` without a transform) and the collection's
    `app_version` and `corpus_version` from the `assistant_collections` registry, and is written to
    `supplementary/assistant-eval/<collection>-<timestamp>.json`. Under `translate_en`, English
