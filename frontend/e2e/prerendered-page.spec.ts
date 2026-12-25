@@ -28,10 +28,12 @@ test.describe('Without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
 
   test('every prerendered page shows all of its text', async ({ page }) => {
-    const pages = globSync('**/index.html', { cwd: app.dist }).map((file) => `/${path.posix.dirname(file)}`.replace('/.', '/'));
-    expect(pages.length).toBeGreaterThanOrEqual(10);
+    const english = globSync('**/index.html', { cwd: app.dist }).map((file) => `/${path.posix.dirname(file)}`.replace('/.', '/'));
+    const czech = globSync('**/index.cs.html', { cwd: app.dist }).map((file) => `/${file}`);
+    expect(english.length).toBeGreaterThanOrEqual(10);
+    expect(czech).toHaveLength(english.length);
 
-    for (const address of [...pages, '/nowhere']) {
+    for (const address of [...english, ...czech, '/nowhere']) {
       await page.goto(`${app.origin}${address}`);
       const hidden = await page.locator('main').evaluate((main) =>
         [main, ...main.querySelectorAll('*')]

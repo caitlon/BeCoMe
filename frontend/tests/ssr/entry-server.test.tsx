@@ -5,10 +5,10 @@ import { publicRoutes, publicRouteMeta } from '@/seo/publicRoutes';
 
 // Each render gets a fresh module graph, as a separate prerender process would have, so a
 // route's output cannot depend on which routes ran before it.
-async function renderRoute(url: string): Promise<string> {
+async function renderRoute(url: string, language?: 'en' | 'cs'): Promise<string> {
   vi.resetModules();
   const { render } = await import('@/entry-server');
-  return render(url);
+  return render(url, language);
 }
 
 // Parses the server HTML in a separate happy-dom window, so the test file itself stays DOM-free.
@@ -47,6 +47,35 @@ describe('entry-server render', () => {
     expect(heading(html)).toContain(expected);
     // PageLoader is the Suspense fallback of the routed page: its spinner must not stand in for it.
     expect(html).not.toContain('animate-spin');
+  });
+
+  it('renders a page in Czech, and the next one in English again', async () => {
+    vi.resetModules();
+    const { render, pageMeta } = await import('@/entry-server');
+
+    expect(heading(await render('/about', 'cs'))).toBe('O metodě BeCoMe');
+    expect(await pageMeta('/about', 'cs')).toEqual({
+      title: 'O metodě - BeCoMe',
+      description: expect.stringContaining('metod'),
+      skipLink: 'Přejít k hlavnímu obsahu',
+    });
+    expect(heading(await render('/about', 'en'))).toBe('About BeCoMe');
+    expect((await pageMeta('/about')).title).toBe('About the Method - BeCoMe');
+  });
+
+  it('refuses to render a Czech page without the Czech texts', async () => {
+    vi.resetModules();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.doMock('@/i18n/cs', () => {
+      throw new Error('gone');
+    });
+    try {
+      const { render } = await import('@/entry-server');
+      await expect(render('/about', 'cs')).rejects.toThrow('The texts of "cs" did not load');
+    } finally {
+      vi.doUnmock('@/i18n/cs');
+      vi.restoreAllMocks();
+    }
   });
 
   it('renders every public route', async () => {
@@ -198,9 +227,10 @@ describe('entry-server 404 page', () => {
     vi.stubGlobal('navigator', { language: 'cs-CZ', languages: ['cs-CZ', 'cs'] });
     const { notFoundMeta } = await import('@/entry-server');
 
-    expect(notFoundMeta()).toEqual({
+    expect(await notFoundMeta()).toEqual({
       title: 'Page Not Found - BeCoMe',
       description: 'The requested page could not be found.',
+      skipLink: 'Skip to main content',
     });
   });
 });
