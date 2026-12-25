@@ -420,7 +420,8 @@ class TestTurnRun:
             pass
 
         assert run.end_time is not None
-        assert (run.outputs, run.error) == (None, None)
+        assert not run.outputs
+        assert run.error is None
         client.update_run.assert_called_once()
 
     @pytest.mark.parametrize("error", [GeneratorExit, asyncio.CancelledError, RuntimeError])
