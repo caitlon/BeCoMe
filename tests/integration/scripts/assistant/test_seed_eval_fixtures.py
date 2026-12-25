@@ -185,6 +185,28 @@ class TestSeedFixtures:
         assert result["num_experts"] == expected.num_experts
         assert pendlers["name"] != projects["example"]["name"]
 
+    def test_each_result_carries_the_readings_of_its_numbers(self, session):
+        """
+        GIVEN an empty database
+        WHEN the fixtures are seeded
+        THEN each result has the agreement level of its max error, and only the pendlers
+            project, whose scale has no unit, has a verdict
+        """
+        outcome = seed.seed_fixtures(session, PASSWORD)
+
+        readings = {
+            p["key"]: (
+                p["result"]["likert_value"],
+                p["result"]["likert_decision"],
+                p["result"]["agreement_level"],
+            )
+            for p in outcome.payload["projects"]
+        }
+        assert readings == {
+            "example": (None, None, "moderate"),
+            "pendlers": (25, "Rather disagree", "moderate"),
+        }
+
     def test_second_run_changes_nothing(self, session):
         """
         GIVEN fixtures that were seeded once
