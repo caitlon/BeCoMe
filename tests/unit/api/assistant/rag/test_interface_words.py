@@ -131,12 +131,33 @@ class TestTranslationWithInterfaceWords:
         assert prompt.endswith(f"\n\n{question}")
 
     @pytest.mark.asyncio
-    async def test_a_question_without_such_a_word_gets_the_plain_request(self):
+    @pytest.mark.parametrize(
+        ("question", "start"),
+        [
+            pytest.param(
+                "Je chyba malá proto, že se experti shodují?",
+                "Translate the following Czech text to English. ",
+                id="czech",
+            ),
+            pytest.param(
+                "Jak pozvu experty?",
+                "Translate the following text to English. ",
+                id="too-short-to-tell",
+            ),
+            pytest.param(
+                "Wie lade ich Experten ein?",
+                "Translate the following text to English. ",
+                id="german",
+            ),
+        ],
+    )
+    async def test_a_question_without_such_a_word_gets_the_plain_request(self, question, start):
         """
-        GIVEN a Czech question with no word of the list
+        GIVEN a question with no word of the list
         WHEN it is translated for the search
-        THEN the prompt is the plain request and speaks of no interface
+        THEN the prompt is the plain request, speaks of no interface, and names Czech only for
+             a question recognised as Czech
         """
-        prompt = await _translation_prompt("Jak pozvu experty?")
+        prompt = await _translation_prompt(question)
 
-        assert prompt == DocsRetriever._TRANSLATE_PROMPT.format(query="Jak pozvu experty?")
+        assert prompt == f"{start}Reply with only the translation:\n\n{question}"

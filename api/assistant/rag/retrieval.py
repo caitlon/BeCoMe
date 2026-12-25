@@ -553,7 +553,8 @@ class DocsRetriever:
         return strip_think_block(str(response.content))
 
     _TRANSLATE_PROMPT = (
-        "Translate the following text to English. Reply with only the translation:\n\n{query}"
+        "Translate the following {language}text to English. "
+        "Reply with only the translation:\n\n{query}"
     )
     _TRANSLATE_WITH_NAMES_PROMPT = (
         "Translate the following text to English. It is a question about an app for group "
@@ -566,7 +567,9 @@ class DocsRetriever:
 
         A query that uses a word of the Czech interface whose English name is not its plain
         translation (:mod:`api.assistant.rag.interface_words`) goes with those names, because
-        the documents use them. Any other query goes with the plain request.
+        the documents use them. Any other query goes with the plain request, which names Czech
+        when :func:`question_language` recognises it: unnamed, a short word can be read as
+        another Slavic language's ("chyba", an error, is "perhaps" in Polish).
 
         :param query: The user's original query, in any language.
         :return: The model's English translation, or the original query if the
@@ -577,7 +580,8 @@ class DocsRetriever:
             names = ", ".join(f'"{word.czech}" is "{word.english}"' for word in words)
             prompt = self._TRANSLATE_WITH_NAMES_PROMPT.format(names=names, query=query)
         else:
-            prompt = self._TRANSLATE_PROMPT.format(query=query)
+            language = "Czech " if question_language(query) == "cs" else ""
+            prompt = self._TRANSLATE_PROMPT.format(language=language, query=query)
         translation = await self._ask_llm(prompt)
         return translation or query
 

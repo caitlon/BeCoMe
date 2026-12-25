@@ -109,8 +109,10 @@ each list rather than by the raw scores. The merge runs in the app, not in Postg
 PostgreSQL has no Czech text-search configuration.
 
 Most documents are in English, so a word search for a Czech question finds nothing. A Czech
-question is therefore translated into English before the search, by a model at temperature 0. A
-question that already reads as English is searched as written. Some labels of the Czech interface
+question is therefore translated into English before the search, by a model at temperature 0. The
+request says that the text is Czech when the question is recognised as such, because the model
+otherwise reads "chyba" (an error) as the Polish word for "perhaps". A question that already reads
+as English is searched as written. Some labels of the Czech interface
 have an English name that a plain translation misses: the badge "Spolehlivost" is "Confidence", not
 "reliability". A question with such a label goes to the translator together with the English name.
 On a held-out set of 37 questions, translation by a small local model raised the share of Czech
