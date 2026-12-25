@@ -15,7 +15,11 @@ from typing import Any
 
 import pypdf
 from langchain_core.documents import Document
-from pylatexenc.latex2text import LatexNodes2Text
+from pylatexenc.latex2text import (
+    LatexNodes2Text,
+    MacroTextSpec,
+    get_default_latex_context_db,
+)
 
 from api.assistant.errors import SetupError
 from api.assistant.rag.corpus import SNIPPET_INCLUDE, CorpusSource, is_excluded_public
@@ -181,19 +185,26 @@ def _load_pdf(source: CorpusSource) -> list[Document]:
 
 
 def _load_latex(source: CorpusSource) -> list[Document]:
-    """Convert a LaTeX chapter to plain text with pylatexenc's default macro handling.
+    """Convert a LaTeX chapter to plain text, leaving nothing in place of a picture.
 
     Unknown macros - biblatex's \\textcite/\\autocite, and this corpus's own custom
     environments and source-attribution commands among them - degrade to their
     mandatory argument's text rather than raising, which is enough fidelity for
     retrieval (verified directly against the real thesis chapters' constructs,
-    2026-09-14); no custom latex_context is registered.
+    2026-09-14). The one default this overrides is \\includegraphics, which would
+    leave a ``< g r a p h i c s >`` placeholder where the picture has no text.
 
     :param source: A CorpusSource with kind="latex".
     :return: A single Document with the extracted plain text.
     """
     raw = source.path.read_bytes()
-    text = LatexNodes2Text().latex_to_text(raw.decode("utf-8"))
+    context = get_default_latex_context_db()
+    context.add_context_category(
+        "pictures",
+        macros=[MacroTextSpec("includegraphics", simplify_repl="")],
+        prepend=True,
+    )
+    text = LatexNodes2Text(latex_context=context).latex_to_text(raw.decode("utf-8"))
     return [Document(page_content=text, metadata=_base_metadata(source, raw))]
 
 
