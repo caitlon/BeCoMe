@@ -243,7 +243,6 @@ export function useAssistantChat({
   // another conversation, where it would be sent as one of its own.
   const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
   const draft = drafts[storageKey] ?? "";
-  const hasUnsentText = Object.values(drafts).some((text) => text.trim() !== "");
   const updateDraft = useCallback(
     (update: (draft: string) => string) =>
       setDrafts((prev) => ({ ...prev, [storageKey]: update(prev[storageKey] ?? "") })),
@@ -398,7 +397,6 @@ export function useAssistantChat({
   return {
     messages,
     draft,
-    hasUnsentText,
     setDraft,
     takeDraftToGeneral,
     sendMessage,

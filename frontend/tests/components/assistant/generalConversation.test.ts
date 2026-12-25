@@ -126,16 +126,6 @@ describe('the unsent text', () => {
     expect(chat.current.draft).toBe('refused');
   });
 
-  it('is reported while it waits in any conversation, and blanks are not a text', () => {
-    const { chat, goTo, type } = openAt('p1');
-    type(' \n ');
-    expect(chat.current.hasUnsentText).toBe(false);
-
-    type('waiting');
-    goTo(null);
-    expect(chat.current).toMatchObject({ draft: '', hasUnsentText: true });
-  });
-
   it('is kept nowhere in the browser storage', () => {
     const { goTo, type } = openAt('p1');
     type('not sent');

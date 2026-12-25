@@ -231,7 +231,7 @@ The error screen with its reload button appears instead in these cases:
   for it to end. It can be a mutation, a download or a session refresh that is still running
   (`finishBeforeReload` in `src/lib/api.ts`), the check of a session that seems to have ended
   (`AuthContext`), an error message on screen (`Toaster`), or the assistant, when it is answering or
-  its open panel holds a typed question of any conversation. The last two stay on
+  its open panel holds a typed question. The last two stay on
   screen through a navigation and use `useReloadHold` (`src/lib/reload-hold.ts`). Any other part that
   outlives a page and holds unsaved input should do the same.
 

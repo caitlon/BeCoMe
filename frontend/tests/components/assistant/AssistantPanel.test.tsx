@@ -38,7 +38,6 @@ function makeChat(overrides: Record<string, unknown> = {}) {
   return {
     messages: [] as AssistantMessage[],
     draft: '',
-    hasUnsentText: false,
     setDraft: vi.fn(),
     takeDraftToGeneral: vi.fn(),
     sendMessage: vi.fn(),
@@ -239,7 +238,11 @@ describe('AssistantPanel', () => {
   });
 
   describe('reload hold', () => {
-    it('leaves a reload free when nothing is typed', () => {
+    it.each([
+      ['an empty draft', ''],
+      ['a draft of blanks only', '  \n '],
+    ])('leaves a reload free with %s', (_name, draft) => {
+      chat = makeChat({ draft });
       renderPanel();
 
       expect(isReloadHeld()).toBe(false);
@@ -249,7 +252,7 @@ describe('AssistantPanel', () => {
       ['holds', 'open', true],
       ['leaves free', 'closed', false],
     ])('%s a reload while a question is typed in a panel that is %s', (_verb, _state, open) => {
-      chat = makeChat({ hasUnsentText: true });
+      chat = makeChat({ draft: 'Why?' });
       renderPanel({ open });
 
       expect(isReloadHeld()).toBe(open);
@@ -263,7 +266,7 @@ describe('AssistantPanel', () => {
     });
 
     it('lets go of the reload when it unmounts', () => {
-      chat = makeChat({ hasUnsentText: true });
+      chat = makeChat({ draft: 'Why?' });
       const { unmount } = renderPanel();
       expect(isReloadHeld()).toBe(true);
 
