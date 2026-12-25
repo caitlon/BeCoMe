@@ -352,6 +352,37 @@ class TestOnlyTrackedFiles:
         with pytest.raises(SetupError, match="git is not installed"):
             build_manifest(repo_root=tmp_path, private_dirs=[])
 
+    def test_empty_listing_raises(self, tmp_path, monkeypatch):
+        """
+        GIVEN a tracked page and a GIT_INDEX_FILE that points elsewhere
+        WHEN build_manifest runs
+        THEN it raises SetupError instead of returning an empty public layer
+        """
+        # GIVEN
+        _touch(tmp_path / "docs" / "page.md")
+        track_files(tmp_path)
+        monkeypatch.setenv("GIT_INDEX_FILE", str(tmp_path / "no-index"))
+
+        # WHEN/THEN
+        with pytest.raises(SetupError, match="git lists no files"):
+            build_manifest(repo_root=tmp_path, private_dirs=[])
+
+    def test_non_ascii_file_name_is_listed(self, tmp_path):
+        """
+        GIVEN a tracked page whose name is not ASCII, which git quotes without -z
+        WHEN build_manifest runs
+        THEN the page is a source
+        """
+        # GIVEN
+        _touch(tmp_path / "docs" / "přehled.md")
+        track_files(tmp_path)
+
+        # WHEN
+        manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
+
+        # THEN
+        assert [source.path for source in manifest] == [tmp_path / "docs" / "přehled.md"]
+
 
 class TestI18nWalk:
     """build_manifest discovers the two targeted i18n JSON files in each locale."""
@@ -426,6 +457,7 @@ class TestLocalLayer:
     @pytest.fixture(autouse=True)
     def _checkout(self, tmp_path):
         """Make the repository root a git checkout: the public layer is listed from git."""
+        _touch(tmp_path / ".gitkeep")
         track_files(tmp_path)
 
     def test_no_manifest_means_no_local_sources(self, tmp_path):

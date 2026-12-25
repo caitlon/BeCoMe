@@ -52,7 +52,7 @@ has two layers.
 
 The **public layer** is in this repository: the pages of this documentation site, the root
 `README.md` and the READMEs of the examples, and the help and FAQ texts of the app in English and
-Czech. The assistant indexes only files that git tracks. Three engineering pages are left out on
+Czech. Of these, only files that git tracks are indexed. Three engineering pages are left out on
 purpose: the security posture, the environment setup, and the secrets runbook. They cover
 infrastructure and security detail rather than the method or the app, and two of them are not
 published on this site either. This page is not left out. The assistant can read it, and it can

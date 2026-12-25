@@ -95,7 +95,7 @@ def _tracked_files(repo_root: Path) -> set[Path]:
     :return: repo_root joined with each tracked path, a file since deleted from disk
         included.
     :raises SetupError: If git is not installed, repo_root is not the root of a git
-        checkout, or git cannot list its files.
+        checkout, or git cannot list its files or lists none.
     """
     git = shutil.which("git")
     if git is None:
@@ -112,7 +112,11 @@ def _tracked_files(repo_root: Path) -> set[Path]:
     )
     if result.returncode != 0:
         raise SetupError(f"git could not list the files of {repo_root}: {result.stderr.strip()}")
-    return {repo_root / name for name in result.stdout.split("\0") if name}
+    tracked = {repo_root / name for name in result.stdout.split("\0") if name}
+    # A stray GIT_INDEX_FILE lists nothing, and the build would drop the whole public layer.
+    if not tracked:
+        raise SetupError(f"git lists no files in {repo_root}")
+    return tracked
 
 
 def _docs_pages(repo_root: Path, tracked: set[Path]) -> list[Path]:
