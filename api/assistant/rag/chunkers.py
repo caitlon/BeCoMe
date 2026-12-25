@@ -4,6 +4,7 @@ A document is cut at its markdown headings, and a section longer than the config
 is cut further.
 """
 
+import re
 from dataclasses import dataclass
 
 from langchain_core.documents import Document
@@ -12,6 +13,11 @@ from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharac
 from api.assistant.errors import SetupError
 
 _HEADERS_TO_SPLIT_ON = [("#", "h1"), ("##", "h2"), ("###", "h3")]
+
+#: White space other than the line break. MarkdownHeaderTextSplitter drops every character
+#: that is not printable, a no-break space or a tab among them, which would glue the words
+#: around it together, so each becomes a plain space first.
+_SPACE = re.compile(r"[^\S\n]")
 
 
 @dataclass(frozen=True)
@@ -71,7 +77,7 @@ def split(docs: list[Document], config: ChunkerConfig) -> list[Document]:
     )
     chunks = []
     for doc in docs:
-        for section in header_splitter.split_text(doc.page_content):
+        for section in header_splitter.split_text(_SPACE.sub(" ", doc.page_content)):
             heading_path = " > ".join(
                 part
                 for part in (doc.metadata["heading_path"], _heading_path(section.metadata))
