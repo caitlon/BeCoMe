@@ -28,7 +28,7 @@ Ekaterina Kuzmina is the controller. Each service below processes data on the co
 | Resend | Recipient address, subject and body of verification and password-reset emails, so the links too | Mail is sent from AWS `eu-west-1` (Ireland). Resend states that it stores all account data, including email metadata, logs and API records, in the United States whatever the sending region. | The bounce (MX) record of the sending subdomain points to `feedback-smtp.eu-west-1.amazonses.com`, which follows the domain's sending region. The region setting itself could not be read through the API. Resend documentation for the storage location. | Processor |
 | Sentry | Crash reports from the browser and the server, and about one server request in ten as a performance trace | EU region, Frankfurt, Germany. Data is kept for 30 days, which comes with the free Developer plan. | The organization's region URL is `de.sentry.io` and the DSN ingest host is in the `de` region. Sentry documentation maps the EU region to Frankfurt. The plan and its retention were read through the Sentry API on 2 November 2026. | Processor |
 | Better Stack | Server logs, including IP addresses | EU data region `eu-central-1a`. Logs are kept for 3 days. | Source settings read through the Better Stack API | Processor |
-| LangSmith (LangChain, Inc., a US company) | Assistant traces, only of questions asked with no project open: the question, the history, the documents found, the model calls and the answer | EU, GCP `europe-west4` (Netherlands). Traces are kept for 14 days. | The backend uses `eu.api.smith.langchain.com`, and its configuration refuses any other host on a deployed service. The trace tier `shortlived` is 14 days, read through the API. LangSmith documentation maps the EU instance to GCP `europe-west4`. Sign-in data for the EU instance sits in AWS `eu-central-1` (Germany). | Processor |
+| LangSmith (LangChain, Inc., a US company) | Assistant traces, only of questions sent while the panel is set to "Method and app": the question, the history, the documents found, the model calls and the answer | EU, GCP `europe-west4` (Netherlands). Traces are kept for 14 days. | The backend uses `eu.api.smith.langchain.com`, and its configuration refuses any other host on a deployed service. The trace tier `shortlived` is 14 days, read through the API. LangSmith documentation maps the EU instance to GCP `europe-west4`. Sign-in data for the EU instance sits in AWS `eu-central-1` (Germany). | Processor |
 
 Profile photos are stored in a private storage bucket at Railway, in Amsterdam, without their
 embedded metadata. A page loads them through the application's API and never from the bucket itself.
@@ -54,18 +54,20 @@ privacy notice says the same.
 
 ## Assistant traces and the name mask
 
-A question is recorded as a trace in LangSmith only when no project is open. With a project open,
-no trace of the turn is made: not of the question, the history, the documents found, the project's
+A question is recorded as a trace in LangSmith only when the assistant panel is set to "Method and
+app", which the top of the panel shows. On a project's page the panel can be set to either. While it
+is set to a project, no trace of the turn is made: not of the question, the history, the documents found, the project's
 data, the model's calls or the answer. The same holds for a turn that fails or is cancelled. The
 assistant's modes with tools, which are off on every deploy, record nothing either way, because a
 tool may read a project at any moment. The rule leans on the chat panel, which keeps one
-conversation per project and one for the general window, so the history of a question asked with no
-project open holds nothing from a project's conversation.
+conversation per project and one for the general window, so the history of a general
+question holds nothing from a project's conversation.
 
 A recorded trace holds the question, the history, the documents found, the model calls and the
-answer. A name somebody types into such a question is recorded.
+answer, or the error of a turn that failed. A name, or
+anything else about a project, that somebody types into such a question is recorded.
 
-Before 25 December 2026, turns about a project were recorded too, and a name mask replaced the
+Earlier, turns about a project were recorded too, and a name mask replaced the
 experts' names and positions that it recognised with labels such as `Expert 1`. Those traces are
 deleted after 14 days.
 

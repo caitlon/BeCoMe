@@ -87,7 +87,7 @@ the result page.
 ## What is kept
 
 The conversation lives in your browser tab. It is not saved to your account or on the server, apart
-from the 14-day trace record of a question asked with no project open, which
+from the 14-day trace record of a question sent while the panel is set to "Method and app", which
 [What the assistant sends](security.md#what-the-assistant-sends) describes. Signing out erases it,
 in this tab or in any other tab of the same browser, and leaving or
 deleting a project erases that project's conversation. Reloading the tab keeps it. Closing the tab
