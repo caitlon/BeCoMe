@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import { isHydrating, setHydrating, shouldHydrate } from '@/lib/hydration';
 
 describe('hydration flag', () => {
@@ -25,8 +25,24 @@ describe('shouldHydrate', () => {
     return root;
   }
 
-  it('hydrates prerendered content for an English visitor on the route it was rendered for', () => {
-    expect(shouldHydrate(rootWith('<main>About</main>', '/about'), 'en', '/about')).toBe(true);
+  beforeEach(() => {
+    document.documentElement.dataset.pageLanguage = 'en';
+  });
+  afterEach(() => {
+    delete document.documentElement.dataset.pageLanguage;
+  });
+
+  it.each([
+    ['en', 'en', true],
+    ['cs', 'cs', true],
+    ['en', 'cs', false],
+    ['cs', 'en', false],
+    [undefined, 'en', false],
+  ] as const)('on a page written in %s for a reader of %s: %s', (page, reader, expected) => {
+    if (page) document.documentElement.dataset.pageLanguage = page;
+    else delete document.documentElement.dataset.pageLanguage;
+
+    expect(shouldHydrate(rootWith('<main>About</main>', '/about'), reader, '/about')).toBe(expected);
   });
 
   it('ignores a trailing slash in the location, since nginx serves /about/ the same page', () => {
@@ -44,10 +60,6 @@ describe('shouldHydrate', () => {
   it('mounts fresh for the 404 page, which carries no route, whatever the location', () => {
     expect(shouldHydrate(rootWith('<main>404</main>'), 'en', '/whatever')).toBe(false);
     expect(shouldHydrate(rootWith('<main>404</main>'), 'en', '/')).toBe(false);
-  });
-
-  it('mounts fresh for a Czech visitor, whatever the root holds', () => {
-    expect(shouldHydrate(rootWith('<main>About</main>', '/about'), 'cs', '/about')).toBe(false);
   });
 
   it('mounts fresh when the root is empty, the shell behind a login', () => {

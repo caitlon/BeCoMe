@@ -3,7 +3,7 @@ import type { SupportedLanguage } from "@/i18n";
 /**
  * Whether this page load started from server-rendered HTML that React hydrates.
  *
- * The prerendered pages are English, signed out and in the default theme, so a
+ * The prerendered pages are signed out and in the default theme, so a
  * component that reads browser state (a stored theme, the system colour scheme)
  * must start from what the server saw while this is true, then correct itself
  * inside startTransition. mountApp sets the flag right before
@@ -21,8 +21,8 @@ export function setHydrating(value: boolean): void {
 }
 
 /**
- * Whether the app mounted over a page from the server, which React hydrates or, for a Czech visitor
- * and on the 404 page, replaces. The first page is then shown at rest, because an entrance would
+ * Whether the app mounted over a page from the server, which React hydrates or, when it is in another
+ * language and on the 404 page, replaces. The first page is then shown at rest, because an entrance would
  * hide what may be on the screen already and bring it in again.
  */
 let overServerPage = false;
@@ -37,9 +37,10 @@ export function setOverServerPage(value: boolean): void {
 
 /**
  * Whether mountApp should hydrate the root element instead of mounting a fresh
- * tree. Only English visitors hydrate: the prerendered HTML is English, so a
- * Czech visitor would get a language mismatch, and a fresh render replaces it
- * instead, as a rule before it has been shown (index.html hides it for them).
+ * tree. The page has to be in the language that the app starts in
+ * (`data-page-language` on <html>, which prerender.mjs writes). A visitor whose
+ * language differs would get a mismatch, so a fresh render replaces it instead, as a
+ * rule before it has been shown (index.html hides it for them).
  *
  * The root also has to carry the route it was rendered for (`data-route`, which
  * prerender.mjs writes) and that route has to be the one the browser is on. nginx
@@ -58,7 +59,7 @@ export function shouldHydrate(
 ): boolean {
   return (
     rootElement.childElementCount > 0 &&
-    language === "en" &&
+    language === rootElement.ownerDocument.documentElement.dataset.pageLanguage &&
     rootElement.dataset.route === withoutTrailingSlash(pathname)
   );
 }

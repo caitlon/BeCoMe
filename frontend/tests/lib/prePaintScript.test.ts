@@ -4,6 +4,8 @@ import { runInlineScript } from "@tests/support/inline-script";
 interface Browser {
   readonly theme?: string | null;
   readonly language?: string | null;
+  /** The language the server wrote the page in, when it is one of its pages. */
+  readonly page?: "en" | "cs";
   readonly darkOs?: boolean;
   readonly navigatorLanguages?: readonly string[];
   readonly navigatorLanguage?: string;
@@ -15,6 +17,7 @@ interface Browser {
 function run({
   theme = null,
   language = null,
+  page,
   darkOs = false,
   navigatorLanguages = ["en-US"],
   navigatorLanguage = navigatorLanguages[0],
@@ -41,6 +44,7 @@ function run({
     language: navigatorLanguage,
   });
 
+  if (page) document.documentElement.dataset.pageLanguage = page;
   runInlineScript();
 
   return [...document.documentElement.classList];
@@ -51,6 +55,7 @@ describe("pre-paint script in index.html", () => {
     vi.unstubAllGlobals();
     document.documentElement.className = "";
     delete document.documentElement.dataset.czechTexts;
+    delete document.documentElement.dataset.pageLanguage;
     document.head.innerHTML = "";
   });
 
@@ -72,6 +77,28 @@ describe("pre-paint script in index.html", () => {
 
     expect(preloads()).toEqual([]);
   });
+
+  // What decides is the earlier choice, then the page, then the browser's list.
+  it.each([
+    { page: "cs", stored: null, browser: ["cs-CZ"], hidden: false, texts: true },
+    { page: "cs", stored: null, browser: ["en-US"], hidden: false, texts: true },
+    { page: "cs", stored: "cs", browser: ["en-US"], hidden: false, texts: true },
+    { page: "cs", stored: "en", browser: ["cs-CZ"], hidden: true, texts: false },
+    { page: "en", stored: null, browser: ["en-US"], hidden: false, texts: false },
+    { page: "en", stored: null, browser: ["cs-CZ"], hidden: false, texts: false },
+    { page: "en", stored: "en", browser: ["cs-CZ"], hidden: false, texts: false },
+    { page: "en", stored: "cs", browser: ["en-US"], hidden: true, texts: true },
+  ] as const)(
+    "on a page in $page, with $stored stored and $browser: hidden $hidden, Czech texts $texts",
+    ({ page, stored, browser, hidden, texts }) => {
+      document.documentElement.dataset.czechTexts = "/assets/cs-1.js";
+
+      const classes = run({ page, language: stored, navigatorLanguages: browser });
+
+      expect(classes.includes("lang-pending")).toBe(hidden);
+      expect(preloads()).toEqual(texts ? ["/assets/cs-1.js"] : []);
+    },
+  );
 
   it("asks for nothing on a page without the address, as the dev server's is", () => {
     expect(run({ language: "cs" })).toContain("lang-pending");

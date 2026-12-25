@@ -842,8 +842,8 @@ the browser drops the request before it reaches the origin and nothing appears i
 Its `script-src` also allows exactly one inline script, by its sha256 hash and never with
 `'unsafe-inline'`: the pre-paint script in `frontend/index.html`, which sets the theme class
 and a language flag on `<html>` before first paint. It reads two `localStorage` keys
-(`become-theme`, `become-language`) and the browser's language list, and takes no input from
-the URL. It also keeps the last click on a button that comes before the app, in memory only, and the app
+(`become-theme`, `become-language`), the language that the build wrote on the page and the browser's
+language list, and takes no input from the URL. It also keeps the last click on a button that comes before the app, in memory only, and the app
 then makes that click again. Changing one byte of it changes the hash, and the same test fails until `nginx.conf`
 carries the new one.
 

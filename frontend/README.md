@@ -149,7 +149,7 @@ name one. A lazy chunk inside a page is not followed: it brings its texts itself
 Czech is a chunk of its own that a backend plugin of i18next (`src/i18n/index.ts`) loads for a Czech
 visitor before the first render, and on a switch. `i18n.changeLanguage("cs")` waits for it, so the page
 changes from complete English to complete Czech. When the chunk does not load, or takes longer
-than five seconds, the page is English in every way (its texts, its dates, `lang` and `i18n.language`),
+than five seconds where the visitor has no Czech page to read meanwhile, the page is English in every way (its texts, its dates, `lang` and `i18n.language`),
 the choice stays stored, `LanguageRetry` asks again on the next page, and the switcher says what happened.
 
 Both locales must carry the same keys. `tests/i18n/key-parity.test.ts` compares the key set of
@@ -161,9 +161,10 @@ called with `t("key", { count })`. English carries `_one` and `_other`, Czech `_
 parity test folds the suffixes into one key before it compares the locales, and checks that every
 group has exactly the categories of its language.
 
-The language is taken from `localStorage` under the key `become-language`, then from the
-browser's language list, and falls back to English. A choice made with the language switcher
-is stored under the same key. Only `en` and `cs` are supported, and a regional tag such as
+The language is taken from `localStorage` under the key `become-language`, then from the page itself
+when the server wrote it in a language (`data-page-language`), then from the browser's language list,
+and falls back to English. Only a choice made with the language switcher is stored, under the same
+key (`chooseLanguage`). Only `en` and `cs` are supported, and a regional tag such as
 `cs-CZ` resolves to Czech. The `lang` attribute of `<html>` follows the interface language.
 
 The three calls that send a localised email, `register`, `resendVerification` and
@@ -359,11 +360,13 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   there instead of shipping as a 404. The allowlist is case-sensitive, so `/Login` is a 404 for nginx,
   but the browser mounts fresh over the 404 page and the router, which ignores case, shows the page.
 - `src/lib/mount.ts`, called from `src/main.tsx`, hydrates when `#root` has prerendered content, the
-  page is in English and `data-route` equals the current path (a trailing slash ignored),
+  page is in the language of the app and `data-route` equals the current path (a trailing slash ignored),
   and mounts a fresh tree otherwise. The 404 page is served at any unknown address, such as
   `/case-study/unknown`, which the router renders differently, so it has no `data-route` and always
-  mounts fresh. A Czech visitor gets a fresh render, and the pre-paint script
-  keeps `#root` hidden until `RevealOnCommit` clears `lang-pending` after the first commit.
+  mounts fresh. So does a page in another language than the reader's: the pre-paint script
+  keeps `#root` hidden then, until `RevealOnCommit` clears `lang-pending` after the first commit. The
+  app over a Czech page starts once the Czech texts are there. When they do not load, the app is English
+  and takes the place of the page in one frame.
 - `src/lib/hydration.ts` holds a flag `mountApp` sets right before `hydrateRoot` and never
   clears: it says this page load started from server HTML. While it is set, the first render must
   match the server's HTML: `ThemeProvider` starts from its default theme
@@ -379,9 +382,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   again once React holds the page. On a page that React draws anew, a click on the language button is
   left out when the page is in the wanted language by then. A link needs no help, because the browser follows it by itself.
 - A small inline script in `index.html` runs before first paint. It adds the stored (or system) theme
-  class to `<html>` and, for Czech visitors, a `lang-pending` class that `index.css` uses to hide `#root`
-  until React has committed its first render (`RevealOnCommit` removes it; a CSS animation reveals the
-  page after three seconds if the bundle never loads). For those visitors it also starts the download of
+  class to `<html>` and, when the page is not in the reader's language, a `lang-pending` class that
+  `index.css` uses to hide `#root` until React has committed its first render (`RevealOnCommit` removes
+  it; a CSS animation reveals the page after three seconds if the bundle never loads). For Czech readers it also starts the download of
   the Czech texts, whose address `scripts/prerender.mjs` writes on `<html>` as `data-czech-texts`, so
   they arrive together with the app and not after it. `nginx.conf` allows the script by its sha256
   hash, so editing the script means updating the hash there; `tests/integration/test_frontend_csp.py`

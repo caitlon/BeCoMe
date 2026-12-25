@@ -28,6 +28,6 @@ const tree = (
   </StrictMode>
 );
 
-// A Czech visitor waits for the texts, so the first thing they see is Czech. When the texts did not
-// load, the page is English, and the prerendered HTML can be hydrated.
+// The app of a Czech visitor waits for its texts, so that it starts in Czech over a Czech page. When they
+// did not load, it is English, and draws the page anew.
 void i18nReady.then(() => mountApp(rootElement, tree, toSupportedLanguage(i18n.language), preloadPage));
