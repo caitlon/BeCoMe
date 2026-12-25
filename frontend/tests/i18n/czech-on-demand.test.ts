@@ -238,6 +238,24 @@ describe('the Czech texts', () => {
     }
   });
 
+  it('that take too long for a switch on a page that came in Czech are given up like on any other', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.doMock('@/i18n/cs', () => new Promise(() => {}));
+      const { i18n, i18nReady } = await start({ stored: 'en', page: 'cs' });
+      await i18nReady;
+      const switched = vi.fn();
+      void i18n.changeLanguage('cs').then(switched);
+
+      await vi.advanceTimersByTimeAsync(5_100);
+
+      expect(switched).toHaveBeenCalled();
+      expect(i18n.resolvedLanguage).toBe('en');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('that did not load leave a Czech page to the English app, and come with the next try', async () => {
     chunk.gone = true;
     const { i18n, i18nReady, retryLanguage } = await start({ page: 'cs' });

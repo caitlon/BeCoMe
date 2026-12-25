@@ -36,7 +36,7 @@ const namespaces: (keyof CzechTexts)[] = [
 ];
 
 /** The language the server wrote this page in. The app shell and the 404 page say none: they are for everybody. */
-export function pageLanguage(): string | undefined {
+function pageLanguage(): string | undefined {
   return typeof document === "undefined" ? undefined : document.documentElement.dataset.pageLanguage;
 }
 
@@ -47,8 +47,8 @@ let czech: Promise<CzechTexts> | null = null;
 let failureReported = false;
 
 async function inTime<T>(download: Promise<T>): Promise<T> {
-  // On a Czech page the visitor has it all to read, so the app may take as long as it needs.
-  if (pageLanguage() === "cs") return download;
+  // While a Czech page is on the screen the visitor has it all to read, so the app may take as long as it needs.
+  if (typeof document !== "undefined" && document.documentElement.lang === "cs") return download;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLate = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => reject(new Error("The Czech texts took too long")), CZECH_TIMEOUT_MS);
@@ -121,7 +121,7 @@ export const i18nReady = i18n
     // All at once, since they are one file. i18next reads ten at a time by default, and the rest,
     // read after the first ten had failed, could arrive and leave the page half Czech.
     maxParallelReads: namespaces.length,
-    // No try of its own: until the callback is called, a Czech visitor sees an empty page.
+    // No try of its own: until the callback is called, a Czech visitor has a page that does not answer, or none.
     maxRetries: 0,
     // "cs-CZ" asks for the texts of "cs" alone.
     load: "languageOnly",
