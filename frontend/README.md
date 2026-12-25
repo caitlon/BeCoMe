@@ -354,11 +354,15 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   page and the app routes set no `add_header` of their own, so they get the server-level security
   headers; the asset location repeats them, because a location with its own `add_header` stops
   inheriting.
-- nginx also chooses the language of a public page, by the first of the two languages in
-  `Accept-Language`. A crawler sends none and gets English. The answer names the header in `Vary`. The two
-  files of a page have dates one second apart in the image (`Dockerfile`), so a browser is never told that its copy in the other
-  language still holds. When a person has chosen another language than the page came in, the app draws the page anew.
-  `tests/shared/reader_languages.json` lists what browsers send, and both nginx
+- nginx also chooses the language of a public page: by the cookie `become_language`, then by the first
+  of the two languages in `Accept-Language`, then English. A crawler sends neither and gets English.
+  The answer names both headers in `Vary`. The two files of a page have dates one second apart in the
+  image (`Dockerfile`), so a browser is never told that its copy in the other language still holds.
+  The language switcher writes the cookie, which ends with the browser session. The choice itself
+  stays in `localStorage`. When it differs from the first page of a later session, the app draws that
+  page anew and writes the cookie again. A visitor with nothing in `localStorage` gets no cookie for
+  looking at a page. An earlier build may have stored a detected language there, and that counts as a
+  choice. `tests/shared/reader_languages.json` lists what browsers send, and both nginx
   (`check-prerender.sh --docker`) and the inline script of `index.html` are held to it.
 - `tests/seo/routes-in-nginx.test.ts` reads the `<Route path>` values from `src/App.tsx` and the
   allowlist from `nginx.conf`. Each route must be either in `publicRoutes` or in the allowlist, never
@@ -407,7 +411,7 @@ with no redirect, the security headers, `no-cache` and the right page (the shell
 routes). It then fetches `/no-such-page` and `/case-study/unknown`, expecting status 404 with the
 not-found page and the security headers, and `/assets/missing.js` and `/projects/x.js`, expecting
 404 with the security headers and no app shell. It asks for `/about` once for every list of
-languages, expecting the page in the right one and `Vary`, and once more with the date of an English
+languages and for the cookie, expecting the page in the right one and `Vary`, and once more with the date of an English
 copy, expecting 304 for an English reader and the page for a Czech one. The script reads the app
 routes from the allowlist line in `nginx.conf`, so a route added there is fetched too, and stops
 with an error when it cannot read that line. CI runs both after the frontend build.

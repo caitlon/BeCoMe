@@ -28,13 +28,14 @@
   },
   "cookies": {
     "heading": "Soubory cookie",
-    "intro": "Nastavují se tři soubory cookie, všechny až po přihlášení a všechny nezbytné pro fungování služby:",
+    "intro": "Po přihlášení se nastavují tři soubory cookie, všechny nezbytné pro fungování služby, a čtvrtý jen tehdy, když si zvolíte jazyk nebo když si ho váš prohlížeč pamatuje z dřívější návštěvy:",
     "items": [
       "__Host-access_token vás udržuje přihlášené. Platí 15 minut.",
       "__Secure-refresh_token obnovuje relaci, aniž by se znovu ptal na heslo. Platí 7 dní a odesílá se pouze na přihlašovací cesty.",
-      "__Host-csrf_token chrání formuláře před podvržením požadavku z cizího webu."
+      "__Host-csrf_token chrání formuláře před podvržením požadavku z cizího webu.",
+      "become_language uchovává tento jazyk, aby vám server posílal stránky v něm. Platí do konce relace prohlížeče a prohlížeč, který obnovuje svá okna, ho může uchovat déle."
     ],
-    "outro": "Všechny tři jsou nezbytně nutné pro službu, kterou jste si výslovně vyžádali, a pravidla ePrivacy proto pro ně nevyžadují souhlas a žádná lišta se nezobrazuje. Formuláře pro přihlášení, registraci a obnovu hesla navíc načítají widget Cloudflare pro kontrolu robotů, který běží v rámu z challenges.cloudflare.com a může si podle podmínek Cloudflare ukládat vlastní data; jde o bezpečnostní opatření, nikoli o sledování. Volba jazyka a motivu se pamatuje v místním úložišti prohlížeče pod klíči become-language a become-theme a do vašeho účtu se neukládá. S požadavkem se odesílá jen tam, kde na ní závisí výsledek: jazyk u e-mailů, které vám posíláme, a u vašeho ukázkového projektu, obojí u zprávy, kterou exportujete."
+    "outro": "První tři jsou nezbytně nutné pro službu, kterou jste si výslovně vyžádali, a čtvrtý jen uchovává jazyk, ve kterém čtete, a pravidla ePrivacy proto pro ně nevyžadují souhlas a žádná lišta se nezobrazuje. Formuláře pro přihlášení, registraci a obnovu hesla navíc načítají widget Cloudflare pro kontrolu robotů, který běží v rámu z challenges.cloudflare.com a může si podle podmínek Cloudflare ukládat vlastní data; jde o bezpečnostní opatření, nikoli o sledování. Volba jazyka a motivu se pamatuje v místním úložišti prohlížeče pod klíči become-language a become-theme a do vašeho účtu se neukládá. Kromě souboru cookie become_language se s požadavkem odesílá jen v těchto případech: jazyk u e-mailů, které vám posíláme, u vašeho ukázkového projektu a s otázkou pro asistenta, obojí u zprávy, kterou exportujete, a u widgetu pro kontrolu robotů."
   },
   "processors": {
     "heading": "Kdo další s údaji nakládá",

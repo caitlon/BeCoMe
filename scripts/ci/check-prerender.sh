@@ -30,8 +30,8 @@ set -euo pipefail
 # under an allowlisted prefix (/projects/x.js), and a real 404 for an allowlisted route, a project
 # id, a prerendered page and an asset path followed by a newline (/login%0A, /projects%0A,
 # /projects/abc%0A, /privacy%0A, /assets/missing.js%0A). A public page comes in the language of the
-# browser's list (tests/shared/reader_languages.json) and names the header in Vary; no other answer
-# does. The container and the image are removed
+# cookie, then of the browser's list (tests/shared/reader_languages.json), and names both in Vary;
+# no other answer does. The container and the image are removed
 # afterwards.
 #
 # Usage (after `cd frontend && npm run build`):
@@ -273,7 +273,7 @@ if [ "$DOCKER" = true ]; then
     fetch /about "$@"
     check_response "GET /about for $label" || return 0
     grep -qF "<html lang=\"$expected\" data-page-language=\"$expected\"" "$WORK/body" || problems="$problems language"
-    grep -qiE '^vary:.*accept-language' "$WORK/headers" || problems="$problems vary"
+    grep -qiE '^vary:.*cookie, accept-language' "$WORK/headers" || problems="$problems vary"
     if [ -n "$problems" ]; then fail "GET /about for $label:$problems"; else pass "GET /about for $label: $expected"; fi
   }
 
@@ -285,6 +285,10 @@ if [ "$DOCKER" = true ]; then
   while IFS=$'\t' read -r expected header; do
     check_language "$expected" "the list \"$header\"" -H "Accept-Language: $header"
   done < "$WORK/readers.tsv"
+
+  check_language cs "the cookie cs in an English browser" -H "Accept-Language: en" -b "become_language=cs"
+  check_language en "the cookie en in a Czech browser" -H "Accept-Language: cs" -b "a=1; become_language=en"
+  check_language cs "a cookie with another value in a Czech browser" -H "Accept-Language: cs" -b "become_language=de"
 
   # A browser asks with the date of its copy: a copy in the same language still holds, and one in the
   # other language never does, although both files come from one build.
@@ -301,11 +305,11 @@ if [ "$DOCKER" = true ]; then
 
   for expected in "200 /login" "404 /no-such-page" "200 /sitemap.xml" "200 /healthz"; do
     request="${expected#* }"
-    fetch "$request" -H "Accept-Language: cs"
+    fetch "$request" -H "Accept-Language: cs" -b "become_language=cs"
     if [ "$STATUS" != "${expected% *}" ]; then
       fail "GET $request: expected ${expected% *}, got $STATUS"
-    elif grep -qi '^vary:.*accept-language' "$WORK/headers"; then
-      fail "GET $request: names Accept-Language in Vary, although it has one language for all"
+    elif grep -qiE '^vary:.*(cookie|accept-language)' "$WORK/headers"; then
+      fail "GET $request: names the cookie or the list in Vary, although it has one language for all"
     else
       pass "GET $request: the same for every language"
     fi

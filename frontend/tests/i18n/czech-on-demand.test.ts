@@ -29,6 +29,36 @@ async function start({ language = 'en-US', stored, page }: Visitor) {
   return { ...module, i18n: module.default };
 }
 
+describe('what the server is told at the start', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.resetModules();
+  });
+
+  afterEach(async () => {
+    document.cookie = 'become_language=; Path=/; Max-Age=-1';
+    vi.unstubAllGlobals();
+    localStorage.clear();
+    delete document.documentElement.dataset.pageLanguage;
+    const { default: i18n } = await import('@/i18n');
+    await i18n.changeLanguage('en');
+  });
+
+  it.each([
+    ['an earlier choice that the page does not have', { stored: 'cs', page: 'en' }, 'become_language=cs'],
+    ['an earlier choice of English on a Czech page', { stored: 'en', page: 'cs' }, 'become_language=en'],
+    ['nothing when the page is in the chosen language', { stored: 'cs', page: 'cs' }, ''],
+    ['nothing without a choice', { language: 'cs-CZ', page: 'cs' }, ''],
+    ['nothing without a choice, whatever the browser asks for', { language: 'cs-CZ', page: 'en' }, ''],
+    ['nothing on a page that is for everybody', { stored: 'cs' }, ''],
+  ] as const)('is %s', async (_what, visitor, cookie) => {
+    const { i18nReady } = await start(visitor);
+    await i18nReady;
+
+    expect(document.cookie).toBe(cookie);
+  });
+});
+
 describe('the Czech texts', () => {
   beforeEach(() => {
     chunk.asked = 0;

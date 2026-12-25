@@ -178,13 +178,24 @@ export function toSupportedLanguage(language: string): SupportedLanguage {
 /** The language a person asked for and does not have, because its texts did not load. */
 let missing: string | null = null;
 
+/**
+ * Tells the server which language a person has chosen, so that it sends their next page in it (nginx.conf).
+ * The server cannot see `localStorage`. The cookie goes to this host alone and ends with the browser
+ * session: the rules on cookies ask for no consent to one that remembers a language only so long.
+ */
+function tellServer(language: SupportedLanguage): void {
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `become_language=${language}; Path=/; SameSite=Lax${secure}`;
+}
+
 /** Switches the page to the language that a person picks, and keeps the choice for their next visit. */
 export async function chooseLanguage(language: SupportedLanguage): Promise<void> {
   try {
     localStorage.setItem(STORAGE_KEY, language);
   } catch {
-    // Storage blocked or full: the choice lasts for this page only.
+    // Storage blocked or full: the cookie below still tells the server.
   }
+  tellServer(language);
   await i18n.changeLanguage(language);
 }
 
@@ -226,6 +237,11 @@ i18n.on("languageChanged", (lng) => {
     applyDocumentLanguage(i18n.language);
   }
 });
+// Only what `localStorage` holds from an earlier session can differ from the page, and the server does not know
+// of it yet.
+const written = pageLanguage();
+if (written && toSupportedLanguage(i18n.language) !== written) tellServer(toSupportedLanguage(i18n.language));
+
 // While the texts of the language are on their way, the page stays as the server wrote it.
 /* v8 ignore next */
 if (typeof document !== "undefined" && toSupportedLanguage(i18n.language) === i18n.resolvedLanguage) {
