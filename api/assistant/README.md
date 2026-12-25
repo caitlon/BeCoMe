@@ -640,7 +640,7 @@ is logged at WARNING with the exception's class in `reason`.
 
 ### Tracing
 
-A chat turn is recorded in LangSmith only when it certainly holds nothing of a project. All of
+A chat turn is recorded in LangSmith only when it certainly reads nothing of a project. All of
 these have to hold, and they are checked before anything is recorded:
 
 - `ASSISTANT_LANGSMITH_ENABLED` is on;

@@ -677,7 +677,7 @@ expert's name and position in the opinions block, except for members who objecte
 everyone but themselves. The result block still includes their values in the aggregates (mean,
 median, best compromise, number of experts), so with a single objector their values follow from the
 aggregates and the visible rows; the prompt forbids the model to compute them. The missing row also
-shows other members who objected. Tracing records a chat turn only when it certainly holds nothing
+shows other members who objected. Tracing records a chat turn only when it certainly reads nothing
 of a project: the mode is `workflow`, and neither the request nor the turn's context names a
 project. For such a turn LangSmith gets the question, the history, the documents found, the model
 calls and the answer, a name typed into the question included. For every other turn no run is made,
