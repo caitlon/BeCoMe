@@ -61,8 +61,8 @@ wait a minute. When no wait time is known, the error says to try again later.
 **The assistant is busy.** It is already answering as many questions as it can, for you or for
 everyone. You can have two answers running at once, so when several tabs are open, wait for one to
 finish. Otherwise try again in a few minutes. There is also an hourly ceiling on all users together.
-Once it is reached, the assistant stays busy until that hour is over, and the message says in how
-many minutes. **Try again** appears once the wait has passed.
+Once it is reached, the assistant stays busy until that hour is over, and a wait of more than a
+minute is named in the message. **Try again** appears once the wait has passed.
 
 **The assistant is temporarily unavailable.** The model, or a service it needs, is not responding.
 Outside a project, the same message appears when the assistant is switched off on the server. Try

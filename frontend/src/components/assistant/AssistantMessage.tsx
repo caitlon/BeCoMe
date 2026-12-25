@@ -86,8 +86,9 @@ function FailureBlock({ cut, hasText, error, onRetry, notFound, projectScoped, a
   } else if (isBusy(error)) {
     const seconds = error?.retryAfter;
     title = t("message.errors.busy");
+    // The feed hands over the retry once the wait is over, and the minutes are then old news.
     hint =
-      seconds !== undefined && Number.isFinite(seconds) && seconds > 60
+      !onRetry && seconds !== undefined && Number.isFinite(seconds) && seconds > 60
         ? t("message.errors.busyHintMinutes", { minutes: Math.ceil(seconds / 60) })
         : t("message.errors.busyHint");
   } else if (error?.code === 503) {

@@ -354,6 +354,14 @@ describe('AssistantFeed', () => {
         vi.advanceTimersByTime(1);
       });
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(screen.queryByText(/ min\.$/)).not.toBeInTheDocument();
+    });
+
+    it('offers the retry at once for a server error that is not a busy answer, even with a wait', () => {
+      const error = { code: 503, detail: 'x', retryAfter: 120 };
+      renderFeed({ messages: [user('Q?'), failure(503, { createdAt: Date.now(), error })] });
+
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     });
 
     it('counts the wait from the turn, so a block restored after a reload is already open', () => {
