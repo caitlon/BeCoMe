@@ -668,6 +668,17 @@ describe('ProjectDetail - Opinion Form Validations', () => {
   });
 });
 
+/** Fills the empty opinion form of the rendered page with a valid opinion and saves it. */
+const saveOpinion = async () => {
+  const user = userEvent.setup();
+  const save = await screen.findByRole('button', { name: 'Save Opinion' });
+  await user.type(screen.getByLabelText('Position'), 'Manager');
+  await user.type(screen.getByLabelText(/lower/i), '20');
+  await user.type(screen.getByLabelText(/peak/i), '50');
+  await user.type(screen.getByLabelText(/upper/i), '80');
+  await user.click(save);
+};
+
 describe('ProjectDetail - Opinion Save', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -675,29 +686,10 @@ describe('ProjectDetail - Opinion Save', () => {
   });
 
   it('saves opinion successfully and shows success toast', async () => {
-    const user = userEvent.setup();
     mockApi.createOrUpdateOpinion.mockResolvedValue(undefined);
 
     render(<ProjectDetail />);
-
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Save Opinion' }).length).toBeGreaterThan(0);
-    });
-
-    const positionInputs = screen.getAllByLabelText('Position');
-    await user.type(positionInputs[0], 'Manager');
-
-    const lowerInputs = screen.getAllByLabelText(/lower/i);
-    await user.type(lowerInputs[0], '20');
-
-    const peakInputs = screen.getAllByLabelText(/peak/i);
-    await user.type(peakInputs[0], '50');
-
-    const upperInputs = screen.getAllByLabelText(/upper/i);
-    await user.type(upperInputs[0], '80');
-
-    const saveButtons = screen.getAllByRole('button', { name: 'Save Opinion' });
-    await user.click(saveButtons[0]);
+    await saveOpinion();
 
     await waitFor(() => {
       expect(mockApi.createOrUpdateOpinion).toHaveBeenCalledWith('project-1', {
@@ -711,29 +703,10 @@ describe('ProjectDetail - Opinion Save', () => {
   });
 
   it('shows generic error toast when save fails with non-Error', async () => {
-    const user = userEvent.setup();
     mockApi.createOrUpdateOpinion.mockRejectedValue('string error');
 
     render(<ProjectDetail />);
-
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Save Opinion' }).length).toBeGreaterThan(0);
-    });
-
-    const positionInputs = screen.getAllByLabelText('Position');
-    await user.type(positionInputs[0], 'Manager');
-
-    const lowerInputs = screen.getAllByLabelText(/lower/i);
-    await user.type(lowerInputs[0], '20');
-
-    const peakInputs = screen.getAllByLabelText(/peak/i);
-    await user.type(peakInputs[0], '50');
-
-    const upperInputs = screen.getAllByLabelText(/upper/i);
-    await user.type(upperInputs[0], '80');
-
-    const saveButtons = screen.getAllByRole('button', { name: 'Save Opinion' });
-    await user.click(saveButtons[0]);
+    await saveOpinion();
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith(
@@ -788,29 +761,10 @@ describe('ProjectDetail - Opinion Save', () => {
   });
 
   it('shows error toast when save fails with Error', async () => {
-    const user = userEvent.setup();
     mockApi.createOrUpdateOpinion.mockRejectedValue(new Error('Network error'));
 
     render(<ProjectDetail />);
-
-    await waitFor(() => {
-      expect(screen.getAllByRole('button', { name: 'Save Opinion' }).length).toBeGreaterThan(0);
-    });
-
-    const positionInputs = screen.getAllByLabelText('Position');
-    await user.type(positionInputs[0], 'Manager');
-
-    const lowerInputs = screen.getAllByLabelText(/lower/i);
-    await user.type(lowerInputs[0], '20');
-
-    const peakInputs = screen.getAllByLabelText(/peak/i);
-    await user.type(peakInputs[0], '50');
-
-    const upperInputs = screen.getAllByLabelText(/upper/i);
-    await user.type(upperInputs[0], '80');
-
-    const saveButtons = screen.getAllByRole('button', { name: 'Save Opinion' });
-    await user.click(saveButtons[0]);
+    await saveOpinion();
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith(
