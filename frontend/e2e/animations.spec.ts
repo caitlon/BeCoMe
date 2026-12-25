@@ -123,6 +123,6 @@ test('With reduced motion a page fades in without moving', async ({ page }) => {
 
   const states = await seen(page, 'About BeCoMe');
   expect(await fadedIn(page)).toContain('About BeCoMe');
-  // It is put where the entrance ends in the first frames, before it can be seen.
-  expect(new Set(states.filter(({ opacity }) => opacity > 0.2).map(({ top }) => top)).size).toBe(1);
+  // It is put where the entrance ends in one step; a slide would pass through the places between.
+  expect(new Set(states.map(({ top }) => top)).size).toBeLessThanOrEqual(2);
 });

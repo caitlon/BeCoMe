@@ -72,7 +72,7 @@ describe('the English texts of the pages', () => {
 
     // The first names the namespaces for i18next, the second is read by the prerender, which has them all.
     expect(other.sort()).toEqual(['i18n/index.ts', 'seo/publicRoutes.ts']);
-    const readers = files.filter((file) => /\bseo\/publicRoutes['"]/.test(codeOf(path.join(src, file))));
+    const readers = files.filter((file) => /\/publicRoutes(?:\.ts)?['"]/.test(codeOf(path.join(src, file))));
     expect(readers).toEqual(['entry-server.tsx']);
   });
 
