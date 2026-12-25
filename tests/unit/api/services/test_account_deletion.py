@@ -1,10 +1,12 @@
 """Unit tests for AccountDeletionService."""
 
+from contextlib import nullcontext
 from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import OperationalError
 
 from api.db.models import MemberRole, Project, ProjectMember, User
 from api.exceptions import AccountHasOwnedProjectsError, InvalidProjectDispositionError
@@ -17,6 +19,7 @@ _NO_DISPOSITION = "Provide a disposition"
 _NOT_ANOTHER = "another member"
 _NOT_A_MEMBER = "must be a member"
 
+LOST = OperationalError("COMMIT", {}, Exception("lost"))
 USER_ID = UUID(int=100)
 HEIR_ID = UUID(int=101)
 # A set of these iterates the last one first, so only a sort puts them in id order.
@@ -304,6 +307,63 @@ class TestDeletion:
                 AccountDeletionService(session).delete(USER_ID, [])
         session.rollback.assert_called_once()
         session.commit.assert_not_called()
+
+    @pytest.mark.parametrize("gone", [True, False])
+    def test_a_commit_that_raises_is_settled_by_the_row(self, gone):
+        """
+        GIVEN a commit whose answer is lost
+        WHEN the account is deleted
+        THEN the row is read again under a lock: a row that is gone makes the deletion go on,
+            and one that is there lets the error out
+        """
+        # GIVEN
+        session = _session(
+            related=[set(), set()],
+            rows=[_account("profiles/u/photo.jpg"), None if gone else USER_ID],
+        )
+        session.commit.side_effect = LOST
+        cache = MagicMock()
+
+        # WHEN
+        with nullcontext() if gone else pytest.raises(OperationalError):
+            photo_key = AccountDeletionService(session, cache).delete(USER_ID, [])
+            assert photo_key == "profiles/u/photo.jpg"
+
+        # THEN
+        assert _locks(session) == [
+            ("users", USER_ID, "UPDATE"),
+            ("users", USER_ID, "NO KEY UPDATE"),
+        ]
+        assert cache.invalidate.called == gone
+
+    def test_a_commit_that_cannot_be_settled_drops_the_cached_account(self):
+        """
+        GIVEN a commit whose answer is lost and a database that does not come back
+        WHEN the account is deleted
+        THEN the error of the commit comes out, the doubt is on record and no cached account
+            is left to accept its tokens
+        """
+        # GIVEN
+        unread = OperationalError("SELECT", {}, Exception("still lost"))
+        session = _session(related=[set(), set()], rows=[_account(), unread])
+        session.commit.side_effect = LOST
+        cache = MagicMock()
+
+        # WHEN
+        with (
+            patch("api.services.account_deletion_service.logger") as logger,
+            pytest.raises(OperationalError) as raised,
+        ):
+            AccountDeletionService(session, cache).delete(USER_ID, [])
+
+        # THEN
+        assert raised.value is LOST
+        assert logger.exception.call_args.kwargs["extra"] == {
+            "event": "account_deletion_unconfirmed",
+            "user_id": str(USER_ID),
+        }
+        logger.info.assert_not_called()
+        cache.invalidate.assert_called_once_with(USER_ID)
 
     def test_gives_the_connection_back_before_the_cache_is_asked(self):
         """

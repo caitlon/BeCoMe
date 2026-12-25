@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from sqlalchemy import union
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, col, or_, select
 
 from api.db.models import ExpertOpinion, Invitation, Project, ProjectMember, User
@@ -65,6 +66,9 @@ class AccountDeletionService(BaseService):
         and the cached snapshot of the account is dropped. Stored files and tokens are the
         caller's. An account that is already gone ends the call.
 
+        A commit can go through and still raise, so after such an error the account's row is
+        read back, and the deletion counts as made when the row is gone.
+
         :param user_id: Account to delete
         :param dispositions: One for each project the account owns
         :return: Photo key the row held when it was removed, or None when it held none or
@@ -101,7 +105,11 @@ class AccountDeletionService(BaseService):
             calculation_service = CalculationService(self._session)
             for project_id in sorted(with_opinion - deleted_ids):
                 calculation_service.stage_recalculation(project_id)
-            self._session.commit()
+            try:
+                self._session.commit()
+            except SQLAlchemyError as error:
+                if not self._commit_went_through(user_id, error):
+                    raise
         except Exception:
             # The caller goes on with this session, which a failed flush leaves unusable
             # until it is rolled back.
@@ -113,10 +121,45 @@ class AccountDeletionService(BaseService):
         for project_id in deleted_ids:
             project_service.log_project_deleted(project_id)
         logger.info("User deleted", extra={"event": "user_deleted", "user_id": str(user_id)})
+        self._drop_cached(user_id)
+        return photo_key
+
+    def _drop_cached(self, user_id: UUID) -> None:
+        """Give the connection back, then drop the cached snapshot of the account."""
         self.release_connection()
         if self._user_cache is not None:
             self._user_cache.invalidate(user_id)
-        return photo_key
+
+    def _commit_went_through(self, user_id: UUID, commit_error: SQLAlchemyError) -> bool:
+        """Say whether the account is gone after a commit that raised.
+
+        The row is read under a lock, because the server can still be applying a commit whose
+        connection was lost: an unlocked read would still show the row. When the database
+        cannot answer, the cached snapshot is dropped, so that the tokens of an account that
+        may be gone are checked against the database.
+
+        :param user_id: Account whose deletion was committed
+        :param commit_error: What the commit raised
+        :return: False when the row is there or cannot be read
+        """
+        statement = select(User.id).where(User.id == user_id).with_for_update(key_share=True)
+        try:
+            self._session.close()
+            gone = self._session.exec(statement).first() is None
+        except SQLAlchemyError:
+            logger.exception(
+                "Account deletion could not be confirmed",
+                extra={"event": "account_deletion_unconfirmed", "user_id": str(user_id)},
+            )
+            self._drop_cached(user_id)
+            return False
+        if gone:
+            logger.warning(
+                "Account was deleted although the commit raised",
+                extra={"event": "account_deletion_commit_doubtful", "user_id": str(user_id)},
+                exc_info=commit_error,
+            )
+        return gone
 
     def _lock(
         self, user_id: UUID, deleted_ids: set[UUID]

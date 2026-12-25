@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.pool import QueuePool
 from sqlmodel import Session, select
 
+from api.auth.revocation_store import InMemoryRevocationStore
 from api.db.models import User
 from api.dependencies import get_storage_service
 from api.exceptions import AccountHasOwnedProjectsError
@@ -1263,6 +1264,31 @@ class TestAccountDeletionRemovesPhoto:
         assert (deletion.status_code, upload.status_code) == (409, 200)
         profile = client.get("/api/v1/users/me", headers=auth_header(token)).json()
         assert (profile["photo_url"], objects) == (None, {})
+
+    @pytest.mark.parametrize(("written", "status_code"), [(True, 204), (False, 500)])
+    def test_a_deletion_whose_commit_raises_is_settled_by_the_row(
+        self, client_with_mock_storage, written, status_code
+    ):
+        """An account that is gone has its tokens revoked, one that is there keeps them."""
+        # GIVEN an account, and a commit that loses the connection
+        client, mock_storage = client_with_mock_storage
+        _keep_in_memory(mock_storage)
+        email = "deletion-commit-raises@example.com"
+        token = register_and_login(client, email)
+
+        # WHEN
+        with (
+            patch.object(Session, "commit", _lost_commit(written)),
+            patch.object(InMemoryRevocationStore, "set_user_valid_after") as revoke,
+        ):
+            quiet = TestClient(client.app, raise_server_exceptions=False)
+            response = delete_account(quiet, token)
+
+        # THEN
+        assert response.status_code == status_code
+        assert revoke.called == written
+        profile = client.get("/api/v1/users/me", headers=auth_header(token))
+        assert profile.status_code == (401 if written else 200)
 
     def test_delete_account_without_photo_still_asks_storage(self, client_with_mock_storage):
         """A row without a photo does not say that storage holds nothing for the account."""
