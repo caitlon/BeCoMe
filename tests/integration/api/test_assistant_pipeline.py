@@ -1,5 +1,6 @@
-"""Integration tests for pipeline.py, and for store.py's read of the registry
-it writes, against real PostgreSQL+pgvector and a fake embedding HTTP server (fakes the
+"""Integration tests for pipeline.py, and for store.py's read of the registry it writes.
+
+They run against real PostgreSQL+pgvector and a fake embedding HTTP server (fakes the
 model server, not the database)."""
 
 import json
