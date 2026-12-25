@@ -1,7 +1,7 @@
 """Tests for the character references that the number check and the chat panel decode alike.
 
 The shapes are in ``tests/shared/assistant_reference_shapes.json``, which the frontend test
-``AssistantMarkdown.referenceShapes.test.tsx`` reads too. It renders each shape with the chat panel
+``AssistantMarkdown.shapes.test.tsx`` reads too. It renders each shape with the chat panel
 and asserts the text the panel shows. This file asserts what the number check reports for each
 shape, and what the file cannot say: which grounding supports it, what a name copy written with a
 reference masks, and how the time grows.

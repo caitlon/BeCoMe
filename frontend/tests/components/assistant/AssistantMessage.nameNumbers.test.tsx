@@ -69,22 +69,6 @@ describe('AssistantMessage name-number lines', () => {
     expect(screen.queryByText(/not the data/)).not.toBeInTheDocument();
   });
 
-  it('keeps the warning line next to the name-number lines', () => {
-    renderChecks({
-      citations_valid: true,
-      numbers_grounded: false,
-      ungrounded_numbers: ['17'],
-      project_name_numbers: ['2026'],
-      expert_name_numbers: ['7'],
-      scale_unit_numbers: ['1000'],
-    });
-
-    expect(screen.getByText('Numbers not confirmed by the sources: 17')).toBeInTheDocument();
-    expect(screen.getByText('From the project name, not the data: 2026')).toBeInTheDocument();
-    expect(screen.getByText("From an expert's name, not the data: 7")).toBeInTheDocument();
-    expect(screen.getByText('From the scale unit, not the data: 1000')).toBeInTheDocument();
-  });
-
   it('shows the warning first, then the project name, expert name and scale unit lines', () => {
     renderChecks({
       citations_valid: true,
