@@ -45,6 +45,8 @@ export function Navbar() {
       setIsScrolled(globalThis.scrollY > 10);
     };
     globalThis.addEventListener("scroll", handleScroll, { passive: true });
+    // A visitor may have scrolled the page before the app came, or reloaded it further down.
+    handleScroll();
     return () => globalThis.removeEventListener("scroll", handleScroll);
   }, []);
 

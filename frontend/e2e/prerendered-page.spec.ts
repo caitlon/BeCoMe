@@ -172,6 +172,7 @@ for (const { language, heading } of [
     await page.waitForTimeout(500);
 
     expect(await page.evaluate(() => window.scrollY)).toBe(500);
+    await expect(page.getByRole('navigation').first()).not.toHaveCSS('box-shadow', 'none');
   });
 }
 
@@ -186,7 +187,9 @@ test('A page reached inside the site starts at the top and plays its entrance, t
   await openPage(page, '/');
   await hydrated(page);
   await page.waitForTimeout(800);
-  expect((await page.evaluate(() => window.headingSeen)).every((state) => state.opacity === 1)).toBe(true);
+  const opened = await page.evaluate(() => window.headingSeen);
+  expect(opened[0].text).toContain('Many expert opinions');
+  expect(opened.map((state) => state.opacity)).toEqual(opened.map(() => 1));
 
   await page.evaluate(() => window.scrollTo(0, 900));
 
