@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import AssistantRoot from '@/components/assistant/AssistantRoot';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
-import type { AssistantChatResponse } from '@/types/api';
+import { createAssistantResponse } from '@tests/factories/assistant';
 
 // The real root, panel and hook; the session, the config, the network and the stream reader are replaced.
 vi.mock('@/hooks/use-media-query', () => ({ useMediaQuery: () => true }));
@@ -29,14 +29,7 @@ vi.mock('@/components/assistant/sse', () => ({
   readAssistantSseStream: (...args: unknown[]) => mockRead(...args),
 }));
 
-const RESPONSE: AssistantChatResponse = {
-  answer: 'The best compromise is the midpoint.',
-  sources: [],
-  tools_used: [],
-  checks: { citations_valid: true, numbers_grounded: true, ungrounded_numbers: [] },
-  usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, llm_calls: 1, complete: true },
-  timing: { ttft_ms: 1, total_ms: 2 },
-};
+const RESPONSE = createAssistantResponse();
 
 const SIGNED_IN: Auth = { isAuthenticated: true, status: 'authenticated', user: { id: 'u1' } };
 

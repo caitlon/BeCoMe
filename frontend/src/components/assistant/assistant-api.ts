@@ -1,5 +1,4 @@
 import { api } from "@/lib/api";
-import { NetworkError } from "@/lib/errors";
 import type { AssistantChatRequest, AssistantConfigResponse } from "@/types/api";
 
 /**
@@ -17,10 +16,11 @@ export async function getAssistantConfig(): Promise<AssistantConfigResponse> {
  * A refusal before the stream opens (404, 422, 429, 503) rejects with the usual
  * typed error. Aborting `signal` rejects with an AbortError at any point,
  * including before the response headers arrive: the shared client wraps every
- * fetch rejection as a NetworkError, so the abort is told apart here. A Stop
- * during a pending 401 refresh does not wait for it: the shared refreshSession
- * never observes the signal, so the call is raced against the signal and the
- * refresh runs on for its other callers.
+ * fetch rejection as a NetworkError, so whatever rejects once the signal has
+ * aborted is replaced by an AbortError here. A Stop during a pending 401 refresh
+ * does not wait for it: the shared refreshSession never observes the signal, so
+ * the call is raced against the signal and the refresh runs on for its other
+ * callers.
  */
 export async function streamAssistantMessage(
   request: AssistantChatRequest,
@@ -40,14 +40,14 @@ export async function streamAssistantMessage(
       abort.promise,
     ]);
   } catch (error) {
-    if (!signal.aborted) throw error;
-    const cause = error instanceof NetworkError ? error.cause : error;
-    throw cause instanceof DOMException && cause.name === "AbortError"
-      ? cause
-      : new DOMException("The operation was aborted", "AbortError");
+    throw signal.aborted ? abortError() : error;
   } finally {
     abort.dispose();
   }
+}
+
+function abortError(): DOMException {
+  return new DOMException("The operation was aborted", "AbortError");
 }
 
 // A promise that rejects when `signal` aborts, and a way to drop its listener once the
@@ -55,7 +55,7 @@ export async function streamAssistantMessage(
 function rejectOnAbort(signal: AbortSignal): { promise: Promise<never>; dispose: () => void } {
   let onAbort: () => void = () => undefined;
   const promise = new Promise<never>((_resolve, reject) => {
-    onAbort = () => reject(new DOMException("The operation was aborted", "AbortError"));
+    onAbort = () => reject(abortError());
     if (signal.aborted) onAbort();
     else signal.addEventListener("abort", onAbort, { once: true });
   });

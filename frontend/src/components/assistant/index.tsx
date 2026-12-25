@@ -103,14 +103,18 @@ export interface AssistantHeaderSlotProps {
   readonly resetKey?: string;
 }
 
-function HeaderTriggerSlot({ resetKey }: AssistantHeaderSlotProps) {
-  const Trigger = useTriggers(resetKey)?.HeaderTrigger;
-  if (!Trigger) return null;
+/** A part of a lazy chunk: nothing until the chunk has arrived, and nothing if the part throws. */
+function renderPart<P extends object>(Part: ComponentType<P> | undefined, props: P, resetKey?: string) {
+  if (!Part) return null;
   return (
     <ErrorBoundary fallback={null} resetKey={resetKey}>
-      <Trigger />
+      <Part {...props} />
     </ErrorBoundary>
   );
+}
+
+function HeaderTriggerSlot({ resetKey }: AssistantHeaderSlotProps) {
+  return renderPart(useTriggers(resetKey)?.HeaderTrigger, {}, resetKey);
 }
 
 /**
@@ -134,13 +138,7 @@ export interface AssistantResultSlotProps {
 
 /** Same reasoning as AssistantHeaderSlot, for ResultsSection.tsx. */
 export function AssistantResultSlot({ projectId }: AssistantResultSlotProps) {
-  const Trigger = useTriggers()?.ResultTrigger;
-  if (!Trigger) return null;
-  return (
-    <ErrorBoundary fallback={null}>
-      <Trigger projectId={projectId} />
-    </ErrorBoundary>
-  );
+  return renderPart(useTriggers()?.ResultTrigger, { projectId });
 }
 
 const usePrivacyCard: () => typeof import("./AssistantPrivacyCard") | null = enabled
@@ -149,13 +147,7 @@ const usePrivacyCard: () => typeof import("./AssistantPrivacyCard") | null = ena
 
 /** Same reasoning as AssistantHeaderSlot, for Profile.tsx: the privacy card and its copy. */
 export function AssistantProfileSlot() {
-  const Card = usePrivacyCard()?.AssistantPrivacyCard;
-  if (!Card) return null;
-  return (
-    <ErrorBoundary fallback={null}>
-      <Card />
-    </ErrorBoundary>
-  );
+  return renderPart(usePrivacyCard()?.AssistantPrivacyCard, {});
 }
 
 /** The module behind the documentation section and the guide's other parts, as the hook below hands it out. */
