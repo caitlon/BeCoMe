@@ -71,6 +71,7 @@ function BoundaryMounted({ onMount }: { readonly onMount: () => void }) {
  * so a component has to stand between the two and that boundary, and `Entrances` is the one: React 19.3.1
  * takes a new session to a boundary that is still dehydrated only from a component with nothing else below
  * it. Without one the page hydrates signed in over signed-out HTML, and React drops the server HTML.
+ * The session then waits for the page, so nothing of the panel changes the page while it hydrates.
  *
  * In the prerender and until the page that replaces or hydrates its HTML has mounted, the page is at
  * rest: an entrance would write its elements into the HTML at opacity 0, where a visitor cannot read

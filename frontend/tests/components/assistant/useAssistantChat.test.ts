@@ -18,6 +18,7 @@ import {
   StreamIncompleteError,
 } from '@/lib/errors';
 import type { AssistantChatResponse } from '@/types/api';
+import { createAssistantResponse } from '@tests/factories/assistant';
 
 const mockStreamAssistantMessage = vi.fn();
 vi.mock('@/components/assistant/assistant-api', () => ({
@@ -29,18 +30,15 @@ vi.mock('@/components/assistant/sse', () => ({
   readAssistantSseStream: (...args: unknown[]) => mockReadAssistantSseStream(...args),
 }));
 
-const CHECKS = { citations_valid: true, numbers_grounded: true, ungrounded_numbers: [] };
 const SOURCE = {
   n: 1, title: 'Method', section: 'Steps', snippet: 'The midpoint.', url: null, layer: 'public' as const,
 };
-const RESPONSE: AssistantChatResponse = {
+const RESPONSE = createAssistantResponse({
   answer: 'The best compromise is the midpoint [1].',
   sources: [SOURCE],
   tools_used: ['search_docs'],
-  checks: CHECKS,
-  usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, llm_calls: 1, complete: true },
-  timing: { ttft_ms: 12, total_ms: 340 },
-};
+});
+const { checks: CHECKS } = RESPONSE;
 
 type Item = { event: AssistantSseEvent } | { error: unknown };
 
@@ -243,7 +241,7 @@ describe('useAssistantChat', () => {
         sources: [SOURCE],
         toolsUsed: ['search_docs'],
         checks: CHECKS,
-        timing: { ttft_ms: 12, total_ms: 340 },
+        timing: RESPONSE.timing,
       });
       expect(result.current.messages[1].error).toBeUndefined();
     });
@@ -1159,7 +1157,7 @@ describe('useAssistantChat', () => {
         sources: [SOURCE],
         toolsUsed: ['search_docs'],
         checks: CHECKS,
-        timing: { ttft_ms: 12, total_ms: 340 },
+        timing: RESPONSE.timing,
       };
       seed([storedMessage(0, 'user'), full as AssistantMessage]);
 
