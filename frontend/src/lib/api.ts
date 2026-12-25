@@ -153,7 +153,8 @@ export async function toHttpError(response: Response): Promise<HttpError> {
     return new RateLimitError(message, parseRetryAfter(response.headers.get('Retry-After')), code);
   }
   if (response.status >= 500) {
-    return new ServerError(message, response.status, code);
+    const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
+    return new ServerError(message, response.status, code, retryAfter);
   }
   return new HttpError(detail || 'An unexpected error occurred', response.status, code);
 }

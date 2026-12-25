@@ -675,11 +675,11 @@ describe('useAssistantChat', () => {
       expect(result.current.draft).toBe('hi');
     });
 
-    it('keeps the reason of a refusal that names one, also after a reload', async () => {
+    it('keeps the reason and the wait of a refusal that names them, also after a reload', async () => {
       mockStreamAssistantMessage.mockRejectedValueOnce(
-        new ServerError('Service Unavailable', 503, 'assistant_busy')
+        new ServerError('Service Unavailable', 503, 'assistant_busy', 5)
       );
-      const refusal = { code: 503, detail: 'Service Unavailable', reason: 'assistant_busy' };
+      const refusal = { code: 503, detail: 'Service Unavailable', reason: 'assistant_busy', retryAfter: 5 };
       const first = setup();
 
       ask(first.result, 'hi');

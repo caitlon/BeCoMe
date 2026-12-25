@@ -78,6 +78,7 @@
       "unavailableHint": "The model is not responding.",
       "busy": "The assistant is busy.",
       "busyHint": "It cannot take another question right now. Try again later.",
+      "busyHintMinutes": "It cannot take another question right now. Try again in {{minutes}} min.",
       "notFound": "This project is not available.",
       "notFoundHint": "It may have been deleted or you are no longer a member.",
       "generic": "Something went wrong. Please try again.",

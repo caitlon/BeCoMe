@@ -8,7 +8,11 @@ import type { AnswerChecks } from "@/types/api";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { AssistantSources } from "./AssistantSources";
 import { cleanChecks, cleanSources, cleanToolsUsed, sourceAnchorId } from "./message-shape";
-import type { AssistantMessage as AssistantMessageData, AssistantMessageError } from "./useAssistantChat";
+import {
+  isBusy,
+  type AssistantMessage as AssistantMessageData,
+  type AssistantMessageError,
+} from "./useAssistantChat";
 
 // A blinking bar after the last line of text, so the markdown renderer knows nothing about it:
 // the last block, or the last item when that block is a list.
@@ -79,9 +83,13 @@ function FailureBlock({ cut, hasText, error, onRetry, notFound, projectScoped, a
       seconds !== undefined && Number.isFinite(seconds) && seconds > 0
         ? t("message.errors.rateLimited", { minutes: Math.ceil(seconds / 60) })
         : t("message.errors.rateLimitedGeneric");
-  } else if (error?.code === 503 && error.reason === "assistant_busy") {
+  } else if (isBusy(error)) {
+    const seconds = error?.retryAfter;
     title = t("message.errors.busy");
-    hint = t("message.errors.busyHint");
+    hint =
+      seconds !== undefined && Number.isFinite(seconds) && seconds > 60
+        ? t("message.errors.busyHintMinutes", { minutes: Math.ceil(seconds / 60) })
+        : t("message.errors.busyHint");
   } else if (error?.code === 503) {
     title = t("message.errors.unavailable");
     hint = t("message.errors.unavailableHint");
