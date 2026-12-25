@@ -605,10 +605,10 @@ class TestDeleteAccount:
         client.store(f"profiles/{neighbour}/0.jpg")
 
         # WHEN
-        count = fake_bucket_storage(client).delete_account(user_id)
+        keys = fake_bucket_storage(client).delete_account(user_id)
 
         # THEN
-        assert count == 3
+        assert keys == [f"profiles/{user_id}/{number}.jpg" for number in range(3)]
         assert list(client.objects) == [f"profiles/{neighbour}/0.jpg"]
 
     def test_an_account_without_objects_costs_one_listing(self):
@@ -617,10 +617,10 @@ class TestDeleteAccount:
         client = FakeS3Client()
 
         # WHEN
-        count = fake_bucket_storage(client).delete_account(uuid4())
+        keys = fake_bucket_storage(client).delete_account(uuid4())
 
         # THEN
-        assert count == 0
+        assert keys == []
         assert client.batches == []
 
     def test_a_listing_that_fails_deletes_nothing(self):

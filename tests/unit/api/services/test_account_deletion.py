@@ -277,10 +277,10 @@ class TestDeletion:
         ]
         assert [c[0] for c in calls.mock_calls if c[0] in expected] == expected
 
-    @pytest.mark.parametrize("failing", ["recalculation", "flush"])
+    @pytest.mark.parametrize("failing", ["lock", "recalculation", "flush"])
     def test_a_failure_before_the_commit_rolls_back(self, failing):
         """
-        GIVEN a recalculation or a flush that fails
+        GIVEN a lock, a recalculation or a flush that fails
         WHEN the account is deleted
         THEN the error comes out with the transaction rolled back and nothing committed
         """
@@ -292,6 +292,8 @@ class TestDeletion:
         )
         if failing == "flush":
             session.flush.side_effect = RuntimeError("boom")
+        if failing == "lock":
+            session.exec.side_effect = RuntimeError("boom")
 
         # WHEN / THEN
         with patch(_CALCULATION) as calculation_class:
@@ -409,3 +411,62 @@ class TestRefusals:
         session.add.assert_not_called()
         session.delete.assert_not_called()
         session.commit.assert_not_called()
+
+
+class TestCheckDispositions:
+    """The check that runs before anything is touched: no lock, no write, no connection kept."""
+
+    def test_reads_the_owned_projects_without_a_lock_and_writes_nothing(self):
+        """
+        GIVEN dispositions that cover the owned projects
+        WHEN they are checked
+        THEN no row is locked or written, and the connection goes back to the pool
+        """
+        # GIVEN
+        session = MagicMock()
+        session.exec.return_value.all.return_value = [_project(FIRST, USER_ID)]
+        session.exec.return_value.first.return_value = _member(FIRST, HEIR_ID, MemberRole.EXPERT)
+        session.get.return_value = User(
+            id=HEIR_ID, email="h@x.io", hashed_password="x", first_name="H", is_demo=False
+        )
+
+        # WHEN
+        AccountDeletionService(session).check_dispositions(USER_ID, [_transfer_to(HEIR_ID)])
+
+        # THEN
+        assert _locks(session) == []
+        session.close.assert_called_once()
+        session.add.assert_not_called()
+        session.delete.assert_not_called()
+        session.flush.assert_not_called()
+        session.commit.assert_not_called()
+
+    @pytest.mark.parametrize(
+        ("dispositions", "error", "message"),
+        [
+            pytest.param([], AccountHasOwnedProjectsError, _NO_DISPOSITION, id="none"),
+            pytest.param(
+                [_transfer_to(HEIR_ID)],
+                InvalidProjectDispositionError,
+                _NOT_A_MEMBER,
+                id="no member",
+            ),
+        ],
+    )
+    def test_refuses_as_the_deletion_does_and_gives_the_connection_back(
+        self, dispositions, error, message
+    ):
+        """
+        GIVEN an account that owns one project
+        WHEN the dispositions do not cover it, or name no member as the new admin
+        THEN the refusal is the one of the deletion, and no connection stays out
+        """
+        # GIVEN
+        session = MagicMock()
+        session.exec.return_value.all.return_value = [_project(FIRST, USER_ID)]
+        session.exec.return_value.first.return_value = None
+
+        # WHEN / THEN
+        with pytest.raises(error, match=message):
+            AccountDeletionService(session).check_dispositions(USER_ID, dispositions)
+        session.close.assert_called_once()
