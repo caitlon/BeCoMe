@@ -101,6 +101,38 @@ test.describe('Mobile Responsive', () => {
     await context.close();
   });
 
+  test('the reason why the example project takes no invitation fits a narrow screen', async ({ page }) => {
+    await page.goto('/');
+    await page.evaluate(() => localStorage.setItem('become-language', 'en'));
+    await registerUser(page, `mobile-tooltip-${uniqueId()}@test.com`);
+    await page.getByRole('button', { name: 'Create Your First Project' }).click();
+    const projectName = `Tooltip ${Date.now()}`;
+    await page.getByRole('dialog').getByPlaceholder('Enter project name').fill(projectName);
+    await page.getByRole('dialog').getByRole('button', { name: 'Create Project' }).click();
+
+    // The test database has no example project, so this one is answered as if it were.
+    await page.route(/\/api\/v1\/projects\/[^/]+$/, async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), is_example: true } });
+    });
+    await page.getByRole('link', { name: projectName }).click();
+
+    for (const [language, button, reason] of [
+      ['en', 'Invite Experts', /^The example project already has/],
+      ['cs', 'Pozvat experty', /^Ukázkový projekt už má/],
+    ] as const) {
+      await page.evaluate((value) => localStorage.setItem('become-language', value), language);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.reload();
+      await page.getByRole('button', { name: button }).focus();
+
+      const tooltip = page.getByRole('tooltip');
+      await expect(tooltip).toHaveText(reason);
+      await expect(tooltip).toBeInViewport({ ratio: 1 });
+      expect(await tooltip.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+    }
+  });
+
   test('mobile hamburger menu opens and closes', async ({ browser }) => {
     const context = await browser.newContext({
       viewport: { width: 375, height: 812 },
