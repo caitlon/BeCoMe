@@ -142,7 +142,7 @@ tests/
 │   ├── calculators/     # arithmetic mean, median, centroid sort, compromise
 │   ├── interpreters/    # Likert scale interpreter
 │   ├── utilities/       # display, formatting, analysis helpers
-│   ├── docs/            # the table-of-contents generator for the docs
+│   ├── docs/            # the table-of-contents generator, the snippets of src/README.md
 │   └── api/             # API unit tests
 │       ├── assistant/       # assistant client, rate limit, ingest, views
 │       │   ├── agent/           # prompt, tools, answer checks, tracing
