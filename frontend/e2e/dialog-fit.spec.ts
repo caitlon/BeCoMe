@@ -24,11 +24,13 @@ const isCut = (e: Element) => e.clientWidth > 0 && (e.scrollWidth > e.clientWidt
 
 /** Scrolls to one edge of an option and tells whether a person sees it there, not clipped and not covered. */
 const showsEdge = (option: Locator, edge: 'start' | 'end') =>
-  option.evaluate((element, block) => {
+  option.evaluate(async (element, block) => {
     element.scrollIntoView({ block });
-    const { left, width, top, bottom } = element.getBoundingClientRect();
-    const seen = document.elementFromPoint(left + width / 2, block === 'start' ? top + 4 : bottom - 4);
-    return element.contains(seen);
+    // Two frames, in which the list brings in its scroll arrows and moves under them.
+    await new Promise((settled) => requestAnimationFrame(() => requestAnimationFrame(settled)));
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    const y = block === 'start' ? top + 4 : bottom - 4;
+    return [left + 4, (left + right) / 2, right - 4].every((x) => element.contains(document.elementFromPoint(x, y)));
   }, edge);
 
 type Opener = (page: Page, czech: boolean) => Promise<void>;
