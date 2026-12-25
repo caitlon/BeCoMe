@@ -2,24 +2,29 @@
 
 The deployed pool is small, so a connection held through such a wait takes it from every
 other request. The app here runs on a pool of one connection, and each test records how many
-connections are checked out at the moment of the wait.
+connections are checked out at the moment of the wait. A request that takes a connection on the
+event loop fails.
 """
 
+import asyncio
 import itertools
 from collections.abc import Callable, Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from functools import partial
 from io import BytesIO
+from queue import Queue
 from typing import NamedTuple
 from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
+from anyio import to_thread
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
 from PIL import Image
-from sqlalchemy import Engine
+from sqlalchemy import Connection, Engine, event
 from sqlalchemy.pool import QueuePool
 from sqlmodel import Session, func, select
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
@@ -69,12 +74,26 @@ def database_url(tmp_path) -> str:
     return f"sqlite:///{tmp_path / 'pool.db'}"
 
 
+def _refuse_on_the_event_loop(*_args: object) -> None:
+    """Fail a request that takes a connection in the thread of the event loop.
+
+    Taking one can wait for the pool, and on the loop that wait stops every other request,
+    also the one that would give its connection back.
+    """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+    raise AssertionError("a database connection was taken on the event loop")
+
+
 @pytest.fixture
 def engine(database_url) -> Iterator[Engine]:
-    """An engine whose pool has one connection."""
+    """An engine whose pool has one connection, which only a worker thread may take."""
     with sqlite_engine(
-        database_url, poolclass=QueuePool, pool_size=1, max_overflow=0, pool_timeout=1
+        database_url, poolclass=QueuePool, pool_size=1, max_overflow=0, pool_timeout=5
     ) as one_connection:
+        event.listen(one_connection, "checkout", _refuse_on_the_event_loop)
         yield one_connection
 
 
@@ -489,6 +508,86 @@ def test_no_connection_is_held_while_redis_is_asked(
     # THEN
     assert response.status_code == flow.status
     assert held == [0] * flow.asked
+
+
+@pytest.mark.parametrize(
+    "send", [_register("free@example.com"), _resend], ids=["sign-up", "resend"]
+)
+def test_others_are_answered_while_a_link_waits_for_a_connection(pool_client, engine, send):
+    """Every connection can be out when the activation link is stored."""
+    # GIVEN a pending account, and another request that takes the only connection between the
+    # lookup of the address and the write of the link
+    sender = FakeEmailSender()
+    pool_client.app.dependency_overrides[get_email_service] = lambda: sender
+    register(pool_client, _PENDING_ADDRESS)
+    sender.verification_calls.clear()
+    # The mail limit is asked on the loop, so the stand-in below takes the connection there.
+    event.remove(engine, "checkout", _refuse_on_the_event_loop)
+    with ThreadPoolExecutor() as threads:
+        taken: Queue[Connection] = Queue()
+
+        def take_the_connection(_address: str) -> bool:
+            taken.put(engine.connect())
+            return True
+
+        mails = MagicMock(spec=EmailSendThrottle)
+        mails.allow.side_effect = take_the_connection
+        mails.record.side_effect = take_the_connection
+        pool_client.app.dependency_overrides[get_verification_email_throttle] = lambda: mails
+
+        # WHEN
+        waiting = threads.submit(send, pool_client, None)
+        connection = taken.get(timeout=30)
+        health = pool_client.get("/api/v1/health")
+        still_waiting = not waiting.done()
+        connection.close()
+
+        # THEN the other request is answered first, and the link goes out afterwards
+        assert health.status_code == 200
+        assert still_waiting
+        assert waiting.result().status_code == 202
+        assert len(sender.verification_calls) == 1
+
+
+def _leave_one_worker_thread() -> None:
+    to_thread.current_default_thread_limiter().total_tokens = 1
+
+
+@pytest.mark.parametrize(
+    ("path", "prepare", "fields"),
+    [
+        ("register", None, ("email", "password", "first_name", "last_name")),
+        ("resend-verification", register, ("email", "password")),
+        ("forgot-password", register_verified, ("email",)),
+    ],
+    ids=["sign-up", "resend", "forgot password"],
+)
+def test_requests_at_once_get_by_with_one_worker_thread(pool_client, path, prepare, fields):
+    """A request that waits for a connection never keeps the thread its holder needs."""
+    # GIVEN eight addresses, and one thread for all the work off the event loop
+    sender = FakeEmailSender()
+    pool_client.app.dependency_overrides[get_email_service] = lambda: sender
+    requests = [_REGISTRATION | {"email": f"{number}@example.com"} for number in range(8)]
+    for request in requests:
+        if prepare is not None:
+            prepare(pool_client, request["email"])
+    prepared = len(sender.verification_calls)
+    # The sign-ups above started the wait before the next mail to their addresses.
+    get_verification_email_throttle.cache_clear()
+    pool_client.portal.call(_leave_one_worker_thread)
+
+    def send(request: dict[str, str]) -> int:
+        body = {field: request[field] for field in fields}
+        return pool_client.post(f"/api/v1/auth/{path}", json=body).status_code
+
+    # WHEN they arrive together
+    with ThreadPoolExecutor(len(requests)) as threads:
+        answers = list(threads.map(send, requests))
+
+    # THEN every one of them is answered and mails its link
+    assert answers == [202] * len(requests)
+    mailed = len(sender.verification_calls) - prepared + len(sender.calls)
+    assert mailed == len(requests)
 
 
 def test_no_connection_is_held_after_the_account_could_not_be_read(
