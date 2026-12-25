@@ -85,7 +85,7 @@ test.describe('Mobile Responsive', () => {
       await route.fulfill({ response, json: { ...(await response.json()), is_example: true } });
     });
     await registerUser(page, `mobile-tooltip-${uniqueId()}@test.com`);
-    await createProjectAndNavigate(page, `Tooltip ${Date.now()}`);
+    await createProjectAndNavigate(page, `Tooltip ${Date.now()}`, { unit: '' });
 
     for (const [language, button, reason] of [
       ['en', 'Invite Experts', /^The example project already has/],
