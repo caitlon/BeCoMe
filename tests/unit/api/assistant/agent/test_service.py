@@ -398,7 +398,7 @@ class TestWorkflowMode:
         blocks = [
             render_project(wide),
             render_context_block([], _result(), 200.0),
-            render_opinions([_opinion()]),
+            render_opinions([_opinion()], 200.0, some_missing=True),
         ]
 
         await AssistantService(_settings(), model).answer(_request(), ctx)

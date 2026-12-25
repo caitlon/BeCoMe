@@ -9,6 +9,7 @@ not a measure of agreement, which the application does not have.
 
 from collections.abc import Sequence
 from itertools import pairwise
+from math import isclose
 
 from api.assistant.agent.prompt import format_number
 
@@ -17,6 +18,18 @@ from api.assistant.agent.prompt import format_number
 STANDOUT_SHARE = 0.15
 #: How many times wider than every gap that does not stand out a gap that does is.
 STANDOUT_RATIO = 2
+
+
+def _reaches(gap: float, limit: float) -> bool:
+    """Tell whether a gap is at least as wide as a limit.
+
+    A centroid is a third of a sum, so two gaps of the same width can differ in the last digits.
+
+    :param gap: The gap.
+    :param limit: The limit.
+    :return: True from the limit on, a difference that small left out.
+    """
+    return gap > limit or isclose(gap, limit)
 
 
 def _standing_out(gaps: Sequence[float], scale_width: float) -> list[int]:
@@ -34,7 +47,8 @@ def _standing_out(gaps: Sequence[float], scale_width: float) -> list[int]:
     widest_first = sorted(range(len(gaps)), key=gaps.__getitem__, reverse=True)
     for count in range(len(gaps) // 2, 0, -1):
         narrowest, next_one = gaps[widest_first[count - 1]], gaps[widest_first[count]]
-        if narrowest >= STANDOUT_SHARE * scale_width and narrowest >= STANDOUT_RATIO * next_one:
+        limits = (STANDOUT_SHARE * scale_width, STANDOUT_RATIO * next_one)
+        if all(_reaches(narrowest, limit) for limit in limits):
             return sorted(widest_first[:count])
     return []
 
@@ -82,8 +96,7 @@ def describe_spread(centroids: Sequence[float], scale_width: float) -> tuple[str
     """
     if len(centroids) < 2:
         return "", []
-    # A centroid is a third of a sum, so a gap of exactly 15 can come out as 14.999999999999998.
-    gaps = [round(after - before, 6) for before, after in pairwise(centroids)]
+    gaps = [after - before for before, after in pairwise(centroids)]
     if cuts := _standing_out(gaps, scale_width):
         return _groups(centroids, cuts)
     span = centroids[-1] - centroids[0]
@@ -96,7 +109,6 @@ def describe_spread(centroids: Sequence[float], scale_width: float) -> tuple[str
     low, high = format_number(centroids[0]), format_number(centroids[-1])
     text = (
         f"The {count} opinions lie from {low} to {high}, which is {share} % of the scale width. "
-        f"No gap between neighbours stands out from the others (the widest is {widest}), "
-        "so no separate groups can be named."
+        f"No separate groups can be named: the widest gap between neighbours is {widest}."
     )
     return text, [count, low, high, share, widest]

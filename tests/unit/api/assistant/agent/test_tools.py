@@ -981,21 +981,21 @@ class TestRenderOpinions:
         ]
         assert [*lines[:4], *lines[5:]] == render_opinions(opinions).splitlines()
 
-    def test_says_that_the_spread_leaves_out_the_opinions_that_are_missing(self):
+    @pytest.mark.parametrize("names", [["Low"], ["Low", "High"]], ids=["one", "two"])
+    def test_says_under_the_count_that_opinions_are_missing(self, names):
         """
         GIVEN a list that lacks the opinions some experts keep from the assistant
-        WHEN it is rendered with and without the width of the scale
-        THEN the line on the spread ends by saying so, and no other line changes
+        WHEN it is rendered
+        THEN the line under the count says so, for a single opinion too, and nothing else changes
         """
-        opinions = [_at("Low", 20.0), _at("High", 50.0)]
-        note = (
-            " Some experts' opinions are not in this list, so the whole group can look different."
-        )
+        opinions = [_at(name, 20.0) for name in names]
 
         lines = render_opinions(opinions, 100.0, some_missing=True).splitlines()
 
-        assert lines[3] == render_opinions(opinions, 100.0).splitlines()[3] + note
-        assert render_opinions(opinions, some_missing=True) == render_opinions(opinions)
+        assert lines[3] == (
+            "Some experts' opinions are not in this list, so the whole group can look different."
+        )
+        assert [*lines[:3], *lines[4:]] == render_opinions(opinions, 100.0).splitlines()
 
     def test_cuts_a_name_to_sixty_characters(self):
         """

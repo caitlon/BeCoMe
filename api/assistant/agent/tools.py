@@ -295,7 +295,7 @@ def render_opinions(
     :param scale_width: The width of the project's scale. Without it the block leaves out how
         the opinions lie on the scale.
     :param some_missing: Whether the result counts experts whose opinions are not in the list,
-        because they keep them from the assistant. The line on the spread then says so.
+        because they keep them from the assistant. A line under the count then says so.
     :return: The block.
     """
     lines = [_OPINIONS_ORDER]
@@ -305,9 +305,11 @@ def render_opinions(
             f"are the highest. Left out between them: {len(opinions) - _MAX_OPINIONS}."
         )
     lines.append(f"{_OPINION_COUNT_PREFIX}{len(opinions)}")
+    if some_missing:
+        lines.append(_SOME_MISSING)
     spread, _ = _spread(opinions, scale_width)
     if spread:
-        lines.append(f"{spread} {_SOME_MISSING}" if some_missing else spread)
+        lines.append(spread)
     for opinion in _shown_opinions(opinions):
         values = _OPINION_VALUES_TEMPLATE.format(
             format_number(opinion.lower_bound),

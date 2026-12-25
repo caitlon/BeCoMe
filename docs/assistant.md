@@ -222,13 +222,13 @@ the data says it. A gap between two neighbouring opinions stands out when it is 
 scale width and at least twice as wide as every gap that does not. At most half of the gaps can
 stand out. The groups on both sides of such a gap are named with their size and their borders, and
 without one the line says that no groups can be named. When some members keep their opinions from
-the assistant, the line adds that the whole group can look different. In the `agent` mode the tool
-that lists the opinions does not know the scale and leaves the line out. This describes the list and
-does not measure agreement, for which the application has no number. The level is passed under the
-name it has on the page, with a note that it compares only the mean with the median. On nine groups
-(the example project and eight invented ones) and ten questions about each, judged without knowing
-which version had answered, the answers with something false about the group, or with the level or
-the error given as the reason, fell from 34 of 90 to 6.
+the assistant, the data says that the whole group can look different. In the `agent` and `hybrid`
+modes the tool that lists the opinions does not know the scale and leaves the line out. This
+describes the list and does not measure agreement, for which the application has no number. The
+level is passed under the name it has on the page, with a note that it compares only the mean with
+the median. On nine groups (the example project and eight invented ones) and ten questions about
+each, judged without knowing which version had answered, the answers with something false about the
+group, or with the level or the error given as the reason, fell from 34 of 90 to 6.
 
 The answer is in the language of the question. When the server is sure the question is Czech or
 English, it adds a line that names the language, because the passages are mostly English and pull

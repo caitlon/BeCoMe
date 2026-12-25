@@ -25,15 +25,13 @@ class TestDescribeSpread:
                 CLOSE,
                 100.0,
                 "The 7 opinions lie from 48.00 to 53.00, which is 5.00 % of the scale width. "
-                "No gap between neighbours stands out from the others (the widest is 1.00), so no "
-                "separate groups can be named.",
+                "No separate groups can be named: the widest gap between neighbours is 1.00.",
             ),
             (
                 EVEN,
                 100.0,
                 "The 7 opinions lie from 10.00 to 90.00, which is 80.00 % of the scale width. "
-                "No gap between neighbours stands out from the others (the widest is 16.00), so no "
-                "separate groups can be named.",
+                "No separate groups can be named: the widest gap between neighbours is 16.00.",
             ),
             (
                 TWO_GROUPS,
@@ -92,6 +90,7 @@ class TestDescribeSpread:
             ([4 / 3, 4 / 3, 49 / 3, 49 / 3], True),
             ([10.0, 11.0, 25.75, 26.75], False),
             ([10.0, 20.0, 40.0, 50.0], True),
+            ([0.0, 26 / 3, 26.0], True),
             ([10.0, 20.25, 40.25, 50.0], False),
             ([10.0, 12.0, 60.0], True),
             ([10.0, 50.0, 90.0], False),
@@ -103,6 +102,7 @@ class TestDescribeSpread:
             "at-the-share-in-thirds",
             "below-the-share",
             "at-twice",
+            "at-twice-in-thirds",
             "below-twice",
             "three-experts-one-aside",
             "three-experts-even",
@@ -127,7 +127,7 @@ class TestDescribeSpread:
         WHEN the scale is 1000 wide
         THEN no groups are named
         """
-        assert "no separate groups can be named" in describe_spread(TWO_GROUPS, 1000.0)[0]
+        assert "No separate groups can be named" in describe_spread(TWO_GROUPS, 1000.0)[0]
 
 
 class TestSpreadValues:
