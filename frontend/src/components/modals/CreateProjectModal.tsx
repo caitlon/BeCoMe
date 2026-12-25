@@ -155,8 +155,8 @@ export function CreateProjectModal({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
+      <DialogContent closeDisabled={isLoading} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display text-xl font-normal">
             {t("create.title")}
@@ -217,6 +217,7 @@ export function CreateProjectModal({
               type="button"
               variant="outline"
               onClick={() => onOpenChange(false)}
+              disabled={isLoading}
             >
               {t("create.cancel")}
             </Button>

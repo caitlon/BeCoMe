@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll, type MockContext } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll, onTestFinished, type MockContext } from 'vitest';
 
 // The assistant hooks are chosen when components/assistant is first imported, so the
 // flag is set before any import below runs.
@@ -10,10 +10,10 @@ afterAll(() => {
 });
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { focusManager } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
-import { HttpError } from '@/lib/errors';
+import { HttpError, NetworkError } from '@/lib/errors';
 import Projects from '@/pages/Projects';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
@@ -828,6 +828,20 @@ describe('Projects', () => {
           })
         );
       });
+    });
+
+    it('sends the deletion at once without a network, so the dialog does not wait for it', async () => {
+      mockApi.deleteProject.mockRejectedValue(new NetworkError('offline'));
+      const user = await openDeleteModal();
+      onlineManager.setOnline(false);
+      onTestFinished(() => onlineManager.setOnline(true));
+
+      await user.click(screen.getByRole('button', { name: /delete project/i }));
+
+      await waitFor(() =>
+        expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }))
+      );
+      expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
     });
 
     it('shows fallback message when delete API fails with non-Error', async () => {
