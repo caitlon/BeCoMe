@@ -98,15 +98,15 @@ def describe_spread(centroids: Sequence[float], scale_width: float) -> tuple[str
     if cuts := _standing_out(gaps, scale_width):
         return _groups(centroids, cuts)
     span = centroids[-1] - centroids[0]
-    share = format_number(100 * span / scale_width)
+    apart, share = format_number(span), format_number(100 * span / scale_width)
     if len(centroids) == 2:
-        apart = format_number(span)
         text = f"The two opinions are {apart} apart, which is {share} % of the scale width."
         return text, [apart, share]
     count, widest = str(len(centroids)), format_number(max(gaps))
     low, high = format_number(centroids[0]), format_number(centroids[-1])
     text = (
-        f"The {count} opinions lie from {low} to {high}, which is {share} % of the scale width. "
+        f"The {count} opinions lie from {low} to {high}, a distance of {apart}, "
+        f"which is {share} % of the scale width. "
         f"No separate groups can be named: the widest gap between neighbours is {widest}."
     )
-    return text, [count, low, high, share, widest]
+    return text, [count, low, high, apart, share, widest]
