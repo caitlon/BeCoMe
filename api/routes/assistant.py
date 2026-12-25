@@ -274,9 +274,9 @@ class _TurnResponse(StreamingResponse):
 
     The service's stream closes the trace itself once it has started. A body that Starlette
     never iterates, because the client left before the first read, leaves that generator
-    unstarted: its ``finally`` never runs and the held trace would wait for the bound on held
-    traces to drop it unsent. Closing here ends the turn as a client leaving mid-stream does,
-    and does nothing when the stream has closed it already.
+    unstarted: its ``finally`` never runs and the turn's root run would never close. Closing
+    here ends the turn as a client leaving mid-stream does, and does nothing when the stream
+    has closed it already.
     """
 
     def __init__(

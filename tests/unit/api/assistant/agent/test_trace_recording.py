@@ -4,6 +4,8 @@ import asyncio
 import contextlib
 import functools
 import json
+import threading
+import time
 import uuid
 from unittest.mock import MagicMock, patch
 
@@ -15,7 +17,6 @@ from langchain_core.messages import AIMessage
 from langsmith.run_helpers import get_tracing_context
 
 from api.assistant.agent import tracing
-from api.assistant.agent.masking import TurnRoster
 from api.assistant.agent.service import AssistantService
 from api.assistant.errors import (
     AssistantNotFoundError,
@@ -33,32 +34,67 @@ _API_KEY = "lsv2_test"  # pragma: allowlist secret
 _AMBIENT_TRACING_VARIABLES = ["LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"]
 # A turn that names no project, which is the only kind the rule records.
 _start = functools.partial(tracing.start_turn, project_ids=())
+# The client factory as the application has it, before a test replaces it.
+_REAL_NEW_CLIENT = tracing._new_client
 
 
-class _CapturingClient(tracing.MaskingClient):
+class _CapturingClient(ls.Client):
     """A real LangSmith client that keeps what it would send, as text, and sends nothing.
 
-    The client sends on a worker thread, so ``bodies`` waits for the worker to go idle first.
-    The session is closed to the network, so a request that slipped past
-    ``request_with_retries`` would fail rather than leave the machine.
+    It sends on the calling thread (``auto_batch_tracing=False``), so a body is there as soon
+    as the call that made it returns. The session is closed to the network, so a request that
+    slipped past ``request_with_retries`` would fail rather than leave the machine.
+
+    :ivar bodies: The body of every request the client made, as text.
     """
 
     def __init__(self, **kwargs):
         super().__init__(auto_batch_tracing=False, **kwargs)
-        self._bodies: list[str] = []
+        self.bodies: list[str] = []
         self.session.mount("http://", NoNetworkAdapter())
         self.session.mount("https://", NoNetworkAdapter())
-
-    @property
-    def bodies(self) -> list[str]:
-        """The body of every request the client made."""
-        self.wait_idle(10)
-        return self._bodies
 
     def request_with_retries(self, method, pathname, **kwargs):
         data = (kwargs.get("request_kwargs") or {}).get("data")
         if data is not None:
-            self._bodies.append(data.decode() if isinstance(data, bytes) else str(data))
+            self.bodies.append(data.decode() if isinstance(data, bytes) else str(data))
+        return requests.Response()
+
+
+class _QueuedClient(ls.Client):
+    """The library's client as the application builds it, which queues and sends on a thread.
+
+    Every request but the library's ``/info`` waits for ``gate`` and, with ``failing`` set,
+    then raises. Nothing leaves the machine.
+
+    :ivar gate: Requests wait for it to be set; set when the client is built.
+    :ivar asked: Set once a request has been made.
+    :ivar request_threads: The name of the thread that made each request.
+    :ivar sent: The address of each request that went through.
+    :ivar failing: Whether requests raise instead.
+    """
+
+    def __init__(self, **kwargs):
+        # The library starts its thread inside its constructor, so these come first.
+        self.gate = threading.Event()
+        self.gate.set()
+        self.asked = threading.Event()
+        self.request_threads: list[str] = []
+        self.sent: list[str] = []
+        self.failing = False
+        super().__init__(**kwargs)
+        self.session.mount("http://", NoNetworkAdapter())
+        self.session.mount("https://", NoNetworkAdapter())
+
+    def request_with_retries(self, method, pathname, **kwargs):
+        if pathname.endswith("/info"):
+            return requests.Response()
+        self.request_threads.append(threading.current_thread().name)
+        self.asked.set()
+        self.gate.wait(10)
+        if self.failing:
+            raise ls.utils.LangSmithConnectionError("LangSmith is down")
+        self.sent.append(pathname)
         return requests.Response()
 
 
@@ -122,9 +158,8 @@ def asked(monkeypatch) -> list[str]:
 
         return noted
 
-    for client_class in (ls.Client, tracing.MaskingClient):
-        for name in ("create_run", "update_run"):
-            monkeypatch.setattr(client_class, name, noting(getattr(client_class, name)))
+    for name in ("create_run", "update_run"):
+        monkeypatch.setattr(ls.Client, name, noting(getattr(ls.Client, name)))
     return calls
 
 
@@ -182,7 +217,7 @@ class TestEnabledScope:
         THEN it says yes inside and no outside
         """
         settings = _enabled_settings()
-        turn = _start(settings, "q", TurnRoster())
+        turn = _start(settings, "q")
 
         with tracing.tracing_scope(settings, parent=turn):
             inside = ls.utils.tracing_is_enabled()
@@ -219,7 +254,7 @@ class TestEnabledScope:
         monkeypatch.setenv("LANGSMITH_API_KEY", "ambient-key")
         ls.utils.get_env_var.cache_clear()
         settings = _enabled_settings(assistant_langsmith_project="local-proj")
-        turn = _start(settings, "q", TurnRoster())
+        turn = _start(settings, "q")
 
         with tracing.tracing_scope(settings, parent=turn):
             context = get_tracing_context()
@@ -238,7 +273,7 @@ class TestEnabledScope:
         clients = []
         settings = _enabled_settings()
         with patch.object(tracing, "_new_client", return_value=fake_client) as client_cls:
-            turn = _start(settings, "q", TurnRoster())
+            turn = _start(settings, "q")
             for _ in range(2):
                 with tracing.tracing_scope(settings, parent=turn):
                     clients.append(get_tracing_context()["client"])
@@ -253,13 +288,32 @@ class TestEnabledScope:
         THEN the error reaches the caller
         """
         settings = _enabled_settings()
-        turn = _start(settings, "q", TurnRoster())
+        turn = _start(settings, "q")
 
         with (
             pytest.raises(RuntimeError, match="boom"),
             tracing.tracing_scope(settings, parent=turn),
         ):
             raise RuntimeError("boom")
+
+
+class TestSharedClient:
+    """The client is the library's own, built from the key and the endpoint of the settings."""
+
+    def test_is_the_librarys_client_with_the_key_and_the_endpoint_only(self, monkeypatch):
+        """
+        GIVEN tracing switched on
+        WHEN the shared client is built
+        THEN it is a langsmith.Client given the key and the endpoint of the settings and
+            nothing else, so it keeps the library's queue and background thread
+        """
+        monkeypatch.setattr(tracing, "_new_client", _REAL_NEW_CLIENT)
+
+        with patch.object(ls, "Client") as client_cls:
+            client = tracing._shared_client(_enabled_settings())
+
+        client_cls.assert_called_once_with(api_key=_API_KEY, api_url=_ENDPOINT)
+        assert client is client_cls.return_value
 
 
 class TestTurnRun:
@@ -272,7 +326,7 @@ class TestTurnRun:
         THEN there is no run and no client was built
         """
         with patch.object(tracing, "_new_client") as client_cls:
-            run = _start(_settings(), "question", TurnRoster())
+            run = _start(_settings(), "question")
 
         assert run is None
         client_cls.assert_not_called()
@@ -286,7 +340,7 @@ class TestTurnRun:
         """
         client = MagicMock()
         with patch.object(tracing, "_new_client", return_value=client):
-            run = _start(_enabled_settings(assistant_langsmith_project="p"), "why?", TurnRoster())
+            run = _start(_enabled_settings(assistant_langsmith_project="p"), "why?")
 
         assert run is not None
         (call,) = client.create_run.call_args_list
@@ -303,7 +357,7 @@ class TestTurnRun:
         """
         client = MagicMock()
         with patch.object(tracing, "_new_client", return_value=client):
-            run = _start(_enabled_settings(), "q", TurnRoster())
+            run = _start(_enabled_settings(), "q")
             tracing.end_turn(run, outputs={"answer": "a"})
             tracing.end_turn(run, error="Late")
 
@@ -335,9 +389,7 @@ class TestTurnRun:
         WHEN a turn is started whose request or context names a project
         THEN there is no run and no client was asked for one
         """
-        run = tracing.start_turn(
-            _enabled_settings(), "question", TurnRoster(), project_ids=project_ids
-        )
+        run = tracing.start_turn(_enabled_settings(), "question", project_ids=project_ids)
 
         assert run is None
         assert asked == []
@@ -349,7 +401,7 @@ class TestTurnRun:
         WHEN a turn that names no project is started
         THEN there is no run and no client was asked for one
         """
-        run = _start(_enabled_settings(assistant_mode=mode), "question", TurnRoster())
+        run = _start(_enabled_settings(assistant_mode=mode), "question")
 
         assert run is None
         assert asked == []
@@ -363,13 +415,86 @@ class TestTurnRun:
         """
         client = MagicMock()
         with patch.object(tracing, "_new_client", return_value=client):
-            run = _start(_enabled_settings(), "q", TurnRoster())
+            run = _start(_enabled_settings(), "q")
 
         with pytest.raises(error), tracing.ending_turn(run):
             raise error()
 
         assert run.error == error.__name__
         client.update_run.assert_called_once()
+
+
+class TestSending:
+    """The library sends the runs from its own thread: no turn waits for it or fails with it."""
+
+    @pytest.fixture
+    def queued(self):
+        """Build the shared client as a queued one and list the clients built."""
+        clients: list[_QueuedClient] = []
+
+        def build(**kwargs):
+            clients.append(_QueuedClient(**kwargs))
+            return clients[-1]
+
+        with patch.object(tracing, "_new_client", build):
+            yield clients
+            for client in clients:
+                client.gate.set()
+            tracing.shutdown_tracing()
+
+    def test_a_run_goes_out_while_the_turn_is_still_running(self, queued):
+        """
+        GIVEN a recorded turn
+        WHEN it has started and not ended
+        THEN the library's thread has already made a request for it
+        """
+        run = _start(_enabled_settings(), "q")
+
+        (client,) = queued
+        assert client.asked.wait(10)
+        assert run.end_time is None
+        assert threading.current_thread().name not in client.request_threads
+
+    def test_a_slow_langsmith_holds_up_neither_the_turn_nor_its_end(self, queued):
+        """
+        GIVEN a client whose requests do not return
+        WHEN a turn is started, runs a step and ends
+        THEN every call returned with no request finished and none made on the caller's thread
+        """
+        settings = _enabled_settings()
+        run = _start(settings, "q")
+        (client,) = queued
+        client.gate.clear()
+
+        with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={"a": 1}):
+            pass
+        tracing.end_turn(run, outputs={"answer": "a"})
+
+        assert run.end_time is not None
+        assert client.sent == []
+        assert threading.current_thread().name not in client.request_threads
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("how", ["answer", "stream"])
+    async def test_a_failing_send_never_reaches_the_turn(self, how, queued):
+        """
+        GIVEN a LangSmith that refuses every request
+        WHEN a recorded turn is answered and tracing is shut down
+        THEN the turn and the shutdown raise nothing, and requests were tried
+        """
+        model = ScriptedToolCallingModel(responses=[AIMessage(content="One two three.")])
+        service = AssistantService(_recorded_settings(), model)
+        tracing._shared_client(_enabled_settings())
+        (client,) = queued
+        client.failing = True
+
+        await _take_turn(
+            how, service, _chat_request("q", project=False), _turn_context(project=False)
+        )
+        tracing.shutdown_tracing()
+
+        assert client.request_threads
+        assert client.sent == []
 
 
 class TestShutdownTracing:
@@ -383,12 +508,12 @@ class TestShutdownTracing:
         """
         first, second = MagicMock(), MagicMock()
         with patch.object(tracing, "_new_client", side_effect=[first, second]) as client_cls:
-            _start(_enabled_settings(), "q", TurnRoster())
+            _start(_enabled_settings(), "q")
 
             tracing.shutdown_tracing()
 
             first.cleanup.assert_called_once_with(timeout=tracing._FLUSH_TIMEOUT_SECONDS)
-            turn = _start(_enabled_settings(), "q", TurnRoster())
+            turn = _start(_enabled_settings(), "q")
             with tracing.tracing_scope(_enabled_settings(), parent=turn):
                 assert get_tracing_context()["client"] is second
 
@@ -414,12 +539,59 @@ class TestShutdownTracing:
         """
         client = MagicMock()
         with patch.object(tracing, "_new_client", return_value=client):
-            _start(_enabled_settings(), "q", TurnRoster())
+            _start(_enabled_settings(), "q")
 
             tracing.shutdown_tracing()
             tracing.shutdown_tracing()
 
         client.cleanup.assert_called_once()
+
+    @staticmethod
+    def _queued_turn() -> _QueuedClient:
+        """Record a whole turn with a queued client whose requests are held, and return it."""
+        built: list[_QueuedClient] = []
+
+        def build(**kwargs):
+            built.append(_QueuedClient(**kwargs))
+            built[-1].gate.clear()
+            return built[-1]
+
+        with patch.object(tracing, "_new_client", build):
+            run = _start(_enabled_settings(), "q")
+            tracing.end_turn(run, outputs={"answer": "a"})
+        return built[0]
+
+    def test_sends_what_is_queued_before_it_returns(self):
+        """
+        GIVEN a turn whose runs are still queued
+        WHEN tracing is shut down, with the requests let through a moment later
+        THEN nothing of the turn is left unsent when the shutdown returns
+        """
+        client = self._queued_turn()
+        threading.Timer(0.2, client.gate.set).start()
+
+        tracing.shutdown_tracing()
+
+        assert client.sent
+        assert client.tracing_queue.unfinished_tasks == 0
+
+    def test_waits_no_longer_than_the_flush_timeout(self, monkeypatch):
+        """
+        GIVEN a turn whose requests do not return, and a short flush timeout
+        WHEN tracing is shut down
+        THEN the shutdown returns with the runs unsent
+        """
+        monkeypatch.setattr(tracing, "_FLUSH_TIMEOUT_SECONDS", 0.2)
+        client = self._queued_turn()
+        started = time.monotonic()
+
+        tracing.shutdown_tracing()
+
+        waited = time.monotonic() - started
+        sent = list(client.sent)
+        client.gate.set()
+        assert waited < 5
+        assert sent == []
 
 
 class _DownModel(ScriptedToolCallingModel):

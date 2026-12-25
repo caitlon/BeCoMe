@@ -109,7 +109,7 @@ def _holds_number(text: str, value: str) -> bool:
 def traced_clients(
     monkeypatch: pytest.MonkeyPatch, configure: Callable[..., None]
 ) -> Iterator[list[_CapturingClient]]:
-    """Switch tracing on and build the shared client as a capturing one, anonymizer kept."""
+    """Switch tracing on and build the shared client as a capturing one."""
     monkeypatch.setenv("ASSISTANT_LANGSMITH_API_KEY", "ls-key")  # pragma: allowlist secret
     configure(ASSISTANT_LANGSMITH_ENABLED="true", ASSISTANT_LANGSMITH_PROJECT="boundaries")
     built: list[_CapturingClient] = []
