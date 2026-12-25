@@ -13,7 +13,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { FormField, SubmitButton } from "@/components/forms";
+import { FormField } from "@/components/forms/FormField";
+import { SubmitButton } from "@/components/forms/SubmitButton";
 import { api } from "@/lib/api";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
 import { useErrorToast } from "@/hooks/use-error-toast";

@@ -134,9 +134,10 @@ The interface is in English (`en`) and Czech (`cs`). The strings live in
 English is what the prerendered pages show and what every missing text falls back to. `common` is part of
 the app, and a page brings its own texts: it imports `@/i18n/english/<namespace>`, which registers them,
 so they are in the page's chunk and the two arrive together. A new namespace needs such a file, a line in
-`english/all.ts` (for the prerender and the tests), one in `src/i18n/cs.ts` and its name in
-`src/i18n/index.ts`. `tests/i18n/page-texts.test.ts` fails when a page reads a namespace it does not
-bring, or when something outside the pages reads any but `common`.
+`src/i18n/cs.ts` and its name in `src/i18n/index.ts`. `tests/i18n/page-texts.test.ts` fails when a page
+reads a namespace it does not bring, or when something outside the pages reads any but `common`. It
+follows static imports and knows `useTranslation("<namespace>")` alone, so it refuses every other way to
+name one. A lazy chunk inside a page is not followed: it brings its texts itself, as the assistant does.
 
 Czech is a chunk of its own that a backend plugin of i18next (`src/i18n/index.ts`) loads for a Czech
 visitor before the first render, and on a switch. `i18n.changeLanguage("cs")` waits for it, so the page

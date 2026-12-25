@@ -10,11 +10,16 @@ function resolveImport(from: string, target: string): string | null {
   return candidates.find((file) => /\.tsx?$/.test(file) && existsSync(file)) ?? null;
 }
 
+/** A file without its comments, which quote code. */
+function codeOf(file: string): string {
+  return readFileSync(file, 'utf-8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+}
+
 /** The files a module brings with it: what it imports, and so on, without what it imports lazily. */
 function broughtBy(file: string, found = new Set<string>()): Set<string> {
   if (found.has(file)) return found;
   found.add(file);
-  const imports = readFileSync(file, 'utf-8').matchAll(/^(?:import|export|\})[^'"\n]*['"]((?:@\/|\.)[^'"]+)['"]/gm);
+  const imports = codeOf(file).matchAll(/^(?:(?:import|export)(?! type)|\})[^'"\n]*['"]((?:@\/|\.)[^'"]+)['"]/gm);
   for (const [, target] of imports) {
     const next = resolveImport(file, target);
     if (next) broughtBy(next, found);
@@ -27,7 +32,7 @@ function namespaces(files: Set<string>) {
   const read = new Set<string>();
   const brought = new Set<string>();
   for (const file of files) {
-    for (const [, namespace] of readFileSync(file, 'utf-8').matchAll(/useTranslation\(['"](\w+)['"]\)/g)) read.add(namespace);
+    for (const [, namespace] of codeOf(file).matchAll(/useTranslation\(['"](\w+)['"]\)/g)) read.add(namespace);
     if (path.dirname(file) === path.join(src, 'i18n/english')) brought.add(path.basename(file, '.ts'));
   }
   // On every page, and with the assistant's own chunks.
@@ -36,17 +41,13 @@ function namespaces(files: Set<string>) {
   return { read: [...read].sort(), brought: [...brought].sort() };
 }
 
-// The dialogs of these pages import from the barrel of the forms, which holds the bot check of the
-// sign-in forms too. No dialog shows it.
-const READ_BUT_NOT_SHOWN: Record<string, string> = { 'Projects.tsx': 'auth', 'ProjectDetail.tsx': 'auth' };
-
 describe('the English texts of the pages', () => {
   const pages = readdirSync(path.join(src, 'pages'));
 
   it.each(pages)('%s brings the texts it reads and no others', (page) => {
     const { read, brought } = namespaces(broughtBy(path.join(src, 'pages', page)));
 
-    expect(brought).toEqual(read.filter((namespace) => namespace !== READ_BUT_NOT_SHOWN[page]));
+    expect(brought).toEqual(read);
   });
 
   it('are not needed by what is around the pages', () => {
@@ -54,6 +55,19 @@ describe('the English texts of the pages', () => {
 
     expect(read).toEqual([]);
     expect(brought).toEqual([]);
+  });
+
+  it('are read only in the way that this test can follow', () => {
+    const files = readdirSync(src, { recursive: true, encoding: 'utf-8' }).filter((file) => /\.tsx?$/.test(file));
+    const other = files.filter((file) => {
+      const code = codeOf(path.join(src, file)).replace(/useTranslation\((?:['"]\w+['"])?\)/g, '');
+      // Another call of the hook, a `Trans` without the `t` of a hook, another function that takes a
+      // namespace, a key with one in front.
+      return /\buseTranslation\(|<Trans\b(?![^>]*\bt=\{)|\bgetFixedT\(|\bt\w*\(\s*['"`]\w+:\w|\bns[:=]/.test(code);
+    });
+
+    // i18n/index.ts names the namespaces for i18next itself.
+    expect(other).toEqual(['i18n/index.ts']);
   });
 
   it('looks at real files', () => {

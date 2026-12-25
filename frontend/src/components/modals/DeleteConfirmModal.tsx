@@ -8,7 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { SubmitButton } from "@/components/forms";
+import { SubmitButton } from "@/components/forms/SubmitButton";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
 
 interface DeleteConfirmModalProps {
