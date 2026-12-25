@@ -1462,15 +1462,27 @@ password, which is checked before anything else, with the same rate limit value 
 change and the same per-account counter of wrong passwords. It also carries a disposition for
 every project the user still admins, either transferring it to another member or deleting it,
 and the account is removed only once every owned project has one. That keeps one person's
-erasure from silently taking a whole panel's opinions with it. The same operation removes
-everything stored under the account's prefix in object storage, so erasure covers stored media
-too, a photo uploaded while the deletion runs included. A storage failure is logged and does not
-stop the deletion; `scripts/remove_unused_photos.py`, run by an operator, then finds and removes
-what stayed.
+erasure from silently taking a whole panel's opinions with it.
 
-The user's opinions in projects they do not own go with the account through the foreign-key
-cascade, and each of those projects gets its result recalculated in the same transaction, or
-removed when no opinion is left (`api/services/user_service.py`).
+All database work of an erasure is one transaction (`api/services/account_deletion_service.py`).
+It locks every project the account touches and then the account's row, and checks the
+dispositions under those locks, so a refusal there changes nothing in the database, whatever other
+requests did meanwhile. The user's opinions in projects they do not own go with the account through
+the foreign-key cascade, and each of those projects gets its result recalculated, or removed when
+no opinion is left. The transfers, the project deletions, the account and those results are
+committed together.
+
+Stored files go before the account, so that a process that stops between the two leaves no photo
+of a person who no longer exists. The dispositions are first checked without locks, and a request
+refused there touches nothing. Then everything stored under the account's prefix in object storage
+is removed, then the database transaction runs, then the photo whose key the account held is
+removed, which covers an upload that committed meanwhile, and last the account's tokens are
+revoked. A deletion refused by the transaction, for a project that changed after the first check,
+leaves the projects and the account as they were, without the photo. A connection that drops
+after the database has applied the commit and before it has answered is the other way round: the
+account is gone although the caller gets a `500`, its tokens are not revoked and the deletion is
+not logged. A storage failure is logged and does not stop the deletion.
+`scripts/remove_unused_photos.py`, run by an operator, then finds and removes what stayed.
 
 When an admin removes a member from a project, `remove_member`
 (`api/services/project_membership_service.py`) deletes the membership and that member's

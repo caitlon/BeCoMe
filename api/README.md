@@ -76,6 +76,7 @@ api/
 ├── openapi_responses.py # The refusals the OpenAPI document declares
 ├── services/           # Business logic
 │   ├── user_service.py
+│   ├── account_deletion_service.py  # Erasure of an account in one transaction
 │   ├── project_service.py         # + membership / query services
 │   ├── opinion_service.py
 │   ├── invitation_service.py
@@ -271,9 +272,17 @@ to `3/minute`, the same value as the password change.
 
 An owned project left without a disposition returns `409` with code `account_has_owned_projects`,
 and a transfer to a non-member (a demo account counts as one) returns `422` with code
-`invalid_project_disposition`. Erasure also removes everything stored under the account's prefix in
-object storage. The user's opinions in other projects go with the account, and each of those projects
-gets its result recalculated in the same transaction, or removed when no opinion is left.
+`invalid_project_disposition`. The database work of a deletion is one transaction, so a refusal
+leaves the projects and the account as they were. The user's opinions in other projects go with the
+account, and each of those projects gets its result recalculated in the same transaction, or
+removed when no opinion is left.
+
+Everything stored under the account's prefix in object storage is removed before that
+transaction, so that no photo outlives its account. The dispositions are checked first, and a
+request refused there removes nothing. If a project changes between that check and the
+transaction, the deletion is refused with the projects and the account as they were, without the
+photo. A storage failure does not stop the deletion, and `scripts/remove_unused_photos.py` removes
+what stayed.
 
 ### Projects
 

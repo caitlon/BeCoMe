@@ -18,6 +18,7 @@ from api.current_user import SIGNED_IN, CurrentUser
 from api.db.models import Project
 from api.db.session import DbSession
 from api.openapi_responses import Refusal
+from api.services.account_deletion_service import AccountDeletionService
 from api.services.calculation_service import CalculationService
 from api.services.data_export_service import DataExportService
 from api.services.email.base import EmailLanguage, EmailSender
@@ -84,6 +85,14 @@ def get_user_service(
 ) -> UserService:
     """Create UserService instance."""
     return UserService(session, cache)
+
+
+def get_account_deletion_service(
+    session: DbSession,
+    cache: Annotated[UserCacheStore, Depends(get_user_cache)],
+) -> AccountDeletionService:
+    """Create AccountDeletionService instance."""
+    return AccountDeletionService(session, cache)
 
 
 def get_project_service(session: DbSession) -> ProjectService:

@@ -33,6 +33,24 @@ class AccountDeletionService(BaseService):
         super().__init__(session)
         self._user_cache = user_cache
 
+    def check_dispositions(self, user_id: UUID, dispositions: Sequence[ProjectDisposition]) -> None:
+        """Refuse what :meth:`delete` would refuse, without a lock and before anything changes.
+
+        The rows can change after this check, so :meth:`delete` runs it again under its locks.
+        The connection goes back to the pool, whatever the outcome.
+
+        :param user_id: Account to delete
+        :param dispositions: One for each project the account owns
+        :raises AccountHasOwnedProjectsError: If the dispositions do not name each owned
+            project exactly once
+        :raises InvalidProjectDispositionError: If a transfer target is not another member
+        """
+        try:
+            owned = ProjectService(self._session).get_owned_projects(user_id)
+            self._checked(user_id, dispositions, {project.id: project for project in owned})
+        finally:
+            self.release_connection()
+
     def delete(self, user_id: UUID, dispositions: Sequence[ProjectDisposition]) -> str | None:
         """Delete an account, after handing over or deleting every project it owns.
 
