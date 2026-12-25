@@ -4,12 +4,13 @@ import type { ReactNode } from 'react';
 import { settleImports } from '@tests/support/lazy-chunk';
 import { deferred } from '@tests/support/deferred';
 
+const auth = vi.hoisted(() => ({ signedIn: true }));
 vi.mock('@/pages/Landing', () => ({ default: () => <div data-testid="landing" /> }));
 vi.mock('@/contexts/AuthContext', () => ({
   registerSignOutListener: () => () => {},
   registerSignInListener: () => () => {},
   AuthProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-  useAuth: () => ({ isAuthenticated: false }),
+  useAuth: () => ({ isAuthenticated: auth.signedIn }),
 }));
 vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
 const root = vi.hoisted(() => ({ throws: false }));
@@ -28,6 +29,7 @@ describe('App assistant mount', () => {
   beforeEach(() => {
     vi.resetModules();
     root.throws = false;
+    auth.signedIn = true;
   });
 
   afterEach(() => {
@@ -84,6 +86,18 @@ describe('App assistant mount', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(consoleError).toHaveBeenCalledWith('[ERROR] React rendering error', expect.objectContaining({ error: 'panel failed' }));
     consoleError.mockRestore();
+  });
+
+  it('mounts nothing of it for a visitor who has not signed in', async () => {
+    vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+    auth.signedIn = false;
+    const { default: App } = await import('@/App');
+
+    render(<App />);
+    await settleImports();
+
+    expect(screen.getByTestId('landing')).toBeInTheDocument();
+    expect(screen.queryByTestId('assistant-root')).not.toBeInTheDocument();
   });
 
   it('mounts nothing of it in a build without the flag', async () => {

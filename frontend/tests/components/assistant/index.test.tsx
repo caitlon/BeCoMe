@@ -42,9 +42,10 @@ vi.mock('@/components/assistant/AssistantPrivacyCard', () => ({
 // Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
 const signOut = vi.hoisted(() => ({ register: vi.fn(() => () => {}) }));
 const signIn = vi.hoisted(() => ({ register: vi.fn(() => () => {}) }));
+const auth = vi.hoisted(() => ({ signedIn: true }));
 // The panel's own user: the forget-project hook reads it through useAuth.
 vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'u1' } }),
+  useAuth: () => ({ user: { id: 'u1' }, isAuthenticated: auth.signedIn }),
   registerSignOutListener: signOut.register,
   registerSignInListener: signIn.register,
 }));
@@ -54,6 +55,7 @@ describe('components/assistant build gate', () => {
   let guideFails: boolean;
 
   beforeEach(() => {
+    auth.signedIn = true;
     triggers.throws = false;
     triggers.threw.clear();
     guideFails = false;
@@ -112,17 +114,27 @@ describe('components/assistant build gate', () => {
       expect(AssistantEntry).toBeNull();
     });
 
-    it('loads its chunk at once and renders the panel only when the page is ready', async () => {
+    it('loads its chunk for a signed-in visitor once the page is ready, and keeps the panel after a sign-out', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       const rootChunk = new LazyChunk();
       vi.doMock('@/components/assistant/AssistantRoot', rootChunk.track(() => ({ default: () => <p>panel</p> })));
       const Entry = (await import('@/components/assistant')).AssistantEntry!;
 
       const { rerender } = render(<Entry pageReady={false} />, { wrapper: MemoryRouter });
-      await rootChunk.settle();
-      expect(screen.queryByText('panel')).not.toBeInTheDocument();
+      await settleImports();
+      expect(rootChunk.loads).toBe(0);
+      auth.signedIn = false;
       rerender(<Entry pageReady />);
+      await settleImports();
+      expect(rootChunk.loads).toBe(0);
 
+      auth.signedIn = true;
+      rerender(<Entry pageReady />);
+      await rootChunk.settle();
+      expect(screen.getByText('panel')).toBeInTheDocument();
+
+      auth.signedIn = false;
+      rerender(<Entry pageReady />);
       expect(screen.getByText('panel')).toBeInTheDocument();
     });
   });
@@ -219,6 +231,17 @@ describe('components/assistant build gate', () => {
 
       expect(header).toBeEmptyDOMElement();
       expect(result).toBeEmptyDOMElement();
+    });
+
+    it('shows no header button to a visitor who has not signed in', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      auth.signedIn = false;
+      const { AssistantHeaderSlot } = await import('@/components/assistant');
+
+      const { container } = render(<AssistantHeaderSlot />);
+      await settleImports();
+
+      expect(container).toBeEmptyDOMElement();
     });
 
     it('show their buttons once the chunk has loaded when enabled', async () => {

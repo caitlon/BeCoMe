@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, type ComponentType, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { useLocation } from "react-router";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AssistantUIProvider, useAssistantUI } from "@/contexts/AssistantUIContext";
-import { registerSignInListener, registerSignOutListener } from "@/contexts/AuthContext";
+import { registerSignInListener, registerSignOutListener, useAuth } from "@/contexts/AuthContext";
 import { retriedChunk } from "@/lib/retried-chunk";
 import {
   clearAssistantHistory,
@@ -48,15 +48,36 @@ const useRoot: (attempt?: string) => typeof import("./AssistantRoot") | null = e
   ? retriedChunk("Assistant panel", () => import("./AssistantRoot"))
   : noChunk;
 
+/**
+ * Renders its children once somebody has been signed in since it mounted. The panel and the header
+ * button exist for them alone, so nobody else downloads the chunks. The children stay after a sign-out,
+ * which the panel handles itself.
+ */
+function OnceSignedIn({ children }: { readonly children: ReactNode }) {
+  const { isAuthenticated } = useAuth();
+  const [hasSignedIn, setHasSignedIn] = useState(isAuthenticated);
+  if (isAuthenticated && !hasSignedIn) setHasSignedIn(true);
+  return hasSignedIn ? children : null;
+}
+
 export interface AssistantEntryProps {
-  /** Whether the panel may render; its chunk starts loading either way. */
+  /** Whether the panel may read the session and render (App.tsx says why it has to wait). */
   readonly pageReady: boolean;
+}
+
+function Panel() {
+  const Root = useRoot(useLocation().pathname)?.default;
+  return Root ? <Root /> : null;
 }
 
 /** The panel, which App.tsx mounts once, outside the routes. */
 function Entry({ pageReady }: AssistantEntryProps) {
-  const Root = useRoot(useLocation().pathname)?.default;
-  return Root && pageReady ? <Root /> : null;
+  if (!pageReady) return null;
+  return (
+    <OnceSignedIn>
+      <Panel />
+    </OnceSignedIn>
+  );
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- null is the disabled-build state
@@ -88,14 +109,7 @@ export interface AssistantHeaderSlotProps {
   readonly resetKey?: string;
 }
 
-/**
- * What Navbar.tsx renders in place of a header button. Navbar itself never
- * imports useAssistantUI, useTranslation("assistant") or an icon for this
- * feature -- every one of those, and the button markup, lives in the lazy
- * chunk this loads, so a build without the flag carries none of it, not even
- * the assistant.json key names.
- */
-export function AssistantHeaderSlot({ resetKey }: AssistantHeaderSlotProps) {
+function HeaderTriggerSlot({ resetKey }: AssistantHeaderSlotProps) {
   const Trigger = useTriggers(resetKey)?.HeaderTrigger;
   if (!Trigger) return null;
   return (
@@ -104,6 +118,21 @@ export function AssistantHeaderSlot({ resetKey }: AssistantHeaderSlotProps) {
     </ErrorBoundary>
   );
 }
+
+/**
+ * What Navbar.tsx renders in place of a header button. Navbar itself never
+ * imports useAssistantUI, useTranslation("assistant") or an icon for this
+ * feature -- every one of those, and the button markup, lives in the lazy
+ * chunk this loads, so a build without the flag carries none of it, not even
+ * the assistant.json key names.
+ */
+export const AssistantHeaderSlot: ComponentType<AssistantHeaderSlotProps> = enabled
+  ? ({ resetKey }) => (
+      <OnceSignedIn>
+        <HeaderTriggerSlot resetKey={resetKey} />
+      </OnceSignedIn>
+    )
+  : () => null;
 
 export interface AssistantResultSlotProps {
   readonly projectId: string;

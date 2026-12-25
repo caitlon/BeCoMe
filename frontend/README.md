@@ -248,7 +248,9 @@ The assistant panel is behind the build flag `VITE_ASSISTANT_ENABLED`. It is off
 and a default build carries no assistant code, strings, i18n keys or endpoint paths. CI checks this
 with `scripts/ci/check-assistant-bundle.sh` on a build without the flag and a build with it. The
 panel, its triggers, the privacy card on the profile page, the documentation section and the
-onboarding tour step are lazy chunks that exist only when the flag is set.
+onboarding tour step are lazy chunks that exist only when the flag is set. The panel and the header
+button are downloaded only once somebody has signed in.
+
 Build with the flag to include it:
 ```bash
 VITE_ASSISTANT_ENABLED=true npm run build
@@ -273,8 +275,8 @@ VITE_ASSISTANT_ENABLED=true npx playwright test e2e/assistant- --project=chromiu
 `npm run size` (`scripts/first-load.mjs`) prints the JavaScript a browser downloads to show the
 landing page, the sign-in form, the project list and a project to a first visitor, compressed with
 gzip. It counts the entry file, the page's own chunk and everything the two import. A chunk the app
-asks for by itself once it runs, such as the assistant's, is downloaded on a first visit too, but it is
-not in the numbers: the page does not wait for it. The numbers come from a production build in memory,
+asks for by itself once it runs, such as the assistant's after a sign-in, is not
+in the numbers: the page does not wait for it. The numbers come from a production build in memory,
 with error reporting and the assistant on.
 
 The script exits with an error when the landing page passes `LANDING_LIMIT_KB`, and CI runs it, so a
