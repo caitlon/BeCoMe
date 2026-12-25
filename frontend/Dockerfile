@@ -73,7 +73,7 @@ COPY --from=builder --chown=nginx:nginx /app/dist /usr/share/nginx/html
 # nginx answers "not modified" by the date of a file, to the second, and one build writes both languages
 # of a page. The Czech file gets a date one second before the English one, so neither passes for the
 # other. Here and not in the build, because Docker keeps an old layer when only dates have changed.
-RUN find /usr/share/nginx/html -name index.cs.html -exec sh -c \
+RUN find /usr/share/nginx/html -name index.cs.html -exec sh -ec \
     'for page; do touch -d "@$(($(stat -c %Y "${page%.cs.html}.html") - 1))" "$page"; done' sh {} +
 
 # Copy nginx configuration from the builder, where the CSP placeholder was resolved
