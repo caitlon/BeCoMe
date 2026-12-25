@@ -307,6 +307,8 @@ def _seed(engine: Engine, removed: UUID) -> _Seed:
 
 _Write = Callable[[Session, _Seed], object]
 
+_INVITING = "invitation sent"
+
 _WRITERS: dict[str, _Write] = {
     "opinion submitted": lambda session, seed: OpinionService(session).upsert_opinion(
         OTHER, seed.account, "Expert", 70.0, 80.0, 90.0, CalculationService(session)
@@ -326,7 +328,7 @@ _WRITERS: dict[str, _Write] = {
     "invitation accepted": lambda session, seed: InvitationService(session).accept_invitation(
         seed.invitation, seed.account
     ),
-    "invitation sent": lambda session, seed: InvitationService(session).invite_by_email(
+    _INVITING: lambda session, seed: InvitationService(session).invite_by_email(
         QUIET, seed.admin, "account@example.com"
     ),
     "second account deleted": lambda session, seed: AccountDeletionService(session).delete(
@@ -399,20 +401,18 @@ class TestDeletionBesideAnotherWriter:
         yield engine
         engine.dispose()
 
-    @pytest.mark.parametrize("holder", ["writer", "deletion"])
     @pytest.mark.parametrize(
-        ("writer", "removed"),
+        ("holder", "writer", "removed"),
         [
-            *(pytest.param(writer, UUID(int=1), id=writer) for writer in _WRITERS),
+            *(("writer", writer, UUID(int=1)) for writer in _WRITERS),
+            # An invitation locks no project, so only its own row can hold the deletion up.
+            *(("deletion", writer, UUID(int=1)) for writer in _WRITERS if writer != _INVITING),
             # Each place of the removed project in the id order catches one wrong lock order.
-            pytest.param(
-                "second account deleted",
-                UUID(int=9),
-                id="second account deleted, removed project last",
-            ),
+            ("writer", "second account deleted", UUID(int=9)),
+            ("deletion", "second account deleted", UUID(int=9)),
         ],
     )
-    def test_both_end_and_no_result_counts_the_account(self, engine, writer, removed, holder):
+    def test_both_end_and_no_result_counts_the_account(self, engine, holder, writer, removed):
         """
         GIVEN another writer of a project that the account touches
         WHEN it runs against the deletion, either one holding its locks first
@@ -424,7 +424,7 @@ class TestDeletionBesideAnotherWriter:
         lock: tuple[str, ...] = ("FOR ",)
         if holder == "writer":
             # An invitation blocks the deletion only once its row refers to the account.
-            mark = ("INSERT INTO invitations",) if writer == "invitation sent" else lock
+            mark = ("INSERT INTO invitations",) if writer == _INVITING else lock
         elif writer in _REFUSED_AFTER_THE_DELETION:
             mark = ("FROM users", "FOR UPDATE")
         else:
@@ -447,6 +447,7 @@ class TestDeletionBesideAnotherWriter:
         with Session(engine) as check:
             for user_id in gone:
                 assert check.get(User, user_id) is None
+            assert (check.get(Project, seed.removed) is None) == (seed.account in gone)
             for model, column in [
                 (ProjectMember, ProjectMember.user_id),
                 (ExpertOpinion, ExpertOpinion.user_id),
