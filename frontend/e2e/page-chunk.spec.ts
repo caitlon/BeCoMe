@@ -164,6 +164,17 @@ test.describe('A chunk of the assistant', () => {
     });
   }
 
+  test('is not asked for by a visitor who has not signed in', async ({ page }) => {
+    const scripts: string[] = [];
+    page.on('request', (request) => scripts.push(new URL(request.url()).pathname));
+
+    await openApp(page, '/');
+    await page.waitForLoadState('networkidle');
+
+    expect(scripts.filter((path) => /^\/assets\/(AssistantRoot|triggers)-/.test(path))).toEqual([]);
+    expect(scripts.some((path) => /^\/assets\/Landing-/.test(path))).toBe(true);
+  });
+
   test('that is gone leaves the pages alone, loads nothing and is reported once', async ({ page }) => {
     // Held back until the first page is on screen: before that no failure reloads anything.
     let pageShown = () => {};

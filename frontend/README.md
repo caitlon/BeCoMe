@@ -249,6 +249,8 @@ and a default build carries no assistant code, strings, i18n keys or endpoint pa
 with `scripts/ci/check-assistant-bundle.sh` on a build without the flag and a build with it. The
 panel, its triggers, the privacy card on the profile page, the documentation section and the
 onboarding tour step are lazy chunks that exist only when the flag is set.
+The panel and the header button are downloaded only once somebody has signed in.
+
 Build with the flag to include it:
 ```bash
 VITE_ASSISTANT_ENABLED=true npm run build
