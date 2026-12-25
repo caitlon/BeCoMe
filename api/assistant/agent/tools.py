@@ -33,6 +33,7 @@ from the data. The description and an expert's position are not copies.
 import logging
 import re
 from collections.abc import Sequence
+from operator import attrgetter
 
 from langchain.tools import ToolRuntime, tool
 from langchain_core.tools import BaseTool
@@ -119,6 +120,8 @@ _BACKEND_FAILURES: tuple[type[Exception], ...] = (AssistantUpstreamError, *UNAVA
 
 _MAX_PROJECTS = 50
 _MAX_OPINIONS = 50
+# A longer list shows this many opinions at each end, so the highest are never cut off.
+_OPINIONS_PER_END = _MAX_OPINIONS // 2
 
 
 def _block(lines: Sequence[str]) -> str:
@@ -225,10 +228,12 @@ def project_list_copies(projects: Sequence[ProjectBrief]) -> list[str]:
     return [clean_text(project.name, _NAME_LIMIT) for project in projects[:_MAX_PROJECTS]]
 
 
-# The count line that opens an opinions block, and the shape of one opinion row, written
-# once so that the renderer and the mask applied to LangSmith traces cannot drift apart:
-# the mask reads exactly what the renderer writes. The row's literals contain no regex
-# metacharacter, so the template is used as a pattern as it stands.
+# The count line above the rows of an opinions block, and the shape of one opinion row,
+# written once so that the renderer and the mask applied to LangSmith traces cannot drift
+# apart. The mask reads exactly what the renderer writes, the count line with the rows
+# directly under it, so any other line of the block stands above the count line. The row's
+# literals contain no regex metacharacter, so the template is used as a pattern as it stands.
+_OPINIONS_ORDER = "The opinions are listed by centroid, from the lowest to the highest."
 _OPINION_COUNT_PREFIX = "Number of opinions: "
 _OPINION_VALUES_TEMPLATE = "lower={}, peak={}, upper={}, centroid={}"
 _OPINION_COUNT_LINE = re.compile(_OPINION_COUNT_PREFIX + r"\d+")
@@ -247,18 +252,64 @@ _OPINION_ROW = re.compile(re.escape(ROW_MARK) + "(?P<head>.*)" + _ROW_TAIL)
 _VALUES_END = re.compile(_ROW_TAIL + r"(?!\d)")
 
 
+def sort_opinions_by_centroid(opinions: Sequence[OpinionView]) -> list[OpinionView]:
+    """Order opinions by centroid, the lowest first, so the model need not compare numbers.
+
+    Equal centroids are ordered by the lower bound, the peak and the upper bound, as
+    :meth:`~src.calculators.become_calculator.BeCoMeCalculator.sort_by_centroid` orders them;
+    opinions that are equal in all four keep the order they came in.
+
+    :param opinions: The project's opinions.
+    :return: A new list in that order.
+    """
+    return sorted(opinions, key=attrgetter("centroid", "lower_bound", "peak", "upper_bound"))
+
+
+def from_both_ends(opinions: Sequence[OpinionView]) -> list[OpinionView]:
+    """Order sorted opinions from both ends inwards: lowest, highest, second lowest and so on.
+
+    A turn's roster registers only the first 100 experts it is given. In this order the ends a
+    block shows have places while this is the first list the roster meets and no more than 25
+    experts at an end asked not to share their opinion with the assistant.
+
+    :param opinions: The project's opinions, sorted by :func:`sort_opinions_by_centroid`.
+    :return: Every opinion once.
+    """
+    pairs = zip(opinions, reversed(opinions), strict=True)
+    return [opinion for pair in pairs for opinion in pair][: len(opinions)]
+
+
+def _shown_opinions(opinions: Sequence[OpinionView]) -> list[OpinionView]:
+    """Pick the opinions a block shows.
+
+    :param opinions: The project's opinions, sorted by centroid.
+    :return: All of them, or both ends of a list longer than the block holds.
+    """
+    if len(opinions) <= _MAX_OPINIONS:
+        return list(opinions)
+    return [*opinions[:_OPINIONS_PER_END], *opinions[-_OPINIONS_PER_END:]]
+
+
 def render_opinions(opinions: Sequence[OpinionView]) -> str:
     """Render a project's expert opinions as a data block.
 
-    The block has a count line, then at most 50 opinions, then ``... and N more
-    opinions`` when there are more. A row is the expert's name, the position in parentheses
-    when there is one, and the four numbers.
+    The block says the order of the rows, then has a count line and the rows. Of more than
+    50 opinions only the 25 lowest and the 25 highest are rows, and a sentence above the
+    count line says how many are left out. A row is the expert's name, the position in
+    parentheses when there is one, and the four numbers.
 
-    :param opinions: The project's opinions.
+    :param opinions: The project's opinions, which the caller passes sorted by
+        :func:`sort_opinions_by_centroid`.
     :return: The block.
     """
-    lines = [f"{_OPINION_COUNT_PREFIX}{len(opinions)}"]
-    for opinion in opinions[:_MAX_OPINIONS]:
+    lines = [_OPINIONS_ORDER]
+    if len(opinions) > _MAX_OPINIONS:
+        lines.append(
+            f"The first {_OPINIONS_PER_END} rows are the lowest, the last {_OPINIONS_PER_END} "
+            f"are the highest. Left out between them: {len(opinions) - _MAX_OPINIONS}."
+        )
+    lines.append(f"{_OPINION_COUNT_PREFIX}{len(opinions)}")
+    for opinion in _shown_opinions(opinions):
         values = _OPINION_VALUES_TEMPLATE.format(
             format_number(opinion.lower_bound),
             format_number(opinion.peak),
@@ -266,38 +317,36 @@ def render_opinions(opinions: Sequence[OpinionView]) -> str:
             format_number(opinion.centroid),
         )
         lines.append(f"{ROW_MARK}{opinion_head(opinion)}{ROW_HEAD_END}{values}")
-    if len(opinions) > _MAX_OPINIONS:
-        lines.append(f"... and {len(opinions) - _MAX_OPINIONS} more opinions")
     return _block(lines)
 
 
 def opinion_values(opinions: Sequence[OpinionView]) -> list[str]:
     """List the numbers of an opinions list, as :func:`render_opinions` writes them.
 
-    :param opinions: The project's opinions.
+    :param opinions: The project's opinions, sorted as for :func:`render_opinions`.
     :return: The count, the four numbers of each opinion the block shows and, when the
-        block says so, how many more there are; never a name or a position. The names go
-        through :func:`opinion_copies`.
+        block says it leaves some out, how many it shows at each end and how many are left
+        out; never a name or a position. The names go through :func:`opinion_copies`.
     """
     values = [str(len(opinions))]
-    for opinion in opinions[:_MAX_OPINIONS]:
+    for opinion in _shown_opinions(opinions):
         values += [
             format_number(number)
             for number in (opinion.lower_bound, opinion.peak, opinion.upper_bound, opinion.centroid)
         ]
     if len(opinions) > _MAX_OPINIONS:
-        values.append(str(len(opinions) - _MAX_OPINIONS))
+        values += [str(_OPINIONS_PER_END), str(len(opinions) - _MAX_OPINIONS)]
     return values
 
 
 def opinion_copies(opinions: Sequence[OpinionView]) -> list[str]:
     """List the expert names of an opinions list, as :func:`render_opinions` writes them.
 
-    :param opinions: The project's opinions.
+    :param opinions: The project's opinions, sorted as for :func:`render_opinions`.
     :return: The name of each opinion the block shows, cleaned and cut as the row's head
         cuts it (see :func:`~api.assistant.agent.masking.opinion_head`); never a position.
     """
-    return [clean_text(opinion.expert_name, EXPERT_LIMIT) for opinion in opinions[:_MAX_OPINIONS]]
+    return [clean_text(opinion.expert_name, EXPERT_LIMIT) for opinion in _shown_opinions(opinions)]
 
 
 # What ends a line. A text reaches the mask either as it was written, with real newlines, or
@@ -626,12 +675,12 @@ async def get_project_opinions(project_id: str, runtime: ToolRuntime[AssistantCo
     """
     ctx = runtime.context
     try:
-        opinions = await ctx.client.get_opinions(project_id)
+        opinions = sort_opinions_by_centroid(await ctx.client.get_opinions(project_id))
     except AssistantNotFoundError:
         return _reply(ctx, _NOT_FOUND)
     except _BACKEND_FAILURES as exc:
         return _reply(ctx, _unavailable("get_project_opinions", exc))
-    ctx.roster.add(opinions)
+    ctx.roster.add(from_both_ends(opinions))
     if not opinions:
         return _reply(ctx, _NO_OPINIONS)
     return _reply(

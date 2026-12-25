@@ -70,7 +70,7 @@ def _estimated_tokens(text: str) -> float:
 _PROJECT_ID = "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"
 # The longest a number reads in a project block: 15 digits, two decimals and a sign.
 _WIDEST_NUMBER = -999_999_999_999_999.99
-# Six more opinions than a block shows (50), so the "more opinions" line is written too.
+# Six more opinions than a block shows (50), so the line about the cut is written too.
 _OPINIONS = 56
 # The longest first plus last name an account can have: 100 characters each and a space.
 _LONGEST_PERSON_NAME = "N" * 100 + " " + "N" * 100
@@ -255,7 +255,7 @@ class TestPromptAtTheInputLimits:
         assert sum(len(entry.text) for entry in sent[1:-1]) in history_chars
         assert len(sent[1:-1]) in kept_entries
         assert not sent[1:-1] or isinstance(sent[1], HumanMessage)
-        assert "... and 6 more opinions" in last
+        assert "the last 25 are the highest. Left out between them: 6." in last
         assert all(chunk.chunk_text in last for chunk in chunks)
         description = next(line for line in last.splitlines() if line.startswith("Description: "))
         assert len(description) > 1000

@@ -646,7 +646,7 @@ project, the project's complete opinions fetched for this purpose alone, before 
 called. The complete list includes members who objected to the assistant, so a name the asker
 types is masked too; the model never sees it. That fetch is cut off after five seconds, and a
 failure or timeout does not change the turn but drops its trace (see below). Each expert gets
-a label, `Expert 1`, `Expert 2` and so on, in order of first appearance. In the trace, a row of
+a label, `Expert 1`, `Expert 2` and so on, in the order the roster meets them. In the trace, a row of
 the opinions block reads `- Expert 1: lower=...`, the label standing where the model read the
 name and the position. In every other string of the trace:
 

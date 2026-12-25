@@ -1,8 +1,8 @@
 """Who took part in an assistant turn, and how their names and positions are hidden.
 
 A :class:`TurnRoster` collects the experts of every opinions list the turn fetched and
-gives each one a label, ``Expert 1``, ``Expert 2`` and so on, in order of first
-appearance. :func:`mask_participants` then replaces, in any text, what names a participant
+gives each one a label, ``Expert 1``, ``Expert 2`` and so on, in the order it meets
+them. :func:`mask_participants` then replaces, in any text, what names a participant
 with that label, and what names a participant's position with ``[position of Expert 1]``.
 The labels are the ones the opinions block carries (see
 :func:`~api.assistant.agent.tools.render_opinions`), so a trace and the block agree on who

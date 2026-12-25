@@ -63,6 +63,7 @@ from api.assistant.agent.prompt import (
     result_values,
 )
 from api.assistant.agent.tools import (
+    from_both_ends,
     opinion_copies,
     opinion_values,
     project_copies,
@@ -70,6 +71,7 @@ from api.assistant.agent.tools import (
     render_opinions,
     render_project,
     scale_unit_copies,
+    sort_opinions_by_centroid,
 )
 from api.assistant.agent.tracing import (
     end_turn,
@@ -891,7 +893,7 @@ class AssistantService:
         try:
             async with asyncio.timeout_at(bound):
                 opinions = await ctx.client.get_opinions(ctx.current_project_id, full=True)
-            ctx.roster.add(opinions)
+            ctx.roster.add(from_both_ends(sort_opinions_by_centroid(opinions)))
             ctx.roster.incomplete = False
         except Exception as exc:
             logger.debug(
@@ -928,7 +930,7 @@ class AssistantService:
                 project = await ctx.client.get_project(project_id)
                 result = await ctx.client.get_result(project_id)
                 opinions = (
-                    await ctx.client.get_opinions(project_id)
+                    sort_opinions_by_centroid(await ctx.client.get_opinions(project_id))
                     if self._settings.assistant_mode == "workflow"
                     else []
                 )
@@ -942,7 +944,7 @@ class AssistantService:
                 scale_width = project.scale_max - project.scale_min
                 project_blocks.append(render_context_block([], result, scale_width))
                 ctx.data_values.extend(result_values(result, scale_width))
-            ctx.roster.add(opinions)
+            ctx.roster.add(from_both_ends(opinions))
             if opinions:
                 project_blocks.append(render_opinions(opinions))
                 ctx.data_values.extend(opinion_values(opinions))
