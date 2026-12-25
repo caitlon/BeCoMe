@@ -8,8 +8,7 @@ import type { SupportedLanguage } from "@/i18n";
  * must start from what the server saw while this is true, then correct itself
  * inside startTransition. mountApp sets the flag right before
  * hydrateRoot and never clears it: it says how the page load began, not
- * whether hydration has finished. ThemeProvider and the assistant's mount in
- * App.tsx read it once, at mount.
+ * whether hydration has finished. ThemeProvider reads it once, at mount.
  */
 let hydrating = false;
 

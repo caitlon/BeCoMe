@@ -17,7 +17,7 @@ import { logger } from "@/lib/logger";
  * takes, the visitor has a page to read, whose links work.
  *
  * The hydrating flag is set before hydrateRoot because ThemeProvider, which starts from
- * what the server rendered, and the assistant's mount in App.tsx read it once, at mount.
+ * what the server rendered, reads it once, at mount.
  */
 export async function mountApp(
   rootElement: HTMLElement,

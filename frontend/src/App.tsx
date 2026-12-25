@@ -18,7 +18,7 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Entrances, Motion } from "@/components/Motion";
 import { PageLoader } from "@/components/PageLoader";
 import { repeatEarlyClick } from "@/lib/early-click";
-import { isHydrating, isOverServerPage } from "@/lib/hydration";
+import { isOverServerPage } from "@/lib/hydration";
 import { lazyPage, type LazyPage } from "@/lib/lazy-page";
 import { createQueryClient } from "@/lib/queryClient";
 import { AssistantProvider, AssistantEntry, useProjectsLeftElsewhere } from "@/components/assistant";
@@ -45,7 +45,7 @@ const NotFound = lazyPage(() => import("./pages/NotFound"));
 const queryClient = createQueryClient();
 
 /** The assistant's mount outside the routes. A panel that failed to render is tried again on the next page. */
-function AssistantMount({ pageReady }: { readonly pageReady: boolean }) {
+function AssistantMount() {
   const { pathname } = useLocation();
   // Outside the boundary: a project left in another tab is also erased here when the panel has
   // crashed or did not load.
@@ -55,7 +55,7 @@ function AssistantMount({ pageReady }: { readonly pageReady: boolean }) {
   // and its running answer.
   return (
     <ErrorBoundary fallback={null} resetKey={pathname}>
-      <AssistantEntry pageReady={pageReady} />
+      <AssistantEntry />
     </ErrorBoundary>
   );
 }
@@ -67,20 +67,18 @@ function BoundaryMounted({ onMount }: { readonly onMount: () => void }) {
 }
 
 /**
- * The page and, beside it, the assistant's panel, which renders only after the page's boundary has
- * hydrated. The panel reads the session outside that boundary, and with such a reader React 19.3.1
- * can commit a new session without passing it into a boundary that is still dehydrated: the page
- * then hydrates signed in over signed-out HTML, and React drops the server HTML.
+ * The page and, beside it, the assistant's panel. The panel reads the session outside the page's boundary,
+ * so a component has to stand between the two and that boundary, and `Entrances` is the one: React 19.3.1
+ * takes a new session to a boundary that is still dehydrated only from a component with nothing else below
+ * it. Without one the page hydrates signed in over signed-out HTML, and React drops the server HTML.
  *
  * In the prerender and until the page that replaces or hydrates its HTML has mounted, the page is at
  * rest: an entrance would write its elements into the HTML at opacity 0, where a visitor cannot read
  * them before the JavaScript has loaded, and would hide them again afterwards.
  */
 function PageWithAssistant({ children }: { readonly children: ReactNode }) {
-  const [pageReady, setPageReady] = useState(() => !isHydrating());
   const [atRest, setAtRest] = useState(() => typeof window === "undefined" || isOverServerPage());
   const markPageReady = useCallback(() => {
-    setPageReady(true);
     setAtRest(false);
     repeatEarlyClick();
   }, []);
@@ -92,7 +90,7 @@ function PageWithAssistant({ children }: { readonly children: ReactNode }) {
           <BoundaryMounted onMount={markPageReady} />
         </Suspense>
       </Entrances>
-      <AssistantMount pageReady={pageReady} />
+      <AssistantMount />
     </>
   );
 }

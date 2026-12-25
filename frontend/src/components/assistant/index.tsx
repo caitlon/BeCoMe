@@ -60,19 +60,13 @@ function OnceSignedIn({ children }: { readonly children: ReactNode }) {
   return hasSignedIn ? children : null;
 }
 
-export interface AssistantEntryProps {
-  /** Whether the panel may read the session and render (App.tsx says why it has to wait). */
-  readonly pageReady: boolean;
-}
-
 function Panel() {
   const Root = useRoot(useLocation().pathname)?.default;
   return Root ? <Root /> : null;
 }
 
 /** The panel, which App.tsx mounts once, outside the routes. */
-function Entry({ pageReady }: AssistantEntryProps) {
-  if (!pageReady) return null;
+function Entry() {
   return (
     <OnceSignedIn>
       <Panel />
@@ -81,7 +75,7 @@ function Entry({ pageReady }: AssistantEntryProps) {
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- null is the disabled-build state
-export const AssistantEntry: ComponentType<AssistantEntryProps> | null = enabled ? Entry : null;
+export const AssistantEntry: ComponentType | null = enabled ? Entry : null;
 
 /**
  * `AssistantUIProvider` is imported statically (not via `import()`) on
