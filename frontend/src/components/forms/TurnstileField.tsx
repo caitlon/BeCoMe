@@ -9,7 +9,6 @@ import {
   TurnstileAction,
   TurnstileApi,
 } from "@/lib/turnstile";
-import { cn } from "@/lib/utils";
 
 /** How long a press waits for the widget's token before it gives up. */
 const TOKEN_WAIT_MS = 15_000;
@@ -50,7 +49,7 @@ export interface TurnstileFieldHandle {
 interface TurnstileFieldProps {
   /** Which form this is, so the token it mints only opens that form's endpoint. */
   readonly action: TurnstileAction;
-  readonly className?: string;
+  readonly ref?: React.Ref<TurnstileFieldHandle>;
 }
 
 /**
@@ -64,178 +63,175 @@ interface TurnstileFieldProps {
  * fixed at render time by Cloudflare, so changing either rebuilds the widget: the effect
  * drops the token on the way out and the new widget mints another.
  */
-const TurnstileField = React.forwardRef<TurnstileFieldHandle, TurnstileFieldProps>(
-  ({ action, className }, ref) => {
-    const { t, i18n } = useTranslation("auth");
-    const { resolvedTheme } = useTheme();
-    const siteKey = getTurnstileSiteKey();
-    const language = i18n.resolvedLanguage ?? "auto";
+function TurnstileField({ action, ref }: TurnstileFieldProps) {
+  const { t, i18n } = useTranslation("auth");
+  const { resolvedTheme } = useTheme();
+  const siteKey = getTurnstileSiteKey();
+  const language = i18n.resolvedLanguage ?? "auto";
 
-    const containerRef = React.useRef<HTMLDivElement>(null);
-    const widgetRef = React.useRef<{ api: TurnstileApi; id: string } | null>(null);
-    const [failed, setFailed] = React.useState(false);
-    // The same fact for takeToken(), which can be called before the next render.
-    const failedRef = React.useRef(false);
-    const tokenRef = React.useRef<string | null>(null);
-    const takenRef = React.useRef(false);
-    const waitRef = React.useRef<TokenWait | null>(null);
-    // Raised to run the drawing effect again when there is no widget to restart.
-    const [attempt, setAttempt] = React.useState(0);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const widgetRef = React.useRef<{ api: TurnstileApi; id: string } | null>(null);
+  const [failed, setFailed] = React.useState(false);
+  // The same fact for takeToken(), which can be called before the next render.
+  const failedRef = React.useRef(false);
+  const tokenRef = React.useRef<string | null>(null);
+  const takenRef = React.useRef(false);
+  const waitRef = React.useRef<TokenWait | null>(null);
+  // Raised to run the drawing effect again when there is no widget to restart.
+  const [attempt, setAttempt] = React.useState(0);
 
-    const markFailed = React.useCallback((value: boolean) => {
-      failedRef.current = value;
-      setFailed(value);
-    }, []);
+  const markFailed = React.useCallback((value: boolean) => {
+    failedRef.current = value;
+    setFailed(value);
+  }, []);
 
-    /** Takes the pending wait, if any, off the field; settling it is up to the caller. */
-    const endWait = React.useCallback(() => {
-      const wait = waitRef.current;
-      waitRef.current = null;
-      window.clearTimeout(wait?.timer);
-      return wait;
-    }, []);
+  /** Takes the pending wait, if any, off the field; settling it is up to the caller. */
+  const endWait = React.useCallback(() => {
+    const wait = waitRef.current;
+    waitRef.current = null;
+    window.clearTimeout(wait?.timer);
+    return wait;
+  }, []);
 
-    const fail = React.useCallback(() => {
-      markFailed(true);
-      tokenRef.current = null;
-      endWait()?.reject(new TurnstileUnfinishedError("failed"));
-    }, [markFailed, endWait]);
+  const fail = React.useCallback(() => {
+    markFailed(true);
+    tokenRef.current = null;
+    endWait()?.reject(new TurnstileUnfinishedError("failed"));
+  }, [markFailed, endWait]);
 
-    // Also the widget's own expiry callback: an expired token is replaced, taken or not.
-    const restartWidget = React.useCallback(() => {
-      tokenRef.current = null;
-      takenRef.current = false;
-      const widget = widgetRef.current;
-      if (widget) {
-        widget.api.reset(widget.id);
-      }
-    }, []);
+  // Also the widget's own expiry callback: an expired token is replaced, taken or not.
+  const restartWidget = React.useCallback(() => {
+    tokenRef.current = null;
+    takenRef.current = false;
+    const widget = widgetRef.current;
+    if (widget) {
+      widget.api.reset(widget.id);
+    }
+  }, []);
 
-    React.useImperativeHandle(
-      ref,
-      () => ({
-        takeToken() {
-          if (siteKey === "") {
-            return Promise.resolve(null);
-          }
-          endWait();
-          const held = tokenRef.current;
-          if (held !== null) {
-            tokenRef.current = null;
-            takenRef.current = true;
-            return Promise.resolve(held);
-          }
-          // A challenge that failed, or whose token is already gone, mints no other by itself.
-          if (failedRef.current || takenRef.current) {
-            if (widgetRef.current === null) {
-              setAttempt((count) => count + 1);
-            }
-            markFailed(false);
-            restartWidget();
-          }
-          return new Promise<string>((resolve, reject) => {
-            const timer = window.setTimeout(
-              () => endWait()?.reject(new TurnstileUnfinishedError("late")),
-              TOKEN_WAIT_MS
-            );
-            waitRef.current = { resolve, reject, timer };
-          });
-        },
-        reset() {
-          if (takenRef.current) {
-            restartWidget();
-          }
-        },
-      }),
-      [siteKey, endWait, markFailed, restartWidget]
-    );
-
-    // Only the field leaving drops a wait: a rebuild of the widget below keeps it.
-    React.useEffect(
-      () => () => {
-        endWait();
-      },
-      [endWait]
-    );
-
-    React.useEffect(() => {
-      if (siteKey === "") {
-        return;
-      }
-      const container = containerRef.current;
-      /* v8 ignore next 3 -- the container is in the DOM before any effect runs */
-      if (container === null) {
-        return;
-      }
-
-      // This effect runs again whenever the widget has to be rebuilt (theme, language,
-      // action, sitekey, a new attempt), and the new widget has not failed at anything yet.
-      markFailed(false);
-
-      let active = true;
-
-      loadTurnstileScript()
-        .then((api) => {
-          // The form was closed while the script was in flight; drawing a widget into a
-          // detached node would leave Cloudflare holding it for the life of the page.
-          if (!active) {
-            return;
-          }
-          const id = api.render(container, {
-            sitekey: siteKey,
-            action,
-            theme: resolvedTheme,
-            language,
-            callback: (token) => {
-              markFailed(false);
-              const wait = endWait();
-              takenRef.current = wait !== null;
-              if (wait) {
-                wait.resolve(token);
-              } else {
-                tokenRef.current = token;
-              }
-            },
-            "error-callback": fail,
-            // Five minutes have passed with the form still open.
-            "expired-callback": restartWidget,
-          });
-          if (id === undefined) {
-            fail();
-            return;
-          }
-          widgetRef.current = { api, id };
-        })
-        .catch(fail);
-
-      return () => {
-        active = false;
-        const widget = widgetRef.current;
-        widgetRef.current = null;
-        tokenRef.current = null;
-        takenRef.current = false;
-        if (widget) {
-          widget.api.remove(widget.id);
+  React.useImperativeHandle(
+    ref,
+    () => ({
+      takeToken() {
+        if (siteKey === "") {
+          return Promise.resolve(null);
         }
-      };
-    }, [siteKey, action, resolvedTheme, language, attempt, markFailed, endWait, fail, restartWidget]);
+        endWait();
+        const held = tokenRef.current;
+        if (held !== null) {
+          tokenRef.current = null;
+          takenRef.current = true;
+          return Promise.resolve(held);
+        }
+        // A challenge that failed, or whose token is already gone, mints no other by itself.
+        if (failedRef.current || takenRef.current) {
+          if (widgetRef.current === null) {
+            setAttempt((count) => count + 1);
+          }
+          markFailed(false);
+          restartWidget();
+        }
+        return new Promise<string>((resolve, reject) => {
+          const timer = window.setTimeout(
+            () => endWait()?.reject(new TurnstileUnfinishedError("late")),
+            TOKEN_WAIT_MS
+          );
+          waitRef.current = { resolve, reject, timer };
+        });
+      },
+      reset() {
+        if (takenRef.current) {
+          restartWidget();
+        }
+      },
+    }),
+    [siteKey, endWait, markFailed, restartWidget]
+  );
 
+  // Only the field leaving drops a wait: a rebuild of the widget below keeps it.
+  React.useEffect(
+    () => () => {
+      endWait();
+    },
+    [endWait]
+  );
+
+  React.useEffect(() => {
     if (siteKey === "") {
-      return null;
+      return;
+    }
+    const container = containerRef.current;
+    /* v8 ignore next 3 -- the container is in the DOM before any effect runs */
+    if (container === null) {
+      return;
     }
 
-    return (
-      <div className={cn("space-y-2", className)}>
-        <div ref={containerRef} />
-        {failed && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("turnstile.error")}
-          </p>
-        )}
-      </div>
-    );
+    // This effect runs again whenever the widget has to be rebuilt (theme, language,
+    // action, sitekey, a new attempt), and the new widget has not failed at anything yet.
+    markFailed(false);
+
+    let active = true;
+
+    loadTurnstileScript()
+      .then((api) => {
+        // The form was closed while the script was in flight; drawing a widget into a
+        // detached node would leave Cloudflare holding it for the life of the page.
+        if (!active) {
+          return;
+        }
+        const id = api.render(container, {
+          sitekey: siteKey,
+          action,
+          theme: resolvedTheme,
+          language,
+          callback: (token) => {
+            markFailed(false);
+            const wait = endWait();
+            takenRef.current = wait !== null;
+            if (wait) {
+              wait.resolve(token);
+            } else {
+              tokenRef.current = token;
+            }
+          },
+          "error-callback": fail,
+          // Five minutes have passed with the form still open.
+          "expired-callback": restartWidget,
+        });
+        if (id === undefined) {
+          fail();
+          return;
+        }
+        widgetRef.current = { api, id };
+      })
+      .catch(fail);
+
+    return () => {
+      active = false;
+      const widget = widgetRef.current;
+      widgetRef.current = null;
+      tokenRef.current = null;
+      takenRef.current = false;
+      if (widget) {
+        widget.api.remove(widget.id);
+      }
+    };
+  }, [siteKey, action, resolvedTheme, language, attempt, markFailed, endWait, fail, restartWidget]);
+
+  if (siteKey === "") {
+    return null;
   }
-);
-TurnstileField.displayName = "TurnstileField";
+
+  return (
+    <div className="space-y-2">
+      <div ref={containerRef} />
+      {failed && (
+        <p role="alert" className="text-sm text-destructive">
+          {t("turnstile.error")}
+        </p>
+      )}
+    </div>
+  );
+}
 
 export { TurnstileField };

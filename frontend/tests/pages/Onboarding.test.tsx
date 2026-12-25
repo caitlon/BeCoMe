@@ -5,15 +5,7 @@ import { render, framerMotionMock } from '@tests/utils';
 import Onboarding from '@/pages/Onboarding';
 import { slideVariants } from '@/pages/onboarding-utils';
 
-const { mockUser, mockNavigate, mockPathname } = vi.hoisted(() => ({
-  mockUser: {
-    id: 'user-1',
-    email: 'john@example.com',
-    first_name: 'John',
-    last_name: 'Doe',
-    photo_url: null,
-    created_at: '2024-01-01T00:00:00Z',
-  },
+const { mockNavigate, mockPathname } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
   mockPathname: { value: '/onboarding' },
 }));
@@ -26,15 +18,6 @@ vi.mock('react-router', async () => {
     useLocation: () => ({ pathname: mockPathname.value, search: '', hash: '', state: null, key: 'default' }),
   };
 });
-
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: mockUser,
-    isLoading: false,
-    isAuthenticated: true,
-    logout: vi.fn(),
-  }),
-}));
 
 vi.mock('framer-motion', () => framerMotionMock);
 
@@ -129,13 +112,11 @@ describe('Onboarding', () => {
     const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
 
-    // Step 1 of 6 → ~16.7%
-    expect(screen.getByText(/step 1 of 6/i)).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: /step 1 of 6/i })).toHaveAttribute('aria-valuetext', '17%');
 
     await user.click(screen.getByRole('button', { name: /get started/i }));
 
-    // Step 2 of 6
-    expect(screen.getByText(/step 2 of 6/i)).toBeInTheDocument();
+    expect(screen.getByRole('progressbar', { name: /step 2 of 6/i })).toHaveAttribute('aria-valuetext', '33%');
   });
 
   it('step counter label updates', async () => {

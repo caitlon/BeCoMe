@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import "@/i18n/english/caseStudies";
 import { useParams, Link } from "react-router";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -11,16 +11,25 @@ import {
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import {
+  Table,
+  TableBody,
+  TableCaption,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
 import { PageShell } from "@/components/layout/PageShell";
 import { NotFoundState } from "@/components/NotFoundState";
 import {
   useLocalizedCaseStudyById,
   useLocalizedLikertLabel,
 } from "@/hooks/useLocalizedCaseStudies";
+import type { IntervalCaseStudy } from "@/data/caseStudies";
 import { useAuth } from "@/contexts/AuthContext";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-
-const VISIBLE_BARS = 8;
+import { fadeInUp, fadeInUpAfter } from "@/lib/motion";
 
 const CaseStudy = () => {
   const { t } = useTranslation("caseStudies");
@@ -31,10 +40,6 @@ const CaseStudy = () => {
   useDocumentTitle(
     caseStudy ? tCommon("pageTitle.caseStudyDetail", { name: caseStudy.title }) : tCommon("pageTitle.caseStudy"),
   );
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [id]);
 
   if (!caseStudy) {
     return <NotFoundState />;
@@ -51,21 +56,17 @@ const CaseStudy = () => {
             to="/case-studies"
             className="inline-flex items-center text-sm text-muted-foreground hover:text-foreground mb-6 transition-colors"
           >
-            <ArrowLeft className="mr-2 h-4 w-4" />
+            <ArrowLeft className="mr-2 icon-sm" />
             {t("listing.title")}
           </Link>
 
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-          >
+          <motion.div {...fadeInUp}>
             <div className="flex items-center gap-4 mb-4">
               <div className="w-12 h-12 rounded-xl bg-background flex items-center justify-center shadow-sm">
-                <IconComponent className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
+                <IconComponent className="icon-md text-muted-foreground" aria-hidden="true" />
               </div>
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                <Users className="h-4 w-4" aria-hidden="true" />
+                <Users className="icon-sm" aria-hidden="true" />
                 <span className="font-mono">
                   {caseStudy.experts} {t("common.experts")}
                 </span>
@@ -96,15 +97,11 @@ const CaseStudy = () => {
             {/* Left Column - Question & Context */}
             <div className="lg:col-span-2 space-y-8">
               {/* Question Card */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.1, duration: 0.5 }}
-              >
+              <motion.div {...fadeInUpAfter(0.1)}>
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
-                      <Target className="h-5 w-5" />
+                      <Target className="icon-md" />
                       {t("common.question")}
                     </CardTitle>
                   </CardHeader>
@@ -123,15 +120,11 @@ const CaseStudy = () => {
               </motion.div>
 
               {/* Context Card */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.2, duration: 0.5 }}
-              >
+              <motion.div {...fadeInUpAfter(0.2)}>
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
-                      <Info className="h-5 w-5" />
+                      <Info className="icon-md" />
                       {t("common.context")}
                     </CardTitle>
                   </CardHeader>
@@ -150,82 +143,61 @@ const CaseStudy = () => {
               </motion.div>
 
               {/* Expert Opinions Table */}
-              <motion.div
-                initial={{ opacity: 0, y: 20 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ delay: 0.3, duration: 0.5 }}
-              >
+              <motion.div {...fadeInUpAfter(0.3)}>
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
-                      <Users className="h-5 w-5" />
+                      <Users className="icon-md" />
                       {t("common.expertOpinions")}
                     </CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <div className="overflow-x-auto">
-                      <table className="w-full text-sm">
-                        <caption className="sr-only">
-                          {t("common.expertOpinions")}: {caseStudy.title}
-                        </caption>
-                        <thead>
-                          <tr className="border-b">
-                            <th scope="col" className="text-left py-3 px-2 font-medium">
-                              {t("common.role")}
-                            </th>
-                            {caseStudy.dataType === "interval" ? (
-                              <>
-                                <th scope="col" className="text-right py-3 px-2 font-medium">
-                                  {t("common.lowerLimit")}
-                                </th>
-                                <th scope="col" className="text-right py-3 px-2 font-medium">
-                                  {t("common.bestProposal")}
-                                </th>
-                                <th scope="col" className="text-right py-3 px-2 font-medium">
-                                  {t("common.upperLimit")}
-                                </th>
-                              </>
-                            ) : (
-                              <>
-                                <th scope="col" className="text-right py-3 px-2 font-medium">
-                                  {t("common.value")}
-                                </th>
-                                <th scope="col" className="text-left py-3 px-2 font-medium">
-                                  {t("common.label")}
-                                </th>
-                              </>
-                            )}
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {caseStudy.dataType === "interval"
-                            ? caseStudy.opinions.map((opinion, index) => (
-                                <tr
-                                  key={`${opinion.role}-${index}`}
-                                  className="border-b last:border-0 hover:bg-secondary/50 transition-colors"
-                                >
-                                  <td className="py-3 px-2">{opinion.role}</td>
-                                  <td className="text-right py-3 px-2 font-mono">
-                                    {opinion.lowerLimit}
-                                  </td>
-                                  <td className="text-right py-3 px-2 font-mono font-medium">
-                                    {opinion.bestProposal}
-                                  </td>
-                                  <td className="text-right py-3 px-2 font-mono">
-                                    {opinion.upperLimit}
-                                  </td>
-                                </tr>
-                              ))
-                            : caseStudy.opinions.map((opinion, index) => (
-                                <LikertRow
-                                  key={`${opinion.role}-${index}`}
-                                  role={opinion.role}
-                                  value={opinion.value}
-                                />
-                              ))}
-                        </tbody>
-                      </table>
-                    </div>
+                    <Table className="max-sm:[&_:is(th,td)]:px-2">
+                      <TableCaption className="sr-only">
+                        {t("common.expertOpinions")}: {caseStudy.title}
+                      </TableCaption>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{t("common.role")}</TableHead>
+                          {caseStudy.dataType === "interval" ? (
+                            <>
+                              <TableHead className="text-right">{t("common.lowerLimit")}</TableHead>
+                              <TableHead className="text-right">{t("common.bestProposal")}</TableHead>
+                              <TableHead className="text-right">{t("common.upperLimit")}</TableHead>
+                            </>
+                          ) : (
+                            <>
+                              <TableHead className="text-right">{t("common.value")}</TableHead>
+                              <TableHead>{t("common.label")}</TableHead>
+                            </>
+                          )}
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {caseStudy.dataType === "interval"
+                          ? caseStudy.opinions.map((opinion, index) => (
+                              <TableRow key={`${opinion.role}-${index}`}>
+                                <TableCell>{opinion.role}</TableCell>
+                                <TableCell className="text-right font-mono">
+                                  {opinion.lowerLimit}
+                                </TableCell>
+                                <TableCell className="text-right font-mono font-medium">
+                                  {opinion.bestProposal}
+                                </TableCell>
+                                <TableCell className="text-right font-mono">
+                                  {opinion.upperLimit}
+                                </TableCell>
+                              </TableRow>
+                            ))
+                          : caseStudy.opinions.map((opinion, index) => (
+                              <LikertRow
+                                key={`${opinion.role}-${index}`}
+                                role={opinion.role}
+                                value={opinion.value}
+                              />
+                            ))}
+                      </TableBody>
+                    </Table>
                   </CardContent>
                 </Card>
               </motion.div>
@@ -239,10 +211,10 @@ const CaseStudy = () => {
                 transition={{ delay: 0.2, duration: 0.5 }}
                 className="sticky top-24"
               >
-                <Card className="bg-primary text-primary-foreground">
+                <Card className="bg-inverse text-inverse-foreground">
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2 text-lg">
-                      <BarChart3 className="h-5 w-5" />
+                      <BarChart3 className="icon-md" />
                       {t("common.results")}
                     </CardTitle>
                   </CardHeader>
@@ -301,76 +273,7 @@ const CaseStudy = () => {
                       </CardTitle>
                     </CardHeader>
                     <CardContent>
-                      <figure className="space-y-2">
-                        <figcaption className="sr-only">
-                          {t("common.opinionDistributionCaption", {
-                            min: caseStudy.scaleMin,
-                            max: caseStudy.scaleMax,
-                            unit: caseStudy.scaleUnit,
-                          })}
-                        </figcaption>
-                        {caseStudy.opinions.slice(0, VISIBLE_BARS).map((opinion, index) => {
-                          const range =
-                            caseStudy.scaleMax - caseStudy.scaleMin;
-                          const leftPct =
-                            ((opinion.lowerLimit - caseStudy.scaleMin) /
-                              range) *
-                            100;
-                          const widthPct =
-                            ((opinion.upperLimit - opinion.lowerLimit) /
-                              range) *
-                            100;
-                          const peakPct =
-                            ((opinion.bestProposal - caseStudy.scaleMin) /
-                              range) *
-                            100;
-
-                          return (
-                            <div
-                              key={`${opinion.role}-${index}`}
-                              className="relative h-6"
-                              data-testid="opinion-bar"
-                            >
-                              <span className="sr-only">
-                                {t("common.opinionBarDescription", {
-                                  role: opinion.role,
-                                  lower: opinion.lowerLimit,
-                                  upper: opinion.upperLimit,
-                                  unit: caseStudy.scaleUnit,
-                                  peak: opinion.bestProposal,
-                                })}
-                              </span>
-                              <div
-                                className="absolute h-2 bg-primary/30 rounded-full top-2"
-                                style={{
-                                  left: `${leftPct}%`,
-                                  width: `${widthPct}%`,
-                                }}
-                              />
-                              <div
-                                className="absolute w-2 h-2 bg-primary rounded-full top-2"
-                                style={{ left: `${peakPct}%` }}
-                              />
-                            </div>
-                          );
-                        })}
-                        <div className="flex justify-between text-xs mt-2 pt-2 border-t">
-                          <span className="text-muted-foreground">
-                            {caseStudy.scaleMin} {caseStudy.scaleUnit}
-                          </span>
-                          <span className="text-muted-foreground">
-                            {caseStudy.scaleMax} {caseStudy.scaleUnit}
-                          </span>
-                        </div>
-                      </figure>
-                      {caseStudy.opinions.length > VISIBLE_BARS && (
-                        <p className="text-xs text-muted-foreground text-center mt-2">
-                          {t("common.opinionsShown", {
-                            shown: VISIBLE_BARS,
-                            total: caseStudy.opinions.length,
-                          })}
-                        </p>
-                      )}
+                      <OpinionDistribution caseStudy={caseStudy} />
                     </CardContent>
                   </Card>
                 )}
@@ -400,14 +303,80 @@ const CaseStudy = () => {
   );
 };
 
+function OpinionDistribution({ caseStudy }: { readonly caseStudy: IntervalCaseStudy }) {
+  const { t } = useTranslation("caseStudies");
+  const { scaleMin, scaleMax, scaleUnit, opinions } = caseStudy;
+  const percent = (value: number) => ((value - scaleMin) / (scaleMax - scaleMin)) * 100;
+
+  return (
+    <figure>
+      <figcaption className="sr-only">
+        {t("common.opinionDistributionCaption", { min: scaleMin, max: scaleMax, unit: scaleUnit })}
+      </figcaption>
+      <div
+        className="flex flex-wrap gap-x-4 gap-y-1 mb-4 text-xs text-muted-foreground"
+        aria-hidden="true"
+      >
+        <div className="flex items-center gap-1.5">
+          <div className="w-2 h-2 rounded-full bg-primary" />
+          <span>{t("common.bestProposal")}</span>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <div className="w-4 h-2 rounded-full bg-primary/50" />
+          <span>{t("common.opinionRange")}</span>
+        </div>
+      </div>
+      <div className="space-y-2">
+        {opinions.map((opinion, index) => (
+          <div key={`${opinion.role}-${index}`} data-testid="opinion-bar">
+            <span className="sr-only">
+              {t("common.opinionBarDescription", {
+                role: opinion.role,
+                lower: opinion.lowerLimit,
+                upper: opinion.upperLimit,
+                unit: scaleUnit,
+                peak: opinion.bestProposal,
+              })}
+            </span>
+            <div className="text-xs mb-1" aria-hidden="true">
+              {opinion.role}
+            </div>
+            <div className="relative h-2 rounded-full bg-primary/10">
+              <div
+                className="absolute h-2 bg-primary/50 rounded-full"
+                style={{
+                  left: `${percent(opinion.lowerLimit)}%`,
+                  width: `${percent(opinion.upperLimit) - percent(opinion.lowerLimit)}%`,
+                }}
+              />
+              <div
+                className="absolute w-2 h-2 -translate-x-1/2 bg-primary rounded-full"
+                style={{ left: `${percent(opinion.bestProposal)}%` }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="flex justify-between text-xs text-muted-foreground mt-3 pt-2 border-t border-muted-foreground">
+        <span>
+          {scaleMin} {scaleUnit}
+        </span>
+        <span>
+          {scaleMax} {scaleUnit}
+        </span>
+      </div>
+    </figure>
+  );
+}
+
 function LikertRow({ role, value }: { readonly role: string; readonly value: number }) {
   const label = useLocalizedLikertLabel(value);
   return (
-    <tr className="border-b last:border-0 hover:bg-secondary/50 transition-colors">
-      <td className="py-3 px-2">{role}</td>
-      <td className="text-right py-3 px-2 font-mono font-medium">{value}</td>
-      <td className="py-3 px-2 text-muted-foreground">{label}</td>
-    </tr>
+    <TableRow>
+      <TableCell>{role}</TableCell>
+      <TableCell className="text-right font-mono font-medium">{value}</TableCell>
+      <TableCell className="text-muted-foreground">{label}</TableCell>
+    </TableRow>
   );
 }
 

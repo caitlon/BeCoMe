@@ -2,7 +2,6 @@
 
 import logging
 import re
-import unicodedata
 from time import perf_counter
 
 from api.db.models import CalculationResult, Project, User
@@ -23,6 +22,7 @@ from api.services.export.renderers import get_renderer
 from api.services.export.theme import ReportTheme
 from api.services.likert_verdict import derive_verdict
 from api.services.opinion_service import OpinionService
+from api.utils.diacritics import strip_diacritics
 
 logger = logging.getLogger("api.service.result_export")
 
@@ -59,6 +59,8 @@ class ResultExportService(BaseService):
             return None
         start = perf_counter()
         data = self._assemble(project, result)
+        # Rendering takes long and reads nothing from the database.
+        self.release_connection()
         renderer = get_renderer(export_format, theme)
         content = renderer.render(data, get_labels(lang))
         filename = f"{self._slug(project.name)}-results.{renderer.extension}"
@@ -115,7 +117,6 @@ class ResultExportService(BaseService):
             ),
             median=FuzzyTriple(result.median_lower, result.median_peak, result.median_upper),
             likert_value=verdict.likert_value if verdict else None,
-            likert_decision=verdict.decision_text if verdict else None,
             opinions=rows,
         )
 
@@ -131,8 +132,5 @@ class ResultExportService(BaseService):
         Accented letters keep their base letter (an e with a caron becomes e);
         letters with no ASCII base become separators, like punctuation.
         """
-        base = "".join(
-            ch for ch in unicodedata.normalize("NFKD", name) if not unicodedata.combining(ch)
-        )
-        slug = _SLUG_RE.sub("-", base.lower()).strip("-")
+        slug = _SLUG_RE.sub("-", strip_diacritics(name).lower()).strip("-")
         return slug or "project"

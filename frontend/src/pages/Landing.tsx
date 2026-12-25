@@ -1,7 +1,9 @@
+import "@/i18n/english/landing";
+import "@/i18n/english/caseStudies";
 import { useEffect } from "react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { PageShell } from "@/components/layout/PageShell";
@@ -11,15 +13,7 @@ import { ArrowRight, Users, Calculator, Target } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLocalizedCaseStudies } from "@/hooks/useLocalizedCaseStudies";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { fadeInUp } from "@/lib/motion";
-
-const stagger = {
-  animate: {
-    transition: {
-      staggerChildren: 0.1
-    }
-  }
-};
+import { fadeInUp, revealInView, stagger } from "@/lib/motion";
 
 const Landing = () => {
   const { t } = useTranslation("landing");
@@ -52,7 +46,7 @@ const Landing = () => {
             className="max-w-4xl mx-auto text-center"
             initial="initial"
             animate="animate"
-            variants={stagger}
+            variants={stagger(0.1)}
           >
             <motion.h1
               className="text-page-hero mb-6"
@@ -74,7 +68,7 @@ const Landing = () => {
               <Button size="lg" className="group gap-2 shadow-md hover:shadow-xl hover:scale-[1.03] transition-all duration-300" asChild>
                 <Link to={isAuthenticated ? "/projects" : "/register"}>
                   {isAuthenticated ? t("hero.goToProjects") : t("hero.startProject")}
-                  <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                  <ArrowRight className="icon-sm transition-transform duration-300 group-hover:translate-x-1" />
                 </Link>
               </Button>
             </motion.div>
@@ -97,10 +91,7 @@ const Landing = () => {
         <div className="container mx-auto px-6">
           <motion.div
             className="text-center mb-16"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
+            {...revealInView()}
           >
             <h2 className="text-section-title-lg mb-4">
               {t("howItWorks.title")}
@@ -130,15 +121,12 @@ const Landing = () => {
             ].map((step, index) => (
               <motion.div
                 key={step.titleKey}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ delay: index * 0.1, duration: 0.5 }}
+                {...revealInView(index * 0.1)}
               >
                 <Card className="h-full border-border/50">
                   <CardContent className="pt-8 pb-8 text-center">
                     <div className="w-12 h-12 rounded-full bg-primary/10 flex items-center justify-center mx-auto mb-6">
-                      <step.icon className="h-6 w-6" />
+                      <step.icon className="icon-md" />
                     </div>
                     <h3 className="font-display text-xl font-medium mb-3">
                       {t(step.titleKey)}
@@ -174,10 +162,7 @@ const Landing = () => {
         <div className="container mx-auto px-6">
           <motion.div
             className="text-center mb-16"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
+            {...revealInView()}
           >
             <h2 className="text-section-title-lg mb-4">
               {t("caseStudies.title")}
@@ -189,14 +174,7 @@ const Landing = () => {
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6 max-w-5xl mx-auto">
             {localizedStudies.map((study, index) => (
-              <motion.div
-                key={study.id}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                whileHover={{ y: -4 }}
-                viewport={{ once: true }}
-                transition={{ delay: index * 0.1, duration: 0.5 }}
-              >
+              <motion.div key={study.id} {...revealInView(index * 0.1)}>
                 <CaseStudyCard study={study} />
               </motion.div>
             ))}
@@ -205,26 +183,23 @@ const Landing = () => {
       </section>
 
       {/* CTA Section */}
-      <section className="relative py-16 md:py-24 bg-primary text-primary-foreground overflow-hidden">
-        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-1/3 h-px bg-gradient-to-r from-transparent via-primary-foreground/20 to-transparent" aria-hidden="true" />
-        <div className="absolute top-10 left-10 w-32 h-32 rounded-full bg-primary-foreground/5 blur-2xl" aria-hidden="true" />
-        <div className="absolute bottom-10 right-10 w-40 h-40 rounded-full bg-primary-foreground/5 blur-2xl" aria-hidden="true" />
+      <section className="relative py-16 md:py-24 bg-inverse text-inverse-foreground overflow-hidden">
+        <div className="absolute top-0 left-1/2 -translate-x-1/2 w-1/3 h-px bg-gradient-to-r from-transparent via-inverse-foreground/20 to-transparent" aria-hidden="true" />
+        <div className="absolute top-10 left-10 w-32 h-32 rounded-full bg-inverse-foreground/5 blur-2xl" aria-hidden="true" />
+        <div className="absolute bottom-10 right-10 w-40 h-40 rounded-full bg-inverse-foreground/5 blur-2xl" aria-hidden="true" />
         <div className="container mx-auto px-6">
           <motion.div
             className="max-w-2xl mx-auto text-center"
-            initial={{ opacity: 0, y: 20 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
+            {...revealInView()}
           >
             <h2 className="text-section-title-lg mb-6">
               {t("cta.title")}
             </h2>
-            <p className="text-primary-foreground/80 mb-8">{t("cta.subtitle")}</p>
-            <Button variant="secondary" size="lg" className="group gap-2 shadow-md hover:shadow-xl hover:scale-[1.03] transition-all duration-300" asChild>
+            <p className="text-inverse-foreground/80 mb-8">{t("cta.subtitle")}</p>
+            <Button variant="inverse" size="lg" className="group gap-2 shadow-md hover:shadow-xl hover:scale-[1.03] transition-all duration-300" asChild>
               <Link to={isAuthenticated ? "/projects" : "/register"}>
                 {isAuthenticated ? t("hero.goToProjects") : t("cta.button")}
-                <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+                <ArrowRight className="icon-sm transition-transform duration-300 group-hover:translate-x-1" />
               </Link>
             </Button>
           </motion.div>

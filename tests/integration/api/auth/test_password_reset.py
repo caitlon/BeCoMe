@@ -5,6 +5,7 @@ Uses shared fixtures from conftest.py (client, client_with_session) and the reco
 API never returns in a response.
 """
 
+import asyncio
 import hashlib
 from datetime import timedelta
 from unittest.mock import patch
@@ -13,14 +14,15 @@ import pytest
 from sqlmodel import select
 
 from api.auth.login_throttle import InMemoryLoginThrottle, get_login_throttle
-from api.auth.revocation_store import RevocationStoreError
+from api.auth.revocation_store import RevocationStoreError, get_revocation_store
 from api.db.models import PasswordResetToken, User
 from api.db.utils import utc_now
 from api.dependencies import get_email_service
 from api.services.email.base import EmailSender
 from api.services.email.exceptions import EmailSendError
+from api.services.password_reset_service import PasswordResetService
 from tests.integration.api.auth.conftest import FakeEmailSender
-from tests.integration.api.conftest import register_verified
+from tests.integration.api.conftest import register, register_verified
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header
 
 NEW_PASSWORD = "BrandNewPass456!"
@@ -82,6 +84,35 @@ class TestForgotPassword:
         # THEN
         assert known.status_code == unknown.status_code == 202
         assert known.json() == unknown.json()
+
+    def test_the_link_is_issued_off_the_event_loop(self, client, fake_email, monkeypatch):
+        """
+        GIVEN a registered user
+        WHEN forgot-password issues the link, which can wait for a lock of the database
+        THEN it runs in a worker thread, so the wait stops no other request
+        """
+        # GIVEN
+        register(client, email="known@example.com")
+        issue = PasswordResetService.create_reset_token
+        on_the_loop = []
+
+        def issue_and_look(service: PasswordResetService, email: str) -> str | None:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                on_the_loop.append(False)
+            else:
+                on_the_loop.append(True)
+            return issue(service, email)
+
+        monkeypatch.setattr(PasswordResetService, "create_reset_token", issue_and_look)
+
+        # WHEN
+        response = client.post("/api/v1/auth/forgot-password", json={"email": "known@example.com"})
+
+        # THEN
+        assert response.status_code == 202
+        assert on_the_loop == [False]
 
     def test_returns_202_even_when_email_send_fails(self, client):
         """A provider send failure is swallowed; the response is still 202."""
@@ -243,6 +274,36 @@ class TestResetPassword:
             json={"token": token, "new_password": NEW_PASSWORD},
         )
         assert retry.status_code == 204
+
+    def test_activation_during_the_reset_keeps_its_password(self, client, fake_email, monkeypatch):
+        """An activation that commits while the reset waits for Redis decides the password."""
+        # GIVEN a pending account with both links, and a store that answers after the activation
+        email = "overtaken@example.com"
+        register(client, email)
+        activation = fake_email.verification_calls[-1]["verify_url"].split("token=")[1]
+        client.post("/api/v1/auth/forgot-password", json={"email": email})
+        activated: list[int] = []
+
+        def activate_first(*_args: object) -> None:
+            if not activated:
+                body = {"token": activation, "password": DEFAULT_TEST_PASSWORD}
+                activated.append(client.post("/api/v1/auth/verify-email", json=body).status_code)
+
+        monkeypatch.setattr(get_revocation_store(), "set_user_valid_after", activate_first)
+
+        # WHEN
+        reset = client.post(
+            "/api/v1/auth/reset-password",
+            json={"token": _captured_token(fake_email), "new_password": NEW_PASSWORD},
+        )
+
+        # THEN the reset is refused and the password of the activation signs in
+        assert activated == [200]
+        assert reset.status_code == 400
+        login = client.post(
+            "/api/v1/auth/login", data={"username": email, "password": DEFAULT_TEST_PASSWORD}
+        )
+        assert login.status_code == 200
 
     def test_rejects_unknown_token(self, client):
         """An unknown token is rejected with 400."""

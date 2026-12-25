@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures/base';
+import { test, expect } from '@playwright/test';
 
 test.describe('Navigation', () => {
   test('navbar links navigate to correct pages', async ({ page }) => {

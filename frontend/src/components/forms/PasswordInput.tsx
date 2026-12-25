@@ -5,51 +5,40 @@ import { Eye, EyeOff } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import { FormFieldBody } from "./FormField";
 
 interface PasswordInputProps
-  extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> {
+  extends Omit<React.ComponentProps<"input">, "type"> {
   label: string;
   error?: FieldError;
 }
 
-const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
-  (
-    {
-      label,
-      error,
-      id,
-      className,
-      name,
-      "aria-describedby": extraDescribedBy,
-      ...props
-    },
-    ref
-  ) => {
-    const { t } = useTranslation("common");
-    const [showPassword, setShowPassword] = useState(false);
+function PasswordInput({
+  label,
+  error,
+  id,
+  className,
+  name,
+  "aria-describedby": extraDescribedBy,
+  ...props
+}: Readonly<PasswordInputProps>) {
+  const { t } = useTranslation("common");
+  const [showPassword, setShowPassword] = useState(false);
 
-    const reactId = React.useId();
-    const fieldId = id ?? name ?? reactId;
-    const errorId = `${fieldId}-error`;
-    const describedBy =
-      [error ? errorId : undefined, extraDescribedBy].filter(Boolean).join(" ") ||
-      undefined;
-
-    return (
-      <div className="space-y-2">
-        <Label htmlFor={fieldId}>{label}</Label>
+  return (
+    <FormFieldBody label={label} error={error} id={id} name={name} className={className}>
+      {(control) => (
         <div className="relative">
           <Input
-            ref={ref}
-            id={fieldId}
-            name={name}
+            {...control}
             type={showPassword ? "text" : "password"}
-            aria-describedby={describedBy}
+            aria-describedby={
+              [control["aria-describedby"], extraDescribedBy].filter(Boolean).join(" ") ||
+              undefined
+            }
             aria-required="true"
-            aria-invalid={!!error}
-            className={cn("pr-10", error && "border-destructive", className)}
+            className={cn("pr-10", control.className)}
             {...props}
           />
           <button
@@ -60,21 +49,15 @@ const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
             aria-pressed={showPassword}
           >
             {showPassword ? (
-              <EyeOff className="h-4 w-4" />
+              <EyeOff className="icon-sm" />
             ) : (
-              <Eye className="h-4 w-4" />
+              <Eye className="icon-sm" />
             )}
           </button>
         </div>
-        {error && (
-          <p id={errorId} role="alert" className="text-sm text-destructive">
-            {error.message}
-          </p>
-        )}
-      </div>
-    );
-  }
-);
-PasswordInput.displayName = "PasswordInput";
+      )}
+    </FormFieldBody>
+  );
+}
 
 export { PasswordInput };

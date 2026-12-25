@@ -15,8 +15,10 @@ import {
 } from "@/components/ui/table";
 import { Member, ProjectInvitation } from "@/types/api";
 import { formatDate } from "@/lib/formatDate";
+import { fullName, initials } from "@/lib/names";
+import { NoDataCell } from "./NoDataCell";
 
-export interface TeamTableProps {
+interface TeamTableProps {
   members: Member[];
   pendingInvitations: ProjectInvitation[];
   isAdmin: boolean;
@@ -62,7 +64,7 @@ export const TeamTable = ({
           </TableHeader>
           <TableBody>
             {members.map((member) => {
-              const fullName = `${member.first_name} ${member.last_name ?? ""}`.trim();
+              const name = fullName(member.first_name, member.last_name);
               return (
                 <TableRow
                   key={member.user_id}
@@ -76,7 +78,7 @@ export const TeamTable = ({
                           <AvatarImage src={member.photo_url} alt="" />
                         )}
                         <AvatarFallback className="text-xs">
-                          {`${member.first_name[0]}${member.last_name?.[0] || ""}`.toUpperCase()}
+                          {initials(member.first_name, member.last_name)}
                         </AvatarFallback>
                       </Avatar>
                       {/* The row click is a mouse convenience; this button is the one
@@ -84,14 +86,14 @@ export const TeamTable = ({
                       <button
                         type="button"
                         className="cursor-pointer rounded-sm text-left ring-offset-background hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                        aria-label={t("memberProfile.viewProfile", { name: fullName })}
+                        aria-label={t("memberProfile.viewProfile", { name })}
                         aria-current={selectedMemberId === member.user_id ? "true" : undefined}
                         onClick={(e) => {
                           e.stopPropagation();
                           onMemberClick(member);
                         }}
                       >
-                        {fullName}
+                        {name}
                       </button>
                     </div>
                   </TableCell>
@@ -123,9 +125,9 @@ export const TeamTable = ({
                                 e.stopPropagation();
                                 onTransfer(member);
                               }}
-                              aria-label={t("team.transferOwnershipLabel", { name: fullName })}
+                              aria-label={t("team.transferOwnershipLabel", { name })}
                             >
-                              <Crown className="h-4 w-4" />
+                              <Crown className="icon-sm" />
                             </Button>
                             <Button
                               variant="ghost"
@@ -135,9 +137,9 @@ export const TeamTable = ({
                                 e.stopPropagation();
                                 onRemove(member.user_id);
                               }}
-                              aria-label={tCommon("a11y.removeTeamMember", { name: fullName })}
+                              aria-label={tCommon("a11y.removeTeamMember", { name })}
                             >
-                              <X className="h-4 w-4" />
+                              <X className="icon-sm" />
                             </Button>
                           </div>
                         )}
@@ -147,19 +149,19 @@ export const TeamTable = ({
               );
             })}
             {pendingInvitations.map((inv) => {
-              const fullName = `${inv.invitee_first_name} ${inv.invitee_last_name ?? ""}`.trim();
+              const name = fullName(inv.invitee_first_name, inv.invitee_last_name);
               return (
                 <TableRow key={inv.id}>
                   <TableCell className="font-medium opacity-50">
                     <div className="flex items-center gap-2">
                       <Avatar className="h-7 w-7" aria-hidden="true">
                         <AvatarFallback className="text-xs">
-                          {`${inv.invitee_first_name[0]}${inv.invitee_last_name?.[0] || ""}`.toUpperCase()}
+                          {initials(inv.invitee_first_name, inv.invitee_last_name)}
                         </AvatarFallback>
                       </Avatar>
                       <span>
-                        <span className="sr-only">{tCommon("a11y.pendingInvitationRow", { name: fullName })}</span>
-                        {fullName}
+                        <span className="sr-only">{tCommon("a11y.pendingInvitationRow", { name })}</span>
+                        {name}
                       </span>
                     </div>
                   </TableCell>
@@ -173,7 +175,7 @@ export const TeamTable = ({
                       {t("roles.invited")}
                     </Badge>
                   </TableCell>
-                  <TableCell className="text-muted-foreground opacity-50"><span aria-hidden="true">—</span><span className="sr-only">{tCommon("a11y.noDataAvailable")}</span></TableCell>
+                  <NoDataCell className="opacity-50" />
                   {isAdmin && (
                     <TableCell>
                       {onRevokeInvitation && (
@@ -183,9 +185,9 @@ export const TeamTable = ({
                             size="icon"
                             className="h-8 w-8 text-destructive hover:text-destructive"
                             onClick={() => onRevokeInvitation(inv.id)}
-                            aria-label={tCommon("a11y.revokeInvitation", { name: fullName })}
+                            aria-label={tCommon("a11y.revokeInvitation", { name })}
                           >
-                            <X className="h-4 w-4" />
+                            <X className="icon-sm" />
                           </Button>
                         </div>
                       )}

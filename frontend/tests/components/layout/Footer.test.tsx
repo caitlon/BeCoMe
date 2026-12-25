@@ -1,9 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen } from '@testing-library/react';
-import { render, unauthenticatedAuthMock } from '@tests/utils';
+import { render, authenticatedAuthMock, unauthenticatedAuthMock } from '@tests/utils';
 import { Footer } from '@/components/layout/Footer';
 import * as AuthContext from '@/contexts/AuthContext';
-import { createUser } from '@tests/factories/user';
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }));
 
@@ -36,13 +35,20 @@ describe('Footer', () => {
     expect(screen.getByRole('link', { name: /terms/i })).toHaveAttribute('href', '/terms');
   });
 
-  it('external links have target="_blank" and rel="noopener noreferrer"', () => {
+  it('opens only external links in a new tab, and says so in their names', () => {
     render(<Footer />);
 
-    const githubLinks = screen.getAllByRole('link', { name: /github/i });
-    for (const link of githubLinks) {
+    const links = screen.getAllByRole('link');
+    const external = links.filter((link) => link.getAttribute('href')?.startsWith('https://'));
+    expect(external).toHaveLength(4);
+    for (const link of external) {
       expect(link).toHaveAttribute('target', '_blank');
       expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+      expect(link).toHaveAccessibleName(/, opens in new tab$/i);
+    }
+    for (const link of links.filter((candidate) => !external.includes(candidate))) {
+      expect(link).not.toHaveAttribute('target');
+      expect(link).not.toHaveAccessibleName(/opens in new tab/i);
     }
   });
 
@@ -56,12 +62,7 @@ describe('Footer', () => {
   });
 
   it('offers the way to the projects, not sign-in, to a signed-in user', () => {
-    vi.mocked(AuthContext.useAuth).mockReturnValue({
-      ...unauthenticatedAuthMock.useAuth(),
-      status: 'authenticated',
-      isAuthenticated: true,
-      user: createUser({ id: '1' }),
-    });
+    vi.mocked(AuthContext.useAuth).mockReturnValue(authenticatedAuthMock().useAuth());
     render(<Footer />);
 
     expect(screen.getByRole('link', { name: /go to projects/i })).toHaveAttribute('href', '/projects');

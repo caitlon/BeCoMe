@@ -21,11 +21,15 @@ import { cn } from "@/lib/utils";
 import { TriangleVisualization } from "./TriangleVisualization";
 import { OpinionLandscape } from "./OpinionLandscape";
 
-export interface ResultsSectionProps {
+interface ResultsSectionProps {
   result: CalculationResult | null;
   project: ProjectWithRole;
   showIndividual: boolean;
   setShowIndividual: (v: boolean) => void;
+  chart: string;
+  setChart: (v: string) => void;
+  showCalculations: boolean;
+  setShowCalculations: (v: boolean) => void;
   opinions: Opinion[];
   /** The result request failed; shown instead of the empty state while there is no result. */
   loadFailed?: boolean;
@@ -37,6 +41,10 @@ export const ResultsSection = ({
   project,
   showIndividual,
   setShowIndividual,
+  chart,
+  setChart,
+  showCalculations,
+  setShowCalculations,
   opinions,
   loadFailed = false,
   onRetry,
@@ -72,7 +80,7 @@ export const ResultsSection = ({
   }
 
   const scaleRange = project.scale_max - project.scale_min;
-  // Only the width of the progress bar. The verdict that reads this same share
+  // Only for the progress bar: its width and the value it announces. The verdict that reads this same share
   // against its thresholds lives in the backend; see agreement_level below.
   const errorPercent = (result.max_error / scaleRange) * 100;
   const measuresCoincide =
@@ -99,7 +107,6 @@ export const ResultsSection = ({
 
   return (
     <div className="space-y-6">
-      {/* Best Compromise */}
       <Card className="border-2 border-primary">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
@@ -123,7 +130,7 @@ export const ResultsSection = ({
             </div>
             <div className="mt-2">
               <Badge className={cn("text-xs font-normal", agreementClasses.badge)}>
-                {t(`detail.confidenceLevel.${agreementLevel}`)} {t("detail.confidence")}
+                {t(`detail.confidenceLevel.${agreementLevel}`)}
               </Badge>
             </div>
             <AssistantResultSlot projectId={project.id} />
@@ -166,15 +173,14 @@ export const ResultsSection = ({
         </CardContent>
       </Card>
 
-      {/* Arithmetic Mean & Median */}
-      <Collapsible>
+      <Collapsible open={showCalculations} onOpenChange={setShowCalculations}>
         <CollapsibleTrigger asChild>
           <Button
             variant="ghost"
             className="w-full justify-between px-2 text-muted-foreground [&[data-state=open]>svg]:rotate-180"
           >
             <span className="text-sm font-medium">{t("detail.supportingCalcs")}</span>
-            <ChevronDown className="h-4 w-4 transition-transform" />
+            <ChevronDown className="icon-sm transition-transform" />
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="pt-4">
@@ -212,7 +218,6 @@ export const ResultsSection = ({
         </CollapsibleContent>
       </Collapsible>
 
-      {/* Confidence & Experts */}
       <Card>
         <CardContent className="pt-6">
           <div className="flex justify-between items-center mb-1">
@@ -225,7 +230,11 @@ export const ResultsSection = ({
             </span>
           </div>
           <p className="text-xs text-muted-foreground mb-2">{t("detail.confidenceHint")}</p>
-          <Progress value={Math.min(errorPercent, 100)} className={cn("h-2", agreementClasses.progress)} />
+          <Progress
+            value={Math.min(errorPercent, 100)}
+            className={cn("h-2", agreementClasses.progress)}
+            aria-label={t("detail.maxErrorShare")}
+          />
           <div className="flex justify-between items-center mt-4 text-sm text-muted-foreground">
             <span>{t("detail.experts")}</span>
             <span className="font-mono">{result.num_experts}</span>
@@ -233,13 +242,12 @@ export const ResultsSection = ({
         </CardContent>
       </Card>
 
-      {/* Visualization */}
       <Card>
         <CardHeader>
           <CardTitle className="text-lg">{t("detail.visualization")}</CardTitle>
         </CardHeader>
         <CardContent>
-          <Tabs defaultValue="landscape" className="space-y-4">
+          <Tabs value={chart} onValueChange={setChart} className="space-y-4">
             <TabsList className="w-full">
               <TabsTrigger value="landscape" className="flex-1">
                 {t("detail.vizTab.landscape")}
@@ -292,7 +300,13 @@ export const ResultsSection = ({
             </TabsContent>
 
             <TabsContent value="centroid">
-              <CentroidBarChart opinions={opinions} result={result} scaleUnit={project.scale_unit} />
+              <CentroidBarChart
+                opinions={opinions}
+                result={result}
+                scaleMin={project.scale_min}
+                scaleMax={project.scale_max}
+                scaleUnit={project.scale_unit}
+              />
             </TabsContent>
           </Tabs>
           {measuresCoincide && (

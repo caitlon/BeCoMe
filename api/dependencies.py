@@ -12,12 +12,11 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
-from sqlmodel import Session
 
 from api.config import get_settings
 from api.current_user import SIGNED_IN, CurrentUser
 from api.db.models import Project
-from api.db.session import get_session
+from api.db.session import DbSession
 from api.openapi_responses import Refusal
 from api.services.calculation_service import CalculationService
 from api.services.data_export_service import DataExportService
@@ -80,72 +79,72 @@ def get_calculator() -> BeCoMeCalculator:
 
 
 def get_user_service(
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
     cache: Annotated[UserCacheStore, Depends(get_user_cache)],
 ) -> UserService:
     """Create UserService instance."""
     return UserService(session, cache)
 
 
-def get_project_service(session: Annotated[Session, Depends(get_session)]) -> ProjectService:
+def get_project_service(session: DbSession) -> ProjectService:
     """Create ProjectService instance."""
     return ProjectService(session)
 
 
 def get_project_membership_service(
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
 ) -> ProjectMembershipService:
     """Create ProjectMembershipService instance."""
     return ProjectMembershipService(session)
 
 
 def get_project_query_service(
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
 ) -> ProjectQueryService:
     """Create ProjectQueryService instance."""
     return ProjectQueryService(session)
 
 
-def get_opinion_service(session: Annotated[Session, Depends(get_session)]) -> OpinionService:
+def get_opinion_service(session: DbSession) -> OpinionService:
     """Create OpinionService instance."""
     return OpinionService(session)
 
 
 def get_calculation_service(
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
 ) -> CalculationService:
     """Create CalculationService instance."""
     return CalculationService(session)
 
 
 def get_example_project_service(
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
 ) -> ExampleProjectService:
     """Create ExampleProjectService instance."""
     return ExampleProjectService(session)
 
 
 def get_data_export_service(
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
 ) -> DataExportService:
     """Create DataExportService instance."""
     return DataExportService(session)
 
 
 def get_result_export_service(
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
 ) -> ResultExportService:
     """Create ResultExportService instance."""
     return ResultExportService(session)
 
 
-def get_invitation_service(session: Annotated[Session, Depends(get_session)]) -> InvitationService:
+def get_invitation_service(session: DbSession) -> InvitationService:
     """Create InvitationService instance."""
     return InvitationService(session)
 
 
 def get_password_reset_service(
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
     cache: Annotated[UserCacheStore, Depends(get_user_cache)],
 ) -> PasswordResetService:
     """Create PasswordResetService instance."""
@@ -153,7 +152,7 @@ def get_password_reset_service(
 
 
 def get_email_verification_service(
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
     cache: Annotated[UserCacheStore, Depends(get_user_cache)],
 ) -> EmailVerificationService:
     """Create EmailVerificationService instance."""

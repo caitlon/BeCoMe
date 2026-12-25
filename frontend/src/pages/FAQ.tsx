@@ -1,6 +1,6 @@
-import { useEffect } from "react";
+import "@/i18n/english/faq";
 import { Link } from "react-router";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import {
   BookOpen,
@@ -24,6 +24,7 @@ import { PageShell } from "@/components/layout/PageShell";
 import { SidebarNav, type SidebarNavItem } from "@/components/layout/SidebarNav";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useScrollSpy } from "@/hooks/useScrollSpy";
+import { revealInView } from "@/lib/motion";
 
 const categories = [
   { id: "method", icon: BookOpen, labelKey: "categories.method" },
@@ -51,10 +52,6 @@ const FAQ = () => {
   useDocumentTitle(tCommon("pageTitle.faq"));
 
   const { activeId, scrollToSection } = useScrollSpy(categoryIds, "method");
-
-  useEffect(() => {
-    globalThis.scrollTo(0, 0);
-  }, []);
 
   const sidebarItems: SidebarNavItem[] = categories.map((cat) => ({
     id: cat.id,
@@ -84,13 +81,10 @@ const FAQ = () => {
                   key={cat.id}
                   id={cat.id}
                   className="mb-12"
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  viewport={{ once: true }}
-                  transition={{ duration: 0.5 }}
+                  {...revealInView()}
                 >
                   <h2 className="text-section-title mb-4 flex items-center gap-3">
-                    <cat.icon className="h-6 w-6 text-primary" />
+                    <cat.icon className="icon-md text-primary" />
                     {t(cat.labelKey)}
                   </h2>
                   <p className="text-muted-foreground mb-6">
@@ -120,30 +114,25 @@ const FAQ = () => {
       </section>
 
       {/* CTA Section */}
-      <section className="py-16 bg-primary text-primary-foreground">
+      <section className="py-16 bg-inverse text-inverse-foreground">
         <div className="container mx-auto px-6 text-center">
           <h2 className="text-section-title mb-4">
             {t("cta.title")}
           </h2>
-          <p className="text-primary-foreground/80 mb-8 max-w-xl mx-auto">
+          <p className="text-inverse-foreground/80 mb-8 max-w-xl mx-auto">
             {t("cta.subtitle")}
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
-            <Button variant="secondary" size="lg" asChild>
+            <Button variant="inverse" size="lg" asChild>
               <Link to="/docs">{t("cta.viewDocs")}</Link>
             </Button>
-            <Button
-              variant="outline"
-              size="lg"
-              className="gap-2 bg-transparent border-primary-foreground/30 text-primary-foreground hover:bg-primary-foreground/10"
-              asChild
-            >
+            <Button variant="inverseOutline" size="lg" asChild>
               <a
                 href="https://github.com/caitlon/BeCoMe/issues/new"
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                <ExternalLink className="h-4 w-4" />
+                <ExternalLink className="icon-sm" />
                 {t("cta.openIssue")}
               </a>
             </Button>

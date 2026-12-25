@@ -73,6 +73,31 @@ describe('entry-server render', () => {
     expect(html).not.toContain('O BeCoMe');
   });
 
+  it('waits for the texts of the machine\'s language, whose arrival changes the language', async () => {
+    vi.stubGlobal('navigator', { language: 'cs-CZ', languages: ['cs-CZ', 'cs'] });
+    vi.resetModules();
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    vi.doMock('@/i18n/cs', async (importOriginal) => {
+      await held;
+      return importOriginal();
+    });
+    try {
+      const { render } = await import('@/entry-server');
+      const rendered = vi.fn();
+      const html = render('/about').finally(rendered);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(rendered).not.toHaveBeenCalled();
+
+      arrive();
+      expect(heading(await html)).toBe('About BeCoMe');
+    } finally {
+      vi.doUnmock('@/i18n/cs');
+    }
+  });
+
   it('does not touch a localStorage global that throws, as newer Node versions expose it', async () => {
     const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
     Object.defineProperty(globalThis, 'localStorage', {
@@ -137,6 +162,7 @@ describe('entry-server pageMeta', () => {
 
   it('resolves every key of every public route to text', async () => {
     vi.resetModules();
+    await import('@/entry-server');
     const { default: i18n } = await import('@/i18n');
     for (const route of publicRouteMeta) {
       const keys = [route.titleKey, route.descriptionKey, ...(route.titleNameKey ? [route.titleNameKey] : [])];

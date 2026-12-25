@@ -26,6 +26,7 @@ from api.services.export.renderers import (
 from api.services.export.result_export_service import ResultExportService
 from api.services.export.theme import ReportTheme, get_palette
 from src.interpreters.agreement_level import AgreementLevel
+from src.interpreters.likert_interpreter import _LEVELS
 from tests.shared.pdf_inspection import as_fractions, fill_colours
 
 
@@ -46,7 +47,6 @@ def export_data() -> ResultExportData:
         arithmetic_mean=FuzzyTriple(9.0, 19.0, 29.0),
         median=FuzzyTriple(11.0, 21.0, 31.0),
         likert_value=25,
-        likert_decision="Rather disagree",
         opinions=(
             OpinionRow("Alice Smith", "Analyst", 10.0, 20.0, 30.0),
             OpinionRow("Bob Jones", "Lead", 12.0, 22.0, 32.0),
@@ -98,7 +98,6 @@ class TestCsvResultRenderer:
             arithmetic_mean=FuzzyTriple(1.0, 2.0, 3.0),
             median=FuzzyTriple(1.0, 2.0, 3.0),
             likert_value=None,
-            likert_decision=None,
             opinions=(OpinionRow("=HYPERLINK(1)", "@evil", 1.0, 2.0, 3.0),),
         )
 
@@ -121,9 +120,7 @@ class TestPdfResultRenderer:
 
     def test_render_czech_without_likert_or_description(self, export_data: ResultExportData):
         """A Czech report without optional fields still renders without error."""
-        data = replace(
-            export_data, likert_value=None, likert_decision=None, project_description=None
-        )
+        data = replace(export_data, likert_value=None, project_description=None)
         content = PdfResultRenderer(get_palette(ReportTheme.LIGHT)).render(
             data, get_labels(ReportLang.CS)
         )
@@ -191,6 +188,15 @@ class TestPdfResultRenderer:
             data, get_labels(ReportLang.EN)
         )
         assert content.startswith(b"%PDF")
+
+
+class TestResultLabels:
+    """Tests for the localized report labels."""
+
+    @pytest.mark.parametrize("lang", list(ReportLang))
+    def test_every_likert_level_has_a_decision_text(self, lang: ReportLang):
+        """The renderers look a level up directly, so no language may miss one."""
+        assert set(get_labels(lang).likert_decisions) == set(_LEVELS)
 
 
 class TestRendererFactory:

@@ -49,7 +49,6 @@ def _data(opinion_count: int = 5) -> ResultExportData:
         arithmetic_mean=FuzzyTriple(10.0, 13.0, 16.0),
         median=FuzzyTriple(12.0, 15.0, 18.0),
         likert_value=None,
-        likert_decision=None,
         opinions=opinions,
     )
 

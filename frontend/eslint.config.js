@@ -43,17 +43,33 @@ export default tseslint.config(
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
     },
   },
-  // shadcn/ui primitives export variants alongside components and use
-  // {...props} spread: both patterns trigger false positives
+  // shadcn/ui primitives take their content through a {...props} spread,
+  // which this rule cannot see
   {
     files: ["src/components/ui/**/*.{ts,tsx}"],
     rules: {
-      "react-refresh/only-export-components": "off",
       "jsx-a11y-x/heading-has-content": "off",
-      "jsx-a11y-x/anchor-has-content": "off",
-      // shadcn/ui boilerplate trips React Compiler rules that do not apply here
-      "react-hooks/set-state-in-effect": "off",
-      "react-hooks/purity": "off",
+    },
+  },
+  // The full elements of framer-motion hold all of its animations, 41 KB after gzip, and one import
+  // brings them back into what every page waits for
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/components/Motion.tsx", "src/lib/motion-features.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "framer-motion",
+              importNames: ["motion", "AnimatePresence", "domAnimation", "domMax", "default"],
+              message: "Use `m as motion` from framer-motion, and AnimatePresence from @/components/Motion.",
+            },
+          ],
+          patterns: [{ group: ["framer-motion/*"], message: "Import from framer-motion." }],
+        },
+      ],
     },
   },
   // Context providers co-export hooks by design

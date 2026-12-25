@@ -4,10 +4,9 @@ export interface User {
   id: string;
   email: string;
   first_name: string;
-  last_name: string | null;
+  last_name: string;
   photo_url: string | null;
   assistant_objection: boolean;
-  created_at: string;
 }
 
 export interface AuthResponse {
@@ -81,6 +80,14 @@ export interface Invitation {
   invited_at: string;
 }
 
+/** The answer to an invitation being sent, as its sender sees it. */
+export interface SentInvitation {
+  id: string;
+  project_id: string;
+  invitee_email: string;
+  invited_at: string;
+}
+
 export interface Member {
   user_id: string;
   email: string | null;
@@ -140,7 +147,7 @@ export interface RegisterInput {
   email: string;
   password: string;
   first_name: string;
-  last_name?: string;
+  last_name: string;
 }
 
 export interface UpdateUserInput {

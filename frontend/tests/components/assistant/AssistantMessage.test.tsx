@@ -6,6 +6,9 @@ import { AssistantMessage } from '@/components/assistant/AssistantMessage';
 import type { AssistantMessage as Message } from '@/components/assistant/useAssistantChat';
 import '@/components/assistant/i18n';
 
+// The Czech texts hold the assistant's only in a build that has it.
+vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+
 const base: Message = {
   id: 'm1',
   role: 'assistant',
@@ -438,6 +441,58 @@ describe('AssistantMessage', () => {
 
       renderMessage({ status: 'error', content: '', error: { code: 404, detail: 'x' } });
       expect(screen.getByText('It may have been deleted or you are no longer a member.')).toBeInTheDocument();
+    });
+
+    it.each([
+      [
+        'en',
+        'The assistant is busy.',
+        'It cannot take another question right now. Try again later.',
+        'The model is not responding.',
+      ],
+      [
+        'cs',
+        'Asistent je právě vytížený.',
+        'Další otázku teď nemůže přijmout. Zkuste to znovu později.',
+        'Model neodpovídá.',
+      ],
+    ])('says a busy assistant is busy and does not blame the model (%s)', async (lang, title, hint, modelHint) => {
+      await i18n.changeLanguage(lang);
+
+      renderMessage({ status: 'error', content: '', error: { code: 503, detail: DETAIL, reason: 'assistant_busy' } });
+
+      expect(screen.getByText(title)).toBeInTheDocument();
+      expect(screen.getByText(hint)).toBeInTheDocument();
+      expect(screen.queryByText(modelHint)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['en', 60, 'It cannot take another question right now. Try again later.'],
+      ['en', 61, 'It cannot take another question right now. Try again in 2 min.'],
+      ['en', Number.POSITIVE_INFINITY, 'It cannot take another question right now. Try again later.'],
+      ['cs', 3600, 'Další otázku teď nemůže přijmout. Zkuste to znovu za 60 min.'],
+    ])('names the minutes of a busy wait only when it is longer than one (%s, %s s)', async (lang, retryAfter, hint) => {
+      await i18n.changeLanguage(lang);
+
+      renderMessage({
+        status: 'error',
+        content: '',
+        error: { code: 503, detail: DETAIL, reason: 'assistant_busy', retryAfter },
+      });
+
+      expect(screen.getByText(hint)).toBeInTheDocument();
+    });
+
+    it.each([
+      ['en', 'The assistant is temporarily unavailable.', 'The model is not responding.'],
+      ['cs', 'Asistent je dočasně nedostupný.', 'Model neodpovídá.'],
+    ])('keeps the unavailable texts for a 503 with no reason (%s)', async (lang, title, hint) => {
+      await i18n.changeLanguage(lang);
+
+      renderMessage({ status: 'error', content: '', error: { code: 503, detail: DETAIL } });
+
+      expect(screen.getByText(title)).toBeInTheDocument();
+      expect(screen.getByText(hint)).toBeInTheDocument();
     });
 
     it('reads a 404 outside a project as the assistant being unavailable, with no hint', () => {

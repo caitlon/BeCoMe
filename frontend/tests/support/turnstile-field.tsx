@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useState } from 'react';
+import { useImperativeHandle, useState, type Ref } from 'react';
 import { vi } from 'vitest';
 import type { TurnstileFieldHandle } from '@/components/forms/TurnstileField';
 import { getTurnstileSiteKey } from '@/lib/turnstile';
@@ -12,10 +12,7 @@ export const mockTurnstileReset = vi.fn();
  * Clicking its button mints a token, and like the real widget it draws nothing without a
  * sitekey, so a test that does not switch the bot check on never meets it.
  */
-export const TurnstileFieldStandIn = forwardRef<
-  TurnstileFieldHandle,
-  { action: string }
->(function TurnstileFieldStandIn({ action }, ref) {
+export function TurnstileFieldStandIn({ action, ref }: { action: string; ref?: Ref<TurnstileFieldHandle> }) {
   const [token] = useState(() => deferred<string>());
   useImperativeHandle(ref, () => ({
     reset: mockTurnstileReset,
@@ -29,4 +26,4 @@ export const TurnstileFieldStandIn = forwardRef<
       {`mint ${action} token`}
     </button>
   );
-});
+}

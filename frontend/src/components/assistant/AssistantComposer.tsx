@@ -84,7 +84,7 @@ export function AssistantComposer({
             aria-label={t("composer.stop")}
             title={t("composer.stop")}
           >
-            <Square className="h-4 w-4" />
+            <Square className="icon-sm" />
           </Button>
         ) : (
           <Button
@@ -95,7 +95,7 @@ export function AssistantComposer({
             aria-label={tCommon("send")}
             title={tCommon("send")}
           >
-            <Send className="h-4 w-4" />
+            <Send className="icon-sm" />
           </Button>
         )}
       </div>

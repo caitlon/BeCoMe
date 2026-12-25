@@ -4,13 +4,13 @@ import { useTranslation } from "react-i18next";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { SubmitButton } from "@/components/forms";
+import { SubmitButton } from "@/components/forms/SubmitButton";
 import { cn } from "@/lib/utils";
 import { ProjectWithRole, Opinion } from "@/types/api";
 import { scaleToX, trianglePoints } from "./triangle-geometry";
 import { OpinionFormOutput, OpinionFormReturn } from "./use-opinion-form";
 
-export interface OpinionFormProps {
+interface OpinionFormProps {
   form: OpinionFormReturn;
   project: ProjectWithRole;
   myOpinion?: Opinion;
@@ -68,7 +68,7 @@ const NumericField = ({ form, name, label, placeholder, fieldId }: NumericFieldP
         )}
       />
       {error && (
-        <p id={errorId} className="text-xs text-destructive mt-1">
+        <p id={errorId} role="alert" className="text-xs text-destructive mt-1">
           {error.message}
         </p>
       )}
@@ -145,7 +145,7 @@ export const OpinionForm = ({
               )}
             />
             {positionError && (
-              <p id={positionErrorId} className="text-xs text-destructive mt-1">
+              <p id={positionErrorId} role="alert" className="text-xs text-destructive mt-1">
                 {positionError.message}
               </p>
             )}
@@ -180,7 +180,6 @@ export const OpinionForm = ({
             </p>
           </fieldset>
 
-          {/* Mini Triangle Preview */}
           {lower && peak && upper && isPreviewValid && (
             <div className="bg-muted rounded p-4">
               <svg viewBox="0 0 200 60" className="w-full h-12" aria-labelledby={previewTitleId}>

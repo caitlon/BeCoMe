@@ -66,15 +66,15 @@ works, see [Environments](https://docs.becomify.app/environments/).
 
 ### Session dependency
 
-```python
-from fastapi import Depends
-from sqlmodel import Session
+A dependency takes the session as `DbSession`, which closes it when the route function has
+returned, so no connection stays checked out while the answer is sent.
 
-from api.db.session import get_session
+```python
+from api.db.session import DbSession
 
 
 @app.get("/users/{user_id}")
-def get_user(user_id: UUID, session: Session = Depends(get_session)):
+def get_user(user_id: UUID, session: DbSession):
     user = session.get(User, user_id)
     return user
 ```
@@ -143,7 +143,7 @@ api/db/
 ├── error_text.py   # Exception text for log tracebacks and the Sentry filter
 ├── models.py       # SQLModel table definitions
 ├── session.py      # Database session management (get_session)
-├── utils.py        # Utilities (utc_now, ensure_utc)
+├── utils.py        # Utilities (utc_now)
 └── README.md       # This file
 ```
 

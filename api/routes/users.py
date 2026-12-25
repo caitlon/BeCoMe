@@ -7,11 +7,19 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile, status
+from fastapi.concurrency import run_in_threadpool
 
+from api.auth.jwt import ending_earlier_sessions
 from api.auth.logging import log_account_deletion, log_data_export, log_password_change
 from api.auth.login_throttle import LoginThrottle, get_current_password_throttle
 from api.auth.revocation_store import RevocationStore, get_revocation_store
-from api.current_user import SIGNED_IN, CurrentUser, CurrentUserFresh
+from api.current_user import (
+    INVALID_CREDENTIALS_DETAIL,
+    SIGNED_IN,
+    CurrentUser,
+    CurrentUserFresh,
+    unauthorized,
+)
 from api.db.models import Project, User
 from api.dependencies import (
     get_calculation_service,
@@ -69,7 +77,8 @@ from api.services.storage.exceptions import (
     StorageError,
     StorageUploadError,
 )
-from api.services.user_service import UserService
+from api.services.storage.normalisation import UnreadableImageError, normalise_image
+from api.services.user_service import PhotoKeyUnconfirmedError, UserService
 from api.utils.photo_links import photo_version
 from api.utils.streaming import StoredObjectResponse
 from api.utils.upload import UploadTooLarge, read_within_limit
@@ -96,7 +105,7 @@ _PASSWORD_CONFIRMATION = (
     UNREADABLE_BODY,
 )
 
-# The photo is served as it was uploaded, so as one of the types an upload may have.
+# A stored photo keeps the type it was uploaded with.
 _PHOTO_CONTENT = binary_content(sorted(validation.ALLOWED_CONTENT_TYPES))
 
 
@@ -175,6 +184,121 @@ _VERSIONED_PHOTO_CACHE_CONTROL = "public, max-age=31536000, immutable"
 # API emits looks like that, but a hand-written or truncated URL would, and pinning it for
 # a year in a shared cache would serve one person's old avatar to everyone who asked.
 _UNVERSIONED_PHOTO_CACHE_CONTROL = "public, max-age=300"
+
+
+def _discard_photo(storage_service: StorageService | None, photo_key: str | None) -> None:
+    """Delete a stored photo, best effort: the storage layer logs a failure.
+
+    :param storage_service: Storage service, None when not configured.
+    :param photo_key: Object key, None when there is nothing to delete.
+    """
+    if storage_service and photo_key:
+        with suppress(StorageDeleteError):
+            storage_service.delete(photo_key)
+
+
+def _discard_account_files(storage_service: StorageService | None, user_id: UUID) -> None:
+    """Delete everything stored under an account, best effort: the storage layer logs a failure.
+
+    :param storage_service: Storage service, None when not configured.
+    :param user_id: Owner of the files.
+    """
+    if storage_service:
+        with suppress(StorageError):
+            storage_service.delete_account(user_id)
+
+
+def _check_and_store_photo(
+    content: bytes,
+    content_type: str,
+    user: User,
+    user_service: UserService,
+    storage_service: StorageService,
+) -> UserResponse:
+    """Check the bytes of an upload, store the photo and record its key on the account.
+
+    The stored file is the normalised one, see :func:`normalise_image`. The old photo is deleted
+    only once the account points at the new one, so a failed upload leaves the old photo in
+    place. If recording the key fails, the new object is deleted, unless the database cannot say
+    which key the account holds.
+
+    It runs in a worker thread because the Pillow work, the bucket calls and the commit all
+    block, and on the event loop the worker would answer nothing else meanwhile.
+
+    :param content: The uploaded bytes, already within the size cap.
+    :param content_type: Declared type, already one of the allowed ones.
+    :param user: Uploader.
+    :param user_service: User service (writes the object key).
+    :param storage_service: Storage service.
+    :return: Updated user profile.
+    :raises PhotoContentMismatchError: If the bytes do not match the declared type.
+    :raises PhotoUnreadableError: If the image header or the file structure cannot be read.
+    :raises PhotoDimensionsTooLargeError: If the canvas is over the pixel budget.
+    :raises StorageUploadError: If the storage does not take the file.
+    :raises PhotoKeyUnconfirmedError: If the database cannot say whether the key was recorded.
+    :raises HTTPException: 401 if the account was deleted while the upload ran.
+    """
+    # Validate actual file content matches claimed type (magic bytes check)
+    if not validation.validate_image_content(content, content_type):
+        _photo_upload_rejected("content_mismatch", user.id, content_type=content_type)
+        raise PhotoContentMismatchError("File content does not match declared type")
+
+    # A file can carry the right signature and still be corrupt. Telling that apart from an
+    # oversized canvas keeps the dimensions refusal from naming the wrong cause.
+    if not validation.validate_image_readable(content):
+        _photo_upload_rejected("unreadable", user.id, content_type=content_type)
+        raise PhotoUnreadableError("Image header could not be parsed")
+
+    # The byte cap says nothing about the pixel canvas: a small, highly compressible
+    # file can declare a gigapixel image whose decode would exhaust memory.
+    if not validation.validate_image_dimensions(content):
+        raise PhotoDimensionsTooLargeError("Image dimensions exceed the limit")
+
+    try:
+        content = normalise_image(content, content_type)
+    except UnreadableImageError as error:
+        _photo_upload_rejected(
+            "unreadable",
+            user.id,
+            content_type=content_type,
+            error_type=type(error.__cause__ or error).__name__,
+        )
+        raise PhotoUnreadableError("Image file could not be read") from None
+
+    # Read while ``user`` is whole: a rollback in the write below expires it.
+    user_id = user.id
+
+    # Upload the new photo and store its object key
+    photo_key = storage_service.upload(content, content_type, str(user_id))
+
+    try:
+        replaced = user_service.replace_photo_key(user_id, photo_key)
+    except PhotoKeyUnconfirmedError:
+        # The row may hold either key, so neither object is deleted.
+        raise
+    except Exception:
+        user_service.release_connection()
+        _discard_photo(storage_service, photo_key)
+        raise
+    if replaced is None:
+        # The account was deleted while the storage was answering, so the object has no owner.
+        _discard_photo(storage_service, photo_key)
+        logger.warning(
+            "Photo upload dropped",
+            extra={"event": "photo_upload_account_gone", "user_id": str(user_id)},
+        )
+        raise unauthorized(INVALID_CREDENTIALS_DETAIL)
+    _discard_photo(storage_service, replaced.previous_key)
+    logger.info(
+        "Profile photo uploaded",
+        extra={
+            "event": "photo_uploaded",
+            "user_id": str(user_id),
+            "size_bytes": len(content),
+            "content_type": content_type,
+        },
+    )
+    return UserResponse.from_user(replaced.user)
 
 
 @router.get("/me", summary="Get current user profile", responses=refusals(*SIGNED_IN))
@@ -295,8 +419,8 @@ def change_password(
     # than committing the new password while old sessions stay valid. Verifying first
     # keeps a mistyped current password from logging the user out everywhere.
     _verify_current_password(service, current_user, data.current_password, throttle)
-    store.set_user_valid_after(current_user.id, datetime.now(UTC))
-    service.set_password(current_user, data.new_password)
+    with ending_earlier_sessions(current_user.id, store):
+        service.set_password(current_user, data.new_password)
 
     log_password_change(current_user.id, request)
 
@@ -342,7 +466,8 @@ def delete_current_user(
     Every project the user still admins must be handled first via ``data``: transfer it
     to another member, or delete it (its opinions and invitations cascade away). This
     keeps erasure from silently destroying other experts' contributions while still
-    letting the user leave. The profile photo blob is removed from object storage too.
+    letting the user leave. Everything stored under the account in object storage is removed
+    too, best effort: a storage failure does not stop the deletion.
     Every token issued for this account is invalidated (M2), so a still-warm cache
     entry cannot serve the deleted account past this request. Results of projects that lose
     an opinion are recalculated in the same transaction as the account deletion.
@@ -405,13 +530,16 @@ def delete_current_user(
 
     user_id = current_user.id
     email = current_user.email
+    # The bucket is asked next, so the connection goes back to the pool first.
+    service.release_connection()
 
-    # Remove the profile photo blob so erasure also covers object storage (GDPR Art. 17).
-    if current_user.photo_url and storage_service:
-        with suppress(StorageDeleteError):
-            storage_service.delete(current_user.photo_url)
+    # Erasure covers object storage too (GDPR Art. 17), whatever the row points at.
+    _discard_account_files(storage_service, user_id)
 
-    service.delete_user(current_user, calculation_service)
+    last_key = service.delete_user(current_user, calculation_service)
+    # By its key as well: an upload that committed while this request ran may not be in the
+    # listing, and the photo goes even when the listing failed.
+    _discard_photo(storage_service, last_key)
 
     # M2: revoke the deleted user's tokens so the account cannot outlive its data
     # via a still-warm cache entry (decode rejects the token before the cache).
@@ -477,41 +605,14 @@ async def upload_photo(
         )
         raise PhotoTooLargeError("File exceeds the size limit") from None
 
-    # Validate actual file content matches claimed type (magic bytes check)
-    if not validation.validate_image_content(content, content_type):
-        _photo_upload_rejected("content_mismatch", current_user.id, content_type=content_type)
-        raise PhotoContentMismatchError("File content does not match declared type")
-
-    # A file can carry the right signature and still be corrupt. Telling that apart from an
-    # oversized canvas keeps the dimensions refusal from naming the wrong cause.
-    if not validation.validate_image_readable(content):
-        _photo_upload_rejected("unreadable", current_user.id, content_type=content_type)
-        raise PhotoUnreadableError("Image header could not be parsed")
-
-    # The byte cap above says nothing about the pixel canvas: a small, highly
-    # compressible file can declare a gigapixel image whose decode would exhaust memory.
-    if not validation.validate_image_dimensions(content):
-        raise PhotoDimensionsTooLargeError("Image dimensions exceed the limit")
-
-    # Delete the previous photo if any (ignore errors so the upload can proceed)
-    if current_user.photo_url:
-        with suppress(StorageDeleteError):
-            storage_service.delete(current_user.photo_url)
-
-    # Upload the new photo and store its object key
-    photo_key = storage_service.upload(content, content_type, str(current_user.id))
-
-    updated_user = user_service.update_photo_url(current_user, photo_key)
-    logger.info(
-        "Profile photo uploaded",
-        extra={
-            "event": "photo_uploaded",
-            "user_id": str(current_user.id),
-            "size_bytes": len(content),
-            "content_type": content_type,
-        },
+    return await run_in_threadpool(
+        _check_and_store_photo,
+        content,
+        content_type,
+        current_user,
+        user_service,
+        storage_service,
     )
-    return UserResponse.from_user(updated_user)
 
 
 @router.delete(
@@ -539,12 +640,12 @@ def delete_photo(
         )
         return
 
-    # Try to delete from storage, but always clear the DB record
-    if storage_service:
-        with suppress(StorageDeleteError):
-            storage_service.delete(current_user.photo_url)
-
-    user_service.update_photo_url(current_user, None)
+    # The DB record goes first: the object is deleted only once no row points at it.
+    replaced = user_service.replace_photo_key(current_user.id, None)
+    if replaced is None:
+        # Deleted meanwhile: the photo went with the account, so the 204 stands.
+        return
+    _discard_photo(storage_service, replaced.previous_key)
     logger.info(
         "Profile photo deleted",
         extra={"event": "photo_deleted", "user_id": str(current_user.id)},

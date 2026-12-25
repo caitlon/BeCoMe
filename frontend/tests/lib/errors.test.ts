@@ -12,7 +12,6 @@ import {
   isRateLimited,
   isServerError,
   isServiceUnavailable,
-  isRetryable,
   isTurnstileRefusal,
   isCurrentPasswordIncorrect,
   TURNSTILE_REFUSED_CODE,
@@ -35,14 +34,12 @@ function mockResponse(
 }
 
 describe('StreamIncompleteError', () => {
-  it('carries its own kind and a default message, and is not a service-unavailable failure', () => {
+  it('has a default message and is not a service-unavailable failure', () => {
     const error = new StreamIncompleteError();
     expect(error.message).toBe('The stream ended before it completed');
-    expect(error.kind).toBe('streamIncomplete');
     expect(error.name).toBe('StreamIncompleteError');
     expect(error).toBeInstanceOf(Error);
     expect(isServiceUnavailable(error)).toBe(false);
-    expect(isRetryable(error)).toBe(false);
   });
 });
 
@@ -50,7 +47,6 @@ describe('NetworkError', () => {
   it('defaults to a generic message', () => {
     const error = new NetworkError();
     expect(error.message).toBe('Network request failed');
-    expect(error.kind).toBe('network');
     expect(error.name).toBe('NetworkError');
     expect(error).toBeInstanceOf(Error);
   });
@@ -64,11 +60,10 @@ describe('NetworkError', () => {
 });
 
 describe('HttpError', () => {
-  it('stores the message and status, defaulting kind to client', () => {
+  it('stores the message and status', () => {
     const error = new HttpError('Bad request', 400);
     expect(error.message).toBe('Bad request');
     expect(error.status).toBe(400);
-    expect(error.kind).toBe('client');
     expect(error.name).toBe('HttpError');
     expect(error).toBeInstanceOf(Error);
   });
@@ -79,7 +74,6 @@ describe('UnauthorizedError', () => {
     const error = new UnauthorizedError();
     expect(error.message).toBe('Unauthorized');
     expect(error.status).toBe(401);
-    expect(error.kind).toBe('unauthorized');
     expect(error).toBeInstanceOf(HttpError);
   });
 
@@ -93,7 +87,6 @@ describe('ForbiddenError', () => {
     const error = new ForbiddenError();
     expect(error.message).toBe('Forbidden');
     expect(error.status).toBe(403);
-    expect(error.kind).toBe('forbidden');
     expect(error).toBeInstanceOf(HttpError);
   });
 });
@@ -103,7 +96,6 @@ describe('RateLimitError', () => {
     const error = new RateLimitError();
     expect(error.message).toBe('Too many requests');
     expect(error.status).toBe(429);
-    expect(error.kind).toBe('rateLimited');
     expect(error.retryAfter).toBeUndefined();
     expect(error).toBeInstanceOf(HttpError);
   });
@@ -119,7 +111,6 @@ describe('ServerError', () => {
     const error = new ServerError();
     expect(error.message).toBe('Server error');
     expect(error.status).toBe(500);
-    expect(error.kind).toBe('server');
     expect(error).toBeInstanceOf(HttpError);
   });
 
@@ -156,15 +147,9 @@ describe('type guards', () => {
     expect(isServiceUnavailable(new NetworkError())).toBe(true);
     expect(isServiceUnavailable(new ServerError())).toBe(true);
     expect(isServiceUnavailable(new UnauthorizedError())).toBe(false);
+    expect(isServiceUnavailable(new RateLimitError())).toBe(false);
     expect(isServiceUnavailable(new HttpError('x', 400))).toBe(false);
     expect(isServiceUnavailable(new Error('plain'))).toBe(false);
-  });
-
-  it('isRetryable matches network and server errors only', () => {
-    expect(isRetryable(new NetworkError())).toBe(true);
-    expect(isRetryable(new ServerError())).toBe(true);
-    expect(isRetryable(new RateLimitError())).toBe(false);
-    expect(isRetryable(new ForbiddenError())).toBe(false);
   });
 });
 
@@ -172,7 +157,6 @@ describe('toHttpError / safeFetch (api.ts error production)', () => {
   it('maps 401 to UnauthorizedError', async () => {
     const error = await toHttpError(mockResponse(401, { detail: 'Not logged in' }));
     expect(error).toBeInstanceOf(UnauthorizedError);
-    expect(error.kind).toBe('unauthorized');
     expect(error.status).toBe(401);
     expect(error.message).toBe('Not logged in');
   });
@@ -180,7 +164,6 @@ describe('toHttpError / safeFetch (api.ts error production)', () => {
   it('maps 403 to ForbiddenError', async () => {
     const error = await toHttpError(mockResponse(403, { detail: 'No access' }));
     expect(error).toBeInstanceOf(ForbiddenError);
-    expect(error.kind).toBe('forbidden');
     expect(error.status).toBe(403);
     expect(error.message).toBe('No access');
   });
@@ -190,7 +173,6 @@ describe('toHttpError / safeFetch (api.ts error production)', () => {
       mockResponse(429, { detail: 'Slow down' }, { 'Retry-After': '30' })
     );
     expect(error).toBeInstanceOf(RateLimitError);
-    expect(error.kind).toBe('rateLimited');
     expect(error.status).toBe(429);
     expect((error as RateLimitError).retryAfter).toBe(30);
   });
@@ -240,7 +222,6 @@ describe('toHttpError / safeFetch (api.ts error production)', () => {
   it('maps 5xx to ServerError, preserving the exact status', async () => {
     const error = await toHttpError(mockResponse(502, { detail: 'Bad gateway' }));
     expect(error).toBeInstanceOf(ServerError);
-    expect(error.kind).toBe('server');
     expect(error.status).toBe(502);
     expect(error.message).toBe('Bad gateway');
   });
@@ -251,7 +232,6 @@ describe('toHttpError / safeFetch (api.ts error production)', () => {
     expect(error).not.toBeInstanceOf(ForbiddenError);
     expect(error).not.toBeInstanceOf(RateLimitError);
     expect(error).not.toBeInstanceOf(ServerError);
-    expect(error.kind).toBe('client');
     expect(error.status).toBe(400);
     expect(error.message).toBe('Bad request');
   });

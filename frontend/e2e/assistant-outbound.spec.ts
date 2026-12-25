@@ -1,6 +1,4 @@
-import type { Page, Route } from '@playwright/test';
-
-import { test, expect } from './fixtures/base';
+import { test, expect, type Page, type Route } from '@playwright/test';
 
 // A model's answer is untrusted text. If the panel rendered its links, images or embeds,
 // merely reading an answer would make the reader's browser fetch an address the model
@@ -26,7 +24,6 @@ const USER = {
   first_name: 'Ada',
   last_name: 'Tester',
   photo_url: null,
-  created_at: '2026-01-01T00:00:00Z',
 };
 
 const CONFIG = {

@@ -32,6 +32,7 @@ vi.mock('@/lib/api', () => ({
     getCurrentUser: () => Promise.resolve({ id: 'user-a', email: 'a@example.com', first_name: 'A' }),
     getProjects: (...args: unknown[]) => mockGetProjects(...args),
     setOnSessionExpired: () => undefined,
+    sessionChanged: () => undefined,
   },
 }));
 vi.mock('@/components/assistant/useAssistantConfig', () => ({

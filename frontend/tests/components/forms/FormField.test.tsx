@@ -1,3 +1,4 @@
+import { createRef } from 'react'
 import { render, screen } from '@tests/utils'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
@@ -25,30 +26,22 @@ describe('FormField', () => {
     expect(screen.getByLabelText('Email')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('displays description when no error', () => {
-    render(
+  it("shows the error border and keeps the caller's class", () => {
+    const { rerender } = render(<FormField label="Email" name="email" className="font-mono" />)
+    const input = screen.getByLabelText('Email')
+    expect(input).toHaveClass('font-mono')
+    expect(input).not.toHaveClass('border-destructive')
+
+    rerender(
       <FormField
         label="Email"
         name="email"
-        description="Enter your work email"
-      />
-    )
-
-    expect(screen.getByText('Enter your work email')).toBeInTheDocument()
-  })
-
-  it('hides description when error is present', () => {
-    render(
-      <FormField
-        label="Email"
-        name="email"
-        description="Enter your work email"
+        className="font-mono"
         error={{ type: 'required', message: 'Email is required' }}
       />
     )
 
-    expect(screen.queryByText('Enter your work email')).not.toBeInTheDocument()
-    expect(screen.getByText('Email is required')).toBeInTheDocument()
+    expect(input).toHaveClass('font-mono', 'border-destructive')
   })
 
   it('calls onChange when user types', async () => {
@@ -61,43 +54,22 @@ describe('FormField', () => {
 
     expect(handleChange).toHaveBeenCalled()
   })
+
+  it('hands its ref to the input', () => {
+    const ref = createRef<HTMLInputElement>()
+
+    render(<FormField ref={ref} label="Email" name="email" />)
+
+    expect(ref.current).toBe(screen.getByLabelText('Email'))
+  })
 })
 
 describe('FormField - aria-describedby', () => {
-  it('sets aria-describedby to description id when only description is present', () => {
-    render(
-      <FormField
-        label="Email"
-        name="email"
-        description="Enter your email"
-      />
-    )
-
-    const input = screen.getByLabelText('Email')
-    const describedBy = input.getAttribute('aria-describedby')
-    expect(describedBy).toContain('description')
-  })
-
   it('sets aria-describedby to error id when only error is present', () => {
     render(
       <FormField
         label="Email"
         name="email"
-        error={{ type: 'required', message: 'Required' }}
-      />
-    )
-
-    const input = screen.getByLabelText('Email')
-    const describedBy = input.getAttribute('aria-describedby')
-    expect(describedBy).toContain('error')
-  })
-
-  it('sets aria-describedby to error id when both description and error are present', () => {
-    render(
-      <FormField
-        label="Email"
-        name="email"
-        description="Enter your email"
         error={{ type: 'required', message: 'Required' }}
       />
     )
@@ -164,20 +136,6 @@ describe('FormTextarea', () => {
     expect(screen.getByText('Description is required')).toBeInTheDocument()
   })
 
-  it('sets aria-describedby for description', () => {
-    render(
-      <FormTextarea
-        label="Description"
-        name="description"
-        description="Write a detailed description"
-      />
-    )
-
-    const textarea = screen.getByLabelText('Description')
-    const describedBy = textarea.getAttribute('aria-describedby')
-    expect(describedBy).toContain('description')
-  })
-
   it('generates id when neither id nor name provided', () => {
     render(
       <FormTextarea
@@ -188,5 +146,13 @@ describe('FormTextarea', () => {
     const textarea = screen.getByLabelText('Description')
     expect(textarea).toHaveAttribute('id')
     expect(textarea.id).toBeTruthy()
+  })
+
+  it('hands its ref to the textarea', () => {
+    const ref = createRef<HTMLTextAreaElement>()
+
+    render(<FormTextarea ref={ref} label="Description" name="description" />)
+
+    expect(ref.current).toBe(screen.getByLabelText('Description'))
   })
 })

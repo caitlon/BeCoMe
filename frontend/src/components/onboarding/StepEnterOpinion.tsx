@@ -1,11 +1,16 @@
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { PenLine } from "lucide-react";
+import { useMotionLoaded } from "@/components/Motion";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { scaleToX, trianglePoints, type TriangleScale } from "@/components/project/triangle-geometry";
+import { fadeInUpAfter } from "@/lib/motion";
 import { StepHeader } from "./StepHeader";
+
+const SCALE: TriangleScale = { scaleMin: 0, scaleMax: 100, x0: 20, width: 260 };
 
 const parseOrFallback = (value: string, fallback: number) => {
   const parsed = Number.parseFloat(value);
@@ -25,9 +30,19 @@ export function StepEnterOpinion() {
 
   const isValid = lowerNum <= peakNum && peakNum <= upperNum;
 
-  const scaleToX = (value: number) => {
-    return 20 + ((value - 0) / 100) * 260;
-  };
+  const lowerX = scaleToX(lowerNum, SCALE);
+  const peakX = scaleToX(peakNum, SCALE);
+  const upperX = scaleToX(upperNum, SCALE);
+
+  const points = trianglePoints(lowerNum, peakNum, upperNum, 100, 25, SCALE);
+  // As it is when the step opens: the preview is not drawn anew when the animations come.
+  const [canMove] = useState(useMotionLoaded());
+
+  const fields = [
+    { name: "lower", value: lower, onChange: setLower },
+    { name: "peak", value: peak, onChange: setPeak },
+    { name: "upper", value: upper, onChange: setUpper },
+  ];
 
   return (
     <div className="flex flex-col items-center px-6 py-8">
@@ -38,9 +53,7 @@ export function StepEnterOpinion() {
       />
 
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
+        {...fadeInUpAfter(0.2)}
         className="w-full max-w-lg"
       >
         <Card>
@@ -49,57 +62,25 @@ export function StepEnterOpinion() {
             <legend className="text-sm font-medium mb-2">{t("steps.enterOpinion.tryIt")}</legend>
 
             <div className="grid grid-cols-3 gap-4">
-              <div>
-                <Label htmlFor="lower-input" className="text-xs">
-                  {t("steps.enterOpinion.fields.lower")}
-                </Label>
-                <Input
-                  id="lower-input"
-                  type="number"
-                  value={lower}
-                  onChange={(e) => setLower(e.target.value)}
-                  className="mt-1 font-mono"
-                  min={0}
-                  max={100}
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  {t("steps.enterOpinion.fields.lowerHint")}
-                </p>
-              </div>
-              <div>
-                <Label htmlFor="peak-input" className="text-xs">
-                  {t("steps.enterOpinion.fields.peak")}
-                </Label>
-                <Input
-                  id="peak-input"
-                  type="number"
-                  value={peak}
-                  onChange={(e) => setPeak(e.target.value)}
-                  className="mt-1 font-mono"
-                  min={0}
-                  max={100}
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  {t("steps.enterOpinion.fields.peakHint")}
-                </p>
-              </div>
-              <div>
-                <Label htmlFor="upper-input" className="text-xs">
-                  {t("steps.enterOpinion.fields.upper")}
-                </Label>
-                <Input
-                  id="upper-input"
-                  type="number"
-                  value={upper}
-                  onChange={(e) => setUpper(e.target.value)}
-                  className="mt-1 font-mono"
-                  min={0}
-                  max={100}
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  {t("steps.enterOpinion.fields.upperHint")}
-                </p>
-              </div>
+              {fields.map(({ name, value, onChange }) => (
+                <div key={name}>
+                  <Label htmlFor={`${name}-input`} className="text-xs">
+                    {t(`steps.enterOpinion.fields.${name}`)}
+                  </Label>
+                  <Input
+                    id={`${name}-input`}
+                    type="number"
+                    value={value}
+                    onChange={(e) => onChange(e.target.value)}
+                    className="mt-1 font-mono"
+                    min={SCALE.scaleMin}
+                    max={SCALE.scaleMax}
+                  />
+                  <p className="text-xs text-muted-foreground mt-1">
+                    {t(`steps.enterOpinion.fields.${name}Hint`)}
+                  </p>
+                </div>
+              ))}
             </div>
 
             <p className="text-xs text-muted-foreground italic">
@@ -162,10 +143,12 @@ export function StepEnterOpinion() {
                   <>
                     {/* Triangle */}
                     <motion.polygon
-                      initial={{ opacity: 0 }}
+                      // An element that cannot move keeps its first shape, so each shape gets its own.
+                      key={canMove ? undefined : points}
+                      initial={canMove && { opacity: 0 }}
                       animate={{
                         opacity: 1,
-                        points: `${scaleToX(lowerNum)},100 ${scaleToX(peakNum)},25 ${scaleToX(upperNum)},100`,
+                        points,
                       }}
                       transition={{ duration: 0.3 }}
                       fill="currentColor"
@@ -176,7 +159,7 @@ export function StepEnterOpinion() {
 
                     {/* Peak marker */}
                     <motion.circle
-                      cx={scaleToX(peakNum)}
+                      cx={peakX}
                       cy={25}
                       r="4"
                       fill="hsl(var(--primary))"
@@ -187,7 +170,7 @@ export function StepEnterOpinion() {
 
                     {/* Base markers: where the triangle sits on the axis */}
                     <motion.circle
-                      cx={scaleToX(lowerNum)}
+                      cx={lowerX}
                       cy={100}
                       r="4"
                       fill="hsl(var(--primary))"
@@ -196,7 +179,7 @@ export function StepEnterOpinion() {
                       transition={{ delay: 0.2 }}
                     />
                     <motion.circle
-                      cx={scaleToX(upperNum)}
+                      cx={upperX}
                       cy={100}
                       r="4"
                       fill="hsl(var(--primary))"
@@ -207,7 +190,7 @@ export function StepEnterOpinion() {
 
                     {/* Value labels */}
                     <text
-                      x={scaleToX(lowerNum)}
+                      x={lowerX}
                       y="113"
                       className="fill-foreground"
                       fontSize="9"
@@ -217,7 +200,7 @@ export function StepEnterOpinion() {
                       {lowerNum}
                     </text>
                     <text
-                      x={scaleToX(peakNum)}
+                      x={peakX}
                       y="18"
                       className="fill-primary"
                       fontSize="9"
@@ -227,7 +210,7 @@ export function StepEnterOpinion() {
                       {peakNum}
                     </text>
                     <text
-                      x={scaleToX(upperNum)}
+                      x={upperX}
                       y="113"
                       className="fill-foreground"
                       fontSize="9"

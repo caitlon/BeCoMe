@@ -1,3 +1,4 @@
+import "@/i18n/english/auth";
 import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { useForm } from "react-hook-form";
@@ -14,10 +15,9 @@ import {
 } from "@/components/forms";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useToast } from "@/hooks/use-toast";
+import { useErrorToast } from "@/hooks/use-error-toast";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
 import { isRateLimited, isTurnstileRefusal, TurnstileUnfinishedError } from "@/lib/errors";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
 
@@ -30,7 +30,7 @@ const ForgotPassword = () => {
   const { t: tCommon } = useTranslation();
   useDocumentTitle(tCommon("pageTitle.forgotPassword"));
 
-  const { toast } = useToast();
+  const showError = useErrorToast();
   const [isLoading, setIsLoading] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
@@ -74,11 +74,7 @@ const ForgotPassword = () => {
         isRateLimited(error)
       ) {
         turnstileRef.current?.reset();
-        toast({
-          title: t("forgotPassword.errorTitle"),
-          description: describeError(error, tCommon, tCommon("errors.turnstileRefused")),
-          variant: "destructive",
-        });
+        showError(error, t("forgotPassword.errorTitle"), tCommon("errors.turnstileRefused"));
         return;
       }
       // Everything else is swallowed on purpose: the screen must look identical

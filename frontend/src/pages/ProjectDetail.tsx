@@ -1,6 +1,7 @@
-import { useState, useEffect } from "react";
+import "@/i18n/english/projects";
+import { useState, useEffect, useId } from "react";
 import { useParams, Link, useNavigate } from "react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -28,12 +29,6 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { PageShell } from "@/components/layout/PageShell";
 import { InviteExpertModal } from "@/components/modals/InviteExpertModal";
 import { DeleteConfirmModal } from "@/components/modals/DeleteConfirmModal";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
   OpinionForm,
@@ -46,10 +41,11 @@ import {
   useOpinionForm,
 } from "@/components/project";
 import { api, HttpError } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
 import { queryKeys } from "@/lib/queryKeys";
+import { fullName } from "@/lib/names";
 import { Member, ProjectInvitation } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
+import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useMediaQuery } from "@/hooks/use-media-query";
@@ -58,12 +54,17 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 // after the page unmounts.
 const forgottenErrors = new WeakSet<Error>();
 
+// Projects deleted or left whose cache a page still has to drop. Outside the component: the page
+// can be left and opened anew while the request runs.
+const goneProjects = new WeakMap<QueryClient, Set<string>>();
+
 const ProjectDetail = () => {
   // The API takes an id typed in capitals too. The assistant compares ids, so the page has one form.
   const id = useParams<{ id: string }>().id?.toLowerCase();
   const navigate = useNavigate();
   const { user } = useAuth();
   const { toast } = useToast();
+  const showError = useErrorToast();
   const { t } = useTranslation("projects");
   const { t: tCommon } = useTranslation();
 
@@ -79,10 +80,15 @@ const ProjectDetail = () => {
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [teamOpen, setTeamOpen] = useState(true);
+  // Crossing the breakpoint mounts the columns anew, so what the reader has opened is held here.
+  const [openTab, setOpenTab] = useState("opinions");
+  const [chart, setChart] = useState("landscape");
+  const [showCalculations, setShowCalculations] = useState(false);
   const [showIndividual, setShowIndividual] = useState(false);
   const [profileMember, setProfileMember] = useState<Member | null>(null);
 
   const [transferTarget, setTransferTarget] = useState<Member | null>(null);
+  const inviteReasonId = useId();
 
   /* v8 ignore next -- defensive fallback: id always provided by route params */
   const projectId = id ?? "";
@@ -126,6 +132,17 @@ const ProjectDetail = () => {
       }),
     enabled: !!id && isAdmin,
   });
+
+  // A deleted or left project is dropped from the cache only as the page goes: the toast renders
+  // the page again while it is still on screen, and its queries would ask for the project anew.
+  useEffect(
+    () => () => {
+      if (goneProjects.get(queryClient)?.delete(projectId)) {
+        queryClient.removeQueries({ queryKey: queryKeys.project(projectId) });
+      }
+    },
+    [projectId, queryClient],
+  );
 
   const project = projectQuery.data ?? null;
   const opinions = opinionsQuery.data ?? [];
@@ -192,6 +209,15 @@ const ProjectDetail = () => {
   const invalidateProject = () =>
     queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
 
+  const forgetProject = () => {
+    goneProjects.set(queryClient, (goneProjects.get(queryClient) ?? new Set<string>()).add(projectId));
+    // What nothing watches goes at once: a page left while the request ran may never be opened
+    // again, and only its unmount would drop the rest.
+    queryClient.removeQueries({ queryKey: queryKeys.project(projectId), type: "inactive" });
+    queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
+    forgetAssistantProject(projectId);
+  };
+
   const saveOpinion = useMutation({
     mutationFn: (values: OpinionFormOutput) =>
       api.createOrUpdateOpinion(projectId, {
@@ -205,11 +231,7 @@ const ProjectDetail = () => {
       invalidateProject();
     },
     onError: (error) => {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.saveFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.saveFailed"));
     },
   });
 
@@ -237,9 +259,7 @@ const ProjectDetail = () => {
     try {
       await api.deleteProject(projectId);
       toast({ title: t("toast.projectDeleted") });
-      queryClient.removeQueries({ queryKey: queryKeys.project(projectId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
-      forgetAssistantProject(projectId);
+      forgetProject();
       navigate("/projects");
     } catch {
       toast({
@@ -254,16 +274,10 @@ const ProjectDetail = () => {
     try {
       await api.leaveProject(projectId);
       toast({ title: t("toast.leftProject") });
-      queryClient.removeQueries({ queryKey: queryKeys.project(projectId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
-      forgetAssistantProject(projectId);
+      forgetProject();
       navigate("/projects");
     } catch (error) {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.leaveProjectFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.leaveProjectFailed"));
       // The role may be stale after a transfer or removal in another session.
       invalidateProject();
     }
@@ -288,11 +302,7 @@ const ProjectDetail = () => {
       await api.revokeInvitation(projectId, invitationId);
       toast({ title: t("toast.invitationRevoked") });
     } catch (error) {
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.revokeInvitationFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.revokeInvitationFailed"));
     } finally {
       // Refetch on failure too: a 404 means the invitee already answered, so the row is stale.
       invalidateProject();
@@ -362,6 +372,10 @@ const ProjectDetail = () => {
         project={project}
         showIndividual={showIndividual}
         setShowIndividual={setShowIndividual}
+        chart={chart}
+        setChart={setChart}
+        showCalculations={showCalculations}
+        setShowCalculations={setShowCalculations}
         opinions={opinions}
         loadFailed={resultQuery.isError || (resultQuery.isPending && resultQuery.errorUpdatedAt > 0)}
         onRetry={() => void resultQuery.refetch()}
@@ -391,7 +405,7 @@ const ProjectDetail = () => {
             to="/projects"
             className="inline-flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
           >
-            <ArrowLeft className="h-4 w-4" />
+            <ArrowLeft className="icon-sm" />
             {t("detail.projects")}
           </Link>
         </div>
@@ -404,46 +418,31 @@ const ProjectDetail = () => {
             {isAdmin && (
               <div className="flex gap-2">
                 {/* aria-disabled rather than disabled: a disabled button leaves the tab
-                    order and stops emitting pointer events, which would put the
-                    explanation out of reach of both the keyboard and the tooltip. The
-                    button stays focusable and the click is refused instead. */}
-                {/* Its own provider: App mounts one around the whole tree, but this
-                    page is also rendered on its own in tests, and Radix throws without
-                    an ancestor provider. Nesting one is allowed and costs nothing. */}
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className={
-                          project.is_example
-                            ? "gap-2 opacity-50 cursor-not-allowed"
-                            : "gap-2"
-                        }
-                        aria-disabled={project.is_example || undefined}
-                        onClick={() => {
-                          if (!project.is_example) setInviteModalOpen(true);
-                        }}
-                      >
-                        <UserPlus className="h-4 w-4" />
-                        {t("detail.inviteExperts")}
-                      </Button>
-                    </TooltipTrigger>
-                    {project.is_example && (
-                      <TooltipContent>
-                        {t("detail.inviteDisabledOnExample")}
-                      </TooltipContent>
-                    )}
-                  </Tooltip>
-                </TooltipProvider>
+                    order, which would put its description out of reach of the keyboard. */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={
+                    project.is_example
+                      ? "gap-2 opacity-50 cursor-not-allowed"
+                      : "gap-2"
+                  }
+                  aria-disabled={project.is_example || undefined}
+                  aria-describedby={project.is_example ? inviteReasonId : undefined}
+                  onClick={() => {
+                    if (!project.is_example) setInviteModalOpen(true);
+                  }}
+                >
+                  <UserPlus className="icon-sm" />
+                  {t("detail.inviteExperts")}
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
                   className="gap-2 text-destructive hover:text-destructive"
                   onClick={() => setDeleteModalOpen(true)}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="icon-sm" />
                   {t("detail.delete")}
                 </Button>
               </div>
@@ -455,7 +454,7 @@ const ProjectDetail = () => {
                 className="gap-2 text-destructive hover:text-destructive"
                 onClick={() => setLeaveModalOpen(true)}
               >
-                <LogOut className="h-4 w-4" />
+                <LogOut className="icon-sm" />
                 {t("leaveProject.button")}
               </Button>
             )}
@@ -469,9 +468,17 @@ const ProjectDetail = () => {
 
         {project.is_example && (
           <Alert className="mb-6">
-            <Info className="h-4 w-4" />
+            <Info className="icon-sm" />
             <AlertTitle>{t("detail.exampleBanner.title")}</AlertTitle>
-            <AlertDescription>{t("detail.exampleBanner.body")}</AlertDescription>
+            <AlertDescription>
+              {t("detail.exampleBanner.body")}
+              {isAdmin && (
+                <>
+                  {" "}
+                  <span id={inviteReasonId}>{t("detail.exampleBanner.inviteReason")}</span>
+                </>
+              )}
+            </AlertDescription>
           </Alert>
         )}
 
@@ -495,13 +502,13 @@ const ProjectDetail = () => {
                     className="w-full justify-between p-4 h-auto bg-muted rounded-lg hover:bg-muted/70"
                   >
                     <span className="flex items-center gap-2">
-                      <Users className="h-4 w-4" />
+                      <Users className="icon-sm" />
                       {t("detail.teamMembers", { count: members.length })}
                     </span>
                     {teamOpen ? (
-                      <ChevronUp className="h-4 w-4" />
+                      <ChevronUp className="icon-sm" />
                     ) : (
-                      <ChevronDown className="h-4 w-4" />
+                      <ChevronDown className="icon-sm" />
                     )}
                   </Button>
                 </CollapsibleTrigger>
@@ -511,7 +518,7 @@ const ProjectDetail = () => {
           </>
         ) : (
           /* Mobile - Tabs */
-          <Tabs defaultValue="opinions" className="space-y-6">
+          <Tabs value={openTab} onValueChange={setOpenTab} className="space-y-6">
             <TabsList className="w-full">
               <TabsTrigger value="opinions" className="flex-1">
                 {t("detail.opinions")}
@@ -568,7 +575,7 @@ const ProjectDetail = () => {
         title={t("transferOwnership.title")}
         description={t("transferOwnership.description", {
           name: transferTarget
-            ? `${transferTarget.first_name} ${transferTarget.last_name ?? ""}`.trim()
+            ? fullName(transferTarget.first_name, transferTarget.last_name)
             : "",
         })}
         onConfirm={handleTransferOwnership}

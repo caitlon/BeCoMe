@@ -326,14 +326,16 @@ class TestResetPasswordConfirmsTheAddress:
         assert verify_password("NewSecurePass123!", updated.hashed_password)
         assert updated.email_verified_at == confirmed_at
 
-    def test_a_reset_that_loses_to_an_activation_writes_nothing(self, session):
+    @pytest.mark.parametrize("released", [False, True], ids=["one session", "released between"])
+    def test_a_reset_that_loses_to_an_activation_writes_nothing(self, session, released):
         """An activation committing mid-reset keeps the credentials it chose.
 
         A reset and an activation both prove control of the same mailbox and both
         confirm the address, so the two collide on an account that is still
         unverified. The reset loads the row, spends a few hundred milliseconds in
-        bcrypt, and the activation commits inside that gap; the route holds the same
-        loaded copy across both calls, so nothing re-reads the row in between.
+        bcrypt, and the activation commits inside that gap. A caller that releases the
+        connection between the two calls passes on the copy it resolved, because the row
+        read again looks verified by then.
         Writing by primary key afterwards replaced the password the activation had
         just applied, while the person who redeemed it had already been told to sign
         in with it.
@@ -341,9 +343,12 @@ class TestResetPasswordConfirmsTheAddress:
         # GIVEN: an unverified account whose reset token the service has resolved,
         # which is the point the route reaches before it starts hashing
         user = _make_user(session)
+        user_id = user.id
         reset = PasswordResetService(session)
         reset_token = _token_from_url(reset.create_reset_token(user.email))
-        reset.resolve_valid_token(reset_token)
+        resolved = reset.resolve_valid_token(reset_token)
+        if released:
+            reset.release_connection()
 
         # WHEN: an activation redeems its own link first, from its own session, so
         # the reset still holds the unverified copy of the row
@@ -351,7 +356,7 @@ class TestResetPasswordConfirmsTheAddress:
         with Session(session.get_bind()) as other:
             verification = EmailVerificationService(other)
             link = verification.create_verification_url(
-                user,
+                other.get(User, user_id),
                 PendingCredentials(
                     hashed_password=hash_password(activation_password),
                     first_name="Acti",
@@ -363,9 +368,8 @@ class TestResetPasswordConfirmsTheAddress:
 
         # THEN: the reset is refused rather than reporting a password it did not set
         with pytest.raises(InvalidResetTokenError):
-            reset.reset_password(reset_token, "NewSecurePass123!")
-        session.rollback()
-        assert verify_password(activation_password, session.get(User, user.id).hashed_password)
+            reset.reset_password(reset_token, "NewSecurePass123!", resolved if released else None)
+        assert verify_password(activation_password, session.get(User, user_id).hashed_password)
 
         # and its own link is left unspent, so retrying it lands on the uncontested
         # path instead of stranding whoever asked for the reset

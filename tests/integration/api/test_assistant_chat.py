@@ -49,6 +49,7 @@ from api.auth.cookies import CSRF_COOKIE
 from api.auth.jwt import create_access_token
 from api.auth.revocation_store import InMemoryRevocationStore
 from api.config import get_settings
+from api.current_user import get_current_user
 from api.db.models import User
 from api.db.session import get_session
 from api.logging_context import ContextFilter
@@ -74,6 +75,7 @@ from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, captured_lo
 CHAT = "/api/v1/assistant/chat"
 STREAM = "/api/v1/assistant/chat/stream"
 UNAVAILABLE_BODY = {"detail": "The assistant is temporarily unavailable"}
+BUSY_BODY = {**UNAVAILABLE_BODY, "code": "assistant_busy"}
 # A database URL for a port nothing listens on: the connection is refused at once.
 UNREACHABLE_DB_URL = "postgresql+psycopg://u:p@127.0.0.1:9/db"  # pragma: allowlist secret
 
@@ -1425,7 +1427,7 @@ class TestMessageLimit:
         """
         GIVEN a global ceiling of one message per hour, spent by one user
         WHEN a second user, with a budget of one message, sends their first message
-        THEN it is 503 with the fixed unavailable body and a Retry-After within the hour,
+        THEN it is 503 with the busy body and a Retry-After within the hour,
             not 429, the turn slot was given back, and that user's own message was given
             back too (their next turn, past a fresh ceiling, is 200)
         """
@@ -1442,7 +1444,7 @@ class TestMessageLimit:
 
         # THEN
         assert refused.status_code == 503
-        assert refused.json() == {"detail": "The assistant is temporarily unavailable"}
+        assert refused.json() == BUSY_BODY
         assert 1 <= int(refused.headers["Retry-After"]) <= 3600
         assert deps.get_turn_slots().holders == {}
         get_assistant_global_throttle.cache_clear()
@@ -2575,7 +2577,7 @@ class TestNoTransactionAcrossTheTurn:
         assert model.probes == [False] * len(model.probes)
 
 
-class TestGetAssistantUser:
+class TestCallerLookup:
     """The caller lookup gives its database connection back as soon as the user is loaded."""
 
     def test_the_session_is_released_and_the_loaded_fields_stay_readable(self, test_engine):
@@ -2601,9 +2603,7 @@ class TestGetAssistantUser:
         with Session(test_engine) as session:
             # WHEN
             user = asyncio.run(
-                deps.get_assistant_user(
-                    token, session, InMemoryRevocationStore(), InMemoryUserCache()
-                )
+                get_current_user(token, session, InMemoryRevocationStore(), InMemoryUserCache())
             )
             released = not session.in_transaction()
             fields = (user.id, user.email, user.first_name, user.last_name)
@@ -2694,7 +2694,7 @@ class TestConcurrentTurnCap:
 
         # THEN
         assert refused.status_code == 503
-        assert refused.json() == UNAVAILABLE_BODY
+        assert refused.json() == BUSY_BODY
         assert refused.headers["Retry-After"] == "5"
         assert admitted.status_code == 200
 

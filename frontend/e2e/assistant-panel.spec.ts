@@ -1,7 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Page, Request, Route } from '@playwright/test';
-
-import { test, expect } from './fixtures/base';
+import { test, expect, type Page, type Request, type Route } from '@playwright/test';
 
 // The panel exists only in a build made with VITE_ASSISTANT_ENABLED=true. In CI only the
 // `chromium-assistant` shard of the E2E job sets it, so the file runs there and skips in
@@ -20,7 +18,6 @@ const USER = {
   first_name: 'Ada',
   last_name: 'Tester',
   photo_url: null,
-  created_at: '2026-01-01T00:00:00Z',
 };
 
 const CONFIG = {

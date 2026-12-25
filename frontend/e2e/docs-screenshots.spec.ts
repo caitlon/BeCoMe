@@ -34,7 +34,6 @@ const test = base.extend<{ page: Page }>({
     const context = await browser.newContext({ reducedMotion: 'reduce' });
     const page = await context.newPage();
     await page.addInitScript(() => {
-      localStorage.setItem('become-language', 'en');
       localStorage.setItem('become-theme', 'light');
     });
     await use(page);

@@ -579,3 +579,15 @@ postgresql_schema_proc = factories.postgresql_noproc(
     depends_on="postgresql_proc", load=[_load_schema]
 )
 postgresql_with_schema = factories.postgresql("postgresql_schema_proc")
+
+
+@pytest.fixture
+def tokyo_engine(postgresql_with_schema):
+    """Engine on a PostgreSQL database with the tables, its sessions in Asia/Tokyo."""
+    info = postgresql_with_schema.info
+    engine = create_engine(
+        f"postgresql+psycopg2://{info.user}:@{info.host}:{info.port}/{info.dbname}",
+        connect_args={"options": "-c timezone=Asia/Tokyo"},
+    )
+    yield engine
+    engine.dispose()

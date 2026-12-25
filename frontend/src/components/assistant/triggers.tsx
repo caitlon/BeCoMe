@@ -26,7 +26,7 @@ export function HeaderTrigger() {
       title={t("trigger.header")}
       className="w-10 h-10 hover:bg-muted transition-colors duration-300"
     >
-      <Sparkles className="h-4 w-4" />
+      <Sparkles className="icon-sm" />
     </Button>
   );
 }
@@ -50,7 +50,7 @@ export function ResultTrigger({ projectId }: ResultTriggerProps) {
         onClick={() => openAssistant(projectId)}
         className="gap-2 text-muted-foreground"
       >
-        <Sparkles className="h-4 w-4" />
+        <Sparkles className="icon-sm" />
         {t("trigger.result")}
       </Button>
     </div>

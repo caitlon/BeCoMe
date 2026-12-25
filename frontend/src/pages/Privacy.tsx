@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import "@/i18n/english/privacy";
 import { Link } from "react-router";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { PageShell } from "@/components/layout/PageShell";
 import { HeroSection } from "@/components/layout/HeroSection";
+import { LegalList } from "@/components/LegalList";
 import { Button } from "@/components/ui/button";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { fadeInUp } from "@/lib/motion";
@@ -20,25 +21,10 @@ import { fadeInUp } from "@/lib/motion";
  */
 const LIST_SECTIONS = ["collected", "cookies", "processors", "retention", "assistant"] as const;
 
-/**
- * i18next returns the key itself when a lookup misses, so `returnObjects` hands back a string
- * rather than an array and `.map` throws, taking the whole notice down to the ErrorBoundary.
- * `fallbackLng: "en"` hides a one-sided omission, so only a symmetric deletion reaches this,
- * and the locale tests would fail first. This is the second line of defence: a legal page that
- * loses one list is worse than the page it was, and far better than a page nobody can read,
- * because the controller's address and the rights section survive.
- */
-const asList = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-
 const Privacy = () => {
   const { t } = useTranslation("privacy");
   const { t: tCommon } = useTranslation();
   useDocumentTitle(tCommon("pageTitle.privacy"));
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
 
   return (
     <PageShell variant="content" footer>
@@ -72,13 +58,7 @@ const Privacy = () => {
                 <p className="text-muted-foreground leading-relaxed">
                   {t(`${key}.intro`)}
                 </p>
-                <ul className="mt-4 space-y-2 list-disc pl-5">
-                  {asList(t(`${key}.items`, { returnObjects: true })).map((item) => (
-                    <li key={item} className="text-muted-foreground leading-relaxed">
-                      {item}
-                    </li>
-                  ))}
-                </ul>
+                <LegalList items={t(`${key}.items`, { returnObjects: true })} />
                 <p className="mt-4 text-muted-foreground leading-relaxed">
                   {t(`${key}.outro`)}
                 </p>
@@ -93,13 +73,7 @@ const Privacy = () => {
             <motion.div {...fadeInUp}>
               <h2 className="text-section-title mb-4">{t("rights.heading")}</h2>
               <p className="text-muted-foreground leading-relaxed">{t("rights.intro")}</p>
-              <ul className="mt-4 space-y-2 list-disc pl-5">
-                {asList(t("rights.items", { returnObjects: true })).map((item) => (
-                  <li key={item} className="text-muted-foreground leading-relaxed">
-                    {item}
-                  </li>
-                ))}
-              </ul>
+              <LegalList items={t("rights.items", { returnObjects: true })} />
               <Button variant="secondary" className="mt-6" asChild>
                 <Link to="/profile">{t("rights.profileLink")}</Link>
               </Button>

@@ -3,25 +3,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Store original location
 const originalLocation = window.location;
 
-// Mock localStorage
-const localStorageMock = (() => {
-  let store: Record<string, string> = {};
-  return {
-    getItem: vi.fn((key: string) => store[key] ?? null),
-    setItem: vi.fn((key: string, value: string) => {
-      store[key] = value;
-    }),
-    removeItem: vi.fn((key: string) => {
-      delete store[key];
-    }),
-    clear: vi.fn(() => {
-      store = {};
-    }),
-  };
-})();
-
-Object.defineProperty(window, 'localStorage', { value: localStorageMock });
-
 // Mock fetch. The cases below describe responses as plain objects and mostly leave
 // `headers` out, while a real Response always has one and the client reads the CSRF
 // token off it, so fill an empty Headers in where a case did not supply its own.
@@ -49,7 +30,6 @@ let UnauthorizedError: typeof import('@/lib/errors').UnauthorizedError;
 describe('ApiClient', () => {
   beforeEach(async () => {
     vi.resetModules();
-    localStorageMock.clear();
     mockFetch.mockReset();
     // Installed per test: tests/setup.ts puts the network guard back after each one.
     vi.stubGlobal('fetch', fetchWithHeaders);
@@ -672,6 +652,7 @@ describe('ApiClient', () => {
           email: 'new@example.com',
           password: 'password123',
           first_name: 'New',
+          last_name: 'User',
         },
         'en'
       );
@@ -684,6 +665,7 @@ describe('ApiClient', () => {
             email: 'new@example.com',
             password: 'password123',
             first_name: 'New',
+            last_name: 'User',
           }),
         })
       );
@@ -869,7 +851,12 @@ describe('ApiClient', () => {
         status: 202,
         json: () => Promise.resolve({ detail: 'Check your inbox to finish signing up.' }),
       });
-      const data = { email: 'new@example.com', password: 'password123', first_name: 'New' };
+      const data = {
+        email: 'new@example.com',
+        password: 'password123',
+        first_name: 'New',
+        last_name: 'User',
+      };
 
       await api.register(data, 'en', 'turnstile-token-1');
       expect(turnstileHeader(mockFetch.mock.calls[0])).toBe('turnstile-token-1');
@@ -959,7 +946,12 @@ describe('ApiClient', () => {
     });
 
     it.each(['en', 'cs'] as const)('register sends Accept-Language %s', async (language) => {
-      const data = { email: 'new@example.com', password: 'password123', first_name: 'New' };
+      const data = {
+        email: 'new@example.com',
+        password: 'password123',
+        first_name: 'New',
+        last_name: 'User',
+      };
 
       await api.register(data, language);
 
@@ -2026,10 +2018,24 @@ describe('ApiClient', () => {
         json: () => Promise.resolve({ detail: 'Too many requests' }),
       });
 
-      await expect(api.requestStream('/some/stream', { method: 'POST' })).rejects.toMatchObject({
-        kind: 'rateLimited',
-        retryAfter: 30,
+      const { RateLimitError } = await import('@/lib/errors');
+      const error: unknown = await api.requestStream('/some/stream', { method: 'POST' }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(RateLimitError);
+      expect(error).toMatchObject({ retryAfter: 30 });
+    });
+
+    it('throws a ServerError carrying Retry-After for a busy 503 before the stream starts', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers({ 'Retry-After': '5' }),
+        json: () => Promise.resolve({ detail: 'busy', code: 'assistant_busy' }),
       });
+
+      const { ServerError } = await import('@/lib/errors');
+      const error: unknown = await api.requestStream('/some/stream', { method: 'POST' }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ServerError);
+      expect(error).toMatchObject({ status: 503, code: 'assistant_busy', retryAfter: 5 });
     });
 
     it('throws a ServerError for a 503 and an HttpError for a 404 before the stream starts', async () => {
@@ -2037,14 +2043,14 @@ describe('ApiClient', () => {
         .mockResolvedValueOnce({ ok: false, status: 503, json: () => Promise.resolve({ detail: 'down' }) })
         .mockResolvedValueOnce({ ok: false, status: 404, json: () => Promise.resolve({ detail: 'Not found' }) });
 
-      await expect(api.requestStream('/some/stream')).rejects.toMatchObject({
-        kind: 'server',
-        status: 503,
-      });
-      await expect(api.requestStream('/some/stream')).rejects.toMatchObject({
-        kind: 'client',
-        status: 404,
-      });
+      const { HttpError, ServerError } = await import('@/lib/errors');
+      const down: unknown = await api.requestStream('/some/stream').catch((e: unknown) => e);
+      expect(down).toBeInstanceOf(ServerError);
+      expect(down).toMatchObject({ status: 503 });
+      const missing: unknown = await api.requestStream('/some/stream').catch((e: unknown) => e);
+      expect(missing).toBeInstanceOf(HttpError);
+      expect(missing).not.toBeInstanceOf(ServerError);
+      expect(missing).toMatchObject({ status: 404 });
     });
   });
 });

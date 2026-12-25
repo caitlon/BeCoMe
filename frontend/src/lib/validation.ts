@@ -1,12 +1,14 @@
 import type { FieldError } from "react-hook-form";
 import { z } from "zod";
 
-import { Requirement } from "@/components/forms";
+import type { Requirement } from "@/components/forms";
 
 export const SPECIAL_CHAR_REGEX = /[!@#$%^&*(),.?":{}|<>\-_=+[\]\\;'/`~]/;
 
 export const PASSWORD_MIN_LENGTH = 12;
 export const PASSWORD_MAX_LENGTH = 128;
+
+export const NAME_REGEX = /^[\p{L}\s'\u2019-]+$/u;
 
 /**
  * Single source of truth for the password policy. Both the live requirement
@@ -60,6 +62,19 @@ export const buildPasswordSchema = (t: (key: string) => string): z.ZodType<strin
       .min(PASSWORD_MIN_LENGTH, t(MIN_LENGTH_KEY))
       .max(PASSWORD_MAX_LENGTH, t("validation.passwordMaxLength"))
   );
+
+export const requireMatchingPasswords = <
+  Field extends "password" | "newPassword",
+  Schema extends z.ZodType<Record<Field | "confirmPassword", string>>,
+>(
+  schema: Schema,
+  field: Field,
+  t: (key: string) => string
+): Schema =>
+  schema.refine((data) => data[field] === data.confirmPassword, {
+    error: t("validation.passwordsMatch"),
+    path: ["confirmPassword"],
+  });
 
 const EMAIL_FORMAT = z.email();
 

@@ -67,6 +67,10 @@ Changing the password stamps a
 per-user cutoff that rejects every token issued before it. Both the change and the reset
 route record that cutoff *before* they write the new password, so a revocation-store fault
 aborts the operation instead of leaving a fresh password with every old session still alive.
+They record it again after the write, which covers a session that starts in between; a fault
+there is logged as an error, because the password is changed by then. A token carries its issue
+time to the microsecond, taken before the password was checked and kept through every refresh, so
+its order with the cutoff holds within one second as well.
 The cutoff itself expires an hour after the longest-lived token would have, so the store
 does not keep it forever.
 
@@ -380,6 +384,11 @@ local development runs behind the Vite proxy, and stays the fallback. `CORSMiddl
 the header in `expose_headers`. Without that the browser withholds it from cross-origin
 JavaScript.
 
+The app counts the sign-ins and sign-outs it knows of, those of its other tabs included. An
+answer to a request sent before the last one changes neither the token the app holds nor its
+sign-in state, and a refused request of that time is not sent again
+(`frontend/src/lib/api.ts::sessionChanged`).
+
 Handing the value back changes nothing about the guarantee. The client that owns the session
 is meant to read it, and CORS answers against an explicit origin allow-list, so a hostile
 origin can no more read the header than the cookie. Widening the cookie with
@@ -449,8 +458,8 @@ limit applies on top of the defaults:
 | Assistant chat | `20/minute` | The assistant's chat route, which exists only when `ASSISTANT_ENABLED` is on: on a developer's machine and on the dev and prod services |
 | Assistant messages | `60/hour` per user | The same route, as a fixed one-hour window per account (`ASSISTANT_RATE_LIMIT_PER_HOUR`, `0` switches it off on a laptop). A spent budget answers `429` |
 | Assistant per-address cap | `240/hour` per client address | The same route and `/chat/stream` together, as a fixed one-hour window per address (`ASSISTANT_ADDRESS_TURNS_PER_HOUR`, default 240; `0` switches it off on a laptop, and a deployed service refuses `0` and a value at or above the global ceiling). Everyone behind one address shares it, an office or university network included. The key is a keyed hash of the address (HMAC under `LOG_HASH_KEY`, or `SECRET_KEY` when unset), an IPv6 address cut to its /64, so this cap's counter key and its refusal record hold no address. It is taken before the turn slot and before either budget, and is given back when the turn is refused or fails before it is prepared. A spent cap answers `429` with `Retry-After`, and a fixed window allows up to twice the cap across a window edge |
-| Assistant global ceiling | `600/hour` for all users | The same route, as one fixed one-hour window counted under the Redis key `assistant:chat:all` (`ASSISTANT_GLOBAL_TURNS_PER_HOUR`, `0` switches it off on a laptop). It is spent after the user's own budget, so an account with a spent budget cannot drain it; a turn the ceiling refuses gives the user's message back. A reached ceiling answers `503` with `Retry-After` set to the seconds until the window closes and the same body as an unreachable model server |
-| Assistant concurrent turns | `8` per process, `2` per user | The same route, as a count of turns running at once (`ASSISTANT_MAX_CONCURRENT_TURNS`); a streamed answer holds its slot until the stream ends. A full process, or a user already running two turns, answers `503` with `Retry-After: 5` and the same body as an unreachable model server, instead of queueing, and spends no message of the hourly budget, since the slot is taken before the message limit |
+| Assistant global ceiling | `600/hour` for all users | The same route, as one fixed one-hour window counted under the Redis key `assistant:chat:all` (`ASSISTANT_GLOBAL_TURNS_PER_HOUR`, `0` switches it off on a laptop). It is spent after the user's own budget, so an account with a spent budget cannot drain it; a turn the ceiling refuses gives the user's message back. A reached ceiling answers `503` with `Retry-After` set to the seconds until the window closes and the body of an unreachable model server plus `code: assistant_busy` |
+| Assistant concurrent turns | `8` per process, `2` per user | The same route, as a count of turns running at once (`ASSISTANT_MAX_CONCURRENT_TURNS`); a streamed answer holds its slot until the stream ends. A full process, or a user already running two turns, answers `503` with `Retry-After: 5` and the body of an unreachable model server plus `code: assistant_busy`, instead of queueing, and spends no message of the hourly budget, since the slot is taken before the message limit |
 
 Only those routes carry a limit of their own. The defaults do not count the health route
 (`/api/v1/health`, marked `@limiter.exempt`), a path no route serves (`404`), the interactive
@@ -529,6 +538,11 @@ are not the same limit: image formats compress uniform areas so well that a 35 K
 declare a 25-megapixel canvas, which costs tens to hundreds of megabytes the moment anything
 decodes it, depending on the mode.
 The validator parses only the header, so rejecting such a file costs nothing.
+
+What is stored is the picture alone (`api/services/storage/normalisation.py`): the pixels, turned
+as the EXIF orientation tag says in a still photo, the colour profile, transparency and animation.
+The file is rewritten by an allowlist of blocks, so embedded metadata blocks are left out, and a
+file whose structure cannot be walked is refused as unreadable.
 
 Rate limiting bounds how fast one caller can drive an endpoint. It does nothing about a
 caller with a thousand addresses, and the four endpoints that take a request from nobody
@@ -624,7 +638,8 @@ test suite. A deploy must satisfy nine invariants that fail startup rather than 
 insecurely (`_validate_deploy_invariants`): the `SECRET_KEY` must be strong, the guard
 refuses SQLite in favor of PostgreSQL, `redis_url` must carry a value,
 `cloudflare_origin_secret` must be present, `CORS_ORIGINS` must include at least one
-non-loopback origin, `frontend_base_url` must not be a loopback host, since every activation
+remote origin, `frontend_base_url` must not point at the service's own machine (a localhost
+name, a loopback address or the unspecified one, such as `0.0.0.0`), since every activation
 and reset link builds on it, a real email provider must answer, `DEBUG` must be off, and
 `MIGRATION_DATABASE_URL` must carry a value even when it repeats `DATABASE_URL`. All nine
 apply to every deploy, production and the Railway dev service alike.
@@ -862,9 +877,10 @@ themselves. Allowed are `user_id`, `project_id`, `invitation_id`, `jti`, `sid`, 
 assistant's `assistant_turn` record also lists the sources a turn used, by number, title,
 section heading and layer; it never holds a source's excerpt, address or file path, or the
 question. The object storage failure records (`s3_upload_failed`, `s3_open_failed`,
-`s3_delete_failed` and the `s3_open_miss` record) carry the gateway's error code as
-`s3_error_code` and the HTTP status as `s3_http_status` when the gateway answered, never the
-gateway's message. Never
+`s3_delete_failed`, `s3_list_failed` and the `s3_open_miss` record) carry the gateway's error code
+as `s3_error_code` and the HTTP status as `s3_http_status` when the gateway answered, never the
+gateway's message. A batch deletion that the gateway accepted while single keys failed carries the
+first error code and two counts, and no status. Never
 logged, at any level: passwords and password hashes, raw JWTs, the CSRF cookie or header
 value, the email API key or bucket credentials, the `Authorization` header, any request or
 response body, raw email addresses, activation or reset tokens and the URLs carrying them,
@@ -1246,9 +1262,12 @@ process, and for a thread and a finaliser before, inside and after the lifespan,
 application under uvicorn in a process of its own.
 
 The browser SDK needs its own guard, since the reset link carries its token in the query
-string: `reportingOptions` in `frontend/src/lib/sentry.ts`, which `frontend/src/main.tsx`
+string: `reportingOptions` in `frontend/src/lib/sentry.ts`, which `startSentry()` in the same file
 passes to the SDK, holds `beforeSend` and `beforeBreadcrumb` hooks that redact `token`,
 `access_token`, and `refresh_token` from event URLs and from navigation and fetch breadcrumbs.
+The SDK loads after the first page. `frontend/src/lib/error-reporting.ts` keeps the errors from
+before that in memory and sends them only through the SDK that `startSentry()` returns, so the
+hooks see every one.
 
 Those hooks were inert until a 2026 fix. `frontend/Dockerfile` declared only `ARG
 VITE_API_URL`, so `VITE_SENTRY_DSN` never reached the Vite build even though every
@@ -1301,7 +1320,7 @@ merge and some only reports, so the last column says which.
 | CodeQL | Python, JavaScript/TypeScript and Actions, extended query suite | GitHub default setup, on pull requests and weekly | On an alert of High or above, or at error level |
 | SonarCloud | Code quality and security issues | `Quality / SonarCloud` in `ci.yml`, on pull requests and pushes to `prod` | Not on the quality gate |
 | Semgrep | The diff on a pull request, the whole tree on the weekly and manual runs | `semgrep.yml`, on pull requests into `dev` and `prod` | On a new code finding of high or critical severity with high confidence, or a malicious dependency. Other findings only report |
-| Dependabot version updates | uv (the application and the scanner tooling in `scripts/dast`), npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the Node and nginx images of the frontend, weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
+| Dependabot version updates | uv (the application and the scanner tooling in `scripts/dast`), npm (`frontend`, `.railway`) and GitHub Actions, monthly, and the base images (Python of the API, Node and nginx of the frontend), weekly, all with a 7-day cooldown | `.github/dependabot.yml` | No |
 | Dependabot alerts and security updates | Known advisories in the dependency graph | GitHub repository settings | No |
 | Secret scanning with push protection | Provider credential patterns | GitHub repository settings | Refuses the push instead |
 
@@ -1352,24 +1371,23 @@ showing 0. The comment also names the head commit it was written for, so one lef
 push can be told apart. It is written once per run of the Semgrep workflow. When only the dynamic
 scan or CodeQL is run again, run that workflow again too to refresh it.
 
-Some things are not covered. `dependabot.yml` has a `docker` entry only for the frontend
-image: the Node build stage, pinned to an exact tag, and the nginx stage, pinned to the digest
-of its `alpine` tag. The API image's `python:3.13-alpine` stages use moving tags that Dependabot
-does not bump. A pinned Node tag picks up a patch only through that pull request, so a Node
-fix can lag by up to about two weeks (the weekly run plus the 7-day cooldown) unless it is
-merged by hand sooner. Node runs
-only in the build stage, not in the served image. Both images upgrade their distribution
-packages when they are built, so a build that does not reuse a cached upgrade layer takes
-Alpine's security fixes before the base image is refreshed, and the API runtime stage removes the base
-image's `pip`, which nothing there runs. The image scan builds both images afresh and reports
-only fixable findings, so what it still shows is a fix the upgrade cannot take, such as a
-vulnerable language package. It does not inspect the image Railway deployed, which may have
+Some things are not covered. `dependabot.yml` has a weekly `docker` entry for each image, and
+a pinned tag picks up a patch only through its pull request, so a Node or Python fix can lag by
+up to about two weeks (the weekly run plus the 7-day cooldown) unless it is merged by hand
+sooner. The frontend image pins the Node build stage to an exact tag and the nginx stage to the
+digest of its `alpine` tag. Node runs only in the build stage, not in the served image. The API
+image pins `python` to an exact release, and CI tests on the same one. Both images upgrade their
+distribution packages when they are built, so a build that does not reuse a cached upgrade layer
+takes Alpine's security fixes before the base image is refreshed, and the API runtime stage
+removes the base image's `pip`, which nothing there runs. The image scan builds both images afresh
+and reports only fixable findings, so what it still shows is a fix the upgrade cannot take, such
+as a vulnerable language package. It does not inspect the image Railway deployed, which may have
 been built from cached layers.
-Dependabot ignores `sqlmodel` from 0.0.45, major versions of TypeScript and major versions of
-the `node` image (the build stays on 22, the version CI uses), for the reasons in
-the comments beside those entries. Dependabot and fork pull requests get no repository secrets
-and a read-only token, so Semgrep skips them, SonarCloud has no token for them, and the image
-scan runs on them without uploading to code scanning.
+Dependabot ignores major versions of TypeScript, major versions of the `node` image (the build
+stays on 22, the version CI uses) and new minor and major versions of the `python` image, for the
+reasons in the comments beside those entries. Dependabot and fork pull requests get no repository
+secrets and a read-only token, so Semgrep skips them, SonarCloud has no token for them, and the
+image scan runs on them without uploading to code scanning.
 
 Dynamic scanning runs as `dast.yml`: on pull requests into `dev` from this repository, weekly, and
 by hand. The job starts the API and the frontend image on the runner and never touches a deployed
@@ -1434,8 +1452,11 @@ password, which is checked before anything else, with the same rate limit value 
 change and the same per-account counter of wrong passwords. It also carries a disposition for
 every project the user still admins, either transferring it to another member or deleting it,
 and the account is removed only once every owned project has one. That keeps one person's
-erasure from silently taking a whole panel's opinions with it. The same operation removes the
-profile-photo blob from object storage, so erasure covers stored media too.
+erasure from silently taking a whole panel's opinions with it. The same operation removes
+everything stored under the account's prefix in object storage, so erasure covers stored media
+too, a photo uploaded while the deletion runs included. A storage failure is logged and does not
+stop the deletion; `scripts/remove_unused_photos.py`, run by an operator, then finds and removes
+what stayed.
 
 The user's opinions in projects they do not own go with the account through the foreign-key
 cascade, and each of those projects gets its result recalculated in the same transaction, or

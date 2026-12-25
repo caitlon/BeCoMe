@@ -81,7 +81,8 @@ fuzzy = FuzzyTriangleNumber(lower_bound=10.0, peak=15.0, upper_bound=20.0)
 print(fuzzy.centroid)  # 15.0
 
 # Average multiple fuzzy numbers
-avg = FuzzyTriangleNumber.average([fuzzy1, fuzzy2])
+other = FuzzyTriangleNumber(lower_bound=12.0, peak=18.0, upper_bound=24.0)
+avg = FuzzyTriangleNumber.average([fuzzy, other])
 ```
 
 #### [expert_opinion.py](https://github.com/caitlon/BeCoMe/blob/prod/src/models/expert_opinion.py)
@@ -106,12 +107,15 @@ opinions_sorted = BeCoMeCalculator().sort_by_centroid(opinions)  # Expert2, then
 
 ```python
 from src.models.become_result import BeCoMeResult
+from src.models.fuzzy_number import FuzzyTriangleNumber
 
+mean_fuzzy = FuzzyTriangleNumber(10.0, 15.0, 20.0)
+median_fuzzy = FuzzyTriangleNumber(12.0, 18.0, 24.0)
 result = BeCoMeResult.from_calculations(
     arithmetic_mean=mean_fuzzy, median=median_fuzzy, num_experts=22
 )
 print(result.best_compromise)
-print(result.max_error)
+print(result.max_error)  # 1.5
 ```
 
 ### Calculators layer (`calculators/`)
@@ -139,15 +143,16 @@ result = calculator.calculate_compromise(opinions)
 #### [likert_interpreter.py](https://github.com/caitlon/BeCoMe/blob/prod/src/interpreters/likert_interpreter.py)
 
 `LikertDecisionInterpreter` maps fuzzy number centroids to a 5-point Likert scale
-(0, 25, 50, 75, 100) and generates the decision text. A computed centroid exactly halfway between
+(0, 25, 50, 75, 100) and generates the decision text. A centroid exactly halfway between
 two points takes the lower one. It is what the Pendlers case needs, where experts rated policies on
 an ordinal scale.
 
 ```python
 from src.interpreters.likert_interpreter import LikertDecisionInterpreter
+from src.models.fuzzy_number import FuzzyTriangleNumber
 
 interpreter = LikertDecisionInterpreter()
-decision = interpreter.interpret(result.best_compromise)
+decision = interpreter.interpret(FuzzyTriangleNumber(60.0, 75.0, 90.0))
 print(decision.likert_value)  # 75
 print(decision.decision_text)  # "Rather agree"
 ```

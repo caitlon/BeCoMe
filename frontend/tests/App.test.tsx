@@ -55,9 +55,6 @@ vi.mock('@/contexts/AuthContext', () => ({
 
 // 4. Mock UI providers as no-ops
 vi.mock('@/components/ui/toaster', () => ({ Toaster: () => null }));
-vi.mock('@/components/ui/tooltip', () => ({
-  TooltipProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
 vi.mock('@/components/RouteAnnouncer', () => ({ RouteAnnouncer: () => null }));
 vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
 
@@ -98,10 +95,9 @@ const authenticatedAuth = {
     id: '1',
     email: 'test@example.com',
     first_name: 'Test',
-    last_name: null,
+    last_name: '',
     photo_url: null,
     assistant_objection: false,
-    created_at: '2024-01-01T00:00:00Z',
   },
   login: vi.fn(),
   logout: vi.fn(),
@@ -243,14 +239,23 @@ describe('App - public routes', () => {
 });
 
 describe('App - protected routes', () => {
-  it('redirects to login when unauthenticated', async () => {
-    mockUseAuth.mockReturnValue(unauthenticatedAuth);
-    routeRef.value = '/projects';
+  it.each(['/projects', '/projects/1', '/profile', '/onboarding'])(
+    'redirects %s to login when unauthenticated',
+    async (path) => {
+      mockUseAuth.mockReturnValue(unauthenticatedAuth);
+      routeRef.value = path;
+      render(<App />);
+
+      expect(await screen.findByTestId('login')).toBeInTheDocument();
+    }
+  );
+
+  it.each(['/login', '/register'])('redirects %s to the projects when authenticated', async (path) => {
+    mockUseAuth.mockReturnValue(authenticatedAuth);
+    routeRef.value = path;
     render(<App />);
 
-    await waitFor(() => {
-      expect(screen.getByTestId('login')).toBeInTheDocument();
-    });
+    expect(await screen.findByTestId('projects')).toBeInTheDocument();
   });
 
   it('renders protected page when authenticated', async () => {

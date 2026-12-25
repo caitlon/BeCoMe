@@ -47,4 +47,10 @@ describe('createQueryClient', () => {
     expect(defaults?.staleTime).toBe(30_000);
     expect(defaults?.retry).toBe(shouldRetryQuery);
   });
+
+  it('sends a write at once, with or without a network', () => {
+    const client = createQueryClient();
+
+    expect(client.getDefaultOptions().mutations?.networkMode).toBe('always');
+  });
 });

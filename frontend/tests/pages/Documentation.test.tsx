@@ -31,6 +31,15 @@ describe('Documentation', () => {
     expect(gettingStarted).toBeInTheDocument();
   });
 
+  it('lists the numbered steps of creating a project and of inviting experts', () => {
+    const { container } = render(<Documentation />);
+
+    const steps = [...container.querySelectorAll('#getting-started ol li')].map((item) => item.textContent);
+    const texts = (card: string) =>
+      [1, 2, 3, 4].map((step) => `${step}${i18n.getResource('en', 'docs', `gettingStarted.${card}.step${step}`)}`);
+    expect(steps).toEqual([...texts('createProject'), ...texts('inviteExperts')]);
+  });
+
   it('Glossary section exists', () => {
     const { container } = render(<Documentation />);
 

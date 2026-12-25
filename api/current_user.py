@@ -12,14 +12,13 @@ from uuid import UUID
 from fastapi import Cookie, Depends, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.security import OAuth2PasswordBearer
-from sqlmodel import Session
 
 from api.auth.cookies import ACCESS_COOKIE
 from api.auth.jwt import TokenError, TokenPayload, decode_access_token, decode_token
 from api.auth.revocation_store import RevocationStore, get_revocation_store
 from api.config import get_settings
 from api.db.models import User
-from api.db.session import get_session
+from api.db.session import DbSession
 from api.logging_context import set_user_id
 from api.openapi_responses import Refusal
 from api.services.user_cache import CachedUserData, UserCacheStore, get_user_cache
@@ -30,10 +29,10 @@ logger = logging.getLogger("api.security")
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
 
 _NOT_AUTHENTICATED_DETAIL = "Not authenticated"
-_INVALID_CREDENTIALS_DETAIL = "Could not validate credentials"
+INVALID_CREDENTIALS_DETAIL = "Could not validate credentials"
 
 # What every route that takes one of the dependencies below can answer.
-SIGNED_IN = (Refusal(401, _NOT_AUTHENTICATED_DETAIL), Refusal(401, _INVALID_CREDENTIALS_DETAIL))
+SIGNED_IN = (Refusal(401, _NOT_AUTHENTICATED_DETAIL), Refusal(401, INVALID_CREDENTIALS_DETAIL))
 
 
 def unauthorized(detail: str) -> HTTPException:
@@ -97,12 +96,12 @@ def _user_id_from_token(token: str, store: RevocationStore) -> UUID:
     try:
         return decode_access_token(token, store)
     except TokenError as e:
-        raise unauthorized(_INVALID_CREDENTIALS_DETAIL) from e
+        raise unauthorized(INVALID_CREDENTIALS_DETAIL) from e
 
 
 async def get_current_user(
     token: Annotated[str, Depends(_get_access_token)],
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
     store: Annotated[RevocationStore, Depends(get_revocation_store)],
     cache: Annotated[UserCacheStore, Depends(get_user_cache)],
 ) -> User:
@@ -111,13 +110,14 @@ async def get_current_user(
     On a cache hit a transient ``User`` is rebuilt from the cached snapshot and
     the database is not touched. On a miss the user is loaded from the DB and the
     snapshot is cached. Revocation checks run *before* the cache, so token
-    invalidation is unaffected.
+    invalidation is unaffected. The session is closed before the snapshot goes to
+    Redis, so the request holds no connection meanwhile.
 
     :param token: JWT access token.
     :param session: Injected database session (used only on a miss).
     :param store: Revocation store consulted during token validation.
     :param cache: User profile cache.
-    :return: Authenticated ``User`` (transient on a hit, session-bound on a miss).
+    :return: Authenticated ``User`` (transient on a hit, detached on a miss).
     :raises HTTPException: 401 if the token is invalid or the user is not found.
     """
     user_id = _user_id_from_token(token, store)
@@ -136,7 +136,8 @@ async def get_current_user(
         loaded = await run_in_threadpool(user_service.get_by_id, user_id)
         if loaded is None:
             _log_user_missing(user_id)
-            raise unauthorized(_INVALID_CREDENTIALS_DETAIL)
+            raise unauthorized(INVALID_CREDENTIALS_DETAIL)
+        await run_in_threadpool(session.close)
         cache.set(CachedUserData.from_user(loaded), get_settings().user_cache_ttl_seconds)
         user = loaded
 
@@ -155,18 +156,22 @@ AccessToken = Annotated[str, Depends(_get_access_token)]
 
 async def get_current_user_fresh(
     token: Annotated[str, Depends(_get_access_token)],
-    session: Annotated[Session, Depends(get_session)],
+    session: DbSession,
     store: Annotated[RevocationStore, Depends(get_revocation_store)],
 ) -> User:
     """Return the authenticated user always loaded fresh from the DB (no cache).
 
-    Used by mutating endpoints: they need a session-bound ``User`` to modify and
-    the real ``hashed_password``, neither of which the cache provides.
+    Used by mutating endpoints: they need a ``User`` they can save again and the real
+    ``hashed_password``, neither of which the cache provides.
+
+    The session is closed once the user is loaded, so the request holds no connection while it
+    counts an attempt in Redis, checks a password or asks the storage. The user is detached with
+    its columns loaded; saving it attaches it to the session again.
 
     :param token: JWT access token.
     :param session: Injected database session.
     :param store: Revocation store consulted during token validation.
-    :return: Session-bound authenticated ``User``.
+    :return: Authenticated ``User``, detached from the session.
     :raises HTTPException: 401 if the token is invalid or the user is not found.
     """
     user_id = _user_id_from_token(token, store)
@@ -175,7 +180,8 @@ async def get_current_user_fresh(
     user = await run_in_threadpool(user_service.get_by_id, user_id)
     if user is None:
         _log_user_missing(user_id)
-        raise unauthorized(_INVALID_CREDENTIALS_DETAIL)
+        raise unauthorized(INVALID_CREDENTIALS_DETAIL)
+    await run_in_threadpool(session.close)
     set_user_id(str(user.id))
     return user
 
@@ -199,4 +205,4 @@ def get_current_token_payload(
     try:
         return decode_token(token, "access", store)
     except TokenError as e:
-        raise unauthorized(_INVALID_CREDENTIALS_DETAIL) from e
+        raise unauthorized(INVALID_CREDENTIALS_DETAIL) from e

@@ -5,7 +5,7 @@ import type { AssistantConfigResponse } from "@/types/api";
 import { AssistantMessage, type NotFoundActions } from "./AssistantMessage";
 import { AssistantPending, AssistantPendingStatus } from "./AssistantPending";
 import { removeAssistantProjectHistory } from "./history-storage";
-import type { AssistantMessage as AssistantMessageData } from "./useAssistantChat";
+import { isBusy, type AssistantMessage as AssistantMessageData } from "./useAssistantChat";
 
 // How far from the bottom the user may be and still count as following the answer.
 const BOTTOM_TOLERANCE_PX = 48;
@@ -43,11 +43,12 @@ function useStickToBottom(ref: RefObject<HTMLDivElement | null>, messages: reado
 }
 
 /**
- * True once a 429 has waited out its Retry-After, counted from the turn that was
- * refused. True at once for anything else, so only a refusal with a wait holds back.
+ * True once a 429 or a busy answer has waited out its Retry-After, counted from the turn
+ * that was refused. True at once for anything else, so only a refusal with a wait holds back.
  */
 function useRetryAfterElapsed(message: AssistantMessageData | undefined): boolean {
-  const seconds = message?.error?.code === 429 ? message.error.retryAfter : undefined;
+  const error = message?.error;
+  const seconds = error?.code === 429 || isBusy(error) ? error?.retryAfter : undefined;
   const readyAt = message && seconds !== undefined && Number.isFinite(seconds) ? message.createdAt + seconds * 1000 : 0;
   // A wait that is over already when the block first renders must not show the retry a tick late.
   const [elapsedFor, setElapsedFor] = useState(() => (readyAt !== 0 && readyAt <= Date.now() ? readyAt : 0));
@@ -175,6 +176,7 @@ export function AssistantFeed({
                     notFound={isLast ? notFound : undefined}
                     projectScoped={projectScoped}
                     announce={isLast && message.id !== openedWithId}
+                    waitOver={!isLast || retryWaited}
                   />
                 )}
               </Fragment>

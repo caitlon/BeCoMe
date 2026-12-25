@@ -1,10 +1,24 @@
+import { Fragment, useEffect } from "react";
 import { Outlet } from "react-router";
+import { GuestRoute } from "@/components/auth/GuestRoute";
+import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Navbar } from "@/components/layout/Navbar";
 import { useAuth } from "@/contexts/AuthContext";
+import { startErrorReporting } from "@/lib/error-reporting";
+
+const GUARDS = { session: ProtectedRoute, guest: GuestRoute };
 
 interface AppLayoutProps {
-  /** The guard around the pages of this group: ProtectedRoute ("session") or GuestRoute ("guest"). */
-  readonly guard?: "session" | "guest";
+  /** Who the pages of this group are for: a signed-in user ("session") or a visitor ("guest"). */
+  readonly guard?: keyof typeof GUARDS;
+}
+
+/** Beside a page, so its effect waits for the guard and for the chunk of the page. */
+function AfterPage() {
+  useEffect(() => {
+    void startErrorReporting();
+  }, []);
+  return null;
 }
 
 /**
@@ -16,6 +30,7 @@ interface AppLayoutProps {
  */
 export function AppLayout({ guard }: AppLayoutProps) {
   const { isAuthenticated } = useAuth();
+  const Guard = guard ? GUARDS[guard] : Fragment;
   // While a guard holds its page back, to check the session or to redirect, there is no page
   // and so no navbar either.
   const pageShown = guard === undefined || isAuthenticated === (guard === "session");
@@ -23,7 +38,10 @@ export function AppLayout({ guard }: AppLayoutProps) {
   return (
     <>
       {pageShown && <Navbar />}
-      <Outlet />
+      <Guard>
+        <Outlet />
+        <AfterPage />
+      </Guard>
     </>
   );
 }

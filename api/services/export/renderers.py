@@ -66,12 +66,12 @@ def _decision(data: ResultExportData, labels: ResultLabels) -> str | None:
     """Return the Likert decision localized for the report language.
 
     :param data: Assembled result data.
-    :param labels: Localized report labels (carry the Czech decision texts).
+    :param labels: Localized report labels (carry the decision texts).
     :return: Decision text, or None when the project has no Likert reading.
     """
     if data.likert_value is None:
-        return data.likert_decision
-    return labels.likert_decisions.get(data.likert_value, data.likert_decision)
+        return None
+    return labels.likert_decisions[data.likert_value]
 
 
 def _thirds(width: float) -> list[float]:
@@ -397,7 +397,7 @@ class PdfResultRenderer(ResultRenderer):
         fill = self._agreement_color(data.agreement)
         # The report's badge uses the wording of the card badge on the page
         # ("High Confidence").
-        text = f"{labels.confidence_levels[data.agreement.value]} {labels.confidence}"
+        text = labels.confidence_levels[data.agreement.value]
         style = ParagraphStyle(
             "badge",
             fontName=FONT_SANS,

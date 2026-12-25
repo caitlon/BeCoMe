@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useReducedMotion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import {
   ScatterChart,
@@ -7,23 +8,35 @@ import {
   YAxis,
   ReferenceLine,
   Tooltip,
+  getNiceTickValues,
 } from "recharts";
 import {
   ChartContainer,
   type ChartConfig,
 } from "@/components/ui/chart";
+import { fullName } from "@/lib/names";
 import type { Opinion, CalculationResult } from "@/types/api";
+
+const CHART_COLORS: ChartConfig = {
+  centroid: "hsl(var(--primary))",
+  mean: "hsl(var(--chart-mean))",
+  median: "hsl(var(--chart-median))",
+  compromise: "hsl(var(--primary))",
+};
+
+const AXIS_COLOR = "hsl(var(--muted-foreground))";
 
 interface CentroidBarChartProps {
   readonly opinions: Opinion[];
   readonly result: CalculationResult;
+  readonly scaleMin: number;
+  readonly scaleMax: number;
   readonly scaleUnit?: string;
 }
 
 interface ChartDataItem {
   x: number;
   y: number;
-  centroid: number;
   lower: number;
   peak: number;
   upper: number;
@@ -34,14 +47,11 @@ interface ChartDataItem {
 function CustomTooltip({
   active,
   payload,
-  tChart,
-  tFuzzy,
 }: {
   readonly active?: boolean;
   readonly payload?: Array<{ payload: ChartDataItem }>;
-  readonly tChart: (key: string) => string;
-  readonly tFuzzy: (key: string) => string;
 }) {
+  const { t } = useTranslation();
   if (!active || !payload?.length) return null;
 
   const data = payload[0].payload;
@@ -54,66 +64,68 @@ function CustomTooltip({
       )}
       <div className="mt-1.5 space-y-0.5 font-mono">
         <div>
-          {tFuzzy("fuzzy.lower")}: {data.lower.toFixed(2)} | {tFuzzy("fuzzy.peak")}: {data.peak.toFixed(2)} | {tFuzzy("fuzzy.upper")}: {data.upper.toFixed(2)}
+          {t("fuzzy.lower")}: {data.lower.toFixed(2)} | {t("fuzzy.peak")}: {data.peak.toFixed(2)} | {t("fuzzy.upper")}: {data.upper.toFixed(2)}
         </div>
         <div className="font-medium">
-          {tChart("centroidChart.centroidValue")}: {data.centroid.toFixed(2)}
+          {t("centroidChart.centroidValue")}: {data.x.toFixed(2)}
         </div>
       </div>
     </div>
   );
 }
 
-function usePrefersReducedMotion(): boolean {
-  if (typeof globalThis === "undefined" || typeof globalThis.matchMedia !== "function") {
-    return false;
-  }
-  return globalThis.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/**
+ * Round ticks around the centroids. The first and the last one bound the axis, inside the scale.
+ *
+ * An opinion older than the guard on scale changes can lie outside the scale; the axis then reaches it.
+ */
+function axisTicks(centroids: number[], scaleMin: number, scaleMax: number): number[] {
+  const min = centroids[0] ?? scaleMin;
+  const max = centroids[centroids.length - 1] ?? scaleMax;
+  const low = Math.min(scaleMin, min);
+  const high = Math.max(scaleMax, max);
+  const clamp = (value: number) => Math.min(Math.max(value, low), high);
+  const padding = (max - min) * 0.15 || 5;
+  const start = clamp(min - padding);
+  const end = clamp(max + padding);
+  const ticks = getNiceTickValues([start, end], 5, true, "snap125");
+  // The library always returns five ticks, so some of them can lie wholly outside the data.
+  const used = ticks.filter(
+    (_, index) =>
+      (index === 0 || ticks[index - 1] < end) &&
+      (index === ticks.length - 1 || ticks[index + 1] > start),
+  );
+  return [...new Set(used.map(clamp))];
 }
 
-export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarChartProps) {
+export function CentroidBarChart({
+  opinions,
+  result,
+  scaleMin,
+  scaleMax,
+  scaleUnit,
+}: CentroidBarChartProps) {
   const { t: tCommon } = useTranslation();
-  const prefersReducedMotion = usePrefersReducedMotion();
+  const prefersReducedMotion = useReducedMotion();
 
   const chartData = useMemo(() => {
     const sorted = [...opinions].sort((a, b) => a.centroid - b.centroid);
     return sorted.map((op): ChartDataItem => ({
       x: Number.parseFloat(op.centroid.toFixed(2)),
       y: 1,
-      centroid: Number.parseFloat(op.centroid.toFixed(2)),
       lower: op.lower_bound,
       peak: op.peak,
       upper: op.upper_bound,
-      fullName: `${op.user_first_name} ${op.user_last_name ?? ""}`.trim(),
+      fullName: fullName(op.user_first_name, op.user_last_name),
       position: op.position,
     }));
   }, [opinions]);
 
-  const chartConfig: ChartConfig = {
-    centroid: {
-      label: tCommon("centroidChart.centroidValue"),
-      color: "hsl(var(--primary))",
-    },
-    mean: {
-      label: tCommon("centroidChart.meanLine"),
-      color: "hsl(var(--chart-mean))",
-    },
-    median: {
-      label: tCommon("centroidChart.medianLine"),
-      color: "hsl(var(--chart-median))",
-    },
-    compromise: {
-      label: tCommon("centroidChart.compromiseLine"),
-      // `--primary` already resolves to black in light and white in dark, which is
-      // what the literal pair here spelled out by hand.
-      color: "hsl(var(--primary))",
-    },
-  };
-
-  const minCentroid = chartData[0]?.x ?? 0;
-  const maxCentroid = chartData[chartData.length - 1]?.x ?? 100;
-  const range = maxCentroid - minCentroid;
-  const padding = range * 0.15 || 5;
+  const ticks = axisTicks(
+    chartData.map((item) => item.x),
+    scaleMin,
+    scaleMax,
+  );
 
   const meanC = result.arithmetic_mean.centroid;
   const medianC = result.median.centroid;
@@ -124,14 +136,14 @@ export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarCha
       <p className="sr-only">
         {tCommon("centroidChart.srSummary", {
           count: chartData.length,
-          min: chartData[0]?.centroid,
-          max: chartData[chartData.length - 1]?.centroid,
+          min: chartData[0]?.x,
+          max: chartData[chartData.length - 1]?.x,
           mean: meanC.toFixed(2),
           median: medianC.toFixed(2),
           compromise: compromiseC.toFixed(2),
         })}
       </p>
-      <ChartContainer config={chartConfig} className="h-[120px] w-full aspect-auto!">
+      <ChartContainer config={CHART_COLORS} className="h-[130px] w-full aspect-auto!">
         <ScatterChart
           margin={{ top: 12, right: 20, left: 20, bottom: 0 }}
           accessibilityLayer
@@ -139,11 +151,24 @@ export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarCha
           <XAxis
             type="number"
             dataKey="x"
-            domain={[minCentroid - padding, maxCentroid + padding]}
+            domain={[ticks[0], ticks[ticks.length - 1]]}
+            ticks={ticks}
+            tick={{ fill: AXIS_COLOR }}
             tickLine={false}
+            axisLine={{ stroke: AXIS_COLOR }}
             fontSize={11}
-            tickFormatter={(v: number) => (v % 1 === 0 ? String(v) : v.toFixed(1))}
-            label={scaleUnit ? { value: scaleUnit, position: "insideBottomRight", offset: -4, fontSize: 10, fill: "hsl(var(--muted-foreground))" } : undefined}
+            height={scaleUnit ? 40 : 30}
+            label={
+              scaleUnit
+                ? {
+                    value: scaleUnit,
+                    position: "insideBottomRight",
+                    offset: 4,
+                    fontSize: 11,
+                    fill: AXIS_COLOR,
+                  }
+                : undefined
+            }
           />
 
           <YAxis
@@ -154,12 +179,7 @@ export function CentroidBarChart({ opinions, result, scaleUnit }: CentroidBarCha
           />
 
           <Tooltip
-            content={
-              <CustomTooltip
-                tChart={tCommon}
-                tFuzzy={tCommon}
-              />
-            }
+            content={<CustomTooltip />}
           />
 
           <ReferenceLine

@@ -1,9 +1,10 @@
+import { type ComponentProps, useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import i18n from '@/i18n';
-import { ResultsSection } from '@/components/project';
+import { ResultsSection as Section } from '@/components/project';
 import {
   createProjectWithRole,
   createOpinion,
@@ -11,6 +12,21 @@ import {
 } from '@tests/factories/project';
 
 vi.mock('framer-motion', () => framerMotionMock);
+
+vi.mock('@/components/visualizations/CentroidBarChart', () => ({
+  CentroidBarChart: ({ scaleMin, scaleMax, scaleUnit }: Record<string, unknown>) => (
+    <div data-testid="centroid-chart">{`${scaleMin} to ${scaleMax} ${scaleUnit}`}</div>
+  ),
+}));
+
+type PageState = 'chart' | 'setChart' | 'showCalculations' | 'setShowCalculations';
+
+/** The section with the state that the project page holds for it. */
+const ResultsSection = (props: Omit<ComponentProps<typeof Section>, PageState>) => {
+  const [chart, setChart] = useState('landscape');
+  const [showCalculations, setShowCalculations] = useState(false);
+  return <Section {...props} {...{ chart, setChart, showCalculations, setShowCalculations }} />;
+};
 
 const setup = () => {
   const project = createProjectWithRole({ id: 'project-1', name: 'Test Project' });
@@ -186,6 +202,41 @@ describe('ResultsSection - Results Display', () => {
     expect(setShowIndividual).toHaveBeenCalledWith(true);
   });
 
+  it.each([
+    { language: 'en', name: 'Maximum error as a share of the scale' },
+    { language: 'cs', name: 'Maximální chyba jako podíl škály' },
+  ])('names the error bar and tells its value ($language)', async ({ language, name }) => {
+    const { opinions } = setup();
+    const project = createProjectWithRole({ scale_min: 0, scale_max: 50 });
+    await i18n.changeLanguage(language);
+    try {
+      render(<ResultsSection result={createCalculationResult({ max_error: 2.5 })} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
+
+      expect(screen.getByRole('progressbar', { name })).toHaveAttribute('aria-valuenow', '5');
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('keeps the value of the error bar within the scale', () => {
+    const { opinions } = setup();
+    const project = createProjectWithRole({ scale_min: 0, scale_max: 10 });
+
+    render(<ResultsSection result={createCalculationResult({ max_error: 25 })} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
+
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '100');
+  });
+
+  it("gives the centroid chart the project's scale", async () => {
+    const { opinions } = setup();
+    const project = createProjectWithRole({ scale_min: -5, scale_max: 40, scale_unit: 'points' });
+
+    render(<ResultsSection result={createCalculationResult()} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
+    await userEvent.setup().click(screen.getByRole('tab', { name: /centroid/i }));
+
+    expect(screen.getByTestId('centroid-chart')).toHaveTextContent('-5 to 40 points');
+  });
+
   it('renders visualization tabs (Landscape, Triangle, and Centroid)', () => {
     const { project, opinions } = setup();
     const result = createCalculationResult();
@@ -328,6 +379,28 @@ describe('ResultsSection - Best Compromise Hero', () => {
     render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
 
     expect(screen.getByText('Low Confidence')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['high', 'Vysoká spolehlivost'],
+    ['moderate', 'Střední spolehlivost'],
+    ['low', 'Nízká spolehlivost'],
+  ] as const)('writes the %s confidence pill as one Czech phrase', async (level, phrase) => {
+    const { project, opinions } = setup();
+    const result = createCalculationResult({ agreement_level: level });
+    await act(async () => {
+      await i18n.changeLanguage('cs');
+    });
+
+    try {
+      render(<ResultsSection result={result} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
+
+      expect(screen.getByText(phrase)).toBeInTheDocument();
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
   });
 
   it('keeps lower/peak/upper as a secondary range row below the hero value', () => {

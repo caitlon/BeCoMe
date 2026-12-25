@@ -9,6 +9,7 @@ import io
 import logging
 import shutil
 from datetime import UTC, datetime
+from typing import NamedTuple
 from uuid import uuid4
 
 import pytest
@@ -25,9 +26,10 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlmodel import SQLModel
 
 from api.data.example_project import EXAMPLE_EXPERTS
-from api.db.models import Project, ProjectMember
+from api.db.models import Invitation, Project, ProjectMember
 from api.schemas.validators import MAX_ABS_FUZZY_VALUE
 
 pytestmark = pytest.mark.skipif(
@@ -1390,17 +1392,44 @@ class TestOneAdminPerProjectMigration:
             engine.dispose()
 
 
-class TestProjectAdminIndexMigration:
-    """The migration indexing projects.admin_id."""
+class _IndexMigration(NamedTuple):
+    """A migration that adds one index on one foreign key.
 
-    # Pinned to the revision ids, so a later migration cannot change what is tested.
-    BEFORE = "3d7a9e5c1f42"  # pragma: allowlist secret
-    REVISION = "7c2e9d4b6a13"  # pragma: allowlist secret
+    Pinned to the revision ids, so a later migration cannot change what is tested.
+    """
 
-    _INDEX = "ix_projects_admin_id"
+    before: str
+    revision: str
+    model: type[SQLModel]
+    index: str
+    column: str
 
+
+class TestForeignKeyIndexMigrations:
+    """The migrations indexing projects.admin_id and invitations.inviter_id."""
+
+    @pytest.mark.parametrize(
+        "migration",
+        [
+            _IndexMigration(
+                "3d7a9e5c1f42",  # pragma: allowlist secret
+                "7c2e9d4b6a13",  # pragma: allowlist secret
+                Project,
+                "ix_projects_admin_id",
+                "admin_id",
+            ),
+            _IndexMigration(
+                "b4f81d6e2c95",  # pragma: allowlist secret
+                "e5a3c80f7d21",  # pragma: allowlist secret
+                Invitation,
+                "ix_invitations_inviter_id",
+                "inviter_id",
+            ),
+        ],
+        ids=lambda migration: migration.index,
+    )
     def test_upgrade_adds_the_index_of_the_model_and_downgrade_drops_it(
-        self, postgresql, monkeypatch
+        self, postgresql, monkeypatch, migration
     ):
         """The index matches the model's, is not unique, and the change is reversible."""
         # GIVEN: a database one revision before this one, without the index
@@ -1408,38 +1437,69 @@ class TestProjectAdminIndexMigration:
         monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
         config = Config("alembic.ini")
         engine = create_engine(url)
+        table = migration.model.__table__
 
         def indexes() -> dict:
-            return {index["name"]: index for index in inspect(engine).get_indexes("projects")}
+            return {index["name"]: index for index in inspect(engine).get_indexes(table.name)}
 
         try:
-            command.upgrade(config, self.BEFORE)
-            assert self._INDEX not in indexes()
+            command.upgrade(config, migration.before)
+            assert migration.index not in indexes()
 
             # WHEN
-            command.upgrade(config, self.REVISION)
+            command.upgrade(config, migration.revision)
 
             # THEN: the index is there, on the columns the model declares
-            index = indexes()[self._INDEX]
-            model_index = next(i for i in Project.__table__.indexes if i.name == self._INDEX)
+            index = indexes()[migration.index]
+            model_index = next(i for i in table.indexes if i.name == migration.index)
             model_columns = [column.name for column in model_index.columns]
             assert not index["unique"]
             assert index["column_names"] == model_columns
-            assert model_columns == ["admin_id"]
+            assert model_columns == [migration.column]
 
             # WHEN: rolled back
-            command.downgrade(config, self.BEFORE)
+            command.downgrade(config, migration.before)
 
             # THEN
-            assert self._INDEX not in indexes()
+            assert migration.index not in indexes()
 
             # WHEN: applied again
-            command.upgrade(config, self.REVISION)
+            command.upgrade(config, migration.revision)
 
             # THEN
-            assert self._INDEX in indexes()
+            assert migration.index in indexes()
         finally:
             engine.dispose()
+
+    def test_every_foreign_key_of_the_migrated_schema_has_an_index(self, postgresql, monkeypatch):
+        """A full index or the primary key leads on the first column of each foreign key."""
+        # GIVEN
+        url = _url(postgresql)
+        monkeypatch.setenv("ALEMBIC_DATABASE_URL", url)
+        engine = create_engine(url)
+
+        # WHEN
+        command.upgrade(Config("alembic.ini"), "head")
+
+        # THEN
+        try:
+            inspector = inspect(engine)
+            keys, missing = 0, []
+            for table in inspector.get_table_names():
+                leading = {
+                    index["column_names"][0]
+                    for index in inspector.get_indexes(table)
+                    if "postgresql_where" not in index.get("dialect_options", {})
+                }
+                leading.update(inspector.get_pk_constraint(table)["constrained_columns"][:1])
+                for key in inspector.get_foreign_keys(table):
+                    keys += 1
+                    if key["constrained_columns"][0] not in leading:
+                        missing.append((table, key["constrained_columns"]))
+        finally:
+            engine.dispose()
+        assert keys > 10
+        assert missing == []
 
 
 class TestTimestampTimeZoneMigration:

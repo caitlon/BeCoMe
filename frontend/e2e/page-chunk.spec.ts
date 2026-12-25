@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { startBuiltApp, type BuiltApp } from './built-app';
+import { BUILT_APP_USER, mockSignIn, startBuiltApp, type BuiltApp } from './built-app';
 
 // One worker for the file, so that each browser builds the app once.
 test.describe.configure({ mode: 'default' });
@@ -107,31 +107,14 @@ test.describe("The projects page's chunk", () => {
 
   test('that failed once ahead shows nothing, and the sign-in still ends on the projects page', async ({ page }) => {
     const missed = await removeChunk(page, 'Projects', 1);
-    const user = { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: null, photo_url: null };
-    let signedIn = false;
-    const loads = await openApp(page, '/login', async () => {
-      await page.route('**/api/v1/auth/me', (route) =>
-        signedIn
-          ? route.fulfill({ json: user })
-          : route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
-      );
-      await page.route('**/api/v1/auth/login', (route) => {
-        signedIn = true;
-        return route.fulfill({ json: { access_token: 'token', token_type: 'bearer', user } });
-      });
-      await page.route('**/api/v1/projects?*', (route) => route.fulfill({ json: [] }));
-      await page.route('**/api/v1/invitations', (route) => route.fulfill({ json: [] }));
-      await page.route('**/api/v1/assistant/config', (route) =>
-        route.fulfill({ json: { enabled: false, mode: 'workflow' } }),
-      );
-    });
+    const loads = await openApp(page, '/login', () => mockSignIn(page));
 
     await expect.poll(() => missed.length).toBe(1);
     await expect(page.getByRole('heading', { level: 1, name: 'Welcome Back' })).toBeVisible();
     await expect(errorScreen(page)).toBeHidden();
     expect(loads).toEqual([]);
 
-    await page.getByPlaceholder('you@example.com').fill('ada@example.com');
+    await page.getByPlaceholder('you@example.com').fill(BUILT_APP_USER.email);
     await page.getByPlaceholder('Enter your password').fill('TestPass123!@#');
     await page.getByRole('button', { name: 'Sign In' }).click();
 
@@ -148,9 +131,7 @@ test.describe('A chunk of the assistant', () => {
   /** Signs the app in, with the assistant switched on. */
   async function openSignedIn(page: Page) {
     const loads = await openApp(page, '/faq', async () => {
-      await page.route('**/api/v1/auth/me', (route) =>
-        route.fulfill({ json: { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: null, photo_url: null } }),
-      );
+      await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: BUILT_APP_USER }));
       await page.route('**/api/v1/assistant/config', (route) =>
         route.fulfill({ json: { enabled: true, mode: 'workflow' } }),
       );
@@ -182,6 +163,17 @@ test.describe('A chunk of the assistant', () => {
       expect(loads).toEqual([]);
     });
   }
+
+  test('is not asked for by a visitor who has not signed in', async ({ page }) => {
+    const scripts: string[] = [];
+    page.on('request', (request) => scripts.push(new URL(request.url()).pathname));
+
+    await openApp(page, '/');
+    await page.waitForLoadState('networkidle');
+
+    expect(scripts.filter((path) => /^\/assets\/(AssistantRoot|triggers)-/.test(path))).toEqual([]);
+    expect(scripts.some((path) => /^\/assets\/Landing-/.test(path))).toBe(true);
+  });
 
   test('that is gone leaves the pages alone, loads nothing and is reported once', async ({ page }) => {
     // Held back until the first page is on screen: before that no failure reloads anything.

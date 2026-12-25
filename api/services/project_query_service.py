@@ -11,7 +11,7 @@ from api.db.models import MemberRole, Project, ProjectMember
 from api.pagination import ListCursor
 from api.schemas.internal import ProjectWithMemberCountAndRole
 from api.services.base import BaseService
-from api.services.query_helpers import member_count_subquery
+from api.services.query_helpers import member_count
 
 logger = logging.getLogger("api.service.project_query")
 
@@ -69,15 +69,9 @@ class ProjectQueryService(BaseService):
         :param after: Return only the projects that follow this position.
         :return: List of ProjectWithMemberCountAndRole instances
         """
-        counts = member_count_subquery()
-
         statement = (
-            select(Project, counts.c.member_count, ProjectMember.role)
+            select(Project, member_count(), ProjectMember.role)
             .join(ProjectMember, col(ProjectMember.project_id) == Project.id)
-            .join(
-                counts,
-                counts.c.project_id == Project.id,
-            )
             .where(ProjectMember.user_id == user_id)
             .order_by(col(Project.created_at).desc(), col(Project.id).desc())
         )

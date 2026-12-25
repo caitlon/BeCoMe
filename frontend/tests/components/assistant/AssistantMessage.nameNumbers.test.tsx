@@ -1,9 +1,12 @@
-import { describe, it, expect, afterEach } from 'vitest';
+import { describe, it, expect, afterEach, vi } from 'vitest';
 import { render, screen } from '@tests/utils';
 import i18n from '@/i18n';
 import { AssistantMessage } from '@/components/assistant/AssistantMessage';
 import type { AssistantMessage as Message } from '@/components/assistant/useAssistantChat';
 import '@/components/assistant/i18n';
+
+// The Czech texts hold the assistant's only in a build that has it.
+vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
 const base: Message = {
   id: 'm1',
@@ -64,22 +67,6 @@ describe('AssistantMessage name-number lines', () => {
     renderChecks({ ...passing, ...lists });
 
     expect(screen.queryByText(/not the data/)).not.toBeInTheDocument();
-  });
-
-  it('keeps the warning line next to the name-number lines', () => {
-    renderChecks({
-      citations_valid: true,
-      numbers_grounded: false,
-      ungrounded_numbers: ['17'],
-      project_name_numbers: ['2026'],
-      expert_name_numbers: ['7'],
-      scale_unit_numbers: ['1000'],
-    });
-
-    expect(screen.getByText('Numbers not confirmed by the sources: 17')).toBeInTheDocument();
-    expect(screen.getByText('From the project name, not the data: 2026')).toBeInTheDocument();
-    expect(screen.getByText("From an expert's name, not the data: 7")).toBeInTheDocument();
-    expect(screen.getByText('From the scale unit, not the data: 1000')).toBeInTheDocument();
   });
 
   it('shows the warning first, then the project name, expert name and scale unit lines', () => {

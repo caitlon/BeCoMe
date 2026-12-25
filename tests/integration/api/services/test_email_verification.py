@@ -236,14 +236,18 @@ class TestFindUnverifiedAccount:
 class TestActivate:
     """Tests for redeeming an activation token."""
 
-    def test_marks_the_address_verified_and_spends_the_token(self, session):
+    @pytest.mark.parametrize("released", [False, True], ids=["one session", "released between"])
+    def test_marks_the_address_verified_and_spends_the_token(self, session, released):
         # GIVEN
         user = _make_user(session)
         service = EmailVerificationService(session)
         raw = _token_from_url(service.create_verification_url(user, SUBMITTED))
+        pending = service.resolve_pending_activation(raw)
+        if released:
+            service.release_connection()
 
         # WHEN
-        verified = _redeem(service, raw, SUBMITTED_PASSWORD)
+        verified = service.activate(pending, SUBMITTED_PASSWORD)
 
         # THEN
         assert verified.email_verified_at is not None
@@ -273,6 +277,7 @@ class TestActivate:
         """
         # GIVEN
         user = _make_user(session)
+        user_id = user.id
         service = EmailVerificationService(session)
         raw = _token_from_url(service.create_verification_url(user, SUBMITTED))
 
@@ -280,8 +285,9 @@ class TestActivate:
         with pytest.raises(VerificationPasswordMismatchError):
             _redeem(service, raw, OTHER_PASSWORD)
 
-        # AND: nothing was written and the link was not spent
-        session.refresh(user)
+        # AND: the connection is released, nothing was written and the link was not spent
+        assert not session.in_transaction()
+        user = session.get(User, user_id)
         assert user.email_verified_at is None
         assert user.hashed_password == "stored-hash"
         assert session.exec(select(EmailVerificationToken)).one().used_at is None
@@ -332,15 +338,16 @@ class TestActivate:
         version had them both write and the later one silently overwrite the earlier.
         The conditional UPDATE makes the database pick.
         """
-        # GIVEN: two links resolved before either is redeemed
+        # GIVEN: two links resolved before either is redeemed, each connection released since
         user = _make_user(session)
+        user_id = user.id
         service = EmailVerificationService(session)
-        first = service.resolve_pending_activation(
-            _token_from_url(service.create_verification_url(user, SUBMITTED))
-        )
-        second = service.resolve_pending_activation(
-            _token_from_url(service.create_verification_url(user, OTHER))
-        )
+        links = [
+            _token_from_url(service.create_verification_url(user, submitted))
+            for submitted in (SUBMITTED, OTHER)
+        ]
+        first, second = (service.resolve_pending_activation(link) for link in links)
+        service.release_connection()
 
         # WHEN
         service.activate(first, SUBMITTED_PASSWORD)
@@ -348,7 +355,7 @@ class TestActivate:
         # THEN: the loser is refused and leaves the winner's credentials in place
         with pytest.raises(InvalidVerificationTokenError):
             service.activate(second, OTHER_PASSWORD)
-        session.refresh(user)
+        user = session.get(User, user_id)
         assert user.hashed_password == SUBMITTED.hashed_password
         assert user.first_name == SUBMITTED.first_name
 

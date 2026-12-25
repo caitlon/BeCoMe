@@ -1,5 +1,7 @@
 import { defineConfig, devices } from '@playwright/test';
 
+const BASE_URL = 'https://localhost:8080';
+
 export default defineConfig({
   testDir: './e2e',
   fullyParallel: true,
@@ -37,8 +39,15 @@ export default defineConfig({
     // honour it on a Secure cookie. WebKit will not even store one over plain
     // http://localhost. The certificate is self-signed and regenerated on demand
     // (scripts/e2e-cert.mjs), so the error it raises is expected and ignored here.
-    baseURL: 'https://localhost:8080',
+    baseURL: BASE_URL,
     ignoreHTTPSErrors: true,
+    // English in every context, those of browser.newContext() too, whatever the browser's locale.
+    // It is written once, when the context opens, so a spec can switch the language and keep it.
+    // The specs on built-app.ts serve another origin, which this does not reach.
+    storageState: {
+      cookies: [],
+      origins: [{ origin: BASE_URL, localStorage: [{ name: 'become-language', value: 'en' }] }],
+    },
     // Chromium keeps the trace of the first retry. Tracing every attempt took its tests on the
     // CI runner from about 120 s to 171 and 212 s. In Firefox and WebKit, which trace every
     // attempt below, it adds about a fifth, and their shards still end before the Python tests.

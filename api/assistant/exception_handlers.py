@@ -27,6 +27,7 @@ from api.openapi_responses import Refusal
 logger = logging.getLogger(__name__)
 
 UNAVAILABLE_DETAIL = "The assistant is temporarily unavailable"
+ASSISTANT_BUSY_CODE = "assistant_busy"
 NOT_FOUND_DETAIL = "Project not found"
 INTERNAL_ERROR_DETAIL = "Internal server error"
 RATE_LIMITED_DETAIL = "Too many assistant messages. Please try again later."
@@ -36,6 +37,7 @@ ASSISTANT_REFUSALS = (
     Refusal(404, NOT_FOUND_DETAIL),
     Refusal(429, RATE_LIMITED_DETAIL),
     Refusal(503, UNAVAILABLE_DETAIL),
+    Refusal(503, UNAVAILABLE_DETAIL, ASSISTANT_BUSY_CODE),
 )
 
 
@@ -100,11 +102,13 @@ def assistant_rate_limited_handler(
 def assistant_busy_handler(request: Request, exc: AssistantBusyError) -> JSONResponse:
     """Answer 503 with ``Retry-After`` when a turn is refused for load.
 
-    The body is the same fixed text as for an unreachable model server. The record is the
-    only one a refusal writes: a WARNING, not an ERROR, since a full assistant is load and not
-    a fault, and it names the limit that refused (``process``, ``user`` or ``global``) and no
-    user. The global ceiling has an event of its own, ``assistant_global_cap_reached``, since
-    it is an hourly spend and not a count of turns running.
+    The body carries the same fixed text as for an unreachable model server and, so that a
+    client can tell the two apart, the code :data:`ASSISTANT_BUSY_CODE`, one for all three
+    limits. The record is the only one a refusal writes: a WARNING, not an ERROR, since a full
+    assistant is load and not a fault, and it names the limit that refused (``process``,
+    ``user`` or ``global``) and no user. The global ceiling has an event of its own,
+    ``assistant_global_cap_reached``, since it is an hourly spend and not a count of turns
+    running.
 
     :param request: FastAPI request.
     :param exc: The raised error.
@@ -125,7 +129,7 @@ def assistant_busy_handler(request: Request, exc: AssistantBusyError) -> JSONRes
     )
     return JSONResponse(
         status_code=status_code,
-        content={"detail": UNAVAILABLE_DETAIL},
+        content={"detail": UNAVAILABLE_DETAIL, "code": ASSISTANT_BUSY_CODE},
         headers={"Retry-After": str(exc.retry_after)},
     )
 

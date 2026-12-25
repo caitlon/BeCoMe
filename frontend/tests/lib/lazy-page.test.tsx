@@ -5,8 +5,8 @@ import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { deferred } from '@tests/support/deferred';
 
 // Hoisted so the same spy reaches the modules re-imported after vi.resetModules().
-const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
-vi.mock('@sentry/react', () => sentry);
+const reporting = vi.hoisted(() => ({ reportError: vi.fn(), startErrorReporting: vi.fn() }));
+vi.mock('@/lib/error-reporting', () => reporting);
 
 type PageModule = { default: ComponentType };
 
@@ -27,7 +27,7 @@ describe('lazyPage', () => {
     // Whether any page has loaded is module state.
     vi.resetModules();
     ({ lazyPage } = await import('@/lib/lazy-page'));
-    sentry.captureException.mockClear();
+    reporting.reportError.mockClear();
     fetchMock = vi.fn().mockResolvedValue({ status: 200 });
     vi.stubGlobal('fetch', fetchMock);
     reload = vi.spyOn(globalThis.location, 'reload').mockImplementation(() => {});
@@ -76,8 +76,8 @@ describe('lazyPage', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(reload).not.toHaveBeenCalled();
-    expect(sentry.captureException).toHaveBeenCalledTimes(1);
-    expect(sentry.captureException).toHaveBeenCalledWith(error, expect.anything());
+    expect(reporting.reportError).toHaveBeenCalledTimes(1);
+    expect(reporting.reportError).toHaveBeenCalledWith(error, expect.anything());
   });
 
   it('loads the address in full when a page fails after another one loaded', async () => {
@@ -91,7 +91,7 @@ describe('lazyPage', () => {
     expect(fetchMock).toHaveBeenCalledWith(globalThis.location.href, expect.objectContaining({ method: 'HEAD' }));
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(reporting.reportError).not.toHaveBeenCalled();
   });
 
   it('does not reload for a page the person left before it failed, until that page is shown', async () => {
@@ -111,5 +111,39 @@ describe('lazyPage', () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+  });
+
+  it('renders at once when it was loaded ahead', async () => {
+    const { Page, load, chunk } = pageToLoad();
+    chunk.resolve({ default: () => <p>the page</p> });
+    await Page.preload();
+
+    render(inApp(<Page />));
+
+    expect(screen.getByText('the page')).toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a failure to load ahead to the render', async () => {
+    const load = vi.fn<() => Promise<PageModule>>().mockRejectedValueOnce(new Error('chunk gone'));
+    load.mockResolvedValueOnce({ default: () => <p>the page</p> });
+    const Page = lazyPage(load);
+    await Page.preload();
+
+    render(inApp(<Page />));
+
+    expect(await screen.findByText('the page')).toBeInTheDocument();
+  });
+
+  it('keeps the page mounted when its chunk is loaded again', async () => {
+    const { Page, chunk } = pageToLoad();
+    const view = render(inApp(<Page />));
+    await act(async () => chunk.resolve({ default: () => <input aria-label="draft" /> }));
+    const input = screen.getByLabelText('draft');
+
+    await Page.preload();
+    view.rerender(inApp(<Page />));
+
+    expect(screen.getByLabelText('draft')).toBe(input);
   });
 });

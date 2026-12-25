@@ -46,7 +46,7 @@ class LikertDecisionInterpreter:
     - 75:  Rather agree
     - 100: Strongly agree
 
-    A computed centroid exactly halfway between two levels reads as the lower one.
+    A centroid exactly halfway between two levels reads as the lower one.
     """
 
     def interpret(self, fuzzy_number: FuzzyTriangleNumber) -> LikertDecision:
@@ -59,7 +59,9 @@ class LikertDecisionInterpreter:
         :param fuzzy_number: Fuzzy triangular number to interpret
         :return: LikertDecision with interpretation results
         """
-        centroid = fuzzy_number.centroid
+        # Float arithmetic can put a centroid that is a midpoint in decimals a hair above it.
+        # Rounded, it is the midpoint, and min takes the first of two levels at one distance.
+        centroid = round(fuzzy_number.centroid, 9)
         likert_value = min(_LEVELS, key=lambda level: abs(level - centroid))
         decision_text, recommendation = _LEVELS[likert_value]
 

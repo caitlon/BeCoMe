@@ -1,15 +1,17 @@
 """Tests for exception handlers."""
 
 import asyncio
+import io
 import json
 import logging
 from unittest.mock import MagicMock, patch
 
 import pytest
-from fastapi import FastAPI, status
+from fastapi import FastAPI, UploadFile, status
 from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi.testclient import TestClient
+from starlette.datastructures import UploadFile as StarletteUploadFile
 
 from api.exceptions import (
     AccountHasOwnedProjectsError,
@@ -877,10 +879,48 @@ class TestRequestValidationErrorHandler:
         assert error["input"] == {"name": r"a\ud800b", r"k\udfff": [text, r"\ud83d"]}
         assert error["loc"] == ["body", r"x\ud800"]
 
-    @pytest.mark.parametrize("value", ["abc", "P\u0159\u00edklad \U0001f600 \\ud800"])
+    @pytest.mark.parametrize("upload", [StarletteUploadFile, UploadFile])
+    @pytest.mark.parametrize(
+        ("filename", "expected"),
+        [("photo.png", "photo.png"), ("a\ud800b", r"a\ud800b"), (None, "")],
+        ids=["name", "surrogate", "no-name"],
+    )
+    def test_upload_is_named_by_its_file_name(self, upload, filename, expected):
+        """
+        GIVEN a validation error whose rejected input holds an uploaded file, alone or nested
+        WHEN request_validation_error_handler runs
+        THEN each upload is written as its file name and nothing else of it is in the body
+        """
+        # GIVEN
+        file = upload(io.BytesIO(b"file content"), filename=filename)
+        errors = [
+            {"type": "string_type", "loc": ("body", "a"), "msg": "m", "input": file},
+            {"type": "string_type", "loc": ("body", "b"), "msg": "m", "input": {"k": [file]}},
+        ]
+
+        # WHEN
+        response = request_validation_error_handler(MagicMock(), RequestValidationError(errors))
+
+        # THEN
+        assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+        detail = json.loads(response.body)["detail"]
+        assert [error["input"] for error in detail] == [expected, {"k": [expected]}]
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            "abc",
+            "P\u0159\u00edklad \U0001f600 \\ud800",
+            "a" * 1024,
+            {"k": "a" * 1020},
+            [1.5, True, None, {"k": ["b"] * 300}],
+        ],
+        ids=["short", "scripts", "longest-text", "longest-object", "nested"],
+    )
     def test_ordinary_error_body_matches_fastapi_default(self, value):
         """
-        GIVEN an ordinary validation error, with text of any script or a typed escape
+        GIVEN an ordinary validation error, with text of any script, a typed escape or the
+            longest value that is still quoted whole
         WHEN request_validation_error_handler runs
         THEN its body equals what FastAPI's default handler produces
         """
@@ -894,6 +934,59 @@ class TestRequestValidationErrorHandler:
         default = asyncio.run(request_validation_exception_handler(MagicMock(), exc))
         assert response.status_code == default.status_code
         assert json.loads(response.body) == json.loads(default.body)
+
+    def test_long_upload_name_is_quoted_by_its_start(self):
+        """
+        GIVEN a validation error whose rejected input is an upload with a very long name
+        WHEN request_validation_error_handler runs
+        THEN the start of the name and its length are in the answer
+        """
+        # GIVEN
+        exc = self._error(UploadFile(io.BytesIO(b""), filename="a" * 1025))
+
+        # WHEN
+        response = request_validation_error_handler(MagicMock(), exc)
+
+        # THEN
+        [error] = json.loads(response.body)["detail"]
+        assert error["input"] == "a" * 1024 + "... (1025 characters)"
+
+    @pytest.mark.parametrize(
+        "value",
+        [{"k": "a" * 1021}, {"a" * 1021: 1}, ["a" * 1022], [[]] * 400, [0] * 1023],
+        ids=["value", "key", "item", "empty-lists", "numbers"],
+    )
+    def test_long_object_or_list_is_left_out(self, value):
+        """
+        GIVEN a validation error whose rejected input is an object or a list just too long
+        WHEN request_validation_error_handler runs
+        THEN the error keeps its place and message and carries no input
+        """
+        # WHEN
+        response = request_validation_error_handler(MagicMock(), self._error(value))
+
+        # THEN
+        [error] = json.loads(response.body)["detail"]
+        assert error.keys() == {"type", "loc", "msg"}
+
+    def test_the_first_error_is_always_there(self, monkeypatch):
+        """
+        GIVEN a limit that not even one error fits into
+        WHEN request_validation_error_handler runs on two errors
+        THEN the first one is in the answer, because a client reads its message
+        """
+        # GIVEN
+        monkeypatch.setattr("api.middleware.exception_handlers._MAX_DETAIL_LENGTH", 1)
+        errors = [
+            {"type": "missing", "loc": ("body", name), "msg": "Field required", "input": {}}
+            for name in ("a", "b")
+        ]
+
+        # WHEN
+        response = request_validation_error_handler(MagicMock(), RequestValidationError(errors))
+
+        # THEN
+        assert [error["loc"] for error in json.loads(response.body)["detail"]] == [["body", "a"]]
 
     def test_register_adds_validation_handler(self):
         """

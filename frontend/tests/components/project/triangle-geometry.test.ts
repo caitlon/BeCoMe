@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { scaleToX, trianglePoints, type TriangleScale } from '@/components/project/triangle-geometry';
+import { resultChartScale, scaleToX, trianglePoints, type TriangleScale } from '@/components/project/triangle-geometry';
 
 describe('scaleToX', () => {
   const scale: TriangleScale = { scaleMin: 0, scaleMax: 100, x0: 10, width: 180 };
@@ -37,5 +37,14 @@ describe('trianglePoints', () => {
     expect(lowerVertex).toBe('10,160');
     expect(peakVertex).toBe('100,30');
     expect(upperVertex).toBe('190,160');
+  });
+});
+
+describe('resultChartScale', () => {
+  it('puts the ends of the project scale 40 units from the sides of a 400-unit chart', () => {
+    const scale = resultChartScale({ scale_min: -5, scale_max: 15 });
+
+    expect(scaleToX(-5, scale)).toBe(40);
+    expect(scaleToX(15, scale)).toBe(360);
   });
 });

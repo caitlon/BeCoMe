@@ -80,7 +80,6 @@ class ResultExportData:
     arithmetic_mean: FuzzyTriple
     median: FuzzyTriple
     likert_value: int | None
-    likert_decision: str | None
     opinions: tuple[OpinionRow, ...]
 
 

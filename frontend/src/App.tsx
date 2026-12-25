@@ -1,18 +1,24 @@
-import { Suspense, useCallback, useEffect, useState, type ComponentType, type ReactNode } from "react";
+import {
+  isValidElement,
+  Suspense,
+  useCallback,
+  useEffect,
+  useState,
+  type ComponentType,
+  type ReactNode,
+} from "react";
 import { Toaster } from "@/components/ui/toaster";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { MotionConfig } from "framer-motion";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router";
+import { BrowserRouter, createRoutesFromElements, matchRoutes, Routes, Route, useLocation } from "react-router";
 import { AuthProvider } from "@/contexts/AuthContext";
-import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
-import { GuestRoute } from "@/components/auth/GuestRoute";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RouteAnnouncer } from "@/components/RouteAnnouncer";
+import { LanguageRetry } from "@/components/LanguageRetry";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { Entrances, Motion } from "@/components/Motion";
 import { PageLoader } from "@/components/PageLoader";
-import { isHydrating } from "@/lib/hydration";
-import { lazyPage } from "@/lib/lazy-page";
+import { isHydrating, isOverServerPage } from "@/lib/hydration";
+import { lazyPage, type LazyPage } from "@/lib/lazy-page";
 import { createQueryClient } from "@/lib/queryClient";
 import { AssistantProvider, AssistantEntry, useProjectsLeftElsewhere } from "@/components/assistant";
 
@@ -64,19 +70,65 @@ function BoundaryMounted({ onMount }: { readonly onMount: () => void }) {
  * hydrated. The panel reads the session outside that boundary, and with such a reader React 19.3.1
  * can commit a new session without passing it into a boundary that is still dehydrated: the page
  * then hydrates signed in over signed-out HTML, and React drops the server HTML.
+ *
+ * In the prerender and until the page that replaces or hydrates its HTML has mounted, the page is at
+ * rest: an entrance would write its elements into the HTML at opacity 0, where a visitor cannot read
+ * them before the JavaScript has loaded, and would hide them again afterwards.
  */
 function PageWithAssistant({ children }: { readonly children: ReactNode }) {
   const [pageReady, setPageReady] = useState(() => !isHydrating());
-  const markPageReady = useCallback(() => setPageReady(true), []);
+  const [atRest, setAtRest] = useState(() => typeof window === "undefined" || isOverServerPage());
+  const markPageReady = useCallback(() => {
+    setPageReady(true);
+    setAtRest(false);
+  }, []);
   return (
     <>
-      <Suspense fallback={<PageLoader />}>
-        {children}
-        <BoundaryMounted onMount={markPageReady} />
-      </Suspense>
+      <Entrances atRest={atRest}>
+        <Suspense fallback={<PageLoader />}>
+          {children}
+          <BoundaryMounted onMount={markPageReady} />
+        </Suspense>
+      </Entrances>
       <AssistantMount pageReady={pageReady} />
     </>
   );
+}
+
+const pages = () => (
+  <>
+    <Route element={<AppLayout />}>
+      <Route path="/" element={<Landing />} />
+      <Route path="/about" element={<About />} />
+      <Route path="/docs" element={<Documentation />} />
+      <Route path="/faq" element={<FaqPage />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/terms" element={<Terms />} />
+      <Route path="/case-studies" element={<CaseStudies />} />
+      <Route path="/case-study/:id" element={<CaseStudy />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route path="*" element={<NotFound />} />
+    </Route>
+    <Route element={<AppLayout guard="guest" />}>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+    </Route>
+    <Route element={<AppLayout guard="session" />}>
+      <Route path="/projects" element={<Projects />} />
+      <Route path="/projects/:id" element={<ProjectDetail />} />
+      <Route path="/profile" element={<Profile />} />
+      <Route path="/onboarding" element={<Onboarding />} />
+    </Route>
+  </>
+);
+
+/** Loads the page of an address ahead, so that its first render shows it and no loader. */
+// eslint-disable-next-line react-refresh/only-export-components -- it reads the routes above
+export async function preloadPage(pathname: string): Promise<void> {
+  const page = matchRoutes(createRoutesFromElements(pages()), pathname)?.pop()?.route.element;
+  if (isValidElement(page)) await (page.type as Partial<LazyPage>).preload?.();
 }
 
 interface AppWithRouterProps {
@@ -87,74 +139,24 @@ interface AppWithRouterProps {
 /** The whole app below the theme provider, with the router supplied by the caller. */
 export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
   <ErrorBoundary>
-    <MotionConfig reducedMotion="user">
+    <Motion>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <TooltipProvider>
-            <AssistantProvider>
-              <Toaster />
-              <Router>
-                <RouteAnnouncer />
-                <PageWithAssistant>
-                  <ErrorBoundary>
-                    <Routes>
-                      <Route element={<AppLayout />}>
-                        <Route path="/" element={<Landing />} />
-                        <Route path="/about" element={<About />} />
-                        <Route path="/docs" element={<Documentation />} />
-                        <Route path="/faq" element={<FaqPage />} />
-                        <Route path="/privacy" element={<Privacy />} />
-                        <Route path="/terms" element={<Terms />} />
-                        <Route path="/case-studies" element={<CaseStudies />} />
-                        <Route path="/case-study/:id" element={<CaseStudy />} />
-                        <Route path="/forgot-password" element={<ForgotPassword />} />
-                        <Route path="/reset-password" element={<ResetPassword />} />
-                        <Route path="/verify-email" element={<VerifyEmail />} />
-                        <Route path="*" element={<NotFound />} />
-                      </Route>
-                      <Route element={<AppLayout guard="guest" />}>
-                        <Route path="/login" element={
-                          <GuestRoute>
-                            <Login />
-                          </GuestRoute>
-                        } />
-                        <Route path="/register" element={
-                          <GuestRoute>
-                            <Register />
-                          </GuestRoute>
-                        } />
-                      </Route>
-                      <Route element={<AppLayout guard="session" />}>
-                        <Route path="/projects" element={
-                          <ProtectedRoute>
-                            <Projects />
-                          </ProtectedRoute>
-                        } />
-                        <Route path="/projects/:id" element={
-                          <ProtectedRoute>
-                            <ProjectDetail />
-                          </ProtectedRoute>
-                        } />
-                        <Route path="/profile" element={
-                          <ProtectedRoute>
-                            <Profile />
-                          </ProtectedRoute>
-                        } />
-                        <Route path="/onboarding" element={
-                          <ProtectedRoute>
-                            <Onboarding />
-                          </ProtectedRoute>
-                        } />
-                      </Route>
-                    </Routes>
-                  </ErrorBoundary>
-                </PageWithAssistant>
-              </Router>
-            </AssistantProvider>
-          </TooltipProvider>
+          <AssistantProvider>
+            <Toaster />
+            <Router>
+              <RouteAnnouncer />
+              <LanguageRetry />
+              <PageWithAssistant>
+                <ErrorBoundary>
+                  <Routes>{pages()}</Routes>
+                </ErrorBoundary>
+              </PageWithAssistant>
+            </Router>
+          </AssistantProvider>
         </AuthProvider>
       </QueryClientProvider>
-    </MotionConfig>
+    </Motion>
   </ErrorBoundary>
 );
 

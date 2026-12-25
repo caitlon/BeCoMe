@@ -1,4 +1,4 @@
-import type { Breadcrumb, BrowserOptions, ErrorEvent } from "@sentry/react";
+import { captureException, init, type Breadcrumb, type BrowserOptions, type ErrorEvent } from "@sentry/react";
 
 /**
  * Query parameters that carry a credential and must never reach the error tracker.
@@ -82,3 +82,17 @@ export const reportingOptions = {
   beforeSend: scrubEvent,
   beforeBreadcrumb: scrubBreadcrumb,
 } satisfies BrowserOptions;
+
+/**
+ * Starts the SDK and returns what sends an error with it. Only `error-reporting.ts` imports this
+ * module, and lazily, so that the SDK stays out of what a page waits for.
+ */
+export function startSentry(): typeof captureException {
+  init({
+    dsn: import.meta.env.VITE_SENTRY_DSN,
+    environment: import.meta.env.VITE_APP_ENV ?? (import.meta.env.DEV ? "development" : "production"),
+    tracesSampleRate: 0.1,
+    ...reportingOptions,
+  });
+  return captureException;
+}

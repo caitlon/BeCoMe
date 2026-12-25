@@ -2,7 +2,7 @@
 
 import json
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from pydantic import ValidationError
@@ -82,19 +82,31 @@ def _entry(created_at: str, email_verified_at: str) -> str:
     )
 
 
-def test_an_entry_without_an_offset_is_read_as_utc():
+@pytest.mark.parametrize(
+    ("created_at", "email_verified_at"),
+    [
+        ("2026-01-02T03:04:05.123456", "2026-01-05T06:07:08.654321+00:00"),
+        ("2026-01-02T03:04:05.123456+00:00", "2026-01-05T06:07:08.654321"),
+    ],
+    ids=["created_at", "email_verified_at"],
+)
+def test_a_timestamp_without_an_offset_is_a_cache_miss(created_at, email_verified_at):
+    """
+    GIVEN a cache entry with one timestamp that names no offset
+    WHEN the cache reads it
+    THEN it is a miss
+    """
+    import fakeredis
+
+    from api.services.user_cache import RedisUserCache
+
     # GIVEN
-    raw = _entry("2026-01-02T03:04:05.123456", "2026-01-05T06:07:08.654321")
+    client = fakeredis.FakeStrictRedis()
+    user_id = UUID("6f1c2b9a-8e4d-4f30-a2ab-45cd6f1c2b9a")
+    client.set(RedisUserCache._key(user_id), _entry(created_at, email_verified_at))
 
-    # WHEN
-    data = CachedUserData.model_validate_json(raw)
-
-    # THEN
-    assert data.created_at.tzinfo == UTC
-    assert data.created_at == datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=UTC)
-    assert data.email_verified_at is not None
-    assert data.email_verified_at.tzinfo == UTC
-    assert data.email_verified_at == datetime(2026, 1, 5, 6, 7, 8, 654321, tzinfo=UTC)
+    # WHEN/THEN
+    assert RedisUserCache(client).get(user_id) is None
 
 
 def test_an_entry_with_an_offset_keeps_its_instant():
@@ -167,6 +179,7 @@ def test_an_entry_with_a_wrong_typed_field_raises_an_error_without_its_value(fie
         CachedUserData.model_validate_json(raw)
 
     # THEN
+    assert "input_value" not in str(raised.value)
     assert "marker" not in str(raised.value)
 
 
@@ -178,21 +191,24 @@ def test_a_snapshot_cannot_be_changed():
 
 
 def test_to_user_rebuilds_user_with_empty_hash():
-    user = _sample_user()
-    restored = CachedUserData.from_user(user).to_user()
+    """Every field of a snapshot read back from JSON reaches the User with its own type."""
+    # GIVEN
+    user = _sample_user(
+        email_verified_at=datetime(2026, 1, 5, tzinfo=UTC), assistant_objection=True
+    )
+    data = CachedUserData.model_validate_json(CachedUserData.from_user(user).model_dump_json())
+
+    # WHEN
+    restored = data.to_user()
+
+    # THEN
     assert isinstance(restored, User)
-    assert restored.id == user.id
-    assert restored.email == user.email
-    assert restored.first_name == user.first_name
+    for name in CachedUserData.model_fields:
+        value = getattr(restored, name)
+        assert value == getattr(user, name), name
+        assert type(value) is type(getattr(user, name)), name
+    assert restored.created_at.utcoffset() == timedelta(0)
     assert restored.hashed_password == ""
-
-
-def test_to_user_carries_email_verified_at():
-    """to_user() threads email_verified_at through to the rebuilt transient User."""
-    verified_at = datetime(2026, 1, 5, tzinfo=UTC)
-    user = _sample_user(email_verified_at=verified_at)
-    restored = CachedUserData.from_user(user).to_user()
-    assert restored.email_verified_at == verified_at
 
 
 def test_in_memory_cache_get_set_invalidate():

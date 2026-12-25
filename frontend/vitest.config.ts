@@ -13,6 +13,8 @@ export default defineConfig({
     // document refusing the cookie.
     environmentOptions: { happyDOM: { url: 'https://localhost:8080' } },
     globals: true,
+    // No test may report to a real project, whatever the shell or an env file says.
+    env: { VITE_SENTRY_DSN: '' },
     setupFiles: ['./tests/setup.ts'],
     include: ['tests/**/*.{test,spec}.{ts,tsx}'],
     coverage: {

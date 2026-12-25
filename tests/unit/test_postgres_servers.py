@@ -23,10 +23,14 @@ from tests.shared.postgres_servers import (
 )
 
 _ROOT = Path(__file__).resolve().parents[2]
-_SLEEP = "import time; time.sleep(600)"
-_IGNORES_SIGINT = "import signal; signal.signal(signal.SIGINT, signal.SIG_IGN); print(flush=True); "
+# The line it prints says that Python has started. A SIGINT that comes earlier can be swallowed.
+_SLEEP = "import time; print(flush=True); time.sleep(600)"
+_IGNORES_SIGINT = "import signal; signal.signal(signal.SIGINT, signal.SIG_IGN); "
+# A test run in the background starts with SIGINT ignored, and its children inherit that.
+_TAKES_SIGINT = "import signal; signal.signal(signal.SIGINT, signal.SIG_DFL); "
 
-# A test process: takes the lock, starts a server in a session of its own, prints its pid and waits.
+# A test process: takes the lock, starts a server in a session of its own, waits until it is ready,
+# prints its pid and sleeps.
 _TEST_PROCESS = """
 import signal, subprocess, sys, time
 from pathlib import Path
@@ -41,8 +45,7 @@ server = subprocess.Popen(
     stdout=subprocess.PIPE,
     start_new_session=True,
 )
-if "print" in program:
-    server.stdout.readline()
+server.stdout.readline()
 Path(data, "postmaster.pid").write_text(f"{server.pid}\\n{data}\\n")
 print(server.pid, flush=True)
 time.sleep(600)
@@ -160,12 +163,18 @@ class TestStopServersOfDeadRuns:
         dead = start_run("pytest-1")
         dead.kill()
         os.kill(dead.server_pid, signal.SIGKILL)
-        command = [sys.executable, "-c", _SLEEP, "-D", tmp_path / "other", "-F"]
-        with subprocess.Popen(command) as other:  # noqa: S603 - fixed argv, no shell
-            (dead.data / "postmaster.pid").write_text(f"{other.pid}\n")
+        program = _TAKES_SIGINT + _SLEEP
+        command = [sys.executable, "-c", program, "-D", tmp_path / "other", "-F"]
+        with subprocess.Popen(command, stdout=subprocess.PIPE) as other:  # noqa: S603 - fixed argv
             try:
+                assert other.stdout is not None
+                other.stdout.readline()
+                (dead.data / "postmaster.pid").write_text(f"{other.pid}\n")
+
                 assert stop_servers_of_dead_runs(tmp_path) == []
-                assert other.poll() is None, "the other server must not get a signal"
+                # A signal would have ended it within this time.
+                with pytest.raises(subprocess.TimeoutExpired):
+                    other.wait(timeout=0.5)
             finally:
                 other.kill()
 

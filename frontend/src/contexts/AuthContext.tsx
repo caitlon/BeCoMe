@@ -129,6 +129,18 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     setUser(next);
   }, []);
 
+  // The session has ended by a sign-out, here or in another tab. The cached queries go, so that
+  // the next account on this tab cannot see them. `update` runs the change of what is on screen.
+  const endSession = useCallback((update: (change: () => void) => void) => {
+    epochRef.current += 1;
+    update(() => {
+      updateUser(null);
+      setStatus('unauthenticated');
+    });
+    queryClient.clear();
+    notifySignOutListeners();
+  }, [queryClient, updateUser]);
+
   // A probe or a login answer found a signed-in session. Query keys are not scoped to a user,
   // so another account's cached data must go before this tab shows the new one, and the account
   // held so far has signed out for the listeners; the same user keeps the cache. A user the tab
@@ -234,15 +246,11 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // this tab re-reads it; finding another account notifies the sign-out listeners.
   useEffect(() => {
     const channel = openAuthBroadcast((type) => {
+      // Before the probe below, whose answer is the first of the new session.
+      api.sessionChanged();
       if (type === 'signed-out') {
-        epochRef.current += 1;
         // A transition, like the probe's: this can arrive while a lazy page hydrates.
-        startTransition(() => {
-          updateUser(null);
-          setStatus('unauthenticated');
-        });
-        queryClient.clear();
-        notifySignOutListeners();
+        endSession(startTransition);
       } else {
         void probeSession(false);
       }
@@ -252,7 +260,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
       channel.close();
       channelRef.current = null;
     };
-  }, [queryClient, probeSession, updateUser]);
+  }, [endSession, probeSession]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- initial auth load on mount
@@ -290,7 +298,7 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     // A probe in flight now predates the session this login creates, and one that settles
     // while the request is out must not act on the tab as if nothing were happening.
     // One login at a time per tab: the sign-in form ignores a second submit while one is out
-    // (submittingRef in use-auth-submit), so this read and the epoch below are not raced.
+    // (useSubmitOnce in use-auth-submit), so this read and the epoch below are not raced.
     const probeInvalidated = activeProbeEpochRef.current === epochRef.current;
     const probeOut = probesOutRef.current > 0;
     const loginEpoch = ++epochRef.current;
@@ -311,8 +319,8 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
     // The answer's user holds only if nothing has decided anew who is signed in while the
     // request was out. The tabs share the cookie jar, so after such an event only the server
     // knows whose session this is. The same goes for any probe that was out when the login
-    // started: its late answer still leaves the CSRF token, and a refresh the cookies, of the
-    // session before. An API deployed before the field sends no user.
+    // started: a refresh it sent can still leave the cookies of the session before. An API
+    // deployed before the field sends no user.
     if (answer.user && !probeOut && epochRef.current === loginEpoch) {
       settleSignedIn(answer.user, writeSeq);
     } else {
@@ -336,17 +344,12 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
       logoutError = err;
       logger.debug('Logout request failed; clearing the local session anyway', { error: err });
     }
-    epochRef.current += 1;
-    updateUser(null);
-    setStatus('unauthenticated');
-    // Drop cached queries so the next account on this tab cannot see them.
-    queryClient.clear();
-    notifySignOutListeners();
+    endSession((change) => change());
     channelRef.current?.post('signed-out');
     if (logoutFailed) {
       throw logoutError;
     }
-  }, [queryClient, updateUser]);
+  }, [endSession]);
 
   // A successful write proves the session was valid, so a status a probe left at 'loading'
   // settles here. A tab that holds no user, or another account's, ignores it: the write's

@@ -6,8 +6,8 @@ import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 
 // Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
-const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
-vi.mock('@sentry/react', () => sentry);
+const reporting = vi.hoisted(() => ({ reportError: vi.fn(), startErrorReporting: vi.fn() }));
+vi.mock('@/lib/error-reporting', () => reporting);
 
 // The slots import ./triggers lazily; a stand-in with a real button makes
 // "the slot rendered what its chunk holds" observable instead of "did not throw".
@@ -42,9 +42,10 @@ vi.mock('@/components/assistant/AssistantPrivacyCard', () => ({
 // Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
 const signOut = vi.hoisted(() => ({ register: vi.fn(() => () => {}) }));
 const signIn = vi.hoisted(() => ({ register: vi.fn(() => () => {}) }));
+const auth = vi.hoisted(() => ({ signedIn: true }));
 // The panel's own user: the forget-project hook reads it through useAuth.
 vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'u1' } }),
+  useAuth: () => ({ user: { id: 'u1' }, isAuthenticated: auth.signedIn }),
   registerSignOutListener: signOut.register,
   registerSignInListener: signIn.register,
 }));
@@ -54,10 +55,11 @@ describe('components/assistant build gate', () => {
   let guideFails: boolean;
 
   beforeEach(() => {
+    auth.signedIn = true;
     triggers.throws = false;
     triggers.threw.clear();
     guideFails = false;
-    sentry.captureException.mockClear();
+    reporting.reportError.mockClear();
     signOut.register.mockClear();
     signIn.register.mockClear();
     // A fresh module instance per test: every export below is computed once
@@ -112,17 +114,27 @@ describe('components/assistant build gate', () => {
       expect(AssistantEntry).toBeNull();
     });
 
-    it('loads its chunk at once and renders the panel only when the page is ready', async () => {
+    it('loads its chunk for a signed-in visitor once the page is ready, and keeps the panel after a sign-out', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       const rootChunk = new LazyChunk();
       vi.doMock('@/components/assistant/AssistantRoot', rootChunk.track(() => ({ default: () => <p>panel</p> })));
       const Entry = (await import('@/components/assistant')).AssistantEntry!;
 
       const { rerender } = render(<Entry pageReady={false} />, { wrapper: MemoryRouter });
-      await rootChunk.settle();
-      expect(screen.queryByText('panel')).not.toBeInTheDocument();
+      await settleImports();
+      expect(rootChunk.loads).toBe(0);
+      auth.signedIn = false;
       rerender(<Entry pageReady />);
+      await settleImports();
+      expect(rootChunk.loads).toBe(0);
 
+      auth.signedIn = true;
+      rerender(<Entry pageReady />);
+      await rootChunk.settle();
+      expect(screen.getByText('panel')).toBeInTheDocument();
+
+      auth.signedIn = false;
+      rerender(<Entry pageReady />);
       expect(screen.getByText('panel')).toBeInTheDocument();
     });
   });
@@ -221,6 +233,17 @@ describe('components/assistant build gate', () => {
       expect(result).toBeEmptyDOMElement();
     });
 
+    it('shows no header button to a visitor who has not signed in', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+      auth.signedIn = false;
+      const { AssistantHeaderSlot } = await import('@/components/assistant');
+
+      const { container } = render(<AssistantHeaderSlot />);
+      await settleImports();
+
+      expect(container).toBeEmptyDOMElement();
+    });
+
     it('show their buttons once the chunk has loaded when enabled', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
 
@@ -289,41 +312,6 @@ describe('components/assistant build gate', () => {
       expect(result.current).toHaveProperty('AssistantDocsNavLabel');
     });
 
-    it('loads the chunk once however many callers ask', async () => {
-      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-
-      const { useAssistantGuide } = await import('@/components/assistant');
-      const first = renderHook(() => useAssistantGuide());
-      const second = renderHook(() => useAssistantGuide());
-
-      await guideChunk.settle();
-
-      expect(first.result.current).not.toBeNull();
-      expect(second.result.current).toBe(first.result.current);
-      expect(guideChunk.loads).toBe(1);
-    });
-
-    it('stays null when the chunk fails to load, and reports it once', async () => {
-      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-      guideFails = true;
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const { useAssistantGuide } = await import('@/components/assistant');
-      const first = renderHook(() => useAssistantGuide());
-      const second = renderHook(() => useAssistantGuide());
-      await guideChunk.settle();
-
-      expect(first.result.current).toBeNull();
-      expect(second.result.current).toBeNull();
-      expect(consoleError).toHaveBeenCalledTimes(1);
-      expect(consoleError).toHaveBeenCalledWith('[ERROR] Assistant guide failed to load', {
-        error: expect.any(String),
-      });
-      expect(sentry.captureException).toHaveBeenCalledTimes(1);
-      expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
-      consoleError.mockRestore();
-    });
-
     it('reports a failure that lands after the hook unmounted', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       guideFails = true;
@@ -334,7 +322,7 @@ describe('components/assistant build gate', () => {
       unmount();
       await guideChunk.settle();
 
-      expect(sentry.captureException).toHaveBeenCalledTimes(1);
+      expect(reporting.reportError).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
     });
 
@@ -355,7 +343,7 @@ describe('components/assistant build gate', () => {
 
       expect(retried.result.current).not.toBeNull();
       expect(guideChunk.loads).toBe(2);
-      expect(sentry.captureException).toHaveBeenCalledTimes(1);
+      expect(reporting.reportError).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
     });
 

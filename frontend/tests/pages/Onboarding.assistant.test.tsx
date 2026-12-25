@@ -9,24 +9,6 @@ vi.mock('react-router', async () => {
   return { ...actual, useNavigate: () => vi.fn() };
 });
 
-vi.mock('@/contexts/AuthContext', () => ({
-  registerSignOutListener: () => () => {},
-  registerSignInListener: () => () => {},
-  useAuth: () => ({
-    user: {
-      id: 'user-1',
-      email: 'john@example.com',
-      first_name: 'John',
-      last_name: 'Doe',
-      photo_url: null,
-      created_at: '2024-01-01T00:00:00Z',
-    },
-    isLoading: false,
-    isAuthenticated: true,
-    logout: vi.fn(),
-  }),
-}));
-
 vi.mock('framer-motion', () => framerMotionMock);
 
 // `fails` makes the import of the guide module fail the way a stale hashed chunk does after a

@@ -37,6 +37,9 @@ def validate_password_strength(password: str) -> str:
 def validate_name_format(name: str) -> str:
     """Validate name contains only letters, spaces, hyphens, and apostrophes.
 
+    The apostrophe may be the straight one or U+2019, which a phone keyboard types by itself.
+    The name is stored as typed.
+
     :param name: Name to validate
     :return: Name if valid
     :raises ValueError: If name contains invalid characters
@@ -48,7 +51,8 @@ def validate_name_format(name: str) -> str:
         not name
         or strip_invisible(name) != name
         or not all(
-            c.isalpha() or c in "'-" or (c.isspace() and c not in "\x1c\x1d\x1e\x1f") for c in name
+            c.isalpha() or c in "'\u2019-" or (c.isspace() and c not in "\x1c\x1d\x1e\x1f")
+            for c in name
         )
     ):
         raise ValueError("Name can only contain letters, spaces, hyphens, and apostrophes")

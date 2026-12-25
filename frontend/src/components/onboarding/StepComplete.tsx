@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Rocket } from "lucide-react";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, fadeInUpAfter } from "@/lib/motion";
 
 export function StepComplete() {
   const { t } = useTranslation("onboarding");
@@ -24,8 +24,8 @@ export function StepComplete() {
         transition={{ type: "spring", duration: 0.8, bounce: 0.5 }}
         className="mb-8"
       >
-        <div className="w-24 h-24 rounded-full bg-success/10 flex items-center justify-center">
-          <CheckCircle2 className="h-12 w-12 text-success" role="img" aria-label={t("steps.complete.iconLabel")} />
+        <div className="w-16 h-16 rounded-full bg-success/10 flex items-center justify-center">
+          <CheckCircle2 className="icon-lg text-success" role="img" aria-label={t("steps.complete.iconLabel")} />
         </div>
       </motion.div>
 
@@ -37,9 +37,7 @@ export function StepComplete() {
       </motion.h1>
 
       <motion.p
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
+        {...fadeInUpAfter(0.2)}
         className="text-muted-foreground max-w-md mb-8"
       >
         {t("steps.complete.description")}
@@ -55,7 +53,7 @@ export function StepComplete() {
           className="inline-flex items-center gap-2 text-sm text-muted-foreground hover:text-primary transition-colors"
         >
           <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center">
-            <Rocket className="h-5 w-5 text-primary" aria-hidden="true" />
+            <Rocket className="icon-md text-primary" aria-hidden="true" />
           </div>
           {t("steps.complete.goToProjects")}
         </Link>

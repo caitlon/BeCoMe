@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures/base';
+import { test, expect } from '@playwright/test';
 
 test.describe('Public Pages', () => {
   test('landing page loads and shows hero', async ({ page }) => {
@@ -65,6 +65,30 @@ test.describe('Public Pages', () => {
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
     await expect(page.getByRole('main')).toBeVisible();
   });
+
+  for (const path of ['/', '/case-studies']) {
+    test(`every case study card of ${path} lifts under the pointer without a delay`, async ({ page }) => {
+      await page.goto(path);
+
+      const cards = page.getByRole('main').getByRole('link').filter({ has: page.getByRole('heading') });
+      await expect(cards).toHaveCount(3);
+      for (const card of await cards.all()) {
+        const box = card.locator('> div');
+        await card.scrollIntoViewIfNeeded();
+        await expect(card.locator('..')).toHaveCSS('opacity', '1');
+        await expect(box).toHaveCSS('translate', 'none');
+        const { width, height } = (await card.boundingBox())!;
+
+        // The lower edge, which the lifted card leaves and its link does not.
+        await card.hover({ position: { x: width / 2, y: height - 2 } });
+
+        await expect(box).toHaveCSS('translate', '0px -4px');
+        await expect(box).toHaveCSS('transition-delay', '0s');
+        // The element around the link has the delay of the reveal, so it must not move.
+        await expect(card.locator('..')).toHaveCSS('transform', 'none');
+      }
+    });
+  }
 
   test('case studies page loads', async ({ page }) => {
     await page.goto('/case-studies');

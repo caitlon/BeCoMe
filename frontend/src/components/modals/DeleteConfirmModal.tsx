@@ -1,4 +1,3 @@
-import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import {
@@ -9,7 +8,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { SubmitButton } from "@/components/forms";
+import { SubmitButton } from "@/components/forms/SubmitButton";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
 
 interface DeleteConfirmModalProps {
   readonly open: boolean;
@@ -33,27 +33,15 @@ export function DeleteConfirmModal({
   loadingText,
 }: DeleteConfirmModalProps) {
   const { t } = useTranslation("common");
-  const [isLoading, setIsLoading] = useState(false);
-  const submittingRef = useRef(false);
-
-  const handleConfirm = async () => {
-    if (submittingRef.current) return; // ignore re-entrant submits (double-click)
-    submittingRef.current = true;
-    setIsLoading(true);
-    try {
-      await onConfirm();
-    } finally {
-      setIsLoading(false);
-      submittingRef.current = false;
-    }
-  };
+  // Not onConfirm itself: the button would hand it the click event.
+  const { isLoading, run: handleConfirm } = useSubmitOnce(() => onConfirm());
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
+      <DialogContent closeDisabled={isLoading} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
-            <AlertTriangle className="h-5 w-5" />
+            <AlertTriangle className="icon-md" />
             {title}
           </DialogTitle>
           <DialogDescription className="text-muted-foreground">

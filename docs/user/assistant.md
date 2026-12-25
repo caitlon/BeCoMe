@@ -54,11 +54,18 @@ assistant stops taking older messages into account, so repeat anything it needs 
 ## When something goes wrong
 
 **Message limit reached.** You have used your 60 messages for this hour. The hour starts with your
-first message. Wait the number of minutes the message shows.
+first message. Wait the number of minutes the message shows. Once the wait has passed, the minutes
+go and **Try again** appears.
 Asking many questions within one minute hits a shorter limit, and the error looks the same; then
 wait a minute. When no wait time is known, the error says to try again later.
 
-**The assistant is temporarily unavailable.** The assistant is busy or the model is not responding.
+**The assistant is busy.** It is already answering as many questions as it can, for you or for
+everyone. You can have two answers running at once, so when several tabs are open, wait for one to
+finish. Otherwise try again in a few minutes. There is also an hourly ceiling on all users together.
+Once it is reached, the assistant stays busy until that hour is over, and a wait of more than a
+minute is named in the message. **Try again** appears once the wait has passed.
+
+**The assistant is temporarily unavailable.** The model, or a service it needs, is not responding.
 Outside a project, the same message appears when the assistant is switched off on the server. Try
 again in a few minutes.
 

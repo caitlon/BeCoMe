@@ -4,7 +4,6 @@ import { StrictMode } from 'react';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { deferred, type Deferred } from '@tests/support/deferred';
 
-vi.mock('@sentry/react', () => ({ captureException: vi.fn() }));
 
 const RELOAD_LOG = "[WARN] A page's chunk is missing, loading the address in full";
 

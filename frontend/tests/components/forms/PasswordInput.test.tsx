@@ -1,3 +1,4 @@
+import { createRef } from 'react'
 import { render, screen } from '@tests/utils'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect } from 'vitest'
@@ -123,5 +124,13 @@ describe('PasswordInput', () => {
     render(<PasswordInput label="Password" name="password" />)
 
     expect(screen.getByLabelText('Password')).toHaveAttribute('aria-required', 'true')
+  })
+
+  it('hands its ref to the input', () => {
+    const ref = createRef<HTMLInputElement>()
+
+    render(<PasswordInput ref={ref} label="Password" name="password" />)
+
+    expect(ref.current).toBe(screen.getByLabelText('Password'))
   })
 })

@@ -1,20 +1,12 @@
-import { test, expect } from './fixtures/base';
-import { test as baseTest, Page } from '@playwright/test';
-import { uniqueId, registerUser } from './helpers';
-
-async function createProjectAndNavigate(page: Page, name: string) {
-  await page.getByRole('button', { name: 'Create Your First Project' }).click();
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-
-  await dialog.getByPlaceholder('Enter project name').fill(name);
-  await dialog.getByLabel('Unit').fill('%');
-  await dialog.getByRole('button', { name: 'Create Project' }).click();
-  await expect(dialog).toBeHidden({ timeout: 10000 });
-
-  await page.getByRole('link', { name: name }).click();
-  await expect(page).toHaveURL(/\/projects\//, { timeout: 10000 });
-}
+import { test, expect } from '@playwright/test';
+import {
+  uniqueId,
+  registerUser,
+  createProjectAndNavigate,
+  inviteExpert,
+  openOwnerAndExpert,
+  submitOpinion,
+} from './helpers';
 
 test.describe('Project Detail: Edge Cases', () => {
   test('empty project shows no results message', async ({ page }) => {
@@ -36,12 +28,7 @@ test.describe('Project Detail: Edge Cases', () => {
     await createProjectAndNavigate(page, projectName);
 
     // Submit initial opinion
-    await page.getByLabel('Position').first().fill('Tester');
-    await page.getByLabel('Lower (pessimistic)').first().fill('20');
-    await page.getByLabel('Peak (most preferred)').first().fill('40');
-    await page.getByLabel('Upper (optimistic)').first().fill('60');
-
-    await page.getByRole('button', { name: 'Save Opinion' }).click();
+    await submitOpinion(page, 'Tester', ['20', '40', '60']);
     await expect(page.getByText('Opinion saved', { exact: true })).toBeVisible({ timeout: 5000 });
 
     // Wait for fetchData() to complete: button text changes to "Update Opinion"
@@ -68,12 +55,7 @@ test.describe('Project Detail: Edge Cases', () => {
     await createProjectAndNavigate(page, projectName);
 
     // Submit opinion so results appear
-    await page.getByLabel('Position').first().fill('Viz Expert');
-    await page.getByLabel('Lower (pessimistic)').first().fill('20');
-    await page.getByLabel('Peak (most preferred)').first().fill('40');
-    await page.getByLabel('Upper (optimistic)').first().fill('60');
-
-    await page.getByRole('button', { name: 'Save Opinion' }).click();
+    await submitOpinion(page, 'Viz Expert', ['20', '40', '60']);
     await expect(page.getByText('Opinion saved', { exact: true })).toBeVisible({ timeout: 5000 });
 
     // Results and visualization should be visible
@@ -107,12 +89,7 @@ test.describe('Project Detail: Edge Cases', () => {
     await createProjectAndNavigate(page, projectName);
 
     // Submit opinion
-    await page.getByLabel('Position').first().fill('Individual Expert');
-    await page.getByLabel('Lower (pessimistic)').first().fill('30');
-    await page.getByLabel('Peak (most preferred)').first().fill('50');
-    await page.getByLabel('Upper (optimistic)').first().fill('70');
-
-    await page.getByRole('button', { name: 'Save Opinion' }).click();
+    await submitOpinion(page, 'Individual Expert', ['30', '50', '70']);
     await expect(page.getByText('Opinion saved', { exact: true })).toBeVisible({ timeout: 5000 });
 
     // Wait for results
@@ -139,14 +116,9 @@ test.describe('Project Detail: Edge Cases', () => {
 });
 
 // Tests requiring manual browser context management
-baseTest.describe('Project Detail: Multi-Context', () => {
-  baseTest('clicking team member opens profile dialog', async ({ browser }) => {
-    const ownerContext = await browser.newContext();
-    const expertContext = await browser.newContext();
-    const ownerPage = await ownerContext.newPage();
-    const expertPage = await expertContext.newPage();
-    await ownerPage.addInitScript(() => localStorage.setItem('become-language', 'en'));
-    await expertPage.addInitScript(() => localStorage.setItem('become-language', 'en'));
+test.describe('Project Detail: Multi-Context', () => {
+  test('clicking team member opens profile dialog', async ({ browser }) => {
+    const { ownerPage, expertPage, close } = await openOwnerAndExpert(browser);
 
     const ownerEmail = `detail-team-owner-${uniqueId()}@test.com`;
     const expertEmail = `detail-team-expert-${uniqueId()}@test.com`;
@@ -157,14 +129,7 @@ baseTest.describe('Project Detail: Multi-Context', () => {
     const projectName = `Team Dialog ${Date.now()}`;
     await createProjectAndNavigate(ownerPage, projectName);
 
-    // Invite expert
-    await ownerPage.getByRole('button', { name: 'Invite Experts' }).click();
-    const inviteDialog = ownerPage.getByRole('dialog');
-    await expect(inviteDialog).toBeVisible();
-    await inviteDialog.getByPlaceholder('expert@example.com').fill(expertEmail);
-    await inviteDialog.getByRole('button', { name: 'Invite', exact: true }).click();
-    await expect(inviteDialog.getByText('Invitation created')).toBeVisible({ timeout: 10000 });
-    await inviteDialog.getByRole('button', { name: 'Done' }).click();
+    await inviteExpert(ownerPage, expertEmail);
 
     // Expert accepts
     await expertPage.reload();
@@ -194,21 +159,16 @@ baseTest.describe('Project Detail: Multi-Context', () => {
     await ownerPage.keyboard.press('Escape');
     await expect(profileDialog).toBeHidden({ timeout: 5000 });
 
-    await ownerPage.close();
-    await expertPage.close();
-    await ownerContext.close();
-    await expertContext.close();
+    await close();
   });
 
-  baseTest('language switch to Czech persists across navigation', async ({ browser }) => {
-    // Do NOT use addInitScript here. It would override language on every navigation
+  test('language switch to Czech persists across navigation', async ({ browser }) => {
+    // The config's storage state has seeded English. An init script would write it again on every
+    // navigation and undo the switch below.
     const context = await browser.newContext();
     const page = await context.newPage();
 
-    // Set English once before first load
     await page.goto('/');
-    await page.evaluate(() => localStorage.setItem('become-language', 'en'));
-    await page.reload();
     await expect(page.getByText(/best compromise/i).first()).toBeVisible({ timeout: 10000 });
 
     // Switch to Czech (aria-label is "EN, switch to Čeština")

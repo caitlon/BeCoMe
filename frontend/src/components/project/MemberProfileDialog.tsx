@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -9,10 +10,18 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Separator } from "@/components/ui/separator";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableRow,
+} from "@/components/ui/table";
 import { Member, Opinion } from "@/types/api";
 import { formatDate } from "@/lib/formatDate";
+import { fullName, initials } from "@/lib/names";
 
-export interface MemberProfileDialogProps {
+interface MemberProfileDialogProps {
   member: Member | null;
   opinion: Opinion | null;
   onOpenChange: (open: boolean) => void;
@@ -25,23 +34,23 @@ export const MemberProfileDialog = ({
 }: MemberProfileDialogProps) => {
   const { t, i18n } = useTranslation("projects");
   const { t: tCommon } = useTranslation();
+  const opinionLabelId = useId();
 
   if (!member) return null;
 
-  const fullName = `${member.first_name} ${member.last_name ?? ""}`.trim();
-  const initials = `${member.first_name[0]}${member.last_name?.[0] || ""}`.toUpperCase();
+  const name = fullName(member.first_name, member.last_name);
 
   return (
     <Dialog open={!!member} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
-        <DialogHeader className="items-center text-center">
+        <DialogHeader className="items-center text-center sm:text-center">
           <Avatar className="h-20 w-20 mb-2">
             {member.photo_url && (
-              <AvatarImage src={member.photo_url} alt={fullName} />
+              <AvatarImage src={member.photo_url} alt={name} />
             )}
-            <AvatarFallback className="text-xl">{initials}</AvatarFallback>
+            <AvatarFallback className="text-xl">{initials(member.first_name, member.last_name)}</AvatarFallback>
           </Avatar>
-          <DialogTitle className="text-xl font-normal">{fullName}</DialogTitle>
+          <DialogTitle className="text-xl font-normal">{name}</DialogTitle>
           <div className="flex flex-col items-center gap-1">
             <Badge
               variant={member.role === "admin" ? "default" : "secondary"}
@@ -63,59 +72,32 @@ export const MemberProfileDialog = ({
               <p className="text-sm text-muted-foreground">
                 {t("memberProfile.position")}
               </p>
-              <p className="font-medium">{opinion.position}</p>
+              <p className="font-medium wrap-anywhere">{opinion.position}</p>
             </div>
           )}
 
           <div>
-            <p className="text-sm text-muted-foreground mb-2">
+            <p id={opinionLabelId} className="text-sm text-muted-foreground mb-2">
               {t("memberProfile.opinion")}
             </p>
             {opinion ? (
-              <>
-                <span className="sr-only">
-                  {tCommon("a11y.opinionValues", {
-                    lower: opinion.lower_bound.toFixed(2),
-                    peak: opinion.peak.toFixed(2),
-                    upper: opinion.upper_bound.toFixed(2),
-                    centroid: opinion.centroid.toFixed(2),
-                  })}
-                </span>
-                <div className="grid grid-cols-4 gap-3 text-center" aria-hidden="true">
-                  <div>
-                    <div className="text-xs text-muted-foreground">
-                      {tCommon("fuzzy.lower")}
-                    </div>
-                    <div className="font-mono font-medium">
-                      {opinion.lower_bound.toFixed(2)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">
-                      {tCommon("fuzzy.peak")}
-                    </div>
-                    <div className="font-mono font-medium">
-                      {opinion.peak.toFixed(2)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">
-                      {tCommon("fuzzy.upper")}
-                    </div>
-                    <div className="font-mono font-medium">
-                      {opinion.upper_bound.toFixed(2)}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-xs text-muted-foreground">
-                      {tCommon("fuzzy.centroid")}
-                    </div>
-                    <div className="font-mono font-medium">
-                      {opinion.centroid.toFixed(2)}
-                    </div>
-                  </div>
-                </div>
-              </>
+              <Table aria-labelledby={opinionLabelId}>
+                <TableBody>
+                  {[
+                    { label: tCommon("fuzzy.lower"), value: opinion.lower_bound },
+                    { label: tCommon("fuzzy.peak"), value: opinion.peak },
+                    { label: tCommon("fuzzy.upper"), value: opinion.upper_bound },
+                    { label: tCommon("fuzzy.centroid"), value: opinion.centroid },
+                  ].map(({ label, value }) => (
+                    <TableRow key={label}>
+                      <TableHead scope="row" className="h-auto px-0 py-1.5">
+                        {label}
+                      </TableHead>
+                      <TableCell className="px-0 py-1.5 text-right font-mono">{value.toFixed(2)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             ) : (
               <p className="text-sm text-muted-foreground italic">
                 {t("memberProfile.noOpinion")}

@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef } from "react";
+import { useState, useMemo } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -13,11 +13,12 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { FormField, SubmitButton } from "@/components/forms";
+import { FormField } from "@/components/forms/FormField";
+import { SubmitButton } from "@/components/forms/SubmitButton";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
-import { useToast } from "@/hooks/use-toast";
+import { useErrorToast } from "@/hooks/use-error-toast";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
 
 type InviteFormData = {
   email: string;
@@ -37,11 +38,8 @@ export function InviteExpertModal({
   projectName,
 }: InviteExpertModalProps) {
   const { t } = useTranslation("projects");
-  const { t: tCommon } = useTranslation();
-  const { toast } = useToast();
-  const [isLoading, setIsLoading] = useState(false);
+  const showError = useErrorToast();
   const [isSuccess, setIsSuccess] = useState(false);
-  const submittingRef = useRef(false);
 
   const inviteSchema = useMemo(
     () =>
@@ -73,25 +71,18 @@ export function InviteExpertModal({
     }, 200);
   };
 
-  const onSubmit = async (data: InviteFormData) => {
-    if (!projectId) return;
-    if (submittingRef.current) return; // ignore re-entrant submits (double-click)
-    submittingRef.current = true;
-
-    setIsLoading(true);
+  const { isLoading, run: invite } = useSubmitOnce(async (id: string, email: string) => {
     try {
-      await api.inviteExpert(projectId, data.email);
+      await api.inviteExpert(id, email);
       setIsSuccess(true);
     } catch (error) {
-      toast({
-        title: t("invite.errorTitle"),
-        description: describeError(error, tCommon, t("invite.errorMessage")),
-        variant: "destructive",
-      });
-    } finally {
-      setIsLoading(false);
-      submittingRef.current = false;
+      showError(error, t("invite.errorTitle"), t("invite.errorMessage"));
     }
+  });
+
+  const onSubmit = async (data: InviteFormData) => {
+    if (!projectId) return;
+    await invite(projectId, data.email);
   };
 
   const handleInviteAnother = () => {
@@ -105,7 +96,7 @@ export function InviteExpertModal({
         <DialogContent className="sm:max-w-md">
           <DialogHeader className="text-center">
             <div className="w-12 h-12 rounded-full bg-success/10 flex items-center justify-center mx-auto mb-4">
-              <Check className="h-6 w-6 text-success" />
+              <Check className="icon-md text-success" />
             </div>
             <DialogTitle className="font-display text-xl font-normal">
               {t("invite.title")}
@@ -130,8 +121,8 @@ export function InviteExpertModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-md">
+    <Dialog open={open} onOpenChange={isLoading ? undefined : handleClose}>
+      <DialogContent closeDisabled={isLoading} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display text-xl font-normal">
             {t("invite.title")}
@@ -142,7 +133,6 @@ export function InviteExpertModal({
           </DialogDescription>
         </DialogHeader>
 
-        {/* eslint-disable-next-line react-hooks/refs -- handleSubmit defers to the browser's submit event; submittingRef is only read/written once that event fires, never during render */}
         <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <FormField
             label={`${t("invite.email")} *`}
@@ -153,12 +143,12 @@ export function InviteExpertModal({
           />
 
           <div className="flex items-start gap-2 text-xs text-muted-foreground bg-muted p-3 rounded-lg">
-            <Info className="h-4 w-4 shrink-0 mt-0.5" />
+            <Info className="icon-sm shrink-0 mt-0.5" />
             <p>{t("invite.info")}</p>
           </div>
 
           <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="outline" onClick={handleClose}>
+            <Button type="button" variant="outline" onClick={handleClose} disabled={isLoading}>
               {t("invite.cancel")}
             </Button>
             <SubmitButton isLoading={isLoading} loadingText={t("invite.inviting")}>

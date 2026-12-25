@@ -1,11 +1,18 @@
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { UserPlus, Mail, Send } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/utils";
+import { fadeInUpAfter } from "@/lib/motion";
 import { StepHeader } from "./StepHeader";
+
+const SAMPLES = [
+  { key: "steps.inviteExperts.samples.0", delay: 0.4, statusClass: "text-primary" },
+  { key: "steps.inviteExperts.samples.1", delay: 0.5, statusClass: "text-success" },
+];
 
 export function StepInviteExperts() {
   const { t } = useTranslation("onboarding");
@@ -19,9 +26,7 @@ export function StepInviteExperts() {
       />
 
       <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
+        {...fadeInUpAfter(0.2)}
         className="w-full max-w-md"
       >
         <Card>
@@ -32,7 +37,7 @@ export function StepInviteExperts() {
               </Label>
               <div className="flex gap-2 mt-1">
                 <div className="relative flex-1">
-                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                  <Mail className="absolute left-3 top-1/2 -translate-y-1/2 icon-sm text-muted-foreground" />
                   <Input
                     id="invite-email"
                     placeholder={t("steps.inviteExperts.form.emailPlaceholder")}
@@ -46,58 +51,29 @@ export function StepInviteExperts() {
                   className="shrink-0"
                   aria-label={t("steps.inviteExperts.form.invite")}
                 >
-                  <Send className="h-4 w-4" />
+                  <Send className="icon-sm" />
                 </Button>
               </div>
             </div>
 
-            <motion.div
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.4, duration: 0.5 }}
-              className="flex items-center gap-3 p-3 bg-muted rounded-lg"
-            >
-              <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
-                <span className="text-xs font-medium">
-                  {t("steps.inviteExperts.samples.0.initials")}
-                </span>
-              </div>
-              <div className="flex-1">
-                <p className="text-sm font-medium">
-                  {t("steps.inviteExperts.samples.0.name")}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {t("steps.inviteExperts.samples.0.email")}
-                </p>
-              </div>
-              <span className="text-xs text-primary">
-                {t("steps.inviteExperts.samples.0.status")}
-              </span>
-            </motion.div>
-
-            <motion.div
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              transition={{ delay: 0.5, duration: 0.5 }}
-              className="flex items-center gap-3 p-3 bg-muted rounded-lg"
-            >
-              <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
-                <span className="text-xs font-medium">
-                  {t("steps.inviteExperts.samples.1.initials")}
-                </span>
-              </div>
-              <div className="flex-1">
-                <p className="text-sm font-medium">
-                  {t("steps.inviteExperts.samples.1.name")}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {t("steps.inviteExperts.samples.1.email")}
-                </p>
-              </div>
-              <span className="text-xs text-success">
-                {t("steps.inviteExperts.samples.1.status")}
-              </span>
-            </motion.div>
+            {SAMPLES.map(({ key, delay, statusClass }) => (
+              <motion.div
+                key={key}
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                transition={{ delay, duration: 0.5 }}
+                className="flex items-center gap-3 p-3 bg-muted rounded-lg"
+              >
+                <div className="w-8 h-8 rounded-full bg-primary/20 flex items-center justify-center">
+                  <span className="text-xs font-medium">{t(`${key}.initials`)}</span>
+                </div>
+                <div className="flex-1">
+                  <p className="text-sm font-medium">{t(`${key}.name`)}</p>
+                  <p className="text-xs text-muted-foreground">{t(`${key}.email`)}</p>
+                </div>
+                <span className={cn("text-xs", statusClass)}>{t(`${key}.status`)}</span>
+              </motion.div>
+            ))}
 
             <p className="text-xs text-muted-foreground italic">
               {t("steps.inviteExperts.hint")}

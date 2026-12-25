@@ -1,9 +1,9 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ProjectWithRole, Opinion, CalculationResult } from "@/types/api";
-import { scaleToX as scaleToXHelper, type TriangleScale } from "./triangle-geometry";
+import { resultChartScale, scaleToX } from "./triangle-geometry";
 
-export interface OpinionLandscapeProps {
+interface OpinionLandscapeProps {
   result: CalculationResult;
   project: ProjectWithRole;
   opinions: Opinion[];
@@ -15,18 +15,12 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
   const titleId = useId();
   const descId = useId();
 
-  const scale: TriangleScale = {
-    scaleMin: project.scale_min,
-    scaleMax: project.scale_max,
-    x0: 40,
-    width: 320,
-  };
-  const scaleToX = (value: number) => scaleToXHelper(value, scale);
+  const scale = resultChartScale(project);
 
   const axisY = 55;
-  const bestX = scaleToX(result.best_compromise.centroid);
-  const meanX = scaleToX(result.arithmetic_mean.centroid);
-  const medianX = scaleToX(result.median.centroid);
+  const bestX = scaleToX(result.best_compromise.centroid, scale);
+  const meanX = scaleToX(result.arithmetic_mean.centroid, scale);
+  const medianX = scaleToX(result.median.centroid, scale);
 
   const centroids = opinions.map((op) => op.centroid);
   const description = opinions.length > 0
@@ -52,7 +46,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
         <title id={titleId}>{tFuzzy("a11y.landscapeChartDesc")}</title>
         <desc id={descId}>{description}</desc>
 
-        {/* Axis */}
         <line
           x1="40"
           y1={axisY}
@@ -62,7 +55,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           strokeOpacity="0.2"
         />
 
-        {/* Scale end labels */}
         <text
           x="40"
           y={axisY + 25}
@@ -82,12 +74,11 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           {project.scale_max}
         </text>
 
-        {/* Individual expert opinions */}
         {opinions.map((op) => (
           <circle
             key={op.id}
             data-testid="opinion-dot"
-            cx={scaleToX(op.centroid)}
+            cx={scaleToX(op.centroid, scale)}
             cy={axisY}
             r="4"
             className="fill-muted-foreground"
@@ -95,7 +86,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           />
         ))}
 
-        {/* Arithmetic Mean (Gamma) */}
         <line
           x1={meanX}
           y1={axisY - 10}
@@ -105,7 +95,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           strokeWidth="2"
         />
 
-        {/* Median (Omega) */}
         <line
           x1={medianX}
           y1={axisY - 10}
@@ -115,7 +104,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
           strokeWidth="2"
         />
 
-        {/* Best Compromise */}
         <line
           x1={bestX}
           y1={axisY - 22}
@@ -143,7 +131,6 @@ export const OpinionLandscape = ({ result, project, opinions }: OpinionLandscape
         </text>
       </svg>
 
-      {/* Legend */}
       <div className="flex gap-4 text-xs justify-center flex-wrap mt-3">
         <div className="flex items-center gap-1">
           <div className="w-2 h-2 rounded-full bg-muted-foreground/50" />

@@ -18,20 +18,20 @@ dev = [
     "pytest-cov==7.1.0",
     "pytest-postgresql==11.0.0",
     "pytest-xdist==3.9.0",
-    "hypothesis==6.177.0",
-    "ruff==0.17.7",
+    "hypothesis==6.177.1",
+    "ruff==0.17.8",
     "mypy==2.5.0",
     "pip-audit==2.10.1",
     "bandit[toml]==1.9.4",
     "detect-secrets==1.5.0",
     "pre-commit==4.7.0",
     "pip==26.3.1",
-    "boto3-stubs[s3]==1.45.1",
+    "boto3-stubs[s3]==1.45.2",
     "mutmut==3.10.0",
     "locust==2.48.0",
     "fakeredis==2.41.0",
-    "lupa==2.8",
-    "import-linter==2.17",
+    "lupa==2.9",
+    "import-linter==2.18",
 ]
 viz = [
     "numpy==2.5.5",
@@ -50,7 +50,7 @@ notebook = [
 ]
 docs = [
     "mkdocs==1.6.1",
-    "mkdocs-material==9.8.2",
+    "mkdocs-material==9.8.3",
     # Ships with mkdocs-material, pinned here because the snippets extension is what
     # pulls the per-directory READMEs onto the site instead of copying them, and because
     # `scripts/docs/toc.py` imports its slug function to get the same anchors the site
@@ -61,7 +61,7 @@ docs = [
     "markdown==3.11.4",
 ]
 api = [
-    "fastapi==0.168.1",
+    "fastapi==0.168.2",
     "uvicorn[standard]==0.58.0",
     "pydantic-settings==2.16.4",
     "httpx==0.29.0",
@@ -71,9 +71,9 @@ api = [
     # Lowercase on purpose: Dependabot's uv updater matches names case-sensitively.
     "pyjwt==2.15.1",
     "bcrypt==5.1.0",
-    "python-multipart==0.0.34",
+    "python-multipart==0.0.36",
     "email-validator==2.4.0",
-    "boto3==1.45.2",
+    "boto3==1.45.3",
     "slowapi==0.1.10",
     "bleach==6.4.0",
     "pillow==13.0.0",
@@ -93,15 +93,15 @@ assistant = [
     # Keep this order: each package comes after the packages it depends on. Dependabot
     # bumps a group one package at a time in the order listed here, so a package listed
     # before its dependency is tried against the old pin and the whole run fails.
-    "langsmith==0.17.0",
+    "langsmith==0.18.0",
     "langchain-core==1.9.5",
     "langchain-text-splitters==1.2.0",
-    "openai==3.71.0",
+    "openai==3.72.0",
     "langchain-openai==1.8.10",
     "psycopg[binary]==3.3.10",
     "langchain-postgres==0.0.19",
     "langchain==1.7.0",
-    "pypdf==7.4.0",  # security fixes
+    "pypdf==7.4.1",  # security fixes
     "pylatexenc==2.11",
     # langchain_core.embeddings.fake wraps its own `import numpy as np` in
     # contextlib.suppress(ImportError), so DeterministicFakeEmbedding - which the

@@ -1,6 +1,7 @@
+import "@/i18n/english/projects";
 import { useState } from "react";
 import { Link } from "react-router";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus, Users, Key, MoreHorizontal, Loader2, Mail, Inbox, AlertTriangle } from "lucide-react";
@@ -27,7 +28,7 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { ProjectWithRole } from "@/types/api";
 import { isUnauthorized } from "@/lib/errors";
-import { describeError } from "@/lib/errorMessages";
+import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { formatDate } from "@/lib/formatDate";
@@ -50,6 +51,7 @@ const Projects = () => {
   const { t, i18n } = useTranslation("projects");
   const { t: tCommon } = useTranslation();
   const { toast } = useToast();
+  const showError = useErrorToast();
   useDocumentTitle(tCommon("pageTitle.projects"));
   const queryClient = useQueryClient();
   const forgetAssistantProject = useForgetAssistantProject();
@@ -94,11 +96,7 @@ const Projects = () => {
       // A 401 here already triggered the silent-refresh/session-expired flow in
       // the ApiClient; that toast is the single source of truth, so skip this one.
       if (isUnauthorized(error)) return;
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.acceptFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.acceptFailed"));
       invalidateLists();
     },
   });
@@ -111,11 +109,7 @@ const Projects = () => {
     },
     onError: (error) => {
       if (isUnauthorized(error)) return;
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.declineFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.declineFailed"));
       invalidateLists();
     },
   });
@@ -131,11 +125,7 @@ const Projects = () => {
     },
     onError: (error) => {
       if (isUnauthorized(error)) return;
-      toast({
-        title: t("toast.error"),
-        description: describeError(error, tCommon, t("toast.deleteFailed")),
-        variant: "destructive",
-      });
+      showError(error, t("toast.error"), t("toast.deleteFailed"));
     },
   });
 
@@ -159,7 +149,7 @@ const Projects = () => {
     return (
       <PageShell variant="centered">
         <div role="alert" className="flex flex-col items-center gap-4 p-6 text-center">
-          <AlertTriangle className="h-8 w-8 text-muted-foreground" />
+          <AlertTriangle className="icon-lg text-muted-foreground" />
           <h1 className="font-display font-medium text-lg">{t("error.title")}</h1>
           <p className="text-muted-foreground max-w-sm">{t("error.description")}</p>
           <Button
@@ -193,7 +183,7 @@ const Projects = () => {
             </TabsList>
 
             <Button onClick={() => setCreateModalOpen(true)} className="gap-2">
-              <Plus className="h-4 w-4" />
+              <Plus className="icon-sm" />
               {t("buttons.newProject")}
             </Button>
           </div>
@@ -206,7 +196,7 @@ const Projects = () => {
                 description={t("empty.description")}
               >
                 <Button onClick={() => setCreateModalOpen(true)} className="gap-2">
-                  <Plus className="h-4 w-4" />
+                  <Plus className="icon-sm" />
                   {t("empty.createFirst")}
                 </Button>
               </EmptyState>
@@ -231,7 +221,7 @@ const Projects = () => {
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                               <Button variant="ghost" size="icon" className="h-8 w-8 relative z-10" aria-label={t("dropdown.openMenu")}>
-                                <MoreHorizontal className="h-4 w-4" />
+                                <MoreHorizontal className="icon-sm" />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
@@ -292,7 +282,7 @@ const Projects = () => {
 
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Users className="h-4 w-4" />
+                            <Users className="icon-sm" />
                             <span>{t("card.expertCount", { count: project.member_count })}</span>
                           </div>
                           <div className="flex items-center gap-2">
@@ -301,7 +291,7 @@ const Projects = () => {
                             )}
                             <Badge variant={project.role === 'admin' ? 'default' : 'secondary'}>
                               {project.role === 'admin' ? (
-                                <><Key className="h-3 w-3 mr-1" /> {t("roles.admin")}</>
+                                <><Key className="icon-sm mr-1" /> {t("roles.admin")}</>
                               ) : (
                                 t("roles.expert")
                               )}
@@ -324,7 +314,7 @@ const Projects = () => {
                     className="gap-2"
                   >
                     {projectsQuery.isFetchingNextPage && (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <Loader2 className="icon-sm animate-spin" />
                     )}
                     {t("buttons.loadMore")}
                   </Button>
@@ -353,7 +343,7 @@ const Projects = () => {
                       <CardContent className="p-6">
                         <div className="flex items-start gap-4">
                           <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center shrink-0">
-                            <Mail className="h-5 w-5" />
+                            <Mail className="icon-md" />
                           </div>
                           
                           <div className="flex-1 min-w-0">
@@ -376,7 +366,7 @@ const Projects = () => {
                                 {t("card.scale")}: {invitation.project_scale_min}-{invitation.project_scale_max} {invitation.project_scale_unit}
                               </span>
                               <span className="flex items-center gap-1">
-                                <Users className="h-3 w-3" />
+                                <Users className="icon-sm" />
                                 {t("card.expertCount", { count: invitation.current_experts_count })}
                               </span>
                               <span>

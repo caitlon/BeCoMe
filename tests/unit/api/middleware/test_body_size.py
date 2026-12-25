@@ -25,6 +25,7 @@ from api.middleware.body_size import (
 from api.middleware.request_logging import RequestLoggingMiddleware
 from api.services.storage.base import StorageService
 from api.services.storage.validation import MAX_FILE_SIZE_BYTES
+from api.services.user_service import PhotoReplacement
 from tests.shared.helpers import captured_log_records
 
 
@@ -291,6 +292,40 @@ class TestStreamedOverflowOnRawApp:
         assert [m["body"] for m in sent[1:]] == [b"a", b"b"]
 
 
+class TestRefusalOnTheWire:
+    """The 413 is the same on the wire, whichever check refused the body."""
+
+    @pytest.mark.parametrize(
+        "headers",
+        [[(b"content-length", b"11")], []],
+        ids=["declared_content_length", "streamed_overflow"],
+    )
+    @pytest.mark.asyncio
+    async def test_the_413_messages_are_exactly_these(self, headers):
+        """
+        GIVEN a body over the cap, declared or streamed
+        WHEN the middleware refuses it
+        THEN the status, the header names, order and values and the body are these
+        """
+
+        async def app(scope: Scope, receive: Receive, send: Send) -> None:
+            await receive()
+
+        send, sent = _collecting_send()
+        middleware = BodySizeLimitMiddleware(app, max_body_bytes=10)
+
+        await middleware({**_SCOPE, "headers": headers}, _chunked_receive(b"x" * 11), send)
+
+        assert sent == [
+            {
+                "type": "http.response.start",
+                "status": 413,
+                "headers": [(b"content-type", b"application/json"), (b"content-length", b"35")],
+            },
+            {"type": "http.response.body", "body": b'{"detail":"Request body too large"}'},
+        ]
+
+
 class TestBodySizeWiring:
     """The application factory installs the body-size middleware."""
 
@@ -518,7 +553,7 @@ def photo_app():
         email="photo@example.com", hashed_password="x", first_name="Photo", last_name="Taker"
     )
     user_service = MagicMock()
-    user_service.update_photo_url.return_value = user
+    user_service.replace_photo_key.return_value = PhotoReplacement(user, previous_key=None)
     storage = MagicMock(spec=StorageService)
     storage.upload.return_value = "profiles/test/deadbeef0001.jpg"
 

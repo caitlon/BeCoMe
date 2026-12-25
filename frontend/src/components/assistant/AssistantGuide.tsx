@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { Trans, useTranslation } from "react-i18next";
 import { ChevronRight, Sparkles } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, fadeInUpAfter } from "@/lib/motion";
 import "./i18n";
 
 /**
@@ -17,7 +17,7 @@ import "./i18n";
 
 const transComponents = {
   b: <strong />,
-  icon: <Sparkles className="inline h-4 w-4 align-text-bottom text-primary" aria-hidden="true" />,
+  icon: <Sparkles className="inline icon-sm align-text-bottom text-primary" aria-hidden="true" />,
   privacy: <Link to="/privacy" className="underline underline-offset-4 hover:text-foreground" />,
 };
 
@@ -41,7 +41,7 @@ function GuideList({ keys }: { readonly keys: readonly string[] }) {
     <ul className="space-y-2">
       {keys.map((key) => (
         <li key={key} className="flex items-start gap-2 text-muted-foreground">
-          <ChevronRight className="h-5 w-5 shrink-0 text-primary" />
+          <ChevronRight className="icon-md shrink-0 text-primary" />
           <span>
             <Trans t={t} i18nKey={key} components={transComponents} />
           </span>
@@ -130,7 +130,7 @@ export function AssistantTourStep() {
         transition={{ type: "spring", duration: 0.6 }}
         className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6"
       >
-        <Sparkles className="h-8 w-8 text-primary" aria-hidden="true" />
+        <Sparkles className="icon-lg text-primary" aria-hidden="true" />
       </motion.div>
 
       <motion.h2 {...fadeInUp} className="text-section-title mb-2 text-center">
@@ -138,18 +138,14 @@ export function AssistantTourStep() {
       </motion.h2>
 
       <motion.p
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1, duration: 0.5 }}
+        {...fadeInUpAfter(0.1)}
         className="text-muted-foreground text-center max-w-md mb-8"
       >
         <Trans t={t} i18nKey="guide.tour.body" components={transComponents} />
       </motion.p>
 
       <motion.p
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.2, duration: 0.5 }}
+        {...fadeInUpAfter(0.2)}
         className="text-xs text-muted-foreground italic text-center"
       >
         <Trans t={t} i18nKey="guide.tour.hint" components={tourHintComponents} />

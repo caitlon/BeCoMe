@@ -2,43 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, within, act, waitFor, renderHook } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
+import { mockLogout, mockPathname, mockUser } from '@tests/support/signed-in-navbar';
 import { Navbar } from '@/components/layout/Navbar';
 import { useToast } from '@/hooks/use-toast';
 import { CSRF_INVALID_CODE, ForbiddenError, TURNSTILE_REFUSED_CODE } from '@/lib/errors';
 
-// Use vi.hoisted for mock variables
-const { mockUser, mockLogout, mockPathname } = vi.hoisted(() => ({
-  mockUser: {
-    id: 'user-1',
-    email: 'john@example.com',
-    first_name: 'John',
-    last_name: 'Doe' as string | null,
-    photo_url: null as string | null,
-    created_at: '2024-01-01T00:00:00Z',
-  },
-  mockLogout: vi.fn(),
-  mockPathname: { value: '/' },
-}));
-
-// Mock react-router
-vi.mock('react-router', async () => {
-  const actual = await vi.importActual('react-router');
-  return {
-    ...actual,
-    useLocation: () => ({ pathname: mockPathname.value, search: '', hash: '', state: null, key: 'default' }),
-  };
-});
-
-// Mock AuthContext
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: mockUser,
-    isLoading: false,
-    isAuthenticated: true,
-    logout: mockLogout,
-  }),
-}));
-
+vi.mock('react-router', async () => (await import('@tests/support/signed-in-navbar')).navbarRouterMock());
+vi.mock('@/contexts/AuthContext', async () => (await import('@tests/support/signed-in-navbar')).navbarAuthMock);
 vi.mock('framer-motion', () => framerMotionMock);
 
 describe('Navbar - Authenticated', () => {
@@ -198,7 +168,7 @@ describe('Navbar - Long user name', () => {
   });
 
   it('leaves no trailing space in the text or the title when there is no last name', () => {
-    mockUser.last_name = null;
+    mockUser.last_name = '';
     render(<Navbar />);
 
     const name = screen.getByTitle(longName.first);

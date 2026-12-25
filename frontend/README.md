@@ -14,6 +14,8 @@ React frontend for BeCoMe (Best Compromise Mean), the system that aggregates exp
 - [Layout](#layout)
 - [Open tabs and deploys](#open-tabs-and-deploys)
 - [Assistant](#assistant)
+- [Size of the first visit](#size-of-the-first-visit)
+- [Animations](#animations)
 - [Server rendering](#server-rendering)
 - [Testing](#testing)
 
@@ -49,6 +51,9 @@ npm run dev
 # Build for production
 npm run build
 
+# JavaScript of a first visit, by page; add `-- --parts` for what the landing page's is made of
+npm run size
+
 # Lint and type check
 npm run lint
 npm run typecheck
@@ -75,7 +80,13 @@ cd .. && SECRET_KEY=dev-secret uv run uvicorn api.main:app --reload
 
 - `VITE_API_URL`: base URL of the API. Falls back to `/api/v1` when unset, which the dev
   server proxies. The Dockerfile also copies its origin into the Content-Security-Policy.
-- `VITE_SENTRY_DSN`: DSN for browser error tracking. Tracking stays off when it is absent.
+- `VITE_SENTRY_DSN`: DSN for browser error tracking. Tracking stays off when it is absent. The tracker is
+  a chunk of its own that loads once the first page is on screen, or at the first error.
+  `src/lib/error-reporting.ts` keeps the errors that come before it, uncaught ones included, and sends
+  them then, with the time and address of that moment and without the steps before it. An error whose tab
+  is closed before the tracker has loaded is lost. Report an error with `reportError` from that module, never
+  with the SDK, which would pull it back into
+  what a page waits for.
 - `VITE_APP_ENV`: the `dev` or `prod` tag on Sentry events.
 - `VITE_TURNSTILE_SITE_KEY`: Cloudflare Turnstile site key. When it is empty, the forms draw
   no widget and submit without a token.
@@ -125,8 +136,21 @@ The stack serves the app on http://localhost:3000 and the API on http://localhos
 
 The interface is in English (`en`) and Czech (`cs`). The strings live in
 `src/i18n/locales/en/` and `src/i18n/locales/cs/`, one JSON file per namespace, with
-`common` as the default. A new namespace has to be imported and registered in
-`src/i18n/index.ts`.
+`common` as the default.
+
+English is what the prerendered pages show and what every missing text falls back to. `common` is part of
+the app, and a page brings its own texts: it imports `@/i18n/english/<namespace>`, which registers them,
+so they are in the page's chunk and the two arrive together. A new namespace needs such a file, a line in
+`src/i18n/cs.ts` and its name in `src/i18n/index.ts`. `tests/i18n/page-texts.test.ts` fails when a page
+reads a namespace it does not bring, or when something outside the pages reads any but `common`. It
+follows static imports and knows `useTranslation("<namespace>")` alone, so it refuses every other way to
+name one. A lazy chunk inside a page is not followed: it brings its texts itself, as the assistant does.
+
+Czech is a chunk of its own that a backend plugin of i18next (`src/i18n/index.ts`) loads for a Czech
+visitor before the first render, and on a switch. `i18n.changeLanguage("cs")` waits for it, so the page
+changes from complete English to complete Czech. When the chunk does not load, or takes longer
+than five seconds, the page is English in every way (its texts, its dates, `lang` and `i18n.language`),
+the choice stays stored, `LanguageRetry` asks again on the next page, and the switcher says what happened.
 
 Both locales must carry the same keys. `tests/i18n/key-parity.test.ts` compares the key set of
 every namespace, and the set of namespaces itself.
@@ -178,8 +202,8 @@ below it, and a long signed-in name is truncated.
 `AppLayout` (`src/components/layout/AppLayout.tsx`) draws the bar once and the current page below it.
 Every route in `src/App.tsx` sits in one of three groups of that component, so the bar stays in the
 DOM while the pages change. A click on a link that stays in its place still counts when a page
-arrives between the press and the release. The `guard` prop names the wrapper the pages of the group
-use, `ProtectedRoute` or `GuestRoute`: while the wrapper holds a page back, the bar is absent too.
+arrives between the press and the release. The `guard` prop puts `ProtectedRoute` or `GuestRoute`
+around the pages of the group: while the guard holds a page back, the bar is absent too.
 On a change of pathname `Navbar` closes the mobile menu and the profile menu, drops the scrolled
 look and gives an assistant button that failed to load or to render a new try.
 `PageShell` draws the rest of a page's frame: the background, `main` and the footer.
@@ -231,7 +255,9 @@ The assistant panel is behind the build flag `VITE_ASSISTANT_ENABLED`. It is off
 and a default build carries no assistant code, strings, i18n keys or endpoint paths. CI checks this
 with `scripts/ci/check-assistant-bundle.sh` on a build without the flag and a build with it. The
 panel, its triggers, the privacy card on the profile page, the documentation section and the
-onboarding tour step are lazy chunks that exist only when the flag is set.
+onboarding tour step are lazy chunks that exist only when the flag is set. The panel and the header
+button are downloaded only once somebody has signed in.
+
 Build with the flag to include it:
 ```bash
 VITE_ASSISTANT_ENABLED=true npm run build
@@ -251,7 +277,43 @@ the `chromium-assistant` shard of the E2E job sets it:
 VITE_ASSISTANT_ENABLED=true npx playwright test e2e/assistant- --project=chromium
 ```
 
+## Size of the first visit
+
+`npm run size` (`scripts/first-load.mjs`) prints the JavaScript a browser downloads to show the
+landing page, the sign-in form, the project list and a project to a first visitor, compressed with
+gzip. It counts the entry file, the page's own chunk and everything the two import. A chunk the app
+asks for by itself once it runs, such as the animations or the assistant's after a sign-in, is not
+in the numbers: the page does not wait for it. The numbers come from a production build in memory,
+with error reporting and the assistant on.
+
+The script exits with an error when the landing page passes `LANDING_LIMIT_KB`, and CI runs it, so a
+dependency update that pushes the page past the limit fails in its own pull request. Find what grew
+with `npm run size -- --parts`. Lower the limit after a change that makes the page smaller.
+
+`npm run first-read -- <origin>` (`scripts/first-read.mjs`) opens pages of a deployed site, or of a
+local build behind nginx, on a slow connection in both languages, and prints when a visitor can read
+the heading and when the page answers. It runs by hand only, because the times depend on the machine.
+
+## Animations
+
+Animated elements are framer-motion's light `m` elements (`import { m as motion } from "framer-motion"`).
+What moves them is a chunk of its own (`src/lib/motion-features.ts`), which `<Motion>` in
+`src/components/Motion.tsx` asks for once the app runs, and no page waits for it. Until it has loaded,
+and for good when it does not, an element stands where its entrance ends, so nothing can stay hidden: a
+page that is there before it is shown at rest, and the ones after it play their entrances. Take `AnimatePresence` from
+`@/components/Motion` too, which holds to the same rule. ESLint refuses the full `motion` element, which
+would put about 40 KB back into every first visit. `e2e/animations.spec.ts` looks at a build whose animations
+never come, come late, or meet a visitor who asked for reduced motion.
+
 ## Server rendering
+
+A prerendered page is written at rest: its elements stand where their entrance animation ends
+(`<Entrances atRest>` in `src/App.tsx`), so the text can be read as soon as the HTML is there. The app starts the
+same way over such a page, whether it hydrates it or replaces it (Czech, the 404 page). Before it replaces
+a page that the visitor can already read, `mountApp` loads the chunk of the page that takes its place, so
+the two change in one frame. The pages a person goes to afterwards play their entrances. `scripts/prerender.mjs`
+fails the build on an element whose `style` has an opacity below one half, and `e2e/prerendered-page.spec.ts` looks
+at the pages in a browser.
 
 `npm run build` renders the public pages to HTML at build time, and the browser hydrates them.
 It runs three steps: `vite build` (the client), `vite build --ssr src/entry-server.tsx --outDir dist-ssr`
@@ -295,7 +357,7 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   there instead of shipping as a 404. The allowlist is case-sensitive, so `/Login` is a 404 for nginx,
   but the browser mounts fresh over the 404 page and the router, which ignores case, shows the page.
 - `src/lib/mount.ts`, called from `src/main.tsx`, hydrates when `#root` has prerendered content, the
-  detected language is English and `data-route` equals the current path (a trailing slash ignored),
+  page is in English and `data-route` equals the current path (a trailing slash ignored),
   and mounts a fresh tree otherwise. The 404 page is served at any unknown address, such as
   `/case-study/unknown`, which the router renders differently, so it has no `data-route` and always
   mounts fresh. A Czech visitor gets a fresh render, and the pre-paint script
@@ -312,7 +374,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
 - A small inline script in `index.html` runs before first paint. It adds the stored (or system) theme
   class to `<html>` and, for Czech visitors, a `lang-pending` class that `index.css` uses to hide `#root`
   until React has committed its first render (`RevealOnCommit` removes it; a CSS animation reveals the
-  page after three seconds if the bundle never loads). `nginx.conf` allows the script by its sha256
+  page after three seconds if the bundle never loads). For those visitors it also starts the download of
+  the Czech texts, whose address `scripts/prerender.mjs` writes on `<html>` as `data-czech-texts`, so
+  they arrive together with the app and not after it. `nginx.conf` allows the script by its sha256
   hash, so editing the script means updating the hash there; `tests/integration/test_frontend_csp.py`
   checks it.
 
@@ -332,8 +396,8 @@ cannot read that line. CI runs both after the frontend build.
 ## Testing
 
 Unit tests live in `tests/` and run under Vitest with happy-dom. The subdirectories are
-`components`, `contexts`, `data`, `hooks`, `i18n`, `lib`, `pages`, `seo` and `ssr`, plus `factories`,
-`mocks` and `support` for shared test data, API mocks and the hydration helpers.
+`components`, `contexts`, `data`, `hooks`, `i18n`, `lib`, `pages`, `seo` and `ssr`, plus `factories` and
+`support` for shared test data and test helpers, such as the hydration ones.
 
 A unit test sends no network request. `tests/setup.ts` installs the guard in
 `tests/support/network-guard.ts` over `fetch`, `XMLHttpRequest`, `WebSocket` and

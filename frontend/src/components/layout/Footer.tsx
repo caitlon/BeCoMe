@@ -1,7 +1,33 @@
+import type { ReactNode } from "react";
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { MessageSquare } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
+
+const LINK_CLASS =
+  "text-sm text-muted-foreground hover:text-foreground transition-colors";
+
+function FooterLink({
+  to,
+  className = LINK_CLASS,
+  children,
+}: Readonly<{ to: string; className?: string; children: ReactNode }>) {
+  const { t } = useTranslation();
+
+  if (to.startsWith("https://")) {
+    return (
+      <a href={to} target="_blank" rel="noopener noreferrer" className={className}>
+        {children}
+        <span className="sr-only">, {t("a11y.opensInNewTab")}</span>
+      </a>
+    );
+  }
+  return (
+    <Link to={to} className={className}>
+      {children}
+    </Link>
+  );
+}
 
 export function Footer() {
   const { t } = useTranslation();
@@ -10,7 +36,6 @@ export function Footer() {
   return (
     <footer className="border-t border-border bg-card">
       <div className="container mx-auto px-6 py-12">
-        {/* Logo & Description */}
         <div className="mb-8">
           <Link to="/" className="font-display text-xl font-medium">
             {t("brand.name")}
@@ -19,15 +44,12 @@ export function Footer() {
             {t("footer.description")}
           </p>
           <p className="mt-2 text-sm text-muted-foreground">
-            <a
-              href="https://www.linkedin.com/in/kuzmina-ekaterina/"
-              target="_blank"
-              rel="noopener noreferrer"
+            <FooterLink
+              to="https://www.linkedin.com/in/kuzmina-ekaterina/"
               className="text-foreground"
             >
               {t("footer.authorName")}
-              <span className="sr-only">, {t("a11y.opensInNewTab")}</span>
-            </a>
+            </FooterLink>
             {": "}
             {t("footer.implementationLine")}
             {", "}
@@ -35,50 +57,29 @@ export function Footer() {
           </p>
         </div>
 
-        {/* 3-column grid */}
         <div className="grid grid-cols-1 md:grid-cols-3 md:justify-items-center gap-8 mb-8">
-          {/* Product */}
           <div>
             <h4 className="font-medium text-sm mb-4">{t("footer.product")}</h4>
             <ul className="space-y-2">
               <li>
-                <Link
-                  to={isAuthenticated ? "/projects" : "/register"}
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
+                <FooterLink to={isAuthenticated ? "/projects" : "/register"}>
                   {isAuthenticated ? t("nav.goToProjects") : t("nav.getStarted")}
-                </Link>
+                </FooterLink>
               </li>
               {!isAuthenticated && (
                 <li>
-                  <Link
-                    to="/login"
-                    className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                  >
-                    {t("nav.signIn")}
-                  </Link>
+                  <FooterLink to="/login">{t("nav.signIn")}</FooterLink>
                 </li>
               )}
               <li>
-                <Link
-                  to="/about"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  {t("nav.about")}
-                </Link>
+                <FooterLink to="/about">{t("nav.about")}</FooterLink>
               </li>
               <li>
-                <Link
-                  to="/case-studies"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  {t("footer.caseStudies")}
-                </Link>
+                <FooterLink to="/case-studies">{t("footer.caseStudies")}</FooterLink>
               </li>
             </ul>
           </div>
 
-          {/* Method Authors */}
           <div>
             <h4 className="font-medium text-sm mb-4">
               {t("footer.methodAuthors")}
@@ -100,93 +101,55 @@ export function Footer() {
                 </span>
               </li>
               <li>
-                <a
-                  href="https://www.czu.cz"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors mt-2 block"
-                >
+                <FooterLink to="https://www.czu.cz" className={`${LINK_CLASS} mt-2 block`}>
                   {t("footer.czuPrague")}
-                  <span className="sr-only">, {t("a11y.opensInNewTab")}</span>
-                </a>
+                </FooterLink>
               </li>
             </ul>
           </div>
 
-          {/* Resources */}
           <div>
             <h4 className="font-medium text-sm mb-4">
               {t("footer.resources")}
             </h4>
             <ul className="space-y-2">
               <li>
-                <a
-                  href="https://github.com/caitlon/BeCoMe"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
+                <FooterLink to="https://github.com/caitlon/BeCoMe">
                   {t("footer.github")}
-                  <span className="sr-only">, {t("a11y.opensInNewTab")}</span>
-                </a>
+                </FooterLink>
               </li>
               <li>
-                <Link
-                  to="/docs"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  {t("footer.documentation")}
-                </Link>
+                <FooterLink to="/docs">{t("footer.documentation")}</FooterLink>
               </li>
               <li>
-                <Link
-                  to="/faq"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  {t("footer.faq")}
-                </Link>
+                <FooterLink to="/faq">{t("footer.faq")}</FooterLink>
               </li>
               <li>
-                <Link
-                  to="/privacy"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  {t("footer.privacy")}
-                </Link>
+                <FooterLink to="/privacy">{t("footer.privacy")}</FooterLink>
               </li>
               <li>
-                <Link
-                  to="/terms"
-                  className="text-sm text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  {t("footer.terms")}
-                </Link>
+                <FooterLink to="/terms">{t("footer.terms")}</FooterLink>
               </li>
             </ul>
           </div>
         </div>
 
-        {/* Feedback section */}
         <div className="text-center mb-8 pb-8 border-b border-border">
           <div className="flex items-center justify-center gap-2 mb-2">
-            <MessageSquare className="h-4 w-4 text-muted-foreground" />
+            <MessageSquare className="icon-sm text-muted-foreground" />
             <h4 className="font-medium text-sm">{t("footer.feedback")}</h4>
           </div>
           <p className="text-sm text-muted-foreground">
             {t("footer.feedbackText")}{" "}
-            <a
-              href="https://github.com/caitlon/BeCoMe/issues"
-              target="_blank"
-              rel="noopener noreferrer"
+            <FooterLink
+              to="https://github.com/caitlon/BeCoMe/issues"
               className="text-foreground"
             >
               {t("footer.github")}
-              <span className="sr-only">, {t("a11y.opensInNewTab")}</span>
-            </a>
+            </FooterLink>
           </p>
         </div>
 
-        {/* Copyright */}
         <div className="flex flex-col md:flex-row justify-between items-center gap-4">
           {/* The prerendered year is the build year and may differ from the viewer's. */}
           <p className="text-sm text-muted-foreground">

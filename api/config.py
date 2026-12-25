@@ -2,6 +2,7 @@
 
 import ipaddress
 import os
+import socket
 from enum import StrEnum
 from functools import lru_cache
 from importlib.metadata import PackageNotFoundError, version
@@ -166,18 +167,25 @@ _LIBPQ_TARGET_PARAMETERS = frozenset({"host", "hostaddr", "port", "dbname", "ser
 
 
 def _is_loopback_host(host: str) -> bool:
-    """Return whether a URL host is "localhost" or any loopback IP address.
+    """Return whether a URL host names this machine: localhost, loopback or unspecified.
 
     :param host: Hostname as ``urlparse`` returns it (no brackets around an IPv6 address).
-    :return: True for localhost and for every address in 127.0.0.0/8 or ::1.
+    :return: True for localhost and names under .localhost, for every address in
+        127.0.0.0/8 or ::1, and for the unspecified address (0.0.0.0 or ::). An IPv4
+        address also counts in the short and numeric spellings ``inet_aton`` reads,
+        such as ``127.1`` or ``0x7f000001``.
     """
     host = host.rstrip(".")
-    if host == "localhost":
+    if host == "localhost" or host.endswith(".localhost"):
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        address = ipaddress.ip_address(host)
     except ValueError:
-        return False
+        try:
+            address = ipaddress.IPv4Address(socket.inet_aton(host))
+        except (OSError, ValueError):
+            return False
+    return address.is_loopback or address.is_unspecified
 
 
 def _parse_setting_url(name: str, url: str) -> ParseResult:
@@ -195,7 +203,7 @@ def _parse_setting_url(name: str, url: str) -> ParseResult:
 
 
 def _has_remote_cors_origin(origins: list[str]) -> bool:
-    """Return whether any CORS origin targets a non-loopback (deployed) host.
+    """Return whether any CORS origin targets a remote (deployed) host.
 
     :param origins: Configured CORS origins.
     :return: True if at least one origin points at a remote host.
@@ -455,9 +463,10 @@ class Settings(BaseSettings):
     # URL, paid for with assistant_api_key_ovh (OVHcloud, an EU provider). The roles switch
     # independently; the reranker has no hosted counterpart and always stays local.
     # _validate_assistant_providers refuses an api role with no key, a non-https URL or a
-    # loopback host. On a deployed service _validate_assistant_provider_pins also refuses a
-    # base URL host outside _ASSISTANT_PROVIDER_HOSTS and a model id outside the role's
-    # reviewed set; a laptop is not checked.
+    # loopback or unspecified host. On a deployed service
+    # _validate_assistant_provider_pins also refuses a base URL host outside
+    # _ASSISTANT_PROVIDER_HOSTS and a model id outside the role's reviewed set; a laptop is
+    # not checked.
     assistant_answer_provider: Literal["local", "api"] = "local"
     assistant_llm_provider: Literal["local", "api"] = "local"
     assistant_embedding_provider: Literal["local", "api"] = "local"
@@ -900,16 +909,16 @@ class Settings(BaseSettings):
         A role in api mode sends every prompt, and the key, to its base URL. With no key
         the first request would fail with a 401 nobody reads at start-up. The URL must be
         https, so neither the key nor a prompt crosses the network in clear text; that also
-        rules out every plain-http spelling of a local server in one check. A loopback host
-        is refused on top of that, because an https loopback address would send the key to a
-        local server that ignores it while the role looks hosted. A blank key counts as
-        missing: ``ASSISTANT_API_KEY_OVH=`` in an env file arrives as an empty string. A
-        role in local mode needs neither.
+        rules out every plain-http spelling of a local server in one check. A loopback or
+        unspecified host is refused on top of that, because an https address of this machine
+        would send the key to a local server that ignores it while the role looks hosted. A
+        blank key counts as missing: ``ASSISTANT_API_KEY_OVH=`` in an env file arrives as an
+        empty string. A role in local mode needs neither.
 
         :return: The validated settings instance.
         :raises ValueError: If a role is in api mode and assistant_api_key_ovh is missing
             or blank, or that role's base URL is not an https URL with a host, or its host
-            is a loopback address.
+            is a loopback or unspecified address.
         """
         key = self.assistant_api_key_ovh.get_secret_value() if self.assistant_api_key_ovh else ""
         for provider_name, url_name, *_ in _ASSISTANT_PROVIDER_ROLES:
@@ -927,7 +936,8 @@ class Settings(BaseSettings):
                 raise ValueError(f"{url_name} must use https when {provider_name} is api")
             if _is_loopback_host(parsed.hostname):
                 raise ValueError(
-                    f"{url_name} must not be a loopback address when {provider_name} is api"
+                    f"{url_name} must not be a loopback or unspecified address "
+                    f"when {provider_name} is api"
                 )
         return self
 

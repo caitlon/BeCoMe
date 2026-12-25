@@ -5,11 +5,12 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { AssistantHeaderSlot } from "@/components/assistant";
 import { useAuth } from "@/contexts/AuthContext";
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Menu, X, ChevronDown, User, LogOut } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { AnimatePresence } from "@/components/Motion";
 import { cn } from "@/lib/utils";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion } from "framer-motion";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,10 +20,10 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { useToast } from "@/hooks/use-toast";
 import { CSRF_INVALID_CODE, HttpError } from "@/lib/errors";
+import { fullName, initials } from "@/lib/names";
 
 export function Navbar() {
   const { t } = useTranslation();
-  const { t: tOnboarding } = useTranslation("onboarding");
   const { isAuthenticated, user, logout } = useAuth();
   const { toast } = useToast();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -44,6 +45,8 @@ export function Navbar() {
       setIsScrolled(globalThis.scrollY > 10);
     };
     globalThis.addEventListener("scroll", handleScroll, { passive: true });
+    // A visitor may have scrolled the page before the app came, or reloaded it further down.
+    handleScroll();
     return () => globalThis.removeEventListener("scroll", handleScroll);
   }, []);
 
@@ -68,22 +71,21 @@ export function Navbar() {
     globalThis.location.href = '/';
   };
 
-  const closeMenuOnEscape = useCallback((e: KeyboardEvent) => {
-    if (e.key === "Escape") {
-      setIsMenuOpen((open) => {
-        if (open) menuButtonRef.current?.focus();
-        return false;
-      });
-    }
-  }, []);
-
   useEffect(() => {
+    const closeMenuOnEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setIsMenuOpen((open) => {
+          if (open) menuButtonRef.current?.focus();
+          return false;
+        });
+      }
+    };
     document.addEventListener("keydown", closeMenuOnEscape);
     return () => document.removeEventListener("keydown", closeMenuOnEscape);
-  }, [closeMenuOnEscape]);
+  }, []);
 
   const isAuthPage = ['/login', '/register'].includes(pathname);
-  const displayName = [user?.first_name, user?.last_name].filter(Boolean).join(" ");
+  const displayName = user ? fullName(user.first_name, user.last_name) : "";
 
   const isActive = (path: string) =>
     pathname === path || pathname.startsWith(path + "/");
@@ -97,8 +99,13 @@ export function Navbar() {
 
   const authNavItems = [
     { to: "/projects", label: t("nav.projects") },
-    { to: "/onboarding", label: tOnboarding("navbar.takeTour") },
+    { to: "/onboarding", label: t("nav.takeTour") },
   ];
+
+  const links = isAuthenticated ? [...navItems, ...authNavItems] : navItems;
+  const mobileLinks = isAuthenticated
+    ? [...links, { to: "/profile", label: t("nav.profile") }]
+    : links;
 
   return (
     <nav
@@ -112,7 +119,6 @@ export function Navbar() {
       )}
     >
       <div className="container mx-auto px-6 h-16 flex items-center justify-between">
-        {/* Logo */}
         <Link
           to="/"
           className="font-display text-2xl font-medium tracking-tight"
@@ -120,60 +126,51 @@ export function Navbar() {
           {t("brand.name")}
         </Link>
 
-        {/* Desktop Navigation */}
         <div className="hidden xl:flex items-center gap-6">
-          {navItems.map(({ to, label }) => (
+          {links.map(({ to, label }) => (
             <Button key={to} variant="ghost" size="sm" className={cn(isActive(to) && "text-foreground border-b-2 border-primary rounded-none")} asChild>
               <Link to={to} aria-current={isActive(to) ? "page" : undefined}>{label}</Link>
             </Button>
           ))}
           {isAuthenticated ? (
-            <>
-              {authNavItems.map(({ to, label }) => (
-                <Button key={to} variant="ghost" size="sm" className={cn(isActive(to) && "text-foreground border-b-2 border-primary rounded-none")} asChild>
-                  <Link to={to} aria-current={isActive(to) ? "page" : undefined}>{label}</Link>
+            /* A new page gets a new menu, so an open one closes at once and moves no focus. */
+            <DropdownMenu key={pathname}>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" className="gap-2">
+                  <Avatar className="h-7 w-7" aria-hidden="true">
+                    {user?.photo_url && (
+                      <AvatarImage src={user.photo_url} alt="" />
+                    )}
+                    <AvatarFallback className="text-xs">
+                      {
+                        /* v8 ignore next */
+                        user ? initials(user.first_name, user.last_name) : ""
+                      }
+                    </AvatarFallback>
+                  </Avatar>
+                  <span className="text-sm max-w-36 truncate" title={displayName}>
+                    {displayName}
+                  </span>
+                  <ChevronDown className="icon-sm" />
                 </Button>
-              ))}
-
-              {/* A new page gets a new menu, so an open one closes at once and moves no focus. */}
-              <DropdownMenu key={pathname}>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" className="gap-2">
-                    <Avatar className="h-7 w-7" aria-hidden="true">
-                      {user?.photo_url && (
-                        <AvatarImage src={user.photo_url} alt="" />
-                      )}
-                      <AvatarFallback className="text-xs">
-                        {
-                          /* v8 ignore next */
-                          user ? `${user.first_name[0]}${user.last_name?.[0] || ""}`.toUpperCase() : ""
-                        }
-                      </AvatarFallback>
-                    </Avatar>
-                    <span className="text-sm max-w-36 truncate" title={displayName}>
-                      {displayName}
-                    </span>
-                    <ChevronDown className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem asChild>
-                    <Link to="/profile" className="cursor-pointer">
-                      <User className="mr-2 h-4 w-4" />
-                      {t("nav.profile")}
-                    </Link>
-                  </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={handleLogout}
-                    className="cursor-pointer text-destructive"
-                  >
-                    <LogOut className="mr-2 h-4 w-4" />
-                    {t("nav.signOut")}
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem asChild>
+                  <Link to="/profile" className="cursor-pointer">
+                    <User className="mr-2 icon-sm" />
+                    {t("nav.profile")}
+                  </Link>
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={handleLogout}
+                  className="cursor-pointer text-destructive"
+                >
+                  <LogOut className="mr-2 icon-sm" />
+                  {t("nav.signOut")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : !isAuthPage && (
             <>
               <Button variant="ghost" size="sm" asChild>
@@ -190,7 +187,6 @@ export function Navbar() {
           <ThemeToggle />
         </div>
 
-        {/* Mobile Menu Button */}
         <div className="xl:hidden flex items-center gap-2">
           <AssistantHeaderSlot resetKey={pathname} />
           <LanguageSwitcher />
@@ -205,13 +201,12 @@ export function Navbar() {
               aria-controls="mobile-menu"
               aria-label={isMenuOpen ? t("a11y.closeMenu") : t("a11y.openMenu")}
             >
-              {isMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              {isMenuOpen ? <X className="icon-sm" /> : <Menu className="icon-sm" />}
             </Button>
           )}
         </div>
       </div>
 
-      {/* Mobile Menu */}
       <AnimatePresence>
         {isMenuOpen && !isAuthPage && (
           <motion.div
@@ -225,7 +220,7 @@ export function Navbar() {
             transition={{ duration: 0.2 }}
           >
             <div className="container mx-auto px-6 py-4 space-y-3">
-            {navItems.map(({ to, label }) => (
+            {mobileLinks.map(({ to, label }) => (
               <Link
                 key={to}
                 to={to}
@@ -238,26 +233,12 @@ export function Navbar() {
               </Link>
             ))}
             {isAuthenticated ? (
-              <>
-                {[...authNavItems, { to: "/profile", label: t("nav.profile") }].map(({ to, label }) => (
-                  <Link
-                    key={to}
-                    to={to}
-                    /* v8 ignore next */
-                    aria-current={isActive(to) ? "page" : undefined}
-                    className={cn("block py-2 pl-3 border-l-2 hover:text-foreground", /* v8 ignore next */ isActive(to) ? "text-foreground font-medium border-primary" : "text-muted-foreground border-transparent")}
-                    onClick={() => setIsMenuOpen(false)}
-                  >
-                    {label}
-                  </Link>
-                ))}
-                <button
-                  onClick={handleLogout}
-                  className="block py-2 text-destructive hover:text-destructive/80 w-full text-left"
-                >
-                  {t("nav.signOut")}
-                </button>
-              </>
+              <button
+                onClick={handleLogout}
+                className="block py-2 text-destructive hover:text-destructive/80 w-full text-left"
+              >
+                {t("nav.signOut")}
+              </button>
             ) : (
               <>
                 <Link

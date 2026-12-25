@@ -1,8 +1,10 @@
 """User business logic service."""
 
 import logging
+from dataclasses import dataclass
 from uuid import UUID
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlmodel import Session, select
 
 from api.auth.password import hash_password, verify_password
@@ -20,6 +22,22 @@ logger = logging.getLogger("api.service.user")
 _DUMMY_PASSWORD_HASH = hash_password("not-a-real-password-timing-equalizer")
 
 
+class PhotoKeyUnconfirmedError(Exception):
+    """Raised when a photo key commit failed and the row cannot be read back."""
+
+
+@dataclass(frozen=True, slots=True)
+class PhotoReplacement:
+    """What a change of an account's photo key did.
+
+    :param user: The account with the new key, detached from the session.
+    :param previous_key: Key the row held just before the change, or None.
+    """
+
+    user: User
+    previous_key: str | None
+
+
 class UserService(BaseService):
     """Service for user-related operations."""
 
@@ -35,10 +53,24 @@ class UserService(BaseService):
     def _invalidate_cache(self, user_id: UUID) -> None:
         """Drop the cached snapshot for ``user_id`` when a cache is configured.
 
+        The change is committed by then, and the cache can wait for Redis, so the connection is
+        released first. That detaches what the session has loaded.
+
         :param user_id: ID of the user whose cached snapshot should be dropped.
         """
         if self._user_cache is not None:
+            self.release_connection()
             self._user_cache.invalidate(user_id)
+
+    def _lock_user(self, user_id: UUID, *, key_share: bool) -> User | None:
+        """Lock the account's row (``key_share``: FOR NO KEY UPDATE) and read it again."""
+        statement = (
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update(key_share=key_share)
+            .execution_options(populate_existing=True)
+        )
+        return self._session.exec(statement).first()
 
     def create_user(
         self,
@@ -112,12 +144,18 @@ class UserService(BaseService):
     def authenticate(self, email: str, password: str) -> User:
         """Authenticate user with email and password.
 
+        The connection is released once the account is read: the password check is slow, and
+        the sign-in asks Redis next, whatever the outcome.
+
         :param email: User email
         :param password: Plain text password
-        :return: Authenticated User
+        :return: Authenticated User, detached from the session
         :raises InvalidCredentialsError: If email not found or password incorrect
         """
-        user = self.get_by_email(email)
+        try:
+            user = self.get_by_email(email)
+        finally:
+            self.release_connection()
         if not user:
             # Run a bcrypt verification anyway so a missing account is indistinguishable
             # from a wrong password by response time (no user-enumeration oracle).
@@ -201,7 +239,7 @@ class UserService(BaseService):
 
     def delete_user(
         self, user: User, calculation_service: CalculationService | None = None
-    ) -> None:
+    ) -> str | None:
         """Delete user account.
 
         The user's opinions go with the account (FK cascade). When a calculation service is
@@ -212,8 +250,13 @@ class UserService(BaseService):
         its project first, cannot deadlock with this one. A project deleted in the meantime
         cannot be locked and is left out, so the account deletion goes through.
 
-        :param user: User to delete
+        The account's row is then locked and read again, so a photo change under way commits
+        first and its key is the one returned. A row that is already gone ends the call.
+
+        :param user: User to delete; only its id is read, so it may be detached
         :param calculation_service: Recalculates results of projects that lose an opinion
+        :return: Photo key the row held when it was removed, or None when it held none or
+            was already gone
         """
         user_id = user.id
         project_ids: list[UUID] = []
@@ -227,7 +270,13 @@ class UserService(BaseService):
                 if calculation_service.lock_project(project_id)
             ]
 
-        self._session.delete(user)
+        row = self._lock_user(user_id, key_share=False)
+        if row is None:
+            self._session.rollback()
+            return None
+        photo_key = row.photo_url
+
+        self._session.delete(row)
         self._session.flush()
         if calculation_service is not None:
             for project_id in project_ids:
@@ -238,15 +287,83 @@ class UserService(BaseService):
             "User deleted",
             extra={"event": "user_deleted", "user_id": str(user_id)},
         )
+        return photo_key
 
-    def update_photo_url(self, user: User, photo_key: str | None) -> User:
-        """Update the user's stored profile photo key.
+    def _commit_went_through(
+        self,
+        user_id: UUID,
+        photo_key: str | None,
+        previous_key: str | None,
+        commit_error: SQLAlchemyError,
+    ) -> bool:
+        """Say whether the row shows the change of a failed commit (a gone row: a removal does).
 
-        :param user: User to update
-        :param photo_key: New storage object key, or None to remove the photo
-        :return: Updated User instance
+        The row is read under the lock, because the server can still be applying a commit
+        whose connection was lost: an unlocked read would show the old key.
+
+        :raises PhotoKeyUnconfirmedError: If the database cannot answer
         """
+        try:
+            self._session.close()
+            row = self._lock_user(user_id, key_share=True)
+            written = (row.photo_url if row else None) == photo_key
+            self._session.close()
+        except SQLAlchemyError:
+            logger.exception(
+                "Photo key could not be confirmed",
+                extra={
+                    "event": "photo_key_unconfirmed",
+                    "user_id": str(user_id),
+                    "key": photo_key,
+                    "previous_key": previous_key,
+                },
+            )
+            raise PhotoKeyUnconfirmedError from commit_error
+        if written:
+            logger.warning(
+                "Photo key was written although the commit raised",
+                extra={"event": "photo_key_commit_doubtful", "user_id": str(user_id)},
+                exc_info=commit_error,
+            )
+        return written
+
+    def replace_photo_key(
+        self, user_id: UUID, photo_key: str | None, *, expected_key: str | None = None
+    ) -> PhotoReplacement | None:
+        """Put a new photo key on the account and say which key it replaced.
+
+        The row is locked and read again first, so two requests of one account take turns.
+        The caller deletes ``previous_key``, the key that was really replaced: the one the
+        request saw at its start is stale if another upload or removal committed while this
+        one waited for the storage. The returned user is detached before the commit, so it
+        stays readable whatever happens to the row afterwards.
+
+        A commit can go through and still raise, so after such an error the row is read back:
+        the change counts as made when the row shows it.
+
+        :param user_id: User UUID
+        :param photo_key: New storage object key, or None to remove the photo
+        :param expected_key: For a caller that replaces one particular photo: the change is made
+            only while the row still holds this key
+        :return: The account and the replaced key, or None when the account no longer exists or
+            holds another key than ``expected_key``
+        :raises SQLAlchemyError: If the change was not made
+        :raises PhotoKeyUnconfirmedError: If the commit raised and the row cannot be read
+        """
+        # NO KEY UPDATE, so that inserts which reference the user are not blocked.
+        user = self._lock_user(user_id, key_share=True)
+        if user is None or (expected_key is not None and user.photo_url != expected_key):
+            self._session.rollback()
+            return None
+        previous_key = user.photo_url
         user.photo_url = photo_key
-        saved = self._save_and_refresh(user)
-        self._invalidate_cache(saved.id)
-        return saved
+        self._session.flush()
+        self._session.expunge(user)
+        try:
+            self._session.commit()
+        except SQLAlchemyError as error:
+            if not self._commit_went_through(user_id, photo_key, previous_key, error):
+                raise
+        finally:
+            self._invalidate_cache(user_id)
+        return PhotoReplacement(user=user, previous_key=previous_key)

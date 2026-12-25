@@ -21,6 +21,7 @@ import { readAllProjects } from "@/lib/all-projects";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
 import { logger } from "@/lib/logger";
+import { fullName } from "@/lib/names";
 import type { Member, ProjectDisposition, ProjectWithRole } from "@/types/api";
 
 const DELETE_VALUE = "delete";
@@ -38,7 +39,8 @@ interface DeleteAccountDialogProps {
  * deleted, or transferred to another member (GDPR Art. 17 right to erasure), and the
  * current password confirms the request, as it does for a password change. Every opening
  * starts from the default choices and an empty password. Enter in the password field
- * submits the form.
+ * submits the form. A deletion that is sent cannot be taken back, so the dialog stays open
+ * until its answer.
  */
 export function DeleteAccountDialog({
   open,
@@ -55,17 +57,21 @@ export function DeleteAccountDialog({
   const [choices, setChoices] = useState<Record<string, string>>({});
   const [password, setPassword] = useState("");
   const passwordHintId = useId();
+  const projectNameId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
 
-  const loadOwnedProjects = useCallback(async () => {
+  // The signal ends the load: whatever it still brings belongs to an opening that is over.
+  const loadOwnedProjects = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
     setLoadError(false);
     setFailedMessage(null);
     // A choice made earlier can name a member who has since left, so each opening starts clean.
     setChoices({});
+    setOwnedProjects([]);
     try {
       const projects = await readAllProjects();
+      if (signal.aborted) return;
       const owned = projects.filter((p) => p.role === "admin");
       const entries = await Promise.all(
         owned.map(async (p) => {
@@ -78,14 +84,15 @@ export function DeleteAccountDialog({
           ] as const;
         })
       );
+      if (signal.aborted) return;
       setOwnedProjects(owned);
       setMembersByProject(Object.fromEntries(entries));
     } catch (err) {
+      if (signal.aborted) return;
       logger.error("Failed to load owned projects for deletion", { error: String(err) });
       setLoadError(true);
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   }, [currentUserId]);
 
   useEffect(() => {
@@ -93,9 +100,11 @@ export function DeleteAccountDialog({
       // The password does not outlive the opening: the page keeps this dialog mounted.
       // eslint-disable-next-line react-hooks/set-state-in-effect -- clear the password on close, load projects on open
       setPassword("");
-      return;
+      return undefined;
     }
-    loadOwnedProjects();
+    const opening = new AbortController();
+    void loadOwnedProjects(opening.signal);
+    return () => opening.abort();
   }, [open, loadOwnedProjects]);
 
   const choiceFor = (id: string) => choices[id] ?? DELETE_VALUE;
@@ -133,11 +142,11 @@ export function DeleteAccountDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open={open} onOpenChange={submitting ? undefined : onOpenChange}>
+      <DialogContent closeDisabled={submitting} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
-            <AlertTriangle className="h-5 w-5" />
+            <AlertTriangle className="icon-md" />
             {t("deleteModal.title")}
           </DialogTitle>
           <DialogDescription className="text-muted-foreground">
@@ -152,7 +161,7 @@ export function DeleteAccountDialog({
                 className="flex justify-center py-6"
                 aria-label={tCommon("a11y.loading")}
               >
-                <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+                <Loader2 className="icon-md animate-spin text-muted-foreground" />
               </output>
             ) : (
               <>
@@ -163,12 +172,18 @@ export function DeleteAccountDialog({
                         key={p.id}
                         className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                       >
-                        <span className="text-sm font-medium truncate">{p.name}</span>
+                        <span id={`${projectNameId}-${p.id}`} className="text-sm font-medium wrap-anywhere">
+                          {p.name}
+                        </span>
                         <Select
                           value={choiceFor(p.id)}
                           onValueChange={(v) => setChoices((c) => ({ ...c, [p.id]: v }))}
+                          disabled={submitting}
                         >
-                          <SelectTrigger className="w-full sm:w-56 sm:shrink-0">
+                          <SelectTrigger
+                            aria-labelledby={`${projectNameId}-${p.id}`}
+                            className="w-full sm:w-56 sm:shrink-0"
+                          >
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
@@ -178,7 +193,7 @@ export function DeleteAccountDialog({
                             {(membersByProject[p.id] ?? []).map((m) => (
                               <SelectItem key={m.user_id} value={`${TRANSFER_PREFIX}${m.user_id}`}>
                                 {t("deleteAccount.transferTo", {
-                                  name: `${m.first_name} ${m.last_name ?? ""}`.trim(),
+                                  name: fullName(m.first_name, m.last_name),
                                 })}
                               </SelectItem>
                             ))}

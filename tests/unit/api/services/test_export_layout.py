@@ -5,8 +5,10 @@ answer, and the mean and median are how it was reached. A report that lists all
 three as identical table rows tells the reader nothing about which is which.
 """
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
 
 import pytest
 
@@ -25,6 +27,8 @@ from api.services.export.renderers import (
 from api.services.export.theme import ReportTheme, get_palette
 from src.interpreters.agreement_level import AgreementLevel
 
+_LOCALES = Path(__file__).parents[4] / "frontend" / "src" / "i18n" / "locales"
+
 
 def _data(agreement: AgreementLevel = AgreementLevel.HIGH) -> ResultExportData:
     """Build a result carrying a given agreement reading."""
@@ -42,7 +46,6 @@ def _data(agreement: AgreementLevel = AgreementLevel.HIGH) -> ResultExportData:
         median=FuzzyTriple(12.0, 15.0, 18.0),
         agreement=agreement,
         likert_value=None,
-        likert_decision=None,
         opinions=(OpinionRow("Jan Novak", "Head", 10.0, 14.0, 18.0),),
     )
 
@@ -104,21 +107,22 @@ class TestAgreementBadge:
         assert badge is not None, "the compromise card has no badge"
         assert _badge_fill(badge) is getattr(palette, field)
 
+    @pytest.mark.parametrize("level", list(AgreementLevel))
     @pytest.mark.parametrize("lang", list(ReportLang))
-    def test_the_badge_uses_the_wording_of_the_card_on_the_page(self, lang: ReportLang):
+    def test_the_badge_uses_the_wording_of_the_card_on_the_page(
+        self, lang: ReportLang, level: AgreementLevel
+    ):
         """The report's badge reads "High Confidence", as the card badge on the page does."""
-        # GIVEN the labels for one language
-        labels = get_labels(lang)
+        # GIVEN the page's own text for one language and level
+        texts = json.loads((_LOCALES / lang.value / "projects.json").read_text(encoding="utf-8"))
         renderer = PdfResultRenderer(get_palette(ReportTheme.LIGHT))
 
         # WHEN the badge is found
-        badge = _find_badge(renderer._story(_data(AgreementLevel.HIGH), labels))
+        badge = _find_badge(renderer._story(_data(level), get_labels(lang)))
 
-        # THEN it spells the level and the word the card uses
+        # THEN it says exactly that
         assert badge is not None
-        text = badge._cellvalues[0][0].text
-        assert labels.confidence_levels["high"] in text
-        assert labels.confidence in text
+        assert badge._cellvalues[0][0].text == texts["detail"]["confidenceLevel"][level.value]
 
 
 class TestNothingOverflowsThePage:

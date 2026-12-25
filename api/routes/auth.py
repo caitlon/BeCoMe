@@ -5,7 +5,7 @@ by centralized middleware, routes focus on business logic only.
 """
 
 import logging
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -33,6 +33,7 @@ from api.auth.jwt import (
     TokenPayload,
     create_token_pair,
     decode_refresh_token,
+    ending_earlier_sessions,
     refresh_token_ttl_seconds,
     revoke_token,
 )
@@ -101,6 +102,7 @@ from api.schemas.auth import (
     VerifyEmailRequest,
 )
 from api.schemas.validators import UNENCODABLE_TEXT, validate_encodable
+from api.services.base import BaseService
 from api.services.email.base import EmailSender
 from api.services.email.exceptions import EmailSendError
 from api.services.email_policy import EmailAddressPolicy
@@ -183,6 +185,29 @@ def _may_mail(throttle: EmailSendThrottle, email: str, *, created: bool) -> bool
     return throttle.allow(email)
 
 
+async def _run_and_release[**P, T](
+    service: BaseService, work: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -> T:
+    """Run database work in a worker thread and give the connection back in the same call.
+
+    A release in a second call needs a worker thread again. When requests that wait for a
+    connection hold every thread, that call cannot start, and neither side gets further.
+
+    :param service: A service on the request's session.
+    :param work: What to run. It commits its own writes, and the objects it returns are
+        detached, so they are read with the columns they have.
+    :return: What ``work`` returns.
+    """
+
+    def run() -> T:
+        try:
+            return work(*args, **kwargs)
+        finally:
+            service.release_connection()
+
+    return await run_in_threadpool(run)
+
+
 async def _send_quietly(send: Awaitable[None], event: str) -> None:
     """Await a transactional send and swallow a provider failure.
 
@@ -190,6 +215,8 @@ async def _send_quietly(send: Awaitable[None], event: str) -> None:
     not an email went out. Letting a provider error through would undo that: the caller
     would learn that a send was attempted, and therefore that the address has an
     account.
+
+    The send can take seconds, so the caller has given its connection back.
 
     :param send: The pending send coroutine.
     :param event: Structured log event name to record on failure.
@@ -257,7 +284,8 @@ async def register(
     # Blocking work (bcrypt plus the account write), so it runs in a worker thread
     # rather than freezing every other request on this worker for a few hundred ms.
     # The session is handed to that thread and back sequentially, never shared.
-    result = await run_in_threadpool(
+    result = await _run_and_release(
+        verification,
         registration.register,
         email=data.email,
         password=data.password,
@@ -274,7 +302,12 @@ async def register(
     # both the wrong message and a second charge against the same budget.
     if result.user is not None:
         if _may_mail(throttle, data.email, created=result.created):
-            verify_url = verification.create_verification_url(result.user, result.credentials)
+            verify_url = await _run_and_release(
+                verification,
+                verification.create_verification_url,
+                result.user,
+                result.credentials,
+            )
             await _send_quietly(
                 email_service.send_email_verification(
                     to_email=data.email, verify_url=verify_url, language=language
@@ -375,6 +408,7 @@ def login(
     """
     if not throttle.reserve(form_data.username):
         raise LoginThrottledError
+    issued_at = datetime.now(UTC)
     try:
         user = service.authenticate(form_data.username, form_data.password)
     except InvalidCredentialsError:
@@ -394,7 +428,7 @@ def login(
         log_login_blocked_unverified(user.id, request)
         raise EmailNotVerifiedError
     throttle.reset(form_data.username)
-    token_pair = create_token_pair(user.id)
+    token_pair = create_token_pair(user.id, issued_at=issued_at)
     store.start_session(token_pair.sid, token_pair.jti, refresh_token_ttl_seconds())
     tokens = _session_answer(response, token_pair)
     answer = LoginResponse(**tokens.model_dump(), user=UserResponse.from_user(user))
@@ -500,37 +534,34 @@ def verify_email(
     # account that is already verified, which is what keeps this endpoint from being
     # able to lock a live account out of its own login.
     pending = service.resolve_pending_activation(data.token)
-    if not throttle.reserve(pending.record.token_hash):
+    # Read now: the activation expires the token's row, and the session is closed by then.
+    token_hash, email = pending.record.token_hash, pending.email
+    service.release_connection()
+    if not throttle.reserve(token_hash):
         raise LoginThrottledError
     try:
         user = service.activate(pending, data.password)
     except VerificationPasswordMismatchError:
-        throttle.confirm_failure(pending.record.token_hash)
-        login_throttle.record_failure(pending.email)
+        throttle.confirm_failure(token_hash)
+        login_throttle.record_failure(email)
         log_verification_password_mismatch(pending.user_id, request)
         raise
     except Exception:
         # An error is not a failed guess, so it must not spend the budget.
-        throttle.release(pending.record.token_hash)
+        throttle.release(token_hash)
         raise
-    # Captured immediately, before anything else touches the session: seed_for's own
-    # commit expires every attribute on `user`, and a later commit inside the seeding
-    # path (recalculate) can fail and leave the session needing rollback. At that point
-    # reading an expired attribute would raise PendingRollbackError instead of
-    # returning a value. Everything below reads this plain value instead of `user`.
-    user_id = user.id
-    throttle.reset(pending.record.token_hash)
+    throttle.reset(token_hash)
     # And the login counter this endpoint's own mismatches spent from, or a user who
     # fumbled the password a few times would be told their address is confirmed and
     # then locked out of the sign-in that follows.
-    login_throttle.reset(pending.email)
+    login_throttle.reset(email)
 
     # Demo content, and nothing more: an account that could not be logged into because
     # its example project failed to write would be a far worse outcome than an account
     # without one. Broad except on purpose, for the same reasoning _send_quietly applies
     # to the mail this endpoint's siblings send.
     try:
-        example_projects.seed_for(user_id, data.language)
+        example_projects.seed_for(user.id, data.language)
     except Exception:
         # A failed commit inside the seeding path leaves the session needing rollback.
         # Clearing that here keeps the session usable for the rest of the request
@@ -538,11 +569,11 @@ def verify_email(
         example_projects.session.rollback()
         logger.warning(
             "Example project seeding failed",
-            extra={"event": "example_project_seed_failed", "user_id": str(user_id)},
+            extra={"event": "example_project_seed_failed", "user_id": str(user.id)},
             exc_info=True,
         )
 
-    log_email_verified(user_id, request)
+    log_email_verified(user.id, request)
     return {"detail": _VERIFICATION_COMPLETE}
 
 
@@ -592,9 +623,11 @@ async def resend_verification(
     # not consume that address's budget: it takes no authentication to name someone
     # else's address here, and a spent budget silently suppresses the mail a genuine
     # signup depends on.
-    pending = service.find_unverified_account(data.email)
+    pending = await _run_and_release(service, service.find_unverified_account, data.email)
     if pending is not None and throttle.allow(data.email):
-        verify_url = service.create_resend_url(pending, hashed_password)
+        verify_url = await _run_and_release(
+            service, service.create_resend_url, pending, hashed_password
+        )
         await _send_quietly(
             email_service.send_email_verification(
                 to_email=data.email, verify_url=verify_url, language=language
@@ -659,7 +692,9 @@ def refresh_token(
         # pair in the same session. If the presented token is not the current one it
         # is a reused (already-rotated) token: revoke the whole family so a stolen
         # token cannot keep rotating, and return the same opaque 401.
-        token_pair = create_token_pair(payload.user_id, sid=payload.sid)
+        token_pair = create_token_pair(
+            payload.user_id, sid=payload.sid, issued_at=payload.issued_at
+        )
         if not store.rotate_session(payload.sid, payload.jti, token_pair.jti, ttl):
             store.revoke_session(payload.sid, ttl)
             logger.warning(
@@ -672,7 +707,7 @@ def refresh_token(
     # Legacy refresh token minted before sessions existed: revoke it and migrate to
     # the session model by starting a fresh family.
     revoke_token(payload.jti, store)
-    token_pair = create_token_pair(payload.user_id)
+    token_pair = create_token_pair(payload.user_id, issued_at=payload.issued_at)
     store.start_session(token_pair.sid, token_pair.jti, ttl)
     return _session_answer(response, token_pair)
 
@@ -739,7 +774,8 @@ async def forgot_password(
     # rotating IPs past the per-IP limiter. The response is unchanged whether or not a
     # send happens, preserving the anti-enumeration guarantee.
     if throttle.allow(data.email):
-        reset_url = service.create_reset_token(data.email)
+        # It can wait for another transaction of the account, so it runs off the event loop.
+        reset_url = await _run_and_release(service, service.create_reset_token, data.email)
         if reset_url is not None:
             await _send_quietly(
                 email_service.send_password_reset(
@@ -794,8 +830,9 @@ def reset_password(
     # issued before the reset stays valid. Presenting a valid token already proves
     # takeover capability, so revoking before the write concedes nothing.
     user = service.resolve_valid_token(data.token)
-    store.set_user_valid_after(user.id, datetime.now(UTC))
-    service.reset_password(data.token, data.new_password)
+    service.release_connection()
+    with ending_earlier_sessions(user.id, store):
+        service.reset_password(data.token, data.new_password, user)
 
     # A login lockout is writable by anyone who merely knows the address, and it would
     # otherwise survive its owner proving control of the mailbox and choosing a new

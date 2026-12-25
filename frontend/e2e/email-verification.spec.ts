@@ -1,4 +1,4 @@
-import { test, expect } from './fixtures/base';
+import { test, expect } from '@playwright/test';
 import {
   TEST_PASSWORD,
   activationLinkFor,
@@ -31,8 +31,8 @@ test.describe('Email verification', () => {
     );
     await submitRegistration(page, email);
 
-    // The base fixture pins the interface to English, so that is what must leave the
-    // browser. allHeaders() reads what went over the wire, not what the script set.
+    // The config's storage state pins the interface to English, so that is what must leave
+    // the browser. allHeaders() reads what went over the wire, not what the script set.
     const request = await registerRequest;
     expect((await request.allHeaders())['accept-language']).toBe('en');
   });

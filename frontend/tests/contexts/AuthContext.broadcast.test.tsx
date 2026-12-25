@@ -1,16 +1,14 @@
-import { ReactNode } from 'react'
-import { renderHook, act, waitFor } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { I18nextProvider } from 'react-i18next'
-import { AuthProvider, useAuth, registerSignOutListener } from '@/contexts/AuthContext'
+import { useAuth, registerSignOutListener } from '@/contexts/AuthContext'
 import { useToast } from '@/hooks/use-toast'
 import { api } from '@/lib/api'
 import { ForbiddenError, NetworkError, RateLimitError, ServerError, UnauthorizedError } from '@/lib/errors'
 import { isReloadHeld } from '@/lib/reload-hold'
-import i18n from '@/i18n'
 import type { User } from '@/types/api'
 import { createUser } from '@tests/factories/user'
+import { AUTH_CHANNEL, mountTab, otherTab } from '@tests/support/auth-tab'
+import { deferred } from '@tests/support/deferred'
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel'
 
 vi.mock('@/lib/api', () => ({
@@ -19,44 +17,11 @@ vi.mock('@/lib/api', () => ({
     login: vi.fn(),
     logout: vi.fn(),
     setOnSessionExpired: vi.fn(),
+    sessionChanged: vi.fn(),
   },
 }))
 
-const CHANNEL = 'become-auth'
-
-// One "tab" is one AuthProvider with a query cache of its own, as in a real browser.
-function mountTab() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={queryClient}>
-      <I18nextProvider i18n={i18n}>
-        <AuthProvider>{children}</AuthProvider>
-      </I18nextProvider>
-    </QueryClientProvider>
-  )
-  const view = renderHook(() => ({ auth: useAuth(), toasts: useToast().toasts }), { wrapper })
-  return { ...view, queryClient }
-}
-
-// A request the test settles by hand, to put two probes in flight at once.
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  let reject!: (reason: unknown) => void
-  const promise = new Promise<T>((res, rej) => {
-    resolve = res
-    reject = rej
-  })
-  return { promise, resolve, reject }
-}
-
-// A bare channel standing in for another tab: what it posts reaches the tab under test, and
-// what the tab posts lands in `received`.
-function otherTab() {
-  const channel = new FakeBroadcastChannel(CHANNEL)
-  const received: unknown[] = []
-  channel.onmessage = (event) => received.push(event.data)
-  return { channel, received }
-}
+const useAuthAndToasts = () => ({ auth: useAuth(), toasts: useToast().toasts })
 
 describe('AuthContext across tabs', () => {
   const unsubscribers: Array<() => void> = []
@@ -75,7 +40,7 @@ describe('AuthContext across tabs', () => {
 
   async function signedInTab() {
     vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
-    const tab = mountTab()
+    const tab = mountTab(useAuthAndToasts)
     await waitFor(() => expect(tab.result.current.auth.isAuthenticated).toBe(true))
     return tab
   }
@@ -104,8 +69,9 @@ describe('AuthContext across tabs', () => {
       expect(other.received).toEqual([{ type: 'signed-out' }])
     })
 
-    it('posts signed-out when the session expires and the check of it is refused', async () => {
+    it('posts signed-out and clears the query cache when the session expires and the check of it is refused', async () => {
       const tab = await signedInTab()
+      tab.queryClient.setQueryData(['projects'], [{ id: 'p1' }])
       const other = otherTab()
       const onSessionExpired = vi.mocked(api.setOnSessionExpired).mock.lastCall![0]
       vi.mocked(api.getCurrentUser).mockRejectedValueOnce(new UnauthorizedError())
@@ -115,6 +81,7 @@ describe('AuthContext across tabs', () => {
       })
 
       expect(tab.result.current.auth.status).toBe('unauthenticated')
+      expect(tab.queryClient.getQueryData(['projects'])).toBeUndefined()
       expect(other.received).toEqual([{ type: 'signed-out' }])
     })
 
@@ -218,7 +185,7 @@ describe('AuthContext across tabs', () => {
 
     it('posts nothing when the session expires in a tab that holds no user', async () => {
       vi.mocked(api.getCurrentUser).mockRejectedValue(new UnauthorizedError())
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       await waitFor(() => expect(tab.result.current.auth.status).toBe('unauthenticated'))
       const other = otherTab()
       const onSessionExpired = vi.mocked(api.setOnSessionExpired).mock.lastCall![0]
@@ -234,8 +201,9 @@ describe('AuthContext across tabs', () => {
     it.each([
       ['401', () => new UnauthorizedError()],
       ['403', () => new ForbiddenError('nope')],
-    ])('posts signed-out when a probe of a signed-in tab is refused with %s', async (_label, makeError) => {
+    ])('posts signed-out and clears the query cache when a probe of a signed-in tab is refused with %s', async (_label, makeError) => {
       const tab = await signedInTab()
+      tab.queryClient.setQueryData(['projects'], [{ id: 'p1' }])
       const other = otherTab()
       vi.mocked(api.getCurrentUser).mockRejectedValueOnce(makeError())
 
@@ -244,6 +212,7 @@ describe('AuthContext across tabs', () => {
       })
 
       expect(tab.result.current.auth.status).toBe('unauthenticated')
+      expect(tab.queryClient.getQueryData(['projects'])).toBeUndefined()
       expect(other.received).toEqual([{ type: 'signed-out' }])
     })
 
@@ -264,32 +233,10 @@ describe('AuthContext across tabs', () => {
       vi.mocked(api.getCurrentUser).mockRejectedValue(new UnauthorizedError())
       const other = otherTab()
 
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       await waitFor(() => expect(tab.result.current.auth.status).toBe('unauthenticated'))
 
       expect(other.received).toEqual([])
-    })
-
-    it('posts signed-in after a successful login, and nothing after a refused one', async () => {
-      vi.mocked(api.getCurrentUser).mockRejectedValue(new UnauthorizedError())
-      const tab = mountTab()
-      await waitFor(() => expect(tab.result.current.auth.status).toBe('unauthenticated'))
-      const other = otherTab()
-
-      vi.mocked(api.login).mockRejectedValueOnce(new Error('Invalid credentials'))
-      await act(async () => {
-        await tab.result.current.auth.login('a@example.com', 'wrong').catch(() => undefined)
-      })
-      expect(other.received).toEqual([])
-
-      vi.mocked(api.login).mockResolvedValue({ access_token: 't', token_type: 'bearer' })
-      vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
-      await act(async () => {
-        await tab.result.current.auth.login('a@example.com', 'pw')
-      })
-
-      expect(other.received).toEqual([{ type: 'signed-in' }])
-      expect(tab.result.current.auth.isAuthenticated).toBe(true)
     })
 
     it('puts only a type in a message, never the user, an email or a token', async () => {
@@ -310,19 +257,19 @@ describe('AuthContext across tabs', () => {
 
     it('closes its channel when the provider unmounts', async () => {
       const tab = await signedInTab()
-      expect(FakeBroadcastChannel.openCount(CHANNEL)).toBe(1)
+      expect(FakeBroadcastChannel.openCount(AUTH_CHANNEL)).toBe(1)
 
       tab.unmount()
 
-      expect(FakeBroadcastChannel.openCount(CHANNEL)).toBe(0)
+      expect(FakeBroadcastChannel.openCount(AUTH_CHANNEL)).toBe(0)
     })
   })
 
   describe('receiving', () => {
     it('signs a second tab out when the first one logs out, with no request of its own', async () => {
       vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
-      const first = mountTab()
-      const second = mountTab()
+      const first = mountTab(useAuthAndToasts)
+      const second = mountTab(useAuthAndToasts)
       await waitFor(() => {
         expect(first.result.current.auth.isAuthenticated).toBe(true)
         expect(second.result.current.auth.isAuthenticated).toBe(true)
@@ -391,7 +338,7 @@ describe('AuthContext across tabs', () => {
 
     it('does nothing harmful when a tab that is already signed out hears signed-out', async () => {
       vi.mocked(api.getCurrentUser).mockRejectedValue(new UnauthorizedError())
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       await waitFor(() => expect(tab.result.current.auth.status).toBe('unauthenticated'))
       vi.mocked(api.getCurrentUser).mockClear()
 
@@ -407,7 +354,7 @@ describe('AuthContext across tabs', () => {
 
     it('re-reads the session when another tab signs in, and posts nothing back', async () => {
       vi.mocked(api.getCurrentUser).mockRejectedValue(new UnauthorizedError())
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       await waitFor(() => expect(tab.result.current.auth.status).toBe('unauthenticated'))
       vi.mocked(api.getCurrentUser).mockClear()
       vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '2' }))
@@ -438,8 +385,8 @@ describe('AuthContext across tabs', () => {
 
     it('follows a sign-in in a second tab through the real login of that tab', async () => {
       vi.mocked(api.getCurrentUser).mockRejectedValue(new UnauthorizedError())
-      const first = mountTab()
-      const second = mountTab()
+      const first = mountTab(useAuthAndToasts)
+      const second = mountTab(useAuthAndToasts)
       await waitFor(() => {
         expect(first.result.current.auth.status).toBe('unauthenticated')
         expect(second.result.current.auth.status).toBe('unauthenticated')
@@ -481,43 +428,11 @@ describe('AuthContext across tabs', () => {
     })
   })
 
-  describe('losing the session without a logout', () => {
-    it('clears the query cache when the session expires in a tab that held a user', async () => {
-      const tab = await signedInTab()
-      tab.queryClient.setQueryData(['projects'], [{ id: 'p1' }])
-      const onSessionExpired = vi.mocked(api.setOnSessionExpired).mock.lastCall![0]
-      vi.mocked(api.getCurrentUser).mockRejectedValueOnce(new UnauthorizedError())
-
-      await act(async () => {
-        onSessionExpired?.()
-      })
-
-      expect(tab.result.current.auth.status).toBe('unauthenticated')
-      expect(tab.queryClient.getQueryData(['projects'])).toBeUndefined()
-    })
-
-    it.each([
-      ['401', () => new UnauthorizedError()],
-      ['403', () => new ForbiddenError('nope')],
-    ])('clears the query cache when a probe is refused with %s in a tab that held a user', async (_label, makeError) => {
-      const tab = await signedInTab()
-      tab.queryClient.setQueryData(['projects'], [{ id: 'p1' }])
-      vi.mocked(api.getCurrentUser).mockRejectedValueOnce(makeError())
-
-      await act(async () => {
-        await tab.result.current.auth.refreshUser()
-      })
-
-      expect(tab.result.current.auth.status).toBe('unauthenticated')
-      expect(tab.queryClient.getQueryData(['projects'])).toBeUndefined()
-    })
-  })
-
   describe('overlapping probes', () => {
     it('keeps a tab signed in when its anonymous mount probe is refused after a signed-in probe succeeded', async () => {
       const mountProbe = deferred<User>()
       vi.mocked(api.getCurrentUser).mockReturnValueOnce(mountProbe.promise)
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       const other = otherTab()
       vi.mocked(api.getCurrentUser).mockResolvedValueOnce(createUser({ id: '1' }))
 
@@ -538,7 +453,7 @@ describe('AuthContext across tabs', () => {
     it('keeps a tab signed in when its mount probe is refused after its own login', async () => {
       const mountProbe = deferred<User>()
       vi.mocked(api.getCurrentUser).mockReturnValueOnce(mountProbe.promise)
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       const other = otherTab()
       vi.mocked(api.login).mockResolvedValue({ access_token: 't', token_type: 'bearer' })
       vi.mocked(api.getCurrentUser).mockResolvedValueOnce(createUser({ id: '1' }))
@@ -580,7 +495,7 @@ describe('AuthContext across tabs', () => {
     ])('settles to %s, not loading, when a login is refused while a mount probe is in flight', async (status, answer, isAuthenticated) => {
       const mountProbe = deferred<User>()
       vi.mocked(api.getCurrentUser).mockReturnValueOnce(mountProbe.promise)
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       const other = otherTab()
       let reloadHeld = false
       vi.mocked(api.getCurrentUser).mockImplementationOnce(async () => {
@@ -607,7 +522,7 @@ describe('AuthContext across tabs', () => {
     it('makes no extra request when a login is refused and the probe in flight was already stale', async () => {
       const mountProbe = deferred<User>()
       vi.mocked(api.getCurrentUser).mockReturnValueOnce(mountProbe.promise)
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       act(() => {
         otherTab().channel.postMessage({ type: 'signed-out' })
       })
@@ -624,7 +539,7 @@ describe('AuthContext across tabs', () => {
     it('does not re-probe over a newer event that settled the tab during the refused login', async () => {
       const mountProbe = deferred<User>()
       vi.mocked(api.getCurrentUser).mockReturnValueOnce(mountProbe.promise)
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       const loginRequest = deferred<Awaited<ReturnType<typeof api.login>>>()
       vi.mocked(api.login).mockReturnValueOnce(loginRequest.promise)
       // What a re-probe would find: a session another tab created. Not a Once, which a test
@@ -644,23 +559,6 @@ describe('AuthContext across tabs', () => {
       })
 
       expect(api.getCurrentUser).toHaveBeenCalledTimes(1)
-      expect(tab.result.current.auth.status).toBe('unauthenticated')
-    })
-
-    it('makes no extra request when a login is refused and no probe is in flight', async () => {
-      vi.mocked(api.getCurrentUser).mockRejectedValue(new UnauthorizedError())
-      const tab = mountTab()
-      await waitFor(() => expect(tab.result.current.auth.status).toBe('unauthenticated'))
-      vi.mocked(api.getCurrentUser).mockClear()
-      vi.mocked(api.login).mockRejectedValueOnce(new Error('Invalid credentials'))
-
-      await act(async () => {
-        await expect(tab.result.current.auth.login('a@example.com', 'wrong')).rejects.toThrow(
-          'Invalid credentials'
-        )
-      })
-
-      expect(api.getCurrentUser).not.toHaveBeenCalled()
       expect(tab.result.current.auth.status).toBe('unauthenticated')
     })
 
@@ -761,7 +659,7 @@ describe('AuthContext across tabs', () => {
     it('ignores a probe refused while the login request is out, then ends up signed in', async () => {
       const mountProbe = deferred<User>()
       vi.mocked(api.getCurrentUser).mockReturnValueOnce(mountProbe.promise)
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       const other = otherTab()
       const listener = vi.fn()
       unsubscribers.push(registerSignOutListener(listener))
@@ -842,7 +740,7 @@ describe('AuthContext across tabs', () => {
     async function signInAndOut() {
       vi.mocked(api.login).mockResolvedValue({ access_token: 't', token_type: 'bearer' })
       vi.mocked(api.getCurrentUser).mockResolvedValue(createUser({ id: '1' }))
-      const tab = mountTab()
+      const tab = mountTab(useAuthAndToasts)
       await waitFor(() => expect(tab.result.current.auth.isAuthenticated).toBe(true))
 
       await act(async () => {
@@ -864,7 +762,7 @@ describe('AuthContext across tabs', () => {
 
       await signInAndOut()
 
-      expect(FakeBroadcastChannel.openCount(CHANNEL)).toBe(0)
+      expect(FakeBroadcastChannel.openCount(AUTH_CHANNEL)).toBe(0)
     })
 
     it('signs in and out as it did before when the constructor throws', async () => {
@@ -875,7 +773,7 @@ describe('AuthContext across tabs', () => {
 
       await signInAndOut()
 
-      expect(constructor).toHaveBeenCalledWith(CHANNEL)
+      expect(constructor).toHaveBeenCalledWith(AUTH_CHANNEL)
     })
   })
 })

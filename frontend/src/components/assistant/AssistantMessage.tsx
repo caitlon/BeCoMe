@@ -8,7 +8,11 @@ import type { AnswerChecks } from "@/types/api";
 import { AssistantMarkdown } from "./AssistantMarkdown";
 import { AssistantSources } from "./AssistantSources";
 import { cleanChecks, cleanSources, cleanToolsUsed, sourceAnchorId } from "./message-shape";
-import type { AssistantMessage as AssistantMessageData, AssistantMessageError } from "./useAssistantChat";
+import {
+  isBusy,
+  type AssistantMessage as AssistantMessageData,
+  type AssistantMessageError,
+} from "./useAssistantChat";
 
 // A blinking bar after the last line of text, so the markdown renderer knows nothing about it:
 // the last block, or the last item when that block is a list.
@@ -41,6 +45,8 @@ interface FailureBlockProps {
   readonly projectScoped: boolean;
   /** Announce the block to screen readers; off for a block that was already there. */
   readonly announce?: boolean;
+  /** The wait that a busy answer or a message limit named has passed, so its minutes no longer hold. */
+  readonly waitOver?: boolean;
 }
 
 function NotFoundButtons({ actions }: { readonly actions: NotFoundActions }) {
@@ -60,12 +66,28 @@ function NotFoundButtons({ actions }: { readonly actions: NotFoundActions }) {
   );
 }
 
+/** The wait of a busy answer in whole minutes, or 0 when it is over, unknown or a minute at most. */
+function minutesToName(error: AssistantMessageError | undefined, waitOver: boolean | undefined): number {
+  const seconds = error?.retryAfter;
+  if (waitOver || seconds === undefined || !Number.isFinite(seconds) || seconds <= 60) return 0;
+  return Math.ceil(seconds / 60);
+}
+
 /**
  * The red block of a failed or interrupted turn. The text is chosen by the status code
  * from fixed copy: `error.detail` is whatever the server or the network said, and is
  * never shown.
  */
-function FailureBlock({ cut, hasText, error, onRetry, notFound, projectScoped, announce }: FailureBlockProps) {
+function FailureBlock({
+  cut,
+  hasText,
+  error,
+  onRetry,
+  notFound,
+  projectScoped,
+  announce,
+  waitOver,
+}: FailureBlockProps) {
   const { t } = useTranslation("assistant");
   let title = t("message.errors.generic");
   let hint: string | null = null;
@@ -76,9 +98,13 @@ function FailureBlock({ cut, hasText, error, onRetry, notFound, projectScoped, a
   } else if (error?.code === 429) {
     const seconds = error.retryAfter;
     title =
-      seconds !== undefined && Number.isFinite(seconds) && seconds > 0
+      !waitOver && seconds !== undefined && Number.isFinite(seconds) && seconds > 0
         ? t("message.errors.rateLimited", { minutes: Math.ceil(seconds / 60) })
         : t("message.errors.rateLimitedGeneric");
+  } else if (isBusy(error)) {
+    const minutes = minutesToName(error, waitOver);
+    title = t("message.errors.busy");
+    hint = minutes ? t("message.errors.busyHintMinutes", { minutes }) : t("message.errors.busyHint");
   } else if (error?.code === 503) {
     title = t("message.errors.unavailable");
     hint = t("message.errors.unavailableHint");
@@ -96,7 +122,7 @@ function FailureBlock({ cut, hasText, error, onRetry, notFound, projectScoped, a
       role={announce ? "alert" : undefined}
       className="mt-2 flex items-start gap-2.5 rounded-lg border border-destructive/50 bg-destructive/5 px-3 py-2.5 text-[13px]"
     >
-      <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+      <AlertTriangle className="mt-0.5 icon-sm shrink-0 text-destructive" aria-hidden="true" />
       <div>
         <p className="font-medium">{title}</p>
         {hint && <p className="mt-0.5 text-[12.5px] text-muted-foreground">{hint}</p>}
@@ -158,13 +184,13 @@ function ChecksLines({ checks }: { readonly checks: AnswerChecks }) {
     <>
       {lines.map((line) => (
         <p key={`warning-${line}`} className="mt-2 flex items-start gap-2 text-[12.5px] text-warning">
-          <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <AlertTriangle className="mt-0.5 icon-sm shrink-0" aria-hidden="true" />
           <span className="min-w-0 break-words">{line}</span>
         </p>
       ))}
       {notes.map((note) => (
         <p key={note.key} className="mt-2 flex items-start gap-2 text-[12.5px] text-foreground">
-          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          <Info className="mt-0.5 icon-sm shrink-0" aria-hidden="true" />
           <span>{note.text}</span>
         </p>
       ))}
@@ -178,7 +204,7 @@ function ToolsLine({ tools }: { readonly tools: readonly string[] }) {
 
   return (
     <p className="mt-2 flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
-      <Info className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <Info className="icon-sm shrink-0" aria-hidden="true" />
       <span>{t("message.read", { tools: labels.join(", ") })}</span>
     </p>
   );
@@ -190,9 +216,10 @@ export interface AssistantMessageProps {
   readonly notFound?: NotFoundActions;
   readonly projectScoped: boolean;
   readonly announce?: boolean;
+  readonly waitOver?: boolean;
 }
 
-function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce }: AssistantMessageProps) {
+function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce, waitOver }: AssistantMessageProps) {
   const { t } = useTranslation("assistant");
   const [openN, setOpenN] = useState<number | null>(null);
   // A fresh object per citation click, so citing the row that is already open scrolls again.
@@ -242,7 +269,7 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce }
       )}
       {status === "cancelled" && (
         <p className="mt-1.5 flex items-center gap-1.5 text-xs text-muted-foreground">
-          <OctagonX className="h-3 w-3 shrink-0" aria-hidden="true" />
+          <OctagonX className="icon-sm shrink-0" aria-hidden="true" />
           <span>{t("message.stopped")}</span>
           {hasText && <span>· {t("message.stoppedHint")}</span>}
         </p>
@@ -256,6 +283,7 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce }
           notFound={notFound}
           projectScoped={projectScoped}
           announce={announce}
+          waitOver={waitOver}
         />
       )}
       {checks && <ChecksLines checks={checks} />}
@@ -278,6 +306,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   notFound,
   projectScoped,
   announce,
+  waitOver,
 }: AssistantMessageProps) {
   if (message.role === "user") {
     return (
@@ -293,6 +322,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       notFound={notFound}
       projectScoped={projectScoped}
       announce={announce}
+      waitOver={waitOver}
     />
   );
 });

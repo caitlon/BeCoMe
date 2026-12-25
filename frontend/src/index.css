@@ -45,6 +45,23 @@
   @apply font-display font-normal text-3xl md:text-4xl;
 }
 
+/*
+  Icon scale. Text rows and buttons take the small step, headings and tiles the middle one,
+  empty states and the first screen of a step the large one. The panel of the assistant is narrow
+  and takes one step less. An icon sets no size of its own.
+*/
+@utility icon-sm {
+  @apply size-4;
+}
+
+@utility icon-md {
+  @apply size-5;
+}
+
+@utility icon-lg {
+  @apply size-8;
+}
+
 @theme {
   --font-sans: Inter, system-ui, sans-serif;
   --font-display: Playfair Display, Georgia, serif;
@@ -76,6 +93,9 @@
 
   --color-card: hsl(var(--card));
   --color-card-foreground: hsl(var(--card-foreground));
+
+  --color-inverse: hsl(var(--inverse));
+  --color-inverse-foreground: hsl(var(--inverse-foreground));
 
   --color-success: hsl(var(--success));
   --color-success-foreground: hsl(var(--success-foreground));
@@ -212,6 +232,10 @@
     --primary: 0 0% 0%;
     --primary-foreground: 0 0% 100%;
     
+    /* Inverse: the one band or card of a page that stands out. Black here, a raised grey in the dark theme. */
+    --inverse: 0 0% 0%;
+    --inverse-foreground: 0 0% 100%;
+    
     /* Secondary: Light Gray */
     --secondary: 0 0% 96%;
     --secondary-foreground: 0 0% 10%;
@@ -273,6 +297,9 @@
     
     --primary: 0 0% 100%;
     --primary-foreground: 0 0% 0%;
+    
+    --inverse: 0 0% 15%;
+    --inverse-foreground: 0 0% 98%;
     
     --secondary: 0 0% 15%;
     --secondary-foreground: 0 0% 98%;

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { beforeAll, describe, it, expect } from 'vitest';
 import i18n, { resources } from '@/i18n';
 
 /**
@@ -46,14 +46,16 @@ const otherCriticalAriaKeys = [
 const criticalAriaKeys = [...a11yKeys, ...otherCriticalAriaKeys];
 
 describe('critical aria strings resolve to real translations', () => {
+  beforeAll(() => i18n.loadLanguages('cs'));
+
   it.each(criticalAriaKeys)('%s resolves in English', (key) => {
     const t = i18n.getFixedT('en', 'common');
     expect(t(key)).not.toBe(key);
   });
 
   it.each(criticalAriaKeys)('%s resolves in Czech', (key) => {
-    const t = i18n.getFixedT('cs', 'common');
-    expect(t(key)).not.toBe(key);
+    // Read from the Czech texts alone: `t` would answer a missing key in English.
+    expect(i18n.getResource('cs', 'common', key)).toEqual(expect.any(String));
   });
 
   it('demonstrates the historical aria.loading typo would have failed this check', () => {

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll, onTestFinished } from 'vitest';
 import { useState } from 'react';
 
 // The assistant hooks are chosen when components/assistant is first imported, so the
@@ -9,16 +9,19 @@ vi.hoisted(() => vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true'));
 afterAll(() => {
   vi.unstubAllEnvs();
 });
-import { QueryClient } from '@tanstack/react-query';
+import { onlineManager, QueryClient } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { render } from '@tests/utils';
+import { render, framerMotionMock } from '@tests/utils';
 import ProjectDetail from '@/pages/ProjectDetail';
+import i18n from '@/i18n';
 import { HttpError } from '@/lib/api';
+import { NetworkError } from '@/lib/errors';
 import { queryKeys } from '@/lib/queryKeys';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
+import { reconnect } from '@tests/support/reconnect';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import {
   createProject,
@@ -30,7 +33,7 @@ import {
 } from '@tests/factories/project';
 
 // Use vi.hoisted for mock variables
-const { mockApi, mockToast, mockUser, mockNavigate, mockDownloadBlob } = vi.hoisted(() => ({
+const { mockApi, mockToast, mockNavigate, mockDownloadBlob } = vi.hoisted(() => ({
   mockApi: {
     getProject: vi.fn(),
     getOpinions: vi.fn(),
@@ -48,14 +51,6 @@ const { mockApi, mockToast, mockUser, mockNavigate, mockDownloadBlob } = vi.hois
   },
   mockToast: vi.fn(),
   mockDownloadBlob: vi.fn(),
-  mockUser: {
-    id: 'user-1',
-    email: 'john@example.com',
-    first_name: 'John',
-    last_name: 'Doe',
-    photo_url: null,
-    created_at: '2024-01-01T00:00:00Z',
-  },
   mockNavigate: vi.fn(),
 }));
 
@@ -91,15 +86,9 @@ vi.mock('@/lib/download', () => ({
 }));
 
 // Mock useAuth
-vi.mock('@/contexts/AuthContext', () => ({
-  registerSignOutListener: () => () => {},
-  registerSignInListener: () => () => {},
-  useAuth: () => ({
-    user: mockUser,
-    isLoading: false,
-    isAuthenticated: true,
-  }),
-}));
+vi.mock('@/contexts/AuthContext', async () =>
+  (await import('@tests/utils')).authenticatedAuthMock((await import('@tests/factories/user')).createUser({ id: 'user-1' }))
+);
 
 // Drive the responsive layout deterministically. The page renders a single
 // layout for the active breakpoint, so tests choose desktop (grid + collapsible
@@ -110,33 +99,7 @@ vi.mock('@/hooks/use-media-query', () => ({
   useMediaQuery: () => mediaState.isDesktop,
 }));
 
-// Filter out framer-motion props
-const filterMotionProps = (props: Record<string, unknown>) => {
-  const motionProps = ['initial', 'animate', 'exit', 'variants', 'transition', 'whileHover', 'whileTap', 'whileInView', 'viewport'];
-  const filtered: Record<string, unknown> = {};
-  for (const key of Object.keys(props)) {
-    if (!motionProps.includes(key)) {
-      filtered[key] = props[key];
-    }
-  }
-  return filtered;
-};
-
-// Mock framer-motion
-vi.mock('framer-motion', () => ({
-  motion: {
-    div: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
-      <div {...filterMotionProps(props)}>{children}</div>
-    ),
-    nav: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
-      <nav {...filterMotionProps(props)}>{children}</nav>
-    ),
-    span: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
-      <span {...filterMotionProps(props)}>{children}</span>
-    ),
-  },
-  AnimatePresence: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
-}));
+vi.mock('framer-motion', () => framerMotionMock);
 
 // Reset to the desktop layout before every test; mobile-specific tests opt in.
 beforeEach(() => {
@@ -231,6 +194,57 @@ describe('ProjectDetail', () => {
     render(<ProjectDetail />);
 
     expect(await screen.findByText('This is an example project')).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'en',
+      'Invite Experts',
+      'The example project takes no invitations, so create your own project to invite experts.',
+    ],
+    [
+      'cs',
+      'Pozvat experty',
+      'Do ukázkového projektu nelze nikoho pozvat, experty můžete zvát do vlastního projektu.',
+    ],
+  ])('tells the admin of an example project why nobody can be invited (%s)', async (language, name, reason) => {
+    const user = userEvent.setup();
+    mockApi.getProject.mockResolvedValue(
+      createProjectWithRole({ id: 'project-1', role: 'admin', is_example: true }),
+    );
+    await i18n.changeLanguage(language);
+
+    try {
+      render(<ProjectDetail />);
+
+      const button = await screen.findByRole('button', { name });
+      expect(screen.getByText(reason)).toBeInTheDocument();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAccessibleDescription(reason);
+
+      await user.click(button);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('gives an expert of an example project no reason about inviting', async () => {
+    mockApi.getProject.mockResolvedValue(
+      createProjectWithRole({ id: 'project-1', role: 'expert', is_example: true }),
+    );
+
+    render(<ProjectDetail />);
+
+    expect(await screen.findByText('This is an example project')).toBeInTheDocument();
+    expect(screen.queryByText(/example project takes no invitations/)).not.toBeInTheDocument();
+  });
+
+  it('gives the invite button of an ordinary project no description', async () => {
+    render(<ProjectDetail />);
+
+    const button = await screen.findByRole('button', { name: 'Invite Experts' });
+    expect(button).not.toHaveAttribute('aria-describedby');
   });
 
   it('shows no banner on an ordinary project', async () => {
@@ -732,6 +746,47 @@ describe('ProjectDetail - Opinion Save', () => {
     });
   });
 
+  it('sends a save at once without a network, keeps what was typed and does not send it again', async () => {
+    const user = userEvent.setup();
+    mockApi.createOrUpdateOpinion.mockRejectedValue(new NetworkError('offline'));
+
+    render(<ProjectDetail />);
+
+    const save = await screen.findByRole('button', { name: 'Save Opinion' });
+    const fields = [
+      [screen.getByLabelText('Position'), 'Manager'],
+      [screen.getByLabelText(/lower/i), '20'],
+      [screen.getByLabelText(/peak/i), '50'],
+      [screen.getByLabelText(/upper/i), '80'],
+    ] as const;
+    for (const [input, typed] of fields) {
+      await user.type(input, typed);
+    }
+    const expectTypedValues = () => {
+      for (const [input, typed] of fields) {
+        expect(input).toHaveDisplayValue(typed);
+      }
+    };
+    onlineManager.setOnline(false);
+    onTestFinished(() => onlineManager.setOnline(true));
+
+    await user.click(save);
+
+    await waitFor(() =>
+      expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }))
+    );
+    expect(save).toBeEnabled();
+    expect(mockApi.createOrUpdateOpinion).toHaveBeenCalledTimes(1);
+    expectTypedValues();
+
+    const readsBefore = mockApi.getOpinions.mock.calls.length;
+    await reconnect();
+    await waitFor(() => expect(mockApi.getOpinions.mock.calls.length).toBeGreaterThan(readsBefore));
+
+    expect(mockApi.createOrUpdateOpinion).toHaveBeenCalledTimes(1);
+    expectTypedValues();
+  });
+
   it('shows error toast when save fails with Error', async () => {
     const user = userEvent.setup();
     mockApi.createOrUpdateOpinion.mockRejectedValue(new Error('Network error'));
@@ -952,7 +1007,6 @@ describe('ProjectDetail - Leave Project', () => {
 
     render(<ProjectDetail />);
 
-    const removeSpy = vi.spyOn(QueryClient.prototype, 'removeQueries');
     const invalidateSpy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
 
     const dialog = await openLeaveDialog(user);
@@ -966,9 +1020,7 @@ describe('ProjectDetail - Leave Project', () => {
       expect(mockToast).toHaveBeenCalledWith({ title: 'You left the project' });
       expect(mockNavigate).toHaveBeenCalledWith('/projects');
     });
-    expect(removeSpy).toHaveBeenCalledWith({ queryKey: queryKeys.project('project-1') });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.projects, exact: true });
-    removeSpy.mockRestore();
     invalidateSpy.mockRestore();
   });
 
@@ -1306,6 +1358,37 @@ describe('ProjectDetail - Responsive single layout', () => {
       expect(screen.getByRole('button', { name: 'Save Opinion' })).toBeInTheDocument();
     });
     expect(screen.getAllByRole('spinbutton')).toHaveLength(3);
+  });
+
+  it('keeps the open tab, chart and calculations when the layout or the tab changes', async () => {
+    const user = userEvent.setup();
+    mockApi.getOpinions.mockResolvedValue([createOpinion()]);
+    mockApi.getResult.mockResolvedValue(createCalculationResult());
+    mediaState.isDesktop = false;
+    const { rerender } = render(<ProjectDetail />);
+    const expectOpen = () => {
+      expect(screen.getByRole('tab', { name: 'Triangle' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('button', { name: /supporting calculations/i })).toHaveAttribute('aria-expanded', 'true');
+    };
+
+    await user.click(await screen.findByRole('tab', { name: 'Results' }));
+    await user.click(screen.getByRole('tab', { name: 'Triangle' }));
+    await user.click(screen.getByRole('button', { name: /supporting calculations/i }));
+
+    mediaState.isDesktop = true;
+    rerender(<ProjectDetail />);
+    expect(screen.queryByRole('tab', { name: 'Results' })).not.toBeInTheDocument();
+    expectOpen();
+
+    mediaState.isDesktop = false;
+    rerender(<ProjectDetail />);
+    expect(screen.getByRole('tab', { name: 'Results' })).toHaveAttribute('aria-selected', 'true');
+    expectOpen();
+
+    await user.click(screen.getByRole('tab', { name: 'Opinions' }));
+    expect(screen.queryByRole('tab', { name: 'Triangle' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Results' }));
+    expectOpen();
   });
 
   it('focuses the visible invalid field on submit instead of dropping focus to the body', async () => {

@@ -1,21 +1,18 @@
-import { useEffect } from "react";
-import { motion } from "framer-motion";
+import "@/i18n/english/caseStudies";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { PageShell } from "@/components/layout/PageShell";
 import { HeroSection } from "@/components/layout/HeroSection";
 import { CaseStudyCard } from "@/components/CaseStudyCard";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useLocalizedCaseStudies } from "@/hooks/useLocalizedCaseStudies";
+import { revealInView } from "@/lib/motion";
 
 const CaseStudies = () => {
   const { t } = useTranslation("caseStudies");
   const { t: tCommon } = useTranslation();
   useDocumentTitle(tCommon("pageTitle.caseStudies"));
   const studies = useLocalizedCaseStudies();
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
 
   return (
     <PageShell variant="content" footer>
@@ -30,14 +27,7 @@ const CaseStudies = () => {
           <div className="container mx-auto px-6">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               {studies.map((study, index) => (
-                <motion.div
-                  key={study.id}
-                  initial={{ opacity: 0, y: 20 }}
-                  whileInView={{ opacity: 1, y: 0 }}
-                  whileHover={{ y: -4 }}
-                  viewport={{ once: true }}
-                  transition={{ delay: index * 0.1, duration: 0.5 }}
-                >
+                <motion.div key={study.id} {...revealInView(index * 0.1)}>
                   <CaseStudyCard study={study} showScale />
                 </motion.div>
               ))}

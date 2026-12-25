@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll, type MockContext } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll, onTestFinished, type MockContext } from 'vitest';
 
 // The assistant hooks are chosen when components/assistant is first imported, so the
 // flag is set before any import below runs.
@@ -10,10 +10,11 @@ afterAll(() => {
 });
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { focusManager } from '@tanstack/react-query';
+import { focusManager, onlineManager } from '@tanstack/react-query';
+import { domAnimation, LazyMotion } from 'framer-motion';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
-import { HttpError } from '@/lib/errors';
+import { HttpError, NetworkError } from '@/lib/errors';
 import Projects from '@/pages/Projects';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
@@ -24,6 +25,7 @@ import {
   createInvitation,
 } from '@tests/factories/project';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
+import { reconnect } from '@tests/support/reconnect';
 import { setLanguage, setTimeZone } from '@tests/support/reader-settings';
 
 // Mock api
@@ -47,17 +49,6 @@ vi.mock('@/lib/api', () => ({
   },
 }));
 
-// Mock useAuth
-vi.mock('@/contexts/AuthContext', () => ({
-  registerSignOutListener: () => () => {},
-  registerSignInListener: () => () => {},
-  useAuth: () => ({
-    user: { id: '1', email: 'test@example.com', first_name: 'Test' },
-    isLoading: false,
-    isAuthenticated: true,
-  }),
-}));
-
 // Mock useToast
 const mockToast = vi.fn();
 vi.mock('@/hooks/use-toast', () => ({
@@ -65,9 +56,9 @@ vi.mock('@/hooks/use-toast', () => ({
 }));
 
 /** Render Projects, wait for loading to finish, and switch to the Invitations tab. */
-async function openInvitationsTab() {
+async function openInvitationsTab(page = <Projects />) {
   const user = userEvent.setup();
-  render(<Projects />);
+  render(page);
   await waitFor(() => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
@@ -241,6 +232,8 @@ describe('Projects', () => {
   });
 
   describe('Fade-in', () => {
+    const animated = <LazyMotion features={domAnimation}><Projects /></LazyMotion>;
+
     afterEach(() => {
       vi.restoreAllMocks();
     });
@@ -265,7 +258,7 @@ describe('Projects', () => {
         ['First', 'Second', 'Third'].map((name, n) => createProjectWithRole({ id: `p${n}`, name }))
       );
 
-      render(<Projects />);
+      render(animated);
 
       const names = await screen.findAllByRole('link', { name: /First|Second|Third/ });
       expect(names).toHaveLength(3);
@@ -278,7 +271,7 @@ describe('Projects', () => {
         ['First', 'Second', 'Third'].map((name, n) => createInvitation({ id: `i${n}`, project_name: name }))
       );
 
-      await openInvitationsTab();
+      await openInvitationsTab(animated);
 
       const names = await screen.findAllByRole('heading', { name: /First|Second|Third/ });
       expect(names).toHaveLength(3);
@@ -555,6 +548,31 @@ describe('Projects', () => {
       }
     );
 
+    it.each([
+      ['accept', /accept/i, 'acceptInvitation'],
+      ['decline', /decline/i, 'declineInvitation'],
+    ] as const)(
+      'sends the %s at once without a network, and not again once the network is back',
+      async (_action, buttonName, apiMethod) => {
+        mockApi.getInvitations.mockResolvedValue([createInvitation({ id: 'inv-offline' })]);
+        mockApi[apiMethod].mockRejectedValue(new NetworkError('offline'));
+        const user = await openInvitationsTab();
+        onlineManager.setOnline(false);
+        onTestFinished(() => onlineManager.setOnline(true));
+
+        await user.click(screen.getByRole('button', { name: buttonName }));
+
+        await waitFor(() =>
+          expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }))
+        );
+        expect(screen.getByRole('button', { name: buttonName })).toBeEnabled();
+        expect(mockApi[apiMethod]).toHaveBeenCalledTimes(1);
+
+        await reconnect();
+        expect(mockApi[apiMethod]).toHaveBeenCalledTimes(1);
+      }
+    );
+
     it('shows the Czech text, not the English API detail, when the invitation is gone', async () => {
       mockApi.getInvitations.mockResolvedValue([createInvitation({ id: 'inv-gone' })]);
       mockApi.acceptInvitation.mockRejectedValue(
@@ -828,6 +846,25 @@ describe('Projects', () => {
           })
         );
       });
+    });
+
+    it('sends the deletion at once without a network, so the dialog does not wait for it', async () => {
+      mockApi.deleteProject.mockRejectedValue(new NetworkError('offline'));
+      const user = await openDeleteModal();
+      onlineManager.setOnline(false);
+      onTestFinished(() => onlineManager.setOnline(true));
+
+      await user.click(screen.getByRole('button', { name: /delete project/i }));
+
+      await waitFor(() =>
+        expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }))
+      );
+      expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: /delete project/i })).toBeEnabled();
+      expect(mockApi.deleteProject).toHaveBeenCalledTimes(1);
+
+      await reconnect();
+      expect(mockApi.deleteProject).toHaveBeenCalledTimes(1);
     });
 
     it('shows fallback message when delete API fails with non-Error', async () => {

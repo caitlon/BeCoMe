@@ -1,5 +1,5 @@
 {
- "about": "Shapes of links, images and brackets that look like them in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_checks_link_shapes.py checks what the number check reports with no grounding, and frontend/tests/components/assistant/AssistantMarkdown.linkShapes.test.tsx renders each shape with the chat panel (react-markdown, so micromark). shown: the whole text the panel renders, trimmed. A link shows its text only and an image shows nothing. reported: the numbers the check reports with no grounding.",
+ "about": "Shapes of links, images and brackets that look like them in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_checks_link_shapes.py checks what the number check reports with no grounding, and frontend/tests/components/assistant/AssistantMarkdown.shapes.test.tsx renders each shape with the chat panel (react-markdown, so micromark). shown: the whole text the panel renders, trimmed. A link shows its text only and an image shows nothing. reported: the numbers the check reports with no grounding.",
  "shapes": [
   {"id": "stray-target", "markdown": "The total is ](9999) CZK.", "shown": "The total is ](9999) CZK.", "reported": ["9999"]},
   {"id": "stray-target-after-a-word", "markdown": "total](7000)", "shown": "total](7000)", "reported": ["7000"]},

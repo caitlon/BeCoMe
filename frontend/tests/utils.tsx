@@ -1,10 +1,14 @@
-import { ReactElement, ReactNode, useState } from 'react'
+// A component rendered without its page needs the texts that the page would bring.
+import '@/i18n/english/all'
+import { createContext, ReactElement, ReactNode, useState } from 'react'
 import { render, RenderOptions, screen } from '@testing-library/react'
 import { MemoryRouter, MemoryRouterProps } from 'react-router'
 import { I18nextProvider } from 'react-i18next'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import i18n from '@/i18n'
+import { createQueryClient } from '@/lib/queryClient'
 import { User } from '@/types/api'
+import { createUser } from '@tests/factories/user'
 
 /**
  * Fresh client per render: a shared client would leak cached data between
@@ -14,6 +18,7 @@ const createTestQueryClient = () =>
   new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Infinity },
+      mutations: createQueryClient().getDefaultOptions().mutations,
     },
   })
 
@@ -41,21 +46,8 @@ export interface CustomRenderOptions extends Omit<RenderOptions, 'wrapper'> {
   readonly wrapper?: RenderOptions['wrapper'];
 }
 
-function AllTheProviders({ children }: { children: ReactNode }) {
-  const [queryClient] = useState(createTestQueryClient)
-  return (
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter>
-        <I18nextProvider i18n={i18n}>
-          {children}
-        </I18nextProvider>
-      </MemoryRouter>
-    </QueryClientProvider>
-  )
-}
-
 /**
- * Creates a wrapper with custom router initial entries.
+ * Creates the provider tree, on custom router initial entries when given.
  */
 function createWrapper(initialEntries?: MemoryRouterProps['initialEntries']) {
   return function Wrapper({ children }: { children: ReactNode }) {
@@ -81,7 +73,7 @@ const customRender = (
   options?: CustomRenderOptions
 ) => {
   const { initialEntries, ...renderOptions } = options ?? {}
-  const wrapper = renderOptions.wrapper ?? (initialEntries ? createWrapper(initialEntries) : AllTheProviders)
+  const wrapper = renderOptions.wrapper ?? createWrapper(initialEntries)
   return render(ui, { wrapper, ...renderOptions })
 }
 
@@ -127,7 +119,7 @@ const makeMotionVoidComponent = (Tag: keyof React.JSX.IntrinsicElements) => {
 };
 
 export const framerMotionMock = {
-  motion: {
+  m: {
     div: makeMotionComponent('div'),
     section: makeMotionComponent('section'),
     nav: makeMotionComponent('nav'),
@@ -140,7 +132,10 @@ export const framerMotionMock = {
     line: makeMotionVoidComponent('line'),
   },
   AnimatePresence: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
+  LazyMotion: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
   MotionConfig: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
+  PresenceContext: createContext(null),
+  useReducedMotion: () => false,
 };
 
 /**
@@ -162,6 +157,22 @@ export const unauthenticatedAuthMock = {
     setCurrentUser: () => {},
   }),
 };
+
+/**
+ * The same mock with a signed-in user.
+ * Usage: vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
+ */
+export function authenticatedAuthMock(user: User = createUser()) {
+  return {
+    ...unauthenticatedAuthMock,
+    useAuth: () => ({
+      ...unauthenticatedAuthMock.useAuth(),
+      user,
+      status: 'authenticated' as const,
+      isAuthenticated: true,
+    }),
+  };
+}
 
 /**
  * Assert that all given IDs exist as elements in the container.

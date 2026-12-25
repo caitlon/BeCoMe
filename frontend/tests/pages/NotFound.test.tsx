@@ -4,15 +4,6 @@ import { render } from '@tests/utils';
 import NotFound from '@/pages/NotFound';
 import { logger } from '@/lib/logger';
 
-// Mock useAuth
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: null,
-    isLoading: false,
-    isAuthenticated: false,
-  }),
-}));
-
 describe('NotFound', () => {
   beforeEach(() => {
     // Silence and observe the expected 404 log emitted on mount

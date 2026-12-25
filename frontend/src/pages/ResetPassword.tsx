@@ -1,4 +1,5 @@
-import { useId, useMemo, useState } from "react";
+import "@/i18n/english/auth";
+import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -13,12 +14,13 @@ import {
 } from "@/components/forms";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
 import { isRateLimited, isServiceUnavailable } from "@/lib/errors";
-import { buildPasswordSchema, getPasswordRequirements } from "@/lib/validation";
+import { buildPasswordSchema, requireMatchingPasswords } from "@/lib/validation";
 
 type ResetPasswordFormData = {
   password: string;
@@ -39,15 +41,14 @@ const ResetPassword = () => {
 
   const schema = useMemo(
     () =>
-      z
-        .object({
+      requireMatchingPasswords(
+        z.object({
           password: buildPasswordSchema(t),
           confirmPassword: z.string().min(1, t("validation.passwordRequired")),
-        })
-        .refine((data) => data.password === data.confirmPassword, {
-          error: t("validation.passwordsMatch"),
-          path: ["confirmPassword"],
         }),
+        "password",
+        t
+      ),
     [t]
   );
 
@@ -62,9 +63,7 @@ const ResetPassword = () => {
   });
 
   const password = useWatch({ control, name: "password", defaultValue: "" });
-  const passwordRequirements = getPasswordRequirements(password, t);
-  const passwordChecklistId = useId();
-  const passwordChecklistShown = !!password && !passwordRequirements.every((req) => req.met);
+  const passwordChecklist = usePasswordChecklist(password, t);
 
   const onSubmit = async (data: ResetPasswordFormData) => {
     if (!token) return;
@@ -124,14 +123,14 @@ const ResetPassword = () => {
             autoComplete="new-password"
             placeholder={t("resetPassword.passwordPlaceholder")}
             error={errors.password}
-            aria-describedby={passwordChecklistShown ? passwordChecklistId : undefined}
+            aria-describedby={passwordChecklist.shown ? passwordChecklist.id : undefined}
             {...register("password")}
           />
           <ValidationChecklist
-            id={passwordChecklistId}
+            id={passwordChecklist.id}
             title={t("passwordRequirements.title")}
-            requirements={passwordRequirements}
-            show={passwordChecklistShown}
+            requirements={passwordChecklist.requirements}
+            show={passwordChecklist.shown}
           />
         </div>
 

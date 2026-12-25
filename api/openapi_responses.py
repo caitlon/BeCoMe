@@ -24,10 +24,9 @@ from api.middleware.body_size import BODY_TOO_LARGE_DETAIL
 from api.middleware.csrf import CSRF_REFUSED_DETAIL
 from api.middleware.exception_handlers import (
     CSRF_INVALID_CODE,
-    DEFAULT_STATUS_CODES,
     ERROR_CODES,
-    EXCEPTION_MAP,
     SESSION_STORE_UNAVAILABLE_DETAIL,
+    status_and_fixed_detail,
 )
 from api.middleware.origin_lock import ORIGIN_REFUSED_DETAIL
 from api.schemas.errors import ErrorResponse, RateLimitResponse
@@ -74,13 +73,7 @@ def refusal_of(exception: type[BeCoMeAPIError]) -> Refusal:
 
     :raises KeyError: If the answer is the exception's own message and no text is written for it.
     """
-    if exception in EXCEPTION_MAP:
-        status, detail = EXCEPTION_MAP[exception]
-    else:
-        status = next(
-            code for base, code in DEFAULT_STATUS_CODES.items() if issubclass(exception, base)
-        )
-        detail = None
+    status, detail = status_and_fixed_detail(exception)
     return Refusal(status, detail or _VARYING_DETAILS[exception], ERROR_CODES.get(exception))
 
 

@@ -38,68 +38,72 @@ class TestAssistantExceptionHandlers:
     """Each chat error answers with its own status and a fixed public body."""
 
     @pytest.mark.parametrize(
-        ("handler", "exc", "status_code", "detail", "event"),
+        ("handler", "exc", "status_code", "body", "event"),
         [
             (
                 assistant_rate_limited_handler,
                 AssistantRateLimitedError(_PRIVATE_TEXT, retry_after=90),
                 429,
-                "Too many assistant messages. Please try again later.",
+                {"detail": "Too many assistant messages. Please try again later."},
                 "assistant_rate_limited",
             ),
             (
                 assistant_rate_limited_handler,
                 AssistantRateLimitedError(_PRIVATE_TEXT, retry_after=90, reason="address"),
                 429,
-                "Too many assistant messages. Please try again later.",
+                {"detail": "Too many assistant messages. Please try again later."},
                 "assistant_address_cap_reached",
             ),
             (
                 assistant_busy_handler,
                 AssistantBusyError(_PRIVATE_TEXT, retry_after=5, reason="process"),
                 503,
-                "The assistant is temporarily unavailable",
+                {
+                    "detail": "The assistant is temporarily unavailable",
+                    "code": "assistant_busy",
+                },
                 "assistant_concurrency_cap_reached",
             ),
             (
                 assistant_unavailable_handler,
                 AssistantUnavailableError(_PRIVATE_TEXT),
                 503,
-                "The assistant is temporarily unavailable",
+                {"detail": "The assistant is temporarily unavailable"},
                 "assistant_unavailable",
             ),
             (
                 assistant_upstream_handler,
                 AssistantUpstreamError(_PRIVATE_TEXT),
                 503,
-                "The assistant is temporarily unavailable",
+                {"detail": "The assistant is temporarily unavailable"},
                 "assistant_upstream_error",
             ),
             (
                 assistant_not_found_handler,
                 AssistantNotFoundError(f"{_PRIVATE_TEXT} returned 404"),
                 404,
-                "Project not found",
+                {"detail": "Project not found"},
                 "assistant_not_found",
             ),
             (
                 assistant_error_handler,
                 AssistantError(_PRIVATE_TEXT),
                 500,
-                "Internal server error",
+                {"detail": "Internal server error"},
                 "assistant_error",
             ),
         ],
         ids=["rate_limited", "address_cap", "busy", "unavailable", "upstream", "not_found", "bare"],
     )
     def test_answers_with_the_status_and_detail_body(
-        self, caplog, handler, exc, status_code, detail, event
+        self, caplog, handler, exc, status_code, body, event
     ):
         """
         GIVEN a chat error whose message holds text that must not be echoed
         WHEN its handler runs
-        THEN the response has the mapped status and the app's {"detail": ...} body,
-             and the log record names an event without the error's own text
+        THEN the response has the mapped status and the app's {"detail": ...} body, with a
+             code only where a client has to tell the refusal apart, and the log record names an
+             event without the error's own text
         """
         # GIVEN
         caplog.set_level(logging.DEBUG, logger="api.assistant")
@@ -109,7 +113,7 @@ class TestAssistantExceptionHandlers:
 
         # THEN
         assert response.status_code == status_code
-        assert json.loads(bytes(response.body)) == {"detail": detail}
+        assert json.loads(bytes(response.body)) == body
         records = [r for r in caplog.records if getattr(r, "event", None) == event]
         assert len(records) == 1
         assert records[0].request_id == "req-1"
@@ -180,6 +184,25 @@ class TestAssistantExceptionHandlers:
         # THEN
         assert response.status_code == 503
         assert response.headers["Retry-After"] == "1234"
+
+    @pytest.mark.parametrize("reason", ["process", "user", "global"])
+    def test_the_busy_body_is_the_same_for_every_limit(self, reason):
+        """
+        GIVEN a busy error refused by one of the three limits
+        WHEN its handler runs
+        THEN the body is the fixed detail and the one busy code, and nothing names the limit
+        """
+        # GIVEN
+        exc = AssistantBusyError(_PRIVATE_TEXT, retry_after=5, reason=reason)
+
+        # WHEN
+        response = assistant_busy_handler(_request(), exc)
+
+        # THEN
+        assert json.loads(bytes(response.body)) == {
+            "detail": "The assistant is temporarily unavailable",
+            "code": "assistant_busy",
+        }
 
     @pytest.mark.parametrize(
         ("reason", "event"),

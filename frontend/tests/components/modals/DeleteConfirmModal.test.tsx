@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@tests/utils'
+import { act, render, screen, waitFor } from '@tests/utils'
+import { deferred } from '@tests/support/deferred'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
 import { DeleteConfirmModal } from '@/components/modals/DeleteConfirmModal'
@@ -53,7 +54,7 @@ describe('DeleteConfirmModal', () => {
     await user.click(screen.getByRole('button', { name: /delete/i }))
 
     await waitFor(() => {
-      expect(onConfirm).toHaveBeenCalled()
+      expect(onConfirm).toHaveBeenCalledExactlyOnceWith()
     })
   })
 
@@ -63,15 +64,40 @@ describe('DeleteConfirmModal', () => {
     render(<DeleteConfirmModal {...defaultProps} onConfirm={onConfirm} />)
 
     const button = screen.getByRole('button', { name: /delete/i })
-    // Two synchronous clicks, mirroring a rapid double-click: the isLoading
-    // state update from the first click has not re-rendered (and disabled
-    // the button) by the time the second click event fires.
-    fireEvent.click(button)
-    fireEvent.click(button)
+    // Both clicks in one act: fireEvent would render between them, and the button of a
+    // running confirm swallows the second click by itself.
+    act(() => {
+      button.click()
+      button.click()
+    })
 
     await waitFor(() => {
       expect(onConfirm).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('stays open while the confirmation is sent', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    const confirmation = deferred<void>()
+
+    render(
+      <DeleteConfirmModal
+        {...defaultProps}
+        onOpenChange={onOpenChange}
+        onConfirm={() => confirmation.promise}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /delete/i }))
+    await user.keyboard('{Escape}')
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    await act(async () => confirmation.resolve())
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
+    await user.keyboard('{Escape}')
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   it('shows loading state during confirmation', async () => {

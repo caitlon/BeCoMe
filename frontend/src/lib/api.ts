@@ -9,6 +9,7 @@ import {
   Invitation,
   Member,
   ProjectInvitation,
+  SentInvitation,
   ProjectDisposition,
   CreateProjectInput,
   UpdateProjectInput,
@@ -152,7 +153,8 @@ export async function toHttpError(response: Response): Promise<HttpError> {
     return new RateLimitError(message, parseRetryAfter(response.headers.get('Retry-After')), code);
   }
   if (response.status >= 500) {
-    return new ServerError(message, response.status, code);
+    const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
+    return new ServerError(message, response.status, code, retryAfter);
   }
   return new HttpError(detail || 'An unexpected error occurred', response.status, code);
 }
@@ -178,6 +180,13 @@ class ApiClient {
    * same value belongs to the API host, not to this one.
    */
   private csrfToken: string | null = null;
+  /**
+   * Counts the sign-ins and sign-outs this tab knows of. A request belongs to the count it was
+   * sent under. Once the count has moved on, its answer speaks for a session this tab no longer
+   * has: the CSRF token and the expiry signal stay as they are, and a 401 is not retried,
+   * because the retry would go out with the cookies of the next account.
+   */
+  private sessionEpoch = 0;
 
   /** Registers the callback fired when a session cannot be recovered by a silent refresh. */
   setOnSessionExpired(fn: (() => void) | null): void {
@@ -185,10 +194,25 @@ class ApiClient {
     this.onSessionExpired = fn;
   }
 
-  /** Picks up the CSRF token from a response that carries one, ignoring the rest. */
-  private captureCsrfToken(response: Response): void {
+  /**
+   * Marks everything sent so far as the business of an earlier session. The client calls it for
+   * a sign-in and a sign-out of its own, AuthContext for one it hears of from another tab.
+   *
+   * The CSRF token stays until the new session's own arrives: a write in between is then refused
+   * as a mismatch, and never takes the new account's token from the cookie.
+   */
+  sessionChanged(): void {
+    this.sessionEpoch += 1;
+    this.refreshInFlight = null;
+  }
+
+  /**
+   * Picks up the CSRF token from a response that carries one, unless its request was sent under
+   * an earlier session.
+   */
+  private captureCsrfToken(response: Response, epoch: number): void {
     const token = response.headers.get(CSRF_HEADER);
-    if (token) {
+    if (token && epoch === this.sessionEpoch) {
       this.csrfToken = token;
     }
   }
@@ -204,24 +228,30 @@ class ApiClient {
    * session first, and refreshes it only when the other tab has not.
    */
   private refreshSession(): Promise<void> {
-    this.refreshInFlight ??= finishBeforeReload(
+    if (this.refreshInFlight) return this.refreshInFlight;
+    const refresh: Promise<void> = finishBeforeReload(
       withRefreshLock(async (waited) => {
         if (waited && (await this.sessionIsGood())) return;
         await this.sendRefresh();
       }).finally(() => {
-        this.refreshInFlight = null;
+        // A sign-in meanwhile may have made room for a refresh of the new session.
+        if (this.refreshInFlight === refresh) {
+          this.refreshInFlight = null;
+        }
       })
     );
-    return this.refreshInFlight;
+    this.refreshInFlight = refresh;
+    return refresh;
   }
 
   /** Whether the API accepts the session cookies as they are now. */
   private async sessionIsGood(): Promise<boolean> {
+    const epoch = this.sessionEpoch;
     const res = await safeFetch(`${API_BASE_URL}/auth/me`, {
       credentials: 'include',
       headers: { 'X-Request-ID': crypto.randomUUID() },
     });
-    this.captureCsrfToken(res);
+    this.captureCsrfToken(res, epoch);
     return res.ok;
   }
 
@@ -237,6 +267,7 @@ class ApiClient {
    * cookie would present the old one again.
    */
   private async sendRefresh(): Promise<void> {
+    const epoch = this.sessionEpoch;
     const res = await safeFetch(`${API_BASE_URL}/auth/refresh`, {
       method: 'POST',
       keepalive: true,
@@ -247,7 +278,7 @@ class ApiClient {
     // Capturing it is still right: it is harmless, and it covers the legacy path
     // where a refresh token from before sessions existed starts a new session and
     // so a new token, which the retry that follows has to send.
-    this.captureCsrfToken(res);
+    this.captureCsrfToken(res, epoch);
     if (!res.ok) {
       throw await toHttpError(res);
     }
@@ -265,29 +296,44 @@ class ApiClient {
    * successful response (the session is alive again, so a future expiry is a
    * new event worth notifying about).
    */
-  private handleTerminalUnauthorized(isAuthProbe: boolean, endpoint: string): void {
+  private handleTerminalUnauthorized(isAuthProbe: boolean, endpoint: string, epoch: number): void {
     logger.debug('Session unauthorized', { endpoint, isAuthProbe });
-    if (isAuthProbe) return;
+    if (isAuthProbe || epoch !== this.sessionEpoch) return;
     if (this.sessionExpiredNotified) return;
     this.sessionExpiredNotified = true;
     this.onSessionExpired?.();
   }
 
+  /** A request that went through shows its session alive, so a later expiry is worth a signal. */
+  private rearmExpirySignal(epoch: number): void {
+    if (epoch === this.sessionEpoch) {
+      this.sessionExpiredNotified = false;
+    }
+  }
+
   /**
    * One silent refresh after a 401. When it fails, the session is over and this
    * throws UnauthorizedError, after notifying subscribers unless it was the probe.
+   * It throws the same when a sign-in or a sign-out came in between, so nothing is retried.
    */
-  private async refreshOrExpire(isAuthProbe: boolean, endpoint: string): Promise<void> {
+  private async refreshOrExpire(
+    isAuthProbe: boolean,
+    endpoint: string,
+    epoch: number
+  ): Promise<void> {
     try {
       await this.refreshSession();
     } catch (refreshError) {
       // A network/5xx refresh failure means the service is down, not that the
       // session is gone, so surface the typed error (letting react-query retry
       // and AuthContext show "service unavailable") instead of a false logout.
-      if (isRefreshUnavailable(refreshError)) {
+      if (epoch === this.sessionEpoch && isRefreshUnavailable(refreshError)) {
         throw refreshError;
       }
-      this.handleTerminalUnauthorized(isAuthProbe, endpoint);
+      this.handleTerminalUnauthorized(isAuthProbe, endpoint, epoch);
+      throw new UnauthorizedError();
+    }
+    if (epoch !== this.sessionEpoch) {
       throw new UnauthorizedError();
     }
   }
@@ -304,6 +350,7 @@ class ApiClient {
     opts: { isAuthProbe?: boolean; isRetry?: boolean } = {}
   ): Promise<Response> {
     const { isAuthProbe = false, isRetry = false } = opts;
+    const epoch = this.sessionEpoch;
     const requestId = crypto.randomUUID();
     const method = options.method ?? 'GET';
     const headers: Record<string, string> = {
@@ -328,21 +375,21 @@ class ApiClient {
       headers,
     });
 
-    this.captureCsrfToken(response);
+    this.captureCsrfToken(response, epoch);
 
     if (!response.ok) {
       // A 401 gets one silent-refresh-and-retry attempt before it is treated as
       // terminal. isAuthProbe only changes what happens once refresh also fails:
       // a probe (mount-time "am I logged in?" check) stays silent, everything
       // else notifies onSessionExpired.
-      if (response.status === 401 && !isRetry) {
-        await this.refreshOrExpire(isAuthProbe, endpoint);
+      if (response.status === 401 && !isRetry && epoch === this.sessionEpoch) {
+        await this.refreshOrExpire(isAuthProbe, endpoint, epoch);
         return this.requestRaw(endpoint, options, { isAuthProbe, isRetry: true });
       }
 
       const error = await toHttpError(response);
       if (isUnauthorized(error)) {
-        this.handleTerminalUnauthorized(isAuthProbe, endpoint);
+        this.handleTerminalUnauthorized(isAuthProbe, endpoint, epoch);
       } else {
         logger.error('API error', {
           method,
@@ -356,7 +403,7 @@ class ApiClient {
       throw error;
     }
 
-    this.sessionExpiredNotified = false;
+    this.rearmExpirySignal(epoch);
 
     logger.debug('API response', { method, endpoint, status: response.status, requestId });
 
@@ -423,31 +470,34 @@ class ApiClient {
     input: string,
     buildInit: () => RequestInit
   ): Promise<Response> {
+    const epoch = this.sessionEpoch;
     const response = await safeFetch(input, buildInit());
 
     if (response.status !== 401) {
       if (response.ok) {
-        this.sessionExpiredNotified = false;
+        this.rearmExpirySignal(epoch);
       }
       return response;
     }
+    if (epoch !== this.sessionEpoch) return response;
 
     try {
       await this.refreshSession();
     } catch (refreshError) {
-      if (isRefreshUnavailable(refreshError)) {
+      if (epoch === this.sessionEpoch && isRefreshUnavailable(refreshError)) {
         throw refreshError;
       }
-      this.handleTerminalUnauthorized(false, input);
+      this.handleTerminalUnauthorized(false, input, epoch);
       return response;
     }
+    if (epoch !== this.sessionEpoch) return response;
 
     const retried = await safeFetch(input, buildInit());
     if (retried.status === 401) {
-      this.handleTerminalUnauthorized(false, input);
+      this.handleTerminalUnauthorized(false, input, epoch);
     }
     if (retried.ok) {
-      this.sessionExpiredNotified = false;
+      this.rearmExpirySignal(epoch);
     }
     return retried;
   }
@@ -494,14 +544,14 @@ class ApiClient {
       body: formData,
     });
 
-    // Sign-in is where the CSRF token starts; without picking it up here the first
-    // mutation of the session would have to wait for a refresh or a reload.
-    this.captureCsrfToken(response);
-
     if (!response.ok) {
       logger.error('Login failed', { status: response.status });
       throw await toHttpError(response);
     }
+    this.sessionChanged();
+    // Sign-in is where the CSRF token starts; without picking it up here the first
+    // mutation of the session would have to wait for a refresh or a reload.
+    this.captureCsrfToken(response, this.sessionEpoch);
     // No session probe has to follow a sign-in, so its own answer re-arms the expiry signal.
     this.sessionExpiredNotified = false;
 
@@ -523,6 +573,7 @@ class ApiClient {
     } finally {
       // The token dies with the session, and holding it would only feed a stale
       // value to whatever the next account on this tab does.
+      this.sessionChanged();
       this.csrfToken = null;
     }
   }
@@ -546,7 +597,7 @@ class ApiClient {
     });
   }
 
-  async verifyEmail(token: string, password: string, language: string): Promise<void> {
+  async verifyEmail(token: string, password: string, language: SupportedLanguage): Promise<void> {
     return this.request<void>('/auth/verify-email', {
       method: 'POST',
       body: JSON.stringify({ token, password, language }),
@@ -670,8 +721,8 @@ class ApiClient {
   }
 
   // Invitations
-  async inviteExpert(projectId: string, email: string): Promise<Invitation> {
-    return this.request<Invitation>(`/projects/${projectId}/invite`, {
+  async inviteExpert(projectId: string, email: string): Promise<SentInvitation> {
+    return this.request<SentInvitation>(`/projects/${projectId}/invite`, {
       method: 'POST',
       body: JSON.stringify({ email }),
     });
@@ -681,8 +732,8 @@ class ApiClient {
     return this.request<Invitation[]>('/invitations');
   }
 
-  async acceptInvitation(invitationId: string): Promise<Project> {
-    return this.request<Project>(`/invitations/${invitationId}/accept`, {
+  async acceptInvitation(invitationId: string): Promise<Member> {
+    return this.request<Member>(`/invitations/${invitationId}/accept`, {
       method: 'POST',
     });
   }

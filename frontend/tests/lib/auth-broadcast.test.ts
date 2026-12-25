@@ -46,42 +46,6 @@ describe('openAuthBroadcast', () => {
     channel.close()
   })
 
-  it('stops delivering and frees the channel once closed', () => {
-    const onMessage = vi.fn()
-    const channel = openAuthBroadcast(onMessage)
-    expect(FakeBroadcastChannel.openCount(NAME)).toBe(1)
-
-    channel.close()
-    expect(FakeBroadcastChannel.openCount(NAME)).toBe(0)
-    new FakeBroadcastChannel(NAME).postMessage({ type: 'signed-out' })
-
-    expect(onMessage).not.toHaveBeenCalled()
-  })
-
-  it('does nothing, and does not throw, where BroadcastChannel is not defined', () => {
-    vi.stubGlobal('BroadcastChannel', undefined)
-    const channel = openAuthBroadcast(vi.fn())
-
-    expect(() => {
-      channel.post('signed-out')
-      channel.close()
-    }).not.toThrow()
-  })
-
-  it('does nothing when the browser refuses to open the channel', () => {
-    vi.stubGlobal(
-      'BroadcastChannel',
-      class {
-        constructor() {
-          throw new Error('SecurityError')
-        }
-      }
-    )
-    const channel = openAuthBroadcast(vi.fn())
-
-    expect(() => channel.post('signed-in')).not.toThrow()
-  })
-
   it('keeps the tab working when a post fails', () => {
     const channel = openAuthBroadcast(vi.fn())
     FakeBroadcastChannel.firstOpen(NAME)!.close()

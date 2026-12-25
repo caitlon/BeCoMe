@@ -204,7 +204,7 @@ class Invitation(SQLModel, table=True):
     id: UUID = Field(default_factory=uuid4, primary_key=True)
     project_id: UUID = Field(foreign_key=_PROJECTS_FK, index=True, ondelete="CASCADE")
     invitee_id: UUID = Field(foreign_key=_USERS_FK, index=True, ondelete="CASCADE")
-    inviter_id: UUID = Field(foreign_key=_USERS_FK, ondelete="CASCADE")
+    inviter_id: UUID = Field(foreign_key=_USERS_FK, index=True, ondelete="CASCADE")
     created_at: datetime = Field(default_factory=utc_now)
 
     project: Project = Relationship(back_populates="invitations")

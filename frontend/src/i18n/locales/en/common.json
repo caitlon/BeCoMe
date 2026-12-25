@@ -21,7 +21,8 @@
     "profile": "Profile",
     "docs": "Docs",
     "faq": "FAQ",
-    "caseStudies": "Case Studies"
+    "caseStudies": "Case Studies",
+    "takeTour": "Take a tour"
   },
   "theme": {
     "toggle": "Toggle theme",
@@ -99,7 +100,6 @@
     "pendingInvitationRow": "{{name}}: invitation pending, not yet joined",
     "centroidChartDesc": "Bar chart showing expert opinion centroids sorted by value with reference lines for mean, median, and best compromise",
     "landscapeChartDesc": "Number line showing individual expert opinion centroids with mean, median, and best compromise markers",
-    "opinionValues": "Opinion values: Lower {{lower}}, Peak {{peak}}, Upper {{upper}}, Centroid {{centroid}}",
     "opensInNewTab": "opens in new tab",
     "skipToContent": "Skip to main content",
     "close": "Close",
@@ -148,6 +148,7 @@
   },
   "errors": {
     "serviceUnavailable": "The service is temporarily unavailable. Please try again in a moment.",
+    "languageNotLoaded": "The page could not be switched to this language. Reload it to try again.",
     "sessionExpired": "Your session has expired. Please sign in again.",
     "sessionExpiredTitle": "Session expired",
     "tooManyAttempts": "Too many attempts. Please wait a moment and try again.",

@@ -1,9 +1,9 @@
 import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { ProjectWithRole, Opinion, CalculationResult } from "@/types/api";
-import { scaleToX as scaleToXHelper, trianglePoints, type TriangleScale } from "./triangle-geometry";
+import { resultChartScale, scaleToX, trianglePoints } from "./triangle-geometry";
 
-export interface TriangleVisualizationProps {
+interface TriangleVisualizationProps {
   result: CalculationResult;
   project: ProjectWithRole;
   showIndividual: boolean;
@@ -19,21 +19,14 @@ export const TriangleVisualization = ({
   const { t: tCommon } = useTranslation();
   const resultsTitleId = useId();
 
-  const scale: TriangleScale = {
-    scaleMin: project.scale_min,
-    scaleMax: project.scale_max,
-    x0: 40,
-    width: 320,
-  };
-  const scaleToX = (value: number) => scaleToXHelper(value, scale);
-
+  const scale = resultChartScale(project);
+  const centroidX = scaleToX(result.best_compromise.centroid, scale);
   const baseY = 160;
   const peakY = 30;
 
   return (
     <svg viewBox="0 0 400 200" className="w-full" aria-labelledby={resultsTitleId}>
       <title id={resultsTitleId}>{tCommon("a11y.resultsChartDesc")}</title>
-      {/* Axes */}
       <line
         x1="40"
         y1={baseY}
@@ -51,7 +44,6 @@ export const TriangleVisualization = ({
         strokeOpacity="0.2"
       />
 
-      {/* Scale labels */}
       <text
         x="40"
         y={baseY + 15}
@@ -71,7 +63,6 @@ export const TriangleVisualization = ({
         {project.scale_max}{project.scale_unit ? ` ${project.scale_unit}` : ""}
       </text>
 
-      {/* Individual opinions */}
       {showIndividual &&
         opinions.map((op) => (
           <polygon
@@ -85,7 +76,6 @@ export const TriangleVisualization = ({
           />
         ))}
 
-      {/* Arithmetic Mean */}
       <polygon
         points={trianglePoints(
           result.arithmetic_mean.lower,
@@ -102,7 +92,6 @@ export const TriangleVisualization = ({
         strokeDasharray="4,4"
       />
 
-      {/* Median */}
       <polygon
         points={trianglePoints(
           result.median.lower,
@@ -119,7 +108,6 @@ export const TriangleVisualization = ({
         strokeDasharray="4,4"
       />
 
-      {/* Best Compromise - Black/White (theme-aware) */}
       <polygon
         points={trianglePoints(
           result.best_compromise.lower,
@@ -135,18 +123,17 @@ export const TriangleVisualization = ({
         strokeWidth="2"
       />
 
-      {/* Centroid marker */}
       <line
-        x1={scaleToX(result.best_compromise.centroid)}
+        x1={centroidX}
         y1={baseY}
-        x2={scaleToX(result.best_compromise.centroid)}
+        x2={centroidX}
         y2={baseY - 40}
         stroke="currentColor"
         strokeWidth="1"
         strokeDasharray="2,2"
       />
       <circle
-        cx={scaleToX(result.best_compromise.centroid)}
+        cx={centroidX}
         cy={baseY - 45}
         r="3"
         fill="currentColor"

@@ -106,10 +106,11 @@
     "supportingCalcs": "Supporting calculations",
     "confidence": "Confidence",
     "confidenceHint": "How close the mean and the median are. The closer they are, the more precise the compromise.",
+    "maxErrorShare": "Maximum error as a share of the scale",
     "confidenceLevel": {
-      "high": "High",
-      "moderate": "Moderate",
-      "low": "Low"
+      "high": "High Confidence",
+      "moderate": "Moderate Confidence",
+      "low": "Low Confidence"
     },
     "likertVerdict": {
       "title": "Agreement verdict",
@@ -154,7 +155,8 @@
     "measuresCoincide": "Mean, median, and best compromise coincide for this project.",
     "exampleBanner": {
       "title": "This is an example project",
-      "body": "The thirteen experts below come from a published flood-prevention study and are not real people. Add your own opinion to see how the compromise moves, or delete this project if you do not need it."
+      "body": "The thirteen experts below come from a published flood-prevention study and are not real people. Add your own opinion to see how the compromise moves, or delete this project if you do not need it.",
+      "inviteReason": "The example project takes no invitations, so create your own project to invite experts."
     },
     "inviteDisabledOnExample": "The example project already has its thirteen experts. Create your own project to invite people."
   },
@@ -220,6 +222,8 @@
       "nameMaxLength": "Name must be at most 255 characters",
       "descriptionMaxLength": "Description must be at most {{max}} characters",
       "unitMaxLength": "Unit must be at most 50 characters",
+      "numberRequired": "Enter a number",
+      "numberOutOfRange": "Enter a number between -10¹⁵ and 10¹⁵",
       "maxGreaterMin": "Max must be greater than min"
     }
   },

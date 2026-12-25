@@ -228,7 +228,7 @@ OpenAI-compatible endpoint, switched on its own: `ASSISTANT_ANSWER_PROVIDER`,
 so point the URL at the provider, OVHcloud's AI Endpoints being the EU one, and set the model
 name to match. `Settings` refuses to start when an `api` role has no `ASSISTANT_API_KEY_OVH`,
 a base URL that is not an `https://` URL of the provider's OpenAI-compatible endpoint (the
-validator checks the scheme and the host, not the path), or a loopback host.
+validator checks the scheme and the host, not the path), or a loopback or unspecified host.
 
 On a deployed service with the assistant on (the prod profile or any Railway environment)
 `Settings` also refuses a base URL whose host is not in `_ASSISTANT_PROVIDER_HOSTS`, one that carries a user or password
@@ -539,8 +539,8 @@ logged at WARNING with the exception's class in `reason`.
   set and in memory otherwise, and refuses a turn when the store errors, as the message limit
   does. It is spent after the user's own budget, so an account whose budget is spent cannot drain
   it; a turn the ceiling refuses gives the user's message back, so it spends none of the user's
-  own budget. A turn over the ceiling is `503`, the same body as an unreachable model server, with
-  `Retry-After` set to the seconds until the window closes; the record
+  own budget. A turn over the ceiling is `503`, the body of an unreachable model server plus
+  `code: assistant_busy`, with `Retry-After` set to the seconds until the window closes; the record
   `assistant_global_cap_reached` carries `reason: global` and no user. Set it to `0` to switch it
   off on a laptop; a deployed service refuses `0`. A Better Stack alert on that record, one each
   for dev and prod, opens one incident when the ceiling refuses a turn and sends an e-mail; the
@@ -564,7 +564,8 @@ logged at WARNING with the exception's class in `reason`.
 - **Concurrent turns.** `ASSISTANT_MAX_CONCURRENT_TURNS` (default 8, above zero, at most 64) is the
   most turns one process answers at once, and one user may run at most two of them, so a single
   account cannot take every slot. A turn that finds no free slot is refused at once, not queued,
-  with `503`, the same body as an unreachable model server and `Retry-After: 5`; the record
+  with `503`, the body of an unreachable model server plus `code: assistant_busy`, and
+  `Retry-After: 5`; the record
   `assistant_concurrency_cap_reached` names the limit (`process` or `user`) and no user, and a
   refusal writes just that one. The slot is taken after the per-address limit and the address cap
   and before the message limit, so a turn refused for a full process spends no message of the hourly
@@ -573,9 +574,9 @@ logged at WARNING with the exception's class in `reason`.
   process: with several processes the ceiling is the setting times their number. At start, with
   the assistant on, each worker logs the number of workers (`UVICORN_WORKERS`), the per-process
   limit and the ceiling in one INFO record, `assistant_turn_ceiling`.
-- **Database session.** The chat routes look the caller up through their own dependency
-  (`get_assistant_user` in `api/assistant/deps.py`), which closes its database session as soon as
-  the caller is loaded. On a user-cache miss neither route therefore keeps a connection of the
+- **Database session.** The dependency that looks the caller up (`get_current_user` in
+  `api/current_user.py`) closes its database session as soon as the caller is loaded. On a
+  user-cache miss neither chat route therefore keeps a connection of the
   application's pool checked out, and no transaction stays open across a turn.
 - **Shutdown.** When the application stops with the assistant on, it closes what the process built:
   the corpus engine, the two chat models' clients and the throttles' Redis clients. Nothing is

@@ -1,6 +1,8 @@
 """JWT token creation and decoding with refresh token support."""
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -92,23 +94,42 @@ class TokenPayload:
     user_id: UUID
     jti: str
     sid: str  # Session id, empty for legacy tokens minted before sessions
+    issued_at: datetime
 
 
-def create_access_token(user_id: UUID, sid: str | None = None, jti: str | None = None) -> str:
+def _issue_times(issued_at: datetime | None, lifetime: timedelta) -> dict[str, float | datetime]:
+    """Build the ``iat`` and ``exp`` claims of a token.
+
+    PyJWT cuts a ``datetime`` to the whole second, so ``iat`` is passed as a number: the
+    comparison with the user's cutoff needs the order within one second. The lifetime always
+    runs from now, because a refreshed pair keeps the issue time of the session's sign-in.
+
+    :param issued_at: Moment the cutoff is compared with, now when omitted.
+    :param lifetime: How long the token is valid from now.
+    :return: The two claims.
+    """
+    now = datetime.now(UTC)
+    return {"iat": (issued_at or now).timestamp(), "exp": now + lifetime}
+
+
+def create_access_token(
+    user_id: UUID,
+    sid: str | None = None,
+    jti: str | None = None,
+    issued_at: datetime | None = None,
+) -> str:
     """Create a JWT access token for a user.
 
     :param user_id: User's UUID
     :param sid: Session id shared with the paired refresh token (generated if omitted)
     :param jti: Optional JWT ID (generated if not provided)
+    :param issued_at: Moment the cutoff is compared with, see :func:`create_token_pair`
     :return: Encoded JWT token string
     """
     settings = get_settings()
-    now = datetime.now(UTC)
-    expire = now + timedelta(minutes=settings.access_token_expire_minutes)
     payload = {
         "sub": str(user_id),
-        "exp": expire,
-        "iat": now,
+        **_issue_times(issued_at, timedelta(minutes=settings.access_token_expire_minutes)),
         "jti": jti or uuid4().hex,
         "sid": sid or uuid4().hex,
         "type": "access",
@@ -117,21 +138,21 @@ def create_access_token(user_id: UUID, sid: str | None = None, jti: str | None =
     return encoded
 
 
-def create_refresh_token(user_id: UUID, sid: str | None = None) -> tuple[str, str]:
+def create_refresh_token(
+    user_id: UUID, sid: str | None = None, issued_at: datetime | None = None
+) -> tuple[str, str]:
     """Create a JWT refresh token for a user.
 
     :param user_id: User's UUID
     :param sid: Session id for the rotation family (generated if omitted)
+    :param issued_at: Moment the cutoff is compared with, see :func:`create_token_pair`
     :return: Tuple of (encoded token, jti)
     """
     settings = get_settings()
-    now = datetime.now(UTC)
-    expire = now + timedelta(days=settings.refresh_token_expire_days)
     jti = uuid4().hex
     payload = {
         "sub": str(user_id),
-        "exp": expire,
-        "iat": now,
+        **_issue_times(issued_at, timedelta(days=settings.refresh_token_expire_days)),
         "jti": jti,
         "sid": sid or uuid4().hex,
         "type": "refresh",
@@ -140,21 +161,30 @@ def create_refresh_token(user_id: UUID, sid: str | None = None) -> tuple[str, st
     return encoded, jti
 
 
-def create_token_pair(user_id: UUID, sid: str | None = None) -> TokenPair:
+def create_token_pair(
+    user_id: UUID, sid: str | None = None, issued_at: datetime | None = None
+) -> TokenPair:
     """Create both access and refresh tokens for a user.
 
     Both tokens share one ``sid`` (the rotation family) and one ``jti``. Pass an
     existing ``sid`` to keep a rotated pair in the same family; omit it at login to
     start a fresh family.
 
+    ``issued_at`` is what a password change compares with its cutoff, so a route passes the
+    moment that vouches for the pair: at login the one before the password is checked, at a
+    refresh the issue time of the presented token. A change that completes meanwhile then
+    refuses the pair.
+
     :param user_id: User's UUID
     :param sid: Session id to continue, or ``None`` to start a new family
+    :param issued_at: Moment the cutoff is compared with, now when omitted. The lifetime of
+        both tokens runs from now whatever it is
     :return: TokenPair with both tokens plus the shared jti and sid
     """
     settings = get_settings()
     session_id = sid or uuid4().hex
-    refresh_token, jti = create_refresh_token(user_id, session_id)
-    access_token = create_access_token(user_id, session_id, jti)
+    refresh_token, jti = create_refresh_token(user_id, session_id, issued_at)
+    access_token = create_access_token(user_id, session_id, jti, issued_at)
     logger.debug(
         "Token pair issued",
         extra={
@@ -256,7 +286,8 @@ def decode_token(token: str, expected_type: str, store: RevocationStore) -> Toke
             raise _reject(
                 "store_unavailable", _STORE_UNAVAILABLE_DETAIL, op="get_user_valid_after"
             ) from e
-        if valid_after is not None and datetime.fromtimestamp(payload["iat"], tz=UTC) < valid_after:
+        issued_at = datetime.fromtimestamp(payload["iat"], tz=UTC)
+        if valid_after is not None and issued_at < valid_after:
             raise _reject(
                 "issued_before_valid_after",
                 _REVOKED_DETAIL,
@@ -264,7 +295,7 @@ def decode_token(token: str, expected_type: str, store: RevocationStore) -> Toke
                 user_id=str(user_id),
             )
 
-        return TokenPayload(user_id=user_id, jti=jti, sid=sid or "")
+        return TokenPayload(user_id=user_id, jti=jti, sid=sid or "", issued_at=issued_at)
     except InvalidTokenError as e:
         raise _reject(
             _undecodable_reason(e), "Invalid or expired token", expected_type=expected_type
@@ -353,3 +384,30 @@ def revoke_token(jti: str, store: RevocationStore) -> None:
     """
     store.revoke_jti(jti, refresh_token_ttl_seconds())
     logger.debug("Token revoked", extra={"event": "token_revoked", "jti": jti})
+
+
+@contextmanager
+def ending_earlier_sessions(user_id: UUID, store: RevocationStore) -> Iterator[None]:
+    """Set the user's cutoff before and after the new password is written in the block.
+
+    The first cutoff comes before the write, so a store fault leaves the password as it was.
+    The second one covers a session that starts while the password is being written. A store
+    fault there is logged as an error and not raised: a written password stays written, and a
+    failed write has an error of its own.
+
+    :param user_id: User whose password is being changed
+    :param store: Revocation store that holds the cutoff
+    :raises RevocationStoreError: If the first cutoff cannot be recorded
+    """
+    store.set_user_valid_after(user_id, datetime.now(UTC))
+    try:
+        yield
+    finally:
+        try:
+            store.set_user_valid_after(user_id, datetime.now(UTC))
+        except RevocationStoreError:
+            # The store logs its outage as a warning, and only an error reaches Sentry.
+            logger.exception(
+                "Session cutoff not repeated after a password write",
+                extra={"event": "session_cutoff_repeat_failed", "user_id": str(user_id)},
+            )

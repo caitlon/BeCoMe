@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import i18n, { toSupportedLanguage } from "@/i18n";
-import { HttpError, RateLimitError, StreamIncompleteError } from "@/lib/errors";
+import { HttpError, RateLimitError, ServerError, StreamIncompleteError } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import type { AnswerChecks, ChatTurn, SourceRef, TurnTiming } from "@/types/api";
 import { streamAssistantMessage } from "./assistant-api";
@@ -16,6 +16,12 @@ export interface AssistantMessageError {
   readonly code: number;
   readonly detail: string;
   readonly retryAfter?: number;
+  readonly reason?: string;
+}
+
+/** The assistant refused the turn for load, not because a model server is down. */
+export function isBusy(error: AssistantMessageError | undefined): boolean {
+  return error?.code === 503 && error.reason === "assistant_busy";
 }
 
 export interface AssistantMessage {
@@ -62,7 +68,8 @@ function isStoredMessage(value: unknown): value is AssistantMessage {
       (isRecord(error) &&
         typeof error.code === "number" &&
         typeof error.detail === "string" &&
-        (error.retryAfter === undefined || typeof error.retryAfter === "number"))) &&
+        (error.retryAfter === undefined || typeof error.retryAfter === "number") &&
+        (error.reason === undefined || typeof error.reason === "string"))) &&
     (sources === undefined || Array.isArray(sources)) &&
     (toolsUsed === undefined || Array.isArray(toolsUsed)) &&
     (checks === undefined || isRecord(checks)) &&
@@ -122,11 +129,11 @@ function historyWindow(messages: AssistantMessage[]): number[] {
 }
 
 function toError(error: unknown): AssistantMessageError {
-  if (error instanceof RateLimitError) {
-    return { code: error.status, detail: error.message, retryAfter: error.retryAfter };
+  if (error instanceof RateLimitError || error instanceof ServerError) {
+    return { code: error.status, detail: error.message, reason: error.code, retryAfter: error.retryAfter };
   }
   if (error instanceof HttpError) {
-    return { code: error.status, detail: error.message };
+    return { code: error.status, detail: error.message, reason: error.code };
   }
   return { code: 0, detail: error instanceof Error ? error.message : String(error) };
 }

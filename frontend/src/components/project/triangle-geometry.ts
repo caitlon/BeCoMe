@@ -1,10 +1,10 @@
 /**
  * Shared SVG coordinate math for rendering fuzzy triangle numbers.
  *
- * Both the opinion-form preview and the results triangle chart map a value on
- * the project's scale to an x-coordinate inside an SVG viewBox, then draw a
- * triangle polygon from a (lower, peak, upper) triple. This module centralizes
- * that math so both call sites stay in sync.
+ * The opinion-form preview, the onboarding preview and the result charts map a
+ * value on a scale to an x-coordinate inside an SVG viewBox, and most of them
+ * draw a triangle polygon from a (lower, peak, upper) triple. This module
+ * centralizes that math so the call sites stay in sync.
  */
 
 export interface TriangleScale {
@@ -12,6 +12,11 @@ export interface TriangleScale {
   scaleMax: number;
   x0: number;
   width: number;
+}
+
+/** The scale of the result charts, whose viewBox is 400 wide with a margin of 40 on each side. */
+export function resultChartScale(project: { scale_min: number; scale_max: number }): TriangleScale {
+  return { scaleMin: project.scale_min, scaleMax: project.scale_max, x0: 40, width: 320 };
 }
 
 /**

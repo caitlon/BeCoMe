@@ -21,6 +21,10 @@ description](method-description.md). For the deployed profiles, read
 - `uv` for dependency management (or `pip`)
 - Node 22.22 or later for the frontend
 
+CI tests on the Python release named in `docker/Dockerfile`, and
+`uv sync --all-extras --python "$(scripts/ci/python-release.sh)"` makes a local environment with
+the same one.
+
 ## Install
 
 ```bash

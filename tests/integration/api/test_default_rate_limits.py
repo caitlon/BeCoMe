@@ -198,6 +198,27 @@ class TestRoutesWithOwnLimits:
         assert first <= 3
         assert "3 per 1 minute" in responses[first].text
 
+    def test_a_body_that_is_not_json_counts_the_default_limit(self, client: TestClient):
+        """
+        GIVEN a route with a limit of 3 per minute
+        WHEN one address sends it 70 bodies that are not JSON
+        THEN the 422s end in a 429 naming the 20 per second default: the route's own limit
+            counts only the requests that reach the route
+        """
+        responses = [
+            client.post(
+                "/api/v1/auth/forgot-password",
+                content=b"\xff",
+                headers={"Content-Type": "text/plain"},
+            )
+            for _ in range(BURST)
+        ]
+
+        first = _first_429(responses)
+        assert first > 3
+        assert set(_statuses(responses[:first])) == {422}
+        assert "20 per 1 second" in responses[first].text
+
     def test_the_default_limit_counts_before_the_bot_check(self, app: FastAPI, client: TestClient):
         """
         GIVEN a bot check that refuses every login

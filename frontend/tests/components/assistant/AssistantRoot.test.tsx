@@ -204,13 +204,12 @@ describe('AssistantRoot', () => {
     expect(storedWhenClosed).toBeNull();
   });
 
-  it('registers the assistant i18n bundle for both locales', () => {
+  it('registers the English texts of the assistant', () => {
     mockUseAssistantConfig.mockReturnValue({ isSuccess: false, data: undefined });
 
     render(<AssistantRoot />);
 
     expect(i18n.hasResourceBundle('en', 'assistant')).toBe(true);
-    expect(i18n.hasResourceBundle('cs', 'assistant')).toBe(true);
   });
 
   it('drops availability and closes the panel when the root unmounts', async () => {

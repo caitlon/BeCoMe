@@ -1,7 +1,7 @@
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import type { LucideIcon } from "lucide-react";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, fadeInUpAfter } from "@/lib/motion";
 
 interface StepHeaderProps {
   readonly icon: LucideIcon;
@@ -20,7 +20,7 @@ export function StepHeader({ icon: Icon, titleKey, descriptionKey }: StepHeaderP
         transition={{ type: "spring", duration: 0.6 }}
         className="w-16 h-16 rounded-full bg-primary/10 flex items-center justify-center mb-6"
       >
-        <Icon className="h-8 w-8 text-primary" />
+        <Icon className="icon-lg text-primary" />
       </motion.div>
 
       <motion.h2
@@ -31,9 +31,7 @@ export function StepHeader({ icon: Icon, titleKey, descriptionKey }: StepHeaderP
       </motion.h2>
 
       <motion.p
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ delay: 0.1, duration: 0.5 }}
+        {...fadeInUpAfter(0.1)}
         className="text-muted-foreground text-center max-w-md mb-8"
       >
         {t(descriptionKey)}

@@ -1,8 +1,10 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { deferred, type Deferred } from '@tests/support/deferred';
 import { projectRows } from '@tests/support/project-rows';
+import { createMember, createProjectWithRole } from '@tests/factories/project';
 import { DeleteAccountDialog } from '@/components/modals/DeleteAccountDialog';
 import { HttpError } from '@/lib/errors';
 import type { Member, ProjectWithRole } from '@/types/api';
@@ -25,33 +27,17 @@ const CURRENT_USER_ID = 'owner-1';
 const PASSWORD = 'my-password'; // pragma: allowlist secret
 
 function ownedProject(overrides: Partial<ProjectWithRole> = {}): ProjectWithRole {
-  return {
+  return createProjectWithRole({
     id: 'proj-1',
     name: 'Owned Project',
-    description: null,
-    scale_min: 0,
-    scale_max: 100,
-    scale_unit: '',
     admin_id: CURRENT_USER_ID,
-    created_at: '2026-01-01T00:00:00Z',
     member_count: 2,
-    is_example: false,
-    role: 'admin',
     ...overrides,
-  };
+  });
 }
 
 function member(overrides: Partial<Member> = {}): Member {
-  return {
-    user_id: 'member-1',
-    email: 'jane@example.com',
-    first_name: 'Jane',
-    last_name: 'Roe',
-    photo_url: null,
-    role: 'expert',
-    joined_at: '2026-01-02T00:00:00Z',
-    ...overrides,
-  };
+  return createMember({ user_id: 'member-1', first_name: 'Jane', last_name: 'Roe', ...overrides });
 }
 
 function renderDialog(onConfirmed = vi.fn().mockResolvedValue(undefined)) {
@@ -151,6 +137,17 @@ describe('DeleteAccountDialog', () => {
     expect(await screen.findByRole('option', { name: 'Delete this project' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Transfer to/ })).not.toBeInTheDocument();
     expect(mockApi.getMembers).not.toHaveBeenCalled();
+  });
+
+  it('names each list after its project', async () => {
+    mockApi.getProjects.mockResolvedValue([
+      ownedProject({ id: 'proj-1', name: 'Flood protection' }),
+      ownedProject({ id: 'proj-2', name: 'Bus network' }),
+    ]);
+    renderDialog();
+
+    expect(await screen.findByRole('combobox', { name: 'Flood protection' })).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Bus network' })).toBeInTheDocument();
   });
 
   it('asks for the members of the regular project only and deletes the example project', async () => {
@@ -299,6 +296,37 @@ describe('DeleteAccountDialog', () => {
     expect(screen.getByRole('button', { name: 'Delete My Account' })).toBeEnabled();
   });
 
+  it('stays open while the deletion is sent, and shows its refusal in the same opening', async () => {
+    const deletion = deferred<void>();
+    mockApi.deleteAccount.mockReturnValueOnce(deletion.promise);
+    mockApi.getProjects.mockResolvedValue([ownedProject()]);
+    const onOpenChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DeleteAccountDialog
+        open
+        onOpenChange={onOpenChange}
+        currentUserId={CURRENT_USER_ID}
+        onConfirmed={vi.fn()}
+      />
+    );
+    await user.click(await fillPassword(user));
+    expect(mockApi.deleteAccount).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('combobox')).toBeDisabled();
+
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    await act(async () => deletion.reject(new HttpError('wrong', 400, 'current_password_incorrect')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Current password is incorrect.');
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(screen.getByRole('combobox')).toBeEnabled();
+
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it('accepts a retyped password after a refusal', async () => {
     mockApi.deleteAccount
       .mockRejectedValueOnce(
@@ -360,6 +388,101 @@ describe('DeleteAccountDialog', () => {
       expect(mockApi.deleteAccount).toHaveBeenLastCalledWith(PASSWORD, [
         { project_id: 'proj-1', action: 'delete' },
       ]);
+    });
+  });
+
+  describe('opened again', () => {
+    const props = {
+      onOpenChange: vi.fn(),
+      currentUserId: CURRENT_USER_ID,
+      onConfirmed: vi.fn().mockResolvedValue(undefined),
+    };
+
+    /** Opens the dialog, closes it and opens it again, with both loads still out. */
+    function openTwice() {
+      const first = deferred<ProjectWithRole[]>();
+      const second = deferred<ProjectWithRole[]>();
+      mockApi.getProjects.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+      const { rerender } = render(<DeleteAccountDialog open {...props} />);
+      rerender(<DeleteAccountDialog open={false} {...props} />);
+      rerender(<DeleteAccountDialog open {...props} />);
+      return { first, second };
+    }
+
+    it('keeps its own projects and members when the members of the first opening come last', async () => {
+      const oldMembers = deferred<Member[]>();
+      mockApi.getProjects
+        .mockResolvedValueOnce([ownedProject({ id: 'proj-old', name: 'Old Project' })])
+        .mockResolvedValueOnce([ownedProject({ name: 'New Project' })]);
+      mockApi.getMembers.mockImplementation((id: string) =>
+        id === 'proj-old' ? oldMembers.promise : Promise.resolve([member()])
+      );
+      const user = userEvent.setup();
+      const { rerender } = render(<DeleteAccountDialog open {...props} />);
+      await waitFor(() => expect(mockApi.getMembers).toHaveBeenCalledWith('proj-old'));
+      rerender(<DeleteAccountDialog open={false} {...props} />);
+      rerender(<DeleteAccountDialog open {...props} />);
+      expect(await screen.findByText('New Project')).toBeInTheDocument();
+
+      await act(async () => oldMembers.resolve([]));
+
+      expect(screen.queryByText('Old Project')).not.toBeInTheDocument();
+      expect(screen.getByText('New Project')).toBeInTheDocument();
+      await user.click(screen.getByRole('combobox'));
+      expect(await screen.findByRole('option', { name: 'Transfer to Jane Roe' })).toBeInTheDocument();
+    });
+
+    it('asks for no members once the dialog has closed', async () => {
+      const load = deferred<ProjectWithRole[]>();
+      mockApi.getProjects.mockReturnValueOnce(load.promise);
+      const { rerender } = render(<DeleteAccountDialog open {...props} />);
+      rerender(<DeleteAccountDialog open={false} {...props} />);
+
+      await act(async () => load.resolve([ownedProject()]));
+
+      expect(mockApi.getMembers).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['brings a list', (load: Deferred<ProjectWithRole[]>) => load.resolve([ownedProject()])],
+      ['fails', (load: Deferred<ProjectWithRole[]>) => load.reject(new Error('offline'))],
+    ])('goes on loading when the load of the first opening %s', async (_name, settle) => {
+      const { first, second } = openTwice();
+
+      await act(async () => settle(first));
+
+      expect(screen.getByRole('status', { name: 'Loading' })).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      await act(async () => second.resolve([]));
+      expect(await screen.findByLabelText('Current Password')).toBeInTheDocument();
+      expect(screen.queryByText('Owned Project')).not.toBeInTheDocument();
+    });
+
+    it('logs no failure of a load whose dialog has closed', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      onTestFinished(() => logged.mockRestore());
+      const load = deferred<ProjectWithRole[]>();
+      mockApi.getProjects.mockReturnValueOnce(load.promise);
+      const { rerender } = render(<DeleteAccountDialog open {...props} />);
+      rerender(<DeleteAccountDialog open={false} {...props} />);
+
+      await act(async () => load.reject(new Error('offline')));
+
+      expect(logged).not.toHaveBeenCalled();
+    });
+
+    it('shows no project of the first opening when its own load fails', async () => {
+      mockApi.getProjects
+        .mockResolvedValueOnce([ownedProject()])
+        .mockRejectedValueOnce(new Error('offline'));
+      const { rerender } = render(<DeleteAccountDialog open {...props} />);
+      expect(await screen.findByText('Owned Project')).toBeInTheDocument();
+
+      rerender(<DeleteAccountDialog open={false} {...props} />);
+      rerender(<DeleteAccountDialog open {...props} />);
+
+      expect(await screen.findByRole('alert')).toBeInTheDocument();
+      expect(screen.queryByText('Owned Project')).not.toBeInTheDocument();
     });
   });
 

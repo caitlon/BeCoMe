@@ -1,12 +1,48 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import { StepEnterOpinion } from '@/components/onboarding/StepEnterOpinion';
 
-vi.mock('framer-motion', () => framerMotionMock);
+// The shared mock drops `animate`, which is where the preview gets its points from.
+vi.mock('framer-motion', () => ({
+  ...framerMotionMock,
+  m: {
+    ...framerMotionMock.m,
+    polygon: ({ initial, animate }: { initial: unknown; animate: { points: string } }) => (
+      <polygon points={animate.points} data-initial={JSON.stringify(initial)} />
+    ),
+  },
+}));
+const loaded = vi.hoisted(() => ({ current: true }));
+vi.mock('@/components/Motion', () => ({ useMotionLoaded: () => loaded.current }));
+
+afterEach(() => {
+  loaded.current = true;
+});
 
 describe('StepEnterOpinion', () => {
+  it('does not draw the preview anew when the animations come', () => {
+    loaded.current = false;
+    const { container, rerender } = render(<StepEnterOpinion />);
+    const preview = container.querySelector('polygon');
+
+    loaded.current = true;
+    rerender(<StepEnterOpinion />);
+
+    expect(container.querySelector('polygon')).toBe(preview);
+  });
+
+  it.each([
+    [true, '{"opacity":0}'],
+    [false, 'false'],
+  ])('fades the preview in only when it can move: %s', (canMove, initial) => {
+    loaded.current = canMove;
+    const { container } = render(<StepEnterOpinion />);
+
+    expect(container.querySelector('polygon')).toHaveAttribute('data-initial', initial);
+  });
+
   it('renders 3 number inputs', () => {
     render(<StepEnterOpinion />);
 
@@ -33,9 +69,8 @@ describe('StepEnterOpinion', () => {
   it('shows valid triangle when lower <= peak <= upper', () => {
     const { container } = render(<StepEnterOpinion />);
 
-    // With defaults 30, 50, 70, the triangle should render (polygon present)
-    const polygon = container.querySelector('polygon');
-    expect(polygon).toBeInTheDocument();
+    // 30, 50 and 70 on an axis of 260 units that starts at 20, with the base at 100 and the peak at 25
+    expect(container.querySelector('polygon')).toHaveAttribute('points', '98,100 150,25 202,100');
   });
 
   it('shows error text when triangle is invalid (lower > peak)', async () => {

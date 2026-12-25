@@ -112,10 +112,11 @@
     "supportingCalcs": "Pomocné výpočty",
     "confidence": "Spolehlivost",
     "confidenceHint": "Jak blízko jsou si průměr a medián. Čím blíž, tím přesnější kompromis.",
+    "maxErrorShare": "Maximální chyba jako podíl škály",
     "confidenceLevel": {
-      "high": "Vysoká",
-      "moderate": "Střední",
-      "low": "Nízká"
+      "high": "Vysoká spolehlivost",
+      "moderate": "Střední spolehlivost",
+      "low": "Nízká spolehlivost"
     },
     "likertVerdict": {
       "title": "Verdikt shody",
@@ -160,7 +161,8 @@
     "measuresCoincide": "Průměr, medián a nejlepší kompromis se u tohoto projektu shodují.",
     "exampleBanner": {
       "title": "Toto je ukázkový projekt",
-      "body": "Třináct expertů níže pochází z publikované studie protipovodňové ochrany a nejsou to skuteční lidé. Přidejte svůj názor a uvidíte, jak se kompromis posune, nebo projekt smažte, pokud ho nepotřebujete."
+      "body": "Třináct expertů níže pochází z publikované studie protipovodňové ochrany a nejsou to skuteční lidé. Přidejte svůj názor a uvidíte, jak se kompromis posune, nebo projekt smažte, pokud ho nepotřebujete.",
+      "inviteReason": "Do ukázkového projektu nelze nikoho pozvat, experty můžete zvát do vlastního projektu."
     },
     "inviteDisabledOnExample": "Ukázkový projekt už má svých třináct expertů. Pro pozvání dalších lidí si vytvořte vlastní projekt."
   },
@@ -226,6 +228,8 @@
       "nameMaxLength": "Název může mít maximálně 255 znaků",
       "descriptionMaxLength": "Popis může mít maximálně {{max}} znaků",
       "unitMaxLength": "Jednotka může mít maximálně 50 znaků",
+      "numberRequired": "Zadejte číslo",
+      "numberOutOfRange": "Zadejte číslo od -10¹⁵ do 10¹⁵",
       "maxGreaterMin": "Maximum musí být větší než minimum"
     }
   },

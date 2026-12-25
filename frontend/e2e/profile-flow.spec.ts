@@ -11,9 +11,6 @@ test.describe.serial('Profile Page Flow', () => {
   test.beforeAll(async ({ browser }) => {
     context = await browser.newContext();
     page = await context.newPage();
-    await page.addInitScript(() => {
-      localStorage.setItem('become-language', 'en');
-    });
   });
 
   test.afterAll(async () => {

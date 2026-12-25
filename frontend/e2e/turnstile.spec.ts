@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { startBuiltApp, type BuiltApp } from './built-app';
+import { BUILT_APP_USER, mockSignIn, startBuiltApp, type BuiltApp } from './built-app';
 
 // One worker for the file, so that each browser builds the app once.
 test.describe.configure({ mode: 'default' });
@@ -32,35 +32,20 @@ type FakeWidgetWindow = Window & {
   turnstileWidget: { callback: (token: string) => void; 'error-callback': () => void };
 };
 
-const USER = { id: 'u1', email: 'ada@example.com', first_name: 'Ada', last_name: null, photo_url: null };
-
 /**
  * Opens the sign-in form and fills it the way a password manager does, with the widget drawn
  * and no token handed over. Returns the token header of every sign-in request.
  */
 async function openFilledForm(page: Page) {
-  let signedIn = false;
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
-  await page.route('**/api/v1/auth/me', (route) =>
-    signedIn ? route.fulfill({ json: USER }) : route.fulfill({ status: 401, json: { detail: 'Not signed in' } }),
-  );
   const tokens: (string | undefined)[] = [];
-  await page.route('**/api/v1/auth/login', (route) => {
-    tokens.push(route.request().headers()['x-turnstile-token']);
-    signedIn = true;
-    return route.fulfill({ json: { access_token: 'token', token_type: 'bearer', user: USER } });
-  });
-  await page.route('**/api/v1/projects?*', (route) => route.fulfill({ json: [] }));
-  await page.route('**/api/v1/invitations', (route) => route.fulfill({ json: [] }));
-  await page.route('**/api/v1/assistant/config', (route) =>
-    route.fulfill({ json: { enabled: false, mode: 'workflow' } }),
-  );
+  await mockSignIn(page, (request) => tokens.push(request.headers()['x-turnstile-token']));
   await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', (route) =>
     route.fulfill({ contentType: 'application/javascript', body: FAKE_TURNSTILE }),
   );
 
   await page.goto(`${app.origin}/login`);
-  await page.getByPlaceholder('you@example.com').fill(USER.email);
+  await page.getByPlaceholder('you@example.com').fill(BUILT_APP_USER.email);
   await page.getByPlaceholder('Enter your password').fill('TestPass123!@#');
   await page.waitForFunction(() => 'turnstileWidget' in window);
   return tokens;

@@ -1,3 +1,4 @@
+import "@/i18n/english/auth";
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 import { useForm } from "react-hook-form";
@@ -8,9 +9,9 @@ import { useTranslation } from "react-i18next";
 import { PasswordInput, SubmitButton } from "@/components/forms";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
+import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
-import { describeError } from "@/lib/errorMessages";
 import { ForbiddenError, HttpError, isRateLimited } from "@/lib/errors";
 import { toSupportedLanguage } from "@/i18n";
 
@@ -34,6 +35,7 @@ const VerifyEmail = () => {
   const token = searchParams.get("token");
   const navigate = useNavigate();
   const { toast } = useToast();
+  const showError = useErrorToast();
   const [isLoading, setIsLoading] = useState(false);
   const [failure, setFailure] = useState<VerifyFailure | null>(null);
 
@@ -81,11 +83,7 @@ const VerifyEmail = () => {
       } else if (error instanceof HttpError && error.status === 400) {
         setFailure("invalidLink");
       } else {
-        toast({
-          title: t("verifyEmail.errorTitle"),
-          description: describeError(error, tCommon, t("verifyEmail.errorMessage")),
-          variant: "destructive",
-        });
+        showError(error, t("verifyEmail.errorTitle"), t("verifyEmail.errorMessage"));
       }
     } finally {
       setIsLoading(false);

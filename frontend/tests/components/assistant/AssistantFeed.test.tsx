@@ -8,6 +8,9 @@ import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIConte
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import '@/components/assistant/i18n';
 
+// The Czech texts hold the assistant's only in a build that has it.
+vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+
 // Counts how often a message body is rendered, standing in for the markdown reparse.
 const markdownRenders = vi.fn();
 vi.mock('@/components/assistant/AssistantMarkdown', () => ({
@@ -330,6 +333,55 @@ describe('AssistantFeed', () => {
         vi.advanceTimersByTime(1_000);
       });
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(screen.getByText('Message limit reached. Try again later.')).toBeInTheDocument();
+      expect(screen.queryByText(/ min\.$/)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [5, 'It cannot take another question right now. Try again later.'],
+      [3600, 'It cannot take another question right now. Try again in 60 min.'],
+    ])('holds the retry of a busy answer back for its %i seconds', (retryAfter, hint) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      vi.setSystemTime(1_000_000);
+      const error = { code: 503, detail: 'x', reason: 'assistant_busy', retryAfter };
+      renderFeed({ messages: [user('Q?'), failure(503, { createdAt: 1_000_000, error })] });
+      expect(screen.getByText(hint)).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(retryAfter * 1000 - 1);
+      });
+      expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(1);
+      });
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(screen.queryByText(/ min\.$/)).not.toBeInTheDocument();
+    });
+
+    it.each([
+      [
+        'busy answer',
+        { code: 503, detail: 'x', reason: 'assistant_busy', retryAfter: 3600 },
+        'It cannot take another question right now.',
+      ],
+      ['message limit', { code: 429, detail: 'x', retryAfter: 3600 }, 'Message limit reached.'],
+    ])('names the minutes in the newest %s only', (_kind, error, opening) => {
+      const refused = () => failure(error.code, { createdAt: Date.now(), error });
+      renderFeed({ messages: [user('Q?'), refused(), user('Q?'), refused()] });
+
+      const lines = screen.getAllByText((text) => text.startsWith(opening));
+      expect(lines.map((line) => line.textContent)).toEqual([
+        `${opening} Try again later.`,
+        `${opening} Try again in 60 min.`,
+      ]);
+    });
+
+    it('offers the retry at once for a server error that is not a busy answer, even with a wait', () => {
+      const error = { code: 503, detail: 'x', retryAfter: 120 };
+      renderFeed({ messages: [user('Q?'), failure(503, { createdAt: Date.now(), error })] });
+
+      expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
     });
 
     it('counts the wait from the turn, so a block restored after a reload is already open', () => {
@@ -343,6 +395,8 @@ describe('AssistantFeed', () => {
       });
 
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(screen.getByText('Message limit reached. Try again later.')).toBeInTheDocument();
+      expect(screen.queryByText(/ min\.$/)).not.toBeInTheDocument();
     });
 
     it('offers the retry on the first render for a Retry-After of 0', () => {

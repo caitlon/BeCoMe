@@ -21,7 +21,8 @@
     "profile": "Profil",
     "docs": "Dokumentace",
     "faq": "FAQ",
-    "caseStudies": "Případové studie"
+    "caseStudies": "Případové studie",
+    "takeTour": "Projít průvodce"
   },
   "theme": {
     "toggle": "Přepnout motiv",
@@ -99,7 +100,6 @@
     "pendingInvitationRow": "{{name}} — pozvánka čeká, zatím se nepřidal/a",
     "centroidChartDesc": "Sloupcový graf centroidů expertních názorů s referenčními liniemi pro průměr, medián a nejlepší kompromis",
     "landscapeChartDesc": "Číselná osa zobrazující centroidy jednotlivých expertních názorů se značkami průměru, mediánu a nejlepšího kompromisu",
-    "opinionValues": "Hodnoty názoru: Dolní {{lower}}, Vrchol {{peak}}, Horní {{upper}}, Centroid {{centroid}}",
     "opensInNewTab": "otevře se v nové záložce",
     "skipToContent": "Přejít k hlavnímu obsahu",
     "close": "Zavřít",
@@ -152,6 +152,7 @@
   },
   "errors": {
     "serviceUnavailable": "Služba je dočasně nedostupná. Zkuste to prosím za chvíli.",
+    "languageNotLoaded": "Stránku se nepodařilo přepnout do tohoto jazyka. Zkuste to znovu po jejím opětovném načtení.",
     "sessionExpired": "Vaše relace vypršela. Přihlaste se prosím znovu.",
     "sessionExpiredTitle": "Relace vypršela",
     "tooManyAttempts": "Příliš mnoho pokusů. Chvíli počkejte a zkuste to znovu.",

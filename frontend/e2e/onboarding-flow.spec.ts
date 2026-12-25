@@ -5,7 +5,6 @@ test.describe('Onboarding Flow', () => {
   test('navigate through all 6 steps and finish', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
     const email = `onboard-full-${uniqueId()}@test.com`;
     await registerUser(page, email);
@@ -52,7 +51,6 @@ test.describe('Onboarding Flow', () => {
   test('previous button navigates back', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
     const email = `onboard-prev-${uniqueId()}@test.com`;
     await registerUser(page, email);
@@ -76,7 +74,6 @@ test.describe('Onboarding Flow', () => {
   test('skip button exits to projects', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
     const email = `onboard-skip-${uniqueId()}@test.com`;
     await registerUser(page, email);
@@ -97,7 +94,6 @@ test.describe('Onboarding Flow', () => {
   test('ArrowRight/Left navigate, Escape exits', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
     const email = `onboard-keys-${uniqueId()}@test.com`;
     await registerUser(page, email);

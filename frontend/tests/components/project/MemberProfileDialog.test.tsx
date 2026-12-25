@@ -96,7 +96,7 @@ describe('MemberProfileDialog - Basic Rendering', () => {
 });
 
 describe('MemberProfileDialog - Opinion Content', () => {
-  it('displays opinion values and position in profile dialog', () => {
+  it('displays the position of the expert', () => {
     const member = createMember({ first_name: 'Jane', last_name: 'Smith', role: 'expert' });
     const opinion = createOpinion({
       user_id: member.user_id,
@@ -111,23 +111,31 @@ describe('MemberProfileDialog - Opinion Content', () => {
 
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('Head of Research')).toBeInTheDocument();
-    // Opinion values are in an sr-only summary (the visible grid is aria-hidden)
-    expect(within(dialog).getByText(/opinion values.*lower.*10\.00.*peak.*20\.00.*upper.*30\.00.*centroid.*20\.00/i)).toBeInTheDocument();
   });
 
-  it('provides sr-only opinion summary for screen readers', () => {
+  it('shows the opinion as a named table with a row for every value', () => {
     const member = createMember({ first_name: 'Jane', last_name: 'Smith', role: 'expert' });
     const opinion = createOpinion({
       user_id: member.user_id,
       lower_bound: 10,
       peak: 20,
-      upper_bound: 30,
-      centroid: 20,
+      upper_bound: 36,
+      centroid: 22,
     });
 
     render(<MemberProfileDialog member={member} opinion={opinion} onOpenChange={vi.fn()} />);
 
-    expect(screen.getByText(/opinion values.*lower.*10\.00.*peak.*20\.00.*upper.*30\.00.*centroid.*20\.00/i)).toBeInTheDocument();
+    const table = screen.getByRole('table', { name: 'Opinion' });
+    const rows = within(table).getAllByRole('row').map((row) => [
+      within(row).getByRole('rowheader').textContent,
+      within(row).getByRole('cell').textContent,
+    ]);
+    expect(rows).toEqual([
+      ['Lower', '10.00'],
+      ['Peak', '20.00'],
+      ['Upper', '36.00'],
+      ['Centroid', '22.00'],
+    ]);
   });
 
   it('shows no opinion message when member has no opinion', () => {

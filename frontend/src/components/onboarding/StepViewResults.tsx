@@ -1,17 +1,14 @@
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { BarChart3, TrendingUp, AlertCircle, Users } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { fadeInUp } from "@/lib/motion";
+import { fadeInUp, stagger } from "@/lib/motion";
 import { StepHeader } from "./StepHeader";
 
-const stagger = {
-  animate: {
-    transition: {
-      staggerChildren: 0.15,
-    },
-  },
-};
+const METRICS = [
+  { key: "steps.viewResults.metrics.maxError", icon: AlertCircle, value: "8.2" },
+  { key: "steps.viewResults.metrics.experts", icon: Users, value: "12" },
+];
 
 export function StepViewResults() {
   const { t } = useTranslation("onboarding");
@@ -25,7 +22,7 @@ export function StepViewResults() {
       />
 
       <motion.div
-        variants={stagger}
+        variants={stagger(0.15)}
         initial="initial"
         animate="animate"
         className="w-full max-w-lg space-y-4"
@@ -35,7 +32,7 @@ export function StepViewResults() {
           <Card className="border-2 border-primary">
             <CardHeader className="pb-2">
               <CardTitle className="text-lg flex items-center gap-2">
-                <TrendingUp className="h-5 w-5 text-primary" />
+                <TrendingUp className="icon-md text-primary" />
                 {t("steps.viewResults.metrics.bestCompromise")}
               </CardTitle>
             </CardHeader>
@@ -56,41 +53,22 @@ export function StepViewResults() {
         </motion.div>
 
         <div className="grid grid-cols-2 gap-4">
-          {/* Max Error */}
-          <motion.div variants={fadeInUp} className="h-full">
-            <Card className="h-full">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <AlertCircle className="h-4 w-4" />
-                  {t("steps.viewResults.metrics.maxError")}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="font-mono text-xl font-bold">8.2</div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {t("steps.viewResults.metrics.maxErrorDesc")}
-                </p>
-              </CardContent>
-            </Card>
-          </motion.div>
-
-          {/* Experts */}
-          <motion.div variants={fadeInUp} className="h-full">
-            <Card className="h-full">
-              <CardHeader className="pb-2">
-                <CardTitle className="text-sm flex items-center gap-2">
-                  <Users className="h-4 w-4" />
-                  {t("steps.viewResults.metrics.experts")}
-                </CardTitle>
-              </CardHeader>
-              <CardContent>
-                <div className="font-mono text-xl font-bold">12</div>
-                <p className="text-xs text-muted-foreground mt-1">
-                  {t("steps.viewResults.metrics.expertsDesc")}
-                </p>
-              </CardContent>
-            </Card>
-          </motion.div>
+          {METRICS.map(({ key, icon: Icon, value }) => (
+            <motion.div key={key} variants={fadeInUp} className="h-full">
+              <Card className="h-full">
+                <CardHeader className="pb-2">
+                  <CardTitle className="text-sm flex items-center gap-2">
+                    <Icon className="icon-sm" />
+                    {t(key)}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="font-mono text-xl font-bold">{value}</div>
+                  <p className="text-xs text-muted-foreground mt-1">{t(`${key}Desc`)}</p>
+                </CardContent>
+              </Card>
+            </motion.div>
+          ))}
         </div>
 
         <motion.p

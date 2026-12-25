@@ -9,9 +9,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { fullName } from "@/lib/names";
 import { Opinion, Member } from "@/types/api";
+import { NoDataCell } from "./NoDataCell";
 
-export interface OtherOpinionsTableProps {
+interface OtherOpinionsTableProps {
   opinions: Opinion[];
   members: Member[];
   currentUserId?: string;
@@ -76,7 +78,7 @@ export const OtherOpinionsTable = ({
                 <TableCell>
                   <div>
                     <div className="font-medium">
-                      {opinion.user_first_name} {opinion.user_last_name}
+                      {fullName(opinion.user_first_name, opinion.user_last_name)}
                     </div>
                     {opinion.position && (
                       <div className="text-xs text-muted-foreground">
@@ -100,24 +102,24 @@ export const OtherOpinionsTable = ({
               </TableRow>
             ))}
             {pendingMembers.map((member) => {
-              const fullName = `${member.first_name} ${member.last_name ?? ""}`.trim();
+              const name = fullName(member.first_name, member.last_name);
               return (
                 <TableRow key={member.user_id} className="opacity-50">
                   <TableCell>
                     <div>
-                      <span className="sr-only">{tFuzzy("a11y.pendingMemberRow", { name: fullName })}</span>
+                      <span className="sr-only">{tFuzzy("a11y.pendingMemberRow", { name })}</span>
                       <div className="font-medium">
-                        {fullName}
+                        {name}
                       </div>
                       <div className="text-xs text-muted-foreground italic">
                         {t("detail.awaitingResponse")}
                       </div>
                     </div>
                   </TableCell>
-                  <TableCell className="text-right text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">{tFuzzy("a11y.noDataAvailable")}</span></TableCell>
-                  <TableCell className="text-right text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">{tFuzzy("a11y.noDataAvailable")}</span></TableCell>
-                  <TableCell className="text-right text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">{tFuzzy("a11y.noDataAvailable")}</span></TableCell>
-                  <TableCell className="text-right text-muted-foreground"><span aria-hidden="true">—</span><span className="sr-only">{tFuzzy("a11y.noDataAvailable")}</span></TableCell>
+                  <NoDataCell className="text-right" />
+                  <NoDataCell className="text-right" />
+                  <NoDataCell className="text-right" />
+                  <NoDataCell className="text-right" />
                 </TableRow>
               );
             })}

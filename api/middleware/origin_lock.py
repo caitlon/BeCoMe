@@ -16,10 +16,10 @@ outside this middleware, so its access line records the 403 and the unverified a
 its ``X-Request-ID`` header is set on it.
 """
 
-import json
 import logging
 
 from starlette.datastructures import Headers
+from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from api.utils.client_ip import UNVERIFIED_ORIGIN, origin_secret_matches
@@ -71,7 +71,7 @@ class OriginLockMiddleware:
                 "ip": UNVERIFIED_ORIGIN,
             },
         )
-        await self._send_forbidden(send)
+        await self._send_forbidden(scope, receive, send)
 
     @staticmethod
     def _is_platform_probe(scope: Scope, headers: Headers) -> bool:
@@ -87,18 +87,21 @@ class OriginLockMiddleware:
         return host in _PROBE_HOSTS
 
     @staticmethod
-    async def _send_forbidden(send: Send) -> None:
+    async def _send_forbidden(scope: Scope, receive: Receive, send: Send) -> None:
         """Emit a 403 response directly, without running the downstream app.
 
         ``no-store`` keeps Cloudflare from caching the refusal on a cacheable path.
 
+        :param scope: The ASGI connection scope.
+        :param receive: The ASGI receive callable.
         :param send: The ASGI send callable.
         """
-        body = json.dumps({"detail": ORIGIN_REFUSED_DETAIL}, separators=(",", ":")).encode()
-        headers = [
-            (b"content-type", b"application/json"),
-            (b"content-length", str(len(body)).encode()),
-            (b"cache-control", b"no-store"),
-        ]
-        await send({"type": "http.response.start", "status": 403, "headers": headers})
-        await send({"type": "http.response.body", "body": body})
+        # A content type named here goes on the wire ahead of the content length, and a
+        # header added afterwards goes behind it.
+        response = JSONResponse(
+            {"detail": ORIGIN_REFUSED_DETAIL},
+            status_code=403,
+            headers={"content-type": "application/json"},
+        )
+        response.headers["cache-control"] = "no-store"
+        await response(scope, receive, send)

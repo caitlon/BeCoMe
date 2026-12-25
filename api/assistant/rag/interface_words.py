@@ -10,8 +10,9 @@ compares each one with its key in both languages, so a renamed label fails the t
 """
 
 import re
-import unicodedata
 from dataclasses import dataclass
+
+from api.utils.diacritics import strip_diacritics
 
 
 @dataclass(frozen=True)
@@ -43,8 +44,8 @@ INTERFACE_WORDS: tuple[InterfaceWord, ...] = (
     # only beside the ones that make them labels.
     InterfaceWord(
         "projects:detail.confidenceLevel.moderate",
-        "Střední",
-        "Moderate",
+        "Střední spolehlivost",
+        "Moderate Confidence",
         r"stredni\w* (?:urov|spolehlivost|shod)|(?:urov|spolehlivost)\w* stredni",
     ),
     InterfaceWord(
@@ -69,17 +70,12 @@ INTERFACE_WORDS: tuple[InterfaceWord, ...] = (
 )
 
 
-def _without_diacritics(text: str) -> str:
-    """Lowercase a text and drop its diacritics, so "spolehlivosti" typed either way matches."""
-    decomposed = unicodedata.normalize("NFKD", text.lower())
-    return "".join(char for char in decomposed if not unicodedata.combining(char))
-
-
 def interface_words_in(question: str) -> list[InterfaceWord]:
-    """List the interface's words that a question uses, in any case ending.
+    """List the interface's words that a question uses, in any case ending, typed with or
+    without diacritics.
 
     :param question: The user's question.
     :return: The words found, in the order of :data:`INTERFACE_WORDS`.
     """
-    plain = _without_diacritics(question)
+    plain = strip_diacritics(question.lower())
     return [word for word in INTERFACE_WORDS if re.search(rf"\b(?:{word.stem})", plain)]

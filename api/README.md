@@ -87,6 +87,7 @@ api/
 ├── utils/              # Utilities
 │   ├── sanitization.py     # HTML and invisible-character sanitization of user text
 │   ├── invisible.py        # Removal of characters that render as nothing
+│   ├── diacritics.py       # Removal of diacritics
 │   ├── client_ip.py        # Real client IP behind trusted proxies
 │   ├── upload.py           # Size-capped streaming reads
 │   ├── photo_links.py      # Photo proxy URL builder
@@ -217,9 +218,9 @@ widened with a `Domain` instead, and for what this does not cover.
 | GET | `/api/v1/users/me/export` | Export all personal data as JSON (GDPR Art. 20) |
 | PUT | `/api/v1/users/me` | Update profile: names and `assistant_objection` (GDPR Art. 21, see Opinions) |
 | PUT | `/api/v1/users/me/password` | Change password; a wrong `current_password` is a 400 with code `current_password_incorrect`, never a 401, which clients read as a lost session; ten wrong ones in 15 minutes, counted per account together with the deletion route's, lock both with a 429. A successful change signs out every session, this one included |
-| POST | `/api/v1/users/me/photo` | Upload photo (JPEG/PNG/GIF/WebP, max 5 MB, 8192 px per side and about 16.8 megapixels in total); a refused file is a 400 with code `photo_type_not_allowed`, `photo_too_large`, `photo_content_mismatch`, `photo_unreadable` or `photo_dimensions_too_large` |
+| POST | `/api/v1/users/me/photo` | Upload photo (JPEG/PNG/GIF/WebP, max 5 MB, 8192 px per side and about 16.8 megapixels in total); the file is stored in a private storage bucket, without its embedded metadata; a refused file is a 400 with code `photo_type_not_allowed`, `photo_too_large`, `photo_content_mismatch`, `photo_unreadable` or `photo_dimensions_too_large` |
 | DELETE | `/api/v1/users/me/photo` | Delete photo |
-| GET | `/api/v1/users/{id}/photo` | Serve a profile photo from the private bucket (public) |
+| GET | `/api/v1/users/{id}/photo` | Serve a profile photo; the address needs no sign-in, and the bucket behind it is private |
 | DELETE | `/api/v1/users/me` | Delete account, handling each owned project (GDPR Art. 17); the body carries `current_password`, and a wrong one is a 400 with code `current_password_incorrect`. Limited to `3/minute`, like the password change, and wrong passwords count with the change's toward the same per-account lock |
 
 The photo proxy is public, because an `<img>` tag cannot send an auth header. It passes
@@ -255,9 +256,9 @@ to `3/minute`, the same value as the password change.
 
 An owned project left without a disposition returns `409` with code `account_has_owned_projects`,
 and a transfer to a non-member (a demo account counts as one) returns `422` with code
-`invalid_project_disposition`. Erasure also removes the profile photo blob from object storage. The user's
-opinions in other projects go with the account, and each of those projects gets its result
-recalculated in the same transaction, or removed when no opinion is left.
+`invalid_project_disposition`. Erasure also removes everything stored under the account's prefix in
+object storage. The user's opinions in other projects go with the account, and each of those projects
+gets its result recalculated in the same transaction, or removed when no opinion is left.
 
 ### Projects
 
@@ -326,7 +327,7 @@ field; send the last row's value back as `?cursor=` to get the rows after it. A 
 deleted between two pages then repeats or skips no row, which paging by `offset` cannot promise. A
 cursor that cannot be read, or one sent with a non-zero `offset`, answers 422.
 
-**Errors.** A refusal is `{"detail": "..."}`, with a `code` where a client has to branch on it. A request the schema rejects gets a 422 with a list under `detail`, a domain 422 sends a string there like any refusal, and the rate limiter's 429 is `{"error": "..."}`. The OpenAPI document declares every answer of every operation, a 500 aside.
+**Errors.** A refusal is `{"detail": "..."}`, with a `code` where a client has to branch on it. A request the schema rejects gets a 422 with a list under `detail`; a refused text longer than 1024 characters is quoted there by its start, an object or list with more than that is left out, and the list ends at 64 KB at most. A domain 422 sends a string there like any refusal, and the rate limiter's 429 is `{"error": "..."}`. The OpenAPI document declares every answer of every operation, a 500 aside.
 
 **Timestamps.** Every timestamp in a response is UTC in ISO 8601 with an offset (`Z`).
 
@@ -376,7 +377,8 @@ Environment variables (a `.env` file works too):
 
 Profile photos live in a private Railway Storage Bucket (S3-compatible), served through the
 `GET /api/v1/users/{id}/photo` proxy. When the bucket variables are absent, photo upload is
-disabled and every other feature keeps working.
+disabled and every other feature keeps working. The bucket client gives each call 3 s to connect
+and 5 s to read, and makes two attempts. An upload that the bucket does not answer ends as a 503.
 
 **Migrations.** Alembic owns the PostgreSQL schema (`migrations/`), and `alembic upgrade head`
 runs before each Railway deploy. To apply it by hand against one database, run

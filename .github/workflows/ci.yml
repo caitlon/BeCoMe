@@ -235,11 +235,8 @@ jobs:
 
       # ubuntu-24.04 installs postgresql-16 (see the runner-images toolset manifest)
       # but does not put its version-specific binaries on PATH, so
-      # shutil.which("pg_ctl") returns None and the PostgreSQL-gated tests silently
-      # skip instead of running: the seven files test_migrations.py,
-      # test_postgres_integration.py, test_sanitized_text_length.py and
-      # test_migration_unescape_stored_text.py in tests/integration/api/db/, and the
-      # three assistant store, pipeline and retrieval files in tests/integration/api/.
+      # shutil.which("pg_ctl") returns None and the PostgreSQL-gated tests, those that
+      # start a throwaway PostgreSQL server, silently skip instead of running.
       - name: Add PostgreSQL 16 binaries to PATH
         run: echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
 
@@ -371,6 +368,12 @@ jobs:
 
       - name: Check nginx serves the prerendered pages
         run: ./scripts/ci/check-prerender.sh --docker
+
+      # The check fails when the JavaScript of a first visit to the landing page passes the limit
+      # in the script, so growth is a decision in a pull request, a dependency update included.
+      - name: Check the JavaScript of a first visit
+        working-directory: frontend
+        run: npm run size
 
       - name: Upload frontend coverage report
         if: always()
