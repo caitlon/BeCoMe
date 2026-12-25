@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import cs from '@/i18n/cs';
 import assistant from '@/i18n/locales/cs/assistant.json';
 
-const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
-vi.mock('@sentry/react', () => sentry);
+const reporting = vi.hoisted(() => ({ reportError: vi.fn(), startErrorReporting: vi.fn() }));
+vi.mock('@/lib/error-reporting', () => reporting);
 
 const chunk = { asked: 0, gone: false };
 
@@ -19,7 +19,7 @@ describe('the Czech texts', () => {
   beforeEach(() => {
     chunk.asked = 0;
     chunk.gone = false;
-    sentry.captureException.mockReset();
+    reporting.reportError.mockReset();
     localStorage.clear();
     vi.resetModules();
     vi.doMock('@/i18n/cs', () => {
@@ -99,7 +99,7 @@ describe('the Czech texts', () => {
 
     await retryLanguage();
     expect(i18n.t('nav.signIn')).toBe('Sign In');
-    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(reporting.reportError).toHaveBeenCalledTimes(1);
   });
 
   it('that did not load come with the next try', async () => {
@@ -159,10 +159,10 @@ describe('the Czech texts', () => {
 
     await vi.waitFor(() => expect(chunk.asked).toBe(1));
     await vi.dynamicImportSettled();
-    expect(sentry.captureException).not.toHaveBeenCalled();
+    expect(reporting.reportError).not.toHaveBeenCalled();
 
     await i18n.changeLanguage('cs');
-    expect(sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(reporting.reportError).toHaveBeenCalledTimes(1);
   });
 
   it('that take too long leave the page English instead of keeping it waiting', async () => {

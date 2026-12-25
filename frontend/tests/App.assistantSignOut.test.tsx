@@ -17,7 +17,6 @@ const transport = vi.hoisted(() => ({
 }));
 vi.mock('@/lib/api', () => ({ api: transport }));
 vi.mock('framer-motion', () => framerMotionMock);
-vi.mock('@sentry/react', () => ({ captureException: vi.fn() }));
 vi.mock('@/components/assistant/useAssistantConfig', () => ({
   useAssistantConfig: () => ({ isSuccess: true, data: { enabled: true, mode: 'chat' } }),
 }));

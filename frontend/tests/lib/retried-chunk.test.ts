@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import * as Sentry from '@sentry/react';
+import { reportError } from '@/lib/error-reporting';
 import { retriedChunk } from '@/lib/retried-chunk';
 import { deferred, type Deferred } from '@tests/support/deferred';
 
-vi.mock('@sentry/react', () => ({ captureException: vi.fn() }));
+vi.mock('@/lib/error-reporting', () => ({ reportError: vi.fn() }));
 
 const CHUNK = { name: 'chunk' };
 
@@ -13,7 +13,7 @@ describe('retriedChunk', () => {
   let useChunk: ReturnType<typeof retriedChunk<typeof CHUNK>>;
 
   beforeEach(() => {
-    vi.mocked(Sentry.captureException).mockClear();
+    vi.mocked(reportError).mockClear();
     vi.spyOn(console, 'error').mockImplementation(() => {});
     attempts = [];
     useChunk = retriedChunk('Some chunk', () => {
@@ -76,7 +76,7 @@ describe('retriedChunk', () => {
     await fail(1, 'gone again');
 
     expect(attempts).toHaveLength(2);
-    expect(Sentry.captureException).toHaveBeenCalledExactlyOnceWith(gone);
+    expect(reportError).toHaveBeenCalledExactlyOnceWith(gone);
     expect(console.error).toHaveBeenCalledExactlyOnceWith('[ERROR] Some chunk failed to load', { error: 'gone' });
   });
 

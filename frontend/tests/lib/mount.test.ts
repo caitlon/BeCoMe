@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({
   hydrateRoot: vi.fn(),
   render: vi.fn(),
   createRoot: vi.fn(),
-  reactErrorHandler: vi.fn(),
+  reportError: vi.fn(),
   logError: vi.fn(),
 }));
 
@@ -13,7 +13,7 @@ vi.mock('react-dom/client', () => ({
   hydrateRoot: mocks.hydrateRoot,
   createRoot: mocks.createRoot,
 }));
-vi.mock('@sentry/react', () => ({ reactErrorHandler: mocks.reactErrorHandler }));
+vi.mock('@/lib/error-reporting', () => ({ reportError: mocks.reportError }));
 vi.mock('@/lib/logger', () => ({ logger: { error: mocks.logError } }));
 
 import { mountApp } from '@/lib/mount';
@@ -28,7 +28,6 @@ function rootWith(html: string, route?: string): HTMLElement {
 describe('mountApp', () => {
   const tree = 'the tree';
   const preloadPage = vi.fn(() => Promise.resolve());
-  const handler = vi.fn();
 
   beforeEach(() => {
     setHydrating(false);
@@ -38,7 +37,7 @@ describe('mountApp', () => {
     mocks.hydrateRoot.mockReset();
     mocks.render.mockReset();
     mocks.createRoot.mockReset().mockReturnValue({ render: mocks.render });
-    mocks.reactErrorHandler.mockReset().mockReturnValue(handler);
+    mocks.reportError.mockReset();
   });
 
   afterEach(() => {
@@ -74,27 +73,28 @@ describe('mountApp', () => {
     await mountApp(root, tree, 'en', preloadPage);
 
     expect(hydratingWhenCalled).toBe(true);
-    expect(mocks.hydrateRoot).toHaveBeenCalledWith(root, tree, { onRecoverableError: handler });
+    expect(mocks.hydrateRoot).toHaveBeenCalledWith(root, tree, { onRecoverableError: expect.any(Function) });
     expect(mocks.createRoot).not.toHaveBeenCalled();
   });
 
-  it('gives Sentry a callback, so a recoverable hydration error counts as handled', async () => {
+  it('logs and reports a recoverable hydration error', async () => {
     await mountApp(rootWith('<main>About</main>', '/about'), tree, 'en', preloadPage);
+    const { onRecoverableError } = mocks.hydrateRoot.mock.calls[0][2] as {
+      onRecoverableError: (error: unknown, info: { componentStack?: string }) => void;
+    };
+    const error = new Error('mismatch');
 
-    expect(mocks.reactErrorHandler).toHaveBeenCalledWith(expect.any(Function));
-  });
-
-  it('logs a recoverable hydration error through the logger', async () => {
-    await mountApp(rootWith('<main>About</main>', '/about'), tree, 'en', preloadPage);
-    const callback = mocks.reactErrorHandler.mock.calls[0][0] as (error: unknown) => void;
-
-    callback(new Error('mismatch'));
-    callback('not an error object');
+    onRecoverableError(error, { componentStack: 'at About' });
+    onRecoverableError('not an error object', {});
 
     expect(mocks.logError).toHaveBeenNthCalledWith(1, 'Recoverable hydration error', { error: 'mismatch' });
     expect(mocks.logError).toHaveBeenNthCalledWith(2, 'Recoverable hydration error', {
       error: 'not an error object',
     });
+    expect(mocks.reportError).toHaveBeenNthCalledWith(1, error, {
+      contexts: { react: { componentStack: 'at About' } },
+    });
+    expect(mocks.reportError).toHaveBeenCalledTimes(2);
   });
 
   it('renders a fresh tree for a Czech visitor and leaves the flag off', async () => {

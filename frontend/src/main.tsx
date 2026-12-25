@@ -1,7 +1,5 @@
 import { StrictMode } from "react";
-import * as Sentry from "@sentry/react";
 import App, { preloadPage } from "./App.tsx";
-import { reportingOptions } from "@/lib/sentry";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { RevealOnCommit } from "@/components/RevealOnCommit";
 import i18n, { i18nReady, toSupportedLanguage } from "@/i18n";
@@ -16,15 +14,6 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/700.css";
 import "./index.css";
-
-if (import.meta.env.VITE_SENTRY_DSN) {
-  Sentry.init({
-    dsn: import.meta.env.VITE_SENTRY_DSN,
-    environment: import.meta.env.VITE_APP_ENV ?? (import.meta.env.DEV ? "development" : "production"),
-    tracesSampleRate: 0.1,
-    ...reportingOptions,
-  });
-}
 
 const rootElement = document.getElementById("root");
 if (!rootElement) throw new Error("Root element not found");

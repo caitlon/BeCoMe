@@ -1,7 +1,7 @@
 import i18n, { type BackendModule } from "i18next";
 import { initReactI18next } from "react-i18next";
 import LanguageDetector from "i18next-browser-languagedetector";
-import * as Sentry from "@sentry/react";
+import { reportError } from "@/lib/error-reporting";
 import { logger } from "@/lib/logger";
 
 import enCommon from "./locales/en/common.json";
@@ -57,7 +57,7 @@ async function downloadCzech(): Promise<CzechTexts> {
       logger.error("Czech texts failed to load", {
         error: error instanceof Error ? error.message : String(error),
       });
-      Sentry.captureException(error);
+      reportError(error);
     }
     throw error;
   } finally {

@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import * as Sentry from '@sentry/react';
+import { reportError } from '@/lib/error-reporting';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import i18n from '@/i18n';
 
-vi.mock('@sentry/react', () => ({ captureException: vi.fn() }));
+vi.mock('@/lib/error-reporting', () => ({ reportError: vi.fn() }));
 
 function Boom(): never {
   throw new Error('render explosion');
@@ -18,7 +18,7 @@ function Fail({ message }: { readonly message: string }): never {
 describe('ErrorBoundary', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
-    vi.mocked(Sentry.captureException).mockClear();
+    vi.mocked(reportError).mockClear();
   });
 
   afterEach(async () => {
@@ -119,7 +119,7 @@ describe('ErrorBoundary', () => {
       </ErrorBoundary>
     );
 
-    expect(Sentry.captureException).toHaveBeenCalledWith(
+    expect(reportError).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'render explosion' }),
       expect.anything()
     );
@@ -152,7 +152,7 @@ describe('ErrorBoundary', () => {
       (call) => typeof call[0] === 'string' && call[0].includes('React rendering error')
     );
     expect(loggedReactError).toBe(true);
-    expect(Sentry.captureException).toHaveBeenCalledWith(
+    expect(reportError).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'render explosion' }),
       expect.anything()
     );
@@ -203,7 +203,7 @@ describe('ErrorBoundary', () => {
 
     const logged = errorSpy.mock.calls.filter((call) => call[0] === '[ERROR] React rendering error');
     expect(logged).toHaveLength(1);
-    expect(Sentry.captureException).toHaveBeenCalledTimes(1);
+    expect(reportError).toHaveBeenCalledTimes(1);
     expect(onError).toHaveBeenCalledTimes(2);
   });
 
@@ -218,7 +218,7 @@ describe('ErrorBoundary', () => {
 
     rerender(page('/b', <Fail message="render explosion" />));
 
-    expect(Sentry.captureException).toHaveBeenCalledTimes(2);
+    expect(reportError).toHaveBeenCalledTimes(2);
   });
 
   it('reports a different failure after a reset', () => {
@@ -232,8 +232,8 @@ describe('ErrorBoundary', () => {
 
     rerender(page('/b', 'second failure'));
 
-    expect(Sentry.captureException).toHaveBeenCalledTimes(2);
-    expect(Sentry.captureException).toHaveBeenLastCalledWith(
+    expect(reportError).toHaveBeenCalledTimes(2);
+    expect(reportError).toHaveBeenLastCalledWith(
       expect.objectContaining({ message: 'second failure' }),
       expect.anything()
     );

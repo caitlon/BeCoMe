@@ -6,8 +6,8 @@ import { LazyChunk, settleImports } from '@tests/support/lazy-chunk';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 
 // Hoisted so the same spy survives vi.resetModules() and reaches the re-imported assistant module.
-const sentry = vi.hoisted(() => ({ captureException: vi.fn() }));
-vi.mock('@sentry/react', () => sentry);
+const reporting = vi.hoisted(() => ({ reportError: vi.fn(), startErrorReporting: vi.fn() }));
+vi.mock('@/lib/error-reporting', () => reporting);
 
 // The slots import ./triggers lazily; a stand-in with a real button makes
 // "the slot rendered what its chunk holds" observable instead of "did not throw".
@@ -59,7 +59,7 @@ describe('components/assistant build gate', () => {
     triggers.throws = false;
     triggers.threw.clear();
     guideFails = false;
-    sentry.captureException.mockClear();
+    reporting.reportError.mockClear();
     signOut.register.mockClear();
     signIn.register.mockClear();
     // A fresh module instance per test: every export below is computed once
@@ -322,7 +322,7 @@ describe('components/assistant build gate', () => {
       unmount();
       await guideChunk.settle();
 
-      expect(sentry.captureException).toHaveBeenCalledTimes(1);
+      expect(reporting.reportError).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
     });
 
@@ -343,7 +343,7 @@ describe('components/assistant build gate', () => {
 
       expect(retried.result.current).not.toBeNull();
       expect(guideChunk.loads).toBe(2);
-      expect(sentry.captureException).toHaveBeenCalledTimes(1);
+      expect(reporting.reportError).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
     });
 
