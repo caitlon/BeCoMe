@@ -330,7 +330,7 @@ def _reciprocal_rank_fusion(
     return [(docs_by_key[key], scores[key]) for key in ranked_keys]
 
 
-#: The lowest place, counted from 1, that hybrid search gives the first passage by meaning.
+#: The lowest place, counted from 1, that a search gives the first passage by meaning.
 _DENSE_LEADER_PLACE = 3
 
 

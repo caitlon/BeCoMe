@@ -436,15 +436,15 @@ class Settings(BaseSettings):
     # variable on the dev service only. The assistant_turn log record lists the
     # sources a turn used either way.
     assistant_show_sources: bool = False
-    # The model for query transforms and index building: small and fast, so search stays
+    # The model that translates a question for the search: small and fast, so search stays
     # quick. The model that writes chat answers is the assistant_answer_llm_* pair below.
     assistant_llm_base_url: str = "http://127.0.0.1:8081/v1"
     assistant_llm_model: str = "Qwen/Qwen3-4B-Instruct-2507"
-    # The token cap of one reply of that model, which also writes the context sentences and
-    # summaries at index time. It bounds a runaway reply, not a normal one: a translation of
+    # The token cap of one reply of that model, a query translation.
+    # It bounds a runaway reply, not a normal one: a translation of
     # a 4000-character Czech message is about 1300 tokens, and a cut query would search for
     # the wrong thing. A model that thinks inline needs a higher value, because an unclosed
-    # <think> block is not stripped on the query and index-time paths. A hosted reasoning
+    # <think> block is not stripped on the query path. A hosted reasoning
     # model with reasoning on would spend the whole budget on thinking and return no text,
     # which is why the hosted chat models send assistant_api_reasoning_effort below. At most
     # 8192.
@@ -536,8 +536,8 @@ class Settings(BaseSettings):
     # local layer build one in a temporary folder and set this explicitly.
     assistant_private_corpus_manifest: str | None = None
     # Path to a JSON object mapping a chunk's key (enrich.chunk_key, the sha256 of the
-    # chunk's own text) to a caption written for that chunk; only the "captions" context
-    # mode reads it. It lives in the private corpus repository next to the local manifest,
+    # chunk's own text) to a caption written for that chunk; only the ingest and captions
+    # scripts read it. It lives in the private corpus repository next to the local manifest,
     # so its version is part of corpus_version. A relative path resolves from the
     # repository root. None means no captions file, and a "captions" build then fails.
     assistant_captions_file: str | None = None

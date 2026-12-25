@@ -245,8 +245,7 @@ def make_chat_model(settings: Settings) -> ChatOpenAI:
     In api mode (settings.assistant_llm_provider) the client sends the hosted key and
     sends the configured ``reasoning_effort``; in local mode it is as it always was. The client
     keeps the SDK's own retries in both modes. A reply is capped at
-    settings.assistant_query_max_tokens, which bounds a query transform and an index-time
-    context sentence or summary alike.
+    settings.assistant_query_max_tokens, which bounds one query translation.
 
     :param settings: Application settings.
     :return: A ChatOpenAI client for settings.assistant_llm_base_url, whose failures
@@ -267,7 +266,7 @@ def make_chat_model(settings: Settings) -> ChatOpenAI:
 def make_answer_model(settings: Settings) -> ChatOpenAI:
     """Build the client for the model that writes chat answers.
 
-    Separate from make_chat_model, which serves the query transforms: the answer model
+    Separate from make_chat_model, which serves the query translation: the answer model
     is larger, runs on its own llama-server, and has its own token cap. Temperature 0
     keeps answers repeatable. A local server gets max_retries=0 because the OpenAI client
     otherwise retries twice, which triples the time a dead server takes to fail; the hosted
@@ -306,10 +305,9 @@ def strip_think_block(reply: str) -> str:
     """Remove the <think>...</think> block a reasoning-capable chat model may prepend.
 
     A locally swapped chat model can emit its internal reasoning inside a <think>
-    block before the actual answer. Whatever the reply becomes, a context sentence
-    stored with a chunk or a query to search with, that block would pollute it. Plain
-    substring search, not a regular expression, keeps this linear in the reply's
-    length.
+    block before the actual answer. The reply becomes a query to search with, and that
+    block would pollute it. Plain substring search, not a regular expression, keeps this
+    linear in the reply's length.
 
     :param reply: The model's raw reply text.
     :return: reply without its first complete <think>...</think> block, stripped of

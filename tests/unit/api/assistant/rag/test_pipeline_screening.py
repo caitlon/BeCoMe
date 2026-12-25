@@ -1,7 +1,7 @@
 """Unit tests for build_collection's screening of planted instructions.
 
-The embedding client, the chat model, the enrichment, the vector store and the publish step
-are replaced by fakes, so no test opens a database or reaches a network.
+The embedding client, the enrichment, the vector store and the publish step are replaced by
+fakes, so no test opens a database or reaches a network.
 """
 
 import json
@@ -96,15 +96,11 @@ def store(monkeypatch, tmp_path) -> _FakeStore:
         fake.calls.append("open_store")
         return fake
 
-    def _make_chat_model(settings):
-        fake.calls.append("make_chat_model")
-
-    def _enrich(chunks, mode, llm=None, captions=None):
+    def _enrich(chunks, mode, captions=None):
         fake.calls.append("enrich")
         return chunks
 
     monkeypatch.setattr(pipeline, "make_embeddings", lambda settings: _FakeEmbeddings(fake.calls))
-    monkeypatch.setattr(pipeline, "make_chat_model", _make_chat_model)
     monkeypatch.setattr(pipeline, "enrich", _enrich)
     monkeypatch.setattr(pipeline, "make_engine", _make_engine)
     monkeypatch.setattr(pipeline, "create_collection", _recorded("create_collection"))
@@ -250,15 +246,15 @@ class TestBuildCollectionPrivateLayerGate:
         GIVEN a private page with a planted instruction and no accepted key
         WHEN build_collection runs
         THEN it raises FlaggedChunksError naming the chunk, without its text in the message,
-             and no chat model, enrichment, embedding probe, engine, staging table, store or
-             publish call was made
+             and no enrichment, embedding probe, engine, staging table, store or publish
+             call was made
         """
         # GIVEN
         settings = _private_settings(tmp_path, self._PLANTED)
 
         # WHEN
         with pytest.raises(FlaggedChunksError) as caught:
-            await build_collection(_spec(context="llm_context"), settings, repo_root=tmp_path)
+            await build_collection(_spec(), settings, repo_root=tmp_path)
 
         # THEN
         error = caught.value

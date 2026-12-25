@@ -9,7 +9,7 @@
 # All three servers always start, so indexing and the retrieval evaluation load the answer
 # model too, though neither uses it.
 #
-# CHAT_HF and CHAT_ALIAS swap the query-translation and indexing model for another GGUF
+# CHAT_HF and CHAT_ALIAS swap the query-translation model for another GGUF
 # repository and its alias; ANSWER_HF and ANSWER_ALIAS swap the answer model the same way.
 # Any arguments to this script go to the 4B chat server only.
 set -euo pipefail
