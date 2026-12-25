@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import i18n, { defaultNS, resources as english } from '@/i18n';
+import i18n, { defaultNS, resources as shipped } from '@/i18n';
 import cs from '@/i18n/cs';
+import { english } from '@tests/support/english-texts';
 
-const resources = { ...english, cs };
+const resources = { en: english, cs };
 
 const expectedNamespaces: (keyof typeof resources.en)[] = [
   'common', 'landing', 'auth', 'about', 'projects',
@@ -15,8 +16,12 @@ describe('i18n configuration', () => {
     expect(defaultNS).toBe('common');
   });
 
-  it('ships English with the app and no Czech', () => {
-    expect(Object.keys(english)).toEqual(['en']);
+  it('ships no Czech with the app', () => {
+    expect(Object.keys(shipped)).toEqual(['en']);
+  });
+
+  it('asks for every namespace of the Czech texts', () => {
+    expect(i18n.options.ns).toEqual(Object.keys(cs));
   });
 
   it('each language has 12 namespaces', () => {

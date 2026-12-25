@@ -162,6 +162,7 @@ describe('entry-server pageMeta', () => {
 
   it('resolves every key of every public route to text', async () => {
     vi.resetModules();
+    await import('@/entry-server');
     const { default: i18n } = await import('@/i18n');
     for (const route of publicRouteMeta) {
       const keys = [route.titleKey, route.descriptionKey, ...(route.titleNameKey ? [route.titleNameKey] : [])];

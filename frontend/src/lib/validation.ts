@@ -1,7 +1,7 @@
 import type { FieldError } from "react-hook-form";
 import { z } from "zod";
 
-import { Requirement } from "@/components/forms";
+import type { Requirement } from "@/components/forms";
 
 export const SPECIAL_CHAR_REGEX = /[!@#$%^&*(),.?":{}|<>\-_=+[\]\\;'/`~]/;
 

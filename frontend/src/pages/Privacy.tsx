@@ -1,3 +1,4 @@
+import "@/i18n/english/privacy";
 import { Link } from "react-router";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";

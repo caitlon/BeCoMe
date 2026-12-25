@@ -1,5 +1,6 @@
 import { beforeAll, describe, it, expect } from 'vitest';
 import i18n from '@/i18n';
+import '@/i18n/english/projects';
 
 const chart = { min: 1, max: 9, mean: 4, median: 5, compromise: 5 };
 

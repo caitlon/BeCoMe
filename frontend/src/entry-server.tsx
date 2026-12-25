@@ -2,6 +2,7 @@ import { StrictMode, type ReactNode } from "react";
 import { prerender } from "react-dom/static";
 import { StaticRouter } from "react-router";
 import i18n, { i18nReady } from "@/i18n";
+import "@/i18n/english/all";
 import { AppWithRouter } from "@/App";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { documentTitle } from "@/hooks/useDocumentTitle";

@@ -19,6 +19,8 @@ vi.mock('@/contexts/AssistantUIContext', async (importOriginal) => ({
 
 async function renderResults() {
   const { ResultsSection } = await import('@/components/project');
+  // The reset of the modules took the texts with it, and no page brings them here.
+  await import('@/i18n/english/projects');
   return render(
     <ResultsSection
       result={createCalculationResult()}

@@ -1,3 +1,5 @@
+import "@/i18n/english/landing";
+import "@/i18n/english/caseStudies";
 import { useEffect } from "react";
 import { Link, useLocation } from "react-router";
 import { useTranslation } from "react-i18next";

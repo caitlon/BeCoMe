@@ -1,3 +1,4 @@
+import "@/i18n/english/docs";
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
