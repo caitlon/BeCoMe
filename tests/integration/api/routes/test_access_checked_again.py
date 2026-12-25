@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 from sqlmodel import Session
 
 from api.db.models import Project
@@ -19,9 +20,12 @@ from api.dependencies import (
     require_project_admin,
     require_project_member,
 )
+from api.schemas.project import ProjectUpdate
+from api.services.calculation_service import CalculationService
+from api.services.project_membership_service import ProjectMembershipService
 from api.services.project_service import ProjectService
 from tests.api_answer_guard import document_of
-from tests.integration.api.conftest import app_session
+from tests.integration.api.conftest import app_session, auth_header
 from tests.integration.api.tenant_helpers import (
     ADMIN_ROUTES,
     Account,
@@ -101,6 +105,21 @@ def _request_context(client: TestClient, team: Team) -> dict[str, str]:
     }
 
 
+def _submit(client: TestClient, account: Account, project_id: str, *values: float) -> Response:
+    """Submit an opinion with the given lower bound, peak and upper bound."""
+    lower_bound, peak, upper_bound = values
+    return client.post(
+        f"/api/v1/projects/{project_id}/opinions",
+        json={
+            "position": "Expert",
+            "lower_bound": lower_bound,
+            "peak": peak,
+            "upper_bound": upper_bound,
+        },
+        headers=auth_header(account.token),
+    )
+
+
 @pytest.mark.parametrize("route", _ADMIN_WRITES)
 def test_an_admin_who_lost_the_project_changes_nothing(client, route):
     """Another request made someone else the admin after the access check."""
@@ -146,7 +165,55 @@ def test_every_admin_write_declares_the_refusal_of_a_lost_admin(client):
         assert _OWNER_CHANGED["detail"] in description, (method, route_path)
 
 
-@pytest.mark.parametrize("route", _ADMIN_WRITES)
+def test_a_removed_member_submits_no_opinion(client):
+    """The admin removed the expert after the expert's access check."""
+    # GIVEN
+    team = make_team(client, "removed", "Removed")
+    missing = send_route(client, "submit_opinion", team.expert.token, str(uuid4()))
+    made = _change_after_access_check(
+        client,
+        lambda session: ProjectMembershipService(session).remove_member(
+            UUID(team.project_id),
+            UUID(team.expert.user_id),
+            CalculationService(session),
+            admin_id=UUID(team.admin.user_id),
+        ),
+    )
+
+    # WHEN
+    response = send_route(client, "submit_opinion", team.expert.token, team.project_id)
+
+    # THEN the answer of a missing project, and no opinion of the removed expert
+    assert made
+    assert (response.status_code, response.json()) == (404, missing.json())
+    opinions = capture_state(client, team.admin, team.project_id)["opinions"]
+    assert [row[1] for row in opinions] == [team.other_expert.user_id]
+
+
+def test_an_opinion_outside_a_narrowed_scale_is_refused(client):
+    """The admin narrowed the scale after the expert's access check."""
+    # GIVEN values that fit the scale the access check saw and not the narrowed one
+    team = make_team(client, "narrow", "Narrow")
+    opinions = capture_state(client, team.admin, team.project_id)["opinions"]
+    made = _change_after_access_check(
+        client,
+        lambda session: ProjectService(session).update_project(
+            UUID(team.project_id), ProjectUpdate(scale_max=90), admin_id=UUID(team.admin.user_id)
+        ),
+    )
+
+    # WHEN
+    response = _submit(client, team.expert, team.project_id, 85.0, 92.0, 95.0)
+
+    # THEN the answer is the one the same request gets with no race
+    assert made
+    without_race = _submit(client, team.expert, team.project_id, 85.0, 92.0, 95.0)
+    assert without_race.status_code == 422
+    assert (response.status_code, response.json()) == (422, without_race.json())
+    assert capture_state(client, team.admin, team.project_id)["opinions"] == opinions
+
+
+@pytest.mark.parametrize("route", [*_ADMIN_WRITES, "submit_opinion"])
 def test_a_write_to_a_deleted_project_is_not_found(client, route):
     """The project was deleted after the access check."""
     # GIVEN
