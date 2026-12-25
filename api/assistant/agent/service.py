@@ -940,6 +940,6 @@ class AssistantService:
         excerpt_blocks = [excerpts] if excerpts else []
         if not opinion_blocks:
             return [*excerpt_blocks, *project_blocks]
-        # With all the data of the project behind the numbered excerpts, the model cites it as the
-        # next number, a source that does not exist.
+        # The numbered excerpts split the data of the project: with all of it on one side of them,
+        # behind or ahead, the model cites it as the next number, a source that does not exist.
         return [*project_blocks, *excerpt_blocks, *opinion_blocks]

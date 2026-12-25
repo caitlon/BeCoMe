@@ -3721,9 +3721,9 @@ class TestReferenceFraming:
         outside = re.sub(r"<project_data>.*?</project_data>", "", content, flags=re.DOTALL)
         assert INSTRUCTION not in outside
 
-    async def test_the_excerpts_are_closed_before_the_project_data_in_the_user_message(self):
+    async def test_without_opinions_the_excerpts_are_closed_before_the_project_data(self):
         """
-        GIVEN a retriever that finds a passage, and a project with a result
+        GIVEN a retriever that finds a passage, and a project with a result and no opinions
         WHEN a turn is answered in workflow mode
         THEN the docs block ends before the first project_data block begins
         """
