@@ -52,7 +52,7 @@ DB_URL = "postgresql+psycopg://u:p@127.0.0.1:9/db"  # pragma: allowlist secret
 # Spelled out, not read from the script, so that dropping a field there fails a test.
 PROVENANCE_FIELDS = (  # noqa: SIM905
     "mode prompt_sha256 corpus_version app_version answer_model retrieval_mode "
-    "retrieval_query_transform retrieval_rerank retrieval_k retrieval_candidates "
+    "retrieval_query_transform retrieval_k retrieval_candidates "
     "retrieval_word_weight answer_max_tokens query_model max_tool_calls collection code_version "
     "answer_endpoint transport answer_provider query_provider embedding_provider"
 ).split()
@@ -1642,7 +1642,6 @@ class TestProvenance:
             "hybrid",
             "translate_en",
         )
-        assert first["retrieval_rerank"] is False
 
     @pytest.mark.parametrize("field", PROVENANCE_FIELDS)
     def test_a_change_in_any_provenance_field_is_refused(

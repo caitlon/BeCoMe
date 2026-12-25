@@ -210,48 +210,6 @@ class TestGetDocsRetriever:
         )
         assert built.retriever_kwargs["store"] is built.open_store.return_value
 
-    def test_no_reranker_is_built_while_the_config_leaves_it_off(self):
-        """
-        GIVEN the default config, whose reranking is off
-        WHEN the retriever is built
-        THEN it is given no reranker
-        """
-        # WHEN
-        built = self._build(_settings())
-
-        # THEN
-        assert built.retriever_kwargs["reranker"] is None
-
-    def test_a_reranker_is_built_when_the_config_turns_it_on(self):
-        """
-        GIVEN a retrieval config with reranking on
-        WHEN the retriever is built
-        THEN it is given a reranker for the configured rerank server
-        """
-        # GIVEN
-        settings = _settings()
-        config = RetrievalConfig(k=3, rerank=True)
-        with (
-            patch.object(deps, "get_settings", return_value=settings),
-            patch.object(deps, "retrieval_config", return_value=config),
-            patch.object(deps, "get_query_model", return_value=MagicMock()),
-            patch.object(deps, "make_engine"),
-            patch.object(deps, "open_store"),
-            patch.object(deps, "make_embeddings"),
-            patch.object(deps, "DocsRetriever") as retriever_cls,
-            patch.object(deps, "LlamaServerReranker") as reranker_cls,
-        ):
-            # WHEN
-            deps.get_docs_retriever()
-
-        # THEN
-        reranker_cls.assert_called_once_with(
-            settings.assistant_rerank_base_url,
-            settings.assistant_rerank_model,
-            settings.assistant_llm_timeout_seconds,
-        )
-        assert retriever_cls.call_args.kwargs["reranker"] is reranker_cls.return_value
-
     def test_no_query_model_is_asked_for_when_the_config_never_transforms_queries(self):
         """
         GIVEN a retrieval config that leaves the query alone

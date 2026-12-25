@@ -10,7 +10,6 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
-import httpx
 import pytest
 from langchain_core.documents import Document
 from langchain_core.embeddings import DeterministicFakeEmbedding
@@ -18,7 +17,6 @@ from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.vectorstores import InMemoryVectorStore
 from rank_bm25 import BM25Okapi
 
-from api.assistant.rag.models import LlamaServerReranker
 from api.assistant.rag.retrieval import (
     DocsRetriever,
     RetrievalConfig,
@@ -97,7 +95,7 @@ class TestRetrievedChunkOwnText:
         store = _RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         await store.aadd_documents([document])
         config = RetrievalConfig(mode=mode, k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
         results = await retriever.search(document.page_content)
         assert len(results) == 1
         return results[0]
@@ -156,7 +154,7 @@ class TestRetrievedChunkLayer:
         store = _RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         await store.aadd_documents([document])
         config = RetrievalConfig(mode="dense", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
         return await retriever.search(document.page_content)
 
     @pytest.mark.asyncio
@@ -192,15 +190,13 @@ class TestRetrievalConfigDefaults:
     def test_defaults_are_the_measured_setting(self):
         """
         GIVEN a RetrievalConfig built with no arguments
-        WHEN compared to the measured setting (hybrid search, k=5, no reranker, the query
-             translated to English first, twelve candidates a ranking, the word ranking
-             weighing 1.25)
+        WHEN compared to the measured setting (hybrid search, k=5, the query translated
+             to English first, twelve candidates a ranking, the word ranking weighing 1.25)
         THEN the two are equal, since that combination is what every field defaults to
         """
         assert RetrievalConfig() == RetrievalConfig(
             mode="hybrid",
             k=5,
-            rerank=False,
             query_transform="translate_en",
             candidates=12,
             word_weight=1.25,
@@ -235,7 +231,6 @@ async def _ranked_titles(monkeypatch, **fields) -> list[str]:
     retriever = DocsRetriever(
         store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
         config=RetrievalConfig(**fields),
-        reranker=LlamaServerReranker("http://127.0.0.1:8083/v1", "m", 5.0),
         llm=FakeListChatModel(responses=["paraphrase"]),
     )
     stub_rankings(monkeypatch, retriever, _DENSE, _BM25)
@@ -281,21 +276,6 @@ class TestCandidates:
         assert "D" in await _ranked_titles(monkeypatch, **fields)
         assert "D" not in await _ranked_titles(monkeypatch, candidates=3, **fields)
 
-    async def test_the_reranker_gets_the_candidates_and_no_more(self, monkeypatch):
-        """
-        GIVEN a dense ranking of five, reranking on and three candidates
-        WHEN search() runs with k=5
-        THEN the reranker is given three passages
-        """
-        monkeypatch.setattr(httpx, "AsyncClient", _RerankByPositionClient)
-
-        titles = await _ranked_titles(
-            monkeypatch, mode="dense", k=5, candidates=3, rerank=True, query_transform="none"
-        )
-
-        assert _RerankByPositionClient.last_documents == ["A", "B", "C"]
-        assert titles == ["C", "B", "A"]
-
 
 @pytest.mark.asyncio
 class TestWordWeight:
@@ -317,7 +297,6 @@ class TestWordWeight:
         retriever = DocsRetriever(
             store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
             config=RetrievalConfig(query_transform="none", **fields),
-            reranker=None,
             llm=None,
         )
         stub_rankings(monkeypatch, retriever, {"question": "A"}, {"question": "B"})
@@ -332,7 +311,6 @@ async def _hybrid_titles(monkeypatch, dense: str, bm25: str, **fields) -> list[s
     retriever = DocsRetriever(
         store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
         config=RetrievalConfig(query_transform="none", **fields),
-        reranker=None,
         llm=None,
     )
     stub_rankings(monkeypatch, retriever, {"question": dense}, {"question": bm25})
@@ -433,7 +411,7 @@ class TestDocsRetrieverDenseSearch:
             ]
         )
         config = RetrievalConfig(mode="dense", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN
         results = await retriever.search(query_text)
@@ -459,7 +437,7 @@ class TestDocsRetrieverDenseSearch:
         store = _RelevanceScoredInMemoryVectorStore(embeddings)
         await store.aadd_documents([_doc(f"chunk {i}", title=f"T{i}") for i in range(3)])
         config = RetrievalConfig(mode="dense", k=2, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN
         results = await retriever.search("chunk 1")
@@ -487,7 +465,7 @@ class TestDocsRetrieverDenseSearch:
             ]
         )
         config = RetrievalConfig(mode="dense", k=3, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN
         results = await retriever.search(query_text)
@@ -513,7 +491,7 @@ class TestDocsRetrieverDenseSearch:
         store = InMemoryVectorStore(embeddings)
         await store.aadd_documents([_doc("chunk", title="T")])
         config = RetrievalConfig(mode="dense", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN / THEN
         with pytest.raises(NotImplementedError):
@@ -546,7 +524,7 @@ class TestDocsRetrieverDenseSearch:
             ]
         )
         config = RetrievalConfig(mode="dense", k=2, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN
         with warnings.catch_warnings(record=True) as caught:
@@ -558,79 +536,6 @@ class TestDocsRetrieverDenseSearch:
             "Relevance scores must be between 0 and 1" in str(warning.message) for warning in caught
         )
         assert any(chunk.score < 0 for chunk in results)
-
-
-class _RerankByPositionResponse:
-    """Stands in for httpx.Response: index i always scores i (last candidate wins)."""
-
-    def __init__(self, n: int) -> None:
-        self._n = n
-
-    def raise_for_status(self) -> None:
-        pass
-
-    def json(self) -> dict:
-        return {"results": [{"index": i, "relevance_score": float(i)} for i in range(self._n)]}
-
-
-class _RerankByPositionClient:
-    """Records the documents it was asked to score, ranking the LAST one highest."""
-
-    last_documents: list[str] | None = None
-
-    def __init__(self, *args, **kwargs) -> None:
-        pass
-
-    async def __aenter__(self) -> "_RerankByPositionClient":
-        return self
-
-    async def __aexit__(self, *exc_info) -> bool:
-        return False
-
-    async def post(self, url: str, json: dict) -> _RerankByPositionResponse:
-        _RerankByPositionClient.last_documents = json["documents"]
-        return _RerankByPositionResponse(len(json["documents"]))
-
-
-class TestDocsRetrieverRerank:
-    """Reranking reorders the dense candidates by the reranker's own scores."""
-
-    @pytest.mark.asyncio
-    async def test_final_order_follows_the_reranker_not_the_dense_order(self, monkeypatch):
-        """
-        GIVEN a fake reranker that always scores the last-listed candidate highest
-        WHEN search() runs with rerank=True over three dense candidates
-        THEN all three dense candidates were sent to the reranker, and the returned
-             scores are in descending order exactly as the reranker produced them
-        """
-        # GIVEN
-        monkeypatch.setattr(httpx, "AsyncClient", _RerankByPositionClient)
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = _RelevanceScoredInMemoryVectorStore(embeddings)
-        await store.aadd_documents([_doc(f"chunk {i}", title=f"T{i}") for i in range(3)])
-        reranker = LlamaServerReranker(base_url="http://127.0.0.1:8083/v1", model="m", timeout=5.0)
-        config = RetrievalConfig(mode="dense", k=3, rerank=True, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=reranker, llm=None)
-
-        # WHEN
-        results = await retriever.search("chunk 1")
-
-        # THEN
-        assert len(_RerankByPositionClient.last_documents) == 3
-        assert [chunk.score for chunk in results] == [2.0, 1.0, 0.0]
-
-    def test_rejects_rerank_true_without_a_reranker(self):
-        """
-        GIVEN config.rerank=True but reranker=None
-        WHEN DocsRetriever is constructed
-        THEN it raises ValueError rather than failing later inside search()
-        """
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = _RelevanceScoredInMemoryVectorStore(embeddings)
-        config = RetrievalConfig(mode="dense", rerank=True, query_transform="none")
-
-        with pytest.raises(ValueError, match="reranker"):
-            DocsRetriever(store=store, config=config, reranker=None, llm=None)
 
 
 class TestTranslateEnTransform:
@@ -647,7 +552,7 @@ class TestTranslateEnTransform:
         config = RetrievalConfig(mode="dense", query_transform="translate_en")
 
         with pytest.raises(ValueError, match="llm"):
-            DocsRetriever(store=store, config=config, reranker=None, llm=None)
+            DocsRetriever(store=store, config=config, llm=None)
 
     @pytest.mark.asyncio
     async def test_searches_with_the_translated_query_not_the_original(self):
@@ -664,7 +569,7 @@ class TestTranslateEnTransform:
         await store.aadd_documents([_doc(english_text, title="Method")])
         llm = FakeListChatModel(responses=[english_text])
         config = RetrievalConfig(mode="dense", k=1, query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         results = await retriever.search("Co kombinuje BeCoMe?")
@@ -690,7 +595,7 @@ class TestTranslateEnTransform:
             ]
         )
         config = RetrievalConfig(mode="dense", query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("Co kombinuje BeCoMe?")
@@ -711,7 +616,7 @@ class TestTranslateEnTransform:
         store = InMemoryVectorStore(embeddings)
         llm = FakeListChatModel(responses=["   "])
         config = RetrievalConfig(mode="dense", query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("Co kombinuje BeCoMe?")
@@ -1060,7 +965,7 @@ class TestTranslateEnSkipsEnglishQueries:
         store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         llm = _RecordingFakeChatModel(responses=["should not be used"])
         config = RetrievalConfig(mode="dense", query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("What does BeCoMe combine?")
@@ -1080,7 +985,7 @@ class TestTranslateEnSkipsEnglishQueries:
         store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         llm = _RecordingFakeChatModel(responses=["What does BeCoMe combine?"])
         config = RetrievalConfig(mode="dense", query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("Co kombinuje BeCoMe?")
@@ -1108,7 +1013,7 @@ class TestMultiQueryTransform:
             responses=["How does BeCoMe aggregate opinions?\n\nWhat is the BeCoMe formula?\n"]
         )
         config = RetrievalConfig(mode="dense", query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("What does BeCoMe combine?")
@@ -1140,7 +1045,7 @@ class TestMultiQueryTransform:
         )
         llm = FakeListChatModel(responses=[exact_text])  # one variant, identical to the stored doc
         config = RetrievalConfig(mode="dense", k=2, query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         results = await retriever.search("some unrelated original query text")
@@ -1167,7 +1072,7 @@ class TestMultiQueryTransform:
             ]
         )
         config = RetrievalConfig(mode="dense", query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("What does BeCoMe combine?")
@@ -1207,7 +1112,7 @@ class TestMultiQueryTransform:
             ]
         )
         config = RetrievalConfig(mode="dense", query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("What does BeCoMe combine?")
@@ -1232,7 +1137,7 @@ class TestMultiQueryTransform:
         store = InMemoryVectorStore(embeddings)
         llm = FakeListChatModel(responses=["   "])
         config = RetrievalConfig(mode="dense", query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("What does BeCoMe combine?")
@@ -1263,7 +1168,7 @@ class TestMultiQueryTransform:
         }
         llm = FakeListChatModel(responses=["first paraphrase\nsecond paraphrase"])
         config = RetrievalConfig(mode="hybrid", k=1, query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         async def _stub_search(query, fetch_k):
             return [(found_by_query[query], 1.0)]
@@ -1293,7 +1198,7 @@ class TestHydeTransform:
         store = InMemoryVectorStore(embeddings)
         llm = FakeListChatModel(responses=["The best compromise combines the mean and the median."])
         config = RetrievalConfig(mode="dense", query_transform="hyde")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("What is the best compromise?")
@@ -1316,7 +1221,7 @@ class TestHydeTransform:
         await store.aadd_documents([_doc(hypothetical, title="Method")])
         llm = FakeListChatModel(responses=[hypothetical])
         config = RetrievalConfig(mode="dense", k=1, query_transform="hyde")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         results = await retriever.search("What does BeCoMe do?")
@@ -1344,7 +1249,7 @@ class TestHydeTransform:
             ]
         )
         config = RetrievalConfig(mode="dense", query_transform="hyde")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("What is the best compromise?")
@@ -1365,7 +1270,7 @@ class TestHydeTransform:
         store = InMemoryVectorStore(embeddings)
         llm = FakeListChatModel(responses=["<think>Still deciding what to write.</think>"])
         config = RetrievalConfig(mode="dense", query_transform="hyde")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         queries = await retriever._transformed_queries("What is the best compromise?")
@@ -1421,7 +1326,7 @@ class TestQueryTransformsRunAtZeroTemperature:
         store = InMemoryVectorStore(embeddings)
         llm = _RecordingFakeChatModel(responses=[response])
         config = RetrievalConfig(mode="dense", query_transform=query_transform)
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=llm)
+        retriever = DocsRetriever(store=store, config=config, llm=llm)
 
         # WHEN
         await retriever._transformed_queries("Co kombinuje BeCoMe?")
@@ -1451,7 +1356,7 @@ class TestDocsRetrieverBm25Search:
             ]
         )
         config = RetrievalConfig(mode="bm25", k=3, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN
         results = await retriever.search("median")
@@ -1471,7 +1376,7 @@ class TestDocsRetrieverBm25Search:
             [_doc("The median.", title="Median"), _doc("The frontend.", title="Frontend")]
         )
         config = RetrievalConfig(mode="bm25", query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         results = await retriever.search("median")
 
@@ -1491,7 +1396,7 @@ class TestDocsRetrieverBm25Search:
         store = InMemoryVectorStore(embeddings)
         await store.aadd_documents([_doc("The median and the mean.", title="Median")])
         config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
         await retriever.search("median")
         calls = []
         original = store.asimilarity_search_with_score
@@ -1540,7 +1445,7 @@ class TestDocsRetrieverBm25Search:
             ]
         )
         config = RetrievalConfig(mode="bm25", k=3, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN
         results = await retriever.search("median")
@@ -1581,7 +1486,7 @@ class TestDocsRetrieverBm25Search:
 
         store.asimilarity_search_with_score = _slow_fetch
         config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN
         first, second = await asyncio.gather(retriever.search("median"), retriever.search("mean"))
@@ -1620,7 +1525,7 @@ class TestDocsRetrieverBm25Search:
 
         store.asimilarity_search_with_score = _fails_once
         config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN
         with pytest.raises(ConnectionError):
@@ -1645,7 +1550,7 @@ class TestDocsRetrieverBm25Search:
         embeddings = DeterministicFakeEmbedding(size=16)
         store = InMemoryVectorStore(embeddings)
         config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN / THEN
         with pytest.raises(ValueError, match="empty"):
@@ -1665,35 +1570,11 @@ class TestDocsRetrieverBm25Search:
         store = InMemoryVectorStore(embeddings)
         await store.aadd_documents([_doc(f"median chunk {i}", title=f"T{i}") for i in range(3)])
         config = RetrievalConfig(mode="bm25", k=1, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN / THEN
         with pytest.raises(ValueError, match="fetch limit"):
             await retriever.search("median")
-
-    @pytest.mark.asyncio
-    async def test_rerank_reorders_the_bm25_candidates(self, monkeypatch):
-        """
-        GIVEN a fake reranker that always scores the last-listed candidate highest
-        WHEN search() runs with mode="bm25" and rerank=True over three documents
-        THEN all three bm25 candidates were sent to the reranker, and the returned
-             scores are the reranker's own, in descending order
-        """
-        # GIVEN
-        monkeypatch.setattr(httpx, "AsyncClient", _RerankByPositionClient)
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        await store.aadd_documents([_doc(f"median chunk {i}", title=f"T{i}") for i in range(3)])
-        reranker = LlamaServerReranker(base_url="http://127.0.0.1:8083/v1", model="m", timeout=5.0)
-        config = RetrievalConfig(mode="bm25", k=3, rerank=True, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=reranker, llm=None)
-
-        # WHEN
-        results = await retriever.search("median")
-
-        # THEN
-        assert len(_RerankByPositionClient.last_documents) == 3
-        assert [chunk.score for chunk in results] == [2.0, 1.0, 0.0]
 
 
 def _rrf_score(k: int, *ranks: int) -> float:
@@ -1790,7 +1671,7 @@ class TestDocsRetrieverHybridSearch:
             ]
         )
         config = RetrievalConfig(mode="hybrid", k=2, query_transform="none")
-        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+        retriever = DocsRetriever(store=store, config=config, llm=None)
 
         # WHEN
         results = await retriever.search("median")
@@ -1812,7 +1693,7 @@ class TestDocsRetrieverHybridSearch:
         results = {}
         for mode in ("dense", "hybrid"):
             config = RetrievalConfig(mode=mode, query_transform="none")
-            retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+            retriever = DocsRetriever(store=store, config=config, llm=None)
             results[mode] = await retriever.search("zzz")
 
         assert [c.title for c in results["hybrid"]] == [c.title for c in results["dense"]]

@@ -38,12 +38,7 @@ from api.assistant.errors import (
     AssistantTurnFailedError,
     AssistantUnavailableError,
 )
-from api.assistant.rag.models import (
-    LlamaServerReranker,
-    make_answer_model,
-    make_chat_model,
-    make_embeddings,
-)
+from api.assistant.rag.models import make_answer_model, make_chat_model, make_embeddings
 from api.assistant.rag.retrieval import DocsRetriever, retrieval_config
 from api.assistant.rag.store import make_engine, open_store
 from api.assistant.rate_limit import (
@@ -141,8 +136,8 @@ def get_docs_retriever() -> DocsRetriever:
     """Return the process-wide documentation retriever, built once from settings.
 
     ``RetrievalConfig``'s own defaults are the measured setting; only the
-    number of passages comes from ``assistant_retrieval_k``. The reranker and the query
-    model are built only when the config asks for them.
+    number of passages comes from ``assistant_retrieval_k``. The query model is built only
+    when the config asks for it.
 
     Opening the store reaches the vector database, so the first request of a process can
     meet a database that is down, or a collection that is missing: that, and a missing
@@ -208,17 +203,8 @@ def _build_docs_retriever() -> tuple[DocsRetriever, PGEngine]:
         )
         try:
             store = open_store(engine, settings.assistant_collection, make_embeddings(settings))
-            reranker = (
-                LlamaServerReranker(
-                    settings.assistant_rerank_base_url,
-                    settings.assistant_rerank_model,
-                    settings.assistant_llm_timeout_seconds,
-                )
-                if config.rerank
-                else None
-            )
             llm = get_query_model() if config.query_transform != "none" else None
-            retriever = DocsRetriever(store=store, config=config, reranker=reranker, llm=llm)
+            retriever = DocsRetriever(store=store, config=config, llm=llm)
             return retriever, engine
         except Exception:
             # A failed build is not cached, so every request would build another pool:
@@ -379,9 +365,8 @@ async def close_assistant_resources() -> None:
 
     For application shutdown. Only what was built is closed, and nothing is built to be
     closed. That is the corpus engine, the two chat models' clients and the Redis clients of the
-    throttles. The reranker opens a client per call and the embeddings client has no public way
-    to close, so neither is touched. A close that fails is recorded, by the resource and the
-    error's class only, and the others still run.
+    throttles. The embeddings client has no public way to close, so it is not touched. A close
+    that fails is recorded, by the resource and the error's class only, and the others still run.
     """
     for resource, close in _built_closers():
         await _close_one(resource, close)

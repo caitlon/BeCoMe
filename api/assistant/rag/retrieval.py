@@ -22,7 +22,7 @@ from rank_bm25 import BM25Okapi
 from api.assistant.errors import SetupError
 from api.assistant.rag.corpus import Layer
 from api.assistant.rag.interface_words import interface_words_in
-from api.assistant.rag.models import LlamaServerReranker, strip_think_block
+from api.assistant.rag.models import strip_think_block
 from api.config import Settings
 
 #: Unicode-aware by default for str patterns in Python 3, so Czech diacritics count
@@ -208,10 +208,9 @@ class RetrievalConfig:
     """Which retrieval mode to run, how many results, and its optional add-ons.
 
     The defaults are the measured setting: hybrid search (reciprocal rank fusion of
-    dense and bm25) over the markdown_headers 500/10 chunks with captions, the query
-    translated to English first (a question the check recognises as English is
-    searched as it is), and no reranker - reranking did not earn back its cost against
-    that collection. Each ranking gives twelve candidates to the merge, because with
+    dense and bm25) over the markdown_headers 500/10 chunks with captions, and the
+    query translated to English first (a question the check recognises as English is
+    searched as it is). Each ranking gives twelve candidates to the merge, because with
     three a passage that stands fourth in both rankings is lost before the merge. The
     word ranking counts a quarter more than the meaning one. 10 to 15 candidates and
     weights from 1.1 to 1.5 gave nearly the same result. In hybrid search the first
@@ -220,20 +219,18 @@ class RetrievalConfig:
     :param mode: "dense", "bm25", or "hybrid" (reciprocal rank fusion of the other
         two).
     :param k: Number of chunks to return.
-    :param rerank: Whether to rerank the candidates before truncating to k.
     :param query_transform: "none", "translate_en" (skipped for a question that
         looks English), "multi_query", or "hyde".
     :param candidates: How many passages each ranking gives to the merge. The results for
         a larger k start with those for a smaller one. A single dense or bm25 search
-        fetches k when k is larger, and with rerank no more than candidates come back.
-        A hybrid search can give fewer than k when k is above candidates (see retrieval_config).
+        fetches k when k is larger. A hybrid search can give fewer than k when k is above
+        candidates (see retrieval_config).
     :param word_weight: The weight of the word (bm25) ranking in hybrid search; the
         meaning (dense) ranking has weight 1.
     """
 
     mode: Literal["bm25", "dense", "hybrid"] = "hybrid"
     k: int = 5
-    rerank: bool = False
     query_transform: Literal["none", "translate_en", "multi_query", "hyde"] = "translate_en"
     candidates: int = 12
     word_weight: float = 1.25
@@ -271,10 +268,9 @@ class RetrievedChunk:
     :param section: The chunk's heading_path metadata.
     :param url: The source's public URL, or None.
     :param layer: "public" or "local".
-    :param score: Relevance score. Higher is always more relevant: the reranker's
-        own score when rerank=True, otherwise the search mode's own score. Dense
-        mode (PGVectorStore's cosine relevance) ranges over [-1, 1]: 1.0 for an
-        identical vector, -1.0 for a perfectly anti-correlated one. A negative
+    :param score: Relevance score, the search mode's own. Higher is always more
+        relevant. Dense mode (PGVectorStore's cosine relevance) ranges over [-1, 1]:
+        1.0 for an identical vector, -1.0 for a perfectly anti-correlated one. A negative
         score there is a legitimate, unremarkable result, not an error. BM25 mode
         returns the raw BM25 score, unbounded above; a document sharing no token
         with the query is not returned, so it can give fewer than k results. Hybrid
@@ -440,7 +436,6 @@ class DocsRetriever:
         self,
         store: VectorStore,
         config: RetrievalConfig,
-        reranker: LlamaServerReranker | None,
         llm: BaseChatModel | None,
     ) -> None:
         """
@@ -453,19 +448,14 @@ class DocsRetriever:
             returning a score of unknown meaning. BM25 mode reads the store's
             documents directly and has no such dependency.
         :param config: mode may be "dense", "bm25", or "hybrid".
-        :param reranker: Required when config.rerank is True; ignored otherwise.
         :param llm: Required when config.query_transform is not "none"; unused
             otherwise.
-        :raises ValueError: If config.rerank is True but reranker is None, or if
-            query_transform is not "none" and llm is None.
+        :raises ValueError: If query_transform is not "none" and llm is None.
         """
         if config.query_transform != "none" and llm is None:
             raise ValueError(f"query_transform {config.query_transform!r} requires an llm")
-        if config.rerank and reranker is None:
-            raise ValueError("config.rerank is True but no reranker was given")
         self._store = store
         self._config = config
-        self._reranker = reranker
         self._llm = llm
         self._bm25_documents: list[Document] | None = None
         self._bm25_index: BM25Okapi | None = None
@@ -549,25 +539,6 @@ class DocsRetriever:
             raise RuntimeError("unreachable: _ensure_bm25_index always sets both or raises")
         return await asyncio.to_thread(
             _rank_bm25, self._bm25_index, self._bm25_documents, query, fetch_k
-        )
-
-    async def _apply_rerank(
-        self, query: str, candidates: list[tuple[Document, float]]
-    ) -> list[tuple[Document, float]]:
-        """Rerank candidates, dense or bm25, with the configured LlamaServerReranker.
-
-        :param query: The search query.
-        :param candidates: (Document, score) pairs from dense or bm25 search.
-        :return: The same documents, reordered and rescored by the reranker.
-        """
-        if self._reranker is None:
-            raise RuntimeError("unreachable: config.rerank requires a reranker")
-        texts = [doc.page_content for doc, _ in candidates]
-        rerank_scores = await self._reranker.rerank(query, texts)
-        return sorted(
-            zip((doc for doc, _ in candidates), rerank_scores, strict=True),
-            key=lambda pair: pair[1],
-            reverse=True,
         )
 
     async def _search_hybrid(
@@ -708,7 +679,7 @@ class DocsRetriever:
     async def search(self, query: str) -> list[RetrievedChunk]:
         """Search the index and return the top-k chunks, most relevant first.
 
-        Errors are not caught here: an unreachable store, llm, or reranker raises
+        Errors are not caught here: an unreachable store or llm raises
         as-is. The chat endpoint's service layer is what turns any of them into
         AssistantUnavailableError.
 
@@ -732,8 +703,6 @@ class DocsRetriever:
             # Cut to depth before the fusion, so the fused order does not depend on k.
             rankings = [await self._search_one(one, depth, depth) for one in search_queries]
             candidates = _reciprocal_rank_fusion(rankings)[:limit]
-        if self._config.rerank and candidates:
-            candidates = await self._apply_rerank(query, candidates[:depth])
         return [
             RetrievedChunk(
                 text=doc.page_content,

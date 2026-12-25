@@ -462,7 +462,6 @@ class TestBuildCollectionWithCaptions:
             retriever = DocsRetriever(
                 store=store,
                 config=RetrievalConfig(mode="dense", k=1, query_transform="none"),
-                reranker=None,
                 llm=None,
             )
 

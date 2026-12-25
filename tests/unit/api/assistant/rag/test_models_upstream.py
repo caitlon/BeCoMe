@@ -1,4 +1,4 @@
-"""A model, embedding or rerank server that answers 200 with a body that is no answer.
+"""A model or embedding server that answers 200 with a body that is no answer.
 
 The clients here are real ones with a fake HTTP transport: nothing reaches a network. What
 each must do is raise ``MalformedModelResponseError`` for such a body, tag every failure
@@ -25,7 +25,6 @@ from api.assistant.agent.service import AssistantService
 from api.assistant.client import UserApiClient
 from api.assistant.errors import AssistantUnavailableError
 from api.assistant.rag.models import (
-    LlamaServerReranker,
     MalformedModelResponseError,
     StalledStreamError,
     make_answer_model,
@@ -554,8 +553,7 @@ class TestAStreamThatStalls:
             client=UserApiClient.__new__(UserApiClient),
             retriever=DocsRetriever(
                 store=_Store(DeterministicFakeEmbedding(size=8)),
-                config=RetrievalConfig(mode="dense", k=1, rerank=False, query_transform="none"),
-                reranker=None,
+                config=RetrievalConfig(mode="dense", k=1, query_transform="none"),
                 llm=None,
             ),
             sources=SourceRegistry(),
@@ -653,103 +651,6 @@ class TestEmbeddingsOtherFailures:
         assert tagged_role(raised.value) == "embedding"
 
 
-def _reranker(monkeypatch, response: httpx.Response | Exception) -> LlamaServerReranker:
-    """A reranker whose HTTP client answers `response`, whatever its constructor arguments."""
-    real = httpx.AsyncClient
-
-    def client(**kwargs: Any) -> httpx.AsyncClient:
-        return real(transport=_transport(response), **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", client)
-    return LlamaServerReranker(base_url="http://rerank.test/v1", model="m", timeout=5.0)
-
-
-class TestRerankerMalformedBody:
-    """A 200 from the rerank server that holds no results is the server's fault."""
-
-    @pytest.mark.parametrize(
-        "response",
-        [
-            _HTML,
-            httpx.Response(200, json={"error": "boom"}),
-            httpx.Response(200, json=["not", "an", "object"]),
-            httpx.Response(200, json={"results": None}),
-        ],
-        ids=["html", "no results", "a list", "null results"],
-    )
-    def test_the_dedicated_error_is_raised_and_tagged_rerank(self, monkeypatch, response):
-        """
-        GIVEN a reranker whose server answers 200 with a body that holds no results
-        WHEN texts are scored
-        THEN MalformedModelResponseError is raised, tagged rerank
-        """
-        reranker = _reranker(monkeypatch, response)
-
-        with pytest.raises(MalformedModelResponseError) as raised:
-            asyncio.run(reranker.rerank("q", ["a", "b"]))
-
-        assert tagged_role(raised.value) == "rerank"
-
-    @pytest.mark.parametrize(
-        "results",
-        [
-            [1],
-            [{"relevance_score": 0.5}],
-            [{"index": "0", "relevance_score": 0.5}],
-            [{"index": True, "relevance_score": 0.5}],
-            [{"index": 0, "relevance_score": None}],
-            [{"index": 0, "relevance_score": "0.5"}],
-        ],
-        ids=[
-            "item not an object",
-            "no index",
-            "string index",
-            "bool index",
-            "null score",
-            "string score",
-        ],
-    )
-    def test_an_item_of_the_wrong_shape_is_malformed(self, monkeypatch, results):
-        """
-        GIVEN a reranker whose server answers 200 with a result item of the wrong shape
-        WHEN texts are scored
-        THEN MalformedModelResponseError is raised, tagged rerank
-        """
-        reranker = _reranker(monkeypatch, httpx.Response(200, json={"results": results}))
-
-        with pytest.raises(MalformedModelResponseError) as raised:
-            asyncio.run(reranker.rerank("q", ["a"]))
-
-        assert tagged_role(raised.value) == "rerank"
-
-    def test_an_index_out_of_range_stays_a_plain_value_error(self, monkeypatch):
-        """
-        GIVEN a reranker whose server scores an index that is no text's
-        WHEN texts are scored
-        THEN a plain ValueError is raised, not the dedicated error
-        """
-        body = {"results": [{"index": 5, "relevance_score": 0.5}]}
-        reranker = _reranker(monkeypatch, httpx.Response(200, json=body))
-
-        with pytest.raises(ValueError, match="out of range") as raised:
-            asyncio.run(reranker.rerank("q", ["a"]))
-
-        assert not isinstance(raised.value, MalformedModelResponseError)
-
-    def test_an_unreachable_server_keeps_its_error_and_carries_the_role(self, monkeypatch):
-        """
-        GIVEN a reranker whose server cannot be reached
-        WHEN texts are scored
-        THEN httpx.ConnectError is raised as it is, tagged rerank
-        """
-        reranker = _reranker(monkeypatch, httpx.ConnectError("refused"))
-
-        with pytest.raises(httpx.ConnectError) as raised:
-            asyncio.run(reranker.rerank("q", ["a"]))
-
-        assert tagged_role(raised.value) == "rerank"
-
-
 class _Store(InMemoryVectorStore):
     """An in-memory store with the identity relevance function a dense search needs."""
 
@@ -759,28 +660,21 @@ class _Store(InMemoryVectorStore):
 
 @pytest.mark.asyncio
 class TestMalformedRepliesAreAnOutage:
-    """A turn whose embedding or rerank server answers 200 with a page is a 503, by role."""
+    """A turn whose embedding server answers 200 with a page is a 503, by role."""
 
-    @pytest.mark.parametrize("role", ["embedding", "rerank"])
-    async def test_the_turn_is_unavailable_and_the_record_names_the_server(self, monkeypatch, role):
+    async def test_the_turn_is_unavailable_and_the_record_names_the_server(self):
         """
-        GIVEN a retriever built on the real embeddings client, or on the real reranker,
-            whose server answers 200 with an HTML page
+        GIVEN a retriever built on the real embeddings client, whose server answers 200 with
+            an HTML page
         WHEN a turn is answered
         THEN AssistantUnavailableError is raised and one warning carries the dedicated error
             as the reason and the failing server as the role
         """
-        if role == "embedding":
-            store = _Store(_embeddings_for(_HTML))
-            reranker = None
-        else:
-            store = _Store(DeterministicFakeEmbedding(size=8))
-            await store.aadd_texts(["a passage"])
-            reranker = _reranker(monkeypatch, _HTML)
-        config = RetrievalConfig(mode="dense", k=1, rerank=role == "rerank", query_transform="none")
+        store = _Store(_embeddings_for(_HTML))
+        config = RetrievalConfig(mode="dense", k=1, query_transform="none")
         ctx = AssistantContext(
             client=UserApiClient.__new__(UserApiClient),
-            retriever=DocsRetriever(store=store, config=config, reranker=reranker, llm=None),
+            retriever=DocsRetriever(store=store, config=config, llm=None),
             sources=SourceRegistry(),
             tool_outputs=[],
             current_project_id=None,
@@ -801,5 +695,5 @@ class TestMalformedRepliesAreAnOutage:
             await service.answer(AssistantChatRequest(message="hi", history=[]), ctx)
 
         assert [(r.event, r.reason, r.role) for r in records] == [
-            ("assistant_dependency_unavailable", "MalformedModelResponseError", role)
+            ("assistant_dependency_unavailable", "MalformedModelResponseError", "embedding")
         ]

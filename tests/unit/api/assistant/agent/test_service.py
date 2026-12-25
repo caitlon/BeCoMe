@@ -216,7 +216,6 @@ def _unavailable_errors() -> list[Exception]:
         openai.APIConnectionError(request=_REQUEST),
         openai.APIStatusError("secret-host said no", response=response, body=None),
         httpx.ConnectError("secret-host:1234 refused"),
-        httpx.HTTPStatusError("secret-host said no", request=_REQUEST, response=response),
         OperationalError("SELECT 1", {}, Exception("connection to secret-host lost")),
         InterfaceError("SELECT 1", {}, Exception("connection to secret-host closed")),
         PoolTimeoutError("QueuePool limit reached, connection to secret-host timed out"),

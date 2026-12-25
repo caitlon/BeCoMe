@@ -10,8 +10,8 @@ would eventually say about it. The answer evaluation adds the answer-quality hal
         --collection docs_markdown_headers_500_o10_captions_bge_m3
 
 This command measures the assistant's own search (``retrieval_config``). The flags
---mode, --query-transform, --k, --candidates, --word-weight, --rerank and --no-rerank try
-another one; each replaces only what it names.
+--mode, --query-transform, --k, --candidates and --word-weight try another one; each
+replaces only what it names.
 
 The model gets the first k passages of a search. hit@5 and nDCG@5 look at the first five
 of the same merged list: each question is searched once, and each ranking gives the merge
@@ -20,8 +20,8 @@ model gets. MRR is over the same list. The list can be shorter than five with --
 below five, and with --mode bm25, which finds only passages that share a word with the query.
 
 Needs the "assistant" extra, a running embedding llama-server and, for the query
-translation, the chat llama-server. --rerank also needs the reranker llama-server.
-scripts/assistant/run-llama-servers.sh starts the model servers.
+translation, the chat llama-server. scripts/assistant/run-llama-servers.sh starts the
+model servers.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from psycopg.errors import UndefinedTable
 
 from api.assistant.errors import MissingFileError, SetupError
 from api.assistant.rag.corpus import build_manifest
-from api.assistant.rag.models import LlamaServerReranker, make_chat_model, make_embeddings
+from api.assistant.rag.models import make_chat_model, make_embeddings
 from api.assistant.rag.retrieval import (
     DocsRetriever,
     RetrievalConfig,
@@ -271,8 +271,7 @@ def _finalize_report(
     :param query_model: The model that transforms queries, recorded only when config
         transforms them, because it changes the numbers.
     :return: A new dict: metrics plus "collection", "app_version", "corpus_version",
-        "mode", "rerank", "query_transform", "k", "candidates", "word_weight" and
-        "query_model".
+        "mode", "query_transform", "k", "candidates", "word_weight" and "query_model".
     """
     return {
         **metrics,
@@ -280,7 +279,6 @@ def _finalize_report(
         "app_version": app_version,
         "corpus_version": corpus_version,
         "mode": config.mode,
-        "rerank": config.rerank,
         "query_transform": config.query_transform,
         "k": config.k,
         "candidates": config.candidates,
@@ -299,7 +297,7 @@ def _build_retrieval_config(args: argparse.Namespace, settings: Settings) -> Ret
     :param settings: Application settings.
     :return: The retrieval config to evaluate.
     """
-    named = ("mode", "k", "rerank", "query_transform", "candidates", "word_weight")
+    named = ("mode", "k", "query_transform", "candidates", "word_weight")
     flags = {name: getattr(args, name) for name in named if getattr(args, name) is not None}
     if args.k is not None:
         settings = settings.model_copy(update={"assistant_retrieval_k": args.k})
@@ -368,11 +366,6 @@ def _parse_args() -> argparse.Namespace:
         help="Retrieval mode to evaluate (default: the assistant's own)",
     )
     parser.add_argument(
-        "--rerank",
-        action=argparse.BooleanOptionalAction,
-        help="Rerank candidates before truncating to k (default: the assistant's own)",
-    )
-    parser.add_argument(
         "--query-transform",
         choices=["none", "translate_en", "multi_query", "hyde"],
         dest="query_transform",
@@ -414,24 +407,13 @@ async def _main() -> None:
     settings = get_settings()
     config = _build_retrieval_config(args, settings)
     embeddings = make_embeddings(settings)
-    reranker = (
-        LlamaServerReranker(
-            base_url=settings.assistant_rerank_base_url,
-            model=settings.assistant_rerank_model,
-            timeout=settings.assistant_llm_timeout_seconds,
-        )
-        if config.rerank
-        else None
-    )
     llm = make_chat_model(settings) if config.query_transform != "none" else None
     engine = make_engine(settings.assistant_vector_db_url)
     try:
         store = open_store(engine, table=args.collection, embeddings=embeddings)
         row = await _fetch_collection_row(settings.assistant_vector_db_url, args.collection)
         app_version, corpus_version = _require_collection_versions(row, args.collection)
-        retriever = DocsRetriever(
-            store=store, config=_scoring_config(config), reranker=reranker, llm=llm
-        )
+        retriever = DocsRetriever(store=store, config=_scoring_config(config), llm=llm)
         metrics = await _evaluate(entries, retriever, title_to_path)
     finally:
         await engine.close()
@@ -453,7 +435,7 @@ async def _main() -> None:
     print(
         f"mode={report['mode']} query_transform={report['query_transform']} "
         f"k={report['k']} candidates={report['candidates']} "
-        f"word_weight={report['word_weight']} rerank={report['rerank']}"
+        f"word_weight={report['word_weight']}"
     )
     print(
         f"hit@1={report['hit_at_1']:.2f} hit@3={report['hit_at_3']:.2f} "
