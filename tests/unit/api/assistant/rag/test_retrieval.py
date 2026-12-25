@@ -206,19 +206,22 @@ class TestRetrievalConfigDefaults:
             word_weight=1.25,
         )
 
-    def test_the_assistant_config_takes_only_k_from_the_settings(self, monkeypatch, tmp_path):
+    @pytest.mark.parametrize(("k", "candidates"), [(3, 12), (20, 20)])
+    def test_the_assistant_config_takes_only_k_from_the_settings(
+        self, monkeypatch, tmp_path, k, candidates
+    ):
         """
-        GIVEN settings asking for 7 passages
+        GIVEN settings asking for 3 or 20 passages
         WHEN the assistant's retrieval config is built from them
-        THEN k is 7 and every other field keeps its default
+        THEN k is that number, candidates is no less than it and the rest keeps its default
         """
         monkeypatch.chdir(tmp_path)
         settings = Settings(
             secret_key="test-secret-key",  # pragma: allowlist secret
-            assistant_retrieval_k=7,
+            assistant_retrieval_k=k,
         )
 
-        assert retrieval_config(settings) == RetrievalConfig(k=7)
+        assert retrieval_config(settings) == RetrievalConfig(k=k, candidates=candidates)
 
 
 #: Two queries' rankings, best first. With the default weights, the hybrid search of the first
@@ -246,20 +249,20 @@ class TestCandidates:
     @pytest.mark.parametrize(
         ("mode", "query_transform", "first_three", "five"),
         [
-            ("hybrid", "none", "EDA", "EDAFG"),
+            ("hybrid", "none", "FGA", "FGAEB"),
             ("dense", "none", "ABC", "ABCDE"),
-            ("dense", "multi_query", "EDA", "EDAFB"),
+            ("dense", "multi_query", "AFB", "AFBGC"),
         ],
     )
     async def test_a_larger_k_extends_the_list_and_keeps_its_beginning(
         self, monkeypatch, mode, query_transform, first_three, five
     ):
         """
-        GIVEN two queries' rankings of five and as many candidates
-        WHEN search() runs with k=3, then with k=5
+        GIVEN rankings in which a deeper merge would give another first three
+        WHEN search() runs with k=3, then with k=5, both with 3 candidates
         THEN the second list is longer and starts with the first
         """
-        fields = {"mode": mode, "query_transform": query_transform, "candidates": 5}
+        fields = {"mode": mode, "query_transform": query_transform, "candidates": 3}
 
         short = await _ranked_titles(monkeypatch, k=3, **fields)
         long = await _ranked_titles(monkeypatch, k=5, **fields)
@@ -280,18 +283,18 @@ class TestCandidates:
 
     async def test_the_reranker_gets_the_candidates_and_no_more(self, monkeypatch):
         """
-        GIVEN a dense ranking of five, reranking on and four candidates
-        WHEN search() runs with k=3
-        THEN the reranker is given four passages
+        GIVEN a dense ranking of five, reranking on and three candidates
+        WHEN search() runs with k=5
+        THEN the reranker is given three passages
         """
         monkeypatch.setattr(httpx, "AsyncClient", _RerankByPositionClient)
 
         titles = await _ranked_titles(
-            monkeypatch, mode="dense", k=3, candidates=4, rerank=True, query_transform="none"
+            monkeypatch, mode="dense", k=5, candidates=3, rerank=True, query_transform="none"
         )
 
-        assert _RerankByPositionClient.last_documents == ["A", "B", "C", "D"]
-        assert titles == ["D", "C", "B"]
+        assert _RerankByPositionClient.last_documents == ["A", "B", "C"]
+        assert titles == ["C", "B", "A"]
 
 
 @pytest.mark.asyncio
@@ -336,10 +339,11 @@ async def _hybrid_titles(monkeypatch, dense: str, bm25: str, **fields) -> list[s
     return [chunk.title for chunk in await retriever.search("question")]
 
 
-#: Two rankings of twenty that share no passage: every word hit of the first twelve scores
-#: more than the first passage by meaning.
-_BY_MEANING = "ABCDEFGHIJKLMNOPQRST"
-_BY_WORDS = "abcdefghijklmnopqrst"
+#: Two rankings of twenty. Their first twelve differ, and every word hit among them scores more
+#: than the first passage by meaning. The thirteenth, z, is in both, so only a merge deeper
+#: than twelve would put it first.
+_BY_MEANING = "ABCDEFGHIJKLzMNOPQRS"
+_BY_WORDS = "abcdefghijklzmnopqrs"
 
 
 @pytest.mark.asyncio
@@ -370,26 +374,35 @@ class TestDenseLeader:
         """
         assert await _hybrid_titles(monkeypatch, dense, bm25, k=7) == list(order)
 
-    @pytest.mark.parametrize("k", [3, 4, 5])
+    @pytest.mark.parametrize("k", [3, 4, 5, 15])
     async def test_a_larger_k_still_keeps_the_beginning(self, monkeypatch, k):
         """
-        GIVEN two rankings that share nothing
-        WHEN a hybrid search asks for 3, 4 or 5, and then for more than the candidates
+        GIVEN twelve candidates and a passage that stands thirteenth in both rankings
+        WHEN a hybrid search asks for 3, 4, 5 or 15, and then for 20
         THEN the longer list starts with the shorter one
         """
         short = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_WORDS, k=k)
-        long = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_WORDS, k=15)
+        long = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_WORDS, k=20)
 
-        assert len(long) == 15
+        assert (len(short), len(long)) == (k, 20)
         assert long[:k] == short
 
-    async def test_k_above_the_candidates_is_filled(self, monkeypatch):
+    async def test_a_setting_above_the_candidates_is_filled(self, monkeypatch, tmp_path):
         """
-        GIVEN two rankings of the same twenty passages
-        WHEN a hybrid search asks for twenty with twelve candidates
+        GIVEN a setting of twenty passages and two rankings of the same twenty
+        WHEN a hybrid search runs with the config made from the setting
         THEN twenty passages come back
         """
-        titles = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_MEANING, k=20)
+        monkeypatch.chdir(tmp_path)
+        settings = Settings(
+            secret_key="test-secret-key",  # pragma: allowlist secret
+            assistant_retrieval_k=20,
+        )
+        config = retrieval_config(settings)
+
+        titles = await _hybrid_titles(
+            monkeypatch, _BY_MEANING, _BY_MEANING, k=config.k, candidates=config.candidates
+        )
 
         assert titles == list(_BY_MEANING)
 

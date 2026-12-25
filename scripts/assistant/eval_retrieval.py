@@ -16,8 +16,8 @@ another one; each replaces only what it names.
 The model gets the first k passages of a search. hit@5 and nDCG@5 look at the first five
 of the same merged list: each question is searched once, and each ranking gives the merge
 as many passages as in the measured search (candidates), so the first k are the ones the
-model gets. MRR is over the same list. The exception: with both --candidates and k below
-five, the scored search reads five passages a ranking, so its first k can differ.
+model gets. MRR is over the same list. With --candidates below five, a hybrid or reranked
+list can be shorter than five.
 
 Needs the "assistant" extra, a running embedding llama-server and, for the query
 translation, the chat llama-server. --rerank also needs the reranker llama-server.
@@ -304,9 +304,8 @@ def _build_retrieval_config(args: argparse.Namespace, settings: Settings) -> Ret
 def _scoring_config(config: RetrievalConfig) -> RetrievalConfig:
     """Return the config to search with, so one search gives both what is scored.
 
-    hit@5 and nDCG@5 need five passages. A search reads max(candidates, k) passages a
-    ranking, so with candidates of five or more the first config.k passages are the ones
-    the assistant gets.
+    hit@5 and nDCG@5 need five passages. What the merge is given depends on candidates and
+    not on k, so the first config.k passages are the ones the assistant gets.
 
     :param config: The measured config.
     :return: config asking for at least five passages.
