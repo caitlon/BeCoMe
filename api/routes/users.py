@@ -20,7 +20,7 @@ from api.current_user import (
     CurrentUserFresh,
     unauthorized,
 )
-from api.db.models import Project, User
+from api.db.models import User
 from api.dependencies import (
     get_calculation_service,
     get_data_export_service,
@@ -489,26 +489,25 @@ def delete_current_user(
     """
     _verify_current_password(service, current_user, data.current_password, throttle)
 
+    user_id = current_user.id
     dispositions = data.project_dispositions
-    owned_by_id = {p.id: p for p in project_service.get_owned_projects(current_user.id)}
+    owned_ids = {p.id for p in project_service.get_owned_projects(user_id)}
 
     # Each owned project must be handled exactly once; no disposition may name a project
     # the user does not own.
-    if {d.project_id for d in dispositions} != set(owned_by_id) or len(dispositions) != len(
-        owned_by_id
-    ):
+    if {d.project_id for d in dispositions} != owned_ids or len(dispositions) != len(owned_ids):
         raise AccountHasOwnedProjectsError(
             "Provide a disposition (transfer or delete) for each project you own."
         )
 
     # Validate everything before mutating anything, so a bad disposition cannot leave the
     # account half-erased.
-    transfers: list[tuple[Project, UUID]] = []
+    transfers: list[tuple[UUID, UUID]] = []
     deletes: list[UUID] = []
     for d in dispositions:
         if d.action == "delete":
             deletes.append(d.project_id)
-        elif d.new_admin_id is None or d.new_admin_id == current_user.id:
+        elif d.new_admin_id is None or d.new_admin_id == user_id:
             raise InvalidProjectDispositionError(
                 "A transfer must name another member as the new admin."
             )
@@ -521,14 +520,13 @@ def delete_current_user(
             # ProjectService.transfer_ownership refuses one.
             raise InvalidProjectDispositionError("The new admin must be a member of the project.")
         else:
-            transfers.append((owned_by_id[d.project_id], d.new_admin_id))
+            transfers.append((d.project_id, d.new_admin_id))
 
-    for project, new_admin_id in transfers:
-        project_service.transfer_ownership(project, new_admin_id)
+    for project_id, new_admin_id in transfers:
+        project_service.transfer_ownership(project_id, new_admin_id, admin_id=user_id)
     for project_id in deletes:
-        project_service.delete_project(project_id)
+        project_service.delete_project(project_id, admin_id=user_id)
 
-    user_id = current_user.id
     email = current_user.email
     # The bucket is asked next, so the connection goes back to the pool first.
     service.release_connection()

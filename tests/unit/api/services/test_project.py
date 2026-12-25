@@ -19,6 +19,14 @@ from api.services.base import BaseService
 from api.services.project_service import ProjectService
 
 
+def _lock_rows(project: Project) -> list[object]:
+    """What the lock reads for the admin: the project, then the admin's membership."""
+    return [
+        project,
+        ProjectMember(project_id=project.id, user_id=project.admin_id, role=MemberRole.ADMIN),
+    ]
+
+
 class TestBaseService:
     """Tests for BaseService base class."""
 
@@ -137,12 +145,12 @@ class TestProjectServiceUpdateProject:
             scale_max=100,
         )
         mock_session = MagicMock()
-        mock_session.get.return_value = project
+        mock_session.exec.return_value.first.side_effect = _lock_rows(project)
         service = ProjectService(mock_session)
         data = ProjectUpdate(name="Updated", description="New description")
 
         # WHEN
-        result = service.update_project(project_id, data)
+        result = service.update_project(project_id, data, admin_id=project.admin_id)
 
         # THEN
         assert result.name == "Updated"
@@ -153,13 +161,13 @@ class TestProjectServiceUpdateProject:
         """ProjectNotFoundError is raised when project doesn't exist."""
         # GIVEN
         mock_session = MagicMock()
-        mock_session.get.return_value = None
+        mock_session.exec.return_value.first.return_value = None
         service = ProjectService(mock_session)
         data = ProjectUpdate(name="Updated")
 
         # WHEN/THEN
         with pytest.raises(ProjectNotFoundError, match="not found"):
-            service.update_project(uuid4(), data)
+            service.update_project(uuid4(), data, admin_id=uuid4())
 
     def test_validates_scale_range_on_update(self):
         """ScaleRangeError is raised when scale range becomes invalid."""
@@ -173,13 +181,13 @@ class TestProjectServiceUpdateProject:
             scale_max=100,
         )
         mock_session = MagicMock()
-        mock_session.get.return_value = project
+        mock_session.exec.return_value.first.side_effect = _lock_rows(project)
         service = ProjectService(mock_session)
         data = ProjectUpdate(scale_min=150)  # Greater than scale_max
 
         # WHEN/THEN
         with pytest.raises(ScaleRangeError, match="scale_min"):
-            service.update_project(project_id, data)
+            service.update_project(project_id, data, admin_id=project.admin_id)
 
     def test_validates_equal_scale_values(self):
         """ScaleRangeError is raised when scale_min equals scale_max."""
@@ -193,13 +201,13 @@ class TestProjectServiceUpdateProject:
             scale_max=100,
         )
         mock_session = MagicMock()
-        mock_session.get.return_value = project
+        mock_session.exec.return_value.first.side_effect = _lock_rows(project)
         service = ProjectService(mock_session)
         data = ProjectUpdate(scale_max=0)  # Equal to scale_min
 
         # WHEN/THEN
         with pytest.raises(ScaleRangeError, match="scale_min"):
-            service.update_project(project_id, data)
+            service.update_project(project_id, data, admin_id=project.admin_id)
 
     def test_updates_scale_min_only(self):
         """Only scale_min is updated when provided."""
@@ -213,13 +221,12 @@ class TestProjectServiceUpdateProject:
             scale_max=100,
         )
         mock_session = MagicMock()
-        mock_session.get.return_value = project
-        mock_session.exec.return_value.first.return_value = None
+        mock_session.exec.return_value.first.side_effect = [*_lock_rows(project), None]
         service = ProjectService(mock_session)
         data = ProjectUpdate(scale_min=10)  # Valid: 10 < 100
 
         # WHEN
-        result = service.update_project(project_id, data)
+        result = service.update_project(project_id, data, admin_id=project.admin_id)
 
         # THEN
         assert result.scale_min == 10
@@ -237,13 +244,12 @@ class TestProjectServiceUpdateProject:
             scale_max=100,
         )
         mock_session = MagicMock()
-        mock_session.get.return_value = project
-        mock_session.exec.return_value.first.return_value = None
+        mock_session.exec.return_value.first.side_effect = [*_lock_rows(project), None]
         service = ProjectService(mock_session)
         data = ProjectUpdate(scale_max=200)  # Valid: 0 < 200
 
         # WHEN
-        result = service.update_project(project_id, data)
+        result = service.update_project(project_id, data, admin_id=project.admin_id)
 
         # THEN
         assert result.scale_min == 0  # Unchanged
@@ -261,14 +267,13 @@ class TestProjectServiceUpdateProject:
             scale_max=100,
         )
         mock_session = MagicMock()
-        mock_session.get.return_value = project
-        mock_session.exec.return_value.first.return_value = uuid4()
+        mock_session.exec.return_value.first.side_effect = [*_lock_rows(project), uuid4()]
         service = ProjectService(mock_session)
         data = ProjectUpdate(name="Renamed", scale_max=50)
 
         # WHEN/THEN
         with pytest.raises(ScaleExcludesOpinionsError, match=r"outside the scale 0\.\.50\.0"):
-            service.update_project(project_id, data)
+            service.update_project(project_id, data, admin_id=project.admin_id)
         assert project.name == "Original"
         assert project.scale_max == 100
         mock_session.commit.assert_not_called()
@@ -279,14 +284,14 @@ class TestProjectServiceUpdateProject:
         project_id = uuid4()
         project = Project(id=project_id, name="Test", admin_id=uuid4(), scale_min=0, scale_max=100)
         mock_session = MagicMock()
-        mock_session.get.return_value = project
+        mock_session.exec.return_value.first.side_effect = _lock_rows(project)
         service = ProjectService(mock_session)
 
         # WHEN
-        service.update_project(project_id, ProjectUpdate(name="Renamed"))
+        service.update_project(project_id, ProjectUpdate(name="Renamed"), admin_id=project.admin_id)
 
         # THEN
-        mock_session.exec.assert_not_called()
+        assert mock_session.exec.call_count == 2, "only the lock reads the database"
 
     def test_updates_scale_unit_only(self):
         """Only scale_unit is updated when provided."""
@@ -301,12 +306,12 @@ class TestProjectServiceUpdateProject:
             scale_unit="",
         )
         mock_session = MagicMock()
-        mock_session.get.return_value = project
+        mock_session.exec.return_value.first.side_effect = _lock_rows(project)
         service = ProjectService(mock_session)
         data = ProjectUpdate(scale_unit="points")
 
         # WHEN
-        result = service.update_project(project_id, data)
+        result = service.update_project(project_id, data, admin_id=project.admin_id)
 
         # THEN
         assert result.scale_unit == "points"
@@ -327,11 +332,11 @@ class TestProjectServiceDeleteProject:
             scale_max=100,
         )
         mock_session = MagicMock()
-        mock_session.get.return_value = project
+        mock_session.exec.return_value.first.side_effect = _lock_rows(project)
         service = ProjectService(mock_session)
 
         # WHEN
-        service.delete_project(project_id)
+        service.delete_project(project_id, admin_id=project.admin_id)
 
         # THEN
         mock_session.delete.assert_called_once_with(project)
@@ -343,18 +348,18 @@ class TestProjectServiceDeleteProject:
         project_id = uuid4()
         project = Project(id=project_id, name="To Delete", admin_id=uuid4())
         mock_session = MagicMock()
-        mock_session.get.return_value = project
+        mock_session.exec.return_value.first.side_effect = _lock_rows(project)
         calls = MagicMock()
         calls.attach_mock(mock_session.exec, "exec")
         calls.attach_mock(mock_session.delete, "delete")
         service = ProjectService(mock_session)
 
         # WHEN
-        service.delete_project(project_id)
+        service.delete_project(project_id, admin_id=project.admin_id)
 
         # THEN the lock statement comes before the delete
         names = [c[0] for c in calls.mock_calls if c[0] in ("exec", "delete")]
-        assert names == ["exec", "delete"]
+        assert names == ["exec", "exec", "delete"]
         lock_sql = str(calls.mock_calls[0].args[0].compile(dialect=postgresql.dialect()))
         assert "FROM projects" in lock_sql
         assert lock_sql.endswith("FOR UPDATE")
@@ -363,12 +368,12 @@ class TestProjectServiceDeleteProject:
         """ProjectNotFoundError is raised when project doesn't exist."""
         # GIVEN
         mock_session = MagicMock()
-        mock_session.get.return_value = None
+        mock_session.exec.return_value.first.return_value = None
         service = ProjectService(mock_session)
 
         # WHEN/THEN
         with pytest.raises(ProjectNotFoundError, match="not found"):
-            service.delete_project(uuid4())
+            service.delete_project(uuid4(), admin_id=uuid4())
 
 
 class TestProjectServiceGetMemberCount:
@@ -453,8 +458,13 @@ class TestProjectServiceTransferOwnership:
             project_id=project_id, user_id=admin_id, role=MemberRole.ADMIN
         )
         mock_session = MagicMock()
-        # the first lookup is the project lock, then the two memberships
-        mock_session.exec.return_value.first.side_effect = [project, new_membership, old_membership]
+        # the lock reads the project and the caller's membership, then the two memberships
+        mock_session.exec.return_value.first.side_effect = [
+            project,
+            old_membership,
+            new_membership,
+            old_membership,
+        ]
         mock_session.get.return_value = User(
             id=new_admin_id,
             email="new-admin@example.com",
@@ -466,7 +476,7 @@ class TestProjectServiceTransferOwnership:
         service = ProjectService(mock_session)
 
         # WHEN
-        result = service.transfer_ownership(project, new_admin_id)
+        result = service.transfer_ownership(project_id, new_admin_id, admin_id=admin_id)
 
         # THEN
         assert result.admin_id == new_admin_id
@@ -484,29 +494,45 @@ class TestProjectServiceTransferOwnership:
 
         # WHEN/THEN
         with pytest.raises(ProjectNotFoundError, match="Project not found"):
-            service.transfer_ownership(project, uuid4())
+            service.transfer_ownership(project.id, uuid4(), admin_id=project.admin_id)
         mock_session.commit.assert_not_called()
         mock_session.add.assert_not_called()
 
-    def test_raises_when_admin_changed_under_the_lock(self):
-        """A transfer that lost the race to another one is refused before any write."""
-        # GIVEN a project whose admin_id, reloaded after the lock, is no longer the one the
-        # caller read
-        old_admin_id = uuid4()
-        project = Project(id=uuid4(), name="P", admin_id=old_admin_id, scale_min=0, scale_max=100)
+    def test_a_former_admin_who_left_gets_the_answer_of_a_missing_project(self):
+        """The membership is judged before the role, so nothing tells a stranger of the project."""
+        # GIVEN a project that has another owner, and no membership of the caller
+        project = Project(id=uuid4(), name="P", admin_id=uuid4(), scale_min=0, scale_max=100)
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = project
+        mock_session.exec.return_value.first.side_effect = [project, None]
+        service = ProjectService(mock_session)
 
-        def reload_with_new_admin(instance):
-            instance.admin_id = uuid4()
+        # WHEN/THEN
+        with pytest.raises(ProjectNotFoundError):
+            service.transfer_ownership(project.id, uuid4(), admin_id=uuid4())
+        mock_session.add.assert_not_called()
 
-        mock_session.refresh.side_effect = reload_with_new_admin
+    @pytest.mark.parametrize(
+        ("still_owner", "role"),
+        [(False, MemberRole.ADMIN), (True, MemberRole.EXPERT)],
+        ids=["another-owner", "no-admin-role"],
+    )
+    def test_raises_when_admin_changed_under_the_lock(self, still_owner, role):
+        """A transfer that lost the race to another one is refused before any write."""
+        # GIVEN a caller who, under the lock, is no longer the project's admin
+        admin_id = uuid4()
+        owner_id = admin_id if still_owner else uuid4()
+        project = Project(id=uuid4(), name="P", admin_id=owner_id, scale_min=0, scale_max=100)
+        membership = ProjectMember(project_id=project.id, user_id=admin_id, role=role)
+        mock_session = MagicMock()
+        mock_session.exec.return_value.first.side_effect = [project, membership]
         service = ProjectService(mock_session)
 
         # WHEN/THEN
         with pytest.raises(ProjectOwnershipChangedError):
-            service.transfer_ownership(project, uuid4())
-        mock_session.refresh.assert_called_once_with(project)
+            service.transfer_ownership(project.id, uuid4(), admin_id=admin_id)
+        # both rows are read past what the session already holds
+        statements = [c.args[0] for c in mock_session.exec.call_args_list]
+        assert [s.get_execution_options()["populate_existing"] for s in statements] == [True, True]
         mock_session.commit.assert_not_called()
         mock_session.add.assert_not_called()
 
@@ -515,13 +541,13 @@ class TestProjectServiceTransferOwnership:
         # GIVEN
         project = Project(id=uuid4(), name="P", admin_id=uuid4(), scale_min=0, scale_max=100)
         mock_session = MagicMock()
-        # the project lock finds the project, the membership lookup finds nothing
-        mock_session.exec.return_value.first.side_effect = [project, None]
+        # the lock passes, the new admin's membership lookup finds nothing
+        mock_session.exec.return_value.first.side_effect = [*_lock_rows(project), None]
         service = ProjectService(mock_session)
 
         # WHEN/THEN
         with pytest.raises(MemberNotFoundError):
-            service.transfer_ownership(project, uuid4())
+            service.transfer_ownership(project.id, uuid4(), admin_id=project.admin_id)
 
     def test_raises_when_new_admin_is_demo_account(self):
         """MemberNotFoundError is raised for a demo account, same as a non-member.
@@ -537,7 +563,7 @@ class TestProjectServiceTransferOwnership:
             project_id=project.id, user_id=new_admin_id, role=MemberRole.EXPERT
         )
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = membership
+        mock_session.exec.return_value.first.side_effect = [*_lock_rows(project), membership]
         mock_session.get.return_value = User(
             id=new_admin_id,
             email="demo@example.invalid",
@@ -550,4 +576,4 @@ class TestProjectServiceTransferOwnership:
 
         # WHEN/THEN
         with pytest.raises(MemberNotFoundError):
-            service.transfer_ownership(project, new_admin_id)
+            service.transfer_ownership(project.id, new_admin_id, admin_id=project.admin_id)
