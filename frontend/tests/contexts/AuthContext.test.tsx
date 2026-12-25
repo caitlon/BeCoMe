@@ -904,6 +904,7 @@ describe('AuthContext', () => {
         .mockRejectedValueOnce(new UnauthorizedError())
         .mockResolvedValueOnce(createUser({ id: '1' }))
       const tab = mountTab(useAuth)
+      const other = otherTab()
       vi.mocked(api.login)
         .mockRejectedValueOnce(new Error('Invalid credentials'))
         .mockResolvedValueOnce(answerFor(createUser({ id: '1' })))
@@ -917,6 +918,7 @@ describe('AuthContext', () => {
 
       expect(api.getCurrentUser).toHaveBeenCalledTimes(3)
       expect(tab.result.current.user?.id).toBe('1')
+      expect(other.received).toEqual([{ type: 'signed-in' }])
     })
 
     it('keeps a profile write made while the request was out', async () => {
@@ -945,7 +947,9 @@ describe('AuthContext', () => {
       const tab = await anonymousTab()
       const other = otherTab()
       const signedIn = vi.fn()
+      const signedOut = vi.fn()
       track(registerSignInListener(signedIn))
+      track(registerSignOutListener(signedOut))
       vi.mocked(api.login)
         .mockRejectedValueOnce(new Error('Invalid credentials'))
         .mockResolvedValueOnce(answerFor(createUser({ id: '1' })))
@@ -960,6 +964,7 @@ describe('AuthContext', () => {
       expect(tab.result.current.user).toBeNull()
       expect(api.getCurrentUser).not.toHaveBeenCalled()
       expect(signedIn).not.toHaveBeenCalled()
+      expect(signedOut).not.toHaveBeenCalled()
       expect(other.received).toEqual([])
 
       await act(async () => {
