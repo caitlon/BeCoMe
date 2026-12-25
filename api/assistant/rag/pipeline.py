@@ -16,7 +16,7 @@ from langchain_core.documents import Document
 from api.assistant.errors import SetupError
 from api.assistant.rag.chunkers import ChunkerConfig, split
 from api.assistant.rag.corpus import build_manifest, read_json_file
-from api.assistant.rag.enrich import ContextMode, chunk_key, enrich
+from api.assistant.rag.enrich import chunk_key, enrich
 from api.assistant.rag.loaders import load_source
 from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.screening import FlaggedChunk, screen_chunks
@@ -32,18 +32,18 @@ from api.config import Settings
 
 logger = logging.getLogger(__name__)
 
-# Loaded databases hold this registry column as NOT NULL, and the build creates the table only
+# Loaded databases hold these registry columns as NOT NULL, and the build creates the table only
 # when it is missing.
 _CHUNKER_STRATEGY = "markdown_headers"
+_CONTEXT_MODE = "captions"
 
 
 @dataclass(frozen=True)
 class CollectionSpec:
-    """Which chunk sizes, context mode, and corpus wave one named collection represents.
+    """Which chunk sizes and corpus wave one named collection represents.
 
     :param name: The collection's table name in the assistant's vector database.
     :param chunker: Chunk size and overlap for this collection.
-    :param context: Per-chunk context enrichment mode.
     :param wave: Highest corpus wave to include (see corpus.py::build_manifest).
     :param accepted_flagged: `screening_key`s of chunks outside the public layer the owner read, judged
         harmless and let through screening.py's stop.
@@ -51,7 +51,6 @@ class CollectionSpec:
 
     name: str
     chunker: ChunkerConfig
-    context: ContextMode
     wave: int
     accepted_flagged: frozenset[str] = frozenset()
 
@@ -145,7 +144,7 @@ async def _publish_collection(
     lives in the assistant's own database, entirely separate from the application's.
 
     :param vector_db_url: Settings.assistant_vector_db_url.
-    :param spec: The collection's chunker/context/wave; spec.name is the collection
+    :param spec: The collection's chunker and wave; spec.name is the collection
         going live, staging_table(spec.name) its already-built staging table.
     :param embedding_model: Which embedding model produced these vectors.
     :param corpus_hash: _corpus_hash() of the chunks just written.
@@ -198,7 +197,7 @@ async def _publish_collection(
                 _CHUNKER_STRATEGY,
                 spec.chunker.size,
                 spec.chunker.overlap_pct,
-                spec.context,
+                _CONTEXT_MODE,
                 spec.wave,
                 embedding_model,
                 corpus_hash,
@@ -211,7 +210,7 @@ async def _publish_collection(
 
 
 def load_captions(settings: Settings, repo_root: Path) -> dict[str, str]:
-    """Load the chunk_key -> caption mapping the "captions" context mode reads.
+    """Load the chunk_key -> caption mapping a build puts in front of its chunks.
 
     The file is written outside this stack (see enrich.py's module docstring) and
     kept in the private corpus repository, next to the local manifest.
@@ -228,8 +227,7 @@ def load_captions(settings: Settings, repo_root: Path) -> dict[str, str]:
     """
     if not settings.assistant_captions_file:
         raise SetupError(
-            "no captions file configured: set ASSISTANT_CAPTIONS_FILE to build a "
-            "'captions' collection"
+            "no captions file configured: set ASSISTANT_CAPTIONS_FILE to build a collection"
         )
     path = repo_root / settings.assistant_captions_file
     data = read_json_file("captions file", path)
@@ -282,7 +280,7 @@ async def build_collection(
     the previous collection and its registry row exactly as they were, and the next
     build for that name drops the leftover staging table when it creates a fresh one.
 
-    :param spec: Which chunker/context/wave this collection represents.
+    :param spec: Which chunker and wave this collection represents.
     :param settings: Application settings (vector DB URL, embedding model, private
         corpus locations).
     :param repo_root: Repository root, passed through to build_manifest.
@@ -294,15 +292,14 @@ async def build_collection(
         private layer, or no layer label) whose key is not in spec.accepted_flagged. Raised
         right after screening, before enrichment, the staging table and any database write,
         so the live collection stays as it was.
-    :raises FileNotFoundError: If spec.context is "captions" and the configured
-        captions file does not exist.
-    :raises ValueError: If spec.context is "captions" and load_captions() rejects the
-        configured file, or if spec.name is too long to stage a rebuild (see
-        staging_table) - both checked before the corpus is loaded or embedded, so a
-        misconfigured build fails immediately rather than after that work - or if
-        every chunk misses a caption once the corpus has been chunked.
+    :raises FileNotFoundError: If the configured captions file does not exist.
+    :raises ValueError: If load_captions() rejects the configured file, or if spec.name
+        is too long to stage a rebuild (see staging_table) - both checked before the
+        corpus is loaded or embedded, so a misconfigured build fails immediately rather
+        than after that work - or if every chunk misses a caption once the corpus has
+        been chunked.
     """
-    captions = load_captions(settings, repo_root) if spec.context == "captions" else None
+    captions = load_captions(settings, repo_root)
     staging = staging_table(spec.name)
     local_manifest = (
         Path(settings.assistant_private_corpus_manifest)
@@ -331,24 +328,23 @@ async def build_collection(
     ]
     if blocking:
         raise FlaggedChunksError(flagged, blocking)
-    if captions is not None:
-        total = len(chunks)
-        missing = sum(1 for chunk in chunks if chunk_key(chunk.page_content) not in captions)
-        if chunks and missing == total:
-            raise SetupError(
-                f"{missing} of {total} chunks have no matching caption; the captions "
-                "file probably belongs to another corpus revision or chunker"
-            )
-        if missing:
-            logger.warning(
-                "some chunks have no matching caption",
-                extra={
-                    "event": "assistant_captions_missing",
-                    "missing": missing,
-                    "total": total,
-                },
-            )
-    chunks = enrich(chunks, spec.context, captions=captions)
+    total = len(chunks)
+    missing = sum(1 for chunk in chunks if chunk_key(chunk.page_content) not in captions)
+    if chunks and missing == total:
+        raise SetupError(
+            f"{missing} of {total} chunks have no matching caption; the captions "
+            "file probably belongs to another corpus revision or chunker"
+        )
+    if missing:
+        logger.warning(
+            "some chunks have no matching caption",
+            extra={
+                "event": "assistant_captions_missing",
+                "missing": missing,
+                "total": total,
+            },
+        )
+    chunks = enrich(chunks, captions)
 
     vector_size = len(embeddings.embed_query("dimension probe"))
     engine = make_engine(settings.assistant_vector_db_url)

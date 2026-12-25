@@ -11,8 +11,8 @@ and the ingest (``pipeline.build_collection``) acts on it. The check is a short 
 over fixed lists, not a filter, and it will miss paraphrases and flag an honest page that
 quotes such text.
 
-It reads the chunks as `split` returns them, before enrichment adds a caption or a
-heading path to the text. For each chunk it looks at the chunk's own text, its title, its
+It reads the chunks as `split` returns them, before enrichment puts the title and the
+caption in front of the text. For each chunk it looks at the chunk's own text, its title, its
 section (the `heading_path` metadata) and its `url` metadata, after `strip_invisible`, NFKC
 normalization, case folding and whitespace collapse, so a zero-width character, a
 decomposed letter, a fullwidth bracket, a different case or a line break inside a phrase

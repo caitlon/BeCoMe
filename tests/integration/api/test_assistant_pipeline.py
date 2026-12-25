@@ -7,6 +7,7 @@ import json
 import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -138,7 +139,7 @@ class TestBuildCollection:
     ):
         """
         GIVEN a one-file corpus, a fresh PostgreSQL database, and a fake embedding server
-        WHEN build_collection runs with context="none"
+        WHEN build_collection runs
         THEN it reports the chunk count, and the collection is searchable afterward
         """
         # GIVEN
@@ -153,11 +154,13 @@ class TestBuildCollection:
             assistant_vector_db_url=_connection_url(postgresql),
             assistant_embedding_base_url=fake_embedding_server,
             assistant_embedding_model="fake-embedding-model",
+            assistant_captions_file=_captions_file(
+                tmp_path, "BeCoMe combines the arithmetic mean and the median."
+            ),
         )
         spec = CollectionSpec(
             name="docs_test_pipeline",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="none",
             wave=1,
         )
 
@@ -176,64 +179,15 @@ class TestBuildCollection:
             store = open_store(engine, table="docs_test_pipeline", embeddings=query_embeddings)
             results = await store.asimilarity_search_with_score("mean and median", k=1)
             assert len(results) == 1
-            assert "arithmetic mean" in results[0][0].page_content
-        finally:
-            await engine.close()
-
-
-class TestBuildCollectionWithContext:
-    """context="heading_path" is no longer NotImplementedError once enrich.py exists."""
-
-    @pytest.mark.asyncio
-    async def test_builds_a_collection_with_heading_path_context(
-        self, tmp_path, postgresql, fake_embedding_server
-    ):
-        """
-        GIVEN a one-file corpus
-        WHEN build_collection runs with context="heading_path"
-        THEN it succeeds, and the stored chunk's text carries its heading path
-        """
-        # GIVEN
-        (tmp_path / "docs").mkdir()
-        (tmp_path / "docs" / "index.md").write_text(
-            "# BeCoMe\n\nBeCoMe combines the arithmetic mean and the median.\n",
-            encoding="utf-8",
-        )
-        track_files(tmp_path)
-        settings = Settings(
-            secret_key="test-secret-key",
-            assistant_vector_db_url=_connection_url(postgresql),
-            assistant_embedding_base_url=fake_embedding_server,
-            assistant_embedding_model="fake-embedding-model",
-        )
-        spec = CollectionSpec(
-            name="docs_test_context",
-            chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="heading_path",
-            wave=1,
-        )
-
-        # WHEN
-        chunk_count = (await build_collection(spec, settings, repo_root=tmp_path)).chunk_count
-
-        # THEN: read the stored chunk back and check its text, not only the count
-        assert chunk_count == 1
-        from api.assistant.rag.models import make_embeddings
-
-        engine = make_engine(_connection_url(postgresql))
-        try:
-            query_embeddings = make_embeddings(settings)
-            store = open_store(engine, table="docs_test_context", embeddings=query_embeddings)
-            results = await store.asimilarity_search_with_score("mean and median", k=1)
-            assert len(results) == 1
-            assert results[0][0].page_content.startswith("BeCoMe\n\n")
-            assert "arithmetic mean" in results[0][0].page_content
+            assert results[0][0].page_content == (
+                "BeCoMe. A caption.\n\nBeCoMe combines the arithmetic mean and the median."
+            )
         finally:
             await engine.close()
 
 
 class TestBuildCollectionWithCaptions:
-    """context="captions" reads a caption file and logs how many chunks got none."""
+    """A build reads the caption file and logs how many chunks got none."""
 
     @pytest.mark.asyncio
     async def test_builds_a_collection_with_file_read_captions(
@@ -241,7 +195,7 @@ class TestBuildCollectionWithCaptions:
     ):
         """
         GIVEN a two-chunk corpus and a captions file covering all chunks but one
-        WHEN build_collection runs with context="captions"
+        WHEN build_collection runs
         THEN the captioned chunk's stored text starts with its title and caption, and
              a warning names how many chunks had no matching caption
         """
@@ -277,7 +231,6 @@ class TestBuildCollectionWithCaptions:
         spec = CollectionSpec(
             name="docs_test_captions",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="captions",
             wave=1,
         )
 
@@ -340,7 +293,6 @@ class TestBuildCollectionWithCaptions:
         spec = CollectionSpec(
             name="docs_test_captions_retrieval",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="captions",
             wave=1,
         )
         await build_collection(spec, settings, repo_root=tmp_path)
@@ -366,6 +318,20 @@ class TestBuildCollectionWithCaptions:
         assert retrieved[0].text.startswith("BeCoMe. Introduces the aggregation method.\n\n")
 
 
+def _captions_file(folder: Path, *chunk_texts: str) -> str:
+    """Write a captions file that captions each of the given chunks "A caption.".
+
+    :param folder: Where the file goes.
+    :param chunk_texts: The own texts of the captioned chunks.
+    :return: The file's path, for Settings.assistant_captions_file.
+    """
+    path = folder / "captions.json"
+    path.write_text(
+        json.dumps({chunk_key(text): "A caption." for text in chunk_texts}), encoding="utf-8"
+    )
+    return str(path)
+
+
 def _plain_dsn(url: str) -> str:
     """Strip the "+psycopg" SQLAlchemy driver suffix for a plain psycopg connection."""
     return url.replace("postgresql+psycopg://", "postgresql://")
@@ -376,8 +342,8 @@ async def _registry_rows(postgresql, name: str) -> list[tuple]:
     dsn = _plain_dsn(_connection_url(postgresql))
     async with await psycopg.AsyncConnection.connect(dsn) as conn, conn.cursor() as cursor:
         await cursor.execute(
-            "SELECT chunker_strategy, wave, embedding_model, chunk_count, app_version, "
-            "corpus_version FROM assistant_collections WHERE name = %s",
+            "SELECT chunker_strategy, context_mode, wave, embedding_model, chunk_count, "
+            "app_version, corpus_version FROM assistant_collections WHERE name = %s",
             (name,),
         )
         return await cursor.fetchall()
@@ -454,6 +420,7 @@ def _tagged_corpus_settings(postgresql, fake_embedding_server, corpus) -> Settin
         assistant_embedding_model="fake-embedding-model",
         assistant_private_corpus_dirs=[str(corpus)],
         assistant_private_corpus_manifest=str(corpus / "manifest.json"),
+        assistant_captions_file=_captions_file(corpus.parent, "One sentence."),
     )
 
 
@@ -479,11 +446,11 @@ class TestCollectionRegistry:
             assistant_vector_db_url=_connection_url(postgresql),
             assistant_embedding_base_url=fake_embedding_server,
             assistant_embedding_model="fake-embedding-model",
+            assistant_captions_file=_captions_file(tmp_path, "One sentence."),
         )
         spec = CollectionSpec(
             name="docs_test_registry",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="none",
             wave=1,
         )
 
@@ -494,8 +461,11 @@ class TestCollectionRegistry:
         # THEN
         rows = await _registry_rows(postgresql, spec.name)
         assert len(rows) == 1
-        strategy, wave, embedding_model, chunk_count, app_version, corpus_version = rows[0]
+        strategy, context_mode, wave, embedding_model, chunk_count, app_version, corpus_version = (
+            rows[0]
+        )
         assert strategy == "markdown_headers"
+        assert context_mode == "captions"
         assert wave == 1
         assert embedding_model == "fake-embedding-model"
         assert chunk_count == 1
@@ -516,7 +486,6 @@ class TestCollectionRegistry:
         spec = CollectionSpec(
             name="docs_test_registry_versions",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="none",
             wave=1,
         )
 
@@ -552,11 +521,11 @@ class TestRebuild:
             assistant_vector_db_url=_connection_url(postgresql),
             assistant_embedding_base_url=fake_embedding_server,
             assistant_embedding_model="fake-embedding-model",
+            assistant_captions_file=_captions_file(tmp_path, "One alpha sentence."),
         )
         spec = CollectionSpec(
             name="docs_test_rebuild",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="none",
             wave=1,
         )
 
@@ -598,16 +567,17 @@ class TestRebuild:
         )
         track_files(tmp_path)
         vector_db_url = _connection_url(postgresql)
+        captions_file = _captions_file(tmp_path, "One alpha sentence.", "One beta sentence.")
         settings = Settings(
             secret_key="test-secret-key",
             assistant_vector_db_url=vector_db_url,
             assistant_embedding_base_url=fake_embedding_server,
             assistant_embedding_model="fake-embedding-model",
+            assistant_captions_file=captions_file,
         )
         spec = CollectionSpec(
             name="docs_test_rebuild_failure",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="none",
             wave=1,
         )
         await build_collection(spec, settings, repo_root=tmp_path)
@@ -623,6 +593,7 @@ class TestRebuild:
             assistant_vector_db_url=vector_db_url,
             assistant_embedding_base_url=failing_embedding_server,
             assistant_embedding_model="fake-embedding-model",
+            assistant_captions_file=captions_file,
         )
 
         # THEN
@@ -640,7 +611,7 @@ class TestRebuild:
         # spec.name would block the third build's DROP TABLE further down, forever.
         postgresql.commit()
         assert len(rows) == 1
-        assert "alpha" in rows[0][0]
+        assert rows[0][0] == "BeCoMe. A caption.\n\nOne alpha sentence."
         # The failed build never reaches the swap, so the staging table it wrote
         # is left behind until the next successful build replaces it.
         assert staging_exists is not None
@@ -657,7 +628,7 @@ class TestRebuild:
             )
             rows = cursor.fetchall()
             assert len(rows) == 1
-            assert "beta" in rows[0][0]
+            assert rows[0][0] == "BeCoMe. A caption.\n\nOne beta sentence."
             cursor.execute("SELECT to_regclass(%s)", (f"public.{spec.name}_staging",))
             assert cursor.fetchone()[0] is None
         postgresql.commit()
@@ -688,7 +659,6 @@ class TestCollectionVersions:
         spec = CollectionSpec(
             name="docs_test_collection_versions",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="none",
             wave=1,
         )
         await build_collection(spec, settings, repo_root=tmp_path)

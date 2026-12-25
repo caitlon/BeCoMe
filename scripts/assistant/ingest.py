@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Build one named document collection for the local assistant.
 
-Reads Settings for the vector database URL, embedding model, and local corpus
-locations, then builds exactly one collection per invocation - run it once per
-chunker/context/wave variant the retrieval experiments want to compare.
+Reads Settings for the vector database URL, embedding model, captions file, and local
+corpus locations, then builds one collection per invocation.
 
     uv run python scripts/assistant/ingest.py \\
         --name docs_markdown_headers_500_o10_captions_bge_m3 \\
-        --size 500 --overlap-pct 10 --context captions
+        --size 500 --overlap-pct 10
 
 Needs the "assistant" extra (uv sync --extra assistant) and the embedding endpoint the
 settings point at: a local llama-server or the hosted API (api/assistant/README.md).
@@ -43,12 +42,6 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--overlap-pct", type=int, default=10, help="Chunk overlap, as a percentage of size"
     )
-    parser.add_argument(
-        "--context",
-        default="none",
-        choices=["none", "heading_path", "captions"],
-        help="Per-chunk context mode",
-    )
     parser.add_argument("--wave", type=int, default=1, help="Highest corpus wave to include")
     parser.add_argument(
         "--accept-flagged",
@@ -74,7 +67,6 @@ def _build_spec(args: argparse.Namespace) -> CollectionSpec:
     return CollectionSpec(
         name=args.name,
         chunker=ChunkerConfig(size=args.size, overlap_pct=args.overlap_pct),
-        context=args.context,
         wave=args.wave,
         accepted_flagged=frozenset(key.strip().lower() for key in args.accept_flagged),
     )

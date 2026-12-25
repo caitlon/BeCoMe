@@ -1,24 +1,19 @@
-"""Add per-chunk context before embedding: the retrieval lab's context factor.
+"""Put each chunk's context in front of its text before it is embedded and stored.
 
-enrich() returns NEW Documents; the chunk's own metadata (including provenance) is
-carried over unchanged except for one addition. Every enriched Document also carries
-metadata["chunk_text"], the chunk's own text before enrichment, for every mode
-including "none", so a later citation or a source-grounding check can tell the
-chunk's own text apart from any model-written text fused into page_content.
+The context is the document's title and a caption that says what the chunk is about.
+Captions are not generated here: they are written outside this stack, kept in a file in the
+private corpus repository, and keyed by chunk_key() on the chunk's own text as split. A
+chunk whose key has no entry in that mapping still gets its title on its own.
 
-Mode "captions" does not generate anything locally: its captions are written outside
-this stack, kept in a file in the private corpus repository, and keyed by chunk_key()
-on the chunk's own text as split (before enrichment). A chunk whose key has no entry
-in that mapping still gets its title prepended on its own.
+Every enriched Document carries metadata["chunk_text"], the chunk's own text, so a later
+citation or a source-grounding check can tell it apart from the title and caption fused into
+page_content.
 """
 
 import hashlib
 from collections.abc import Mapping
-from typing import Literal
 
 from langchain_core.documents import Document
-
-ContextMode = Literal["none", "heading_path", "captions"]
 
 
 def chunk_key(text: str) -> str:
@@ -49,46 +44,12 @@ def _prepend_caption(chunk: Document, captions: Mapping[str, str]) -> Document:
     )
 
 
-def _prepend_heading_path(chunk: Document) -> Document:
-    """Prepend the chunk's own heading_path metadata to its text.
-
-    :param chunk: The chunk to enrich.
-    :return: A new Document; text is unchanged when heading_path is empty.
-    """
-    heading_path = chunk.metadata.get("heading_path", "")
-    text = f"{heading_path}\n\n{chunk.page_content}" if heading_path else chunk.page_content
-    return Document(
-        page_content=text, metadata={**chunk.metadata, "chunk_text": chunk.page_content}
-    )
-
-
-def enrich(
-    chunks: list[Document],
-    mode: ContextMode,
-    captions: Mapping[str, str] | None = None,
-) -> list[Document]:
-    """Prepend context to each chunk's text before it is embedded and stored.
+def enrich(chunks: list[Document], captions: Mapping[str, str]) -> list[Document]:
+    """Prepend each chunk's title and caption to its text before it is embedded and stored.
 
     :param chunks: Chunks to enrich (chunkers.split()'s output).
-    :param mode: Which context to add.
-    :param captions: Required for "captions": chunk_key(chunk's own text) -> caption,
-        written outside this module (see the module docstring). Ignored by every
-        other mode.
-    :return: New Documents with the same metadata and mode-appropriate content.
-    :raises ValueError: If mode is "captions" and captions is None, or mode is not one of
-        "none", "heading_path", "captions".
+    :param captions: chunk_key(chunk's own text) -> caption (see the module docstring).
+    :return: New Documents with the context in their text, the same metadata, and their own
+        text in metadata["chunk_text"].
     """
-    if mode == "none":
-        return [
-            Document(
-                page_content=c.page_content, metadata={**c.metadata, "chunk_text": c.page_content}
-            )
-            for c in chunks
-        ]
-    if mode == "heading_path":
-        return [_prepend_heading_path(chunk) for chunk in chunks]
-    if mode == "captions":
-        if captions is None:
-            raise ValueError("context mode 'captions' requires a captions mapping")
-        return [_prepend_caption(chunk, captions) for chunk in chunks]
-    raise ValueError(f"unknown context mode {mode!r}")
+    return [_prepend_caption(chunk, captions) for chunk in chunks]

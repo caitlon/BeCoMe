@@ -60,9 +60,10 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    that thinks inline needs a higher value. `ASSISTANT_RETRIEVAL_K` is how many passages the chat
    endpoint's search returns (at most 20).
 4. Index the documentation: `uv run python scripts/assistant/ingest.py --name
-   docs_markdown_headers_500_o10_captions_bge_m3 --size 500 --overlap-pct 10
-   --context captions` builds the collection the backend reads by default; `--help` lists the
-   size, overlap, context and wave options. Rerunning it with the same `--name`
+   docs_markdown_headers_500_o10_captions_bge_m3 --size 500 --overlap-pct 10`
+   builds the collection the backend reads by default; `--help` lists the
+   size, overlap and wave options. The build needs `ASSISTANT_CAPTIONS_FILE`
+   ([Chunk captions](#chunk-captions)). Rerunning it with the same `--name`
    replaces that collection: the build writes into a staging table and swaps it in only once
    every chunk is stored, so a build that fails leaves the previous collection in place.
    The ingest also lists chunks that look like planted instructions or carry the assistant's
@@ -769,7 +770,7 @@ Ingest embeds the corpus through the embedding settings, which default to the lo
 llama-server on `127.0.0.1:8082`. Point them at the provider for this run, so the corpus is
 embedded by the same hosted model that embeds the questions. The registry row records the
 embedding model id. `ASSISTANT_API_KEY_OVH` has to be set as well, in `.env` or the shell, and
-so does `ASSISTANT_CAPTIONS_FILE`, because `--context captions` stops without it.
+so does `ASSISTANT_CAPTIONS_FILE`, because the ingest stops without it.
 
 ```bash
 ASSISTANT_EMBEDDING_PROVIDER=api \
@@ -778,7 +779,7 @@ ASSISTANT_EMBEDDING_MODEL=bge-m3 \
   scripts/db/tunnel.sh dev dev-vector -- sh -c \
   'ASSISTANT_VECTOR_DB_URL="postgresql+psycopg://<owner>@localhost:$DB_TUNNEL_PORT/<database>?sslmode=verify-full&sslrootcert=$DB_TUNNEL_ROOT_CERT" \
    uv run python scripts/assistant/ingest.py --name docs_markdown_headers_500_o10_captions_bge_m3 \
-   --size 500 --overlap-pct 10 --context captions'
+   --size 500 --overlap-pct 10'
 ```
 
 Use `prod prod-vector` for the production corpus. The inner `sh -c` is what expands
@@ -837,8 +838,8 @@ there (`ASSISTANT_PRIVATE_CORPUS_DIRS` is a JSON list, `'["/abs/corpus"]'`).
    text.
 2. In the same checkout and the same shell environment as the ingest, run `uv run python
    scripts/assistant/captions.py missing --size 500 --overlap-pct 10`.
-   It takes the chunking flags (`--size`, `--overlap-pct`, `--wave`), not `--name`
-   or `--context`. Without `ASSISTANT_CAPTIONS_FILE` it stops with an error; without the
+   It takes the chunking flags (`--size`, `--overlap-pct`, `--wave`), not `--name`.
+   Without `ASSISTANT_CAPTIONS_FILE` it stops with an error; without the
    private-layer variables it checks only the public layer and can report `0` while private
    chunks have no caption. It prints `<missing> of <total>
    chunks have no caption; <stale> captions match no chunk`. The first count must be `0`; ignore
@@ -873,16 +874,16 @@ there (`ASSISTANT_PRIVATE_CORPUS_DIRS` is a JSON list, `'["/abs/corpus"]'`).
 
 ## Chunk captions
 
-Prepending a short caption to a chunk's own text, before it is embedded, was the context
-enrichment mode that improved retrieval quality the most, of everything this project's search
-lab measured (`--context captions`, `api/assistant/rag/enrich.py`). A caption names the source
-document and says what that one fragment covers, giving a generic-looking sentence the context
-it would otherwise only have inside its full document.
+Each chunk is embedded with its document's title and a short caption in front of its own text
+(`api/assistant/rag/enrich.py`), because captions were the strongest single improvement of
+retrieval this project's search lab measured. A caption names the source document and says what
+that one fragment covers, giving a generic-looking sentence the context it would otherwise only
+have inside its full document.
 
 Captions live in a JSON file, `chunk_key` (a chunk's own sha256, `enrich.py`) mapped to its
 caption text, named by `ASSISTANT_CAPTIONS_FILE` and kept in the private corpus repository next
 to the local manifest, so its own `git describe` becomes part of `corpus_version` the same way
-the manifest's already does. Building a `captions` collection fails outright when none of its
+the manifest's already does. Building a collection fails outright when none of its
 chunks match an entry - a sign the file belongs to another corpus revision or chunker - and logs
 a warning, by count only, when just some chunks miss one.
 

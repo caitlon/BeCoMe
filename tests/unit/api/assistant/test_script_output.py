@@ -195,7 +195,7 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
     [
         (
             "ingest.py",
-            ["--name", "docs_x", "--context", "captions"],
+            ["--name", "docs_x"],
             "SetupError: no captions file configured: set ASSISTANT_CAPTIONS_FILE",
         ),
         (
@@ -253,7 +253,10 @@ def test_a_run_that_cannot_start_says_what_to_put_right(tmp_path, script, argume
     """
     marker = f"sentinel-{uuid.uuid4().hex}"
     (tmp_path / "broken").write_text(f'{{}}\n{{"question": {marker}\n')
-    environment = {"ASSISTANT_CAPTIONS_FILE": "captions.json"} if script == "captions.py" else {}
+    captions = tmp_path / "captions.json"
+    captions.write_text("{}")
+    unset = "no captions file configured" in said
+    environment = {} if unset else {"ASSISTANT_CAPTIONS_FILE": str(captions)}
 
     ended, _ = _run(tmp_path, script, *arguments, **environment)
 
