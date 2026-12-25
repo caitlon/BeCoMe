@@ -10,14 +10,14 @@ would eventually say about it. The answer evaluation adds the answer-quality hal
         --collection docs_markdown_headers_500_o10_captions_bge_m3
 
 This command measures the assistant's own search (``retrieval_config``). The flags
---mode, --query-transform, --k, --candidates, --rerank and --no-rerank try another one;
-each replaces only what it names.
+--mode, --query-transform, --k, --candidates, --word-weight, --rerank and --no-rerank try
+another one; each replaces only what it names.
 
 The model gets the first k passages of a search. hit@5 and nDCG@5 look at the first five
 of the same merged list: each question is searched once, and each ranking gives the merge
 as many passages as in the measured search (candidates), so the first k are the ones the
-model gets. MRR is over the same list. A hybrid or reranked list built from fewer than
-five passages a ranking can be shorter than five.
+model gets. MRR is over the same list. The list can be shorter than five with --candidates
+below five, and with --mode bm25, which finds only passages that share a word with the query.
 
 Needs the "assistant" extra, a running embedding llama-server and, for the query
 translation, the chat llama-server. --rerank also needs the reranker llama-server.
@@ -271,7 +271,8 @@ def _finalize_report(
     :param query_model: The model that transforms queries, recorded only when config
         transforms them, because it changes the numbers.
     :return: A new dict: metrics plus "collection", "app_version", "corpus_version",
-        "mode", "rerank", "query_transform", "k", "candidates" and "query_model".
+        "mode", "rerank", "query_transform", "k", "candidates", "word_weight" and
+        "query_model".
     """
     return {
         **metrics,
@@ -282,7 +283,8 @@ def _finalize_report(
         "rerank": config.rerank,
         "query_transform": config.query_transform,
         "k": config.k,
-        "candidates": config.candidate_depth,
+        "candidates": config.candidates,
+        "word_weight": config.word_weight,
         "query_model": query_model if config.query_transform != "none" else None,
     }
 
@@ -290,26 +292,30 @@ def _finalize_report(
 def _build_retrieval_config(args: argparse.Namespace, settings: Settings) -> RetrievalConfig:
     """Start from the assistant's retrieval config and apply the flags that were given.
 
+    A given k takes the place of the setting, so the candidates follow it as they do in the
+    assistant's own search.
+
     :param args: Parsed arguments (see _parse_args); None means the flag was not given.
     :param settings: Application settings.
     :return: The retrieval config to evaluate.
     """
-    named = ("mode", "k", "rerank", "query_transform", "candidates")
+    named = ("mode", "k", "rerank", "query_transform", "candidates", "word_weight")
     flags = {name: getattr(args, name) for name in named if getattr(args, name) is not None}
+    if args.k is not None:
+        settings = settings.model_copy(update={"assistant_retrieval_k": args.k})
     return replace(retrieval_config(settings), **flags)
 
 
 def _scoring_config(config: RetrievalConfig) -> RetrievalConfig:
     """Return the config to search with, so one search gives both what is scored.
 
-    hit@5 and nDCG@5 need five passages, but raising k alone would give the merge more
-    passages from each ranking and could reorder the first ones. With candidates fixed at
-    the measured depth, the first config.k passages are the ones the assistant gets.
+    hit@5 and nDCG@5 need five passages. What the merge is given depends on candidates and
+    not on k, so the first config.k passages are the ones the assistant gets.
 
     :param config: The measured config.
-    :return: config asking for at least five passages, with the same candidate depth.
+    :return: config asking for at least five passages.
     """
-    return replace(config, k=max(config.k, 5), candidates=config.candidate_depth)
+    return replace(config, k=max(config.k, 5))
 
 
 def _positive_int(text: str) -> int:
@@ -328,6 +334,22 @@ def _positive_int(text: str) -> int:
         raise argparse.ArgumentTypeError(f"{text!r} is not a whole number") from None
     if value < 1:
         raise argparse.ArgumentTypeError(f"{value} is less than 1")
+    return value
+
+
+def _positive_float(text: str) -> float:
+    """Parse a finite number above zero, for --word-weight.
+
+    :param text: The raw command-line value.
+    :return: The parsed number.
+    :raises argparse.ArgumentTypeError: If text is not a finite number above zero.
+    """
+    try:
+        value = float(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a number") from None
+    if not (math.isfinite(value) and value > 0):
+        raise argparse.ArgumentTypeError(f"{value} is not a finite number above 0")
     return value
 
 
@@ -365,6 +387,11 @@ def _parse_args() -> argparse.Namespace:
         "--candidates",
         type=_positive_int,
         help="Passages each ranking gives to the merge, at least 1 (default: the assistant's own)",
+    )
+    parser.add_argument(
+        "--word-weight",
+        type=_positive_float,
+        help="Weight of the word ranking against the meaning one (default: the assistant's own)",
     )
     return parser.parse_args()
 
@@ -425,7 +452,8 @@ async def _main() -> None:
 
     print(
         f"mode={report['mode']} query_transform={report['query_transform']} "
-        f"k={report['k']} candidates={report['candidates']} rerank={report['rerank']}"
+        f"k={report['k']} candidates={report['candidates']} "
+        f"word_weight={report['word_weight']} rerank={report['rerank']}"
     )
     print(
         f"hit@1={report['hit_at_1']:.2f} hit@3={report['hit_at_3']:.2f} "

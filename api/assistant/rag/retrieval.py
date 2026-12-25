@@ -10,6 +10,7 @@ with a model-generated hypothetical answer.
 import asyncio
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal, cast, get_args
 
@@ -55,21 +56,24 @@ def _build_bm25_index(documents: list[Document]) -> BM25Okapi:
 def _rank_bm25(
     index: BM25Okapi, documents: list[Document], query: str, fetch_k: int
 ) -> list[tuple[Document, float]]:
-    """Score every document against the query and sort them; CPU work, run it in a thread.
+    """Sort the documents that share a word with the query by score; CPU work, run it in a thread.
+
+    A document is chosen by its words and not by its score, because in a very small
+    collection one that holds a query word can score zero.
 
     :param index: The index built over ``documents``.
     :param documents: The documents the index was built over, in the same order.
     :param query: The search query.
     :param fetch_k: How many candidates to return.
-    :return: (Document, score) pairs, highest BM25 score first.
+    :return: (Document, score) pairs, highest BM25 score first; none when no document
+        shares a word with the query.
     """
-    scores = index.get_scores(_tokenize(query))
-    ranked = sorted(
-        zip(documents, scores, strict=True),
-        key=lambda pair: pair[1],
-        reverse=True,
-    )
-    return [(doc, float(score)) for doc, score in ranked[:fetch_k]]
+    words = _tokenize(query)
+    scored = zip(documents, index.get_scores(words), index.doc_freqs, strict=True)
+    shared = [
+        (doc, float(score)) for doc, score, counts in scored if not counts.keys().isdisjoint(words)
+    ]
+    return sorted(shared, key=lambda pair: pair[1], reverse=True)[:fetch_k]
 
 
 #: Letters that exist in Czech and not in English. Lowercase only: the query is lowercased
@@ -203,11 +207,15 @@ def question_language(query: str) -> Literal["cs", "en"] | None:
 class RetrievalConfig:
     """Which retrieval mode to run, how many results, and its optional add-ons.
 
-    The defaults are the search lab's measured winner: hybrid search (reciprocal
-    rank fusion of dense and bm25) over the markdown_headers 500/10 chunks with
-    captions, the query translated to English first (a question the check
-    recognises as English is searched as it is), and no reranker - reranking did not earn back its
-    cost against that collection.
+    The defaults are the measured setting: hybrid search (reciprocal rank fusion of
+    dense and bm25) over the markdown_headers 500/10 chunks with captions, the query
+    translated to English first (a question the check recognises as English is
+    searched as it is), and no reranker - reranking did not earn back its cost against
+    that collection. Each ranking gives twelve candidates to the merge, because with
+    three a passage that stands fourth in both rankings is lost before the merge. The
+    word ranking counts a quarter more than the meaning one. 10 to 15 candidates and
+    weights from 1.1 to 1.5 gave nearly the same result. In hybrid search the first
+    passage by meaning stands third at the lowest (see _keep_dense_leader).
 
     :param mode: "dense", "bm25", or "hybrid" (reciprocal rank fusion of the other
         two).
@@ -215,37 +223,35 @@ class RetrievalConfig:
     :param rerank: Whether to rerank the candidates before truncating to k.
     :param query_transform: "none", "translate_en" (skipped for a question that
         looks English), "multi_query", or "hyde".
-    :param candidates: How many passages each ranking gives to the merge; None means k,
-        or 4 times k with rerank (see candidate_depth). With it fixed, the results for a
-        larger k start with those for a smaller one.
+    :param candidates: How many passages each ranking gives to the merge. The results for
+        a larger k start with those for a smaller one. A single dense or bm25 search
+        fetches k when k is larger, and with rerank no more than candidates come back.
+        A hybrid search can give fewer than k when k is above candidates (see retrieval_config).
+    :param word_weight: The weight of the word (bm25) ranking in hybrid search; the
+        meaning (dense) ranking has weight 1.
     """
 
     mode: Literal["bm25", "dense", "hybrid"] = "hybrid"
     k: int = 5
     rerank: bool = False
     query_transform: Literal["none", "translate_en", "multi_query", "hyde"] = "translate_en"
-    candidates: int | None = None
-
-    @property
-    def candidate_depth(self) -> int:
-        """How many passages each ranking gives to the merge.
-
-        :return: candidates when set, else 4 times k with rerank, else k.
-        """
-        if self.candidates is not None:
-            return self.candidates
-        return self.k * 4 if self.rerank else self.k
+    candidates: int = 12
+    word_weight: float = 1.25
 
 
 def retrieval_config(settings: Settings) -> RetrievalConfig:
     """Return the retrieval config the assistant searches with.
 
     The one place that turns settings into it, so an evaluation measures the same search.
+    candidates is raised to a larger k, so that the assistant never gets fewer passages
+    than the setting asks for.
 
     :param settings: Application settings.
-    :return: RetrievalConfig's defaults, with k from assistant_retrieval_k.
+    :return: RetrievalConfig's defaults, with k from assistant_retrieval_k and no fewer
+        candidates than k.
     """
-    return RetrievalConfig(k=settings.assistant_retrieval_k)
+    k = settings.assistant_retrieval_k
+    return RetrievalConfig(k=k, candidates=max(RetrievalConfig.candidates, k))
 
 
 @dataclass(frozen=True)
@@ -271,9 +277,11 @@ class RetrievedChunk:
         identical vector, -1.0 for a perfectly anti-correlated one. A negative
         score there is a legitimate, unremarkable result, not an error. BM25 mode
         returns the raw BM25 score, unbounded above; a document sharing no token
-        with the query scores exactly 0.0. Hybrid mode returns the fused reciprocal
-        rank fusion score: still higher is more relevant, but on its own scale,
-        small positive numbers rather than a cosine similarity or a BM25 score.
+        with the query is not returned, so it can give fewer than k results. Hybrid
+        mode returns the fused reciprocal rank fusion score: still higher is more
+        relevant, but on its own scale, small positive numbers rather than a cosine
+        similarity or a BM25 score. There the first passage by meaning can stand above
+        passages with a higher score (see _keep_dense_leader).
         With a query_transform other than "none", the score measures relevance to
         the transformed query or queries actually searched, not to the literal
         text passed to search().
@@ -305,10 +313,21 @@ class RetrievedChunk:
 _RRF_K = 60
 
 
+def _fusion_key(doc: Document) -> tuple[str, str]:
+    """What makes two retrieved documents the same passage: the source and the text.
+
+    :param doc: A retrieved document.
+    :return: The key the fusion adds scores under.
+    """
+    return (str(doc.metadata.get("source", "")), doc.page_content)
+
+
 def _reciprocal_rank_fusion(
-    rankings: list[list[tuple[Document, float]]], k: int = _RRF_K
+    rankings: list[list[tuple[Document, float]]],
+    k: int = _RRF_K,
+    weights: Sequence[float] | None = None,
 ) -> list[tuple[Document, float]]:
-    """Combine any number of rankings by reciprocal rank fusion: score = sum(1 / (k + rank + 1)).
+    """Combine rankings by reciprocal rank fusion: score = sum(weight / (k + rank + 1)).
 
     Rank-based, not score-based: dense cosine similarity and BM25 scores live on
     different, incomparable scales, so RRF looks only at each document's position in
@@ -319,18 +338,48 @@ def _reciprocal_rank_fusion(
     :param rankings: Any number of (Document, score) rankings to combine, each
         already sorted best-first; the score half of each pair is ignored.
     :param k: RRF's damping constant.
+    :param weights: One weight per ranking; None means 1 for each.
     :return: Fused (Document, score) pairs, highest fused score first. A document
         appearing in only one ranking is still included, scored from that one alone.
     """
     scores: dict[tuple[str, str], float] = {}
     docs_by_key: dict[tuple[str, str], Document] = {}
-    for ranking in rankings:
+    for ranking, weight in zip(rankings, weights or [1.0] * len(rankings), strict=True):
         for rank, (doc, _) in enumerate(ranking):
-            key = (str(doc.metadata.get("source", "")), doc.page_content)
-            scores[key] = scores.get(key, 0.0) + 1.0 / (k + rank + 1)
+            key = _fusion_key(doc)
+            scores[key] = scores.get(key, 0.0) + weight / (k + rank + 1)
             docs_by_key[key] = doc
     ranked_keys = sorted(scores, key=lambda key: scores[key], reverse=True)
     return [(docs_by_key[key], scores[key]) for key in ranked_keys]
+
+
+#: The lowest place, counted from 1, that hybrid search gives the first passage by meaning.
+_DENSE_LEADER_PLACE = 3
+
+
+def _keep_dense_leader(
+    fused: list[tuple[Document, float]], dense: list[tuple[Document, float]]
+) -> list[tuple[Document, float]]:
+    """Move the first passage of the meaning ranking up when the fusion put it too low.
+
+    With the word weight, passages that only the word ranking holds outrank it: even the
+    twelfth of them scores more. A question asked in other words than the documents would
+    then lose the one page the meaning search found. The place is fixed and not k, so k
+    does not change where the passage stands.
+
+    :param fused: The fused ranking, best first, with every passage of dense in it.
+    :param dense: The meaning ranking that was fused, best first.
+    :return: fused with that passage no lower than _DENSE_LEADER_PLACE and the others in
+        their order.
+    """
+    if not dense:
+        return fused
+    leader = _fusion_key(dense[0][0])
+    place = next(i for i, (doc, _) in enumerate(fused) if _fusion_key(doc) == leader)
+    target = _DENSE_LEADER_PLACE - 1
+    if place > target:
+        fused.insert(target, fused.pop(place))
+    return fused
 
 
 #: A leading numbered ("1.", "1)") or bulleted ("-", "*", or a bullet character) list
@@ -490,7 +539,8 @@ class DocsRetriever:
 
         :param query: The search query.
         :param fetch_k: How many candidates to return.
-        :return: (Document, score) pairs, highest BM25 score first.
+        :return: (Document, score) pairs, highest BM25 score first, of the documents
+            that share a word with the query.
         :raises ValueError: If the store's collection is empty, or fills the fetch
             limit.
         """
@@ -528,11 +578,14 @@ class DocsRetriever:
         :param query: The search query.
         :param depth: How many candidates to fetch from each of dense and bm25 search.
         :param limit: How many fused results to return.
-        :return: Fused (Document, score) pairs, highest fused score first.
+        :return: Fused (Document, score) pairs, highest fused score first, except that the
+            dense leader is kept among the first three (see _keep_dense_leader).
         """
         dense = await self._search_dense(query, depth)
         bm25 = await self._search_bm25(query, depth)
-        return _reciprocal_rank_fusion([dense, bm25])[:limit]
+        weights = (1.0, self._config.word_weight)
+        fused = _reciprocal_rank_fusion([dense, bm25], weights=weights)
+        return _keep_dense_leader(fused, dense)[:limit]
 
     async def _ask_llm(self, prompt: str) -> str:
         """Send one prompt to the chat model and return its cleaned reply.
@@ -660,8 +713,8 @@ class DocsRetriever:
         AssistantUnavailableError.
 
         :param query: The search query.
-        :return: Up to config.k RetrievedChunk, ordered by relevance (highest
-            score, most relevant, first).
+        :return: Up to config.k RetrievedChunk, most relevant first. That is by score,
+            except for the dense leader of a hybrid search (see _keep_dense_leader).
         :raises NotImplementedError: If mode is "dense" or "hybrid" and the store has
             no relevance-score conversion (VectorStore._select_relevance_score_fn not
             overridden). PGVectorStore has one, a bare InMemoryVectorStore does not.
@@ -670,7 +723,7 @@ class DocsRetriever:
         :raises ValueError: If a retrieved document's layer metadata is not a known
             layer (a corrupt index row).
         """
-        depth = self._config.candidate_depth
+        depth = self._config.candidates
         limit = max(depth, self._config.k)
         search_queries = await self._transformed_queries(query)
         if len(search_queries) == 1:
