@@ -429,6 +429,22 @@ class TestWorkflowMode:
         assert ctx.data_values[-len(opinion_values([low, high])) :] == opinion_values([low, high])
         assert ctx.expert_name_copies == ["Jana Novakova", "Karel Dvorak"]
 
+    async def test_a_reply_may_repeat_only_the_names_of_the_rows_shown(self):
+        """
+        GIVEN a named project with sixty opinions, of which the block shows fifty
+        WHEN a workflow turn is answered
+        THEN the names a reply may repeat are those of the fifty rows
+        """
+        opinions = [
+            _opinion().model_copy(update={"expert_name": f"Expert {i}", "centroid": float(i)})
+            for i in range(60)
+        ]
+        ctx = _ctx(project_id=PROJECT_ID, opinions=opinions)
+
+        await AssistantService(_settings(), _model(_say())).answer(_request(), ctx)
+
+        assert ctx.expert_name_copies == [f"Expert {i}" for i in (*range(25), *range(35, 60))]
+
     async def test_leaves_out_the_blocks_that_have_nothing_to_show(self):
         """
         GIVEN a named project with no result yet and no opinions

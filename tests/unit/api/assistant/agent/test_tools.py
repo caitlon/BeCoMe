@@ -841,6 +841,20 @@ class TestGetProjectOpinions:
         assert ctx.data_values == opinion_values([low, high])
         assert ctx.expert_name_copies == ["Jana Novakova", "Karel Dvorak"]
 
+    async def test_a_reply_may_repeat_only_the_names_of_the_rows_shown(self):
+        """
+        GIVEN sixty opinions, of which the block shows fifty
+        WHEN the tool runs
+        THEN the names a reply may repeat are those of the fifty rows
+        """
+        client = AsyncMock(spec=UserApiClient)
+        client.get_opinions.return_value = [_at(f"Expert {i}", float(i)) for i in range(60)]
+        ctx = _ctx(client)
+
+        await get_project_opinions.ainvoke({"project_id": PROJECT_ID, "runtime": _runtime(ctx)})
+
+        assert ctx.expert_name_copies == [f"Expert {i}" for i in (*range(25), *range(35, 60))]
+
     async def test_says_no_result_when_there_are_no_opinions(self):
         """
         GIVEN a client that returns no opinions

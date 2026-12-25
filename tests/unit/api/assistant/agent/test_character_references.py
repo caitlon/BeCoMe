@@ -163,6 +163,16 @@ def test_a_text_the_parser_cannot_read_has_every_reference_decoded():
     assert _shown("`&#55;` \ud800") == ["7"]
 
 
+@pytest.mark.parametrize("unit", ["&#90;", "&", "&amp;"])
+def test_finding_every_reference_takes_linear_time(unit):
+    """
+    GIVEN a text of many references, or of many ampersands that open none
+    WHEN it grows sixteen times
+    THEN the time per character stays about the same
+    """
+    assert_linear_time(lambda n: unit * n, 160_000, lambda text: find_references(text, every=True))
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
