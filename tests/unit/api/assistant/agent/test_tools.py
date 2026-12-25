@@ -20,6 +20,7 @@ from api.assistant.agent.masking import mask_participants
 from api.assistant.agent.prompt import render_context_block, render_excerpts
 from api.assistant.agent.tools import (
     ASSISTANT_TOOLS,
+    from_both_ends,
     get_project,
     get_project_opinions,
     get_project_result,
@@ -41,7 +42,11 @@ from api.assistant.errors import AssistantNotFoundError, AssistantUpstreamError
 from api.assistant.rag.models import MalformedModelResponseError
 from api.assistant.rag.retrieval import DocsRetriever, RetrievedChunk
 from api.assistant.views import FuzzyView, OpinionView, ProjectBrief, ProjectView, ResultView
-from tests.shared.assistant_fakes import ScriptedToolCallingModel, tagged
+from tests.shared.assistant_fakes import (
+    ScriptedToolCallingModel,
+    shuffled_opinions,
+    tagged,
+)
 from tests.shared.helpers import captured_log_records
 from tests.shared.timing import assert_linear_time
 
@@ -857,6 +862,22 @@ class TestGetProjectOpinions:
         assert ctx.expert_name_copies == ["Jana Novakova", "Karel Dvorak"]
         assert mask_participants("Karel and Jana", ctx.roster) == "Expert 2 and Expert 1"
 
+    async def test_registers_every_expert_it_shows_of_more_than_the_roster_holds(self):
+        """
+        GIVEN 150 opinions, more than the roster registers
+        WHEN the tool runs
+        THEN every name the block shows is masked
+        """
+        client = AsyncMock(spec=UserApiClient)
+        client.get_opinions.return_value = shuffled_opinions()
+        ctx = _ctx(client)
+
+        await get_project_opinions.ainvoke({"project_id": PROJECT_ID, "runtime": _runtime(ctx)})
+
+        assert len(ctx.expert_name_copies) == 50
+        masked = mask_participants("; ".join(ctx.expert_name_copies), ctx.roster)
+        assert not [name for name in ctx.expert_name_copies if name in masked]
+
     async def test_says_no_result_when_there_are_no_opinions(self):
         """
         GIVEN a client that returns no opinions
@@ -913,6 +934,23 @@ class TestSortOpinionsByCentroid:
         assert [o.expert_name for o in ordered] == ["First", "Second", "Wide", "Peak", "Lower"]
 
 
+class TestFromBothEnds:
+    """The order in which the roster is given the opinions."""
+
+    @pytest.mark.parametrize(
+        ("count", "expected"), [(0, []), (1, [0]), (4, [0, 3, 1, 2]), (5, [0, 4, 1, 3, 2])]
+    )
+    def test_takes_the_lowest_and_the_highest_in_turn(self, count, expected):
+        """
+        GIVEN sorted opinions
+        WHEN they are taken from both ends
+        THEN the lowest and the highest come in turn, inwards, each opinion once
+        """
+        opinions = [_at(f"E{i}", float(i)) for i in range(count)]
+
+        assert from_both_ends(opinions) == [opinions[i] for i in expected]
+
+
 class TestRenderOpinions:
     """The opinions block: the order, a count, then at most fifty rows from both ends."""
 
@@ -957,7 +995,7 @@ class TestRenderOpinions:
         lines = block.splitlines()
         assert lines[1:4] == [
             "The opinions are listed by centroid, from the lowest to the highest.",
-            "Only the 25 lowest and the 25 highest are listed. Left out between them: 10.",
+            "The first 25 rows are the lowest, the last 25 are the highest. Left out between them: 10.",
             "Number of opinions: 60",
         ]
         assert [line.split(" (")[0] for line in lines[4:-1]] == [

@@ -255,7 +255,7 @@ class TestPromptAtTheInputLimits:
         assert sum(len(entry.text) for entry in sent[1:-1]) in history_chars
         assert len(sent[1:-1]) in kept_entries
         assert not sent[1:-1] or isinstance(sent[1], HumanMessage)
-        assert "Left out between them: 6." in last
+        assert "the last 25 are the highest. Left out between them: 6." in last
         assert all(chunk.chunk_text in last for chunk in chunks)
         description = next(line for line in last.splitlines() if line.startswith("Description: "))
         assert len(description) > 1000

@@ -11,6 +11,7 @@ to run against a scripted sequence, and records the messages of every call in
 """
 
 import asyncio
+import itertools
 import re
 from collections.abc import AsyncIterator, Callable, Sequence
 from typing import Any
@@ -29,6 +30,7 @@ from requests.adapters import HTTPAdapter
 
 from api.assistant.rag.retrieval import RetrievedChunk
 from api.assistant.roles import UpstreamRole, tag_role
+from api.assistant.views import OpinionView
 
 # A wrapper tag as an answer may write it: no tag matching this may reach the client.
 WRAPPER_TAG_PATTERN = re.compile(
@@ -253,3 +255,19 @@ def tagged[ErrorT: Exception](error: ErrorT, role: UpstreamRole) -> ErrorT:
     """Return an error carrying the role of the server it is supposed to have come from."""
     tag_role(error, role)
     return error
+
+
+def shuffled_opinions() -> list[OpinionView]:
+    """Build 150 opinions with distinct names, in an order other than that of their values."""
+    names = ("".join(parts) for parts in itertools.product("BDFGK", "aeiou", "lmnrst"))
+    return [
+        OpinionView(
+            expert_name=f"{name}ov",
+            position="",
+            lower_bound=(index * 37) % 150,
+            peak=(index * 37) % 150,
+            upper_bound=(index * 37) % 150,
+            centroid=(index * 37) % 150,
+        )
+        for index, name in enumerate(names)
+    ]

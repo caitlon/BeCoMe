@@ -65,7 +65,12 @@ from api.schemas.assistant import (
     TurnUsage,
 )
 from api.utils.invisible import strip_invisible
-from tests.shared.assistant_fakes import WRAPPER_TAG_PATTERN, ScriptedToolCallingModel, tagged
+from tests.shared.assistant_fakes import (
+    WRAPPER_TAG_PATTERN,
+    ScriptedToolCallingModel,
+    shuffled_opinions,
+    tagged,
+)
 from tests.shared.helpers import captured_log_records
 
 PROJECT_ID = "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"
@@ -427,6 +432,37 @@ class TestWorkflowMode:
         assert ctx.data_values[-len(opinion_values([low, high])) :] == opinion_values([low, high])
         assert ctx.expert_name_copies == ["Jana Novakova", "Karel Dvorak"]
         assert mask_participants("Karel and Jana", ctx.roster) == "Expert 2 and Expert 1"
+
+    async def test_registers_every_expert_it_shows_of_more_than_the_roster_holds(self):
+        """
+        GIVEN a named project with 150 opinions, more than the roster registers
+        WHEN a workflow turn is answered
+        THEN every name the block shows is masked
+        """
+        ctx = _ctx(project_id=PROJECT_ID, opinions=shuffled_opinions())
+
+        await AssistantService(_settings(), _model(_say())).answer(_request(), ctx)
+
+        assert len(ctx.expert_name_copies) == 50
+        masked = mask_participants("; ".join(ctx.expert_name_copies), ctx.roster)
+        assert not [name for name in ctx.expert_name_copies if name in masked]
+
+    async def test_the_trace_roster_keeps_places_for_the_experts_the_tool_shows(self):
+        """
+        GIVEN 150 opinions, registered for the trace mask before the model asks for them
+        WHEN a hybrid turn reads them through the tool
+        THEN every name the block shows is masked
+        """
+        ctx = _ctx(project_id=PROJECT_ID, opinions=shuffled_opinions())
+        model = _model(_call("get_project_opinions", project_id=PROJECT_ID), _say())
+
+        deadline_at = asyncio.get_running_loop().time() + 30
+        await AssistantService._register_participants(ctx, deadline_at)
+        await AssistantService(_settings("hybrid"), model).answer(_request(), ctx)
+
+        assert len(ctx.expert_name_copies) == 50
+        masked = mask_participants("; ".join(ctx.expert_name_copies), ctx.roster)
+        assert not [name for name in ctx.expert_name_copies if name in masked]
 
     async def test_leaves_out_the_blocks_that_have_nothing_to_show(self):
         """

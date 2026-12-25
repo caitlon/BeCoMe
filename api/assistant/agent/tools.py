@@ -33,6 +33,7 @@ from the data. The description and an expert's position are not copies.
 import logging
 import re
 from collections.abc import Sequence
+from operator import attrgetter
 
 from langchain.tools import ToolRuntime, tool
 from langchain_core.tools import BaseTool
@@ -261,15 +262,21 @@ def sort_opinions_by_centroid(opinions: Sequence[OpinionView]) -> list[OpinionVi
     :param opinions: The project's opinions.
     :return: A new list in that order.
     """
-    return sorted(
-        opinions,
-        key=lambda opinion: (
-            opinion.centroid,
-            opinion.lower_bound,
-            opinion.peak,
-            opinion.upper_bound,
-        ),
-    )
+    return sorted(opinions, key=attrgetter("centroid", "lower_bound", "peak", "upper_bound"))
+
+
+def from_both_ends(opinions: Sequence[OpinionView]) -> list[OpinionView]:
+    """Order sorted opinions from both ends inwards: lowest, highest, second lowest and so on.
+
+    A turn's roster registers only the first 100 experts it is given, and a block shows both
+    ends of a long list. Given the roster in this order, the experts at both ends have places,
+    so the trace mask knows the names the model was shown.
+
+    :param opinions: The project's opinions, sorted by :func:`sort_opinions_by_centroid`.
+    :return: Every opinion once.
+    """
+    pairs = zip(opinions, reversed(opinions), strict=True)
+    return [opinion for pair in pairs for opinion in pair][: len(opinions)]
 
 
 def _shown_opinions(opinions: Sequence[OpinionView]) -> list[OpinionView]:
@@ -298,8 +305,8 @@ def render_opinions(opinions: Sequence[OpinionView]) -> str:
     lines = [_OPINIONS_ORDER]
     if len(opinions) > _MAX_OPINIONS:
         lines.append(
-            f"Only the {_OPINIONS_PER_END} lowest and the {_OPINIONS_PER_END} highest are "
-            f"listed. Left out between them: {len(opinions) - _MAX_OPINIONS}."
+            f"The first {_OPINIONS_PER_END} rows are the lowest, the last {_OPINIONS_PER_END} "
+            f"are the highest. Left out between them: {len(opinions) - _MAX_OPINIONS}."
         )
     lines.append(f"{_OPINION_COUNT_PREFIX}{len(opinions)}")
     for opinion in _shown_opinions(opinions):
@@ -673,7 +680,7 @@ async def get_project_opinions(project_id: str, runtime: ToolRuntime[AssistantCo
         return _reply(ctx, _NOT_FOUND)
     except _BACKEND_FAILURES as exc:
         return _reply(ctx, _unavailable("get_project_opinions", exc))
-    ctx.roster.add(opinions)
+    ctx.roster.add(from_both_ends(opinions))
     if not opinions:
         return _reply(ctx, _NO_OPINIONS)
     return _reply(
