@@ -1,12 +1,16 @@
 """BeCoMe calculation schemas."""
 
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from api.schemas.validators import validate_fuzzy_constraints
 from src.interpreters.agreement_level import AgreementLevel
+from src.interpreters.likert_interpreter import LikertDecision
 from src.models.fuzzy_number import FuzzyTriangleNumber, triangular_centroid
+
+if TYPE_CHECKING:
+    from api.db.models import CalculationResult
 
 
 class ExpertInput(BaseModel):
@@ -97,3 +101,44 @@ class CalculationResultResponse(CalculateResponse):
     likert_decision: str | None = None
     likert_recommendation: str | None = None
     calculated_at: AwareDatetime = Field(..., description="Since when these numbers hold")
+
+    @classmethod
+    def from_model(
+        cls,
+        result: "CalculationResult",
+        *,
+        agreement_level: AgreementLevel,
+        verdict: LikertDecision | None,
+    ) -> "CalculationResultResponse":
+        """Create response from a stored calculation and the readings derived from it.
+
+        :param result: CalculationResult database model
+        :param agreement_level: Agreement reading of the result's maximum error
+        :param verdict: Likert verdict, or None when the project is not on an agreement scale
+        :return: CalculationResultResponse instance, with the ``likert_*`` fields null
+            when there is no verdict
+        """
+        return cls(
+            agreement_level=agreement_level,
+            best_compromise=FuzzyNumberOutput.from_bounds(
+                result.best_compromise_lower,
+                result.best_compromise_peak,
+                result.best_compromise_upper,
+            ),
+            arithmetic_mean=FuzzyNumberOutput.from_bounds(
+                result.arithmetic_mean_lower,
+                result.arithmetic_mean_peak,
+                result.arithmetic_mean_upper,
+            ),
+            median=FuzzyNumberOutput.from_bounds(
+                result.median_lower,
+                result.median_peak,
+                result.median_upper,
+            ),
+            max_error=result.max_error,
+            num_experts=result.num_experts,
+            likert_value=verdict.likert_value if verdict else None,
+            likert_decision=verdict.decision_text if verdict else None,
+            likert_recommendation=verdict.recommendation if verdict else None,
+            calculated_at=result.calculated_at,
+        )

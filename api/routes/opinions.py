@@ -31,7 +31,7 @@ from api.openapi_responses import (
 )
 from api.pagination import PaginationParams
 from api.routes.releasing_route import ReleasingRoute
-from api.schemas.calculation import CalculationResultResponse, FuzzyNumberOutput
+from api.schemas.calculation import CalculationResultResponse
 from api.schemas.opinion import OpinionCreate, OpinionResponse
 from api.services.agreement_level import derive_agreement
 from api.services.calculation_service import CalculationService
@@ -229,29 +229,10 @@ def get_result(
         result.best_compromise_peak,
         result.best_compromise_upper,
     )
-    return CalculationResultResponse(
+    return CalculationResultResponse.from_model(
+        result,
         agreement_level=derive_agreement(project, result.max_error),
-        best_compromise=FuzzyNumberOutput.from_bounds(
-            result.best_compromise_lower,
-            result.best_compromise_peak,
-            result.best_compromise_upper,
-        ),
-        arithmetic_mean=FuzzyNumberOutput.from_bounds(
-            result.arithmetic_mean_lower,
-            result.arithmetic_mean_peak,
-            result.arithmetic_mean_upper,
-        ),
-        median=FuzzyNumberOutput.from_bounds(
-            result.median_lower,
-            result.median_peak,
-            result.median_upper,
-        ),
-        max_error=result.max_error,
-        num_experts=result.num_experts,
-        likert_value=verdict.likert_value if verdict else None,
-        likert_decision=verdict.decision_text if verdict else None,
-        likert_recommendation=verdict.recommendation if verdict else None,
-        calculated_at=result.calculated_at,
+        verdict=verdict,
     )
 
 
