@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-import { registerUser, uniqueId } from './helpers';
+import { registerUser, uniqueId, createProjectAndNavigate, submitOpinion } from './helpers';
 
 /**
  * A project on the 0-100 scale with no unit is a Likert agreement project: its result
@@ -9,12 +9,6 @@ import { registerUser, uniqueId } from './helpers';
  * unit, the API dropped the recommendation, and no component rendered the verdict.
  */
 test.describe('Likert agreement verdict', () => {
-  test.beforeEach(async ({ page }) => {
-    await page.addInitScript(() => {
-      localStorage.setItem('become-language', 'en');
-    });
-  });
-
   test('a project with the unit left empty shows the verdict on its result', async ({ page }) => {
     await registerUser(page, `likert-${uniqueId()}@test.com`, 'Alex', 'Novak');
 
@@ -55,23 +49,9 @@ test.describe('Likert agreement verdict', () => {
   test('a project with a unit shows no verdict', async ({ page }) => {
     await registerUser(page, `likert-unit-${uniqueId()}@test.com`, 'Alex', 'Novak');
 
-    const projectName = `Unit ${uniqueId()}`;
-    await page.getByRole('button', { name: /new project/i }).first().click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-    await dialog.getByPlaceholder('Enter project name').fill(projectName);
-    await dialog.getByLabel('Unit').fill('%');
-    await dialog.getByRole('button', { name: 'Create Project' }).click();
-    await expect(dialog).toBeHidden({ timeout: 10000 });
+    await createProjectAndNavigate(page, `Unit ${uniqueId()}`);
 
-    await page.getByRole('link', { name: projectName }).click();
-    await expect(page).toHaveURL(/\/projects\//, { timeout: 10000 });
-
-    await page.getByLabel('Position').first().fill('Head of Department');
-    await page.getByLabel('Lower (pessimistic)').first().fill('60');
-    await page.getByLabel('Peak (most preferred)').first().fill('75');
-    await page.getByLabel('Upper (optimistic)').first().fill('90');
-    await page.getByRole('button', { name: 'Save Opinion' }).click();
+    await submitOpinion(page, 'Head of Department', ['60', '75', '90']);
 
     await expect(page.getByRole('heading', { name: /Best Compromise/ })).toBeVisible({
       timeout: 15000,

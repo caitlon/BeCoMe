@@ -1,30 +1,27 @@
-import { test, expect, BrowserContext, Page } from '@playwright/test';
-import { uniqueId, registerUser } from './helpers';
+import { test, expect, Page } from '@playwright/test';
+import {
+  uniqueId,
+  registerUser,
+  createProjectAndNavigate,
+  inviteExpert,
+  openOwnerAndExpert,
+  submitOpinion,
+} from './helpers';
 
 test.describe.serial('Project Actions Flow', () => {
-  let ownerContext: BrowserContext;
-  let expertContext: BrowserContext;
   let ownerPage: Page;
   let expertPage: Page;
+  let closeBoth: () => Promise<void>;
   let projectName: string;
   const ownerEmail = `actions-owner-${uniqueId()}@test.com`;
   const expertEmail = `actions-expert-${uniqueId()}@test.com`;
 
   test.beforeAll(async ({ browser }) => {
-    ownerContext = await browser.newContext();
-    expertContext = await browser.newContext();
-    ownerPage = await ownerContext.newPage();
-    expertPage = await expertContext.newPage();
-
-    await ownerPage.addInitScript(() => localStorage.setItem('become-language', 'en'));
-    await expertPage.addInitScript(() => localStorage.setItem('become-language', 'en'));
+    ({ ownerPage, expertPage, close: closeBoth } = await openOwnerAndExpert(browser));
   });
 
   test.afterAll(async () => {
-    await ownerPage.close();
-    await expertPage.close();
-    await ownerContext.close();
-    await expertContext.close();
+    await closeBoth();
   });
 
   test('owner and expert register', async () => {
@@ -34,29 +31,8 @@ test.describe.serial('Project Actions Flow', () => {
 
   test('owner creates project and invites expert', async () => {
     projectName = `Actions Flow ${Date.now()}`;
-
-    await ownerPage.getByRole('button', { name: 'Create Your First Project' }).click();
-    const dialog = ownerPage.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-
-    await dialog.getByPlaceholder('Enter project name').fill(projectName);
-    await dialog.getByLabel('Unit').fill('%');
-    await dialog.getByRole('button', { name: 'Create Project' }).click();
-    await expect(dialog).toBeHidden({ timeout: 10000 });
-
-    // Navigate to project
-    await ownerPage.getByRole('link', { name: projectName }).click();
-    await expect(ownerPage).toHaveURL(/\/projects\//, { timeout: 10000 });
-
-    // Invite expert
-    await ownerPage.getByRole('button', { name: 'Invite Experts' }).click();
-    const inviteDialog = ownerPage.getByRole('dialog');
-    await expect(inviteDialog).toBeVisible();
-
-    await inviteDialog.getByPlaceholder('expert@example.com').fill(expertEmail);
-    await inviteDialog.getByRole('button', { name: 'Invite', exact: true }).click();
-    await expect(inviteDialog.getByText('Invitation created')).toBeVisible({ timeout: 10000 });
-    await inviteDialog.getByRole('button', { name: 'Done' }).click();
+    await createProjectAndNavigate(ownerPage, projectName);
+    await inviteExpert(ownerPage, expertEmail);
   });
 
   test('expert accepts invitation and submits opinion', async () => {
@@ -73,13 +49,7 @@ test.describe.serial('Project Actions Flow', () => {
     await expertPage.getByRole('link', { name: projectName }).click();
     await expect(expertPage).toHaveURL(/\/projects\//, { timeout: 10000 });
 
-    // Submit opinion
-    await expertPage.getByLabel('Position').first().fill('Expert Tester');
-    await expertPage.getByLabel('Lower (pessimistic)').first().fill('30');
-    await expertPage.getByLabel('Peak (most preferred)').first().fill('50');
-    await expertPage.getByLabel('Upper (optimistic)').first().fill('70');
-
-    await expertPage.getByRole('button', { name: 'Save Opinion' }).click();
+    await submitOpinion(expertPage, 'Expert Tester', ['30', '50', '70']);
     await expect(expertPage.getByText('Opinion saved', { exact: true })).toBeVisible({
       timeout: 5000,
     });
@@ -103,12 +73,7 @@ test.describe.serial('Project Actions Flow', () => {
   });
 
   test('expert re-submits opinion for next test', async () => {
-    await expertPage.getByLabel('Position').first().fill('Re-Expert');
-    await expertPage.getByLabel('Lower (pessimistic)').first().fill('25');
-    await expertPage.getByLabel('Peak (most preferred)').first().fill('45');
-    await expertPage.getByLabel('Upper (optimistic)').first().fill('65');
-
-    await expertPage.getByRole('button', { name: 'Save Opinion' }).click();
+    await submitOpinion(expertPage, 'Re-Expert', ['25', '45', '65']);
     await expect(expertPage.getByText('Opinion saved', { exact: true })).toBeVisible({
       timeout: 5000,
     });
@@ -130,29 +95,19 @@ test.describe.serial('Project Actions Flow', () => {
 });
 
 test.describe.serial('Decline Invitation Flow', () => {
-  let ownerContext: BrowserContext;
-  let expertContext: BrowserContext;
   let ownerPage: Page;
   let expertPage: Page;
+  let closeBoth: () => Promise<void>;
   let projectName: string;
   const ownerEmail = `decline-owner-${uniqueId()}@test.com`;
   const expertEmail = `decline-expert-${uniqueId()}@test.com`;
 
   test.beforeAll(async ({ browser }) => {
-    ownerContext = await browser.newContext();
-    expertContext = await browser.newContext();
-    ownerPage = await ownerContext.newPage();
-    expertPage = await expertContext.newPage();
-
-    await ownerPage.addInitScript(() => localStorage.setItem('become-language', 'en'));
-    await expertPage.addInitScript(() => localStorage.setItem('become-language', 'en'));
+    ({ ownerPage, expertPage, close: closeBoth } = await openOwnerAndExpert(browser));
   });
 
   test.afterAll(async () => {
-    await ownerPage.close();
-    await expertPage.close();
-    await ownerContext.close();
-    await expertContext.close();
+    await closeBoth();
   });
 
   test('setup: register users and create project', async () => {
@@ -160,27 +115,8 @@ test.describe.serial('Decline Invitation Flow', () => {
     await registerUser(expertPage, expertEmail, 'Decline', 'Expert');
 
     projectName = `Decline Flow ${Date.now()}`;
-    await ownerPage.getByRole('button', { name: 'Create Your First Project' }).click();
-    const dialog = ownerPage.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-
-    await dialog.getByPlaceholder('Enter project name').fill(projectName);
-    await dialog.getByLabel('Unit').fill('%');
-    await dialog.getByRole('button', { name: 'Create Project' }).click();
-    await expect(dialog).toBeHidden({ timeout: 10000 });
-
-    // Owner invites expert
-    await ownerPage.getByRole('link', { name: projectName }).click();
-    await expect(ownerPage).toHaveURL(/\/projects\//, { timeout: 10000 });
-
-    await ownerPage.getByRole('button', { name: 'Invite Experts' }).click();
-    const inviteDialog = ownerPage.getByRole('dialog');
-    await expect(inviteDialog).toBeVisible();
-
-    await inviteDialog.getByPlaceholder('expert@example.com').fill(expertEmail);
-    await inviteDialog.getByRole('button', { name: 'Invite', exact: true }).click();
-    await expect(inviteDialog.getByText('Invitation created')).toBeVisible({ timeout: 10000 });
-    await inviteDialog.getByRole('button', { name: 'Done' }).click();
+    await createProjectAndNavigate(ownerPage, projectName);
+    await inviteExpert(ownerPage, expertEmail);
   });
 
   test('expert declines invitation', async () => {

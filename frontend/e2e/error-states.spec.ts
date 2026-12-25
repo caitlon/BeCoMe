@@ -1,31 +1,15 @@
-import { test, expect } from './fixtures/base';
-import { uniqueId, registerUser } from './helpers';
+import { test, expect } from '@playwright/test';
+import { uniqueId, registerUser, createProjectAndNavigate, submitOpinion } from './helpers';
 
 test.describe('Error States', () => {
   test('shows validation error for invalid fuzzy number', async ({ page }) => {
     const email = `err-fuzzy-${uniqueId()}@test.com`;
     await registerUser(page, email, 'Error', 'Tester');
 
-    // Create a project
-    await page.getByRole('button', { name: 'Create Your First Project' }).click();
-    const dialog = page.getByRole('dialog');
-    await expect(dialog).toBeVisible();
-    await dialog.getByPlaceholder('Enter project name').fill(`Error Test ${Date.now()}`);
-    await dialog.getByLabel('Unit').fill('%');
-    await dialog.getByRole('button', { name: 'Create Project' }).click();
-    await expect(dialog).toBeHidden({ timeout: 10000 });
-
-    // Navigate to the project
-    await page.getByRole('link').filter({ hasText: 'Error Test' }).first().click();
-    await expect(page).toHaveURL(/\/projects\//, { timeout: 10000 });
+    await createProjectAndNavigate(page, `Error Test ${Date.now()}`);
 
     // Fill opinion with invalid values: lower > peak
-    await page.getByLabel('Position').first().fill('Tester');
-    await page.getByLabel('Lower (pessimistic)').first().fill('80');
-    await page.getByLabel('Peak (most preferred)').first().fill('50');
-    await page.getByLabel('Upper (optimistic)').first().fill('90');
-
-    await page.getByRole('button', { name: 'Save Opinion' }).click();
+    await submitOpinion(page, 'Tester', ['80', '50', '90']);
 
     // Validation error should appear as a toast
     await expect(page.getByText(/lower ≤ peak ≤ upper/i).first()).toBeVisible({ timeout: 10000 });

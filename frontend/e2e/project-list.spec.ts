@@ -5,7 +5,6 @@ test.describe('Project List', () => {
   test('multiple projects display in grid', async ({ browser }) => {
     const context = await browser.newContext();
     const page = await context.newPage();
-    await page.addInitScript(() => localStorage.setItem('become-language', 'en'));
 
     const email = `list-multi-${uniqueId()}@test.com`;
     await registerUser(page, email);

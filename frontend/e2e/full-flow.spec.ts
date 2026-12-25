@@ -15,14 +15,11 @@ test.describe.serial('Full Application Flow', () => {
   let projectName: string;
 
   // Serial tests share a single page instance across all tests,
-  // so we create the page manually instead of using the base fixture
-  // which creates a new page per test.
+  // so we create the page manually instead of using the `page` fixture,
+  // which is new for each test.
   test.beforeAll(async ({ browser }) => {
     const context = await browser.newContext();
     page = await context.newPage();
-    await page.addInitScript(() => {
-      localStorage.setItem('become-language', 'en');
-    });
   });
 
   test.afterAll(async () => {
