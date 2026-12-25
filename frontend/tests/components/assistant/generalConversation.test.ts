@@ -113,6 +113,29 @@ describe('the unsent text', () => {
     expect(chat.current.draft).toBe('typed there before');
   });
 
+  it('of a refused question comes back into a box that holds only blanks', async () => {
+    const { chat, type } = openAt('p1');
+    let refuse = (_error: Error) => {};
+    mockStreamAssistantMessage.mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
+    type('refused');
+    act(() => void chat.current.sendMessage());
+    type(' \n ');
+
+    await act(async () => refuse(new Error('refused')));
+
+    expect(chat.current.draft).toBe('refused');
+  });
+
+  it('is reported while it waits in any conversation, and blanks are not a text', () => {
+    const { chat, goTo, type } = openAt('p1');
+    type(' \n ');
+    expect(chat.current.hasUnsentText).toBe(false);
+
+    type('waiting');
+    goTo(null);
+    expect(chat.current).toMatchObject({ draft: '', hasUnsentText: true });
+  });
+
   it('is kept nowhere in the browser storage', () => {
     const { goTo, type } = openAt('p1');
     type('not sent');
