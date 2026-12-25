@@ -156,18 +156,20 @@ with your access, so the assistant sees exactly what you see as a member of the 
 read-only requests and cannot change anything. A project you cannot open is refused the same way
 the app refuses it.
 
-What reaches the model passes a list of allowed fields. Email addresses, account IDs and photos
-are dropped. Each opinion carries the expert's name, position and values, and at most 50 opinions
-are sent. They are sorted by centroid, the lowest first, so the model reads the lowest and the
-highest off the list instead of comparing numbers. Of more than 50 opinions, the 25 lowest and the
-25 highest are sent, with the number left out between them. A member who hid their opinions from
-other members' assistants is left out of the list entirely, though the result still counts them.
-Names, positions and descriptions are typed by users, so they are cleaned, shortened, and marked as
-data that the model must not follow as instructions. Nobody has checked them, so the model reports
-them as what was entered in the project, never as verified facts. The documentation passages and the
-assistant's earlier answers in the conversation are marked the same way, as reference text the model
-must not follow as instructions. The full list of what is sent is in
-[What the assistant sends](user/security.md#what-the-assistant-sends).
+What reaches the model passes a list of allowed fields. Email addresses, account IDs and photos are
+dropped. Each opinion carries the expert's name, position and values, and at most 50 opinions are
+sent. They are sorted by centroid, the lowest first, so the model reads the lowest and the highest
+off the list instead of comparing numbers. Of more than 50 opinions, the 25 lowest and the 25
+highest are sent, with the number left out between them. A line above the list says how the opinions
+lie on the scale: from where to where they reach, or which groups they fall into and how far apart
+those are ([How the answer is written](#how-the-answer-is-written)). A member who hid their opinions
+from other members' assistants is left out of the list entirely, though the result still counts
+them. Names, positions and descriptions are typed by users, so they are cleaned, shortened, and
+marked as data that the model must not follow as instructions. Nobody has checked them, so the model
+reports them as what was entered in the project, never as verified facts. The documentation passages
+and the assistant's earlier answers in the conversation are marked the same way, as reference text
+the model must not follow as instructions. The full list of what is sent is in [What the assistant
+sends](user/security.md#what-the-assistant-sends).
 
 Your earlier messages go along with the question, up to the last 20 and about 6,000 characters in
 total. The server keeps no conversation history to answer from. The conversation lives in your
@@ -213,6 +215,18 @@ between the mean and the median, and the maximum error as a share of the scale. 
 half of that difference, and without the two numbers the model mixed them up. In 110 questions about
 the example project, judged without knowing which version had answered, the answers that did so fell
 from 23 to 8.
+
+The same goes for the group as a whole. Asked whether the experts agree or how they are divided, a
+model of this size saw two camps where there were none, or miscounted them, so the code counts and
+the data says it. A gap between two neighbouring opinions stands out when it is at least 15% of the
+scale width and at least twice as wide as the widest of the other gaps. At most half of the gaps can
+stand out. The groups on both sides of such a gap are named with their size and their borders, and
+without one the line says that there are no separate groups. This describes the list and does not
+measure agreement, for which the application has no number. The level is passed under the name it
+has on the page, with a note that it compares only the mean with the median. On nine groups (the
+example project and eight invented ones) and ten questions about each, judged without knowing which
+version had answered, the answers with something false about the group, or with the level or the
+error given as the reason, fell from 34 of 90 to 6.
 
 The answer is in the language of the question. When the server is sure the question is Czech or
 English, it adds a line that names the language, because the passages are mostly English and pull
