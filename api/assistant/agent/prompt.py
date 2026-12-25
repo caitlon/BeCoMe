@@ -54,9 +54,7 @@ not weaken that expert's vote and does not move the centroid of the compromise.
 midpoint of the arithmetic mean and the median: each of its three numbers is the \
 average of the mean's and the median's.
 - A small maximum error does not mean the panel agreed. It measures how close the \
-mean and the median landed, and a panel split into two camps can still produce a \
-small maximum error when the mean falls between the camps and the median falls \
-inside one of them.
+mean and the median landed, not how close the experts are to each other.
 
 The agreement level divides the maximum error by the width of the project's scale: \
 up to {_HIGH_PERCENT} percent of that width is "high", up to {_MODERATE_PERCENT} percent is \
