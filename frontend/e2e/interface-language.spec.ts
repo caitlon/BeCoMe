@@ -41,6 +41,12 @@ async function recordShownTexts(page: Page) {
   });
 }
 
+/** What the page has shown so far, once there is something: a busy machine can take seconds over the first frame. */
+async function shownTexts(page: Page) {
+  await expect.poll(() => page.evaluate(() => window.shownTexts.length), { timeout: 15_000 }).toBeGreaterThan(0);
+  return page.evaluate(() => window.shownTexts);
+}
+
 /** Opens a page as a signed-out visitor, who chose a language on an earlier visit when `chosen` is given. */
 async function visit(page: Page, address: string, chosen?: 'en' | 'cs') {
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
@@ -74,8 +80,7 @@ for (const { address, english, czech } of [
     await expect(heading(page, new RegExp(czech))).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'cs');
 
-    const shown = await page.evaluate(() => window.shownTexts);
-    expect(shown.length).toBeGreaterThan(0);
+    const shown = await shownTexts(page);
     for (const text of shown) {
       expect(text).not.toContain(english);
       expect(text).not.toContain('Get Started');
@@ -99,7 +104,7 @@ for (const { address, english, czech } of [
     // happened once it holds the heading.
     await hydrated(page);
 
-    const shown = await page.evaluate(() => window.shownTexts);
+    const shown = await shownTexts(page);
     for (const text of shown) {
       expect(text).not.toContain(czech);
       expect(text).not.toMatch(KEY);
@@ -149,8 +154,7 @@ test.describe('A browser that asks for Czech', () => {
       await hydrated(page);
       expect(await fromTheServer?.evaluate((h1) => h1.isConnected), address).toBe(true);
       await expect(page.getByText('Přejít k hlavnímu obsahu')).toBeAttached();
-      const shown = await page.evaluate(() => window.shownTexts);
-      expect(shown.length, address).toBeGreaterThan(0);
+      const shown = await shownTexts(page);
       for (const text of shown) {
         expect(text, address).toContain('Přihlásit se');
         expect(text, address).not.toContain('Sign In');
@@ -169,25 +173,33 @@ test.describe('A browser that asks for Czech', () => {
 
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(page.getByText('Skip to main content')).toBeAttached();
-    for (const text of await page.evaluate(() => window.shownTexts)) expect(text).not.toContain('O metodě BeCoMe');
+    for (const text of await shownTexts(page)) expect(text).not.toContain('O metodě BeCoMe');
     expect(errors).toEqual([]);
   });
 
   test('gets the English page when the Czech texts do not load, and Czech on the next one', async ({ page }) => {
-    // Twice: the page's own request ahead of the app, and the app's.
-    await page.route(CZECH_TEXTS, (route) => route.fulfill({ status: 404, contentType: 'text/html', body: 'Not found' }), {
-      times: 2,
+    let fail = () => {};
+    const held = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    await page.route(CZECH_TEXTS, async (route) => {
+      await held;
+      await route.fulfill({ status: 404, contentType: 'text/html', body: 'Not found' });
     });
     await visit(page, '/about');
+    // The Czech page has been on the screen before the app gives up on its texts.
+    expect((await shownTexts(page))[0]).toContain('O metodě BeCoMe');
+    fail();
     await expect(heading(page, 'About BeCoMe')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    const shown = await page.evaluate(() => window.shownTexts);
+    const shown = await shownTexts(page);
     const inCzech = shown.map((text) => text.includes('O metodě BeCoMe'));
     // One change from Czech to English, with nothing in between.
     expect(inCzech).toEqual([...inCzech].sort().reverse());
     expect(inCzech[0]).toBe(true);
     for (const text of shown) expect(text).toMatch(/O metodě BeCoMe|About BeCoMe/);
 
+    await page.unroute(CZECH_TEXTS);
     await page.getByRole('navigation').getByRole('link', { name: 'FAQ' }).click();
     await expect(heading(page, 'Časté dotazy')).toBeVisible();
   });
@@ -232,7 +244,7 @@ test('a switch goes from complete English to complete Czech and back, also when 
   await expect(heading(page, 'About BeCoMe')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
-  const shown = await page.evaluate(() => window.shownTexts);
+  const shown = await shownTexts(page);
   for (const text of shown) {
     expect(text).not.toMatch(KEY);
     expect(text.includes('About BeCoMe') && text.includes('O metodě BeCoMe')).toBe(false);
