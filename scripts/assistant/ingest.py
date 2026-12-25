@@ -55,6 +55,15 @@ def _parse_args() -> argparse.Namespace:
             "editing any of them or changing the chunker flags changes it."
         ),
     )
+    parser.add_argument(
+        "--allow-shrink",
+        action="store_true",
+        help=(
+            "Replace the live collection even when this build has fewer than nine tenths of its "
+            "chunks. Without the flag such a build stops and writes nothing. A build with no "
+            "chunks stops either way."
+        ),
+    )
     return parser.parse_args()
 
 
@@ -69,6 +78,7 @@ def _build_spec(args: argparse.Namespace) -> CollectionSpec:
         chunker=ChunkerConfig(size=args.size, overlap_pct=args.overlap_pct),
         wave=args.wave,
         accepted_flagged=frozenset(key.strip().lower() for key in args.accept_flagged),
+        allow_shrink=args.allow_shrink,
     )
 
 

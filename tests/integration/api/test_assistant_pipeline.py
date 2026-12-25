@@ -1,4 +1,4 @@
-"""Integration tests for pipeline.py, and for store.py's read of the registry it writes.
+"""Integration tests for pipeline.py, and for store.py's reads of the registry it writes.
 
 They run against real PostgreSQL+pgvector and a fake embedding HTTP server (fakes the
 model server, not the database)."""
@@ -6,6 +6,7 @@ model server, not the database)."""
 import json
 import subprocess
 import threading
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -13,11 +14,17 @@ import psycopg
 import pytest
 from openai import BadRequestError
 
+from api.assistant.errors import SetupError
 from api.assistant.rag.chunkers import ChunkerConfig
 from api.assistant.rag.enrich import chunk_key
 from api.assistant.rag.pipeline import CollectionSpec, build_collection
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
-from api.assistant.rag.store import collection_versions, make_engine, open_store
+from api.assistant.rag.store import (
+    collection_chunk_count,
+    collection_versions,
+    make_engine,
+    open_store,
+)
 from api.config import Settings
 from tests.shared.assistant_fakes import verbatim_query_model
 from tests.shared.git_repo import track_files
@@ -332,6 +339,60 @@ def _captions_file(folder: Path, *chunk_texts: str) -> str:
     return str(path)
 
 
+def _write_sections(repo_root: Path, *sentences: str) -> None:
+    """Write the one public page, a section for each sentence, and make repo_root a checkout.
+
+    :param repo_root: The repository root of the test.
+    :param sentences: The own texts of the page's chunks.
+    """
+    (repo_root / "docs").mkdir(exist_ok=True)
+    sections = "".join(
+        f"## Part {number}\n\n{sentence}\n\n" for number, sentence in enumerate(sentences, 1)
+    )
+    (repo_root / "docs" / "index.md").write_text(f"# BeCoMe\n\n{sections}", encoding="utf-8")
+    track_files(repo_root)
+
+
+def _build_settings(postgresql, fake_embedding_server, captions_file: str) -> Settings:
+    """Settings for a build of the public layer alone.
+
+    :param postgresql: The pytest-postgresql fixture.
+    :param fake_embedding_server: fake_embedding_server's base URL.
+    :param captions_file: The captions file's path.
+    :return: Settings pointed at that database and that fake embedding server.
+    """
+    return Settings(
+        secret_key="test-secret-key",
+        assistant_vector_db_url=_connection_url(postgresql),
+        assistant_embedding_base_url=fake_embedding_server,
+        assistant_embedding_model="fake-embedding-model",
+        assistant_captions_file=captions_file,
+    )
+
+
+def _stored_texts(postgresql, name: str) -> tuple[list[str], bool]:
+    """Read one collection's stored texts and whether its staging table exists.
+
+    Commits afterwards: a read left in an open transaction holds a lock that a later
+    build's DROP TABLE would wait on.
+
+    :param postgresql: The pytest-postgresql fixture.
+    :param name: The collection's table name.
+    :return: The stored texts in order of text, and True when the staging table exists.
+    """
+    with postgresql.cursor() as cursor:
+        cursor.execute(
+            psycopg.sql.SQL("SELECT content FROM {} ORDER BY content").format(
+                psycopg.sql.Identifier(name)
+            )
+        )
+        texts = [row[0] for row in cursor.fetchall()]
+        cursor.execute("SELECT to_regclass(%s)", (f"public.{name}_staging",))
+        staging_exists = cursor.fetchone()[0] is not None
+    postgresql.commit()
+    return texts, staging_exists
+
+
 def _plain_dsn(url: str) -> str:
     """Strip the "+psycopg" SQLAlchemy driver suffix for a plain psycopg connection."""
     return url.replace("postgresql+psycopg://", "postgresql://")
@@ -633,6 +694,89 @@ class TestRebuild:
             assert cursor.fetchone()[0] is None
         postgresql.commit()
 
+    @pytest.mark.asyncio
+    async def test_a_build_with_no_passages_keeps_the_previous_collection(
+        self, tmp_path, postgresql, fake_embedding_server
+    ):
+        """
+        GIVEN a successful first build
+        WHEN a second build runs at wave 0, which no source belongs to
+        THEN it raises, the table and the registry row are unchanged, and no staging table
+             was created
+        """
+        # GIVEN
+        _write_sections(tmp_path, "One alpha sentence.")
+        settings = _build_settings(
+            postgresql, fake_embedding_server, _captions_file(tmp_path, "One alpha sentence.")
+        )
+        spec = CollectionSpec(
+            name="docs_test_empty_build",
+            chunker=ChunkerConfig(size=500, overlap_pct=10),
+            wave=1,
+        )
+        await build_collection(spec, settings, repo_root=tmp_path)
+        before = await _registry_snapshot(postgresql, spec.name)
+
+        # WHEN
+        with pytest.raises(SetupError, match="wave 0"):
+            await build_collection(replace(spec, wave=0), settings, repo_root=tmp_path)
+
+        # THEN
+        assert _stored_texts(postgresql, spec.name) == (
+            ["BeCoMe. A caption.\n\nOne alpha sentence."],
+            False,
+        )
+        assert await _registry_snapshot(postgresql, spec.name) == before
+
+    @pytest.mark.asyncio
+    async def test_a_far_smaller_build_needs_allow_shrink(
+        self, tmp_path, postgresql, fake_embedding_server
+    ):
+        """
+        GIVEN a successful build of a page with three sections
+        WHEN the page shrinks to one section and a second build runs
+        THEN it raises and the table and the registry row are unchanged
+        AND WHEN the same build runs with allow_shrink
+        THEN it replaces the collection and the registry holds the new count
+        """
+        # GIVEN
+        sentences = ("One alpha sentence.", "One beta sentence.", "One gamma sentence.")
+        _write_sections(tmp_path, *sentences)
+        settings = _build_settings(
+            postgresql, fake_embedding_server, _captions_file(tmp_path, *sentences)
+        )
+        spec = CollectionSpec(
+            name="docs_test_shrunken_build",
+            chunker=ChunkerConfig(size=500, overlap_pct=10),
+            wave=1,
+        )
+        await build_collection(spec, settings, repo_root=tmp_path)
+        texts_before = _stored_texts(postgresql, spec.name)
+        before = await _registry_snapshot(postgresql, spec.name)
+        assert before[0] == 3
+        _write_sections(tmp_path, "One alpha sentence.")
+
+        # WHEN
+        with pytest.raises(SetupError, match="--allow-shrink"):
+            await build_collection(spec, settings, repo_root=tmp_path)
+
+        # THEN
+        assert _stored_texts(postgresql, spec.name) == texts_before
+        assert await _registry_snapshot(postgresql, spec.name) == before
+
+        # AND WHEN
+        report = await build_collection(
+            replace(spec, allow_shrink=True), settings, repo_root=tmp_path
+        )
+
+        # THEN
+        assert report.chunk_count == 1
+        assert _stored_texts(postgresql, spec.name) == (
+            ["BeCoMe. A caption.\n\nOne alpha sentence."],
+            False,
+        )
+        assert (await _registry_snapshot(postgresql, spec.name))[0] == 1
+
 
 class TestCollectionVersions:
     """store.py's collection_versions reads back what pipeline.py records.
@@ -682,3 +826,50 @@ class TestCollectionVersions:
 
         # THEN
         assert row is None
+
+
+class TestCollectionChunkCount:
+    """store.py's collection_chunk_count reads the size pipeline.py records."""
+
+    def test_returns_none_without_a_registry_table(self, postgresql):
+        """
+        GIVEN a fresh database, where no build has created the registry table
+        WHEN collection_chunk_count looks a collection up
+        THEN it returns None rather than raising
+        """
+        # WHEN
+        count = collection_chunk_count(_connection_url(postgresql), "docs_default")
+
+        # THEN
+        assert count is None
+
+    @pytest.mark.asyncio
+    async def test_reads_the_recorded_count_and_none_for_an_unknown_name(
+        self, tmp_path, postgresql, fake_embedding_server
+    ):
+        """
+        GIVEN a collection of two chunks indexed by build_collection
+        WHEN collection_chunk_count looks up that name and one that has no registry row
+        THEN it returns 2 for the first and None for the second
+        """
+        # GIVEN
+        sentences = ("One alpha sentence.", "One beta sentence.")
+        _write_sections(tmp_path, *sentences)
+        settings = _build_settings(
+            postgresql, fake_embedding_server, _captions_file(tmp_path, *sentences)
+        )
+        spec = CollectionSpec(
+            name="docs_test_chunk_count",
+            chunker=ChunkerConfig(size=500, overlap_pct=10),
+            wave=1,
+        )
+        await build_collection(spec, settings, repo_root=tmp_path)
+        vector_db_url = settings.assistant_vector_db_url
+
+        # WHEN
+        recorded = collection_chunk_count(vector_db_url, spec.name)
+        unknown = collection_chunk_count(vector_db_url, "does_not_exist")
+
+        # THEN
+        assert recorded == 2
+        assert unknown is None

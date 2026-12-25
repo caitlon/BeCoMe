@@ -108,8 +108,12 @@ def store(monkeypatch, tmp_path) -> _FakeStore:
         fake.calls.append("enrich")
         return chunks
 
+    def _collection_chunk_count(url, name):
+        fake.calls.append("collection_chunk_count")
+
     monkeypatch.setattr(pipeline, "make_embeddings", lambda settings: _FakeEmbeddings(fake.calls))
     monkeypatch.setattr(pipeline, "enrich", _enrich)
+    monkeypatch.setattr(pipeline, "collection_chunk_count", _collection_chunk_count)
     monkeypatch.setattr(pipeline, "make_engine", _make_engine)
     monkeypatch.setattr(pipeline, "create_collection", _recorded("create_collection"))
     monkeypatch.setattr(pipeline, "open_store", _open_store)

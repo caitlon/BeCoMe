@@ -66,6 +66,8 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    ([Chunk captions](#chunk-captions)). Rerunning it with the same `--name`
    replaces that collection: the build writes into a staging table and swaps it in only once
    every chunk is stored, so a build that fails leaves the previous collection in place.
+   Before it embeds anything, the build also refuses to go on with no passages, or with fewer than
+   nine tenths of the live collection's `chunk_count`. For a wanted shrink, add `--allow-shrink`.
    The ingest also lists chunks that look like planted instructions or carry the assistant's
    own markup, one line each that carries the layer, the source, the section, the reason and
    the chunk's key, and prints them after the chunk count. A flagged chunk of the public layer
@@ -802,7 +804,9 @@ there (`ASSISTANT_PRIVATE_CORPUS_DIRS` is a JSON list, `'["/abs/corpus"]'`).
    ingest builds them with only their title and prints "some chunks have no matching caption". If
    every chunk is missing, the ingest stops with an error and writes nothing.
 3. Reload the environment's corpus database with the ingest command above, as the owner, through
-   the SSH tunnel.
+   the SSH tunnel. If the ingest refuses a build with far fewer passages than the deployed
+   collection holds, check the private-layer variables first, and add `--allow-shrink` next to the
+   other ingest flags only for a wanted shrink.
 
    If a chunk outside the public layer is flagged, the ingest exits with status 1 and writes
    nothing, so the deployed corpus stays as it was; read the chunk, fix its source or add
