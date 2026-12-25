@@ -3275,7 +3275,7 @@ _TRACE_ANSWER = (
 
 
 class TestOnlyATurnWithoutAProjectIsTraced:
-    """A turn that may hold something of a project leaves nothing at LangSmith."""
+    """A turn that may read something of a project leaves nothing at LangSmith."""
 
     @pytest.fixture
     def clients(self, monkeypatch, configure):

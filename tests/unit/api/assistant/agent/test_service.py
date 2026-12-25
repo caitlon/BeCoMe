@@ -30,7 +30,6 @@ from api.assistant.agent.checks import (
 )
 from api.assistant.agent.context import AssistantContext, SourceRegistry
 from api.assistant.agent.generation import Generated
-from api.assistant.agent.masking import mask_participants
 from api.assistant.agent.prompt import (
     ASSISTANT_TAGS,
     FORMULA_NUMBERS,
@@ -68,7 +67,6 @@ from api.utils.invisible import strip_invisible
 from tests.shared.assistant_fakes import (
     WRAPPER_TAG_PATTERN,
     ScriptedToolCallingModel,
-    shuffled_opinions,
     tagged,
 )
 from tests.shared.helpers import captured_log_records
@@ -416,7 +414,7 @@ class TestWorkflowMode:
         """
         GIVEN a named project whose opinions come with the higher one first
         WHEN a workflow turn is answered
-        THEN the block, the numbers, the names and the roster all go from the lowest up
+        THEN the block, the numbers and the names all go from the lowest up
         """
         model = _model(_say())
         low = _opinion()
@@ -430,21 +428,22 @@ class TestWorkflowMode:
         assert block in ctx.tool_outputs
         assert ctx.data_values[-len(opinion_values([low, high])) :] == opinion_values([low, high])
         assert ctx.expert_name_copies == ["Jana Novakova", "Karel Dvorak"]
-        assert mask_participants("Karel and Jana", ctx.roster) == "Expert 2 and Expert 1"
 
-    async def test_registers_every_expert_it_shows_of_more_than_the_roster_holds(self):
+    async def test_a_reply_may_repeat_only_the_names_of_the_rows_shown(self):
         """
-        GIVEN a named project with 150 opinions, more than the roster registers
+        GIVEN a named project with sixty opinions, of which the block shows fifty
         WHEN a workflow turn is answered
-        THEN every name the block shows is masked
+        THEN the names a reply may repeat are those of the fifty rows
         """
-        ctx = _ctx(project_id=PROJECT_ID, opinions=shuffled_opinions())
+        opinions = [
+            _opinion().model_copy(update={"expert_name": f"Expert {i}", "centroid": float(i)})
+            for i in range(60)
+        ]
+        ctx = _ctx(project_id=PROJECT_ID, opinions=opinions)
 
         await AssistantService(_settings(), _model(_say())).answer(_request(), ctx)
 
-        assert len(ctx.expert_name_copies) == 50
-        masked = mask_participants("; ".join(ctx.expert_name_copies), ctx.roster)
-        assert not [name for name in ctx.expert_name_copies if name in masked]
+        assert ctx.expert_name_copies == [f"Expert {i}" for i in (*range(25), *range(35, 60))]
 
     async def test_leaves_out_the_blocks_that_have_nothing_to_show(self):
         """
@@ -2599,20 +2598,8 @@ class TestTurnRun:
 
 
 @pytest.mark.asyncio
-class TestRoster:
-    """The turn's roster learns the experts whose opinions the turn reads."""
-
-    async def test_the_opinions_fetched_ahead_are_registered(self):
-        """
-        GIVEN a workflow turn on a project with opinions
-        WHEN the turn is answered
-        THEN the roster knows the expert, under the label the block gave
-        """
-        ctx = _ctx(project_id=PROJECT_ID, result=_result(), opinions=[_opinion()])
-
-        await AssistantService(_settings(), _model(_say())).answer(_request(), ctx)
-
-        assert mask_participants("Jana Novakova", ctx.roster) == "Expert 1"
+class TestOpinionsFetchedAhead:
+    """Only a workflow turn fetches opinions before the model is asked."""
 
     @pytest.mark.parametrize("mode", ["hybrid", "agent"])
     async def test_a_tool_mode_turn_fetches_no_opinions_ahead(self, mode):

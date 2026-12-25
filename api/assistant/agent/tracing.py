@@ -1,6 +1,6 @@
 """LangSmith tracing for the assistant agent, opt-in through one setting.
 
-A chat turn is recorded only when it certainly holds nothing of a project: tracing is on, the
+A chat turn is recorded only when it certainly reads nothing of a project: tracing is on, the
 mode is ``workflow`` and the turn names no project (see :func:`start_turn`). LangSmith then gets
 the text of the question, the history, the documents found, the model calls and the answer. For
 any other turn no run is made, whether it is streamed or not, answers, fails or is cancelled.
@@ -112,7 +112,7 @@ def tracing_scope(settings: Settings, parent: RunTree | None = None) -> Iterator
 
 
 def _may_record(settings: Settings, project_ids: tuple[uuid.UUID | str | None, ...]) -> bool:
-    """Tell whether a turn certainly holds nothing of a project, so it may be recorded.
+    """Tell whether a turn certainly reads nothing of a project, so it may be recorded.
 
     Tracing is on, the mode is ``workflow``, which has no tools, and neither the request nor
     the turn's context names a project. In the modes with tools a tool may read a project at any
