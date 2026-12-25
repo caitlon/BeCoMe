@@ -8,14 +8,12 @@ from sqlmodel import func, select
 from api.db.models import ExpertOpinion, MemberRole, Project, ProjectMember, User
 from api.exceptions import (
     MemberNotFoundError,
-    ProjectNotFoundError,
-    ProjectOwnershipChangedError,
     ScaleExcludesOpinionsError,
     ScaleRangeError,
 )
 from api.schemas.project import ProjectCreate, ProjectUpdate
 from api.services.base import BaseService
-from api.services.calculation_service import CalculationService
+from api.services.project_lock import lock_project_for
 from api.services.query_helpers import select_membership
 
 logger = logging.getLogger("api.service.project")
@@ -72,20 +70,23 @@ class ProjectService(BaseService):
         """
         return self._session.get(Project, project_id)
 
-    def update_project(self, project_id: UUID, data: ProjectUpdate) -> Project:
+    def update_project(self, project_id: UUID, data: ProjectUpdate, *, admin_id: UUID) -> Project:
         """Update project fields.
+
+        The project row stays locked until the commit, so no opinion is written while the
+        stored ones are compared with a new scale.
 
         :param project_id: Project ID
         :param data: Fields to update (only non-None values applied)
+        :param admin_id: Caller, who must still be the project's admin
         :return: Updated Project
-        :raises ProjectNotFoundError: If project doesn't exist
+        :raises ProjectNotFoundError: If the project or the caller's membership is gone
+        :raises ProjectOwnershipChangedError: If the caller is no longer the project's admin
         :raises ScaleRangeError: If scale range becomes invalid
         :raises ScaleExcludesOpinionsError: If an existing opinion would fall outside the
             new scale range
         """
-        project = self.get_project(project_id)
-        if not project:
-            raise ProjectNotFoundError(f"Project {project_id} not found")
+        project = lock_project_for(self._session, project_id, admin_id, admin=True)
 
         update_data = data.model_dump(exclude_unset=True)
 
@@ -146,22 +147,18 @@ class ProjectService(BaseService):
                 msg = f"opinions fall outside the scale {new_min}..{new_max}"
                 raise ScaleExcludesOpinionsError(msg)
 
-    def delete_project(self, project_id: UUID) -> None:
+    def delete_project(self, project_id: UUID, *, admin_id: UUID) -> None:
         """Delete project and all related data (cascade).
 
         :param project_id: Project ID
-        :raises ProjectNotFoundError: If project doesn't exist
+        :param admin_id: Caller, who must still be the project's admin
+        :raises ProjectNotFoundError: If the project or the caller's membership is gone
+        :raises ProjectOwnershipChangedError: If the caller is no longer the project's admin
         """
-        project = self.get_project(project_id)
-        if not project:
-            raise ProjectNotFoundError(f"Project {project_id} not found")
-
         # An opinion write locks the project row before the result row, so the delete
         # takes the project first too; otherwise it deletes the result, then waits for
         # the project, and the two transactions deadlock.
-        self._session.exec(
-            select(Project).where(Project.id == project_id).with_for_update()
-        ).first()
+        project = lock_project_for(self._session, project_id, admin_id, admin=True, deleting=True)
 
         self._session.delete(project)
         self._session.commit()
@@ -192,7 +189,9 @@ class ProjectService(BaseService):
         statement = select(Project).where(Project.admin_id == user_id)
         return list(self._session.exec(statement).all())
 
-    def transfer_ownership(self, project: Project, new_admin_id: UUID) -> Project:
+    def transfer_ownership(
+        self, project_id: UUID, new_admin_id: UUID, *, admin_id: UUID
+    ) -> Project:
         """Transfer project ownership to another member.
 
         Keeps both ownership sources in sync atomically: ``Project.admin_id`` and
@@ -201,30 +200,23 @@ class ProjectService(BaseService):
 
         The order of the writes matters. The project row is locked first, as a project
         deletion and the opinion and member writers do, so a transfer cannot deadlock
-        against them over the project and its member rows. The project is then reloaded,
-        because a transfer that committed while this one waited for the lock has changed
-        the owner the caller was authorized as. The old owner is demoted and flushed
-        before the new one is promoted, so the project never has two admin rows at once,
-        which keeps it valid under a database rule of one admin per project: the ORM
-        would otherwise send both role updates in primary-key order.
+        against them over the project and its member rows. The project and the caller's
+        membership are read under that lock, because a transfer that committed while this
+        one waited has changed the owner the caller was authorized as. The old owner is
+        demoted and flushed before the new one is promoted, so the project never has two
+        admin rows at once, which keeps it valid under a database rule of one admin per
+        project: the ORM would otherwise send both role updates in primary-key order.
 
-        :param project: Project to transfer (current admin already verified)
+        :param project_id: Project to transfer
         :param new_admin_id: User ID of the member to promote to admin
+        :param admin_id: Caller, who must still be the project's admin
         :return: Updated project
-        :raises ProjectNotFoundError: If the project was deleted before it could be locked
-        :raises ProjectOwnershipChangedError: If another transfer changed the project's
-            admin after the caller read it
+        :raises ProjectNotFoundError: If the project or the caller's membership is gone
+        :raises ProjectOwnershipChangedError: If the caller is no longer the project's admin
         :raises MemberNotFoundError: If the target user is not a project member, or is
             one of the demo accounts (see ``User.is_demo``)
         """
-        admin_id_seen = project.admin_id
-        if not CalculationService(self._session).lock_project(project.id):
-            raise ProjectNotFoundError("Project not found")
-        self._session.refresh(project)
-        if project.admin_id != admin_id_seen:
-            raise ProjectOwnershipChangedError(
-                f"Project {project.id} changed owner before the transfer could run"
-            )
+        project = lock_project_for(self._session, project_id, admin_id, admin=True)
         new_admin_membership = self._session.exec(
             select_membership(project.id, new_admin_id)
         ).first()

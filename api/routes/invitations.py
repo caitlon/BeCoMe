@@ -13,6 +13,8 @@ from api.exceptions import (
     AlreadyInvitedError,
     ExampleProjectInvitationError,
     InvitationNotFoundError,
+    ProjectNotFoundError,
+    ProjectOwnershipChangedError,
     UserAlreadyMemberError,
     UserNotFoundForInvitationError,
 )
@@ -73,6 +75,8 @@ def _log_invitation_rejected(reason: str, project_id: UUID, inviter_id: UUID, em
         UserAlreadyMemberError,
         AlreadyInvitedError,
         ExampleProjectInvitationError,
+        ProjectNotFoundError,
+        ProjectOwnershipChangedError,
     ),
 )
 @limiter.limit(LIMIT_WRITE)
@@ -101,7 +105,7 @@ def invite_by_email(
     """
     try:
         invitation, invitee = invitation_service.invite_by_email(
-            project=project,
+            project_id=project.id,
             inviter_id=current_user.id,
             invitee_email=data.email,
         )
@@ -155,7 +159,13 @@ def list_project_invitations(
     "/projects/{project_id}/invitations/{invitation_id}",
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Revoke a pending invitation",
-    responses=refusals(*ADMIN_REFUSALS, CSRF_REFUSED, InvitationNotFoundError),
+    responses=refusals(
+        *ADMIN_REFUSALS,
+        CSRF_REFUSED,
+        InvitationNotFoundError,
+        ProjectNotFoundError,
+        ProjectOwnershipChangedError,
+    ),
 )
 def revoke_invitation(
     project_id: UUID,

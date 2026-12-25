@@ -17,6 +17,7 @@ from api.exceptions import (
 )
 from api.services.base import BaseService
 from api.services.calculation_service import CalculationService
+from api.services.project_lock import lock_project_for
 from api.services.query_helpers import (
     member_count,
     select_account_by_email,
@@ -44,26 +45,25 @@ class InvitationService(BaseService):
 
     def invite_by_email(
         self,
-        project: Project,
+        project_id: UUID,
         inviter_id: UUID,
         invitee_email: str,
     ) -> tuple[Invitation, User]:
         """Invite a registered user to a project by email.
 
-        Takes the project rather than its id because the caller has already loaded it to
-        authorise the request, and because the example-project rule below needs the row
-        itself. Fetching it again here would be a wasted query and a dependency the
-        signature does not admit to.
-
-        :param project: Project to invite to, already loaded by the caller
-        :param inviter_id: ID of the user sending the invitation
+        :param project_id: Project to invite to
+        :param inviter_id: Admin who sends the invitation
         :param invitee_email: Email of the user to invite
         :return: Tuple of (created Invitation, invitee User)
+        :raises ProjectNotFoundError: If the project or the inviter's membership is gone
+        :raises ProjectOwnershipChangedError: If the inviter is no longer the project's admin
         :raises ExampleProjectInvitationError: If the project is the seeded example
         :raises UserNotFoundForInvitationError: If no user with this email exists
         :raises UserAlreadyMemberError: If user is already a project member
         :raises AlreadyInvitedError: If user already has a pending invitation
         """
+        project = lock_project_for(self._session, project_id, inviter_id, admin=True)
+
         # Checked here rather than in the route so the rule holds for every caller. The
         # example project ships with its thirteen opinions already in place and exists to
         # be read, so a fourteenth expert has nothing to contribute to it.
@@ -264,9 +264,12 @@ class InvitationService(BaseService):
         :param project_id: Project the admin manages
         :param invitation_id: Invitation ID
         :param admin_id: ID of the admin revoking
+        :raises ProjectNotFoundError: If the project or the admin's membership is gone
+        :raises ProjectOwnershipChangedError: If the caller is no longer the project's admin
         :raises InvitationNotFoundError: If invitation doesn't exist or not in this project,
             or if a concurrent accept or decline removed it first
         """
+        lock_project_for(self._session, project_id, admin_id, admin=True)
         invitation = self.get_invitation_by_id(invitation_id)
         if not invitation or invitation.project_id != project_id:
             raise InvitationNotFoundError(INVITATION_NOT_FOUND_MESSAGE)

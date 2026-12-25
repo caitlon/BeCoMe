@@ -78,7 +78,7 @@ class MemberNotFoundError(NotFoundError):
 
 
 class ProjectOwnershipChangedError(BeCoMeAPIError):
-    """Raised when a transfer finds the project owner changed since the caller read it."""
+    """Raised when an admin's write finds that the caller is no longer the project's admin."""
 
 
 class AdminCannotLeaveProjectError(BeCoMeAPIError):

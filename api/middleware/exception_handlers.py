@@ -275,8 +275,8 @@ EXCEPTION_MAP: dict[type[BeCoMeAPIError], tuple[int, str | None]] = {
         "Existing opinions fall outside the new scale. "
         "Widen the range, or ask the experts to change their opinions first.",
     ),
-    # Another transfer committed while this one waited for the project lock, so the admin the
-    # caller was authorized as is no longer the owner. Reloading the project shows the new one.
+    # A transfer committed between the access check and this write, so the caller is no longer
+    # the admin they were authorized as. Reloading the project shows the new one.
     ProjectOwnershipChangedError: (
         status.HTTP_409_CONFLICT,
         "The project owner changed while this request was being processed. "

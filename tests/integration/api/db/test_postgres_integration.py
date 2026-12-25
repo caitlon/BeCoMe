@@ -39,11 +39,15 @@ from api.exceptions import (
     InvitationNotFoundError,
     ProjectNotFoundError,
     ProjectOwnershipChangedError,
+    ScaleExcludesOpinionsError,
 )
+from api.schemas.project import ProjectUpdate
 from api.sentry_filter import scrub_request_data
+from api.services import project_membership_service
 from api.services.calculation_service import CalculationService
 from api.services.invitation_service import InvitationService
 from api.services.opinion_service import OpinionService
+from api.services.project_lock import lock_project_for
 from api.services.project_membership_service import ProjectMembershipService
 from api.services.project_query_service import ProjectQueryService
 from api.services.project_service import ProjectService
@@ -73,6 +77,12 @@ def pg_engine(postgresql_with_schema):
     engine = create_engine(connection)
     yield engine
     engine.dispose()
+
+
+def _admin_of(pg_engine, project_id: UUID) -> UUID:
+    """Read the id of a project's admin."""
+    with Session(pg_engine) as session:
+        return session.get(Project, project_id).admin_id
 
 
 @pytest.fixture
@@ -480,11 +490,12 @@ class TestConcurrentRecalculation:
             CalculationService(setup).stage_recalculation(project_id)
             setup.commit()
         write_holds_lock = threading.Event()
+        admin_id = _admin_of(pg_engine, project_id)
 
         def delete_transaction() -> None:
             with self._open_session(pg_engine) as session:
                 assert write_holds_lock.wait(timeout=10)
-                ProjectService(session).delete_project(project_id)
+                ProjectService(session).delete_project(project_id, admin_id=admin_id)
 
         # WHEN: the delete starts while the opinion write holds the project lock, and the
         # write then recalculates, which updates the result row
@@ -547,6 +558,7 @@ class TestProjectDeleteAgainstOpinionWriters:
             return stage(service, pid)
 
         monkeypatch.setattr(CalculationService, "stage_recalculation", pausing_stage)
+        admin_id = _admin_of(pg_engine, project_id)
 
         def write_transaction() -> None:
             with TestConcurrentRecalculation._open_session(pg_engine) as session:
@@ -555,7 +567,7 @@ class TestProjectDeleteAgainstOpinionWriters:
         def delete_transaction() -> None:
             assert paused.wait(timeout=10)
             with TestConcurrentRecalculation._open_session(pg_engine) as session:
-                ProjectService(session).delete_project(project_id)
+                ProjectService(session).delete_project(project_id, admin_id=admin_id)
 
         with ThreadPoolExecutor(max_workers=2) as executor:
             futures = [executor.submit(write_transaction), executor.submit(delete_transaction)]
@@ -629,13 +641,15 @@ class TestProjectDeleteAgainstOpinionWriters:
         # GIVEN
         project_id, expert_id = self._seed_expert_with_opinion(pg_engine)
 
+        admin_id = _admin_of(pg_engine, project_id)
+
         # WHEN
         errors = self._race_with_project_delete(
             pg_engine,
             monkeypatch,
             project_id,
             lambda session: ProjectMembershipService(session).remove_member(
-                project_id, expert_id, CalculationService(session)
+                project_id, expert_id, CalculationService(session), admin_id=admin_id
             ),
         )
 
@@ -712,23 +726,32 @@ class TestProjectDeleteBeforeWriterLock:
     ) -> list[BaseException]:
         """Run ``write`` so that the project deletion commits just before its first lock.
 
-        The write stops at its first ``lock_project`` call, which is where a request lands
-        after its membership check passed; the delete runs to its commit there, and only then
-        does the write take the lock.
+        The write stops at its first project lock, ``lock_project_for`` or
+        ``CalculationService.lock_project``, which is where a request lands after its
+        membership check passed; the delete runs to its commit there, and only then does the
+        write take the lock.
 
         :return: Errors raised by either transaction
         """
         at_lock = threading.Event()
         deleted = threading.Event()
-        lock = CalculationService.lock_project
 
-        def waiting_lock(service: CalculationService, pid: UUID) -> bool:
-            if not at_lock.is_set():
-                at_lock.set()
-                assert deleted.wait(timeout=10)
-            return lock(service, pid)
+        def waiting(lock: Callable[..., object]) -> Callable[..., object]:
+            def waiting_lock(*args: object, **kwargs: object) -> object:
+                if not at_lock.is_set():
+                    at_lock.set()
+                    assert deleted.wait(timeout=10)
+                return lock(*args, **kwargs)
 
-        monkeypatch.setattr(CalculationService, "lock_project", waiting_lock)
+            return waiting_lock
+
+        monkeypatch.setattr(
+            CalculationService, "lock_project", waiting(CalculationService.lock_project)
+        )
+        monkeypatch.setattr(
+            project_membership_service, "lock_project_for", waiting(lock_project_for)
+        )
+        admin_id = _admin_of(pg_engine, project_id)
 
         def write_transaction() -> None:
             with TestConcurrentRecalculation._open_session(pg_engine) as session:
@@ -738,7 +761,7 @@ class TestProjectDeleteBeforeWriterLock:
             assert at_lock.wait(timeout=10)
             try:
                 with TestConcurrentRecalculation._open_session(pg_engine) as session:
-                    ProjectService(session).delete_project(project_id)
+                    ProjectService(session).delete_project(project_id, admin_id=admin_id)
             finally:
                 deleted.set()
 
@@ -812,13 +835,15 @@ class TestProjectDeleteBeforeWriterLock:
             pg_engine
         )
 
+        admin_id = _admin_of(pg_engine, project_id)
+
         # WHEN
         errors = self._race_delete_before_lock(
             pg_engine,
             monkeypatch,
             project_id,
             lambda session: ProjectMembershipService(session).remove_member(
-                project_id, expert_id, CalculationService(session)
+                project_id, expert_id, CalculationService(session), admin_id=admin_id
             ),
         )
 
@@ -879,6 +904,63 @@ class TestProjectDeleteBeforeWriterLock:
             assert check.get(User, expert_id) is None
 
 
+class TestScaleChangeAgainstOpinionWrite:
+    """Tests that a scale change and an opinion write in one project do not pass each other."""
+
+    def test_a_scale_change_waits_for_an_opinion_being_written_and_is_refused(
+        self, pg_engine, monkeypatch
+    ):
+        """
+        GIVEN an expert whose opinion is written but not yet committed
+        WHEN the admin narrows the scale so that the opinion falls outside it
+        THEN the change waits for the write to commit, is refused, and the scale stays
+        """
+        # GIVEN
+        project_id, expert_id = TestProjectDeleteBeforeWriterLock._seed_expert_member(pg_engine)
+        admin_id = _admin_of(pg_engine, project_id)
+        written = threading.Event()
+        go = threading.Event()
+        stage = CalculationService.stage_recalculation
+
+        def pausing_stage(service: CalculationService, pid: UUID) -> CalculationResult | None:
+            written.set()
+            assert go.wait(timeout=10)
+            return stage(service, pid)
+
+        monkeypatch.setattr(CalculationService, "stage_recalculation", pausing_stage)
+
+        def write_transaction() -> None:
+            with TestConcurrentRecalculation._open_session(pg_engine) as session:
+                OpinionService(session).upsert_opinion(
+                    project_id, expert_id, "Expert", 60.0, 70.0, 80.0, CalculationService(session)
+                )
+
+        def narrowing_transaction() -> None:
+            with TestConcurrentRecalculation._open_session(pg_engine) as session:
+                ProjectService(session).update_project(
+                    project_id, ProjectUpdate(scale_max=50.0), admin_id=admin_id
+                )
+
+        # WHEN
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            write = executor.submit(write_transaction)
+            try:
+                assert written.wait(timeout=10)
+                change = executor.submit(narrowing_transaction)
+                time.sleep(1.0)
+                still_waiting = not change.done()
+            finally:
+                go.set()
+            write.result(timeout=30)
+            error = change.exception(timeout=30)
+
+        # THEN
+        assert still_waiting
+        assert isinstance(error, ScaleExcludesOpinionsError)
+        with Session(pg_engine) as check:
+            assert check.get(Project, project_id).scale_max == 100.0
+
+
 class TestTransferOwnershipStatementOrder:
     """Tests the statements a project ownership transfer sends, and their order."""
 
@@ -929,13 +1011,13 @@ class TestTransferOwnershipStatementOrder:
         def record(_conn, _cursor, statement, parameters, _context, _executemany):
             sent.append((statement, parameters))
 
+        admin_id = _admin_of(pg_engine, project_id)
         with Session(pg_engine) as session:
-            # Loaded in the transferring session before recording starts, as the route's
-            # dependency does, so the first recorded statement is the transfer's own.
-            project = session.get(Project, project_id)
             event.listen(pg_engine, "before_cursor_execute", record)
             try:
-                ProjectService(session).transfer_ownership(project, new_admin_id)
+                ProjectService(session).transfer_ownership(
+                    project_id, new_admin_id, admin_id=admin_id
+                )
             finally:
                 event.remove(pg_engine, "before_cursor_execute", record)
         return sent
@@ -1054,11 +1136,11 @@ class TestTransferOwnershipStatementOrder:
             assert project_b.admin_id == x_id
 
             # WHEN another request transfers the project to Y and commits first
-            ProjectService(session_a).transfer_ownership(session_a.get(Project, project_id), y_id)
+            ProjectService(session_a).transfer_ownership(project_id, y_id, admin_id=x_id)
 
             # THEN the stale request is refused
             with pytest.raises(ProjectOwnershipChangedError):
-                ProjectService(session_b).transfer_ownership(project_b, z_id)
+                ProjectService(session_b).transfer_ownership(project_id, z_id, admin_id=x_id)
 
         self._assert_ownership_settled(pg_engine, project_id, y_id)
 
@@ -1092,7 +1174,7 @@ class TestLeaveAfterTransfer:
 
             # WHEN the project moves to the expert and commits before the leave locks it
             ProjectService(session_a).transfer_ownership(
-                session_a.get(Project, project_id), expert_id
+                project_id, expert_id, admin_id=project_b.admin_id
             )
 
             # THEN the stale leave is refused
@@ -1135,7 +1217,7 @@ class TestAccountErasureAfterTransfer:
 
         # WHEN
         with Session(pg_engine) as session:
-            ProjectService(session).transfer_ownership(session.get(Project, project_id), expert_id)
+            ProjectService(session).transfer_ownership(project_id, expert_id, admin_id=owner_id)
         with Session(pg_engine) as session:
             UserService(session).delete_user(
                 session.get(User, owner_id), CalculationService(session)
@@ -1359,7 +1441,7 @@ class TestInvitationRaces:
         THEN the accept is refused as not found, and the project is gone
         """
         # GIVEN
-        project_id, invitation_id, invitee_id, _ = self._seed(pg_engine)
+        project_id, invitation_id, invitee_id, admin_id = self._seed(pg_engine)
 
         def accept_transaction() -> None:
             with TestConcurrentRecalculation._open_session(pg_engine) as session:
@@ -1376,7 +1458,7 @@ class TestInvitationRaces:
             future = executor.submit(accept_transaction)
             time.sleep(0.5)
             still_waiting = not future.done()
-            ProjectService(delete_session).delete_project(project_id)
+            ProjectService(delete_session).delete_project(project_id, admin_id=admin_id)
             error = future.exception(timeout=30)
 
         # THEN
@@ -1394,7 +1476,7 @@ class TestInvitationRaces:
         THEN neither side deadlocks, the accept returns its membership, and the project is gone
         """
         # GIVEN
-        project_id, invitation_id, invitee_id, _ = self._seed(pg_engine)
+        project_id, invitation_id, invitee_id, admin_id = self._seed(pg_engine)
         holding = threading.Event()
         delete_waiting = threading.Event()
         lock = CalculationService.lock_project
@@ -1418,7 +1500,7 @@ class TestInvitationRaces:
             assert holding.wait(timeout=10)
             delete_waiting.set()
             with TestConcurrentRecalculation._open_session(pg_engine) as session:
-                ProjectService(session).delete_project(project_id)
+                ProjectService(session).delete_project(project_id, admin_id=admin_id)
 
         # WHEN
         with ThreadPoolExecutor(max_workers=2) as executor:

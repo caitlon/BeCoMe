@@ -14,6 +14,7 @@ from api.exceptions import (
 from api.schemas.internal import MemberWithUser
 from api.services.base import BaseService
 from api.services.calculation_service import CalculationService
+from api.services.project_lock import lock_project_for
 from api.services.query_helpers import select_membership
 
 logger = logging.getLogger("api.service.membership")
@@ -54,6 +55,8 @@ class ProjectMembershipService(BaseService):
         project_id: UUID,
         user_id: UUID,
         calculation_service: CalculationService | None = None,
+        *,
+        admin_id: UUID,
     ) -> bool:
         """Remove a member from project, discarding the opinion they submitted.
 
@@ -65,17 +68,19 @@ class ProjectMembershipService(BaseService):
         When a calculation service is given and an opinion was discarded, the project's
         result is recalculated in the same transaction, so a failure leaves the
         membership, the opinion and the result untouched. The project row is locked before
-        the membership and the opinion, in the order a project deletion takes them.
+        the membership and the opinion, in the order a project deletion takes them, and
+        the caller is checked again under that lock.
 
         :param project_id: Project ID
         :param user_id: User ID to remove
         :param calculation_service: Recalculates the result without the discarded opinion
+        :param admin_id: Caller, who must still be the project's admin
         :return: True when an opinion was discarded
-        :raises ProjectNotFoundError: If the project was deleted before it could be locked
+        :raises ProjectNotFoundError: If the project or the caller's membership is gone
+        :raises ProjectOwnershipChangedError: If the caller is no longer the project's admin
         :raises MemberNotFoundError: If user is not a member of the project
         """
-        if calculation_service is not None and not calculation_service.lock_project(project_id):
-            raise ProjectNotFoundError(PROJECT_NOT_FOUND_MESSAGE)
+        lock_project_for(self._session, project_id, admin_id, admin=True)
         membership = self._get_membership(project_id, user_id)
         if not membership:
             raise MemberNotFoundError(f"User {user_id} is not a member of project {project_id}")
@@ -197,9 +202,9 @@ class ProjectMembershipService(BaseService):
     ) -> bool:
         """Delete a membership with the member's opinion and commit.
 
-        Whenever a calculation service is passed, the caller locks the project row
-        first, as ``remove_member`` and ``leave_project`` do. The result is staged
-        for recalculation only when an opinion was discarded, before the one commit.
+        The caller locks the project row first, as ``remove_member`` and ``leave_project``
+        do. The result is staged for recalculation only when an opinion was discarded,
+        before the one commit.
 
         :param membership: The membership to delete
         :param calculation_service: Recalculates the result; ``None`` skips it

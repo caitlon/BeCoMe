@@ -12,6 +12,14 @@ from api.services.project_service import ProjectService
 from api.services.user_service import UserService
 
 
+def _lock_rows(project_id, admin_id) -> list[object]:
+    """What the lock reads for the admin: the project, then the admin's membership."""
+    return [
+        Project(id=project_id, name="P", admin_id=admin_id, scale_min=0, scale_max=10),
+        ProjectMember(project_id=project_id, user_id=admin_id, role=MemberRole.ADMIN),
+    ]
+
+
 class TestProjectServiceLogging:
     """Project mutations are logged at INFO."""
 
@@ -30,11 +38,14 @@ class TestProjectServiceLogging:
     def test_update_project_logs_event(self):
         """update_project logs a project_updated event."""
         # GIVEN
-        service = ProjectService(MagicMock())
+        project_id, admin_id = uuid4(), uuid4()
+        session = MagicMock()
+        session.exec.return_value.first.side_effect = _lock_rows(project_id, admin_id)
+        service = ProjectService(session)
 
         # WHEN
         with patch("api.services.project_service.logger") as mock_logger:
-            service.update_project(uuid4(), ProjectUpdate(name="New"))
+            service.update_project(project_id, ProjectUpdate(name="New"), admin_id=admin_id)
 
         # THEN
         assert mock_logger.info.call_args[1]["extra"]["event"] == "project_updated"
@@ -42,11 +53,14 @@ class TestProjectServiceLogging:
     def test_delete_project_logs_event(self):
         """delete_project logs a project_deleted event."""
         # GIVEN
-        service = ProjectService(MagicMock())
+        project_id, admin_id = uuid4(), uuid4()
+        session = MagicMock()
+        session.exec.return_value.first.side_effect = _lock_rows(project_id, admin_id)
+        service = ProjectService(session)
 
         # WHEN
         with patch("api.services.project_service.logger") as mock_logger:
-            service.delete_project(uuid4())
+            service.delete_project(project_id, admin_id=admin_id)
 
         # THEN
         assert mock_logger.info.call_args[1]["extra"]["event"] == "project_deleted"
@@ -58,10 +72,14 @@ class TestProjectServiceLogging:
         new_admin_id = uuid4()
         project = Project(id=uuid4(), name="P", admin_id=old_admin_id, scale_min=0, scale_max=10)
         mock_session = MagicMock()
+        old_membership = ProjectMember(
+            project_id=project.id, user_id=old_admin_id, role=MemberRole.ADMIN
+        )
         mock_session.exec.return_value.first.side_effect = [
             project,
+            old_membership,
             ProjectMember(project_id=project.id, user_id=new_admin_id, role=MemberRole.EXPERT),
-            ProjectMember(project_id=project.id, user_id=old_admin_id, role=MemberRole.ADMIN),
+            old_membership,
         ]
         mock_session.get.return_value = User(
             id=new_admin_id,
@@ -75,7 +93,7 @@ class TestProjectServiceLogging:
 
         # WHEN
         with patch("api.services.project_service.logger") as mock_logger:
-            service.transfer_ownership(project, new_admin_id)
+            service.transfer_ownership(project.id, new_admin_id, admin_id=old_admin_id)
 
         # THEN
         extra = mock_logger.info.call_args[1]["extra"]
@@ -161,16 +179,17 @@ class TestInvitationServiceLogging:
         invitee = MagicMock()
         invitee.id = invitee_id
         session = MagicMock()
-        session.exec.return_value.first.side_effect = [invitee, None, None]
+        session.exec.return_value.first.side_effect = [
+            *_lock_rows(project_id, inviter_id),
+            invitee,
+            None,
+            None,
+        ]
         service = InvitationService(session)
 
         # WHEN
         with patch("api.services.invitation_service.logger") as mock_logger:
-            service.invite_by_email(
-                Project(id=project_id, name="Project", admin_id=inviter_id),
-                inviter_id,
-                "user@example.com",
-            )
+            service.invite_by_email(project_id, inviter_id, "user@example.com")
 
         # THEN
         extra = mock_logger.info.call_args[1]["extra"]
@@ -243,6 +262,7 @@ class TestInvitationServiceLogging:
         invitation.project_id = project_id
         session = MagicMock()
         session.get.return_value = invitation
+        session.exec.return_value.first.side_effect = _lock_rows(project_id, admin_id)
         session.exec.return_value.rowcount = 1
         service = InvitationService(session)
 
