@@ -231,10 +231,10 @@ list that lacks the opinions of some members says so, and that the whole group c
 In the `agent` and `hybrid` modes the tool that lists the opinions knows neither the scale nor the
 number of experts, so it says none of this. This describes the list and does not measure agreement,
 for which the application has no number. The level is passed under the name it has on the page, with
-a note that it compares only the mean with the median. On nine groups (the example project and eight
+a note that it compares only the mean with the median. On 13 groups (the example project and twelve
 invented ones) and ten questions about each, judged without knowing which version had answered, the
 answers with something false about the group, or with the level or the error given as the reason,
-fell from 34 of 90 to 5.
+fell from 50 of 130 to 16.
 
 The answer is in the language of the question. When the server is sure the question is Czech or
 English, it adds a line that names the language, because the passages are mostly English and pull
