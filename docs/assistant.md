@@ -145,11 +145,13 @@ the app refuses it.
 
 What reaches the model passes a list of allowed fields. Email addresses, account IDs and photos
 are dropped. Each opinion carries the expert's name, position and values, and at most 50 opinions
-are sent. A member who hid their opinions from other members' assistants is left out of the list
-entirely, though the result still counts them. Names, positions and descriptions are typed by
-users, so they are cleaned, shortened, and marked as data that the model must not follow as
-instructions. Nobody has checked them, so the model reports them as what was entered in the
-project, never as verified facts. The documentation passages and the assistant's earlier answers
+are sent. They are sorted by centroid, the lowest first, so the model reads the lowest and the
+highest off the list instead of comparing numbers. Of more than 50 opinions, the 25 lowest and the
+25 highest are sent, with the number left out between them. A member who hid their opinions from
+other members' assistants is left out of the list entirely, though the result still counts them.
+Names, positions and descriptions are typed by users, so they are cleaned, shortened, and marked as
+data that the model must not follow as instructions. Nobody has checked them, so the model reports
+them as what was entered in the project, never as verified facts. The documentation passages and the assistant's earlier answers
 in the conversation are marked the same way, as reference text the model must not follow as
 instructions. The full list of what is sent is in
 [What the assistant sends](user/security.md#what-the-assistant-sends).

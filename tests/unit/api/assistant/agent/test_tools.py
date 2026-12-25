@@ -25,6 +25,7 @@ from api.assistant.agent.tools import (
     get_project_result,
     list_my_projects,
     mask_opinion_names,
+    opinion_copies,
     opinion_values,
     project_list_values,
     project_values,
@@ -33,6 +34,7 @@ from api.assistant.agent.tools import (
     render_project_list,
     scale_unit_copies,
     search_docs,
+    sort_opinions_by_centroid,
 )
 from api.assistant.client import UserApiClient
 from api.assistant.errors import AssistantNotFoundError, AssistantUpstreamError
@@ -118,6 +120,12 @@ def _opinion(name: str = "Jana Novakova", position: str = "Hydrologist") -> Opin
         upper_bound=47.0,
         centroid=42.0,
     )
+
+
+def _at(name: str, value: float) -> OpinionView:
+    """Build an opinion whose four numbers are all ``value``."""
+    numbers = dict.fromkeys(("lower_bound", "peak", "upper_bound", "centroid"), value)
+    return _opinion(name).model_copy(update=numbers)
 
 
 def _brief(index: int) -> ProjectBrief:
@@ -829,6 +837,26 @@ class TestGetProjectOpinions:
 
         assert mask_participants("Karel Dvorak and Jana", ctx.roster) == "Expert 2 and Expert 1"
 
+    async def test_lists_the_lowest_centroid_first_and_labels_the_experts_in_that_order(self):
+        """
+        GIVEN a client that returns the higher opinion first
+        WHEN the tool runs
+        THEN the rows, the names a reply may repeat and the roster go from the lowest up
+        """
+        client = AsyncMock(spec=UserApiClient)
+        high, low = _at("Karel Dvorak", 90.0), _at("Jana Novakova", 10.0)
+        client.get_opinions.return_value = [high, low]
+        ctx = _ctx(client)
+
+        result = await get_project_opinions.ainvoke(
+            {"project_id": PROJECT_ID, "runtime": _runtime(ctx)}
+        )
+
+        assert result == render_opinions([low, high])
+        assert ctx.data_values == opinion_values([low, high])
+        assert ctx.expert_name_copies == ["Jana Novakova", "Karel Dvorak"]
+        assert mask_participants("Karel and Jana", ctx.roster) == "Expert 2 and Expert 1"
+
     async def test_says_no_result_when_there_are_no_opinions(self):
         """
         GIVEN a client that returns no opinions
@@ -846,19 +874,59 @@ class TestGetProjectOpinions:
         assert result == tools._NO_OPINIONS
 
 
+class TestSortOpinionsByCentroid:
+    """The order in which the model reads the opinions."""
+
+    def test_puts_the_lowest_centroid_first(self):
+        """
+        GIVEN opinions in another order than their centroids
+        WHEN they are sorted
+        THEN they go from the lowest centroid to the highest
+        """
+        opinions = [_at("Mid", 50.0), _at("High", 90.0), _at("Low", 10.0)]
+
+        ordered = sort_opinions_by_centroid(opinions)
+
+        assert [opinion.expert_name for opinion in ordered] == ["Low", "Mid", "High"]
+
+    def test_orders_equal_centroids_by_lower_bound_peak_and_upper_bound(self):
+        """
+        GIVEN equal centroids whose bounds rank them differently, and two that are equal in all
+        WHEN they are sorted
+        THEN the lower bound decides first, then the peak, then the upper bound, and the two
+             equal ones stay as they came
+        """
+        bounds = {
+            "Lower": (38, 38, 39),
+            "Peak": (37, 43, 45),
+            "Wide": (37, 42, 60),
+            "First": (37, 42, 47),
+            "Second": (37, 42, 47),
+        }
+        opinions = [
+            _opinion(name).model_copy(update={"lower_bound": low, "peak": mid, "upper_bound": up})
+            for name, (low, mid, up) in bounds.items()
+        ]
+
+        ordered = sort_opinions_by_centroid(opinions)
+
+        assert [o.expert_name for o in ordered] == ["First", "Second", "Wide", "Peak", "Lower"]
+
+
 class TestRenderOpinions:
-    """The opinions block: a count, at most fifty rows, then a remainder line."""
+    """The opinions block: the order, a count, then at most fifty rows from both ends."""
 
     def test_prints_a_count_line_then_the_rows(self):
         """
         GIVEN two opinions
         WHEN they are rendered
-        THEN the block has the count, one row each, and no remainder line
+        THEN the block has the order, the count and one row each, with nothing left out
         """
         block = render_opinions([_opinion("A"), _opinion("B")])
 
         assert block.splitlines() == [
             "<project_data>",
+            "The opinions are listed by centroid, from the lowest to the highest.",
             "Number of opinions: 2",
             "- A (Hydrologist): lower=37.00, peak=42.00, upper=47.00, centroid=42.00",
             "- B (Hydrologist): lower=37.00, peak=42.00, upper=47.00, centroid=42.00",
@@ -869,26 +937,32 @@ class TestRenderOpinions:
         """
         GIVEN exactly fifty opinions
         WHEN they are rendered
-        THEN all fifty rows show and there is no remainder line
+        THEN all fifty rows show and nothing is said to be left out
         """
         block = render_opinions([_opinion(f"E{i}") for i in range(50)])
 
         assert "Number of opinions: 50" in block
         assert block.count("\n- ") == 50
-        assert "more opinions" not in block
+        assert "Left out" not in block
 
-    def test_cuts_at_fifty_and_says_how_many_more(self):
+    def test_cuts_to_both_ends_and_says_how_many_are_between(self):
         """
-        GIVEN fifty-one opinions
+        GIVEN sixty opinions from the lowest to the highest
         WHEN they are rendered
-        THEN fifty rows show, the count says 51, and one line says one more
+        THEN the 25 lowest and the 25 highest rows stand together under the count line,
+             and the sentences before it say so
         """
-        block = render_opinions([_opinion(f"E{i}") for i in range(51)])
+        block = render_opinions([_at(f"E{i:02d}", float(i)) for i in range(60)])
 
-        assert "Number of opinions: 51" in block
-        assert block.count("\n- ") == 50
-        assert "E50" not in block
-        assert "... and 1 more opinions\n</project_data>" in block
+        lines = block.splitlines()
+        assert lines[1:4] == [
+            "The opinions are listed by centroid, from the lowest to the highest.",
+            "Only the 25 lowest and the 25 highest are listed. Left out between them: 10.",
+            "Number of opinions: 60",
+        ]
+        assert [line.split(" (")[0] for line in lines[4:-1]] == [
+            f"- E{i:02d}" for i in [*range(25), *range(35, 60)]
+        ]
 
     def test_cuts_a_name_to_sixty_characters(self):
         """
@@ -897,7 +971,7 @@ class TestRenderOpinions:
         THEN the name shows at most sixty characters, ending with three dots
         """
         block = render_opinions([_opinion("n" * 200)])
-        row = block.splitlines()[2]
+        row = block.splitlines()[3]
         name = row[2:].split(" (", 1)[0]
 
         assert len(name) == 60
@@ -920,7 +994,7 @@ class TestRenderOpinions:
             }
         )
 
-        assert render_opinions([opinion]).splitlines()[2] == (
+        assert render_opinions([opinion]).splitlines()[3] == (
             f"- Jana Novakova (Hydrologist at Povodi Labe): {_ROW_VALUES}"
         )
 
@@ -930,7 +1004,7 @@ class TestRenderOpinions:
         WHEN it is rendered
         THEN the position shows at most sixty characters, ending with three dots
         """
-        row = render_opinions([_opinion("A", "p" * 200)]).splitlines()[2]
+        row = render_opinions([_opinion("A", "p" * 200)]).splitlines()[3]
         position = row.split(" (", 1)[1].split("): lower=", 1)[0]
 
         assert len(position) == 60
@@ -942,7 +1016,7 @@ class TestRenderOpinions:
         WHEN it is rendered
         THEN the row is the name and the numbers only
         """
-        row = render_opinions([_opinion("A", "  ")]).splitlines()[2]
+        row = render_opinions([_opinion("A", "  ")]).splitlines()[3]
 
         assert row == f"- A: {_ROW_VALUES}"
 
@@ -955,7 +1029,7 @@ class TestRenderOpinions:
         block = render_opinions([_opinion("Ok", HOSTILE)])
 
         assert _one_closing_tag_at_the_end(block)
-        assert len(block.splitlines()) == 4
+        assert len(block.splitlines()) == 5
 
     def test_a_hostile_name_cannot_close_the_block(self):
         """
@@ -966,10 +1040,11 @@ class TestRenderOpinions:
         block = render_opinions([_opinion(HOSTILE), _opinion("Ok")])
 
         assert _one_closing_tag_at_the_end(block)
-        assert len(block.splitlines()) == 5
+        assert len(block.splitlines()) == 6
 
 
 _ROW_VALUES = "lower=37.00, peak=42.00, upper=47.00, centroid=42.00"
+_ORDER = "The opinions are listed by centroid, from the lowest to the highest."
 _MASKED_NAMES = [
     "Jana Novakova",
     "Ond\u0159ej \u010cerm\u00e1k-\u0160\u0165astn\u00fd",
@@ -997,25 +1072,30 @@ class TestMaskOpinionNames:
 
         assert masked.splitlines() == [
             "<project_data>",
+            _ORDER,
             f"Number of opinions: {len(_MASKED_NAMES)}",
             *(f"- Expert {i}: {_ROW_VALUES}" for i in range(1, len(_MASKED_NAMES) + 1)),
             "</project_data>",
         ]
 
-    def test_masks_the_rows_of_a_block_cut_at_fifty(self):
+    @pytest.mark.parametrize(
+        "wrap", [str, lambda block: repr(ValueError(block))], ids=["as written", "repr"]
+    )
+    def test_masks_every_row_of_a_block_cut_to_both_ends(self, wrap):
         """
-        GIVEN a block of fifty-one opinions, so it ends with a remainder line
+        GIVEN a block of sixty opinions, cut to the 25 lowest and the 25 highest, as it is
+            written and as the repr of an exception
         WHEN it is masked
-        THEN fifty rows are numbered, the remainder line stays, and no name is left
+        THEN all fifty rows are numbered, the sentence about the cut stays, and no name is left
         """
-        block = render_opinions([_opinion(f"Person{i:02d}") for i in range(51)])
+        block = render_opinions([_opinion(f"Person{i:02d}") for i in range(60)])
 
-        masked = mask_opinion_names(block)
+        masked = mask_opinion_names(wrap(block))
 
         assert "Person" not in masked
+        assert masked.count("- Expert ") == 50
         assert "- Expert 50: " in masked
-        assert "Expert 51" not in masked
-        assert "... and 1 more opinions\n</project_data>" in masked
+        assert "Left out between them: 10." in masked
 
     def test_numbers_each_block_of_a_text_from_one(self):
         """
@@ -1031,9 +1111,9 @@ class TestMaskOpinionNames:
 
         assert masked == (
             "Question about Alice?\n"
-            f"<project_data>\nNumber of opinions: 2\n- Expert 1: {_ROW_VALUES}\n"
+            f"<project_data>\n{_ORDER}\nNumber of opinions: 2\n- Expert 1: {_ROW_VALUES}\n"
             f"- Expert 2: {_ROW_VALUES}\n</project_data>\nand then\n"
-            f"<project_data>\nNumber of opinions: 1\n- Expert 1: {_ROW_VALUES}\n"
+            f"<project_data>\n{_ORDER}\nNumber of opinions: 1\n- Expert 1: {_ROW_VALUES}\n"
             "</project_data>\nBob answered."
         )
 
@@ -1559,29 +1639,22 @@ class TestOpinionValues:
         assert len(values) == 201
         assert values[0] == "50"
 
-    def test_the_remainder_is_listed_only_when_the_block_writes_it(self):
+    def test_a_cut_list_gives_the_numbers_and_names_of_the_rows_shown(self):
         """
-        GIVEN fifty-two opinions, the last two with numbers of their own
-        WHEN the values are listed
-        THEN they are the count, the first fifty rows and the number of the rest
+        GIVEN sixty opinions from the lowest to the highest
+        WHEN the values and the names are listed
+        THEN they are those of the rows the block shows, the count and, for the sentence
+             about the cut, how many each end holds and how many are left out
         """
-        late = OpinionView(
-            expert_name="Late",
-            position="x",
-            lower_bound=1.5,
-            peak=2.5,
-            upper_bound=3.5,
-            centroid=2.5,
-        )
-        opinions = [*(_opinion() for _ in range(50)), late, late]
+        opinions = [_at(f"E{i:02d}", float(i)) for i in range(60)]
+        shown = [*range(25), *range(35, 60)]
 
         values = opinion_values(opinions)
 
-        assert len(values) == 1 + 50 * 4 + 1
-        assert values[0] == "52"
-        assert values[-1] == "2"
-        assert "1.50" not in values
-        assert "... and 2 more opinions" in render_opinions(opinions)
+        assert values == ["60", *[f"{i}.00" for i in shown for _ in range(4)], "25", "10"]
+        assert opinion_copies(opinions) == [f"E{i:02d}" for i in shown]
+        block = render_opinions(opinions)
+        assert all(value in block for value in values)
 
 
 def _planted_client() -> AsyncMock:

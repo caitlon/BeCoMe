@@ -40,7 +40,12 @@ from api.assistant.agent.prompt import (
     result_values,
 )
 from api.assistant.agent.service import AssistantService
-from api.assistant.agent.tools import ASSISTANT_TOOLS, render_opinions, render_project
+from api.assistant.agent.tools import (
+    ASSISTANT_TOOLS,
+    opinion_values,
+    render_opinions,
+    render_project,
+)
 from api.assistant.agent.wrapper_tags import remove_wrapper_tags
 from api.assistant.client import UserApiClient
 from api.assistant.errors import (
@@ -402,6 +407,26 @@ class TestWorkflowMode:
         assert ctx.tool_outputs == blocks
         assert set(result_values(_result(), 200.0)) <= set(ctx.data_values)
         ctx.client.get_opinions.assert_awaited_once_with(PROJECT_ID)
+
+    async def test_shows_the_opinions_from_the_lowest_centroid_to_the_highest(self):
+        """
+        GIVEN a named project whose opinions come with the higher one first
+        WHEN a workflow turn is answered
+        THEN the block, the numbers, the names and the roster all go from the lowest up
+        """
+        model = _model(_say())
+        low = _opinion()
+        high = low.model_copy(update={"expert_name": "Karel Dvorak", "centroid": 90.0})
+        ctx = _ctx(project_id=PROJECT_ID, opinions=[high, low])
+
+        await AssistantService(_settings(), model).answer(_request(), ctx)
+
+        block = render_opinions([low, high])
+        assert block in _shown(model)[1][0].content
+        assert block in ctx.tool_outputs
+        assert ctx.data_values[-len(opinion_values([low, high])) :] == opinion_values([low, high])
+        assert ctx.expert_name_copies == ["Jana Novakova", "Karel Dvorak"]
+        assert mask_participants("Karel and Jana", ctx.roster) == "Expert 2 and Expert 1"
 
     async def test_leaves_out_the_blocks_that_have_nothing_to_show(self):
         """

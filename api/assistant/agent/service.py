@@ -70,6 +70,7 @@ from api.assistant.agent.tools import (
     render_opinions,
     render_project,
     scale_unit_copies,
+    sort_opinions_by_centroid,
 )
 from api.assistant.agent.tracing import (
     end_turn,
@@ -928,7 +929,7 @@ class AssistantService:
                 project = await ctx.client.get_project(project_id)
                 result = await ctx.client.get_result(project_id)
                 opinions = (
-                    await ctx.client.get_opinions(project_id)
+                    sort_opinions_by_centroid(await ctx.client.get_opinions(project_id))
                     if self._settings.assistant_mode == "workflow"
                     else []
                 )
