@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils";
 
 // Mirrors max_length on ProjectCreate.description in api/schemas/project.py.
 export const DESCRIPTION_MAX_LENGTH = 2000;
+// Mirrors MAX_ABS_FUZZY_VALUE in api/schemas/validators.py.
+export const SCALE_BOUND_MAX = 1e15;
 
 type CreateProjectFormData = {
   name: string;
@@ -34,8 +36,11 @@ type CreateProjectFormData = {
 };
 
 // An empty input holds "", which Number() alone would read as 0.
-const requiredNumber = (message: string) =>
-  z.preprocess((value) => (value === "" ? undefined : value), z.coerce.number(message));
+const scaleBound = (required: string, outOfRange: string) =>
+  z.preprocess(
+    (value) => (value === "" ? undefined : value),
+    z.coerce.number(required).min(-SCALE_BOUND_MAX, outOfRange).max(SCALE_BOUND_MAX, outOfRange)
+  );
 
 interface CreateProjectModalProps {
   readonly open: boolean;
@@ -108,8 +113,14 @@ export function CreateProjectModal({
               t("create.validation.descriptionMaxLength", { max: DESCRIPTION_MAX_LENGTH })
             )
             .optional(),
-          scale_min: requiredNumber(t("create.validation.numberRequired")),
-          scale_max: requiredNumber(t("create.validation.numberRequired")),
+          scale_min: scaleBound(
+            t("create.validation.numberRequired"),
+            t("create.validation.numberOutOfRange")
+          ),
+          scale_max: scaleBound(
+            t("create.validation.numberRequired"),
+            t("create.validation.numberOutOfRange")
+          ),
           scale_unit: z
             .string()
             .max(50, t("create.validation.unitMaxLength")),

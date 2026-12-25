@@ -308,6 +308,64 @@ describe('CreateProjectModal', () => {
     }
   );
 
+  // Bounds are typed in plain digits: happy-dom takes exponent notation in a number input
+  // for bad input and never submits it.
+  it.each([
+    ['en', 'Maximum', '10000000000000000', 'Minimum', 'Enter a number between -10¹⁵ and 10¹⁵'],
+    ['cs', 'Maximum', '10000000000000000', 'Minimum', 'Zadejte číslo od -10¹⁵ do 10¹⁵'],
+    ['en', 'Minimum', '-10000000000000000', 'Maximum', 'Enter a number between -10¹⁵ and 10¹⁵'],
+    ['cs', 'Minimum', '-10000000000000000', 'Maximum', 'Zadejte číslo od -10¹⁵ do 10¹⁵'],
+  ])(
+    'says in %s that the %s of %s is out of range and creates nothing',
+    async (language, field, value, otherField, expected) => {
+      const user = userEvent.setup();
+      render(<CreateProjectModal {...defaultProps} />);
+      const input = screen.getByRole('spinbutton', { name: field });
+      const otherInput = screen.getByRole('spinbutton', { name: otherField });
+      const nameInput = getNameInput();
+      const submitButton = getSubmitButton();
+      await act(async () => {
+        await i18n.changeLanguage(language);
+      });
+
+      try {
+        await user.type(nameInput, 'New Project');
+        await user.clear(input);
+        await user.type(input, value);
+        await user.click(submitButton);
+
+        await waitFor(() => expect(input).toHaveAccessibleDescription(expected));
+        expect(screen.getByRole('alert')).toHaveTextContent(expected);
+        expect(input).toHaveAttribute('aria-invalid', 'true');
+        expect(otherInput).toHaveAttribute('aria-invalid', 'false');
+        expect(mockCreateProject).not.toHaveBeenCalled();
+      } finally {
+        await act(async () => {
+          await i18n.changeLanguage('en');
+        });
+      }
+    }
+  );
+
+  it('sends bounds of exactly -1e15 and 1e15', async () => {
+    mockCreateProject.mockResolvedValueOnce({ id: 'new-project' });
+    const user = userEvent.setup();
+    render(<CreateProjectModal {...defaultProps} />);
+
+    await user.type(getNameInput(), 'Widest');
+    await user.clear(screen.getByPlaceholderText('Min'));
+    await user.type(screen.getByPlaceholderText('Min'), '-1000000000000000');
+    await user.clear(screen.getByPlaceholderText('Max'));
+    await user.type(screen.getByPlaceholderText('Max'), '1000000000000000');
+    await user.click(getSubmitButton());
+
+    await waitFor(() =>
+      expect(mockCreateProject).toHaveBeenCalledWith(
+        expect.objectContaining({ scale_min: -1e15, scale_max: 1e15 })
+      )
+    );
+  });
+
   it.each([
     ['Maximum', '-10', '0', -10, 0],
     ['Minimum', '0', '100', 0, 100],
