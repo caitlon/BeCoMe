@@ -131,6 +131,61 @@ describe('CreateProjectModal', () => {
     });
   });
 
+  it('sends fractional bounds', async () => {
+    mockCreateProject.mockResolvedValueOnce({ id: 'new-project' });
+    const user = userEvent.setup();
+    render(<CreateProjectModal {...defaultProps} />);
+
+    await user.type(getNameInput(), 'Fractional');
+    await user.clear(screen.getByPlaceholderText('Min'));
+    await user.type(screen.getByPlaceholderText('Min'), '0.25');
+    await user.clear(screen.getByPlaceholderText('Max'));
+    await user.type(screen.getByPlaceholderText('Max'), '1.5');
+    await user.click(getSubmitButton());
+
+    await waitFor(() =>
+      expect(mockCreateProject).toHaveBeenCalledWith(
+        expect.objectContaining({ scale_min: 0.25, scale_max: 1.5 })
+      )
+    );
+  });
+
+  it('drops the message under Maximum once Minimum is corrected', async () => {
+    const user = userEvent.setup();
+    render(<CreateProjectModal {...defaultProps} />);
+    const minInput = screen.getByPlaceholderText('Min');
+
+    // The empty name takes the focus, so Maximum is never visited.
+    await user.clear(minInput);
+    await user.type(minInput, '200');
+    await user.click(getSubmitButton());
+    expect(await screen.findByText(/max.*greater.*min/i)).toBeInTheDocument();
+
+    await user.clear(minInput);
+    await user.type(minInput, '0');
+    await waitFor(() => expect(screen.queryByText(/max.*greater.*min/i)).not.toBeInTheDocument());
+  });
+
+  it('checks Maximum on an edit of Minimum only after Maximum was visited', async () => {
+    const user = userEvent.setup();
+    render(<CreateProjectModal {...defaultProps} />);
+    const minInput = screen.getByPlaceholderText('Min');
+
+    await user.type(getNameInput(), 'Test Project');
+    await user.clear(minInput);
+    await user.type(minInput, '200');
+    await act(async () => {});
+    expect(screen.queryByText(/max.*greater.*min/i)).not.toBeInTheDocument();
+
+    await user.click(screen.getByPlaceholderText('Max'));
+    await user.tab();
+    expect(await screen.findByText(/max.*greater.*min/i)).toBeInTheDocument();
+
+    await user.clear(minInput);
+    await user.type(minInput, '0');
+    await waitFor(() => expect(screen.queryByText(/max.*greater.*min/i)).not.toBeInTheDocument());
+  });
+
   it('marks the invalid scale field and describes it by its error', async () => {
     const user = userEvent.setup();
     render(<CreateProjectModal {...defaultProps} />);

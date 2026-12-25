@@ -125,7 +125,8 @@ export function CreateProjectModal({
     register,
     handleSubmit,
     reset,
-    formState: { errors },
+    trigger,
+    formState: { errors, isSubmitted, touchedFields },
   } = useForm<z.input<typeof createProjectSchema>, unknown, CreateProjectFormData>({
     resolver: zodResolver(createProjectSchema),
     mode: "onTouched",
@@ -189,14 +190,22 @@ export function CreateProjectModal({
                 id={`${scaleId}-min`}
                 label={t("create.scaleMin")}
                 type="number"
+                step="any"
                 placeholder={t("create.scaleMinPlaceholder")}
                 error={errors.scale_min}
-                {...register("scale_min")}
+                {...register("scale_min", {
+                  // The "max > min" error stands under Maximum, so a corrected Minimum has to
+                  // check it again, once Maximum may show errors at all.
+                  onChange: () => {
+                    if (isSubmitted || touchedFields.scale_max) void trigger("scale_max");
+                  },
+                })}
               />
               <ScaleField
                 id={`${scaleId}-max`}
                 label={t("create.scaleMax")}
                 type="number"
+                step="any"
                 placeholder={t("create.scaleMaxPlaceholder")}
                 error={errors.scale_max}
                 {...register("scale_max")}
