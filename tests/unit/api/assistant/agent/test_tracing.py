@@ -2260,6 +2260,25 @@ class TestWhatATurnRecords:
         # THEN
         assert asked == []
 
+    @pytest.mark.parametrize(
+        ("in_request", "in_context"), [(True, False), (False, True)], ids=["request", "context"]
+    )
+    async def test_a_project_named_in_one_place_is_enough(self, in_request, in_context, asked):
+        """
+        GIVEN a turn whose project stands only in the request, or only in the context
+        WHEN it is answered
+        THEN no LangSmith client is asked to create or update a run
+        """
+        model = ScriptedToolCallingModel(responses=[AIMessage(content="One two three.")])
+        service = AssistantService(_recorded_settings(), model)
+
+        await service.answer(
+            _chat_request("ALPHA question", project=in_request),
+            _turn_context(project=in_context),
+        )
+
+        assert asked == []
+
     @pytest.mark.parametrize("how", ["answer", "stream"])
     async def test_a_cancelled_project_turn_makes_no_run(self, how, asked):
         """

@@ -535,7 +535,8 @@ async def run_eval(
     output.parent.mkdir(parents=True, exist_ok=True)
     run_settings = _eval_settings(settings, mode, trace)
     traced = run_settings.assistant_langsmith_enabled
-    print(f"tracing: {'on' if traced else 'off'}", file=sys.stderr)
+    scope = "on, workflow turns without a project only" if traced else "off"
+    print(f"tracing: {scope}", file=sys.stderr)
     if trace and not traced:
         print(
             "tracing: --trace given but ASSISTANT_LANGSMITH_ENABLED is off, nothing is traced",

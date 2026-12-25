@@ -560,7 +560,10 @@ def _may_record(settings: Settings, project_ids: tuple[uuid.UUID | str | None, .
 
     The history of a turn without a project holds none of a project's turns. The chat panel
     keeps one conversation per project and one for the general window (``storageKeyFor`` in
-    ``frontend/src/components/assistant/history-storage.ts``), and this rule leans on it.
+    ``frontend/src/components/assistant/history-storage.ts``), and this rule leans on it. In a
+    mode with tools the general conversation may hold what a tool read of a project, and a browser
+    tab keeps it after a change of the mode. A deployed service refuses those modes, so there the
+    history of a general conversation is free of projects.
 
     :param settings: Application settings.
     :param project_ids: The request's project and the context's.

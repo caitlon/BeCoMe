@@ -275,7 +275,7 @@ class _TurnResponse(StreamingResponse):
         """Build the response.
 
         :param content: The body.
-        :param trace: The turn's root run, or None when tracing is off.
+        :param trace: The turn's root run, or None when the turn is not recorded.
         :param kwargs: The arguments of :class:`~fastapi.responses.StreamingResponse`.
         """
         super().__init__(content, **kwargs)

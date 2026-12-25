@@ -152,7 +152,7 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    `ASSISTANT_RATE_LIMIT_PER_HOUR=0` and, since the pacing sends about 1140 questions an hour
    from one address, `ASSISTANT_ADDRESS_TURNS_PER_HOUR=0` and `ASSISTANT_GLOBAL_TURNS_PER_HOUR=0`
    as well. Tracing is off unless `--trace` is given and `ASSISTANT_LANGSMITH_ENABLED` is on. Even
-   then only a `workflow` turn whose question names no project is recorded (see
+   then only a `workflow` turn that names no project is recorded (see
    [Tracing](#tracing)): a question about a project, and every question in the `hybrid` and `agent`
    modes, leaves no trace. In the running service a recorded turn is one trace: an `assistant_turn`
    run holding the query translation, the document search and the answer call. The trace reaches
@@ -644,16 +644,16 @@ these have to hold, and they are checked before anything is recorded:
 In every other case no run of the turn is made, whether it is streamed or not, answers, fails,
 times out or is cancelled. That covers the query translation and the document search inside the
 turn. The modes `hybrid` and `agent` record nothing: a tool may read a project at any moment,
-so the code cannot know when the turn starts. The `assistant_turn` log record is written either
-way.
+so the code cannot know when the turn starts. The `assistant_turn` log record of an
+answered turn does not depend on the rule.
 
 The rule leans on the chat panel, which keeps one conversation per project and one for the
 general window, so the history of a turn without a project holds none of a project's turns. A
 request built by hand sends whatever its author put into it.
 
 A recorded turn is one trace. It holds the question, the history, the documents found, the model
-calls, the answer, the errors and the run metadata. A name somebody types into such a question
-is recorded.
+calls, the answer, the errors and the run metadata. A name, or
+anything else about a project, that somebody types into such a question is recorded.
 
 The runs of a turn are kept in memory and sent when the turn ends. A worker thread of the
 tracing client sends them, so the work does not hold up other requests. A trace appears in
