@@ -41,6 +41,7 @@ from typing import Any
 
 from api.assistant.agent.checks import _citation_spans, _places, _scan_numbers, _strip_answer
 from api.assistant.agent.tools import get_project_opinions
+from api.error_hooks import install_process_hooks
 from scripts.assistant.eval_rows import RunRefusedError, latest_rows, read_jsonl
 
 OPINIONS_TOOL = get_project_opinions.name
@@ -556,4 +557,5 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
+    install_process_hooks()
     sys.exit(main())

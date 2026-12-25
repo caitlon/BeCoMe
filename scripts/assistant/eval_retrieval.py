@@ -92,7 +92,7 @@ def _load_golden_set(path: Path) -> list[dict[str, Any]]:
     except IsADirectoryError:
         raise SetupError(f"golden set is a folder, not a file: {path}") from None
     except JsonLineError as exc:
-        raise SetupError(f"line {exc.number} of {path} is not valid JSON") from None
+        raise SetupError(str(exc)) from None
 
 
 def _dcg(relevances: list[int]) -> float:

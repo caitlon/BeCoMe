@@ -1194,8 +1194,8 @@ have shut down, so a finaliser that raises that late gets a hook of its own, `ex
 which prints one line with the exception type, the file and the line. Sentry does not receive it.
 
 The vector store's shared loop keeps its handler for the life of the process: the lifespan
-restores only the server loop. Four operator scripts in `scripts/assistant/`,
-`ingest.py`, `eval_retrieval.py`, `captions.py` and `seed_eval_fixtures.py`, do not call
+restores only the server loop. Five operator scripts in `scripts/assistant/`,
+`ingest.py`, `eval_retrieval.py`, `captions.py`, `grade_answers.py` and `seed_eval_fixtures.py`, do not call
 `setup_logging`, which would ship an operator's run to the drain. They call `install_process_hooks`
 alone, once their imports are done. A record then goes through the last-resort handler with its reducing formatter and filter, and an
 exception that ends the script, a thread or a finaliser of it is printed as a record too. The

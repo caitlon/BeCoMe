@@ -48,15 +48,16 @@ class TestReadJsonl:
         """
         GIVEN a file whose third line is cut short and holds a marker
         WHEN it is read
-        THEN a ValueError names line 3, and neither its message nor its traceback has the line
+        THEN a ValueError names the file and line 3, and neither its message nor its traceback has the line
         """
         # GIVEN
         path = tmp_path / "rows.jsonl"
         path.write_text('{}\n\n{"question": "sentinel\n', encoding="utf-8")
 
         # WHEN
-        with pytest.raises(ValueError, match=r"^line 3 is not valid JSON$") as raised:
+        with pytest.raises(ValueError, match="is not valid JSON") as raised:
             eval_rows.read_jsonl(path)
 
         # THEN
+        assert str(raised.value) == f"{path}: line 3 is not valid JSON"
         assert "sentinel" not in "".join(traceback.format_exception(raised.value))

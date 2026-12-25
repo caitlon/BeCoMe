@@ -294,10 +294,9 @@ def _collection_versions(settings: Settings) -> tuple[str | None, str | None]:
     if not url:
         return None, None
     try:
-        row = collection_versions(url, settings.assistant_collection)
+        return collection_versions(url, settings.assistant_collection) or (None, None)
     except psycopg.Error:
         return None, None
-    return (row[0], row[1]) if row is not None else (None, None)
 
 
 def _endpoint(base_url: str) -> str:

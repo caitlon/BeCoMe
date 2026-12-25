@@ -132,6 +132,11 @@ def _run(
         ("eval_retrieval.py", ["--collection", "docs_x"], "api.assistant.rag.store.make_engine"),
         ("captions.py", ["missing"], "api.assistant.rag.pipeline.load_corpus"),
         ("seed_eval_fixtures.py", ["--password", "x"], "api.db.engine.create_db_and_tables"),
+        (
+            "grade_answers.py",
+            ["--answers", "a", "--questions", "q", "--output", "o"],
+            "scripts.assistant.eval_rows.read_jsonl",
+        ),
     ],
 )
 def test_a_failed_run_names_its_exceptions_without_their_text(tmp_path, script, arguments, patched):
@@ -211,7 +216,7 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
         (
             "eval_retrieval.py",
             ["--collection", "docs_x", "--golden-set", "broken"],
-            "SetupError: line 2 of broken is not valid JSON",
+            "SetupError: broken: line 2 is not valid JSON",
         ),
         (
             "captions.py",

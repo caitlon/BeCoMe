@@ -15,14 +15,7 @@ class RunRefusedError(Exception):
 
 
 class JsonLineError(ValueError):
-    """A line of a JSONL file is not valid JSON.
-
-    :param number: The line's number in the file, from 1.
-    """
-
-    def __init__(self, number: int) -> None:
-        super().__init__(f"line {number} is not valid JSON")
-        self.number = number
+    """A line of a JSONL file is not valid JSON; the message names the file and the line."""
 
 
 def read_jsonl(path: Path) -> list[tuple[int, Any]]:
@@ -30,8 +23,8 @@ def read_jsonl(path: Path) -> list[tuple[int, Any]]:
 
     :param path: The file.
     :return: ``(line number from 1, decoded value)`` per non-blank line, in file order.
-    :raises JsonLineError: If a line is not valid JSON. The message has the number of the
-        line only, so no text of the file reaches it.
+    :raises JsonLineError: If a line is not valid JSON. The message has the path and the
+        number of the line only, so no text of the file reaches it.
     :raises OSError: If the file cannot be read.
     """
     lines = []
@@ -43,7 +36,7 @@ def read_jsonl(path: Path) -> list[tuple[int, Any]]:
         try:
             lines.append((number, json.loads(line)))
         except json.JSONDecodeError:
-            raise JsonLineError(number) from None
+            raise JsonLineError(f"{path}: line {number} is not valid JSON") from None
     return lines
 
 
@@ -77,7 +70,7 @@ def read_rows(path: Path) -> list[dict[str, Any]]:
     try:
         lines = read_jsonl(path)
     except JsonLineError as exc:
-        raise RunRefusedError(f"{path}: {exc}") from None
+        raise RunRefusedError(str(exc)) from None
     rows = []
     for number, row in lines:
         reason = _row_problem(row)
