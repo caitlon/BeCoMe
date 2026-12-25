@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { createProjectAndNavigate, expectDialogOpened, registerUser, uniqueId } from './helpers';
 
 // One word as long as the forms accept: nothing in it offers a place to break the line.
@@ -12,6 +12,18 @@ const SIZES = [
   { width: 320, height: 568 },
   { width: 844, height: 390 },
 ];
+
+/** Whether a box hides a part of what it holds. An inline one has no box to do it. */
+const isCut = (e: Element) => e.clientWidth > 0 && (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight);
+
+/** Scrolls to one edge of an option and tells whether a person sees it there, not clipped and not covered. */
+const showsEdge = (option: Locator, edge: 'start' | 'end') =>
+  option.evaluate((element, block) => {
+    element.scrollIntoView({ block });
+    const { left, width, top, bottom } = element.getBoundingClientRect();
+    const seen = document.elementFromPoint(left + width / 2, block === 'start' ? top + 4 : bottom - 4);
+    return element.contains(seen);
+  }, edge);
 
 type Opener = (page: Page, czech: boolean) => Promise<void>;
 
@@ -42,13 +54,11 @@ const DIALOGS: Record<string, Opener> = {
       await page.setViewportSize(size);
       await list.click();
       await expect(member).toContainText(MEMBER.last);
-      // Repeated, because the arrows that a scroll brings into the list take room from it. On the
-      // smallest screen one such name is a little higher than the room between them, hence the 0.9.
-      await expect(async () => {
-        await member.scrollIntoViewIfNeeded();
-        await expect(member, `${size.width} x ${size.height}`).toBeInViewport({ ratio: 0.9, timeout: 500 });
-      }).toPass({ timeout: 5000 });
-      expect(await member.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      // Not the whole name in one view: how much room the list has depends on where it opens.
+      const where = `${size.width} x ${size.height}`;
+      await expect.poll(() => showsEdge(member, 'start'), where).toBe(true);
+      await expect.poll(() => showsEdge(member, 'end'), where).toBe(true);
+      expect(await member.evaluate(isCut), where).toBe(false);
       await member.click();
       await expect(page.getByRole('listbox')).toBeHidden();
     }
@@ -93,11 +103,8 @@ for (const [name, open] of Object.entries(DIALOGS)) {
             return box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height;
           }, where)
           .toBe(true);
-        for (const box of [dialog, ...(await projectName.all())]) {
-          // The name is not cut inside a box of its own either. An inline one has no box to cut it.
-          const cut = await box.evaluate((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth);
-          expect(cut, where).toBe(false);
-        }
+        expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth), where).toBe(0);
+        for (const box of await projectName.all()) expect(await box.evaluate(isCut), where).toBe(false);
         for (const button of await dialog.getByRole('button').all()) {
           await button.scrollIntoViewIfNeeded();
           await expect(button, where).toBeInViewport({ ratio: 1 });
