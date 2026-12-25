@@ -35,7 +35,8 @@ export function StepEnterOpinion() {
   const upperX = scaleToX(upperNum, SCALE);
 
   const points = trianglePoints(lowerNum, peakNum, upperNum, 100, 25, SCALE);
-  const canMove = useMotionLoaded();
+  // As it is when the step opens: the preview is not drawn anew when the animations come.
+  const [canMove] = useState(useMotionLoaded());
 
   const fields = [
     { name: "lower", value: lower, onChange: setLower },
@@ -144,7 +145,7 @@ export function StepEnterOpinion() {
                     <motion.polygon
                       // An element that cannot move keeps its first shape, so each shape gets its own.
                       key={canMove ? undefined : points}
-                      initial={{ opacity: 0 }}
+                      initial={canMove && { opacity: 0 }}
                       animate={{
                         opacity: 1,
                         points,

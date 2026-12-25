@@ -38,15 +38,17 @@ export function Motion({ children }: { readonly children: ReactNode }) {
 
   const loadFeatures = async () => {
     const { default: features } = await import("@/lib/motion-features");
-    // After LazyMotion has them, so that what is on the screen takes them up at rest.
-    setTimeout(() => startTransition(() => setLoaded(true)));
+    // A transition, as in LazyMotion itself: React may finish hydrating the page first.
+    startTransition(() => setLoaded(true));
     return features;
   };
 
   return (
     <LazyMotion features={loadFeatures} strict>
       <MotionConfig reducedMotion="user">
-        <FeaturesLoaded value={loaded}>{children}</FeaturesLoaded>
+        <FeaturesLoaded value={loaded}>
+          <Entrances>{children}</Entrances>
+        </FeaturesLoaded>
       </MotionConfig>
     </LazyMotion>
   );

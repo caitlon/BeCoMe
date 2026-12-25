@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
@@ -12,8 +12,25 @@ vi.mock('framer-motion', () => ({
     polygon: ({ animate }: { animate: { points: string } }) => <polygon points={animate.points} />,
   },
 }));
+const loaded = vi.hoisted(() => ({ current: true }));
+vi.mock('@/components/Motion', () => ({ useMotionLoaded: () => loaded.current }));
+
+afterEach(() => {
+  loaded.current = true;
+});
 
 describe('StepEnterOpinion', () => {
+  it('does not draw the preview anew when the animations come', () => {
+    loaded.current = false;
+    const { container, rerender } = render(<StepEnterOpinion />);
+    const preview = container.querySelector('polygon');
+
+    loaded.current = true;
+    rerender(<StepEnterOpinion />);
+
+    expect(container.querySelector('polygon')).toBe(preview);
+  });
+
   it('renders 3 number inputs', () => {
     render(<StepEnterOpinion />);
 

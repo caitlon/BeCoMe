@@ -21,9 +21,10 @@ test.afterAll(async () => {
   await app?.close();
 });
 
+/** Without the empty dots of the tour's last step, which end hidden. */
 const hiddenElements = (page: Page) =>
   page.locator('#root').evaluate((root) =>
-    [...root.querySelectorAll('*')]
+    [...root.querySelectorAll('*:not(div:empty)')]
       .filter((element) => Number(getComputedStyle(element).opacity) < 0.5)
       .map((element) => element.outerHTML.slice(0, 120)),
   );
@@ -66,6 +67,8 @@ test('Without the animations every page shows all it has', async ({ page }) => {
 });
 
 test('Without the animations the tour can be read to its end', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
   await page.route(ANIMATIONS, (route) => route.fulfill({ status: 404, contentType: 'text/html', body: 'Not found' }));
   await page.route('**/api/v1/**', (route) => route.fulfill({ json: [] }));
   await page.route('**/api/v1/auth/me', (route) =>
@@ -76,11 +79,21 @@ test('Without the animations the tour can be read to its end', async ({ page }) 
   await page.goto(`${app.origin}/onboarding`);
 
   const next = page.getByRole('button', { name: /^(Next|Let's Get Started|Get Started)$/i });
-  for (const step of ['Welcome to BeCoMe', 'Create a Project', 'Invite Experts', 'Enter Your Opinion', 'View Results']) {
+  for (const step of ['Welcome to BeCoMe', 'Create a Project', 'Invite Experts', 'Enter Your Opinion', 'View Results', 'Ask the assistant']) {
     await expect(page.getByRole('heading', { name: step })).toBeVisible();
     await expect.poll(() => hiddenElements(page), step).toEqual([]);
+    if (step === 'Enter Your Opinion') {
+      const shape = page.getByLabel('Triangle preview').locator('polygon');
+      const before = await shape.getAttribute('points');
+      await page.getByRole('spinbutton', { name: /upper/i }).fill('90');
+      await expect(shape).not.toHaveAttribute('points', before ?? '');
+      expect(await hiddenElements(page)).toEqual([]);
+    }
     await next.click();
   }
+  await expect(page.getByRole('heading', { name: "You're Ready!" })).toBeVisible();
+  await expect.poll(() => hiddenElements(page)).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('Animations that come late move nothing that is on the screen', async ({ page }) => {
@@ -108,6 +121,28 @@ test('Animations that come late move nothing that is on the screen', async ({ pa
   await page.getByRole('navigation', NAV).getByRole('link', { name: 'About' }).click();
   await standsStill(page, 'About BeCoMe');
   expect(await fadedIn(page)).toContain('About BeCoMe');
+});
+
+test('Animations that come before the chunk of a prerendered page leave its HTML alone', async ({ page }) => {
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route(/\/assets\/About-[^/]+\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  const arrived = page.waitForResponse(ANIMATIONS);
+
+  await openPage(page, `${app.origin}/about`);
+  const heading = await page.waitForSelector('h1');
+  await arrived;
+  await lookOn(page);
+  arrive();
+  await hydrated(page);
+
+  expect(await heading.evaluate((element) => element.isConnected)).toBe(true);
+  expect(await fadedIn(page)).toEqual([]);
 });
 
 test('With reduced motion a page fades in without moving', async ({ page }) => {

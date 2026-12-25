@@ -76,6 +76,24 @@ describe('Motion', () => {
     expect(screen.getByText('Second')).toHaveStyle({ opacity: 1 });
   });
 
+  it('fades in what opens and fades out what closes once the animations are there', async () => {
+    const page = (open: boolean) => (
+      <Motion><AnimatePresence>{open && <Block key="menu" name="Menu" />}</AnimatePresence><Loaded /></Motion>
+    );
+    const { rerender } = render(page(false));
+    act(() => chunk.arrive());
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('true'));
+
+    rerender(page(true));
+    const menu = screen.getByText('Menu');
+    expect(Number(menu.style.opacity)).toBeLessThan(0.5);
+    await waitFor(() => expect(menu).toHaveStyle({ opacity: 1 }));
+
+    rerender(page(false));
+    expect(menu).toBeInTheDocument();
+    await waitFor(() => expect(menu).not.toBeInTheDocument());
+  });
+
   it('shows what opens and takes away what closes when the animations do not come', async () => {
     const page = (open: boolean) => (
       <Motion><AnimatePresence>{open && <Block key="menu" name="Menu" />}</AnimatePresence><Loaded /></Motion>

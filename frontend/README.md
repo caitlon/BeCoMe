@@ -299,8 +299,8 @@ the heading and when the page answers. It runs by hand only, because the times d
 Animated elements are framer-motion's light `m` elements (`import { m as motion } from "framer-motion"`).
 What moves them is a chunk of its own (`src/lib/motion-features.ts`), which `<Motion>` in
 `src/components/Motion.tsx` asks for once the app runs, and no page waits for it. Until it has loaded,
-and for good when it does not, an element stands where its entrance ends, so nothing can stay hidden: the
-first page of a visit is shown at rest and the later ones play their entrances. Take `AnimatePresence` from
+and for good when it does not, an element stands where its entrance ends, so nothing can stay hidden: a
+page that is there before it is shown at rest, and the ones after it play their entrances. Take `AnimatePresence` from
 `@/components/Motion` too, which holds to the same rule. ESLint refuses the full `motion` element, which
 would put about 40 KB back into every first visit. `e2e/animations.spec.ts` looks at a build whose animations
 never come, come late, or meet a visitor who asked for reduced motion.
