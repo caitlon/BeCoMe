@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { Loader2, AlertTriangle, Camera, Trash2, Download } from "lucide-react";

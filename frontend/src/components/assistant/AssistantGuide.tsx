@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { Trans, useTranslation } from "react-i18next";
 import { ChevronRight, Sparkles } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";

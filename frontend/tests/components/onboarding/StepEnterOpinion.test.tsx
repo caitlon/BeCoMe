@@ -7,8 +7,8 @@ import { StepEnterOpinion } from '@/components/onboarding/StepEnterOpinion';
 // The shared mock drops `animate`, which is where the preview gets its points from.
 vi.mock('framer-motion', () => ({
   ...framerMotionMock,
-  motion: {
-    ...framerMotionMock.motion,
+  m: {
+    ...framerMotionMock.m,
     polygon: ({ animate }: { animate: { points: string } }) => <polygon points={animate.points} />,
   },
 }));

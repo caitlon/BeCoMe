@@ -4,8 +4,11 @@ import { render, framerMotionMock } from '@tests/utils';
 import { FuzzyTriangleSVG } from '@/components/visualizations/FuzzyTriangleSVG';
 
 const reduced = vi.hoisted(() => ({ current: false }));
+const loaded = vi.hoisted(() => ({ current: true }));
 
 vi.mock('framer-motion', () => ({ ...framerMotionMock, useReducedMotion: () => reduced.current }));
+
+vi.mock('@/components/Motion', () => ({ useMotionLoaded: () => loaded.current }));
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -14,6 +17,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   reduced.current = false;
+  loaded.current = true;
 });
 
 describe('FuzzyTriangleSVG', () => {
@@ -80,6 +84,17 @@ describe('FuzzyTriangleSVG', () => {
     // Points should have changed to second form
     const updatedPoints = animatedPolygon?.getAttribute('points');
     expect(updatedPoints).not.toBe(initialPoints);
+  });
+
+  it('keeps the first form while nothing can move the triangle to the next', () => {
+    loaded.current = false;
+    const { container } = render(<FuzzyTriangleSVG />);
+    const points = () => container.querySelector('polygon:not([stroke-dasharray])')?.getAttribute('points');
+    const initialPoints = points();
+
+    act(() => { vi.advanceTimersByTime(2100); });
+
+    expect(points()).toBe(initialPoints);
   });
 
   it('renders no pause button', () => {

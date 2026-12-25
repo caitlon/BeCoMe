@@ -11,6 +11,7 @@ afterAll(() => {
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { focusManager, onlineManager } from '@tanstack/react-query';
+import { domAnimation, LazyMotion } from 'framer-motion';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
 import { HttpError, NetworkError } from '@/lib/errors';
@@ -54,9 +55,9 @@ vi.mock('@/hooks/use-toast', () => ({
 }));
 
 /** Render Projects, wait for loading to finish, and switch to the Invitations tab. */
-async function openInvitationsTab() {
+async function openInvitationsTab(page = <Projects />) {
   const user = userEvent.setup();
-  render(<Projects />);
+  render(page);
   await waitFor(() => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
@@ -230,6 +231,8 @@ describe('Projects', () => {
   });
 
   describe('Fade-in', () => {
+    const animated = <LazyMotion features={domAnimation}><Projects /></LazyMotion>;
+
     afterEach(() => {
       vi.restoreAllMocks();
     });
@@ -254,7 +257,7 @@ describe('Projects', () => {
         ['First', 'Second', 'Third'].map((name, n) => createProjectWithRole({ id: `p${n}`, name }))
       );
 
-      render(<Projects />);
+      render(animated);
 
       const names = await screen.findAllByRole('link', { name: /First|Second|Third/ });
       expect(names).toHaveLength(3);
@@ -267,7 +270,7 @@ describe('Projects', () => {
         ['First', 'Second', 'Third'].map((name, n) => createInvitation({ id: `i${n}`, project_name: name }))
       );
 
-      await openInvitationsTab();
+      await openInvitationsTab(animated);
 
       const names = await screen.findAllByRole('heading', { name: /First|Second|Third/ });
       expect(names).toHaveLength(3);

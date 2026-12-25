@@ -4,20 +4,19 @@ import {
   useCallback,
   useEffect,
   useState,
-  type ComponentProps,
   type ComponentType,
   type ReactNode,
 } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { MotionConfig, PresenceContext } from "framer-motion";
 import { BrowserRouter, createRoutesFromElements, matchRoutes, Routes, Route, useLocation } from "react-router";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RouteAnnouncer } from "@/components/RouteAnnouncer";
 import { LanguageRetry } from "@/components/LanguageRetry";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { Entrances, Motion } from "@/components/Motion";
 import { PageLoader } from "@/components/PageLoader";
 import { isHydrating, isOverServerPage } from "@/lib/hydration";
 import { lazyPage, type LazyPage } from "@/lib/lazy-page";
@@ -67,18 +66,6 @@ function BoundaryMounted({ onMount }: { readonly onMount: () => void }) {
   return null;
 }
 
-type Presence = ComponentProps<typeof PresenceContext.Provider>["value"];
-
-/** What framer-motion would give a page under `<AnimatePresence>`: its entrances play. */
-const ENTERING: Presence = { id: "page", isPresent: true, register: () => () => {} };
-
-/**
- * The same with `initial={false}`: elements start where their entrance ends. `<AnimatePresence>`
- * itself would keep this for every later page too. It cannot be swapped for `null`, because
- * framer-motion calls other hooks without a presence.
- */
-const AT_REST: Presence = { ...ENTERING, initial: false };
-
 /**
  * The page and, beside it, the assistant's panel, which renders only after the page's boundary has
  * hydrated. The panel reads the session outside that boundary, and with such a reader React 19.3.1
@@ -98,12 +85,12 @@ function PageWithAssistant({ children }: { readonly children: ReactNode }) {
   }, []);
   return (
     <>
-      <PresenceContext.Provider value={atRest ? AT_REST : ENTERING}>
+      <Entrances atRest={atRest}>
         <Suspense fallback={<PageLoader />}>
           {children}
           <BoundaryMounted onMount={markPageReady} />
         </Suspense>
-      </PresenceContext.Provider>
+      </Entrances>
       <AssistantMount pageReady={pageReady} />
     </>
   );
@@ -153,7 +140,7 @@ interface AppWithRouterProps {
 /** The whole app below the theme provider, with the router supplied by the caller. */
 export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
   <ErrorBoundary>
-    <MotionConfig reducedMotion="user">
+    <Motion>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <TooltipProvider>
@@ -172,7 +159,7 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
           </TooltipProvider>
         </AuthProvider>
       </QueryClientProvider>
-    </MotionConfig>
+    </Motion>
   </ErrorBoundary>
 );
 

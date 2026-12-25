@@ -15,6 +15,7 @@ React frontend for BeCoMe (Best Compromise Mean), the system that aggregates exp
 - [Open tabs and deploys](#open-tabs-and-deploys)
 - [Assistant](#assistant)
 - [Size of the first visit](#size-of-the-first-visit)
+- [Animations](#animations)
 - [Server rendering](#server-rendering)
 - [Testing](#testing)
 
@@ -281,7 +282,7 @@ VITE_ASSISTANT_ENABLED=true npx playwright test e2e/assistant- --project=chromiu
 `npm run size` (`scripts/first-load.mjs`) prints the JavaScript a browser downloads to show the
 landing page, the sign-in form, the project list and a project to a first visitor, compressed with
 gzip. It counts the entry file, the page's own chunk and everything the two import. A chunk the app
-asks for by itself once it runs, such as the assistant's after a sign-in, is not
+asks for by itself once it runs, such as the animations or the assistant's after a sign-in, is not
 in the numbers: the page does not wait for it. The numbers come from a production build in memory,
 with error reporting and the assistant on.
 
@@ -293,13 +294,24 @@ with `npm run size -- --parts`. Lower the limit after a change that makes the pa
 local build behind nginx, on a slow connection in both languages, and prints when a visitor can read
 the heading and when the page answers. It runs by hand only, because the times depend on the machine.
 
+## Animations
+
+Animated elements are framer-motion's light `m` elements (`import { m as motion } from "framer-motion"`).
+What moves them is a chunk of its own (`src/lib/motion-features.ts`), which `<Motion>` in
+`src/components/Motion.tsx` asks for once the app runs, and no page waits for it. Until it has loaded,
+and for good when it does not, an element stands where its entrance ends, so nothing can stay hidden: the
+first page of a visit is shown at rest and the later ones play their entrances. Take `AnimatePresence` from
+`@/components/Motion` too, which holds to the same rule. ESLint refuses the full `motion` element, which
+would put about 40 KB back into every first visit. `e2e/animations.spec.ts` looks at a build whose animations
+never come, come late, or meet a visitor who asked for reduced motion.
+
 ## Server rendering
 
 A prerendered page is written at rest: its elements stand where their entrance animation ends
-(`AT_REST` in `src/App.tsx`), so the text can be read as soon as the HTML is there. The app starts the
+(`<Entrances atRest>` in `src/App.tsx`), so the text can be read as soon as the HTML is there. The app starts the
 same way over such a page, whether it hydrates it or replaces it (Czech, the 404 page). Before it replaces
 a page that the visitor can already read, `mountApp` loads the chunk of the page that takes its place, so
-the two change in one frame. The pages a person goes to afterwards play their entrances, and so does a page behind a login. `scripts/prerender.mjs`
+the two change in one frame. The pages a person goes to afterwards play their entrances. `scripts/prerender.mjs`
 fails the build on an element whose `style` has an opacity below one half, and `e2e/prerendered-page.spec.ts` looks
 at the pages in a browser.
 

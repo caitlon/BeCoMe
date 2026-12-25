@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { PenLine } from "lucide-react";
+import { useMotionLoaded } from "@/components/Motion";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -32,6 +33,9 @@ export function StepEnterOpinion() {
   const lowerX = scaleToX(lowerNum, SCALE);
   const peakX = scaleToX(peakNum, SCALE);
   const upperX = scaleToX(upperNum, SCALE);
+
+  const points = trianglePoints(lowerNum, peakNum, upperNum, 100, 25, SCALE);
+  const canMove = useMotionLoaded();
 
   const fields = [
     { name: "lower", value: lower, onChange: setLower },
@@ -138,10 +142,12 @@ export function StepEnterOpinion() {
                   <>
                     {/* Triangle */}
                     <motion.polygon
+                      // An element that cannot move keeps its first shape, so each shape gets its own.
+                      key={canMove ? undefined : points}
                       initial={{ opacity: 0 }}
                       animate={{
                         opacity: 1,
-                        points: trianglePoints(lowerNum, peakNum, upperNum, 100, 25, SCALE),
+                        points,
                       }}
                       transition={{ duration: 0.3 }}
                       fill="currentColor"

@@ -1,6 +1,7 @@
-import { motion, useReducedMotion } from "framer-motion";
+import { m as motion, useReducedMotion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useMotionLoaded } from "@/components/Motion";
 
 const triangleForms = [
   { points: "60,160 180,60 300,160", peak: { cx: 180, cy: 60 } },
@@ -16,16 +17,17 @@ const smoothTransition = {
 export function FuzzyTriangleSVG() {
   const { t } = useTranslation();
   const prefersReducedMotion = useReducedMotion();
+  const canMove = useMotionLoaded() && !prefersReducedMotion;
   const [currentForm, setCurrentForm] = useState(0);
 
   useEffect(() => {
-    if (prefersReducedMotion) return;
+    if (!canMove) return;
 
     const interval = setInterval(() => {
       setCurrentForm(prev => (prev + 1) % triangleForms.length);
     }, 2000);
     return () => clearInterval(interval);
-  }, [prefersReducedMotion]);
+  }, [canMove]);
 
   const current = triangleForms[currentForm];
 
