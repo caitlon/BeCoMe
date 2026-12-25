@@ -239,4 +239,5 @@ export interface AssistantChatResponse {
   checks: AnswerChecks;
   usage?: TurnUsage | null;
   timing?: TurnTiming | null;
+  digital_source_type?: string;
 }

@@ -74,6 +74,7 @@ from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, captured_lo
 
 CHAT = "/api/v1/assistant/chat"
 STREAM = "/api/v1/assistant/chat/stream"
+AI_SOURCE_TYPE = "http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
 UNAVAILABLE_BODY = {"detail": "The assistant is temporarily unavailable"}
 BUSY_BODY = {**UNAVAILABLE_BODY, "code": "assistant_busy"}
 # A database URL for a port nothing listens on: the connection is refused at once.
@@ -578,6 +579,7 @@ class TestModes:
                 "llm_calls": 1,
                 "complete": True,
             },
+            "digital_source_type": AI_SOURCE_TYPE,
         }
 
     def test_the_default_mode_is_the_workflow(self, assistant_settings, client, monkeypatch):
@@ -4055,6 +4057,101 @@ class TestFirstByteLimit:
 def _event_blocks(body: str) -> list[str]:
     """Split a server-sent-event body into its blocks, each without the blank line."""
     return [block for block in body.split("\n\n") if block]
+
+
+class TestAnswerMark:
+    """What the model wrote is marked as written by an AI, and nothing else is."""
+
+    @pytest.mark.parametrize("mode", _ALL_MODES)
+    def test_the_done_event_carries_the_mark(self, assistant_settings, client, configure, mode):
+        """
+        GIVEN the assistant in the given mode
+        WHEN a question is posted to the stream route
+        THEN the done event carries the mark and no token event does
+        """
+        # GIVEN
+        configure(ASSISTANT_MODE=mode)
+        token = register_and_login(client, f"mark-{mode}@example.com")
+        _use_model(client, _scripted("A fuzzy compromise."))
+
+        # WHEN
+        response = client.post(STREAM, json={"message": "hi"}, headers=auth_header(token))
+
+        # THEN
+        events = _events(response.text)
+        assert events[-1][0] == "done"
+        assert events[-1][1]["digital_source_type"] == AI_SOURCE_TYPE
+        assert all("digital_source_type" not in payload for _, payload in events[:-1])
+
+    def test_the_error_event_carries_no_mark(self, assistant_settings, client):
+        """
+        GIVEN a model that dies after its first piece
+        WHEN the question is posted to the stream route
+        THEN the stream ends in an error event, and no event carries the mark
+        """
+        # GIVEN
+        token = register_and_login(client, "mark-error@example.com")
+        model = ScriptedToolCallingModel(
+            responses=[AIMessage(content="One two three.")], fail_after_chunks=1
+        )
+        _use_model(client, model)
+
+        # WHEN
+        response = client.post(STREAM, json={"message": "hi"}, headers=auth_header(token))
+
+        # THEN
+        assert _events(response.text)[-1][0] == "error"
+        assert "digital_source_type" not in response.text
+
+    @pytest.mark.parametrize("route", [CHAT, STREAM], ids=["chat", "stream"])
+    @pytest.mark.parametrize(
+        ("body", "status_code"),
+        [
+            ({"message": "hi", "project_id": str(uuid4())}, 404),
+            ({"message": ""}, 422),
+            ({"message": "hi"}, 503),
+        ],
+        ids=["unknown project", "empty message", "model server down"],
+    )
+    def test_a_refusal_carries_no_mark(self, assistant_settings, client, route, body, status_code):
+        """
+        GIVEN a request that is refused before the model has written anything
+        WHEN it is posted to either route
+        THEN the refusal carries no mark
+        """
+        # GIVEN
+        token = register_and_login(client, "mark-refused@example.com")
+
+        # WHEN
+        response = client.post(route, json=body, headers=auth_header(token))
+
+        # THEN
+        if route == STREAM and status_code == 503:
+            # The stream is open before the model is called, so this failure is an event.
+            assert _events(response.text)[-1][0] == "error"
+        else:
+            assert response.status_code == status_code
+        assert "digital_source_type" not in response.text
+
+    @pytest.mark.parametrize("route", [CHAT, STREAM], ids=["chat", "stream"])
+    def test_a_spent_budget_carries_no_mark(self, assistant_settings, client, configure, route):
+        """
+        GIVEN a budget of one message per hour, already spent
+        WHEN another message is posted to either route
+        THEN the 429 carries no mark
+        """
+        # GIVEN
+        configure(ASSISTANT_RATE_LIMIT_PER_HOUR="1")
+        token = register_and_login(client, "mark-budget@example.com")
+        _use_model(client, _scripted("first", "second"))
+        client.post(CHAT, json={"message": "one"}, headers=auth_header(token))
+
+        # WHEN
+        response = client.post(route, json={"message": "two"}, headers=auth_header(token))
+
+        # THEN
+        assert response.status_code == 429
+        assert "digital_source_type" not in response.text
 
 
 class TestStreamHeartbeat:
