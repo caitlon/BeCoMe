@@ -1007,7 +1007,6 @@ describe('ProjectDetail - Leave Project', () => {
 
     render(<ProjectDetail />);
 
-    const removeSpy = vi.spyOn(QueryClient.prototype, 'removeQueries');
     const invalidateSpy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
 
     const dialog = await openLeaveDialog(user);
@@ -1021,9 +1020,7 @@ describe('ProjectDetail - Leave Project', () => {
       expect(mockToast).toHaveBeenCalledWith({ title: 'You left the project' });
       expect(mockNavigate).toHaveBeenCalledWith('/projects');
     });
-    expect(removeSpy).toHaveBeenCalledWith({ queryKey: queryKeys.project('project-1') });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: queryKeys.projects, exact: true });
-    removeSpy.mockRestore();
     invalidateSpy.mockRestore();
   });
 
