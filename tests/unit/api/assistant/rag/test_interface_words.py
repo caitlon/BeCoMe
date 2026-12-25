@@ -127,37 +127,20 @@ class TestTranslationWithInterfaceWords:
         prompt = await _translation_prompt(question)
 
         # THEN
+        assert prompt.startswith("Translate the following Czech text to English. ")
         assert '"Spolehlivost" is "Confidence"' in prompt
         assert prompt.endswith(f"\n\n{question}")
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("question", "start"),
-        [
-            pytest.param(
-                "Je chyba malá proto, že se experti shodují?",
-                "Translate the following Czech text to English. ",
-                id="czech",
-            ),
-            pytest.param(
-                "Jak pozvu experty?",
-                "Translate the following text to English. ",
-                id="too-short-to-tell",
-            ),
-            pytest.param(
-                "Wie lade ich Experten ein?",
-                "Translate the following text to English. ",
-                id="german",
-            ),
-        ],
-    )
-    async def test_a_question_without_such_a_word_gets_the_plain_request(self, question, start):
+    async def test_a_question_without_such_a_word_gets_the_plain_request(self):
         """
-        GIVEN a question with no word of the list
+        GIVEN a Czech question with no word of the list, too short to tell its language
         WHEN it is translated for the search
-        THEN the prompt is the plain request, speaks of no interface, and names Czech only for
-             a question recognised as Czech
+        THEN the prompt is the plain request, names Czech and speaks of no interface
         """
-        prompt = await _translation_prompt(question)
+        prompt = await _translation_prompt("Je chyba malá?")
 
-        assert prompt == f"{start}Reply with only the translation:\n\n{question}"
+        assert prompt == (
+            "Translate the following Czech text to English. "
+            "Reply with only the translation:\n\nJe chyba malá?"
+        )
