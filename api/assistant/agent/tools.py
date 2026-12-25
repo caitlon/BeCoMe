@@ -222,6 +222,9 @@ def project_list_copies(projects: Sequence[ProjectBrief]) -> list[str]:
 
 _OPINIONS_ORDER = "The opinions are listed by centroid, from the lowest to the highest."
 _OPINION_COUNT_PREFIX = "Number of opinions: "
+_SOME_MISSING = (
+    "Some experts' opinions are not in this list, so the whole group can look different."
+)
 _OPINION_VALUES_TEMPLATE = "lower={}, peak={}, upper={}, centroid={}"
 
 
@@ -274,7 +277,12 @@ def _spread(opinions: Sequence[OpinionView], scale_width: float | None) -> tuple
     return describe_spread([opinion.centroid for opinion in opinions], scale_width)
 
 
-def render_opinions(opinions: Sequence[OpinionView], scale_width: float | None = None) -> str:
+def render_opinions(
+    opinions: Sequence[OpinionView],
+    scale_width: float | None = None,
+    *,
+    some_missing: bool = False,
+) -> str:
     """Render a project's expert opinions as a data block.
 
     The block says the order of the rows, then has a count line, a line on how the opinions
@@ -286,6 +294,8 @@ def render_opinions(opinions: Sequence[OpinionView], scale_width: float | None =
         :func:`sort_opinions_by_centroid`.
     :param scale_width: The width of the project's scale. Without it the block leaves out how
         the opinions lie on the scale.
+    :param some_missing: Whether the result counts experts whose opinions are not in the list,
+        because they keep them from the assistant. The line on the spread then says so.
     :return: The block.
     """
     lines = [_OPINIONS_ORDER]
@@ -297,7 +307,7 @@ def render_opinions(opinions: Sequence[OpinionView], scale_width: float | None =
     lines.append(f"{_OPINION_COUNT_PREFIX}{len(opinions)}")
     spread, _ = _spread(opinions, scale_width)
     if spread:
-        lines.append(spread)
+        lines.append(f"{spread} {_SOME_MISSING}" if some_missing else spread)
     for opinion in _shown_opinions(opinions):
         values = _OPINION_VALUES_TEMPLATE.format(
             format_number(opinion.lower_bound),

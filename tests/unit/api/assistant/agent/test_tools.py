@@ -981,6 +981,22 @@ class TestRenderOpinions:
         ]
         assert [*lines[:4], *lines[5:]] == render_opinions(opinions).splitlines()
 
+    def test_says_that_the_spread_leaves_out_the_opinions_that_are_missing(self):
+        """
+        GIVEN a list that lacks the opinions some experts keep from the assistant
+        WHEN it is rendered with and without the width of the scale
+        THEN the line on the spread ends by saying so, and no other line changes
+        """
+        opinions = [_at("Low", 20.0), _at("High", 50.0)]
+        note = (
+            " Some experts' opinions are not in this list, so the whole group can look different."
+        )
+
+        lines = render_opinions(opinions, 100.0, some_missing=True).splitlines()
+
+        assert lines[3] == render_opinions(opinions, 100.0).splitlines()[3] + note
+        assert render_opinions(opinions, some_missing=True) == render_opinions(opinions)
+
     def test_cuts_a_name_to_sixty_characters(self):
         """
         GIVEN an opinion with a very long name

@@ -15,7 +15,7 @@ from api.assistant.agent.prompt import format_number
 #: A gap is worth naming from this share of the scale width on. Below it a close panel with
 #: one opinion slightly aside would read as two groups.
 STANDOUT_SHARE = 0.15
-#: How many times wider than the widest of the other gaps a gap that stands out is.
+#: How many times wider than every gap that does not stand out a gap that does is.
 STANDOUT_RATIO = 2
 
 
@@ -82,7 +82,8 @@ def describe_spread(centroids: Sequence[float], scale_width: float) -> tuple[str
     """
     if len(centroids) < 2:
         return "", []
-    gaps = [after - before for before, after in pairwise(centroids)]
+    # A centroid is a third of a sum, so a gap of exactly 15 can come out as 14.999999999999998.
+    gaps = [round(after - before, 6) for before, after in pairwise(centroids)]
     if cuts := _standing_out(gaps, scale_width):
         return _groups(centroids, cuts)
     span = centroids[-1] - centroids[0]
@@ -95,7 +96,7 @@ def describe_spread(centroids: Sequence[float], scale_width: float) -> tuple[str
     low, high = format_number(centroids[0]), format_number(centroids[-1])
     text = (
         f"The {count} opinions lie from {low} to {high}, which is {share} % of the scale width. "
-        "They do not fall into separate groups: no gap between neighbours stands out "
-        f"(the widest is {widest})."
+        f"No gap between neighbours stands out from the others (the widest is {widest}), "
+        "so no separate groups can be named."
     )
     return text, [count, low, high, share, widest]

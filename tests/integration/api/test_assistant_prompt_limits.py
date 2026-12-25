@@ -124,7 +124,7 @@ class _WorstCaseClient:
             arithmetic_mean=number,
             median=number,
             max_error=_WIDEST_NUMBER,
-            num_experts=_OPINIONS,
+            num_experts=_OPINIONS + 1,
             agreement_level="y" * 60,
             likert_value=5,
             likert_decision="z" * 60,
@@ -132,7 +132,11 @@ class _WorstCaseClient:
         )
 
     async def get_opinions(self, project_id: str) -> list[OpinionView]:
-        """Return more opinions than a block shows, each with the longest name and position."""
+        """Return more opinions than a block shows, each with the longest name and position.
+
+        Their centroids lie in seven groups, as many as gaps of 15 percent of the scale allow,
+        which gives the longest line on how the opinions lie.
+        """
         return [
             OpinionView(
                 expert_name=f"{index:02d}" + _LONGEST_PERSON_NAME[2:],
@@ -140,7 +144,7 @@ class _WorstCaseClient:
                 lower_bound=_WIDEST_NUMBER,
                 peak=_WIDEST_NUMBER,
                 upper_bound=_WIDEST_NUMBER,
-                centroid=_WIDEST_NUMBER,
+                centroid=_WIDEST_NUMBER * (1 - 0.33 * (index // 8)),
             )
             for index in range(_OPINIONS)
         ]
@@ -256,11 +260,13 @@ class TestPromptAtTheInputLimits:
         assert len(sent[1:-1]) in kept_entries
         assert not sent[1:-1] or isinstance(sent[1], HumanMessage)
         assert "the last 25 are the highest. Left out between them: 6." in last
+        assert "The opinions fall into 7 groups: 8 from " in last
+        assert "Some experts' opinions are not in this list" in last
         assert all(chunk.chunk_text in last for chunk in chunks)
         description = next(line for line in last.splitlines() if line.startswith("Description: "))
         assert len(description) > 1000
         prompt = "".join(entry.text for entry in sent)
-        # Without its history the worst case measures 23,095 characters (about 29,000 with a
+        # Without its history the worst case measures 24,095 characters (about 30,000 with a
         # full history budget). The floor leaves room for edits to the system prompt; the
         # smaller parts have their own asserts above.
         history_sent = sum(len(entry.text) for entry in sent[1:-1])

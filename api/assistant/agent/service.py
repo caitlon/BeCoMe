@@ -906,7 +906,10 @@ class AssistantService:
                 project_blocks.append(render_context_block([], result, scale_width))
                 ctx.data_values.extend(result_values(result, scale_width))
             if opinions:
-                project_blocks.append(render_opinions(opinions, scale_width))
+                some_missing = result is not None and len(opinions) < result.num_experts
+                project_blocks.append(
+                    render_opinions(opinions, scale_width, some_missing=some_missing)
+                )
                 ctx.data_values.extend(opinion_values(opinions, scale_width))
                 ctx.expert_name_copies.extend(opinion_copies(opinions))
             ctx.tool_outputs.extend(project_blocks)

@@ -25,15 +25,15 @@ class TestDescribeSpread:
                 CLOSE,
                 100.0,
                 "The 7 opinions lie from 48.00 to 53.00, which is 5.00 % of the scale width. "
-                "They do not fall into separate groups: no gap between neighbours stands out "
-                "(the widest is 1.00).",
+                "No gap between neighbours stands out from the others (the widest is 1.00), so no "
+                "separate groups can be named.",
             ),
             (
                 EVEN,
                 100.0,
                 "The 7 opinions lie from 10.00 to 90.00, which is 80.00 % of the scale width. "
-                "They do not fall into separate groups: no gap between neighbours stands out "
-                "(the widest is 16.00).",
+                "No gap between neighbours stands out from the others (the widest is 16.00), so no "
+                "separate groups can be named.",
             ),
             (
                 TWO_GROUPS,
@@ -72,7 +72,7 @@ class TestDescribeSpread:
         """
         GIVEN the centroids of a project, sorted
         WHEN their spread is described
-        THEN the sentences name the groups, or say that there are none and how far they reach
+        THEN the sentences name the groups, or say that none can be named and how far they reach
         """
         assert describe_spread(centroids, width)[0] == text
 
@@ -89,6 +89,7 @@ class TestDescribeSpread:
         ("centroids", "grouped"),
         [
             ([10.0, 11.0, 26.0, 27.0], True),
+            ([4 / 3, 4 / 3, 49 / 3, 49 / 3], True),
             ([10.0, 11.0, 25.75, 26.75], False),
             ([10.0, 20.0, 40.0, 50.0], True),
             ([10.0, 20.25, 40.25, 50.0], False),
@@ -99,6 +100,7 @@ class TestDescribeSpread:
         ],
         ids=[
             "at-the-share",
+            "at-the-share-in-thirds",
             "below-the-share",
             "at-twice",
             "below-twice",
@@ -123,9 +125,9 @@ class TestDescribeSpread:
         """
         GIVEN a list that falls into two groups on a scale 100 wide
         WHEN the scale is 1000 wide
-        THEN the list has no groups
+        THEN no groups are named
         """
-        assert "do not fall" in describe_spread(TWO_GROUPS, 1000.0)[0]
+        assert "no separate groups can be named" in describe_spread(TWO_GROUPS, 1000.0)[0]
 
 
 class TestSpreadValues:
@@ -140,8 +142,9 @@ class TestSpreadValues:
             (ONE_ASIDE, 100.0),
             (THREE_GROUPS, 200.0),
             ([180.0, 310.0], 500.0),
+            ([-40.0, -39.0, -5.5, -5.0], 100.0),
         ],
-        ids=["close", "even", "two", "one-aside", "three", "two-experts"],
+        ids=["close", "even", "two", "one-aside", "three", "two-experts", "below-zero"],
     )
     def test_lists_exactly_the_numbers_of_the_text(self, centroids, width):
         """
@@ -152,7 +155,7 @@ class TestSpreadValues:
         text, values = describe_spread(centroids, width)
 
         assert values
-        assert set(values) == set(re.findall(r"\d+(?:\.\d+)?", text))
+        assert set(values) == set(re.findall(r"-?\d+(?:\.\d+)?", text))
 
     def test_an_answer_may_repeat_the_text_but_not_invent_a_gap(self):
         """
