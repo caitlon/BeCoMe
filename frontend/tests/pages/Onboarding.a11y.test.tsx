@@ -16,8 +16,6 @@ vi.mock('react-router', async () => {
   };
 });
 
-vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
-
 vi.mock('framer-motion', () => framerMotionMock);
 
 describe('Onboarding - Accessibility', () => {

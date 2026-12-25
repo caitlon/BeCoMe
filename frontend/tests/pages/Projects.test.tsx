@@ -47,9 +47,6 @@ vi.mock('@/lib/api', () => ({
   },
 }));
 
-// Mock useAuth
-vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
-
 // Mock useToast
 const mockToast = vi.fn();
 vi.mock('@/hooks/use-toast', () => ({

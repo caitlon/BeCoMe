@@ -30,7 +30,7 @@ import {
 } from '@tests/factories/project';
 
 // Use vi.hoisted for mock variables
-const { mockApi, mockToast, mockUser, mockNavigate, mockDownloadBlob } = vi.hoisted(() => ({
+const { mockApi, mockToast, mockNavigate, mockDownloadBlob } = vi.hoisted(() => ({
   mockApi: {
     getProject: vi.fn(),
     getOpinions: vi.fn(),
@@ -48,14 +48,6 @@ const { mockApi, mockToast, mockUser, mockNavigate, mockDownloadBlob } = vi.hois
   },
   mockToast: vi.fn(),
   mockDownloadBlob: vi.fn(),
-  mockUser: {
-    id: 'user-1',
-    email: 'john@example.com',
-    first_name: 'John',
-    last_name: 'Doe',
-    photo_url: null,
-    assistant_objection: false,
-  },
   mockNavigate: vi.fn(),
 }));
 
@@ -91,7 +83,9 @@ vi.mock('@/lib/download', () => ({
 }));
 
 // Mock useAuth
-vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock(mockUser));
+vi.mock('@/contexts/AuthContext', async () =>
+  (await import('@tests/utils')).authenticatedAuthMock((await import('@tests/factories/user')).createUser({ id: 'user-1' }))
+);
 
 // Drive the responsive layout deterministically. The page renders a single
 // layout for the active breakpoint, so tests choose desktop (grid + collapsible

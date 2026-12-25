@@ -9,8 +9,6 @@ vi.mock('react-router', async () => {
   return { ...actual, useNavigate: () => vi.fn() };
 });
 
-vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
-
 vi.mock('framer-motion', () => framerMotionMock);
 
 // `fails` makes the import of the guide module fail the way a stale hashed chunk does after a

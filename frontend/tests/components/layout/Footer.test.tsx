@@ -3,7 +3,6 @@ import { screen } from '@testing-library/react';
 import { render, authenticatedAuthMock, unauthenticatedAuthMock } from '@tests/utils';
 import { Footer } from '@/components/layout/Footer';
 import * as AuthContext from '@/contexts/AuthContext';
-import { createUser } from '@tests/factories/user';
 
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: vi.fn() }));
 
@@ -63,7 +62,7 @@ describe('Footer', () => {
   });
 
   it('offers the way to the projects, not sign-in, to a signed-in user', () => {
-    vi.mocked(AuthContext.useAuth).mockReturnValue(authenticatedAuthMock(createUser({ id: '1' })).useAuth());
+    vi.mocked(AuthContext.useAuth).mockReturnValue(authenticatedAuthMock().useAuth());
     render(<Footer />);
 
     expect(screen.getByRole('link', { name: /go to projects/i })).toHaveAttribute('href', '/projects');

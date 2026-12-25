@@ -27,7 +27,13 @@ const CURRENT_USER_ID = 'owner-1';
 const PASSWORD = 'my-password'; // pragma: allowlist secret
 
 function ownedProject(overrides: Partial<ProjectWithRole> = {}): ProjectWithRole {
-  return createProjectWithRole({ id: 'proj-1', name: 'Owned Project', admin_id: CURRENT_USER_ID, ...overrides });
+  return createProjectWithRole({
+    id: 'proj-1',
+    name: 'Owned Project',
+    admin_id: CURRENT_USER_ID,
+    member_count: 2,
+    ...overrides,
+  });
 }
 
 function member(overrides: Partial<Member> = {}): Member {
