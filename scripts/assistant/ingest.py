@@ -6,7 +6,7 @@ locations, then builds exactly one collection per invocation - run it once per
 chunker/context/wave variant the retrieval experiments want to compare.
 
     uv run python scripts/assistant/ingest.py \\
-        --name docs_markdown_headers_500_o10_captions_bge_m3 --strategy markdown_headers \\
+        --name docs_markdown_headers_500_o10_captions_bge_m3 \\
         --size 500 --overlap-pct 10 --context captions
 
 Needs the "assistant" extra (uv sync --extra assistant) and the embedding endpoint the
@@ -39,12 +39,6 @@ def _parse_args() -> argparse.Namespace:
     """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--name", required=True, help="Collection table name, e.g. docs_default")
-    parser.add_argument(
-        "--strategy",
-        required=True,
-        choices=["fixed", "recursive", "markdown_headers", "sentences", "semantic", "parent_child"],
-        help="Chunking strategy",
-    )
     parser.add_argument("--size", type=int, default=500, help="Target chunk size in characters")
     parser.add_argument(
         "--overlap-pct", type=int, default=10, help="Chunk overlap, as a percentage of size"
@@ -79,7 +73,7 @@ def _build_spec(args: argparse.Namespace) -> CollectionSpec:
     """
     return CollectionSpec(
         name=args.name,
-        chunker=ChunkerConfig(strategy=args.strategy, size=args.size, overlap_pct=args.overlap_pct),
+        chunker=ChunkerConfig(size=args.size, overlap_pct=args.overlap_pct),
         context=args.context,
         wave=args.wave,
         accepted_flagged=frozenset(key.strip().lower() for key in args.accept_flagged),

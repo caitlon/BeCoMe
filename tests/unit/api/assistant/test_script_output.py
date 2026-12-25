@@ -117,15 +117,11 @@ def _run(
     [
         (
             "ingest.py",
-            ["--name", "docs_x", "--strategy", "fixed"],
+            ["--name", "docs_x"],
             "api.assistant.rag.pipeline.build_collection",
         ),
         ("eval_retrieval.py", ["--collection", "docs_x"], "api.assistant.rag.store.make_engine"),
-        (
-            "captions.py",
-            ["missing", "--strategy", "fixed"],
-            "api.assistant.rag.pipeline.load_corpus",
-        ),
+        ("captions.py", ["missing"], "api.assistant.rag.pipeline.load_corpus"),
         ("seed_eval_fixtures.py", ["--password", "x"], "api.db.engine.create_db_and_tables"),
     ],
 )
@@ -172,8 +168,6 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
         "ingest.py",
         "--name",
         "docs_x",
-        "--strategy",
-        "fixed",
         patched="api.assistant.rag.pipeline.build_collection",
         stand_in="build",
     )
@@ -187,12 +181,12 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
     [
         (
             "ingest.py",
-            ["--name", "docs_x", "--strategy", "fixed", "--context", "captions"],
+            ["--name", "docs_x", "--context", "captions"],
             "SetupError: no captions file configured: set ASSISTANT_CAPTIONS_FILE",
         ),
         (
             "ingest.py",
-            ["--name", "Not-A-Name", "--strategy", "fixed"],
+            ["--name", "Not-A-Name"],
             "SetupError: collection name 'Not-A-Name' is not a plain identifier",
         ),
         (
@@ -212,16 +206,13 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
         ),
         (
             "captions.py",
-            ["missing", "--strategy", "recursive", "--overlap-pct", "200"],
+            ["missing", "--overlap-pct", "200"],
             "SetupError: no chunk of 500 characters with an overlap of 200 percent",
         ),
-        *(
-            (
-                "captions.py",
-                ["missing", "--strategy", strategy, "--size", "0"],
-                "SetupError: no chunk of 0 characters",
-            )
-            for strategy in ("fixed", "parent_child")
+        (
+            "captions.py",
+            ["missing", "--size", "0"],
+            "SetupError: no chunk of 0 characters",
         ),
         (
             "eval_retrieval.py",
@@ -230,12 +221,12 @@ def test_a_finished_build_prints_what_it_printed_before(tmp_path):
         ),
         (
             "captions.py",
-            ["missing", "--strategy", "fixed", "--out", "."],
+            ["missing", "--out", "."],
             "SetupError: --out is a folder, not a file: .",
         ),
         (
             "captions.py",
-            ["missing", "--strategy", "fixed", "--out", "nowhere/batch.json"],
+            ["missing", "--out", "nowhere/batch.json"],
             "MissingFileError: the folder of --out does not exist: nowhere/batch.json",
         ),
     ],
@@ -281,8 +272,6 @@ def test_a_captions_file_that_cannot_be_read_is_not_a_first_run(tmp_path, conten
         tmp_path,
         "captions.py",
         "missing",
-        "--strategy",
-        "fixed",
         ASSISTANT_CAPTIONS_FILE=str(path),
     )
 
