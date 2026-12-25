@@ -4,6 +4,7 @@ import { promisify } from 'node:util';
 import { StrictMode } from 'react';
 import { render, waitFor, act } from '@testing-library/react';
 import { vi } from 'vitest';
+import { deferred as settledByTest, type Deferred } from '@tests/support/deferred';
 
 const execFileAsync = promisify(execFile);
 const frontendDir = path.resolve(import.meta.dirname, '../..');
@@ -32,22 +33,13 @@ export async function renderServerPages(assistant: boolean): Promise<ServerPages
   return JSON.parse(stdout) as ServerPages;
 }
 
-export interface Probe {
-  readonly promise: Promise<unknown>;
-  readonly resolve: (value: unknown) => void;
-  readonly reject: (error: unknown) => void;
-}
+export type Probe = Deferred<unknown>;
 
 /** A promise settled from outside, standing in for the session probe or a page chunk. */
 export function deferred(): Probe {
-  let resolve!: (value: unknown) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<unknown>((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  promise.catch(() => {});
-  return { promise, resolve, reject };
+  const probe = settledByTest<unknown>();
+  probe.promise.catch(() => {});
+  return probe;
 }
 
 export interface HydrationOptions {
