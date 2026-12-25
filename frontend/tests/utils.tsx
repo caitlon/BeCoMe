@@ -117,7 +117,7 @@ const makeMotionVoidComponent = (Tag: keyof React.JSX.IntrinsicElements) => {
 };
 
 export const framerMotionMock = {
-  motion: {
+  m: {
     div: makeMotionComponent('div'),
     section: makeMotionComponent('section'),
     nav: makeMotionComponent('nav'),
@@ -130,6 +130,7 @@ export const framerMotionMock = {
     line: makeMotionVoidComponent('line'),
   },
   AnimatePresence: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
+  LazyMotion: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
   MotionConfig: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
   PresenceContext: createContext(null),
   useReducedMotion: () => false,

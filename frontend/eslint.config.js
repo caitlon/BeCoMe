@@ -51,6 +51,27 @@ export default tseslint.config(
       "jsx-a11y-x/heading-has-content": "off",
     },
   },
+  // The full elements of framer-motion hold all of its animations, 41 KB after gzip, and one import
+  // brings them back into what every page waits for
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/components/Motion.tsx", "src/lib/motion-features.ts"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            {
+              name: "framer-motion",
+              importNames: ["motion", "AnimatePresence", "domAnimation", "domMax", "default"],
+              message: "Use `m as motion` from framer-motion, and AnimatePresence from @/components/Motion.",
+            },
+          ],
+          patterns: [{ group: ["framer-motion/*"], message: "Import from framer-motion." }],
+        },
+      ],
+    },
+  },
   // Context providers co-export hooks by design
   {
     files: ["src/contexts/**/*.{ts,tsx}", "src/components/ThemeProvider.tsx"],

@@ -1,4 +1,4 @@
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { UserPlus, Mail, Send } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";

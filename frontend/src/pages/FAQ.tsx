@@ -1,6 +1,6 @@
 import "@/i18n/english/faq";
 import { Link } from "react-router";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import {
   BookOpen,

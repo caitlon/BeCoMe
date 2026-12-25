@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
@@ -7,13 +7,42 @@ import { StepEnterOpinion } from '@/components/onboarding/StepEnterOpinion';
 // The shared mock drops `animate`, which is where the preview gets its points from.
 vi.mock('framer-motion', () => ({
   ...framerMotionMock,
-  motion: {
-    ...framerMotionMock.motion,
-    polygon: ({ animate }: { animate: { points: string } }) => <polygon points={animate.points} />,
+  m: {
+    ...framerMotionMock.m,
+    polygon: ({ initial, animate }: { initial: unknown; animate: { points: string } }) => (
+      <polygon points={animate.points} data-initial={JSON.stringify(initial)} />
+    ),
   },
 }));
+const loaded = vi.hoisted(() => ({ current: true }));
+vi.mock('@/components/Motion', () => ({ useMotionLoaded: () => loaded.current }));
+
+afterEach(() => {
+  loaded.current = true;
+});
 
 describe('StepEnterOpinion', () => {
+  it('does not draw the preview anew when the animations come', () => {
+    loaded.current = false;
+    const { container, rerender } = render(<StepEnterOpinion />);
+    const preview = container.querySelector('polygon');
+
+    loaded.current = true;
+    rerender(<StepEnterOpinion />);
+
+    expect(container.querySelector('polygon')).toBe(preview);
+  });
+
+  it.each([
+    [true, '{"opacity":0}'],
+    [false, 'false'],
+  ])('fades the preview in only when it can move: %s', (canMove, initial) => {
+    loaded.current = canMove;
+    const { container } = render(<StepEnterOpinion />);
+
+    expect(container.querySelector('polygon')).toHaveAttribute('data-initial', initial);
+  });
+
   it('renders 3 number inputs', () => {
     render(<StepEnterOpinion />);
 

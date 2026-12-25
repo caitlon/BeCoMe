@@ -8,8 +8,9 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useState, useEffect, useRef } from "react";
 import { Menu, X, ChevronDown, User, LogOut } from "lucide-react";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
+import { AnimatePresence } from "@/components/Motion";
 import { cn } from "@/lib/utils";
-import { motion, AnimatePresence } from "framer-motion";
+import { m as motion } from "framer-motion";
 import {
   DropdownMenu,
   DropdownMenuContent,

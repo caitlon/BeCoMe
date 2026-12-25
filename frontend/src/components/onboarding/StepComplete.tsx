@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { motion } from "framer-motion";
+import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { CheckCircle2, Rocket } from "lucide-react";
 import { fadeInUp, fadeInUpAfter } from "@/lib/motion";
