@@ -5,6 +5,7 @@ Uses shared fixtures from conftest.py (client, client_with_session) and the reco
 API never returns in a response.
 """
 
+import asyncio
 import hashlib
 from datetime import timedelta
 from unittest.mock import patch
@@ -19,6 +20,7 @@ from api.db.utils import utc_now
 from api.dependencies import get_email_service
 from api.services.email.base import EmailSender
 from api.services.email.exceptions import EmailSendError
+from api.services.password_reset_service import PasswordResetService
 from tests.integration.api.auth.conftest import FakeEmailSender
 from tests.integration.api.conftest import register, register_verified
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header
@@ -82,6 +84,35 @@ class TestForgotPassword:
         # THEN
         assert known.status_code == unknown.status_code == 202
         assert known.json() == unknown.json()
+
+    def test_the_link_is_issued_off_the_event_loop(self, client, fake_email, monkeypatch):
+        """
+        GIVEN a registered user
+        WHEN forgot-password issues the link, which can wait for a lock of the database
+        THEN it runs in a worker thread, so the wait stops no other request
+        """
+        # GIVEN
+        register(client, email="known@example.com")
+        issue = PasswordResetService.create_reset_token
+        on_the_loop = []
+
+        def issue_and_look(service: PasswordResetService, email: str) -> str | None:
+            try:
+                asyncio.get_running_loop()
+            except RuntimeError:
+                on_the_loop.append(False)
+            else:
+                on_the_loop.append(True)
+            return issue(service, email)
+
+        monkeypatch.setattr(PasswordResetService, "create_reset_token", issue_and_look)
+
+        # WHEN
+        response = client.post("/api/v1/auth/forgot-password", json={"email": "known@example.com"})
+
+        # THEN
+        assert response.status_code == 202
+        assert on_the_loop == [False]
 
     def test_returns_202_even_when_email_send_fails(self, client):
         """A provider send failure is swallowed; the response is still 202."""
