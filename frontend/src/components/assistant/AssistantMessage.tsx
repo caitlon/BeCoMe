@@ -45,6 +45,8 @@ interface FailureBlockProps {
   readonly projectScoped: boolean;
   /** Announce the block to screen readers; off for a block that was already there. */
   readonly announce?: boolean;
+  /** The wait that a busy answer named has passed, so its minutes no longer hold. */
+  readonly waitOver?: boolean;
 }
 
 function NotFoundButtons({ actions }: { readonly actions: NotFoundActions }) {
@@ -69,7 +71,16 @@ function NotFoundButtons({ actions }: { readonly actions: NotFoundActions }) {
  * from fixed copy: `error.detail` is whatever the server or the network said, and is
  * never shown.
  */
-function FailureBlock({ cut, hasText, error, onRetry, notFound, projectScoped, announce }: FailureBlockProps) {
+function FailureBlock({
+  cut,
+  hasText,
+  error,
+  onRetry,
+  notFound,
+  projectScoped,
+  announce,
+  waitOver,
+}: FailureBlockProps) {
   const { t } = useTranslation("assistant");
   let title = t("message.errors.generic");
   let hint: string | null = null;
@@ -86,9 +97,8 @@ function FailureBlock({ cut, hasText, error, onRetry, notFound, projectScoped, a
   } else if (isBusy(error)) {
     const seconds = error?.retryAfter;
     title = t("message.errors.busy");
-    // The feed hands over the retry once the wait is over, and the minutes are then old news.
     hint =
-      !onRetry && seconds !== undefined && Number.isFinite(seconds) && seconds > 60
+      !waitOver && seconds !== undefined && Number.isFinite(seconds) && seconds > 60
         ? t("message.errors.busyHintMinutes", { minutes: Math.ceil(seconds / 60) })
         : t("message.errors.busyHint");
   } else if (error?.code === 503) {
@@ -202,9 +212,10 @@ export interface AssistantMessageProps {
   readonly notFound?: NotFoundActions;
   readonly projectScoped: boolean;
   readonly announce?: boolean;
+  readonly waitOver?: boolean;
 }
 
-function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce }: AssistantMessageProps) {
+function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce, waitOver }: AssistantMessageProps) {
   const { t } = useTranslation("assistant");
   const [openN, setOpenN] = useState<number | null>(null);
   // A fresh object per citation click, so citing the row that is already open scrolls again.
@@ -268,6 +279,7 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce }
           notFound={notFound}
           projectScoped={projectScoped}
           announce={announce}
+          waitOver={waitOver}
         />
       )}
       {checks && <ChecksLines checks={checks} />}
@@ -290,6 +302,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   notFound,
   projectScoped,
   announce,
+  waitOver,
 }: AssistantMessageProps) {
   if (message.role === "user") {
     return (
@@ -305,6 +318,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       notFound={notFound}
       projectScoped={projectScoped}
       announce={announce}
+      waitOver={waitOver}
     />
   );
 });

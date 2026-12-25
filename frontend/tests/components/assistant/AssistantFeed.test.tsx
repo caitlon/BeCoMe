@@ -357,6 +357,18 @@ describe('AssistantFeed', () => {
       expect(screen.queryByText(/ min\.$/)).not.toBeInTheDocument();
     });
 
+    it('names the minutes in the newest busy answer only', () => {
+      const error = { code: 503, detail: 'x', reason: 'assistant_busy', retryAfter: 3600 };
+      const busy = () => failure(503, { createdAt: Date.now(), error });
+      renderFeed({ messages: [user('Q?'), busy(), user('Q?'), busy()] });
+
+      const hints = screen.getAllByText(/^It cannot take another question right now/);
+      expect(hints.map((hint) => hint.textContent)).toEqual([
+        'It cannot take another question right now. Try again later.',
+        'It cannot take another question right now. Try again in 60 min.',
+      ]);
+    });
+
     it('offers the retry at once for a server error that is not a busy answer, even with a wait', () => {
       const error = { code: 503, detail: 'x', retryAfter: 120 };
       renderFeed({ messages: [user('Q?'), failure(503, { createdAt: Date.now(), error })] });

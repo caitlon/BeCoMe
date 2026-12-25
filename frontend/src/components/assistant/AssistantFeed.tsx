@@ -176,6 +176,7 @@ export function AssistantFeed({
                     notFound={isLast ? notFound : undefined}
                     projectScoped={projectScoped}
                     announce={isLast && message.id !== openedWithId}
+                    waitOver={!isLast || retryWaited}
                   />
                 )}
               </Fragment>
