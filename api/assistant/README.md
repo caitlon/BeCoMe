@@ -813,6 +813,8 @@ When: after a change to any source the corpus is built from reaches the environm
 - the `docs.json` and `faq.json` locale files under `frontend/src/i18n/locales/`;
 - the private corpus repository.
 
+Of the files in this repository, the ingest indexes only the ones that git tracks.
+
 Also refresh after a change to the chunker settings or to the corpus code itself: the lists in
 `corpus.py` (`PUBLIC_EXTRA_READMES`, `EXCLUDED_PUBLIC`), `loaders.py`, `chunkers.py`,
 `enrich.py` and `pipeline.py`, or to the embedding model.

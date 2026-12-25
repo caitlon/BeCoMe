@@ -18,6 +18,7 @@ from api.assistant.rag.pipeline import CollectionSpec, build_collection
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
 from api.assistant.rag.store import make_engine, open_store
 from api.config import Settings
+from tests.shared.git_repo import track_files
 from tests.shared.pgvector import needs_pgvector
 from tests.shared.scripts import load_script
 
@@ -146,6 +147,7 @@ class TestBuildCollection:
             "# BeCoMe\n\nBeCoMe combines the arithmetic mean and the median.\n",
             encoding="utf-8",
         )
+        track_files(tmp_path)
         settings = Settings(
             secret_key="test-secret-key",
             assistant_vector_db_url=_connection_url(postgresql),
@@ -195,6 +197,7 @@ class TestBuildCollection:
             "# BeCoMe\n\nBeCoMe combines the arithmetic mean and the median.\n",
             encoding="utf-8",
         )
+        track_files(tmp_path)
         settings = Settings(
             secret_key="test-secret-key",
             assistant_vector_db_url=_connection_url(postgresql),
@@ -246,6 +249,7 @@ class TestBuildCollectionWithContext:
             "# BeCoMe\n\nBeCoMe combines the arithmetic mean and the median.\n",
             encoding="utf-8",
         )
+        track_files(tmp_path)
         settings = Settings(
             secret_key="test-secret-key",
             assistant_vector_db_url=_connection_url(postgresql),
@@ -297,6 +301,7 @@ class TestBuildCollectionWithModelWrittenContext:
             "# BeCoMe\n\nBeCoMe combines the arithmetic mean and the median.\n",
             encoding="utf-8",
         )
+        track_files(tmp_path)
         fake_llm = FakeListChatModel(responses=["Describes the compromise method."])
         monkeypatch.setattr("api.assistant.rag.pipeline.make_chat_model", lambda settings: fake_llm)
         settings = Settings(
@@ -358,6 +363,7 @@ class TestBuildCollectionWithCaptions:
             "The best compromise minimizes the total distance to every opinion.\n",
             encoding="utf-8",
         )
+        track_files(tmp_path)
         captions_file = tmp_path / "captions.json"
         captions_file.write_text(
             json.dumps(
@@ -426,6 +432,7 @@ class TestBuildCollectionWithCaptions:
         own_text = "BeCoMe combines the arithmetic mean and the median."
         (tmp_path / "docs").mkdir()
         (tmp_path / "docs" / "index.md").write_text(f"# BeCoMe\n\n{own_text}\n", encoding="utf-8")
+        track_files(tmp_path)
         captions_file = tmp_path / "captions.json"
         captions_file.write_text(
             json.dumps({chunk_key(own_text): "Introduces the aggregation method."}),
@@ -516,6 +523,7 @@ def tagged_corpus(tmp_path):
     """
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "index.md").write_text("# BeCoMe\n\nOne sentence.\n", encoding="utf-8")
+    track_files(tmp_path)
     corpus = tmp_path / "supplementary" / "assistant" / "corpus"
     (corpus / "wave-1").mkdir(parents=True)
     (corpus / "wave-1" / "note.txt").write_text("BeCoMe in one line.", encoding="utf-8")
@@ -576,6 +584,7 @@ class TestCollectionRegistry:
         # GIVEN
         (tmp_path / "docs").mkdir()
         (tmp_path / "docs" / "index.md").write_text("# BeCoMe\n\nOne sentence.\n", encoding="utf-8")
+        track_files(tmp_path)
         settings = Settings(
             secret_key="test-secret-key",
             assistant_vector_db_url=_connection_url(postgresql),
@@ -648,6 +657,7 @@ class TestRebuild:
         (tmp_path / "docs" / "index.md").write_text(
             "# BeCoMe\n\nOne alpha sentence.\n", encoding="utf-8"
         )
+        track_files(tmp_path)
         settings = Settings(
             secret_key="test-secret-key",
             assistant_vector_db_url=_connection_url(postgresql),
@@ -697,6 +707,7 @@ class TestRebuild:
         (tmp_path / "docs" / "index.md").write_text(
             "# BeCoMe\n\nOne alpha sentence.\n", encoding="utf-8"
         )
+        track_files(tmp_path)
         vector_db_url = _connection_url(postgresql)
         settings = Settings(
             secret_key="test-secret-key",

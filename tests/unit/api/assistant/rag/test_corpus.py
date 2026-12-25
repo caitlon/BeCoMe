@@ -5,7 +5,10 @@ from pathlib import Path
 
 import pytest
 
+from api.assistant.errors import SetupError
+from api.assistant.rag import corpus as corpus_module
 from api.assistant.rag.corpus import EXCLUDED_PUBLIC, CorpusSource, build_manifest
+from tests.shared.git_repo import track_files
 
 
 def _touch(path: Path, content: str = "content") -> None:
@@ -59,6 +62,7 @@ class TestPublicDocsWalk:
         # GIVEN
         _touch(tmp_path / excluded_path, "# Internal\nInternal only.")
         _touch(tmp_path / "docs" / "user" / "what-it-does.md", "# What BeCoMe does\nText.")
+        track_files(tmp_path)
 
         # WHEN
         manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
@@ -91,6 +95,7 @@ class TestPublicDocsWalk:
         )
         _touch(tmp_path / "api" / "README.md", "# API\nBackend overview.")
         _touch(tmp_path / "README.md", "# BeCoMe\nRoot readme.")
+        track_files(tmp_path)
 
         # WHEN
         manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
@@ -113,6 +118,7 @@ class TestPublicDocsWalk:
             '<!-- Included from README.md -->\n\n--8<-- "README.md"\n',
         )
         _touch(tmp_path / "README.md", "# BeCoMe\nRoot readme.")
+        track_files(tmp_path)
 
         # WHEN
         manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
@@ -134,6 +140,7 @@ class TestPublicDocsWalk:
         _touch(tmp_path / ".venv" / "lib" / "site" / "README.md", "# site")
         _touch(tmp_path / "supplementary" / "private" / "README.md", "# private")
         _touch(tmp_path / "api" / "assistant" / "README.md", "# Local assistant")
+        track_files(tmp_path)
 
         # WHEN
         manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
@@ -155,6 +162,7 @@ class TestPublicDocsWalk:
         _touch(tmp_path / "docs" / "user" / "what-it-does.md", "# What BeCoMe does\nText.")
         link = tmp_path / "docs" / "notes.md"
         _hardlink_or_skip(link, tmp_path / "docs" / "security.md")
+        track_files(tmp_path)
 
         # WHEN
         manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
@@ -177,6 +185,7 @@ class TestPublicDocsWalk:
         _touch(tmp_path / "docs" / "user" / "what-it-does.md", "# What BeCoMe does\nText.")
         link = tmp_path / "docs" / "notes.md"
         _symlink_or_skip(link, tmp_path / "docs" / "environments.md")
+        track_files(tmp_path)
 
         # WHEN
         manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
@@ -199,10 +208,149 @@ class TestPublicDocsWalk:
         link = repo_root / "docs" / "escape.md"
         link.parent.mkdir(parents=True, exist_ok=True)
         _symlink_or_skip(link, tmp_path / "outside.md")
+        track_files(repo_root)
 
         # WHEN/THEN
         with pytest.raises(ValueError, match="outside the repository root"):
             build_manifest(repo_root=repo_root, private_dirs=[])
+
+
+class TestOnlyTrackedFiles:
+    """The public layer holds the files git tracks, whatever else lies in the checkout."""
+
+    def test_untracked_and_ignored_pages_never_reach_the_manifest(self, tmp_path):
+        """
+        GIVEN a tracked page, an ignored page and an untracked page under docs/
+        WHEN build_manifest runs
+        THEN only the tracked page is a source
+        """
+        # GIVEN
+        _touch(tmp_path / "docs" / "page.md", "# Page\nText.")
+        _touch(tmp_path / ".gitignore", "docs/drafts/\n")
+        _touch(tmp_path / "docs" / "drafts" / "ignored.md", "# Ignored\nText.")
+        track_files(tmp_path)
+        _touch(tmp_path / "docs" / "untracked.md", "# Untracked\nText.")
+
+        # WHEN
+        manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
+
+        # THEN
+        assert [source.path for source in manifest] == [tmp_path / "docs" / "page.md"]
+
+    def test_snippet_in_an_untracked_page_does_not_cover_a_readme(self, tmp_path):
+        """
+        GIVEN a tracked README.md and an untracked page that snippet-includes it
+        WHEN build_manifest runs
+        THEN the README is still a source of its own
+        """
+        # GIVEN
+        _touch(tmp_path / "README.md", "# BeCoMe\nRoot readme.")
+        track_files(tmp_path)
+        _touch(tmp_path / "docs" / "draft.md", '--8<-- "README.md"\n')
+
+        # WHEN
+        manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
+
+        # THEN
+        assert [source.path for source in manifest] == [tmp_path / "README.md"]
+
+    def test_untracked_readme_and_i18n_file_are_left_out(self, tmp_path):
+        """
+        GIVEN a tracked faq.json, and an allowlisted README and a docs.json git does not track
+        WHEN build_manifest runs
+        THEN only faq.json is a source
+        """
+        # GIVEN
+        locales = tmp_path / "frontend" / "src" / "i18n" / "locales"
+        _touch(locales / "en" / "faq.json", json.dumps({"question": "What is BeCoMe?"}))
+        track_files(tmp_path)
+        _touch(locales / "en" / "docs.json", json.dumps({"title": "Documentation"}))
+        _touch(tmp_path / "README.md", "# BeCoMe\nRoot readme.")
+
+        # WHEN
+        manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
+
+        # THEN
+        assert [source.path for source in manifest] == [locales / "en" / "faq.json"]
+
+    def test_tracked_file_deleted_on_disk_is_skipped(self, tmp_path):
+        """
+        GIVEN a tracked page, README and i18n file that are then deleted from disk
+        WHEN build_manifest runs
+        THEN they are left out and the file still on disk is a source
+        """
+        # GIVEN
+        gone = [
+            tmp_path / "docs" / "gone.md",
+            tmp_path / "README.md",
+            tmp_path / "frontend" / "src" / "i18n" / "locales" / "en" / "docs.json",
+        ]
+        for path in gone:
+            _touch(path, "{}")
+        _touch(tmp_path / "docs" / "kept.md", "# Kept\nText.")
+        track_files(tmp_path)
+        for path in gone:
+            path.unlink()
+
+        # WHEN
+        manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
+
+        # THEN
+        assert [source.path for source in manifest] == [tmp_path / "docs" / "kept.md"]
+
+    def test_folder_that_is_not_a_git_checkout_raises(self, tmp_path):
+        """
+        GIVEN a docs/ tree in a folder that is not a git checkout
+        WHEN build_manifest runs
+        THEN it raises SetupError instead of returning an empty manifest
+        """
+        # GIVEN
+        _touch(tmp_path / "docs" / "page.md", "# Page\nText.")
+
+        # WHEN/THEN
+        with pytest.raises(SetupError, match="not the root of a git checkout"):
+            build_manifest(repo_root=tmp_path, private_dirs=[])
+
+    def test_plain_folder_inside_a_checkout_raises(self, tmp_path):
+        """
+        GIVEN a plain folder inside a git checkout
+        WHEN build_manifest takes it for the repository root
+        THEN it raises SetupError instead of listing part of the outer checkout
+        """
+        # GIVEN
+        _touch(tmp_path / "inner" / "docs" / "page.md", "# Page\nText.")
+        track_files(tmp_path)
+
+        # WHEN/THEN
+        with pytest.raises(SetupError, match="not the root of a git checkout"):
+            build_manifest(repo_root=tmp_path / "inner", private_dirs=[])
+
+    def test_checkout_git_cannot_read_raises(self, tmp_path):
+        """
+        GIVEN a .git file that points at a repository that does not exist
+        WHEN build_manifest runs
+        THEN it raises SetupError with what git said
+        """
+        # GIVEN
+        _touch(tmp_path / ".git", "gitdir: ./missing\n")
+
+        # WHEN/THEN
+        with pytest.raises(SetupError, match="git could not list"):
+            build_manifest(repo_root=tmp_path, private_dirs=[])
+
+    def test_missing_git_raises(self, tmp_path, monkeypatch):
+        """
+        GIVEN a machine without git
+        WHEN build_manifest runs
+        THEN it raises SetupError naming git
+        """
+        # GIVEN
+        track_files(tmp_path)
+        monkeypatch.setattr(corpus_module.shutil, "which", lambda name: None)
+
+        # WHEN/THEN
+        with pytest.raises(SetupError, match="git is not installed"):
+            build_manifest(repo_root=tmp_path, private_dirs=[])
 
 
 class TestI18nWalk:
@@ -227,6 +375,7 @@ class TestI18nWalk:
             locales / "cs" / "faq.json",
             json.dumps({"question": "Co je BeCoMe?"}),
         )
+        track_files(tmp_path)
 
         # WHEN
         manifest = build_manifest(repo_root=tmp_path, private_dirs=[])
@@ -273,6 +422,11 @@ class TestCorpusSourceShape:
 
 class TestLocalLayer:
     """The local layer is read from a JSON manifest at the root of the private corpus."""
+
+    @pytest.fixture(autouse=True)
+    def _checkout(self, tmp_path):
+        """Make the repository root a git checkout: the public layer is listed from git."""
+        track_files(tmp_path)
 
     def test_no_manifest_means_no_local_sources(self, tmp_path):
         """

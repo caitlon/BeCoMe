@@ -52,10 +52,11 @@ has two layers.
 
 The **public layer** is in this repository: the pages of this documentation site, the root
 `README.md` and the READMEs of the examples, and the help and FAQ texts of the app in English and
-Czech. Three engineering pages are left out on purpose: the security posture, the environment setup,
-and the secrets runbook. They cover infrastructure and security detail rather than the method or the
-app, and two of them are not published on this site either. This page is not left out. The assistant
-can read it, and it can answer "how do you work?" from it.
+Czech. The assistant indexes only files that git tracks. Three engineering pages are left out on
+purpose: the security posture, the environment setup, and the secrets runbook. They cover
+infrastructure and security detail rather than the method or the app, and two of them are not
+published on this site either. This page is not left out. The assistant can read it, and it can
+answer "how do you work?" from it.
 
 The **local layer** holds published works that this repository does not redistribute: the article
 that introduced the method, the bachelor thesis the app grew out of, and the papers behind the

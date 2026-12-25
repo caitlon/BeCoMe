@@ -3,11 +3,13 @@
 build_manifest() is the single source of truth for "what gets indexed" - the ingest
 CLI (scripts/assistant/ingest.py) and the retrieval eval script both call it rather
 than walking the filesystem themselves, so the public and local layers are defined in
-exactly one place.
+exactly one place. The public layer holds only files git tracks.
 """
 
 import json
 import re
+import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
@@ -83,7 +85,50 @@ def _markdown_title(text: str, fallback: str) -> str:
     return fallback.replace("-", " ").replace("_", " ").title()
 
 
-def _snippet_targets(docs_dir: Path) -> set[str]:
+def _tracked_files(repo_root: Path) -> set[Path]:
+    """List the files git tracks under the repository root.
+
+    The public layer is taken from this list and not from the disk, so an ignored or
+    untracked file in a checkout never reaches the manifest.
+
+    :param repo_root: Repository root.
+    :return: repo_root joined with each tracked path, a file since deleted from disk
+        included.
+    :raises SetupError: If git is not installed, repo_root is not the root of a git
+        checkout, or git cannot list its files.
+    """
+    git = shutil.which("git")
+    if git is None:
+        raise SetupError("git is not installed; the public corpus layer is listed from git")
+    # A plain folder inside another checkout would list only that folder's part of it.
+    if not (repo_root / ".git").exists():
+        raise SetupError(f"{repo_root} is not the root of a git checkout")
+    # S603 is safe here: git's own resolved path and fixed flags, no shell.
+    result = subprocess.run(  # noqa: S603
+        [git, "-C", str(repo_root), "ls-files", "-z"],
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+    if result.returncode != 0:
+        raise SetupError(f"git could not list the files of {repo_root}: {result.stderr.strip()}")
+    return {repo_root / name for name in result.stdout.split("\0") if name}
+
+
+def _docs_pages(repo_root: Path, tracked: set[Path]) -> list[Path]:
+    """Pick the tracked markdown files under docs/, in path order.
+
+    :param repo_root: Repository root.
+    :param tracked: The files git tracks (see _tracked_files).
+    :return: The paths of those files, a file since deleted from disk included.
+    """
+    docs_dir = repo_root / "docs"
+    return sorted(
+        path for path in tracked if path.name.endswith(".md") and path.is_relative_to(docs_dir)
+    )
+
+
+def _snippet_targets(pages: list[Path]) -> set[str]:
     """Find every file that a docs/**/*.md page pulls in via a `--8<--` snippet include.
 
     Used to keep the "module READMEs" pass from re-adding a README that docs/** has
@@ -92,13 +137,13 @@ def _snippet_targets(docs_dir: Path) -> set[str]:
     README.md's text the same way) - so the scan walks the whole docs/ tree, not only
     docs/dev/, or the index.md case would be missed.
 
-    :param docs_dir: The docs directory (may not exist).
+    :param pages: The tracked markdown files under docs/ (see _docs_pages).
     :return: Repository-root-relative paths named by a `--8<--` include.
     """
-    if not docs_dir.is_dir():
-        return set()
     targets: set[str] = set()
-    for md_file in docs_dir.rglob("*.md"):
+    for md_file in pages:
+        if not md_file.is_file():
+            continue
         match = SNIPPET_INCLUDE.search(md_file.read_text(encoding="utf-8"))
         if match:
             targets.add(match.group(1))
@@ -126,22 +171,20 @@ def is_excluded_public(path: Path, repo_root: Path) -> bool:
     )
 
 
-def _walk_docs(repo_root: Path, wave: int) -> list[CorpusSource]:
+def _walk_docs(repo_root: Path, pages: list[Path], wave: int) -> list[CorpusSource]:
     """Walk docs/** for markdown, skipping EXCLUDED_PUBLIC under any name.
 
     :param repo_root: Repository root.
+    :param pages: The tracked markdown files under docs/ (see _docs_pages).
     :param wave: Wave number stamped on every source this call produces.
     :return: One CorpusSource per markdown file under docs/, EXCLUDED_PUBLIC omitted.
     :raises SetupError: If a walked file's resolved path is outside repo_root - a
         symlink pointing out of the repository would otherwise pull an arbitrary file
         into the public layer.
     """
-    docs_dir = repo_root / "docs"
-    if not docs_dir.is_dir():
-        return []
     resolved_root = repo_root.resolve()
     sources = []
-    for md_file in sorted(docs_dir.rglob("*.md")):
+    for md_file in pages:
         resolved = md_file.resolve()
         # Compared after resolve(), the same way loaders.py's snippet-include guard
         # does: Path.is_relative_to only compares path parts, so a symlink climbing
@@ -150,7 +193,7 @@ def _walk_docs(repo_root: Path, wave: int) -> list[CorpusSource]:
             raise SetupError(
                 f"{md_file}: resolves to {resolved}, which is outside the repository root"
             )
-        if is_excluded_public(resolved, resolved_root):
+        if is_excluded_public(resolved, resolved_root) or not md_file.is_file():
             continue
         text = md_file.read_text(encoding="utf-8")
         sources.append(
@@ -181,21 +224,23 @@ PUBLIC_EXTRA_READMES = (
 
 
 def _walk_module_readmes(
-    repo_root: Path, already_covered: set[str], wave: int
+    repo_root: Path, tracked: set[Path], already_covered: set[str], wave: int
 ) -> list[CorpusSource]:
     """Return the allowlisted READMEs not already pulled in via a docs/dev/*.md snippet.
 
     :param repo_root: Repository root.
+    :param tracked: The files git tracks (see _tracked_files).
     :param already_covered: Repository-root-relative paths a docs/dev/*.md snippet
         already targets (see _snippet_targets); these are skipped here to avoid
         indexing the same text twice under two different sources.
     :param wave: Wave number stamped on every source this call produces.
-    :return: One CorpusSource per allowlisted README that exists and is not covered.
+    :return: One CorpusSource per allowlisted README that is tracked, exists and is
+        not covered.
     """
     sources = []
     for rel in PUBLIC_EXTRA_READMES:
         readme = repo_root / rel
-        if rel in already_covered or not readme.is_file():
+        if rel in already_covered or readme not in tracked or not readme.is_file():
             continue
         text = readme.read_text(encoding="utf-8")
         sources.append(
@@ -212,23 +257,20 @@ def _walk_module_readmes(
     return sources
 
 
-def _walk_i18n(repo_root: Path, wave: int) -> list[CorpusSource]:
+def _walk_i18n(repo_root: Path, tracked: set[Path], wave: int) -> list[CorpusSource]:
     """Find the two targeted i18n JSON files in each locale.
 
     :param repo_root: Repository root.
+    :param tracked: The files git tracks (see _tracked_files).
     :param wave: Wave number stamped on every source this call produces.
     :return: One CorpusSource per (locale, target file) pair that exists.
     """
     locales_dir = repo_root / "frontend" / "src" / "i18n" / "locales"
-    if not locales_dir.is_dir():
-        return []
     sources = []
-    for locale_dir in sorted(locales_dir.iterdir()):
-        if not locale_dir.is_dir():
-            continue
+    for locale_dir in sorted({p.parent for p in tracked if p.parent.parent == locales_dir}):
         for name in _I18N_TARGETS:
             json_file = locale_dir / name
-            if not json_file.is_file():
+            if json_file not in tracked or not json_file.is_file():
                 continue
             data = json.loads(json_file.read_text(encoding="utf-8"))
             sources.append(
@@ -353,12 +395,16 @@ def build_manifest(
     :param local_manifest: Path to the local-layer JSON manifest, or None for no
         local layer at all (the default, and always the case in CI).
     :return: Every CorpusSource whose wave qualifies, public layer first.
+    :raises SetupError: If repo_root is not the root of a git checkout or git is
+        missing: the public layer holds only tracked files.
     """
-    already_covered = _snippet_targets(repo_root / "docs")
+    tracked = _tracked_files(repo_root)
+    pages = _docs_pages(repo_root, tracked)
+    already_covered = _snippet_targets(pages)
     sources = [
-        *_walk_docs(repo_root, wave=1),
-        *_walk_module_readmes(repo_root, already_covered, wave=1),
-        *_walk_i18n(repo_root, wave=1),
+        *_walk_docs(repo_root, pages, wave=1),
+        *_walk_module_readmes(repo_root, tracked, already_covered, wave=1),
+        *_walk_i18n(repo_root, tracked, wave=1),
         *_walk_local(repo_root, private_dirs, local_manifest),
     ]
     return [source for source in sources if source.wave <= wave]
