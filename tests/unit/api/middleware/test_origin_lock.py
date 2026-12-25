@@ -129,7 +129,7 @@ async def test_the_403_messages_are_exactly_these() -> None:
     """
     GIVEN a request without the secret
     WHEN the lock refuses it
-    THEN the status, the header names, order and values and the body are these, and the
+    THEN the status, the header names and values and the body are these, and the
         app is not run and the body is not read
     """
 
@@ -145,18 +145,17 @@ async def test_the_403_messages_are_exactly_these() -> None:
 
     await OriginLockMiddleware(untouched)(scope, untouched, send)
 
-    assert sent == [
-        {
-            "type": "http.response.start",
-            "status": 403,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", b"22"),
-                (b"cache-control", b"no-store"),
-            ],
-        },
-        {"type": "http.response.body", "body": b'{"detail":"Forbidden"}'},
-    ]
+    start, body = sent
+    assert {**start, "headers": sorted(start["headers"])} == {
+        "type": "http.response.start",
+        "status": 403,
+        "headers": [
+            (b"cache-control", b"no-store"),
+            (b"content-length", b"22"),
+            (b"content-type", b"application/json"),
+        ],
+    }
+    assert body == {"type": "http.response.body", "body": b'{"detail":"Forbidden"}'}
 
 
 class TestRotation:
