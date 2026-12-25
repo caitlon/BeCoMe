@@ -306,7 +306,7 @@ def get_assistant_config(
 ) -> AssistantConfigResponse:
     """Return which model, mode, and collection currently serve the assistant.
 
-    The model is the one that writes chat answers, not the query-transform model.
+    The model is the one that writes chat answers, not the one that translates questions.
 
     Reachable only when this router is registered, which happens only when
     settings.assistant_enabled is true. It needs a session, like the chat: an anonymous
