@@ -1,7 +1,7 @@
 import "@/i18n/english/projects";
-import { useState, useEffect, useId, useRef } from "react";
+import { useState, useEffect, useId } from "react";
 import { useParams, Link, useNavigate } from "react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -53,6 +53,10 @@ import { useMediaQuery } from "@/hooks/use-media-query";
 // The 404 answers already acted on. Outside the component: the query cache keeps the error
 // after the page unmounts.
 const forgottenErrors = new WeakSet<Error>();
+
+// Projects deleted or left whose cache a page still has to drop. Outside the component: the page
+// can be left and opened anew while the request runs.
+const goneProjects = new WeakMap<QueryClient, Set<string>>();
 
 const ProjectDetail = () => {
   // The API takes an id typed in capitals too. The assistant compares ids, so the page has one form.
@@ -131,10 +135,11 @@ const ProjectDetail = () => {
 
   // A deleted or left project is dropped from the cache only as the page goes: the toast renders
   // the page again while it is still on screen, and its queries would ask for the project anew.
-  const projectGone = useRef(false);
   useEffect(
     () => () => {
-      if (projectGone.current) queryClient.removeQueries({ queryKey: queryKeys.project(projectId) });
+      if (goneProjects.get(queryClient)?.delete(projectId)) {
+        queryClient.removeQueries({ queryKey: queryKeys.project(projectId) });
+      }
     },
     [projectId, queryClient],
   );
@@ -205,9 +210,9 @@ const ProjectDetail = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.project(projectId) });
 
   const forgetProject = () => {
-    projectGone.current = true;
-    // If the page was left while the request ran, nothing watches these queries and no unmount
-    // is still to come.
+    goneProjects.set(queryClient, (goneProjects.get(queryClient) ?? new Set<string>()).add(projectId));
+    // What nothing watches goes at once: a page left while the request ran may never be opened
+    // again, and only its unmount would drop the rest.
     queryClient.removeQueries({ queryKey: queryKeys.project(projectId), type: "inactive" });
     queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
     forgetAssistantProject(projectId);

@@ -52,13 +52,21 @@ const cachedForProject = (queryClient: QueryClient) =>
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-// Stands for the browser's Back button. An open dialog keeps userEvent from reaching it.
-function BackButton() {
+// Stands for the browser's own ways around. An open dialog keeps userEvent from reaching them.
+function BrowserButtons() {
   const navigate = useNavigate();
   return (
-    <button type="button" onClick={() => navigate(-1)}>
-      browser back
-    </button>
+    <>
+      <button type="button" onClick={() => navigate(-1)}>
+        browser back
+      </button>
+      <button type="button" onClick={() => navigate(1)}>
+        browser forward
+      </button>
+      <button type="button" onClick={() => navigate('/projects/project-2')}>
+        next project
+      </button>
+    </>
   );
 }
 
@@ -75,7 +83,7 @@ function renderProjectRoute(projectsList: ReactNode = <p>projects list</p>) {
       wrapper: ({ children }) => (
         <QueryClientProvider client={queryClient}>
           <MemoryRouter initialEntries={['/projects', '/projects/project-1']} initialIndex={1}>
-            <BackButton />
+            <BrowserButtons />
             {children}
           </MemoryRouter>
         </QueryClientProvider>
@@ -91,7 +99,7 @@ const WAYS_OUT = [
 ] as const;
 
 const serveProject = (role: 'admin' | 'expert') =>
-  mockApi.getProject.mockResolvedValue(createProjectWithRole({ id: 'project-1', name: 'Doomed', role }));
+  mockApi.getProject.mockImplementation(async (id: string) => createProjectWithRole({ id, name: 'Doomed', role }));
 
 /** Confirms the way out in its dialog and returns the reads made until then. */
 async function confirmWayOut(open: RegExp, confirm: RegExp) {
@@ -157,6 +165,52 @@ describe('ProjectDetail - a project that is gone', () => {
 
       expect(cachedForProject(queryClient)).toHaveLength(0);
       expect(readCounts()).toEqual(readsBefore);
+    }
+  );
+
+  it.each(WAYS_OUT)(
+    'keeps nothing of the project when its page was opened again while %s it ran',
+    async (_action, role, open, confirm, write) => {
+      serveProject(role);
+      const request = deferred<void>();
+      mockApi[write].mockReturnValue(request.promise);
+      const queryClient = renderProjectRoute();
+
+      await confirmWayOut(open, confirm);
+      fireEvent.click(screen.getByText('browser back'));
+      expect(await screen.findByText('projects list')).toBeInTheDocument();
+      fireEvent.click(screen.getByText('browser forward'));
+      expect(await screen.findByRole('heading', { name: 'Doomed' })).toBeInTheDocument();
+      await settle();
+      const readsBefore = readCounts();
+
+      await act(async () => request.resolve());
+
+      expect(await screen.findByText('projects list')).toBeInTheDocument();
+      await settle();
+      expect(cachedForProject(queryClient)).toHaveLength(0);
+      expect(readCounts()).toEqual(readsBefore);
+    }
+  );
+
+  it.each(WAYS_OUT)(
+    'keeps the cache of the project the page moved on to while %s the first one ran',
+    async (_action, role, open, confirm, write) => {
+      serveProject(role);
+      const request = deferred<void>();
+      mockApi[write].mockReturnValue(request.promise);
+      const queryClient = renderProjectRoute();
+
+      await confirmWayOut(open, confirm);
+      fireEvent.click(screen.getByText('next project'));
+      await waitFor(() => expect(queryClient.getQueryData(queryKeys.project('project-2'))).toBeDefined());
+
+      await act(async () => request.resolve());
+
+      expect(await screen.findByText('projects list')).toBeInTheDocument();
+      await settle();
+      expect(queryClient.getQueryData(queryKeys.project('project-2'))).toBeDefined();
+      expect(cachedForProject(queryClient)).toHaveLength(0);
     }
   );
 
