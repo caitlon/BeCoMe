@@ -1,15 +1,24 @@
-import { Fragment } from "react";
+import { Fragment, useEffect } from "react";
 import { Outlet } from "react-router";
 import { GuestRoute } from "@/components/auth/GuestRoute";
 import { ProtectedRoute } from "@/components/auth/ProtectedRoute";
 import { Navbar } from "@/components/layout/Navbar";
 import { useAuth } from "@/contexts/AuthContext";
+import { startErrorReporting } from "@/lib/error-reporting";
 
 const GUARDS = { session: ProtectedRoute, guest: GuestRoute };
 
 interface AppLayoutProps {
   /** Who the pages of this group are for: a signed-in user ("session") or a visitor ("guest"). */
   readonly guard?: keyof typeof GUARDS;
+}
+
+/** Beside a page, so its effect waits for the guard and for the chunk of the page. */
+function AfterPage() {
+  useEffect(() => {
+    void startErrorReporting();
+  }, []);
+  return null;
 }
 
 /**
@@ -31,6 +40,7 @@ export function AppLayout({ guard }: AppLayoutProps) {
       {pageShown && <Navbar />}
       <Guard>
         <Outlet />
+        <AfterPage />
       </Guard>
     </>
   );

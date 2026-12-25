@@ -86,6 +86,7 @@ describe('error reporting', () => {
     const error = new Error('later');
     reportError(error);
     uncaught(new Error('for the tracker'));
+    unhandledRejection(new Error('for the tracker too'));
 
     expect(sentry.send.mock.calls).toEqual([[error, undefined]]);
   });
@@ -116,6 +117,16 @@ describe('error reporting', () => {
     expect(sentry.send).toHaveBeenCalledTimes(20);
   });
 
+  it('does nothing in the prerender, which has no window', async () => {
+    vi.stubGlobal('window', undefined);
+    const { reportError, startErrorReporting } = await load();
+
+    reportError(new Error('boom'));
+    await startErrorReporting();
+
+    expect(sentry.startSentry).not.toHaveBeenCalled();
+  });
+
   it('does nothing in a build without a DSN', async () => {
     const { reportError, startErrorReporting } = await load({ dsn: '' });
 
@@ -141,13 +152,16 @@ describe('an early error with the real tracker', () => {
     window.history.pushState({}, '', '/reset-password?token=live-single-use-token');
     await load();
 
-    uncaught(new Error('boom before the tracker'));
+    uncaught(new Error('an early error'));
+    unhandledRejection(new Error('an early rejection'));
 
-    await vi.waitFor(() => expect(sent.join()).toContain('boom before the tracker'));
-    const event = sent.find((envelope) => envelope.includes('boom before the tracker'));
-    expect(event).toContain('"handled":false');
-    expect(event).toContain('"infer_ip":"never"');
-    expect(event).not.toContain('live-single-use-token');
+    for (const message of ['an early error', 'an early rejection']) {
+      await vi.waitFor(() => expect(sent.join()).toContain(message));
+      const event = sent.find((envelope) => envelope.includes(message));
+      expect(event).toContain('"handled":false');
+      expect(event).toContain('"infer_ip":"never"');
+      expect(event).not.toContain('live-single-use-token');
+    }
     window.history.pushState({}, '', '/');
   });
 });

@@ -1,11 +1,13 @@
 import type { captureException } from "@sentry/react";
+import { logger } from "@/lib/logger";
 
 type Hint = Parameters<typeof captureException>[1];
 
 /** More than this many errors before the tracker is there say nothing new. */
 const MAX_WAITING = 20;
 
-const enabled = Boolean(import.meta.env.VITE_SENTRY_DSN);
+// Not in the prerender, whose errors fail the build.
+const enabled = Boolean(import.meta.env.VITE_SENTRY_DSN) && typeof window !== "undefined";
 
 let send: typeof captureException | null = null;
 let loading = false;
@@ -38,7 +40,7 @@ function onUnhandledRejection(event: PromiseRejectionEvent): void {
   });
 }
 
-if (enabled && typeof window !== "undefined") {
+if (enabled) {
   window.addEventListener("error", onError);
   window.addEventListener("unhandledrejection", onUnhandledRejection);
 }
@@ -57,8 +59,9 @@ export async function startErrorReporting(): Promise<void> {
     window.removeEventListener("error", onError);
     window.removeEventListener("unhandledrejection", onUnhandledRejection);
     for (const [error, hint] of waiting.splice(0)) send(error, hint);
-  } catch {
-    // Nothing to tell and nobody to tell it to: an ad blocker refuses this file on every page.
+  } catch (error) {
+    // Not an error of the app's: an ad blocker refuses this file on every page.
+    logger.warn("Error tracker failed to load", { error: error instanceof Error ? error.message : String(error) });
   } finally {
     loading = false;
   }

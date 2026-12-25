@@ -1262,9 +1262,12 @@ process, and for a thread and a finaliser before, inside and after the lifespan,
 application under uvicorn in a process of its own.
 
 The browser SDK needs its own guard, since the reset link carries its token in the query
-string: `reportingOptions` in `frontend/src/lib/sentry.ts`, which `frontend/src/main.tsx`
+string: `reportingOptions` in `frontend/src/lib/sentry.ts`, which `startSentry()` in the same file
 passes to the SDK, holds `beforeSend` and `beforeBreadcrumb` hooks that redact `token`,
 `access_token`, and `refresh_token` from event URLs and from navigation and fetch breadcrumbs.
+The SDK loads after the first page. `frontend/src/lib/error-reporting.ts` keeps the errors from
+before that in memory and sends them only through the SDK that `startSentry()` returns, so the
+hooks see every one.
 
 Those hooks were inert until a 2026 fix. `frontend/Dockerfile` declared only `ARG
 VITE_API_URL`, so `VITE_SENTRY_DSN` never reached the Vite build even though every

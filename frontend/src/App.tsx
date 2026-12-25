@@ -19,7 +19,6 @@ import { RouteAnnouncer } from "@/components/RouteAnnouncer";
 import { LanguageRetry } from "@/components/LanguageRetry";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageLoader } from "@/components/PageLoader";
-import { startErrorReporting } from "@/lib/error-reporting";
 import { isHydrating, isOverServerPage } from "@/lib/hydration";
 import { lazyPage, type LazyPage } from "@/lib/lazy-page";
 import { createQueryClient } from "@/lib/queryClient";
@@ -96,7 +95,6 @@ function PageWithAssistant({ children }: { readonly children: ReactNode }) {
   const markPageReady = useCallback(() => {
     setPageReady(true);
     setAtRest(false);
-    void startErrorReporting();
   }, []);
   return (
     <>
