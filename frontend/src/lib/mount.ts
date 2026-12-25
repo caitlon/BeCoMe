@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { createRoot, hydrateRoot } from "react-dom/client";
 import * as Sentry from "@sentry/react";
 import type { SupportedLanguage } from "@/i18n";
-import { setHydrating, shouldHydrate } from "@/lib/hydration";
+import { setHydrating, setOverServerPage, shouldHydrate } from "@/lib/hydration";
 import { logger } from "@/lib/logger";
 
 /**
@@ -10,10 +10,22 @@ import { logger } from "@/lib/logger";
  * English visitor on the route it was rendered for and renders a fresh tree
  * otherwise (see shouldHydrate).
  *
+ * A fresh tree empties the root first. When the visitor can read a page there (the English one that a
+ * Czech visitor sees after a long wait, the 404 page), the page that takes its place is loaded before
+ * that, so the two change places in one frame and no loader comes between them. However long that
+ * takes, the visitor has a page to read, whose links work.
+ *
  * The hydrating flag is set before hydrateRoot because ThemeProvider, which starts from
  * what the server rendered, and the assistant's mount in App.tsx read it once, at mount.
  */
-export function mountApp(rootElement: HTMLElement, tree: ReactNode, language: SupportedLanguage): void {
+export async function mountApp(
+  rootElement: HTMLElement,
+  tree: ReactNode,
+  language: SupportedLanguage,
+  preloadPage: (pathname: string) => Promise<void>,
+): Promise<void> {
+  const overServerPage = rootElement.childElementCount > 0;
+  setOverServerPage(overServerPage);
   if (shouldHydrate(rootElement, language, window.location.pathname)) {
     setHydrating(true);
     hydrateRoot(rootElement, tree, {
@@ -27,6 +39,9 @@ export function mountApp(rootElement: HTMLElement, tree: ReactNode, language: Su
       }),
     });
   } else {
+    if (overServerPage && getComputedStyle(rootElement).visibility !== "hidden") {
+      await preloadPage(window.location.pathname);
+    }
     createRoot(rootElement).render(tree);
   }
 }

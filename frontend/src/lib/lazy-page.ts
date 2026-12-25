@@ -1,7 +1,13 @@
-import { createElement, lazy, type ComponentType, type LazyExoticComponent } from "react";
+import { createElement, lazy, useState, type ComponentType, type FunctionComponent } from "react";
 import { MissingPage } from "@/components/MissingPage";
 
 type PageModule = { readonly default: ComponentType };
+
+/** A page of the router whose chunk can be asked for before the page is rendered. */
+export type LazyPage = FunctionComponent & {
+  /** Loads the chunk. The page then renders at once, without suspending. A failure is left to the render. */
+  readonly preload: () => Promise<void>;
+};
 
 let anyPageLoaded = false;
 
@@ -17,8 +23,10 @@ let anyPageLoaded = false;
  * Only pages use this. A chunk that belongs to no navigation must not reload the page, because
  * the person is still on it.
  */
-export function lazyPage(load: () => Promise<PageModule>): LazyExoticComponent<ComponentType> {
-  return lazy(async () => {
+export function lazyPage(load: () => Promise<PageModule>): LazyPage {
+  let preloaded: ComponentType | null = null;
+
+  const Lazy = lazy(async () => {
     try {
       const page = await load();
       anyPageLoaded = true;
@@ -30,4 +38,21 @@ export function lazyPage(load: () => Promise<PageModule>): LazyExoticComponent<C
       return { default: () => createElement(MissingPage, { error }) };
     }
   });
+
+  function Page() {
+    // Chosen once, so that a chunk that arrives later does not mount the page again.
+    const [Shown] = useState<ComponentType>(() => preloaded ?? Lazy);
+    return createElement(Shown);
+  }
+
+  async function preload() {
+    try {
+      preloaded = (await load()).default;
+      anyPageLoaded = true;
+    } catch {
+      // The render asks again, and handles a chunk that is gone.
+    }
+  }
+
+  return Object.assign(Page, { preload });
 }

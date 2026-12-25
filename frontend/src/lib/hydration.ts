@@ -10,7 +10,6 @@ import type { SupportedLanguage } from "@/i18n";
  * hydrateRoot and never clears it: it says how the page load began, not
  * whether hydration has finished. ThemeProvider and the assistant's mount in
  * App.tsx read it once, at mount.
- * Nothing sets it on the createRoot path, which keeps its current behavior.
  */
 let hydrating = false;
 
@@ -23,10 +22,25 @@ export function setHydrating(value: boolean): void {
 }
 
 /**
+ * Whether the app mounted over a page from the server, which React hydrates or, for a Czech visitor
+ * and on the 404 page, replaces. The first page is then shown at rest, because an entrance would
+ * hide what may be on the screen already and bring it in again.
+ */
+let overServerPage = false;
+
+export function isOverServerPage(): boolean {
+  return overServerPage;
+}
+
+export function setOverServerPage(value: boolean): void {
+  overServerPage = value;
+}
+
+/**
  * Whether mountApp should hydrate the root element instead of mounting a fresh
  * tree. Only English visitors hydrate: the prerendered HTML is English, so a
  * Czech visitor would get a language mismatch, and a fresh render replaces it
- * before the first paint instead.
+ * instead, as a rule before it has been shown (index.html hides it for them).
  *
  * The root also has to carry the route it was rendered for (`data-route`, which
  * prerender.mjs writes) and that route has to be the one the browser is on. nginx

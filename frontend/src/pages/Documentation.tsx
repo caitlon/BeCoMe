@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   BookOpen,
@@ -62,10 +62,6 @@ const Documentation = () => {
   const dropGuide = () => setGuideFailed(true);
   const sectionIds = useMemo(() => (guide ? sectionIdsWithAssistant : baseSectionIds), [guide]);
   const { activeId, scrollToSection } = useScrollSpy(sectionIds, "getting-started");
-
-  useEffect(() => {
-    globalThis.scrollTo(0, 0);
-  }, []);
 
   const assistantItem: SidebarNavItem[] = guide
     ? [

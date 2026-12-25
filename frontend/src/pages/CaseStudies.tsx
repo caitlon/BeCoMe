@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { PageShell } from "@/components/layout/PageShell";
@@ -13,10 +12,6 @@ const CaseStudies = () => {
   const { t: tCommon } = useTranslation();
   useDocumentTitle(tCommon("pageTitle.caseStudies"));
   const studies = useLocalizedCaseStudies();
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
 
   return (
     <PageShell variant="content" footer>

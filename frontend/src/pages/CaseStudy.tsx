@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { useParams, Link } from "react-router";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -40,10 +39,6 @@ const CaseStudy = () => {
   useDocumentTitle(
     caseStudy ? tCommon("pageTitle.caseStudyDetail", { name: caseStudy.title }) : tCommon("pageTitle.caseStudy"),
   );
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [id]);
 
   if (!caseStudy) {
     return <NotFoundState />;

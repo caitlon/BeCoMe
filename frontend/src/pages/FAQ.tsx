@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Link } from "react-router";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -52,10 +51,6 @@ const FAQ = () => {
   useDocumentTitle(tCommon("pageTitle.faq"));
 
   const { activeId, scrollToSection } = useScrollSpy(categoryIds, "method");
-
-  useEffect(() => {
-    globalThis.scrollTo(0, 0);
-  }, []);
 
   const sidebarItems: SidebarNavItem[] = categories.map((cat) => ({
     id: cat.id,

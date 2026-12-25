@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Link } from "react-router";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -25,10 +24,6 @@ const Privacy = () => {
   const { t } = useTranslation("privacy");
   const { t: tCommon } = useTranslation();
   useDocumentTitle(tCommon("pageTitle.privacy"));
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
 
   return (
     <PageShell variant="content" footer>

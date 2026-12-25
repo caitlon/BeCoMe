@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Link } from "react-router";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -16,10 +15,6 @@ const About = () => {
   const { t: tCommon } = useTranslation();
   const { isAuthenticated } = useAuth();
   useDocumentTitle(tCommon("pageTitle.about"));
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
 
   return (
     <PageShell variant="content" footer>

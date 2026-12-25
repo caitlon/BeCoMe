@@ -262,18 +262,6 @@ describe('CaseStudy - Opinion Distribution', () => {
   });
 });
 
-describe('CaseStudy - scrollTo', () => {
-  it('calls window.scrollTo on mount', () => {
-    const scrollToSpy = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
-    mockParams.value = { id: 'budget' };
-
-    render(<CaseStudy />);
-
-    expect(scrollToSpy).toHaveBeenCalledWith(0, 0);
-    scrollToSpy.mockRestore();
-  });
-});
-
 describe('CaseStudy - document title', () => {
   afterEach(() => {
     mockParams.value = { id: 'budget' };
