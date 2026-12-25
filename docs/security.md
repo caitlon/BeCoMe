@@ -517,11 +517,16 @@ cannot be counted there either passes. During an outage every route counts `LIMI
 `60/minute` per client address and path in each process, in place of its shared limits. When Redis
 refuses a write and answers the PING that slowapi sends at most once a second, the usual limits are
 counted in memory instead. A route with its own limit also keeps counting the two default limits, in
-the same process. The limiter's Redis client times out after 2 seconds on connect and on read, and
-`enforce_default_limits` is a plain function that FastAPI runs in a worker thread, so a slow store
-never holds the event loop. slowapi reports its own failures to a logger that writes nowhere, so a
-filter on that logger (`LimiterLog`) writes them on `api.ratelimit`:
-`rate_limit_store_down`, a warning, when the counting moves into the process;
+the same process. The limiter's Redis client times out after 2 seconds on connect and on read. A
+slow store does not hold the event loop: the default limits (`enforce_default_limits`), the limit
+of an async route's own, the token check, the profile cache, the mail limits of registration,
+resend-verification and forgot-password, and the cached verdict of an email domain are all asked
+through `run_in_store_thread` (`api/store_threads.py`). These calls made from coroutines wait in up
+to 40 threads of their own and further ones queue, while sync routes and dependencies that ask
+Redis, such as sign-in, refresh and logout, and the assistant's limits wait in ordinary worker
+threads. `/health` waits for no thread. slowapi reports its own failures to a logger that writes
+nowhere, so a filter on that logger (`LimiterLog`) writes them on
+`api.ratelimit`: `rate_limit_store_down`, a warning, when the counting moves into the process;
 `rate_limit_store_recovered`, at INFO, once a request is counted in Redis again; and
 `rate_limiter_record`, at slowapi's level, for anything else it reports at WARNING or above.
 `FallbackLimiter` adds

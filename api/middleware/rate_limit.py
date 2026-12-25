@@ -1,5 +1,7 @@
 """Rate limiting configuration for API endpoints."""
 
+import functools
+import inspect
 import logging
 import math
 import threading
@@ -18,6 +20,7 @@ from starlette.responses import Response
 from api.config import Settings, get_settings
 from api.foreign_records import reduce_foreign_record
 from api.redis_timeouts import REDIS_TIMEOUTS
+from api.store_threads import run_in_store_thread
 from api.utils.client_ip import get_client_ip
 
 logger = logging.getLogger("api.ratelimit")
@@ -207,13 +210,47 @@ class FallbackLimiter(Limiter):
     limiter never answers a client. slowapi's own ``swallow_errors`` would let the second kind pass
     too, and is off.
 
-    ``_check_request_limit``, ``_fallback_limiter`` and ``_storage_dead`` are private to slowapi.
-    Its decorator, its own repeat and :func:`enforce_default_limits` all go through the method, so
-    it is the one place to stand in.
+    ``_check_request_limit``, ``_fallback_limiter``, ``_storage_dead`` and ``_exempt_routes``,
+    which :func:`enforce_default_limits` reads, are private to slowapi. Every count, the
+    decorator's and slowapi's own repeat included, goes through ``_check_request_limit``, so it
+    is the one place to stand in.
     """
 
     # What the current thread is doing: a check runs from start to end in one thread.
     _check = threading.local()
+
+    @override
+    def limit(self, *args: Any, **kwargs: Any) -> Callable[..., Any]:
+        """Decorate a route with a limit of its own, as slowapi does, counted off the loop.
+
+        slowapi counts inside its wrapper of the route, which for a coroutine function runs on
+        the event loop. Such a route is counted here first, in a store thread, and slowapi's
+        wrapper skips a request that is marked as counted.
+
+        :return: The decorator.
+        """
+        decorate = super().limit(*args, **kwargs)
+
+        def decorator(func: Callable[..., Any]) -> Callable[..., Any]:
+            limited: Callable[..., Any] = decorate(func)
+            if not inspect.iscoroutinefunction(func):
+                return limited
+
+            @functools.wraps(limited)
+            async def counted_off_the_loop(*args: Any, **kwargs: Any) -> Any:
+                request = kwargs.get("request")
+                if (
+                    self.enabled
+                    and isinstance(request, Request)
+                    and not getattr(request.state, "_rate_limiting_complete", False)
+                ):
+                    await run_in_store_thread(self._check_request_limit, request, func, False)
+                    request.state._rate_limiting_complete = True
+                return await limited(*args, **kwargs)
+
+            return counted_off_the_loop
+
+        return decorator
 
     @property
     @override
@@ -308,21 +345,27 @@ def build_limiter(settings: Settings) -> Limiter:
     return limiter
 
 
-def enforce_default_limits(request: Request) -> None:
+async def enforce_default_limits(request: Request) -> None:
     """Count the request against the limiter's default limits for its client and path.
 
-    Registered as a dependency of the whole app. It is a plain function, so FastAPI runs it in
-    the threadpool and a slow Redis never holds the event loop. As a dependency it sees the
-    route FastAPI resolved, so ``@limiter.exempt`` routes count nothing, and it runs before the
-    route's other dependencies. Paths no route serves, and a body FastAPI refuses as malformed
-    before any dependency runs, are not counted. It stays undecorated: slowapi's decorators mark
-    the request as already limited, which would skip the route's own limit.
+    Registered as a dependency of the whole app. It counts in a store thread, so a slow Redis
+    never holds the event loop. As a dependency it sees the route FastAPI resolved, so
+    ``@limiter.exempt`` routes count nothing, and it runs before the route's other
+    dependencies. Such a route, and a limiter that is switched off, wait for no thread. Paths
+    no route serves, and a body FastAPI refuses as malformed before any dependency runs, are
+    not counted. It stays undecorated: slowapi's decorators mark the request as already
+    limited, which would skip the route's own limit.
 
     :param request: The incoming request
     :raises RateLimitExceeded: When the client has used its allowance for this path
     """
-    request.app.state.limiter._check_request_limit(
-        request, request.scope["endpoint"], in_middleware=True
+    app_limiter = request.app.state.limiter
+    endpoint = request.scope["endpoint"]
+    name = f"{endpoint.__module__}.{endpoint.__name__}"
+    if not app_limiter.enabled or name in app_limiter._exempt_routes:
+        return
+    await run_in_store_thread(
+        app_limiter._check_request_limit, request, endpoint, in_middleware=True
     )
 
 
