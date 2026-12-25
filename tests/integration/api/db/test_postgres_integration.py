@@ -43,11 +43,12 @@ from api.exceptions import (
 )
 from api.schemas.project import ProjectUpdate
 from api.sentry_filter import scrub_request_data
-from api.services import opinion_service, project_membership_service
+from api.services import account_deletion_service, opinion_service, project_membership_service
+from api.services.account_deletion_service import AccountDeletionService
 from api.services.calculation_service import CalculationService
 from api.services.invitation_service import InvitationService
 from api.services.opinion_service import OpinionService
-from api.services.project_lock import lock_project_for
+from api.services.project_lock import lock_project_for, lock_projects
 from api.services.project_membership_service import ProjectMembershipService
 from api.services.project_query_service import ProjectQueryService
 from api.services.project_service import ProjectService
@@ -694,9 +695,7 @@ class TestProjectDeleteAgainstOpinionWriters:
             pg_engine,
             monkeypatch,
             project_id,
-            lambda session: UserService(session).delete_user(
-                session.get(User, expert_id), CalculationService(session)
-            ),
+            lambda session: AccountDeletionService(session).delete(expert_id, []),
         )
 
         # THEN
@@ -726,10 +725,10 @@ class TestProjectDeleteBeforeWriterLock:
     ) -> list[BaseException]:
         """Run ``write`` so that the project deletion commits just before its first lock.
 
-        The write stops at its first project lock, ``lock_project_for`` or
-        ``CalculationService.lock_project``, which is where a request lands after its
-        membership check passed; the delete runs to its commit there, and only then does the
-        write take the lock.
+        The write stops at its first project lock, ``lock_project_for``,
+        ``CalculationService.lock_project`` or, for an account deletion, ``lock_projects``,
+        which is where a request lands after its membership check passed; the delete runs to
+        its commit there, and only then does the write take the lock.
 
         :return: Errors raised by either transaction
         """
@@ -750,6 +749,7 @@ class TestProjectDeleteBeforeWriterLock:
         )
         for module in (opinion_service, project_membership_service):
             monkeypatch.setattr(module, "lock_project_for", waiting(lock_project_for))
+        monkeypatch.setattr(account_deletion_service, "lock_projects", waiting(lock_projects))
         admin_id = _admin_of(pg_engine, project_id)
 
         def write_transaction() -> None:
@@ -891,9 +891,7 @@ class TestProjectDeleteBeforeWriterLock:
             pg_engine,
             monkeypatch,
             project_id,
-            lambda session: UserService(session).delete_user(
-                session.get(User, expert_id), CalculationService(session)
-            ),
+            lambda session: AccountDeletionService(session).delete(expert_id, []),
         )
 
         # THEN
@@ -1218,9 +1216,7 @@ class TestAccountErasureAfterTransfer:
         with Session(pg_engine) as session:
             ProjectService(session).transfer_ownership(project_id, expert_id, admin_id=owner_id)
         with Session(pg_engine) as session:
-            UserService(session).delete_user(
-                session.get(User, owner_id), CalculationService(session)
-            )
+            AccountDeletionService(session).delete(owner_id, [])
 
         # THEN
         with Session(pg_engine) as check:
@@ -1266,13 +1262,12 @@ class TestAccountDeletionDuringPhotoChange:
             ThreadPoolExecutor(max_workers=2) as executor,
         ):
             event.listen(change, "before_flush", hold)
-            account = deletion.get(User, user_id)
             replaced = executor.submit(
                 UserService(change).replace_photo_key, user_id, "profiles/new.jpg"
             )
             try:
                 assert holding.wait(timeout=10)
-                deleted = executor.submit(UserService(deletion).delete_user, account)
+                deleted = executor.submit(AccountDeletionService(deletion).delete, user_id, [])
                 time.sleep(0.5)
                 still_waiting = not deleted.done()
             finally:

@@ -128,18 +128,6 @@ class TestUserServiceLogging:
         assert "super-secret-pw" not in logged
         assert "user@example.com" not in logged
 
-    def test_delete_user_logs_event(self):
-        """delete_user logs a user_deleted event."""
-        # GIVEN
-        service = UserService(MagicMock())
-
-        # WHEN
-        with patch("api.services.user_service.logger") as mock_logger:
-            service.delete_user(MagicMock())
-
-        # THEN
-        assert mock_logger.info.call_args[1]["extra"]["event"] == "user_deleted"
-
 
 def _deletion_session(*, commit_error: Exception | None = None) -> MagicMock:
     """A session for the deletion of an account that hands over one project, removes another."""
