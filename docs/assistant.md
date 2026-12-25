@@ -590,9 +590,10 @@ as plain text.
 
 The panel marks the text of each answer for software that reads the page: schema.org microdata
 says that its digital source is trained algorithmic media, which means that a generative model
-wrote it. The API says the same in every complete answer, as `digital_source_type`. The mark is
-not part of the text, so text you copy out of the panel does not carry it. When you pass such text
-on, say yourself that an AI wrote it. No tool checks whether a text came from the assistant.
+wrote it. The API says the same in every answer, from its first piece, as `digital_source_type`, so
+an answer that breaks off has the mark too. The mark is not part of the text, so text you copy out
+of the panel does not carry it. When you pass such text on, say yourself that an AI wrote it. No tool
+checks whether a text came from the assistant.
 
 ## Limits on use
 

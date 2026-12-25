@@ -474,7 +474,7 @@ line of JSON and a blank line:
 
 ```
 event: token
-data: {"text":"It is the midpoint "}
+data: {"text":"It is the midpoint ","digital_source_type":"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"}
 
 event: done
 data: {"answer":"It is the midpoint [1].","sources":[{...}],"tools_used":[],"checks":{...},"usage":{...},"timing":{"ttft_ms":412,"total_ms":2310},"digital_source_type":"http://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"}
@@ -486,8 +486,8 @@ data: {"code":503,"detail":"The assistant is temporarily unavailable"}
 `token` carries a piece of the answer and the pieces join to the answer in `done`, whose body is
 what `/chat` returns. `error` ends the stream in place of `done`. The events above are those of
 `ASSISTANT_SHOW_SOURCES` on; with it off the answer has no `[1]` and `sources` is `[]`.
-`token` and `error` events do not carry `digital_source_type`, so a client that keeps the text of a
-stream that broke off has to mark it itself.
+The first `token` event and `done` carry `digital_source_type`, so a client has the mark for the text
+of a stream that broke off too. Later `token` events and `error` events do not carry it.
 
 Everything before the model is called is a plain HTTP error, as on `/chat`: retrieval runs before
 the response opens, so a project the caller cannot see is `404`, an outage of the vector database or

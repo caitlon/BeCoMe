@@ -15,7 +15,7 @@
   },
   "assistant": {
     "heading": "The assistant is an AI",
-    "body": "The assistant is an artificial intelligence system, a language model, not a person. It writes its answers automatically, and they can be wrong, incomplete or out of date even when they sound sure. Check anything important against the result page and the documentation, and do not decide on an answer alone. The Privacy notice describes what it receives. Every complete answer carries a mark that software can read and that says an AI wrote it, in the data the site sends and on the page. Do not remove it. Text that you copy out of the assistant panel does not carry the mark, so when you pass it on, say yourself that an AI wrote it."
+    "body": "The assistant is an artificial intelligence system, a language model, not a person. It writes its answers automatically, and they can be wrong, incomplete or out of date even when they sound sure. Check anything important against the result page and the documentation, and do not decide on an answer alone. The Privacy notice describes what it receives. Every answer carries a mark that software can read and that says an AI wrote it, in the data the site sends and on the page. Do not remove it. Text that you copy out of the assistant panel does not carry the mark, so when you pass it on, say yourself that an AI wrote it."
   },
   "rules": {
     "heading": "Rules of use",
