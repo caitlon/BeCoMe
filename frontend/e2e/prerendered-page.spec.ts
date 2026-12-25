@@ -22,6 +22,8 @@ declare global {
   interface Window {
     /** The page's heading and how many elements are hidden, one entry per change, looked at in each frame. */
     headingSeen: { text: string; opacity: number; top: number; hidden: number }[];
+    /** Each heading as it came into the page, with the opacity it started from. */
+    headingsAdded: { text: string; opacity: number }[];
   }
 }
 
@@ -33,18 +35,22 @@ async function openPage(page: Page, address: string, language: 'en' | 'cs' = 'en
   await page.addInitScript((stored) => {
     localStorage.setItem('become-language', stored);
     window.headingSeen = [];
+    const opacityOf = (heading: Element) => {
+      let opacity = 1;
+      for (let node: Element | null = heading; node; node = node.parentElement) {
+        opacity *= Number(getComputedStyle(node).opacity);
+      }
+      return Math.round(opacity * 100) / 100;
+    };
     const look = () => {
       const heading = document.querySelector('#root h1');
       const now = { text: '', opacity: 0, top: 0, hidden: 0 };
-      // Browsers run frames before they paint anything, with styles that are not final yet.
-      const painted = performance.getEntriesByName('first-contentful-paint').length > 0;
-      if (heading && painted && getComputedStyle(heading).visibility === 'visible') {
+      // Playwright's trace reads styles before the stylesheet is there, and Firefox then lays the page out
+      // without it. A browser's own margin on the body tells such a frame.
+      const styled = heading && getComputedStyle(document.body).marginTop === '0px';
+      if (styled && getComputedStyle(heading).visibility === 'visible') {
         now.text = heading.textContent ?? '';
-        now.opacity = 1;
-        for (let node: Element | null = heading; node; node = node.parentElement) {
-          now.opacity *= Number(getComputedStyle(node).opacity);
-        }
-        now.opacity = Math.round(now.opacity * 100) / 100;
+        now.opacity = opacityOf(heading);
         now.top = Math.round(heading.getBoundingClientRect().top + window.scrollY);
         now.hidden = [...document.querySelectorAll('#root main *')].filter(
           (element) => Number(getComputedStyle(element).opacity) < 0.5,
@@ -56,6 +62,17 @@ async function openPage(page: Page, address: string, language: 'en' | 'cs' = 'en
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
+
+    // An entrance can be over by the next frame of a busy machine, so its start is taken from here.
+    window.headingsAdded = [];
+    new MutationObserver((changes) => {
+      // The HTML of the page itself, whose styles are not there yet.
+      if (document.readyState === 'loading') return;
+      for (const added of changes.flatMap((change) => [...change.addedNodes])) {
+        const heading = added instanceof Element && (added.matches('h1') ? added : added.querySelector('h1'));
+        if (heading) window.headingsAdded.push({ text: heading.textContent ?? '', opacity: opacityOf(heading) });
+      }
+    }).observe(document, { childList: true, subtree: true });
   }, language);
   // Not for the document to be ready, which waits for the app's script.
   await page.goto(`${app.origin}${address}`, { waitUntil: 'commit' });
@@ -68,6 +85,30 @@ const hydrated = (page: Page) =>
 
 const seen = (page: Page, text: string) =>
   page.evaluate((wanted) => window.headingSeen.filter((entry) => entry.text.includes(wanted)), text);
+
+/** Looks on for longer than an entrance takes, and for some frames: a busy machine can take seconds over one. */
+async function lookOn(page: Page) {
+  await expect
+    .poll(() => page.evaluate(() => window.headingSeen.length), { message: 'A frame has shown the heading', timeout: 15_000 })
+    .toBeGreaterThan(0);
+  await page.evaluate(
+    () =>
+      new Promise<void>((done) => {
+        const start = performance.now();
+        let frames = 0;
+        const next = () => {
+          frames += 1;
+          if (frames >= 5 && performance.now() - start > 800) done();
+          else requestAnimationFrame(next);
+        };
+        requestAnimationFrame(next);
+      }),
+  );
+}
+
+/** Whether the heading was faded in when it came into the page the last time. */
+const entered = (page: Page, text: string) =>
+  page.evaluate((wanted) => window.headingsAdded.filter((heading) => heading.text.includes(wanted)).pop()?.opacity === 0, text);
 
 const lastOpacity = async (page: Page, text: string) => (await seen(page, text)).pop()?.opacity;
 
@@ -102,8 +143,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 
     await openPage(page, '/about');
     await hydrated(page);
-    // Longer than an entrance, which would move the heading after React has taken the page over.
-    await page.waitForTimeout(800);
+    // An entrance would move the heading after React has taken the page over.
+    await lookOn(page);
 
     const states = await page.evaluate(() => window.headingSeen);
     expect(states.map((state) => state.text)).toEqual(states.map(() => 'About BeCoMe'));
@@ -139,7 +180,7 @@ for (const { what, address, language, first, last } of [
     await openPage(page, address, language);
     await expect(page.getByRole('heading', { level: 1, name: last })).toBeVisible({ timeout: 15_000 });
     await hydrated(page);
-    await page.waitForTimeout(800);
+    await lookOn(page);
 
     const states = await page.evaluate(() => window.headingSeen);
     expect(states[0].text).toBe(first);
@@ -181,13 +222,13 @@ test('A page without prerendered HTML plays its entrance', async ({ page }) => {
   await openPage(page, '/login');
 
   await expect.poll(() => lastOpacity(page, 'Welcome Back')).toBe(1);
-  expect((await seen(page, 'Welcome Back'))[0].opacity).toBeLessThan(0.5);
+  expect(await entered(page, 'Welcome Back')).toBe(true);
 });
 
 test('A page reached inside the site starts at the top and plays its entrance, the first one too on the way back', async ({ page }) => {
   await openPage(page, '/');
   await hydrated(page);
-  await page.waitForTimeout(800);
+  await lookOn(page);
   const opened = await page.evaluate(() => window.headingSeen);
   expect(opened[0].text).toContain('Many expert opinions');
   expect(opened.map((state) => state.opacity)).toEqual(opened.map(() => 1));
@@ -196,7 +237,7 @@ test('A page reached inside the site starts at the top and plays its entrance, t
 
   await page.getByRole('navigation', NAV).getByRole('link', { name: 'About' }).click();
   await expect.poll(() => lastOpacity(page, 'About BeCoMe')).toBe(1);
-  expect((await seen(page, 'About BeCoMe'))[0].opacity).toBeLessThan(0.5);
+  expect(await entered(page, 'About BeCoMe')).toBe(true);
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   await page.evaluate(() => {
@@ -204,5 +245,5 @@ test('A page reached inside the site starts at the top and plays its entrance, t
   });
   await page.goBack();
   await expect.poll(() => lastOpacity(page, 'Many expert opinions')).toBe(1);
-  expect((await seen(page, 'Many expert opinions'))[0].opacity).toBeLessThan(0.5);
+  expect(await entered(page, 'Many expert opinions')).toBe(true);
 });
