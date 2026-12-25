@@ -209,9 +209,9 @@ def _load_latex(source: CorpusSource) -> list[Document]:
     environments and source-attribution commands among them - degrade to their
     mandatory argument's text rather than raising, which is enough fidelity for
     retrieval (verified directly against the real thesis chapters' constructs,
-    2026-09-14). Two defaults are overridden: \\includegraphics would leave a
-    ``< g r a p h i c s >`` placeholder where the picture has no text, and \\texttt
-    would drop its text, the names of code in a sentence.
+    2026-09-14). Two defaults are overridden beside the cross-references below:
+    \\includegraphics would leave a ``< g r a p h i c s >`` placeholder where the picture
+    has no text, and \\texttt would drop its text, the names of code in a sentence.
 
     A cross-reference is a number only the typeset thesis has, and pylatexenc writes ``<ref>``
     for it. A note that holds nothing else, such as "(see Section 3.2)", goes whole; in a
