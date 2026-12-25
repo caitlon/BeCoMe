@@ -672,6 +672,7 @@ describe('ApiClient', () => {
           email: 'new@example.com',
           password: 'password123',
           first_name: 'New',
+          last_name: 'User',
         },
         'en'
       );
@@ -684,6 +685,7 @@ describe('ApiClient', () => {
             email: 'new@example.com',
             password: 'password123',
             first_name: 'New',
+            last_name: 'User',
           }),
         })
       );
@@ -869,7 +871,12 @@ describe('ApiClient', () => {
         status: 202,
         json: () => Promise.resolve({ detail: 'Check your inbox to finish signing up.' }),
       });
-      const data = { email: 'new@example.com', password: 'password123', first_name: 'New' };
+      const data = {
+        email: 'new@example.com',
+        password: 'password123',
+        first_name: 'New',
+        last_name: 'User',
+      };
 
       await api.register(data, 'en', 'turnstile-token-1');
       expect(turnstileHeader(mockFetch.mock.calls[0])).toBe('turnstile-token-1');
@@ -959,7 +966,12 @@ describe('ApiClient', () => {
     });
 
     it.each(['en', 'cs'] as const)('register sends Accept-Language %s', async (language) => {
-      const data = { email: 'new@example.com', password: 'password123', first_name: 'New' };
+      const data = {
+        email: 'new@example.com',
+        password: 'password123',
+        first_name: 'New',
+        last_name: 'User',
+      };
 
       await api.register(data, language);
 
