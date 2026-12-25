@@ -198,12 +198,12 @@ describe('ProjectDetail', () => {
     [
       'en',
       'Invite Experts',
-      'The panel of the example project is fixed, so create your own project to invite experts.',
+      'The example project takes no invitations, so create your own project to invite experts.',
     ],
     [
       'cs',
       'Pozvat experty',
-      'Složení expertů ukázkového projektu se nemění, pro pozvání expertů si proto vytvořte vlastní projekt.',
+      'Do ukázkového projektu nelze nikoho pozvat, experty můžete zvát do vlastního projektu.',
     ],
   ])('tells the admin of an example project why nobody can be invited (%s)', async (language, name, reason) => {
     const user = userEvent.setup();
@@ -235,7 +235,7 @@ describe('ProjectDetail', () => {
     render(<ProjectDetail />);
 
     expect(await screen.findByText('This is an example project')).toBeInTheDocument();
-    expect(screen.queryByText(/panel of the example project is fixed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/example project takes no invitations/)).not.toBeInTheDocument();
   });
 
   it('gives the invite button of an ordinary project no description', async () => {

@@ -91,8 +91,8 @@ test.describe('Mobile Responsive', () => {
     await createProjectAndNavigate(page, `Example ${Date.now()}`, { unit: '' });
 
     for (const [language, button, reason] of [
-      ['en', 'Invite Experts', /The panel of the example project is fixed/],
-      ['cs', 'Pozvat experty', /Složení expertů ukázkového projektu se nemění/],
+      ['en', 'Invite Experts', /The example project takes no invitations/],
+      ['cs', 'Pozvat experty', /Do ukázkového projektu nelze nikoho pozvat/],
     ] as const) {
       await page.evaluate((value) => localStorage.setItem('become-language', value), language);
       await page.reload();
