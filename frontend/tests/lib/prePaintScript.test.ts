@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runInlineScript } from "@tests/support/inline-script";
 
@@ -49,6 +51,11 @@ function run({
 
   return [...document.documentElement.classList];
 }
+
+// The same lists as browsers send them in Accept-Language, which nginx reads (scripts/ci/check-prerender.sh).
+const readers: { header: string; languages: string[]; page: "en" | "cs" }[] = JSON.parse(
+  readFileSync(resolve(__dirname, "../../../tests/shared/reader_languages.json"), "utf-8"),
+);
 
 describe("pre-paint script in index.html", () => {
   afterEach(() => {
@@ -163,6 +170,10 @@ describe("pre-paint script in index.html", () => {
 
   it("does not mark a browser list that reaches English first", () => {
     expect(run({ navigatorLanguages: ["en-US", "cs"] })).not.toContain("lang-pending");
+  });
+
+  it.each(readers)("agrees with the server on the list $header", ({ languages, page }) => {
+    expect(run({ navigatorLanguages: languages }).includes("lang-pending")).toBe(page === "cs");
   });
 
   it("does not mark a browser with no supported language", () => {

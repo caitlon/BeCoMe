@@ -337,13 +337,13 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   `<div id="root" data-route="/about">`, the route the HTML was rendered for. It writes
   `dist/index.html` for `/` and `dist/<path>/index.html` for the rest, and the same pages in Czech as
   `index.cs.html` beside them, with the same canonical link. A page says its language on `<html>`, in
-  `lang` and `data-page-language`. nginx does not serve the Czech files yet. It fails the build on an empty
+  `lang` and `data-page-language`. It fails the build on an empty
   root, a `<script>` in the rendered HTML or a render error. It also writes two pages that are not
   routes and are not indexed. `dist/spa.html` is the template with
   `<meta name="robots" content="noindex" />` and an empty root, the page nginx serves for the routes
   behind a login. `dist/404.html` is the not-found page (`render(notFoundPath)`), with its own title,
   the noindex tag, no canonical link and no `data-route`.
-- `nginx.conf` serves a request from `dist/` as `$uri`, then `$uri/index.html`, and answers 404
+- `nginx.conf` serves a request from `dist/` as `$uri`, then as the page of that route, and answers 404
   otherwise, with `404.html` as the body, so a crawler never meets a soft 404. A short allowlist of
   the routes behind a login (`/login`, `/register`, `/forgot-password`, `/reset-password`,
   `/verify-email`, `/projects`, `/projects/<id>`, `/profile`, `/onboarding`, with or without a
@@ -354,6 +354,12 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   page and the app routes set no `add_header` of their own, so they get the server-level security
   headers; the asset location repeats them, because a location with its own `add_header` stops
   inheriting.
+- nginx also chooses the language of a public page, by the first of the two languages in
+  `Accept-Language`. A crawler sends none and gets English. The answer names the header in `Vary`, and
+  `if_modified_since off` keeps a browser from being told that its copy in the other language still
+  holds. When a person has chosen another language than the page came in, the app draws the page anew.
+  `tests/shared/reader_languages.json` lists what browsers send, and both nginx
+  (`check-prerender.sh --docker`) and the inline script of `index.html` are held to it.
 - `tests/seo/routes-in-nginx.test.ts` reads the `<Route path>` values from `src/App.tsx` and the
   allowlist from `nginx.conf`. Each route must be either in `publicRoutes` or in the allowlist, never
   both, and neither list may hold a path `App.tsx` lacks. A route added to `App.tsx` alone fails
@@ -398,7 +404,7 @@ also builds the image, runs it and fetches `/`, `/about`, `/about/`, a case stud
 of the nginx allowlist (`/projects/123` for the project page, `/profile/` for the trailing slash),
 expecting status 200 with no redirect, the security headers, `no-cache` and the right page (the shell
 for the app routes). It then fetches `/no-such-page` and `/case-study/unknown`, expecting status 404
-with the not-found page and the security headers, and `/assets/missing.js` and `/projects/x.js`,
+with the not-found page and the security headers, `/about` for every list of languages, and `/assets/missing.js` and `/projects/x.js`,
 expecting 404 with the security headers and no app shell. The script reads the app routes from the
 allowlist line in `nginx.conf`, so a route added there is fetched too, and stops with an error when it
 cannot read that line. CI runs both after the frontend build.

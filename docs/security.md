@@ -857,6 +857,12 @@ CSP header on each. The prerender fails the build on a `<script>` in the rendere
 `check-prerender.sh` also checks that every inline script of every built page has its hash in the
 policy.
 
+A public page exists in English and in Czech, and nginx picks the file by `Accept-Language`. The header
+only chooses between two file names written in `nginx.conf`, so no value of it reaches a path or an
+answer. `Vary` names it, from a variable at the server level for the reason above. Cloudflare does not
+cache the HTML (`cf-cache-status: DYNAMIC`). A cache rule that did would have to switch `Vary` on as
+well, because Cloudflare leaves it out of the cache key otherwise.
+
 Both tiers send `X-XSS-Protection: 0` on purpose: the legacy auditor it enables is
 unreliable, browsers have dropped it, and its blocking mode has itself leaked cross-origin
 information. The CSP is what constrains injection.
