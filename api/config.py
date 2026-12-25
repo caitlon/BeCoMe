@@ -539,7 +539,7 @@ class Settings(BaseSettings):
     # chunk's own text) to a caption written for that chunk; only the ingest and captions
     # scripts read it. It lives in the private corpus repository next to the local manifest,
     # so its version is part of corpus_version. A relative path resolves from the
-    # repository root. None means no captions file, and a "captions" build then fails.
+    # repository root. None means no captions file, and a collection build then fails.
     assistant_captions_file: str | None = None
     # LangSmith tracing of the assistant, switched on by assistant_langsmith_enabled alone. With
     # it on, the full text of questions, tool replies and answers goes to the endpoint below,

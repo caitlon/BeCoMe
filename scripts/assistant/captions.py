@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Report which of the assistant's corpus chunks still need a caption, export them for
-captioning, merge freshly written captions back into the captions file the "captions"
-context mode reads, and drop captions whose chunk no longer exists.
+captioning, merge freshly written captions back into the captions file the ingest reads,
+and drop captions whose chunk no longer exists.
 
     uv run python scripts/assistant/captions.py missing \\
         --size 500 --overlap-pct 10 --out batch.json

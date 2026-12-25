@@ -27,7 +27,6 @@ class TestBuildSpec:
             name="docs_default",
             size=500,
             overlap_pct=10,
-            context="none",
             wave=1,
             accept_flagged=["a" * 64],
         )
@@ -39,39 +38,13 @@ class TestBuildSpec:
         assert spec == CollectionSpec(
             name="docs_default",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
-            context="none",
             wave=1,
             accepted_flagged=frozenset({"a" * 64}),
         )
 
 
 class TestParseArgs:
-    """_parse_args accepts every documented --context mode, "captions" included."""
-
-    def test_context_captions_is_parsed_and_reaches_the_collection_spec(self, monkeypatch):
-        """
-        GIVEN CLI arguments naming --context captions
-        WHEN _parse_args parses them and _build_spec converts the result
-        THEN the resulting CollectionSpec carries context="captions"
-        """
-        # GIVEN
-        monkeypatch.setattr(
-            sys,
-            "argv",
-            [
-                "ingest.py",
-                "--name",
-                "docs_default",
-                "--context",
-                "captions",
-            ],
-        )
-
-        # WHEN
-        spec = ingest._build_spec(ingest._parse_args())
-
-        # THEN
-        assert spec.context == "captions"
+    """_parse_args turns the command line into the fields of a collection spec."""
 
     def test_accept_flagged_is_repeatable_and_reaches_the_collection_spec(self, monkeypatch):
         """
