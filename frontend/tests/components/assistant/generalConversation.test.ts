@@ -28,7 +28,7 @@ async function ask(chat: { current: ReturnType<typeof useAssistantChat> }, text:
   return mockStreamAssistantMessage.mock.lastCall![0] as Record<string, unknown>;
 }
 
-// The server records a question asked with no project open, its history included
+// The server records a question sent from the general conversation, its history included
 // (_may_record in api/assistant/agent/tracing.py), and nothing asked about a project. That holds
 // only while no message of a project's conversation goes out with a general question.
 describe('the general conversation', () => {
