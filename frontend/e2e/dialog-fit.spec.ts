@@ -43,7 +43,7 @@ const DIALOGS: Record<string, Opener> = {
       await list.click();
       await expect(member).toContainText(MEMBER.last);
       // Repeated, because the arrows that a scroll brings into the list take room from it. On the
-      // smallest screen one such name is a little higher than the whole list, hence the 0.9.
+      // smallest screen one such name is a little higher than the room between them, hence the 0.9.
       await expect(async () => {
         await member.scrollIntoViewIfNeeded();
         await expect(member, `${size.width} x ${size.height}`).toBeInViewport({ ratio: 0.9, timeout: 500 });
