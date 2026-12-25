@@ -18,7 +18,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sentry_sdk.utils import event_from_exception
-from sqlalchemy import create_engine, delete, event, text
+from sqlalchemy import delete, event, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import scoped_session, sessionmaker
 from sqlmodel import Session, select
@@ -68,16 +68,6 @@ pytestmark = pytest.mark.skipif(
     not shutil.which("pg_ctl"),
     reason="PostgreSQL not installed (pg_ctl not found in PATH)",
 )
-
-
-@pytest.fixture
-def pg_engine(postgresql_with_schema):
-    """Create PostgreSQL engine for testing."""
-    info = postgresql_with_schema.info
-    connection = f"postgresql+psycopg2://{info.user}:@{info.host}:{info.port}/{info.dbname}"
-    engine = create_engine(connection)
-    yield engine
-    engine.dispose()
 
 
 def _admin_of(pg_engine, project_id: UUID) -> UUID:

@@ -614,32 +614,16 @@ class TestPhotoUpload:
         client, mock_storage = client_on_file_database
         token = register_and_login(client, "gone-mid-upload@example.com")
         new_key = "profiles/test/deadbeef0002.jpg"
-        reached, released = threading.Event(), threading.Event()
-
-        def slow_upload(*_args: object) -> str:
-            reached.set()
-            assert released.wait(timeout=20), "the test never let the upload go on"
-            return new_key
-
-        mock_storage.upload.side_effect = slow_upload
+        mock_storage.upload.side_effect, reached, released = _paused_once(lambda *_: new_key)
 
         # WHEN the account is deleted before the bucket answers
-        with (
-            patch("api.routes.users.logger") as mock_logger,
-            ThreadPoolExecutor(max_workers=1) as pool,
-        ):
-            try:
-                upload = pool.submit(
-                    client.post,
-                    "/api/v1/users/me/photo",
-                    headers=auth_header(token),
-                    files={"file": ("photo.jpg", VALID_JPEG_BYTES, "image/jpeg")},
-                )
-                assert reached.wait(timeout=20), "the upload never reached storage"
-                deletion = delete_account(client, token)
-            finally:
-                released.set()
-            response = upload.result(timeout=20)
+        with patch("api.routes.users.logger") as mock_logger:
+            response, deletion = _while_held(
+                lambda: _upload(client, auth_header(token)),
+                reached,
+                released,
+                lambda: delete_account(client, token),
+            )
 
         # THEN
         assert deletion.status_code == 204

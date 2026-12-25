@@ -11,7 +11,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import Engine, create_engine, event, text
+from sqlalchemy import Engine, event, text
 from sqlmodel import Session, col, select
 
 from api.auth.password import hash_password, verify_password
@@ -28,40 +28,30 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def pg_engine(postgresql_with_schema) -> Iterator[Engine]:
-    """An engine on a PostgreSQL database with the schema."""
-    info = postgresql_with_schema.info
-    engine = create_engine(
-        f"postgresql+psycopg2://{info.user}:@{info.host}:{info.port}/{info.dbname}"
-    )
-    yield engine
-    engine.dispose()
-
-
-@pytest.fixture
 def pg_session(pg_engine) -> Iterator[Session]:
     """A session for the setup of a test."""
     with Session(pg_engine) as session:
         yield session
 
 
+def _account(session: Session, email: str, *, verified: bool = True) -> User:
+    """Store an account for a mailed link."""
+    user = User(
+        email=email,
+        hashed_password="hash",  # pragma: allowlist secret
+        first_name="Link",
+        last_name="Owner",
+        email_verified_at=datetime.now(UTC) if verified else None,
+    )
+    session.add(user)
+    session.commit()
+    return user
+
+
 class TestOneRedemptionPerLink:
     """Two redemptions of one mailed link at the same moment: one of them writes."""
 
     PASSWORDS = ("FirstPassword1!", "SecondPassword2!")
-
-    @staticmethod
-    def _account(pg_session, *, verified: bool) -> User:
-        user = User(
-            email="link@example.com",
-            hashed_password="hash",  # pragma: allowlist secret
-            first_name="Link",
-            last_name="Owner",
-            email_verified_at=datetime.now(UTC) if verified else None,
-        )
-        pg_session.add(user)
-        pg_session.commit()
-        return user
 
     @staticmethod
     def _run_both(redeem: Callable[[str], object], passwords: tuple[str, str]) -> list[str]:
@@ -82,7 +72,7 @@ class TestOneRedemptionPerLink:
         THEN one password is set, the other request is refused and the token is used
         """
         # GIVEN
-        user_id = self._account(pg_session, verified=True).id
+        user_id = _account(pg_session, "link@example.com").id
         url = PasswordResetService(pg_session).create_reset_token("link@example.com")
         token = url.split("token=")[1]
         both_have_read = threading.Barrier(2, timeout=20)
@@ -113,7 +103,7 @@ class TestOneRedemptionPerLink:
         THEN one of them activates the account and the other is refused
         """
         # GIVEN
-        user = self._account(pg_session, verified=False)
+        user = _account(pg_session, "link@example.com", verified=False)
         user_id, password = user.id, self.PASSWORDS[0]
         url = EmailVerificationService(pg_session).create_verification_url(
             user, PendingCredentials(hash_password(password), "Acti", "Vated")
@@ -150,17 +140,9 @@ class TestOneLiveResetLink:
     PASSWORD = "NewPassword1!"  # pragma: allowlist secret
 
     @classmethod
-    def _account(cls, pg_session) -> tuple[User, str]:
+    def _account_with_link(cls, pg_session) -> tuple[User, str]:
         """An account that holds one reset token already."""
-        user = User(
-            email=cls.EMAIL,
-            hashed_password="hash",  # pragma: allowlist secret
-            first_name="Live",
-            last_name="Owner",
-            email_verified_at=datetime.now(UTC),
-        )
-        pg_session.add(user)
-        pg_session.commit()
+        user = _account(pg_session, cls.EMAIL)
         url = PasswordResetService(pg_session).create_reset_token(cls.EMAIL)
         return user, url.split("token=")[1]
 
@@ -227,7 +209,7 @@ class TestOneLiveResetLink:
         THEN only the second link stays usable
         """
         # GIVEN
-        self._account(pg_session)
+        self._account_with_link(pg_session)
 
         def first(session: Session, pause: Callable[[], None]) -> str:
             event.listen(session, "after_flush", lambda *_: pause())
@@ -249,7 +231,7 @@ class TestOneLiveResetLink:
         THEN it does not wait: a row that only refers to the account needs no turn
         """
         # GIVEN
-        user, token = self._account(pg_session)
+        user, token = self._account_with_link(pg_session)
         activation = EmailVerificationToken(
             user_id=user.id,
             token_hash=hash_token("activation"),
@@ -281,7 +263,7 @@ class TestOneLiveResetLink:
         THEN the reset goes through, the new link comes after it, and nothing deadlocks
         """
         # GIVEN
-        user, token = self._account(pg_session)
+        user, token = self._account_with_link(pg_session)
         user_id = user.id
 
         def first(session: Session, pause: Callable[[], None]) -> None:
