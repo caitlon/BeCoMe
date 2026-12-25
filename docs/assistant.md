@@ -137,10 +137,11 @@ the held-out questions, against 97% for five. With the deployed translator, the 
 92% for three passages and 95% for five. Giving the model five passages did not make its answers
 more complete. It only added claims that the passages do not support.
 
-Nothing reorders the three passages after the merge. A second model that does so was measured: it
-improved the meaning search alone, barely changed the combined one, cost half a second to a second
-per question and has no host in the EU. Searching with a made-up answer in place of the question was
-measured too. It added nothing to the final setup and cost about two seconds per question.
+No second model reorders the merged passages before the three are picked. One that does was
+measured: it improved the meaning search alone, barely changed the combined one, cost half a second
+to a second per question and has no host in the EU. Searching with a made-up answer in place of the
+question was measured too. It added nothing to the final setup and cost about two seconds per
+question.
 
 The search uses your latest message on its own. A follow-up such as "and why is that?" is searched
 as it stands, without the earlier turns, which is a known limit.
