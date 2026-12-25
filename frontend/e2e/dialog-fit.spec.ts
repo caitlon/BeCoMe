@@ -13,6 +13,12 @@ const SIZES = [
   { width: 844, height: 390 },
 ];
 
+const isOnScreen = (box: Locator) =>
+  box.evaluate((element) => {
+    const { left, right, top, bottom } = element.getBoundingClientRect();
+    return left >= 0 && top >= 0 && right <= window.innerWidth && bottom <= window.innerHeight;
+  });
+
 /** Whether a box hides a part of what it holds. An inline one has no box to do it. */
 const isCut = (e: Element) => e.clientWidth > 0 && (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight);
 
@@ -56,6 +62,7 @@ const DIALOGS: Record<string, Opener> = {
       await expect(member).toContainText(MEMBER.last);
       // Not the whole name in one view: how much room the list has depends on where it opens.
       const where = `${size.width} x ${size.height}`;
+      await expect.poll(() => isOnScreen(page.getByRole('listbox')), where).toBe(true);
       await expect.poll(() => showsEdge(member, 'start'), where).toBe(true);
       await expect.poll(() => showsEdge(member, 'end'), where).toBe(true);
       expect(await member.evaluate(isCut), where).toBe(false);
@@ -97,12 +104,7 @@ for (const [name, open] of Object.entries(DIALOGS)) {
       for (const size of SIZES) {
         await page.setViewportSize(size);
         const where = `${language}, ${size.width} x ${size.height}`;
-        await expect
-          .poll(async () => {
-            const box = (await dialog.boundingBox())!;
-            return box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height;
-          }, where)
-          .toBe(true);
+        await expect.poll(() => isOnScreen(dialog), where).toBe(true);
         expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth), where).toBe(0);
         for (const box of await projectName.all()) expect(await box.evaluate(isCut), where).toBe(false);
         for (const button of await dialog.getByRole('button').all()) {
