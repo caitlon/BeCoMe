@@ -142,7 +142,7 @@ export function DeleteAccountDialog({
 
   return (
     <Dialog open={open} onOpenChange={submitting ? undefined : onOpenChange}>
-      <DialogContent closeDisabled={submitting} className="max-h-dvh overflow-y-auto sm:max-w-lg">
+      <DialogContent closeDisabled={submitting} className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="icon-md" />
