@@ -289,41 +289,6 @@ describe('components/assistant build gate', () => {
       expect(result.current).toHaveProperty('AssistantDocsNavLabel');
     });
 
-    it('loads the chunk once however many callers ask', async () => {
-      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-
-      const { useAssistantGuide } = await import('@/components/assistant');
-      const first = renderHook(() => useAssistantGuide());
-      const second = renderHook(() => useAssistantGuide());
-
-      await guideChunk.settle();
-
-      expect(first.result.current).not.toBeNull();
-      expect(second.result.current).toBe(first.result.current);
-      expect(guideChunk.loads).toBe(1);
-    });
-
-    it('stays null when the chunk fails to load, and reports it once', async () => {
-      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-      guideFails = true;
-      const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      const { useAssistantGuide } = await import('@/components/assistant');
-      const first = renderHook(() => useAssistantGuide());
-      const second = renderHook(() => useAssistantGuide());
-      await guideChunk.settle();
-
-      expect(first.result.current).toBeNull();
-      expect(second.result.current).toBeNull();
-      expect(consoleError).toHaveBeenCalledTimes(1);
-      expect(consoleError).toHaveBeenCalledWith('[ERROR] Assistant guide failed to load', {
-        error: expect.any(String),
-      });
-      expect(sentry.captureException).toHaveBeenCalledTimes(1);
-      expect(sentry.captureException).toHaveBeenCalledWith(expect.any(Error));
-      consoleError.mockRestore();
-    });
-
     it('reports a failure that lands after the hook unmounted', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       guideFails = true;

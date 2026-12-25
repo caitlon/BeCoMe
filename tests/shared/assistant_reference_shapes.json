@@ -1,5 +1,5 @@
 {
- "about": "Shapes of character references in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_checks_reference_shapes.py checks what the number check reports with no grounding, and frontend/tests/components/assistant/AssistantMarkdown.referenceShapes.test.tsx renders each shape with the chat panel (react-markdown, so micromark). shown: the whole text the panel renders, trimmed. reported: the numbers the check reports with no grounding, in the text the panel shows.",
+ "about": "Shapes of character references in an assistant answer, read by two tests: tests/unit/api/assistant/agent/test_checks_reference_shapes.py checks what the number check reports with no grounding, and frontend/tests/components/assistant/AssistantMarkdown.shapes.test.tsx renders each shape with the chat panel (react-markdown, so micromark). shown: the whole text the panel renders, trimmed. reported: the numbers the check reports with no grounding, in the text the panel shows.",
  "shapes": [
   {"id": "total-decimal", "markdown": "Total &#55;000 CZK", "shown": "Total 7000 CZK", "reported": ["7000"]},
   {"id": "hexadecimal", "markdown": "&#x37;000", "shown": "7000", "reported": ["7000"]},

@@ -1,7 +1,7 @@
 """Tests for the minus signs that the number check and the chat panel read alike.
 
 The shapes are in ``tests/shared/assistant_sign_shapes.json``, which the frontend test
-``AssistantMarkdown.signShapes.test.tsx`` reads too. It renders each shape with the chat panel
+``AssistantMarkdown.shapes.test.tsx`` reads too. It renders each shape with the chat panel
 (react-markdown, so micromark) and asserts the text the panel shows. This file asserts what the
 number check reports for each shape with no grounding, and what the file cannot say: which
 grounding supports a signed number or a range, what the check leaves unread and how its time
