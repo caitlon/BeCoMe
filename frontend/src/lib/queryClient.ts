@@ -18,8 +18,8 @@ export const createQueryClient = (): QueryClient =>
         retry: shouldRetryQuery,
       },
       mutations: {
-        // The default holds a write made without a network back in silence and sends it
-        // whenever the network returns.
+        // The library's own mode holds a write made without a network back in silence and sends
+        // it whenever the network returns.
         networkMode: "always",
       },
     },
