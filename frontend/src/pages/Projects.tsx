@@ -116,9 +116,6 @@ const Projects = () => {
 
   const deleteProject = useMutation({
     mutationFn: (projectId: string) => api.deleteProject(projectId),
-    // Without a network the default would hold the deletion back, and the open dialog with it,
-    // and run it whenever the network returns.
-    networkMode: "always",
     onSuccess: (_data, projectId) => {
       toast({ title: t("toast.projectDeleted") });
       setDeleteModalOpen(false);

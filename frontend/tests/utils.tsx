@@ -6,6 +6,7 @@ import { MemoryRouter, MemoryRouterProps } from 'react-router'
 import { I18nextProvider } from 'react-i18next'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import i18n from '@/i18n'
+import { createQueryClient } from '@/lib/queryClient'
 import { User } from '@/types/api'
 import { createUser } from '@tests/factories/user'
 
@@ -17,6 +18,7 @@ const createTestQueryClient = () =>
   new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: Infinity },
+      mutations: createQueryClient().getDefaultOptions().mutations,
     },
   })
 
