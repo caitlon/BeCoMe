@@ -126,15 +126,11 @@ describe.each([false, true])('hydrating the prerendered pages, assistant %s', (a
   });
 
   if (assistant) {
-    // The panel reads the session outside the page's boundary, so it mounts only once that
-    // boundary has hydrated; whatever arrives first, the server HTML stays.
+    // The panel reads the session outside the page's boundary, so its chunk is asked for only once
+    // that boundary has hydrated and somebody is signed in; whichever is first, the server HTML stays.
     describe('when a signed-in session and the assistant arrive while the page hydrates', () => {
       it.each([
-        ['panel chunk', 'session', 'page chunk'],
-        ['panel chunk', 'page chunk', 'session'],
-        ['session', 'panel chunk', 'page chunk'],
         ['session', 'page chunk', 'panel chunk'],
-        ['page chunk', 'panel chunk', 'session'],
         ['page chunk', 'session', 'panel chunk'],
       ] as const)('keeps the server HTML of the page: %s, then %s, then %s', async (...order) => {
         const pageChunk = deferred();
