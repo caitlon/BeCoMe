@@ -110,6 +110,82 @@ for (const { what, address, language, first, last } of [
   });
 }
 
+test('A Czech visitor who asks an English page for Czech before the app is there stays in Czech', async ({ page }) => {
+  let arrive = () => {};
+  const held = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+  await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openPage(page, '/about', 'cs');
+  // The English HTML shows after three seconds without the app.
+  await standsStill(page, 'About BeCoMe');
+  await page.getByRole('button', { name: 'EN, switch to Čeština' }).click();
+
+  arrive();
+  await expect(page.getByRole('heading', { level: 1, name: 'O metodě BeCoMe' })).toBeVisible({ timeout: 15_000 });
+  await hydrated(page);
+  await lookOn(page);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'cs');
+  expect(await page.evaluate(() => localStorage.getItem('become-language'))).toBe('cs');
+});
+
+test.describe('A click before the app is there is answered once it is', () => {
+  test.use({ colorScheme: 'dark' });
+
+  for (const { what, address, stored = null, button, result } of [
+    {
+      what: 'the theme',
+      address: '/about',
+      button: 'Switch to dark mode',
+      result: (page: Page) => expect(page.locator('html')).toHaveClass(/\blight\b/),
+    },
+    {
+      what: 'the theme, chosen on an earlier visit',
+      address: '/about',
+      stored: 'dark',
+      button: 'Switch to dark mode',
+      result: (page: Page) => expect(page.locator('html')).toHaveClass(/\blight\b/),
+    },
+    {
+      what: 'the theme, on the 404 page',
+      address: '/nowhere',
+      button: 'Switch to dark mode',
+      result: (page: Page) => expect(page.locator('html')).toHaveClass(/\blight\b/),
+    },
+    {
+      what: 'a question',
+      address: '/faq',
+      button: 'What is BeCoMe?',
+      result: (page: Page) =>
+        expect(page.getByRole('button', { name: 'What is BeCoMe?' })).toHaveAttribute('aria-expanded', 'true'),
+    },
+  ]) {
+    test(what, async ({ page }) => {
+      let arrive = () => {};
+      const held = new Promise<void>((resolve) => {
+        arrive = resolve;
+      });
+      await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.addInitScript((theme) => {
+        if (theme) localStorage.setItem('become-theme', theme);
+      }, stored);
+      await openPage(page, address);
+      await standsStill(page, '');
+      await page.getByRole('button', { name: button }).click();
+
+      arrive();
+      await hydrated(page);
+      await result(page);
+    });
+  }
+});
+
 for (const { language, heading } of [
   { language: 'en', heading: 'About BeCoMe' },
   { language: 'cs', heading: 'O metodě BeCoMe' },

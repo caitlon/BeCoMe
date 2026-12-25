@@ -9,9 +9,22 @@
       before first paint, and starts the download of the Czech texts, whose address the build
       writes into data-czech-texts (scripts/prerender.mjs). It mirrors ThemeProvider and src/i18n/index.ts. nginx.conf allows
       it by sha256, so any change to its text needs the new hash there (a test checks it).
+      It also keeps the last click on a button of the server's HTML, which no code answers yet, until
+      src/lib/early-click.ts makes it again. No other listener hears that click, or React could answer it too.
     -->
     <script>
       (function () {
+        var early = {
+          button: null,
+          hold: function (event) {
+            var button = event.target.closest("#root button");
+            if (!button || (early.among && !early.among.has(button))) return;
+            event.stopImmediatePropagation();
+            early.button = button;
+          },
+        };
+        window.earlyClick = early;
+        addEventListener("click", early.hold, true);
         try {
           var root = document.documentElement;
           var read = function (key) {

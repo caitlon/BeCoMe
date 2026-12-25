@@ -1,17 +1,5 @@
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-
-// The inline script in index.html runs before the bundle, so it cannot be imported.
-// Read it out of the page and run it against stubbed browser state.
-let script: string;
-
-beforeAll(() => {
-  const html = readFileSync(resolve(__dirname, "../../index.html"), "utf-8");
-  const inline = [...html.matchAll(/<script(?![^>]*\ssrc=)[^>]*>([\s\S]*?)<\/script>/g)];
-  expect(inline).toHaveLength(1);
-  script = inline[0][1];
-});
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { runInlineScript } from "@tests/support/inline-script";
 
 interface Browser {
   readonly theme?: string | null;
@@ -53,7 +41,7 @@ function run({
     language: navigatorLanguage,
   });
 
-  new Function(script)();
+  runInlineScript();
 
   return [...document.documentElement.classList];
 }

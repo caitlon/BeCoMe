@@ -371,6 +371,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   Suspense boundary must not read the session while the page hydrates, or React can discard that HTML
   anyway, so the assistant's panel mounts only after the page has hydrated. The copyright year in the
   footer is the one text allowed to differ (`suppressHydrationWarning`).
+- A prerendered page can be read a second or two before its code is there. The inline script in
+  `index.html` keeps the last click on a button from that time, and `src/lib/early-click.ts` makes it
+  again once React holds the page. A link needs no help, because the browser follows it by itself.
 - A small inline script in `index.html` runs before first paint. It adds the stored (or system) theme
   class to `<html>` and, for Czech visitors, a `lang-pending` class that `index.css` uses to hide `#root`
   until React has committed its first render (`RevealOnCommit` removes it; a CSS animation reveals the
