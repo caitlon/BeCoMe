@@ -38,7 +38,7 @@ export function DeleteConfirmModal({
 
   return (
     <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent closeDisabled={isLoading} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="icon-md" />

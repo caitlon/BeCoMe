@@ -155,7 +155,7 @@ export function CreateProjectModal({
 
   return (
     <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent closeDisabled={isLoading} className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display text-xl font-normal">
             {t("create.title")}

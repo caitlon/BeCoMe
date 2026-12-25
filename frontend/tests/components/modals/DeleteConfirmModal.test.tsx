@@ -91,10 +91,11 @@ describe('DeleteConfirmModal', () => {
 
     await user.click(screen.getByRole('button', { name: /delete/i }))
     await user.keyboard('{Escape}')
-    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
     expect(onOpenChange).not.toHaveBeenCalled()
 
     await act(async () => confirmation.resolve())
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled()
     await user.keyboard('{Escape}')
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
   })

@@ -348,12 +348,13 @@ describe('CreateProjectModal', () => {
     await waitFor(() => expect(mockCreateProject).toHaveBeenCalledTimes(1));
 
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(defaultProps.onOpenChange).not.toHaveBeenCalled();
 
     await act(async () => creation.reject(new Error('boom')));
     expect(getNameInput()).toHaveValue('Slow project');
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
     await user.keyboard('{Escape}');
     expect(defaultProps.onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });

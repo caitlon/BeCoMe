@@ -113,7 +113,7 @@ describe('InviteExpertModal', () => {
     await waitFor(() => expect(mockInviteExpert).toHaveBeenCalledTimes(1));
 
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(defaultProps.onOpenChange).not.toHaveBeenCalled();
 

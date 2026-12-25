@@ -317,11 +317,12 @@ describe('DeleteAccountDialog', () => {
     expect(mockApi.deleteAccount).toHaveBeenCalledTimes(1);
 
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
     expect(onOpenChange).not.toHaveBeenCalled();
 
     await act(async () => deletion.reject(new HttpError('wrong', 400, 'current_password_incorrect')));
     expect(screen.getByRole('alert')).toHaveTextContent('Current password is incorrect.');
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
 
     await user.keyboard('{Escape}');
     expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
