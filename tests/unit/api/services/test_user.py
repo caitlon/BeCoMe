@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
 
+from api.auth.password import hash_password, verify_password
 from api.db.models import User
 from api.exceptions import (
     CurrentPasswordIncorrectError,
@@ -525,72 +526,52 @@ class TestUserServiceUpdateUser:
         assert result.assistant_objection is True
 
 
-class TestUserServiceChangePassword:
-    """Tests for UserService.change_password method."""
+class TestUserServiceVerifyCurrentPassword:
+    """Tests for UserService.verify_current_password method."""
 
-    def test_changes_password_successfully(self):
-        """Password is changed when current password is correct."""
+    def test_accepts_the_current_password_and_writes_nothing(self):
+        """The password of the stored hash passes without touching the session."""
         # GIVEN
-        user = User(
-            id=uuid4(),
-            email="password@example.com",
-            hashed_password="old_hash",
-            first_name="Test",
-        )
+        user = _account()
+        user.hashed_password = hash_password("OldPassword1!")
+        mock_session = MagicMock()
+
+        # WHEN
+        UserService(mock_session).verify_current_password(user, "OldPassword1!")
+
+        # THEN
+        assert mock_session.mock_calls == []
+
+    def test_refuses_a_wrong_password_and_writes_nothing(self):
+        """CurrentPasswordIncorrectError is raised and the stored hash stays."""
+        # GIVEN
+        user = _account()
+        user.hashed_password = stored = hash_password("OldPassword1!")
         mock_session = MagicMock()
         service = UserService(mock_session)
 
+        # WHEN / THEN
+        with pytest.raises(CurrentPasswordIncorrectError, match="Current password is incorrect"):
+            service.verify_current_password(user, "WrongPassword1!")
+        assert user.hashed_password == stored
+        assert mock_session.mock_calls == []
+
+
+class TestUserServiceSetPassword:
+    """Tests for UserService.set_password method."""
+
+    def test_stores_a_hash_of_the_new_password(self):
+        """The row gets a hash that verifies the new password, never the plain text."""
+        # GIVEN
+        user = _account()
+        mock_session = MagicMock()
+
         # WHEN
-        with (
-            patch("api.services.user_service.verify_password", return_value=True),
-            patch("api.services.user_service.hash_password", return_value="new_hash"),
-        ):
-            result = service.change_password(user, "current_pass", "new_pass")
+        result = UserService(mock_session).set_password(user, "NewPassword1!")
 
         # THEN
-        assert result.hashed_password == "new_hash"
+        assert result.hashed_password != "NewPassword1!"  # pragma: allowlist secret
+        assert verify_password("NewPassword1!", result.hashed_password)
         mock_session.add.assert_called_once_with(user)
         mock_session.commit.assert_called_once()
         mock_session.refresh.assert_called_once_with(user)
-
-    def test_raises_error_on_wrong_current_password(self):
-        """CurrentPasswordIncorrectError is raised when the current password is wrong."""
-        # GIVEN
-        user = User(
-            id=uuid4(),
-            email="password@example.com",
-            hashed_password="stored_hash",
-            first_name="Test",
-        )
-        mock_session = MagicMock()
-        service = UserService(mock_session)
-
-        # WHEN/THEN
-        with (
-            patch("api.services.user_service.verify_password", return_value=False),
-            pytest.raises(CurrentPasswordIncorrectError, match="Current password is incorrect"),
-        ):
-            service.change_password(user, "wrong_pass", "new_pass")
-
-    def test_new_password_is_hashed(self):
-        """New password is hashed before storing."""
-        # GIVEN
-        user = User(
-            id=uuid4(),
-            email="password@example.com",
-            hashed_password="old_hash",
-            first_name="Test",
-        )
-        mock_session = MagicMock()
-        service = UserService(mock_session)
-
-        # WHEN
-        with (
-            patch("api.services.user_service.verify_password", return_value=True),
-            patch("api.services.user_service.hash_password") as mock_hash,
-        ):
-            mock_hash.return_value = "new_hashed_value"
-            service.change_password(user, "current", "new_password")
-
-        # THEN
-        mock_hash.assert_called_once_with("new_password")

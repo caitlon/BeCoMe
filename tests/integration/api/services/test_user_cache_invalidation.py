@@ -18,8 +18,8 @@ def test_update_user_invalidates_cache(session):
     assert cache.get(user.id) is None
 
 
-def test_change_password_invalidates_cache(session):
-    """change_password drops the cached snapshot after the hash is updated."""
+def test_set_password_invalidates_cache(session):
+    """set_password drops the cached snapshot after the hash is updated."""
     cache = InMemoryUserCache()
     service = UserService(session, user_cache=cache)
     user = service.create_user(
@@ -27,7 +27,7 @@ def test_change_password_invalidates_cache(session):
     )
     cache.set(CachedUserData.from_user(user), ttl_seconds=60)
 
-    service.change_password(user, current_password="pw-123456", new_password="pw-654321")
+    service.set_password(user, "pw-654321")
 
     assert cache.get(user.id) is None
 
