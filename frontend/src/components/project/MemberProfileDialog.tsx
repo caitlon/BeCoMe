@@ -42,7 +42,7 @@ export const MemberProfileDialog = ({
 
   return (
     <Dialog open={!!member} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-md">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader className="items-center text-center sm:text-center">
           <Avatar className="h-20 w-20 mb-2">
             {member.photo_url && (
@@ -50,7 +50,7 @@ export const MemberProfileDialog = ({
             )}
             <AvatarFallback className="text-xl">{initials(member.first_name, member.last_name)}</AvatarFallback>
           </Avatar>
-          <DialogTitle className="text-xl font-normal wrap-anywhere">{name}</DialogTitle>
+          <DialogTitle className="text-xl font-normal">{name}</DialogTitle>
           <div className="flex flex-col items-center gap-1">
             <Badge
               variant={member.role === "admin" ? "default" : "secondary"}
