@@ -64,15 +64,18 @@ describe("a click before the app holds the page", () => {
     expect(heard).toEqual(["theme, dark now"]);
   });
 
-  it("is dropped when the language button offers the other language by now", () => {
+  it.each([
+    ["is made on a new language button that offers the same language", "cs", ["language"]],
+    ["is dropped when the language button offers the other language by now", "en", []],
+  ])("%s", (_what, offered, answered) => {
     button("language").dataset.language = "cs";
     keepOnlyServerClicks(document.getElementById("root")!);
     button("language").click();
-    button("language").outerHTML = '<button aria-label="language" data-language="en"></button>';
+    button("language").outerHTML = `<button aria-label="language" data-language="${offered}"></button>`;
 
     repeatEarlyClick();
 
-    expect(heard).toEqual([]);
+    expect(heard).toEqual(answered);
   });
 
   it("is dropped when the new page has other buttons", () => {

@@ -114,27 +114,24 @@ describe('components/assistant build gate', () => {
       expect(AssistantEntry).toBeNull();
     });
 
-    it('loads its chunk for a signed-in visitor once the page is ready, and keeps the panel after a sign-out', async () => {
+    it('loads its chunk for a signed-in visitor and for nobody else, and keeps the panel after a sign-out', async () => {
       vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
       const rootChunk = new LazyChunk();
       vi.doMock('@/components/assistant/AssistantRoot', rootChunk.track(() => ({ default: () => <p>panel</p> })));
       const Entry = (await import('@/components/assistant')).AssistantEntry!;
 
-      const { rerender } = render(<Entry pageReady={false} />, { wrapper: MemoryRouter });
-      await settleImports();
-      expect(rootChunk.loads).toBe(0);
       auth.signedIn = false;
-      rerender(<Entry pageReady />);
+      const { rerender } = render(<Entry />, { wrapper: MemoryRouter });
       await settleImports();
       expect(rootChunk.loads).toBe(0);
 
       auth.signedIn = true;
-      rerender(<Entry pageReady />);
+      rerender(<Entry />);
       await rootChunk.settle();
       expect(screen.getByText('panel')).toBeInTheDocument();
 
       auth.signedIn = false;
-      rerender(<Entry pageReady />);
+      rerender(<Entry />);
       expect(screen.getByText('panel')).toBeInTheDocument();
     });
   });

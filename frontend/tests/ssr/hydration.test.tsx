@@ -126,8 +126,8 @@ describe.each([false, true])('hydrating the prerendered pages, assistant %s', (a
   });
 
   if (assistant) {
-    // The panel reads the session outside the page's boundary, so its chunk is asked for only once
-    // that boundary has hydrated and somebody is signed in; whichever is first, the server HTML stays.
+    // The panel reads the session outside the page's boundary (App.tsx says what that takes). Its chunk
+    // is asked for once somebody is signed in; whichever is first, the server HTML stays.
     describe('when a signed-in session and the assistant arrive while the page hydrates', () => {
       it.each([
         ['session', 'page chunk', 'panel chunk'],
