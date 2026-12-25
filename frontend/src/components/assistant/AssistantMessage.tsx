@@ -66,6 +66,12 @@ function NotFoundButtons({ actions }: { readonly actions: NotFoundActions }) {
   );
 }
 
+/** The wait of a busy answer in whole minutes, or 0 when it is unknown or not over a minute. */
+function minutesToName(error: AssistantMessageError | undefined): number {
+  const seconds = error?.retryAfter;
+  return seconds !== undefined && Number.isFinite(seconds) && seconds > 60 ? Math.ceil(seconds / 60) : 0;
+}
+
 /**
  * The red block of a failed or interrupted turn. The text is chosen by the status code
  * from fixed copy: `error.detail` is whatever the server or the network said, and is
@@ -95,12 +101,9 @@ function FailureBlock({
         ? t("message.errors.rateLimited", { minutes: Math.ceil(seconds / 60) })
         : t("message.errors.rateLimitedGeneric");
   } else if (isBusy(error)) {
-    const seconds = error?.retryAfter;
+    const minutes = waitOver ? 0 : minutesToName(error);
     title = t("message.errors.busy");
-    hint =
-      !waitOver && seconds !== undefined && Number.isFinite(seconds) && seconds > 60
-        ? t("message.errors.busyHintMinutes", { minutes: Math.ceil(seconds / 60) })
-        : t("message.errors.busyHint");
+    hint = minutes ? t("message.errors.busyHintMinutes", { minutes }) : t("message.errors.busyHint");
   } else if (error?.code === 503) {
     title = t("message.errors.unavailable");
     hint = t("message.errors.unavailableHint");
