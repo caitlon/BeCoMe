@@ -1,4 +1,3 @@
-import { useEffect } from "react";
 import { Link } from "react-router";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -17,10 +16,6 @@ const Terms = () => {
   const { t } = useTranslation("terms");
   const { t: tCommon } = useTranslation();
   useDocumentTitle(tCommon("pageTitle.terms"));
-
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
 
   const renderSection = (key: string) => (
     <motion.div key={key} {...fadeInUp}>

@@ -36,7 +36,9 @@ async function openPage(page: Page, address: string, language: 'en' | 'cs' = 'en
     const look = () => {
       const heading = document.querySelector('#root h1');
       const now = { text: '', opacity: 0, top: 0, hidden: 0 };
-      if (heading && getComputedStyle(heading).visibility === 'visible') {
+      // Browsers run frames before they paint anything, with styles that are not final yet.
+      const painted = performance.getEntriesByName('first-contentful-paint').length > 0;
+      if (heading && painted && getComputedStyle(heading).visibility === 'visible') {
         now.text = heading.textContent ?? '';
         now.opacity = 1;
         for (let node: Element | null = heading; node; node = node.parentElement) {
@@ -55,7 +57,8 @@ async function openPage(page: Page, address: string, language: 'en' | 'cs' = 'en
     };
     requestAnimationFrame(look);
   }, language);
-  await page.goto(`${app.origin}${address}`, { waitUntil: 'domcontentloaded' });
+  // Not for the document to be ready, which waits for the app's script.
+  await page.goto(`${app.origin}${address}`, { waitUntil: 'commit' });
 }
 
 const hydrated = (page: Page) =>
@@ -75,7 +78,7 @@ test.describe('Without JavaScript', () => {
     const pages = globSync('**/index.html', { cwd: app.dist }).map((file) => `/${path.posix.dirname(file)}`.replace('/.', '/'));
     expect(pages.length).toBeGreaterThanOrEqual(10);
 
-    for (const address of pages) {
+    for (const address of [...pages, '/nowhere']) {
       await page.goto(`${app.origin}${address}`);
       const hidden = await page.locator('main').evaluate((main) =>
         [main, ...main.querySelectorAll('*')]
@@ -84,7 +87,7 @@ test.describe('Without JavaScript', () => {
       );
       expect(hidden, address).toEqual([]);
       await expect(page.locator('main h1'), address).toBeVisible();
-      await expect(page.locator('main').locator('h2, h3').last(), address).toBeVisible();
+      await expect(page.locator('main').locator('h1, h2, h3').last(), address).toBeVisible();
     }
   });
 });
@@ -102,7 +105,8 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
     // Longer than an entrance, which would move the heading after React has taken the page over.
     await page.waitForTimeout(800);
 
-    const states = await seen(page, 'About BeCoMe');
+    const states = await page.evaluate(() => window.headingSeen);
+    expect(states.map((state) => state.text)).toEqual(states.map(() => 'About BeCoMe'));
     expect(states.map((state) => state.opacity)).toEqual(states.map(() => 1));
     expect(states.map((state) => state.hidden)).toEqual(states.map(() => 0));
     expect(new Set(states.map((state) => state.top)).size).toBe(1);
@@ -145,6 +149,32 @@ for (const { what, address, language, first, last } of [
   });
 }
 
+for (const { language, heading } of [
+  { language: 'en', heading: 'About BeCoMe' },
+  { language: 'cs', heading: 'O metodě BeCoMe' },
+] as const) {
+  test(`A visitor who has scrolled before the app came keeps their place (${language})`, async ({ page }) => {
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await openPage(page, '/about', language);
+    await expect(page.getByRole('heading', { level: 1, name: 'About BeCoMe' })).toBeVisible({ timeout: 10_000 });
+    await page.evaluate(() => window.scrollTo(0, 500));
+
+    arrive();
+    await expect(page.getByRole('heading', { level: 1, name: heading })).toBeAttached();
+    await hydrated(page);
+    await page.waitForTimeout(500);
+
+    expect(await page.evaluate(() => window.scrollY)).toBe(500);
+  });
+}
+
 test('A page without prerendered HTML plays its entrance', async ({ page }) => {
   await openPage(page, '/login');
 
@@ -152,15 +182,18 @@ test('A page without prerendered HTML plays its entrance', async ({ page }) => {
   expect((await seen(page, 'Welcome Back'))[0].opacity).toBeLessThan(0.5);
 });
 
-test('A page reached inside the site plays its entrance, the first one too on the way back', async ({ page }) => {
+test('A page reached inside the site starts at the top and plays its entrance, the first one too on the way back', async ({ page }) => {
   await openPage(page, '/');
   await hydrated(page);
   await page.waitForTimeout(800);
-  expect((await seen(page, 'Many expert opinions')).every((state) => state.opacity === 1)).toBe(true);
+  expect((await page.evaluate(() => window.headingSeen)).every((state) => state.opacity === 1)).toBe(true);
+
+  await page.evaluate(() => window.scrollTo(0, 900));
 
   await page.getByRole('navigation', NAV).getByRole('link', { name: 'About' }).click();
   await expect.poll(() => lastOpacity(page, 'About BeCoMe')).toBe(1);
   expect((await seen(page, 'About BeCoMe'))[0].opacity).toBeLessThan(0.5);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   await page.evaluate(() => {
     window.headingSeen = [];

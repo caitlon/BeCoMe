@@ -24,6 +24,8 @@ export async function mountApp(
   language: SupportedLanguage,
   preloadPage: (pathname: string) => Promise<void>,
 ): Promise<void> {
+  const overServerPage = rootElement.childElementCount > 0;
+  setOverServerPage(overServerPage);
   if (shouldHydrate(rootElement, language, window.location.pathname)) {
     setHydrating(true);
     hydrateRoot(rootElement, tree, {
@@ -37,11 +39,9 @@ export async function mountApp(
       }),
     });
   } else {
-    const overServerPage = rootElement.childElementCount > 0;
     if (overServerPage && getComputedStyle(rootElement).visibility !== "hidden") {
       await preloadPage(window.location.pathname);
     }
-    setOverServerPage(overServerPage);
     createRoot(rootElement).render(tree);
   }
 }

@@ -120,7 +120,7 @@ export async function hydrate(options: HydrationOptions) {
   await import('@/i18n');
   const { api } = await import('@/lib/api');
   const { UnauthorizedError } = await import('@/lib/errors');
-  const { setHydrating } = await import('@/lib/hydration');
+  const { setHydrating, setOverServerPage } = await import('@/lib/hydration');
   const { default: App } = await import('@/App');
   const { ThemeProvider } = await import('@/components/ThemeProvider');
 
@@ -141,6 +141,7 @@ export async function hydrate(options: HydrationOptions) {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
 
   setHydrating(true);
+  setOverServerPage(true);
   render(
     <StrictMode>
       <ThemeProvider defaultTheme="system" storageKey="become-theme">

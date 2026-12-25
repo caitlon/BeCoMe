@@ -286,7 +286,7 @@ A prerendered page is written at rest: its elements stand where their entrance a
 same way over such a page, whether it hydrates it or replaces it (Czech, the 404 page). Before it replaces
 a page that the visitor can already read, `mountApp` loads the chunk of the page that takes its place, so
 the two change in one frame. The pages a person goes to afterwards play their entrances, and so does a page behind a login. `scripts/prerender.mjs`
-fails the build on an element with an opacity below one half, and `e2e/prerendered-page.spec.ts` looks
+fails the build on an element whose `style` has an opacity below one half, and `e2e/prerendered-page.spec.ts` looks
 at the pages in a browser.
 
 `npm run build` renders the public pages to HTML at build time, and the browser hydrates them.
