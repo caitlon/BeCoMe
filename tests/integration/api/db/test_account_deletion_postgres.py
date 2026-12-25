@@ -83,8 +83,7 @@ def _before_the_first_row_lock(
 ) -> Iterator[list[Future[object]]]:
     """Run ``change`` in another thread when a request is about to lock its first row.
 
-    The request waits until the change is over, or for two seconds when the change itself is
-    waiting for a lock the request holds.
+    The request waits until the change is over, two seconds at most.
 
     :return: A list that gets the future of the change once it has started.
     """
@@ -149,6 +148,7 @@ class TestRefusalAfterAnotherRequestChangedAProject:
         _, second_heir = join_project(api.client, owner, second, "second-heir@example.com")
         owner_id = _user_id(api, "owner@example.com")
         _set_photo(api, owner_id, "profiles/owner.jpg")
+        api.storage.delete_account.return_value = ["profiles/owner.jpg"]
         dispositions = [
             {"project_id": first, "action": "transfer", "new_admin_id": first_heir},
             {"project_id": second, "action": "transfer", "new_admin_id": second_heir}

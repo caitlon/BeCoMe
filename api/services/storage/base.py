@@ -95,14 +95,14 @@ class StorageService(ABC):
             key. The keys after the failing call are not tried.
         """
 
-    def delete_account(self, user_id: UUID) -> int:
+    def delete_account(self, user_id: UUID) -> list[str]:
         """Delete everything stored under an account.
 
         :param user_id: Owner user id.
-        :return: Number of objects deleted.
+        :return: Keys of the deleted objects.
         :raises StorageDeleteError: If the deletion fails.
         :raises StorageError: If the listing fails.
         """
         keys = [item.key for item in self.list_objects(account_prefix(user_id))]
         self.delete_many(keys)
-        return len(keys)
+        return keys

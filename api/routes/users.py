@@ -196,23 +196,22 @@ def _discard_photo(storage_service: StorageService | None, photo_key: str | None
             storage_service.delete(photo_key)
 
 
-def _discard_account_files(storage_service: StorageService | None, user_id: UUID) -> bool:
+def _discard_account_files(storage_service: StorageService | None, user_id: UUID) -> list[str]:
     """Delete everything stored under an account, best effort: the storage layer logs a failure.
 
     :param storage_service: Storage service, None when not configured.
     :param user_id: Owner of the files.
-    :return: True when the removal went through, so nothing listed under the account is left.
+    :return: Keys of the removed objects, none when the removal did not go through.
     """
     if not storage_service:
-        return False
+        return []
     try:
-        storage_service.delete_account(user_id)
+        return storage_service.delete_account(user_id)
     except StorageError:
-        return False
-    return True
+        return []
 
 
-def _forget_photo(service: UserService, user_id: UUID, photo_key: str) -> None:
+def _forget_photo(service: UserService, user_id: UUID, removed_keys: list[str]) -> None:
     """Take a removed photo off an account that stays, best effort.
 
     It runs while the error of the deletion is on its way out. A failing write must not replace
@@ -220,10 +219,10 @@ def _forget_photo(service: UserService, user_id: UUID, photo_key: str) -> None:
 
     :param service: User service, on the session the deletion used
     :param user_id: Account that is still there
-    :param photo_key: Key of the removed object; a photo uploaded meanwhile stays
+    :param removed_keys: Keys of the removed objects; a photo with another key stays
     """
     try:
-        service.replace_photo_key(user_id, None, expected_key=photo_key)
+        service.replace_photo_key(user_id, None, expected_keys=removed_keys)
     except Exception:
         logger.warning(
             "Photo key could not be cleared",
@@ -522,17 +521,16 @@ def delete_current_user(
     _verify_current_password(service, current_user, data.current_password, throttle)
 
     user_id = current_user.id
-    held_key = current_user.photo_url
     deletion_service.check_dispositions(user_id, data.project_dispositions)
 
     # Erasure covers object storage too (GDPR Art. 17), whatever the row points at.
-    removed = _discard_account_files(storage_service, user_id)
+    removed_keys = _discard_account_files(storage_service, user_id)
 
     try:
         photo_key = deletion_service.delete(user_id, data.project_dispositions)
     except Exception:
-        if removed and held_key:
-            _forget_photo(service, user_id, held_key)
+        if removed_keys:
+            _forget_photo(service, user_id, removed_keys)
         raise
     log_account_deletion(user_id, current_user.email, request)
 

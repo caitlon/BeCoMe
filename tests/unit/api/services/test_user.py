@@ -326,9 +326,10 @@ class TestUserServiceReplacePhotoKey:
         assert [c[0] for c in mock_session.method_calls if c[0] in writes] == writes
 
     @pytest.mark.parametrize(
-        ("expected_key", "replaced_key"), [("old.jpg", "old.jpg"), ("other.jpg", None)]
+        ("expected_keys", "replaced_key"),
+        [(["other.jpg", "old.jpg"], "old.jpg"), (["other.jpg"], None), ([], None)],
     )
-    def test_with_an_expected_key_replaces_that_photo_only(self, expected_key, replaced_key):
+    def test_with_expected_keys_replaces_those_photos_only(self, expected_keys, replaced_key):
         """A row that holds another key by now is left alone."""
         # GIVEN
         user = _account("old.jpg")
@@ -337,7 +338,7 @@ class TestUserServiceReplacePhotoKey:
 
         # WHEN
         replaced = UserService(mock_session).replace_photo_key(
-            user.id, "new.jpg", expected_key=expected_key
+            user.id, "new.jpg", expected_keys=expected_keys
         )
 
         # THEN

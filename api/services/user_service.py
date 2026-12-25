@@ -1,6 +1,7 @@
 """User business logic service."""
 
 import logging
+from collections.abc import Collection
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -328,7 +329,7 @@ class UserService(BaseService):
         return written
 
     def replace_photo_key(
-        self, user_id: UUID, photo_key: str | None, *, expected_key: str | None = None
+        self, user_id: UUID, photo_key: str | None, *, expected_keys: Collection[str] | None = None
     ) -> PhotoReplacement | None:
         """Put a new photo key on the account and say which key it replaced.
 
@@ -343,16 +344,16 @@ class UserService(BaseService):
 
         :param user_id: User UUID
         :param photo_key: New storage object key, or None to remove the photo
-        :param expected_key: For a caller that replaces one particular photo: the change is made
-            only while the row still holds this key
+        :param expected_keys: For a caller that replaces particular photos: the change is made
+            only while the row holds one of these keys
         :return: The account and the replaced key, or None when the account no longer exists or
-            holds another key than ``expected_key``
+            holds a key that is not in ``expected_keys``
         :raises SQLAlchemyError: If the change was not made
         :raises PhotoKeyUnconfirmedError: If the commit raised and the row cannot be read
         """
         # NO KEY UPDATE, so that inserts which reference the user are not blocked.
         user = self._lock_user(user_id, key_share=True)
-        if user is None or (expected_key is not None and user.photo_url != expected_key):
+        if user is None or (expected_keys is not None and user.photo_url not in expected_keys):
             self._session.rollback()
             return None
         previous_key = user.photo_url

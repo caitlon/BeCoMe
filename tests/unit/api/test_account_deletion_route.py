@@ -9,7 +9,7 @@ from sqlalchemy.exc import OperationalError
 
 from api.auth.revocation_store import RevocationStoreError
 from api.db.models import User
-from api.exceptions import AccountHasOwnedProjectsError
+from api.exceptions import AccountHasOwnedProjectsError, CurrentPasswordIncorrectError
 from api.routes.users import delete_current_user
 from api.schemas.auth import DeleteAccountRequest
 from api.services.storage.exceptions import StorageDeleteError, StorageError
@@ -28,6 +28,7 @@ def _delete(calls: MagicMock, user: User | None = None, *, storage_configured: b
     users = MagicMock()
     users.replace_photo_key = calls.replace_photo_key
     users.release_connection = calls.release_connection
+    users.verify_current_password = calls.verify_password
     with patch("api.routes.users.log_account_deletion", calls.log):
         unwrap(delete_current_user)(
             request=MagicMock(),
@@ -65,6 +66,7 @@ class TestOrderOfTheSteps:
 
         # THEN
         assert _steps(calls) == [
+            "verify_password",
             "deletion.check_dispositions",
             "storage.delete_account",
             "deletion.delete",
@@ -87,7 +89,22 @@ class TestOrderOfTheSteps:
         # WHEN / THEN
         with pytest.raises(AccountHasOwnedProjectsError):
             _delete(calls)
-        assert _steps(calls) == ["deletion.check_dispositions"]
+        assert _steps(calls) == ["verify_password", "deletion.check_dispositions"]
+
+    def test_a_wrong_password_ends_the_request_before_the_first_check(self):
+        """
+        GIVEN a password that does not match
+        WHEN the route runs
+        THEN nothing is checked, removed or written
+        """
+        # GIVEN
+        calls = MagicMock()
+        calls.verify_password.side_effect = CurrentPasswordIncorrectError
+
+        # WHEN / THEN
+        with pytest.raises(CurrentPasswordIncorrectError):
+            _delete(calls)
+        assert _steps(calls) == ["verify_password"]
 
     def test_a_deletion_that_stops_after_the_bucket_leaves_no_file_without_an_account(self):
         """
@@ -98,12 +115,14 @@ class TestOrderOfTheSteps:
         """
         # GIVEN
         calls = MagicMock()
+        calls.storage.delete_account.return_value = []
         calls.deletion.delete.side_effect = OperationalError("COMMIT", {}, Exception("gone"))
 
         # WHEN / THEN
         with pytest.raises(OperationalError):
             _delete(calls, _account(photo_url=None))
         assert _steps(calls) == [
+            "verify_password",
             "deletion.check_dispositions",
             "storage.delete_account",
             "deletion.delete",
@@ -142,15 +161,16 @@ class TestKeyOfARemovedPhoto:
     @pytest.mark.parametrize("error", [_REFUSAL, _FAILURE], ids=["a refusal", "a failure"])
     def test_is_taken_off_the_account_when_the_deletion_raises(self, error):
         """
-        GIVEN an account with a photo, and a transaction that refuses or fails
+        GIVEN a bucket that gave up two objects, and a transaction that refuses or fails
         WHEN the route runs
-        THEN the key the account held is cleared, the connection given back and the error
-            goes on
+        THEN the account gives up a key that is one of them, whatever key it held at the
+            start, the connection is given back and the error goes on
         """
         # GIVEN
         calls = MagicMock()
+        calls.storage.delete_account.return_value = [_KEY, "profiles/u/new.jpg"]
         calls.deletion.delete.side_effect = error
-        user = _account()
+        user = _account(photo_url=None)
 
         # WHEN
         with pytest.raises(type(error)) as raised:
@@ -163,33 +183,33 @@ class TestKeyOfARemovedPhoto:
             "replace_photo_key",
             "release_connection",
         ]
-        calls.replace_photo_key.assert_called_once_with(user.id, None, expected_key=_KEY)
+        calls.replace_photo_key.assert_called_once_with(
+            user.id, None, expected_keys=[_KEY, "profiles/u/new.jpg"]
+        )
 
     @pytest.mark.parametrize(
-        ("clean_up_error", "storage_configured", "photo_url"),
+        ("clean_up", "storage_configured"),
         [
-            pytest.param(StorageError("list"), True, _KEY, id="the listing failed"),
-            pytest.param(StorageDeleteError("delete"), True, _KEY, id="the removal failed"),
-            pytest.param(None, False, _KEY, id="no storage configured"),
-            pytest.param(None, True, None, id="no photo"),
+            pytest.param(StorageError("list"), True, id="the listing failed"),
+            pytest.param(StorageDeleteError("delete"), True, id="the removal failed"),
+            pytest.param([[_KEY]], False, id="no storage configured"),
+            pytest.param([[]], True, id="nothing to remove"),
         ],
     )
-    def test_stays_as_it_is_unless_a_photo_was_removed(
-        self, clean_up_error, storage_configured, photo_url
-    ):
+    def test_stays_as_it_is_unless_an_object_was_removed(self, clean_up, storage_configured):
         """
-        GIVEN a bucket that was not cleared, or an account without a photo
+        GIVEN a bucket that was not cleared, or held nothing of the account
         WHEN the deletion raises
         THEN nothing is written
         """
         # GIVEN
         calls = MagicMock()
-        calls.storage.delete_account.side_effect = clean_up_error
+        calls.storage.delete_account.side_effect = clean_up
         calls.deletion.delete.side_effect = _REFUSAL
 
         # WHEN / THEN
         with pytest.raises(AccountHasOwnedProjectsError):
-            _delete(calls, _account(photo_url), storage_configured=storage_configured)
+            _delete(calls, storage_configured=storage_configured)
         calls.replace_photo_key.assert_not_called()
 
     def test_a_failing_write_is_logged_and_the_first_error_goes_on(self):
@@ -201,6 +221,7 @@ class TestKeyOfARemovedPhoto:
         """
         # GIVEN
         calls = MagicMock()
+        calls.storage.delete_account.return_value = [_KEY]
         calls.deletion.delete.side_effect = _REFUSAL
         calls.replace_photo_key.side_effect = OperationalError("UPDATE", {}, Exception("gone"))
         user = _account()

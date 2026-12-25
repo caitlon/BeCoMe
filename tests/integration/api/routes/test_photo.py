@@ -19,6 +19,7 @@ from sqlmodel import Session, select
 
 from api.db.models import User
 from api.dependencies import get_storage_service
+from api.exceptions import AccountHasOwnedProjectsError
 from api.services.account_deletion_service import AccountDeletionService
 from api.services.storage import validation
 from api.services.storage.base import StorageService
@@ -108,8 +109,14 @@ def _keep_in_memory(storage: MagicMock) -> dict[str, bytes]:
         body = objects.get(key)
         return None if body is None else StoredObject(BytesIO(body), "image/jpeg", len(body))
 
+    def clear(_user_id: UUID) -> list[str]:
+        keys = list(objects)
+        objects.clear()
+        return keys
+
     storage.upload.side_effect = upload
     storage.delete.side_effect = lambda key: objects.pop(key, None)
+    storage.delete_account.side_effect = clear
     storage.open.side_effect = read
     return objects
 
@@ -1198,7 +1205,6 @@ class TestAccountDeletionRemovesPhoto:
         # GIVEN an account whose profile, with a photo, is cached
         client, mock_storage = client_on_file_database
         objects = _keep_in_memory(mock_storage)
-        mock_storage.delete_account.side_effect = lambda _user_id: objects.clear()
         token = register_and_login(client, "late-refusal@example.com")
         _upload(client, auth_header(token))
         assert client.get("/api/v1/users/me", headers=auth_header(token)).json()["photo_url"]
@@ -1226,6 +1232,37 @@ class TestAccountDeletionRemovesPhoto:
             assert profile["photo_url"] == upload.json()["photo_url"]
             assert list(objects.values()) != []
             assert client.get(urlsplit(profile["photo_url"]).path).status_code == 200
+
+    @pytest.mark.parametrize("had_photo", [False, True])
+    def test_a_photo_uploaded_before_the_clean_up_leaves_a_refused_account_too(
+        self, client_on_file_database, had_photo
+    ):
+        """The bucket gives up a photo the request did not know of, and so does the account."""
+        # GIVEN a deletion that waits before its first check, and is refused in the end
+        client, mock_storage = client_on_file_database
+        objects = _keep_in_memory(mock_storage)
+        token = register_and_login(client, "early-upload@example.com")
+        if had_photo:
+            _upload(client, auth_header(token))
+        paused, reached, released = _paused_once(AccountDeletionService.check_dispositions)
+        refusal = AccountHasOwnedProjectsError("late")
+
+        # WHEN an upload commits while it waits
+        with (
+            patch.object(AccountDeletionService, "check_dispositions", paused),
+            patch.object(AccountDeletionService, "delete", side_effect=refusal),
+        ):
+            deletion, upload = _while_held(
+                lambda: delete_account(client, token),
+                reached,
+                released,
+                lambda: _upload(client, auth_header(token), NEW_JPEG_BYTES),
+            )
+
+        # THEN
+        assert (deletion.status_code, upload.status_code) == (409, 200)
+        profile = client.get("/api/v1/users/me", headers=auth_header(token)).json()
+        assert (profile["photo_url"], objects) == (None, {})
 
     def test_delete_account_without_photo_still_asks_storage(self, client_with_mock_storage):
         """A row without a photo does not say that storage holds nothing for the account."""
