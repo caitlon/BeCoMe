@@ -475,19 +475,23 @@ class TestSending:
 
     def test_a_slow_langsmith_holds_up_neither_the_turn_nor_its_end(self, queued):
         """
-        GIVEN a client whose requests do not return
+        GIVEN a client whose requests do not return for ten seconds
         WHEN a turn is started, runs a step and ends
-        THEN every call returned with no request finished and none made on the caller's thread
+        THEN every call returned long before that, with no request finished and none made on
+            the caller's thread
         """
         settings = _enabled_settings()
-        run = _start(settings, "q")
+        tracing._shared_client(settings)
         (client,) = queued
         client.gate.clear()
+        started = time.monotonic()
 
+        run = _start(settings, "q")
         with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={"a": 1}):
             pass
         tracing.end_turn(run, outputs={"answer": "a"})
 
+        assert time.monotonic() - started < 3
         assert run.end_time is not None
         assert client.sent == []
         assert threading.current_thread().name not in client.request_threads
