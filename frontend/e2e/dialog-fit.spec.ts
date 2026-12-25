@@ -34,17 +34,26 @@ const DIALOGS: Record<string, Opener> = {
     await page.getByRole('button', { name: czech ? 'Pozvat experty' : 'Invite Experts' }).click();
   },
   'deletion of the account': async (page, czech) => {
-    // Opened on a phone, where the list of the members is the tightest.
-    await page.setViewportSize(SIZES[1]);
     await page.goto('/profile');
     await page.getByRole('button', { name: czech ? 'Smazat účet' : 'Delete Account' }).click();
-    await page.getByRole('combobox').click();
+    const list = page.getByRole('combobox');
     const member = page.getByRole('option').last();
-    await expect(member).toContainText(MEMBER.last);
-    await expect(member).toBeInViewport({ ratio: 1 });
-    expect(await member.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
-    await member.click();
-    await expect(page.getByRole('listbox')).toBeHidden();
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      await list.click();
+      await expect(member).toContainText(MEMBER.last);
+      // Repeated, because the arrows that a scroll brings into the list take room from it. On the
+      // smallest screen one such name is a little higher than the whole list, hence the 0.9.
+      await expect(async () => {
+        await member.scrollIntoViewIfNeeded();
+        await expect(member, `${size.width} x ${size.height}`).toBeInViewport({ ratio: 0.9, timeout: 500 });
+      }).toPass({ timeout: 5000 });
+      expect(await member.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      await member.click();
+      await expect(page.getByRole('listbox')).toBeHidden();
+    }
+    // The name gives way inside the closed list, the arrow does not.
+    expect((await list.locator('svg').boundingBox())?.width).toBe(16);
   },
 };
 
@@ -53,12 +62,18 @@ for (const [name, open] of Object.entries(DIALOGS)) {
     test.slow(); // Four sizes in two languages, after a sign-up.
     await registerUser(page, `dialog-fit-${uniqueId()}@test.com`);
     await createProjectAndNavigate(page, PROJECT);
-    // One more member, so that the account's deletion offers somebody to take the project over.
+    // More members, so that the account's deletion offers somebody to take the project over.
     await page.route('**/api/v1/projects/*/members', async (route) => {
       const response = await route.fetch();
       const [owner] = await response.json();
-      const other = { ...owner, user_id: 'other', first_name: MEMBER.first, last_name: MEMBER.last, role: 'expert' };
-      await route.fulfill({ response, json: [owner, other] });
+      const others = ['a', 'b', 'c'].map((user_id) => ({
+        ...owner,
+        user_id,
+        first_name: MEMBER.first,
+        last_name: MEMBER.last,
+        role: 'expert',
+      }));
+      await route.fulfill({ response, json: [owner, ...others] });
     });
 
     for (const language of ['en', 'cs']) {
@@ -66,6 +81,8 @@ for (const [name, open] of Object.entries(DIALOGS)) {
       await open(page, language === 'cs');
       const dialog = page.getByRole('dialog');
       await expectDialogOpened(dialog);
+      const projectName = dialog.getByText(PROJECT);
+      await expect(projectName).toHaveCount(name === 'new project' ? 0 : 1);
 
       for (const size of SIZES) {
         await page.setViewportSize(size);
@@ -76,7 +93,11 @@ for (const [name, open] of Object.entries(DIALOGS)) {
             return box.x >= 0 && box.y >= 0 && box.x + box.width <= size.width && box.y + box.height <= size.height;
           }, where)
           .toBe(true);
-        expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth), where).toBe(0);
+        for (const box of [dialog, ...(await projectName.all())]) {
+          // The name is not cut inside a box of its own either. An inline one has no box to cut it.
+          const cut = await box.evaluate((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth);
+          expect(cut, where).toBe(false);
+        }
         for (const button of await dialog.getByRole('button').all()) {
           await button.scrollIntoViewIfNeeded();
           await expect(button, where).toBeInViewport({ ratio: 1 });
