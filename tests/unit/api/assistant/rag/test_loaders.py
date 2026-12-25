@@ -415,7 +415,7 @@ class TestPdfLoader:
 
 
 class TestLatexLoader:
-    """LaTeX text is extracted with pylatexenc's default macro handling, pictures aside."""
+    """LaTeX text is extracted by pylatexenc, without its marks for pictures and references."""
 
     def test_extracts_text_and_degrades_unknown_macros_gracefully(self, tmp_path):
         """
@@ -495,3 +495,44 @@ class TestLatexLoader:
         assert "g r a p h i c s" not in text
         assert "<" not in text
         assert "figures/" not in text
+
+    @pytest.mark.parametrize(
+        ("latex", "expected"),
+        [
+            ("Table~\\ref{tab:x} shows it.", "Table shows it."),
+            ("It is given by relation~\\eqref{eq:x}: a", "It is given by relation: a"),
+            ("ACID in Sections~\\ref{a} and~\\ref{b}. Next", "ACID in Sections. Next"),
+            ("v~sekci~\\ref{a} a~\\ref{b}. Dal", "v\u00a0sekci. Dal"),
+            ("in Appendices~\\ref{a}, \\ref{b}, and~\\ref{c}.", "in Appendices."),
+            ("the tree~(see Figure~\\ref{fig:x}), where", "the tree, where"),
+            ("Flood~(Figure~\\ref{fig:x}) is", "Flood is"),
+            ("pracuje s nim~(viz sekce~\\ref{x}).", "pracuje s nim."),
+            ("(a CI/CD pipeline, see Section~\\ref{x}) runs", "(a CI/CD pipeline) runs"),
+            ("the scale (see the text) stays", "the scale (see the text) stays"),
+            ("\\ref{a} a~jeho", "a\u00a0jeho"),
+        ],
+    )
+    def test_a_reference_leaves_no_placeholder(self, tmp_path, latex, expected):
+        """
+        GIVEN a sentence with cross-references, alone, in a row or in a bracket of their own
+        WHEN load_source reads it
+        THEN neither a placeholder nor an empty bracket is left, and the other words stay
+        """
+        # GIVEN
+        tex_path = tmp_path / "chapter.tex"
+        _touch(tex_path, latex)
+        source = CorpusSource(
+            path=tex_path,
+            layer="local",
+            kind="latex",
+            title="Chapter",
+            lang="en",
+            url=None,
+            wave=1,
+        )
+
+        # WHEN
+        [document] = load_source(source)
+
+        # THEN
+        assert document.page_content.strip() == expected

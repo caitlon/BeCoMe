@@ -26,6 +26,22 @@ from api.assistant.rag.corpus import SNIPPET_INCLUDE, CorpusSource, is_excluded_
 
 _CAMEL_BOUNDARY = re.compile(r"(?<!^)(?=[A-Z])")
 
+#: One or more LaTeX cross-references in a row: "\ref{a}, \ref{b}, and~\ref{c}", where the
+#: last is joined with "and" or the Czech "a".
+_REF = r"\\(?:eq|auto|page|name|c|C)?ref\*?\{[^}]*\}"
+_REFS = rf"{_REF}(?:(?:,|,?[\s~]+(?:and|a)(?=[\s~]))[\s~]*{_REF})*"
+#: The space in front of one. It matches only from its first character, so a long row of
+#: spaces is read once.
+_GAP = r"(?<![\s~])[\s~]*"
+
+#: A note that only points elsewhere: "(see Section~\ref{a})", "(obrazek~\ref{a})", or the end
+#: of a bracket, ", viz sekce~\ref{a}".
+_REFERENCE_NOTE = re.compile(
+    rf"{_GAP}\((?:(?:see|viz)[\s~]+)?\w+[\s~]*{_REFS}\)"
+    rf"|,[\s~]*(?:see|viz)[\s~]+\w+[\s~]*{_REFS}"
+)
+_REFERENCE = re.compile(rf"{_GAP}{_REFS}")
+
 
 def _find_repo_root(start: Path) -> Path:
     """Walk upward from a file to the repository root, marked by pyproject.toml.
@@ -185,7 +201,7 @@ def _load_pdf(source: CorpusSource) -> list[Document]:
 
 
 def _load_latex(source: CorpusSource) -> list[Document]:
-    """Convert a LaTeX chapter to plain text, leaving nothing in place of a picture.
+    """Convert a LaTeX chapter to plain text, leaving nothing in place of a picture or a reference.
 
     Unknown macros - biblatex's \\textcite/\\autocite, and this corpus's own custom
     environments and source-attribution commands among them - degrade to their
@@ -193,6 +209,10 @@ def _load_latex(source: CorpusSource) -> list[Document]:
     retrieval (verified directly against the real thesis chapters' constructs,
     2026-09-14). The one default this overrides is \\includegraphics, which would
     leave a ``< g r a p h i c s >`` placeholder where the picture has no text.
+
+    A cross-reference is a number only the typeset thesis has, and pylatexenc writes ``<ref>``
+    for it. A note that holds nothing else, such as "(see Section 3.2)", goes whole; in a
+    sentence the number goes and the words stay ("Figure shows the tree").
 
     :param source: A CorpusSource with kind="latex".
     :return: A single Document with the extracted plain text.
@@ -204,7 +224,8 @@ def _load_latex(source: CorpusSource) -> list[Document]:
         macros=[MacroTextSpec("includegraphics", simplify_repl="")],
         prepend=True,
     )
-    text = LatexNodes2Text(latex_context=context).latex_to_text(raw.decode("utf-8"))
+    latex = _REFERENCE.sub("", _REFERENCE_NOTE.sub("", raw.decode("utf-8")))
+    text = LatexNodes2Text(latex_context=context).latex_to_text(latex)
     return [Document(page_content=text, metadata=_base_metadata(source, raw))]
 
 
