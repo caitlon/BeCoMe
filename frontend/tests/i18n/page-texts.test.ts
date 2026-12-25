@@ -12,7 +12,7 @@ function resolveImport(from: string, target: string): string | null {
 
 /** A file without its comments, which quote code. */
 function codeOf(file: string): string {
-  return readFileSync(file, 'utf-8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+  return readFileSync(file, 'utf-8').replace(/(^|[\s{])\/\*[\s\S]*?\*\//g, '$1').replace(/^\s*\/\/.*$/gm, '');
 }
 
 /** The files a module brings with it: what it imports, and so on, without what it imports lazily. */
@@ -58,16 +58,20 @@ describe('the English texts of the pages', () => {
   });
 
   it('are read only in the way that this test can follow', () => {
+    // `common` is everywhere, and "assistant:" also starts the names of what the assistant stores.
+    const names = readdirSync(path.join(src, 'i18n/english')).map((file) => path.basename(file, '.ts'));
+    const keyWithNamespace = new RegExp(`['"\`](?:${names.join('|')}):|\\bt\\w*\\(\\s*\`\\$\\{[^}]+\\}:`);
     const files = readdirSync(src, { recursive: true, encoding: 'utf-8' }).filter((file) => /\.tsx?$/.test(file));
     const other = files.filter((file) => {
       const code = codeOf(path.join(src, file)).replace(/useTranslation\((?:['"]\w+['"])?\)/g, '');
       // Another call of the hook, a `Trans` without the `t` of a hook, another function that takes a
-      // namespace, a key with one in front.
-      return /\buseTranslation\(|<Trans\b(?![^>]*\bt=\{)|\bgetFixedT\(|\bt\w*\(\s*['"`]\w+:\w|\bns[:=]/.test(code);
+      // namespace, or the option for it.
+      const byName = /\buseTranslation\s*(?:<[^>]*>\s*)?\(|<Trans\b(?![^>]*\bt=\{)|\b(?:getFixedT|withTranslation)\(|\bns\s*[:=,}]/;
+      return byName.test(code) || keyWithNamespace.test(code);
     });
 
-    // i18n/index.ts names the namespaces for i18next itself.
-    expect(other).toEqual(['i18n/index.ts']);
+    // The first names the namespaces for i18next, the second is read by the prerender, which has them all.
+    expect(other.sort()).toEqual(['i18n/index.ts', 'seo/publicRoutes.ts']);
   });
 
   it('looks at real files', () => {
