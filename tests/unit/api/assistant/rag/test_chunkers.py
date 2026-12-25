@@ -141,6 +141,27 @@ class TestSplit:
             "ggg hhh iii",
         ]
 
+    @pytest.mark.parametrize(
+        "space",
+        ["\u00a0", "\u202f", "\u2009", "\t"],
+        ids=["no-break", "narrow no-break", "thin", "tab"],
+    )
+    def test_keeps_a_space_that_is_not_the_plain_one(self, space):
+        """
+        GIVEN a heading and a sentence whose words are divided by another kind of space
+        WHEN split() runs
+        THEN the words are divided by a plain space and not glued
+        """
+        # GIVEN
+        text = f"## V{space}praxi\n\nPopsan\u00fd v{space}sekci.\n"
+
+        # WHEN
+        [chunk] = split([_doc(text)], ChunkerConfig())
+
+        # THEN
+        assert chunk.page_content == "Popsan\u00fd v sekci."
+        assert chunk.metadata["heading_path"] == "V praxi"
+
     def test_prefers_paragraph_boundaries_over_mid_word_cuts(self):
         """
         GIVEN two short paragraphs that together exceed size
