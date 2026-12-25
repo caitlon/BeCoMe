@@ -406,6 +406,23 @@ class TestTurnRun:
         assert run is None
         assert asked == []
 
+    def test_a_block_that_ends_without_closing_the_run_closes_it(self):
+        """
+        GIVEN a started turn
+        WHEN its block ends without an error and without a call of end_turn
+        THEN the run was patched once, with no outputs and no error
+        """
+        client = MagicMock()
+        with patch.object(tracing, "_new_client", return_value=client):
+            run = _start(_enabled_settings(), "q")
+
+        with tracing.ending_turn(run):
+            pass
+
+        assert run.end_time is not None
+        assert (run.outputs, run.error) == (None, None)
+        client.update_run.assert_called_once()
+
     @pytest.mark.parametrize("error", [GeneratorExit, asyncio.CancelledError, RuntimeError])
     def test_a_block_that_ends_with_an_error_closes_the_run_with_its_name_once(self, error):
         """
