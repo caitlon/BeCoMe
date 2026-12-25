@@ -195,28 +195,10 @@ class TestPinnedThresholds:
 
         assert at_threshold != just_above
 
-    def test_the_split_the_pinned_facts_describe_reads_high(self):
-        """
-        GIVEN a camp of four and a camp of three, the case the pinned facts describe
-        WHEN their compromise is calculated and read by the agreement rule
-        THEN the mean falls between the camps, the median inside one, and the level is high
-        """
-        larger, smaller = [38.0, 40.0, 41.0, 42.0], [59.0, 60.0, 61.0]
-        project = Project(name="P", scale_min=0.0, scale_max=100.0, scale_unit="%")
-
-        result = BeCoMeCalculator().calculate_compromise(_crisp_opinions(larger + smaller))
-
-        assert (
-            "a panel split into two camps can still produce a small maximum error when the mean "
-            "falls between the camps and the median falls inside one of them"
-        ) in PINNED_FACTS
-        assert max(larger) < result.arithmetic_mean.centroid < min(smaller)
-        assert min(larger) <= result.median.centroid <= max(larger)
-        assert derive_agreement(project, result.max_error) is AgreementLevel.HIGH
-
     def test_two_equal_camps_that_mirror_each_other_read_high(self):
         """
-        GIVEN two equal camps that mirror each other, the case the user guide describes
+        GIVEN two equal camps that mirror each other, the case of the pinned facts and the
+              user guide
         WHEN their compromise is calculated and read by the agreement rule
         THEN the mean and the median coincide and the level is high
         """
@@ -225,6 +207,9 @@ class TestPinnedThresholds:
 
         max_error = BeCoMeCalculator().calculate_compromise(_crisp_opinions(camps)).max_error
 
+        assert (
+            "Two equal camps that mirror each other give a maximum error of zero"
+        ) in PINNED_FACTS
         assert max_error == pytest.approx(0.0)
         assert derive_agreement(project, max_error) is AgreementLevel.HIGH
 
