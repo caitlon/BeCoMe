@@ -313,6 +313,8 @@ describe('InviteExpertModal', () => {
         })
       );
     });
+    expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
   });
 
   it('does not call api when projectId is undefined', async () => {
