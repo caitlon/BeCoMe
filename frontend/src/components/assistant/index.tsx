@@ -49,15 +49,15 @@ const useRoot: (attempt?: string) => typeof import("./AssistantRoot") | null = e
   : noChunk;
 
 /**
- * Whether somebody has been signed in since the caller mounted. The panel and the header button
- * exist for them alone, so nobody else downloads the chunks. It stays true after a sign-out, which
- * the panel handles itself.
+ * Renders its children once somebody has been signed in since it mounted. The panel and the header
+ * button exist for them alone, so nobody else downloads the chunks. The children stay after a sign-out,
+ * which the panel handles itself.
  */
-function useHasSignedIn(): boolean {
+function OnceSignedIn({ children }: { readonly children: ReactNode }) {
   const { isAuthenticated } = useAuth();
   const [hasSignedIn, setHasSignedIn] = useState(isAuthenticated);
   if (isAuthenticated && !hasSignedIn) setHasSignedIn(true);
-  return hasSignedIn;
+  return hasSignedIn ? children : null;
 }
 
 export interface AssistantEntryProps {
@@ -70,13 +70,14 @@ function Panel() {
   return Root ? <Root /> : null;
 }
 
-function PanelOfSignedIn() {
-  return useHasSignedIn() ? <Panel /> : null;
-}
-
 /** The panel, which App.tsx mounts once, outside the routes. */
 function Entry({ pageReady }: AssistantEntryProps) {
-  return pageReady ? <PanelOfSignedIn /> : null;
+  if (!pageReady) return null;
+  return (
+    <OnceSignedIn>
+      <Panel />
+    </OnceSignedIn>
+  );
 }
 
 // eslint-disable-next-line react-refresh/only-export-components -- null is the disabled-build state
@@ -108,17 +109,6 @@ export interface AssistantHeaderSlotProps {
   readonly resetKey?: string;
 }
 
-/**
- * What Navbar.tsx renders in place of a header button. Navbar itself never
- * imports useAssistantUI, useTranslation("assistant") or an icon for this
- * feature -- every one of those, and the button markup, lives in the lazy
- * chunk this loads, so a build without the flag carries none of it, not even
- * the assistant.json key names.
- */
-export function AssistantHeaderSlot({ resetKey }: AssistantHeaderSlotProps) {
-  return useHasSignedIn() ? <HeaderTriggerSlot resetKey={resetKey} /> : null;
-}
-
 function HeaderTriggerSlot({ resetKey }: AssistantHeaderSlotProps) {
   const Trigger = useTriggers(resetKey)?.HeaderTrigger;
   if (!Trigger) return null;
@@ -128,6 +118,21 @@ function HeaderTriggerSlot({ resetKey }: AssistantHeaderSlotProps) {
     </ErrorBoundary>
   );
 }
+
+/**
+ * What Navbar.tsx renders in place of a header button. Navbar itself never
+ * imports useAssistantUI, useTranslation("assistant") or an icon for this
+ * feature -- every one of those, and the button markup, lives in the lazy
+ * chunk this loads, so a build without the flag carries none of it, not even
+ * the assistant.json key names.
+ */
+export const AssistantHeaderSlot: ComponentType<AssistantHeaderSlotProps> = enabled
+  ? ({ resetKey }) => (
+      <OnceSignedIn>
+        <HeaderTriggerSlot resetKey={resetKey} />
+      </OnceSignedIn>
+    )
+  : () => null;
 
 export interface AssistantResultSlotProps {
   readonly projectId: string;
