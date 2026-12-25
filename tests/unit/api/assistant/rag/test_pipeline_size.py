@@ -6,6 +6,7 @@ test opens a database or reaches a network.
 """
 
 import json
+import re
 from types import SimpleNamespace
 
 import pytest
@@ -15,6 +16,7 @@ from api.assistant.rag import pipeline
 from api.assistant.rag.chunkers import ChunkerConfig
 from api.assistant.rag.enrich import chunk_key
 from api.assistant.rag.pipeline import CollectionSpec, _refuse_shrunken_build, build_collection
+from api.assistant.rag.store import collection_chunk_count
 from api.config import Settings
 from tests.shared.git_repo import track_files
 
@@ -171,7 +173,7 @@ class TestBuildCollectionRefusesAnEmptyBuild:
         monkeypatch.setattr(pipeline, "collection_chunk_count", _must_not_run)
 
         # WHEN / THEN
-        with pytest.raises(SetupError, match=f"local manifest {manifest}"):
+        with pytest.raises(SetupError, match=re.escape(f"local manifest {manifest}")):
             await build_collection(_spec(wave=0), settings, repo_root=tmp_path)
 
 
@@ -203,3 +205,25 @@ class TestBuildCollectionRefusesAShrunkenBuild:
 
         # THEN
         assert asked == [(url, "docs_test_size")]
+
+
+class TestCollectionChunkCount:
+    """The registry read needs a database URL of its own."""
+
+    def test_refuses_an_empty_url_before_connecting(self, monkeypatch):
+        """
+        GIVEN no ASSISTANT_VECTOR_DB_URL, which psycopg would read as the machine's default
+              server
+        WHEN collection_chunk_count is called with the empty string
+        THEN it raises SetupError naming the variable, without connecting
+        """
+
+        # GIVEN
+        def _fail_if_called(*args, **kwargs):
+            pytest.fail("an empty URL must not reach psycopg")
+
+        monkeypatch.setattr("api.assistant.rag.store.psycopg.connect", _fail_if_called)
+
+        # WHEN / THEN
+        with pytest.raises(SetupError, match="ASSISTANT_VECTOR_DB_URL is not set"):
+            collection_chunk_count("", "docs_default")

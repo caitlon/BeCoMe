@@ -873,21 +873,3 @@ class TestCollectionChunkCount:
         # THEN
         assert recorded == 2
         assert unknown is None
-
-    def test_refuses_an_empty_url_before_connecting(self, monkeypatch):
-        """
-        GIVEN no ASSISTANT_VECTOR_DB_URL, which psycopg would read as the machine's default
-              server
-        WHEN collection_chunk_count is called with the empty string
-        THEN it raises SetupError naming the variable, without connecting
-        """
-
-        # GIVEN
-        def _fail_if_called(*args, **kwargs):
-            pytest.fail("an empty URL must not reach psycopg")
-
-        monkeypatch.setattr("api.assistant.rag.store.psycopg.connect", _fail_if_called)
-
-        # WHEN / THEN
-        with pytest.raises(SetupError, match="ASSISTANT_VECTOR_DB_URL is not set"):
-            collection_chunk_count("", "docs_default")
