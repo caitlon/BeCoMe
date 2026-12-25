@@ -189,7 +189,7 @@ class TestRetrievedChunkLayer:
 class TestRetrievalConfigDefaults:
     """RetrievalConfig's defaults are the measured setting, not a placeholder."""
 
-    def test_defaults_are_the_measured_winner(self):
+    def test_defaults_are_the_measured_setting(self):
         """
         GIVEN a RetrievalConfig built with no arguments
         WHEN compared to the measured setting (hybrid search, k=5, no reranker, the query
@@ -221,8 +221,8 @@ class TestRetrievalConfigDefaults:
         assert retrieval_config(settings) == RetrievalConfig(k=7)
 
 
-#: Two queries' rankings, best first. With the default weights, the fusion of the first pair
-#: starts F, G, E with three candidates a ranking and E, D, F with five. D is fourth in both.
+#: Two queries' rankings, best first. With the default weights, the hybrid search of the first
+#: pair starts F, G, A with three candidates a ranking and E, D, A with five. D is fourth in both.
 _DENSE = {"question": "ABCDE", "paraphrase": "FGEDH"}
 _BM25 = {"question": "FGEDH", "paraphrase": "FGEDH"}
 
@@ -246,20 +246,20 @@ class TestCandidates:
     @pytest.mark.parametrize(
         ("mode", "query_transform", "first_three", "five"),
         [
-            ("hybrid", "none", "FGE", "FGEAB"),
+            ("hybrid", "none", "EDA", "EDAFG"),
             ("dense", "none", "ABC", "ABCDE"),
-            ("dense", "multi_query", "AFB", "AFBGC"),
+            ("dense", "multi_query", "EDA", "EDAFB"),
         ],
     )
     async def test_a_larger_k_extends_the_list_and_keeps_its_beginning(
         self, monkeypatch, mode, query_transform, first_three, five
     ):
         """
-        GIVEN rankings in which a deeper merge would give another first three
-        WHEN search() runs with k=3, then with k=5, both with 3 candidates
+        GIVEN two queries' rankings of five and as many candidates
+        WHEN search() runs with k=3, then with k=5
         THEN the second list is longer and starts with the first
         """
-        fields = {"mode": mode, "query_transform": query_transform, "candidates": 3}
+        fields = {"mode": mode, "query_transform": query_transform, "candidates": 5}
 
         short = await _ranked_titles(monkeypatch, k=3, **fields)
         long = await _ranked_titles(monkeypatch, k=5, **fields)
@@ -280,18 +280,18 @@ class TestCandidates:
 
     async def test_the_reranker_gets_the_candidates_and_no_more(self, monkeypatch):
         """
-        GIVEN a dense ranking of five, reranking on and three candidates
-        WHEN search() runs with k=5
-        THEN the reranker is given three passages
+        GIVEN a dense ranking of five, reranking on and four candidates
+        WHEN search() runs with k=3
+        THEN the reranker is given four passages
         """
         monkeypatch.setattr(httpx, "AsyncClient", _RerankByPositionClient)
 
         titles = await _ranked_titles(
-            monkeypatch, mode="dense", k=5, candidates=3, rerank=True, query_transform="none"
+            monkeypatch, mode="dense", k=3, candidates=4, rerank=True, query_transform="none"
         )
 
-        assert _RerankByPositionClient.last_documents == ["A", "B", "C"]
-        assert titles == ["C", "B", "A"]
+        assert _RerankByPositionClient.last_documents == ["A", "B", "C", "D"]
+        assert titles == ["D", "C", "B"]
 
 
 @pytest.mark.asyncio
@@ -322,6 +322,76 @@ class TestWordWeight:
         results = await retriever.search("question")
 
         assert [chunk.title for chunk in results] == order
+
+
+async def _hybrid_titles(monkeypatch, dense: str, bm25: str, **fields) -> list[str]:
+    """The titles a hybrid search returns when its two rankings are these."""
+    retriever = DocsRetriever(
+        store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
+        config=RetrievalConfig(query_transform="none", **fields),
+        reranker=None,
+        llm=None,
+    )
+    stub_rankings(monkeypatch, retriever, {"question": dense}, {"question": bm25})
+    return [chunk.title for chunk in await retriever.search("question")]
+
+
+#: Two rankings of twenty that share no passage: every word hit of the first twelve scores
+#: more than the first passage by meaning.
+_BY_MEANING = "ABCDEFGHIJKLMNOPQRST"
+_BY_WORDS = "abcdefghijklmnopqrst"
+
+
+@pytest.mark.asyncio
+class TestDenseLeader:
+    """In hybrid search the first passage by meaning stands third at the lowest."""
+
+    async def test_it_keeps_a_place_among_three_when_word_hits_outrank_it(self, monkeypatch):
+        """
+        GIVEN two rankings that share nothing
+        WHEN a hybrid search asks for three
+        THEN the first of each ranking is among them, the meaning one third
+        """
+        titles = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_WORDS, k=3)
+
+        assert titles == ["a", "b", "A"]
+
+    @pytest.mark.parametrize(
+        ("dense", "bm25", "order"),
+        [("ABCD", "AEFG", "AEFGBCD"), ("ABCD", "BAEF", "BAEFCD")],
+    )
+    async def test_it_is_not_moved_when_it_already_stands_higher(
+        self, monkeypatch, dense, bm25, order
+    ):
+        """
+        GIVEN a meaning leader that the merge puts first or second
+        WHEN a hybrid search runs
+        THEN the order is the one of the merge
+        """
+        assert await _hybrid_titles(monkeypatch, dense, bm25, k=7) == list(order)
+
+    @pytest.mark.parametrize("k", [3, 4, 5])
+    async def test_a_larger_k_still_keeps_the_beginning(self, monkeypatch, k):
+        """
+        GIVEN two rankings that share nothing
+        WHEN a hybrid search asks for 3, 4 or 5, and then for more than the candidates
+        THEN the longer list starts with the shorter one
+        """
+        short = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_WORDS, k=k)
+        long = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_WORDS, k=15)
+
+        assert len(long) == 15
+        assert long[:k] == short
+
+    async def test_k_above_the_candidates_is_filled(self, monkeypatch):
+        """
+        GIVEN two rankings of the same twenty passages
+        WHEN a hybrid search asks for twenty with twelve candidates
+        THEN twenty passages come back
+        """
+        titles = await _hybrid_titles(monkeypatch, _BY_MEANING, _BY_MEANING, k=20)
+
+        assert titles == list(_BY_MEANING)
 
 
 class TestDocsRetrieverDenseSearch:
@@ -1355,7 +1425,7 @@ class TestDocsRetrieverBm25Search:
         """
         GIVEN three documents, only two of which mention "median"
         WHEN search() runs with mode="bm25" for the query "median"
-        THEN the two matching documents outrank the unrelated one
+        THEN the two matching documents come back and the unrelated one does not
         """
         # GIVEN
         embeddings = DeterministicFakeEmbedding(size=16)
@@ -1374,10 +1444,25 @@ class TestDocsRetrieverBm25Search:
         results = await retriever.search("median")
 
         # THEN
-        titles = [chunk.title for chunk in results]
-        assert titles.index("Median") < titles.index("Frontend")
-        assert titles.index("Compromise") < titles.index("Frontend")
-        assert next(chunk.score for chunk in results if chunk.title == "Frontend") == 0.0
+        assert {chunk.title for chunk in results} == {"Median", "Compromise"}
+
+    @pytest.mark.asyncio
+    async def test_a_passage_that_shares_a_word_is_kept_at_score_zero(self):
+        """
+        GIVEN two documents, one of which mentions "median", so that BM25 scores it zero
+        WHEN search() runs with mode="bm25" for "median"
+        THEN that document comes back
+        """
+        store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
+        await store.aadd_documents(
+            [_doc("The median.", title="Median"), _doc("The frontend.", title="Frontend")]
+        )
+        config = RetrievalConfig(mode="bm25", query_transform="none")
+        retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+
+        results = await retriever.search("median")
+
+        assert [(chunk.title, chunk.score) for chunk in results] == [("Median", 0.0)]
 
     @pytest.mark.asyncio
     async def test_reuses_the_cached_index_on_a_second_search(self):
@@ -1416,7 +1501,7 @@ class TestDocsRetrieverBm25Search:
         GIVEN a bm25 index whose build and scoring record the thread they run in
         WHEN search() runs for the first time, with mode="bm25"
         THEN both the build and the scoring ran in a worker thread, not in the loop's own,
-            and the one chunk that mentions the term ranks first with a positive BM25 score
+            and the one chunk that mentions the term comes back with a positive BM25 score
         """
         # GIVEN
         threads: dict[str, int] = {}
@@ -1451,9 +1536,8 @@ class TestDocsRetrieverBm25Search:
         loop_thread = threading.get_ident()
         assert threads["build"] != loop_thread
         assert threads["score"] != loop_thread
-        assert results[0].title == "Median"
+        assert [chunk.title for chunk in results] == ["Median"]
         assert results[0].score > 0
-        assert [chunk.score for chunk in results[1:]] == [0.0, 0.0]
 
     @pytest.mark.asyncio
     async def test_two_concurrent_cold_searches_build_the_index_once(self, monkeypatch):
@@ -1700,3 +1784,23 @@ class TestDocsRetrieverHybridSearch:
 
         # THEN
         assert {chunk.title for chunk in results} == {"Median", "Frontend"}
+
+    @pytest.mark.asyncio
+    async def test_a_query_with_no_common_word_gives_the_meaning_ranking_alone(self):
+        """
+        GIVEN documents that share no word with the query
+        WHEN search() runs with mode="hybrid"
+        THEN the order is the dense one and each score is the one of the meaning ranking alone
+        """
+        store = _RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16))
+        await store.aadd_documents(
+            [_doc(f"The median chunk {i}.", title=f"T{i}") for i in range(4)]
+        )
+        results = {}
+        for mode in ("dense", "hybrid"):
+            config = RetrievalConfig(mode=mode, query_transform="none")
+            retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+            results[mode] = await retriever.search("zzz")
+
+        assert [c.title for c in results["hybrid"]] == [c.title for c in results["dense"]]
+        assert [c.score for c in results["hybrid"]] == [_rrf_score(60, rank) for rank in range(4)]

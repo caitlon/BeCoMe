@@ -441,11 +441,11 @@ class TestScoringConfig:
     @pytest.mark.asyncio
     async def test_its_search_starts_with_what_the_assistant_gets(self, monkeypatch):
         """
-        GIVEN rankings in which five candidates each would give another first three
-        WHEN a config with three candidates and its scoring config both search
+        GIVEN two rankings of five and a config with five candidates
+        WHEN the config and its scoring config both search
         THEN the scored list is longer and starts with the measured one
         """
-        measured = RetrievalConfig(k=3, candidates=3, query_transform="none")
+        measured = RetrievalConfig(k=3, candidates=5, query_transform="none")
         results = []
         for config in (measured, ev._scoring_config(measured)):
             retriever = DocsRetriever(
@@ -457,7 +457,7 @@ class TestScoringConfig:
             stub_rankings(monkeypatch, retriever, {"q": "ABCDE"}, {"q": "FGEDH"})
             results.append([chunk.title for chunk in await retriever.search("q")])
 
-        assert results == [["F", "G", "E"], ["F", "G", "E", "A", "B"]]
+        assert results == [["E", "D", "A"], ["E", "D", "A", "F", "G"]]
 
 
 class TestMain:

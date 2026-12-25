@@ -140,7 +140,7 @@ _docs_resources: tuple[DocsRetriever, PGEngine] | None = None
 def get_docs_retriever() -> DocsRetriever:
     """Return the process-wide documentation retriever, built once from settings.
 
-    ``RetrievalConfig``'s own defaults are the search lab's measured winner; only the
+    ``RetrievalConfig``'s own defaults are the measured setting; only the
     number of passages comes from ``assistant_retrieval_k``. The reranker and the query
     model are built only when the config asks for them.
 
