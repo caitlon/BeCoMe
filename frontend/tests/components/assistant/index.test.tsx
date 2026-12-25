@@ -323,6 +323,26 @@ describe('components/assistant build gate', () => {
       expect(sentry.captureException).toHaveBeenCalledTimes(1);
       consoleError.mockRestore();
     });
+
+    it('hands a remount the loaded module on its first render', async () => {
+      vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
+
+      const { useAssistantGuide } = await import('@/components/assistant');
+      const first = renderHook(() => useAssistantGuide());
+      await guideChunk.settle();
+      expect(first.result.current).not.toBeNull();
+      first.unmount();
+
+      const seen: unknown[] = [];
+      renderHook(() => {
+        const guide = useAssistantGuide();
+        seen.push(guide);
+        return guide;
+      });
+
+      expect(seen[0]).not.toBeNull();
+      expect(seen.every((guide) => guide !== null)).toBe(true);
+    });
   });
 
   describe('a slot whose chunk fails', () => {
