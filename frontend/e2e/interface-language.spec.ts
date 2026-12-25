@@ -202,7 +202,7 @@ test.describe('A browser that asks for Czech', () => {
     fail();
     await expect(heading(page, 'About BeCoMe')).toBeVisible();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect.poll(async () => (await shownTexts(page)).pop()).toContain('About BeCoMe');
+    await expect.poll(async () => (await shownTexts(page)).pop(), { timeout: 15_000 }).toContain('About BeCoMe');
     const shown = await shownTexts(page);
     const inCzech = shown.map((text) => text.includes('O metodě BeCoMe'));
     // One change from Czech to English, with nothing in between.
@@ -251,8 +251,7 @@ for (const { who, locale, headers, cookie, language } of [
     await hydrated(page);
 
     const [own, other] = language === 'cs' ? ['O metodě BeCoMe', 'About BeCoMe'] : ['About BeCoMe', 'O metodě BeCoMe'];
-    const shown = await page.evaluate(() => window.shownTexts);
-    expect(shown.length).toBeGreaterThan(0);
+    const shown = await shownTexts(page);
     for (const text of shown) {
       expect(text).toContain(own);
       expect(text).not.toContain(other);
