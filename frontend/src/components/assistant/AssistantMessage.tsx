@@ -66,10 +66,11 @@ function NotFoundButtons({ actions }: { readonly actions: NotFoundActions }) {
   );
 }
 
-/** The wait of a busy answer in whole minutes, or 0 when it is unknown or not over a minute. */
-function minutesToName(error: AssistantMessageError | undefined): number {
+/** The wait of a busy answer in whole minutes, or 0 when it is over, unknown or a minute at most. */
+function minutesToName(error: AssistantMessageError | undefined, waitOver: boolean | undefined): number {
   const seconds = error?.retryAfter;
-  return seconds !== undefined && Number.isFinite(seconds) && seconds > 60 ? Math.ceil(seconds / 60) : 0;
+  if (waitOver || seconds === undefined || !Number.isFinite(seconds) || seconds <= 60) return 0;
+  return Math.ceil(seconds / 60);
 }
 
 /**
@@ -101,7 +102,7 @@ function FailureBlock({
         ? t("message.errors.rateLimited", { minutes: Math.ceil(seconds / 60) })
         : t("message.errors.rateLimitedGeneric");
   } else if (isBusy(error)) {
-    const minutes = waitOver ? 0 : minutesToName(error);
+    const minutes = minutesToName(error, waitOver);
     title = t("message.errors.busy");
     hint = minutes ? t("message.errors.busyHintMinutes", { minutes }) : t("message.errors.busyHint");
   } else if (error?.code === 503) {
