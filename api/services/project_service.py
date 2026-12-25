@@ -160,8 +160,24 @@ class ProjectService(BaseService):
         # the project, and the two transactions deadlock.
         project = lock_project_for(self._session, project_id, admin_id, admin=True, deleting=True)
 
-        self._session.delete(project)
+        self.stage_deletion(project)
         self._session.commit()
+        self.log_project_deleted(project_id)
+
+    def stage_deletion(self, project: Project) -> None:
+        """Delete a locked project and what belongs to it, inside the caller's transaction.
+
+        :param project: Project the caller holds locked FOR UPDATE
+        """
+        self._session.delete(project)
+        self._session.flush()
+
+    @staticmethod
+    def log_project_deleted(project_id: UUID) -> None:
+        """Record a deletion, once it is committed.
+
+        :param project_id: Deleted project
+        """
         logger.info(
             "Project deleted",
             extra={"event": "project_deleted", "project_id": str(project_id)},
@@ -194,18 +210,11 @@ class ProjectService(BaseService):
     ) -> Project:
         """Transfer project ownership to another member.
 
-        Keeps both ownership sources in sync atomically: ``Project.admin_id`` and
-        the ``ProjectMember`` role rows. The new owner becomes admin and the
-        former owner is demoted to expert.
-
-        The order of the writes matters. The project row is locked first, as a project
-        deletion and the opinion and member writers do, so a transfer cannot deadlock
-        against them over the project and its member rows. The project and the caller's
-        membership are read under that lock, because a transfer that committed while this
-        one waited has changed the owner the caller was authorized as. The old owner is
-        demoted and flushed before the new one is promoted, so the project never has two
-        admin rows at once, which keeps it valid under a database rule of one admin per
-        project: the ORM would otherwise send both role updates in primary-key order.
+        The project row is locked first, as a project deletion and the opinion and member
+        writers do, so a transfer cannot deadlock against them over the project and its
+        member rows. The project and the caller's membership are read under that lock,
+        because a transfer that committed while this one waited has changed the owner the
+        caller was authorized as. :meth:`stage_transfer` then writes both ownership sources.
 
         :param project_id: Project to transfer
         :param new_admin_id: User ID of the member to promote to admin
@@ -231,6 +240,26 @@ class ProjectService(BaseService):
                 f"User {new_admin_id} is not a member of project {project.id}"
             )
 
+        old_admin_id = self.stage_transfer(project, new_admin_membership)
+        self._session.commit()
+        self._session.refresh(project)
+        self.log_ownership_transferred(project.id, old_admin_id, new_admin_id)
+        return project
+
+    def stage_transfer(self, project: Project, new_admin_membership: ProjectMember) -> UUID:
+        """Hand a locked project to one of its members, inside the caller's transaction.
+
+        Keeps both ownership sources in sync: ``Project.admin_id`` and the ``ProjectMember``
+        role rows. The new owner becomes admin and the former owner is demoted to expert.
+        The order of the writes matters. The old owner is demoted and flushed before the
+        new one is promoted, so the project never has two admin rows at once, which keeps
+        it valid under a database rule of one admin per project: the ORM would otherwise
+        send both role updates in primary-key order.
+
+        :param project: Project the caller holds locked, with its owner as read under the lock
+        :param new_admin_membership: Membership of the new admin in this project
+        :return: ID of the former admin
+        """
         old_admin_id = project.admin_id
         old_admin_membership = self._session.exec(
             select_membership(project.id, old_admin_id)
@@ -240,19 +269,27 @@ class ProjectService(BaseService):
             old_admin_membership.role = MemberRole.EXPERT
             self._session.add(old_admin_membership)
             self._session.flush()
-        project.admin_id = new_admin_id
+        project.admin_id = new_admin_membership.user_id
         new_admin_membership.role = MemberRole.ADMIN
         self._session.add(project)
         self._session.add(new_admin_membership)
-        self._session.commit()
-        self._session.refresh(project)
+        self._session.flush()
+        return old_admin_id
+
+    @staticmethod
+    def log_ownership_transferred(project_id: UUID, old_admin_id: UUID, new_admin_id: UUID) -> None:
+        """Record a transfer of ownership, once it is committed.
+
+        :param project_id: Project handed over
+        :param old_admin_id: Former admin
+        :param new_admin_id: Present admin
+        """
         logger.info(
             "Project ownership transferred",
             extra={
                 "event": "ownership_transferred",
-                "project_id": str(project.id),
+                "project_id": str(project_id),
                 "old_admin_id": str(old_admin_id),
                 "new_admin_id": str(new_admin_id),
             },
         )
-        return project

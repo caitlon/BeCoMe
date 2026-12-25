@@ -5,6 +5,7 @@ saw before the write. The write reads the project and the membership again here,
 that writes.
 """
 
+from collections.abc import Collection
 from uuid import UUID
 
 from sqlmodel import Session, select
@@ -55,3 +56,30 @@ def lock_project_for(
             f"User {user_id} is no longer the admin of project {project_id}"
         )
     return project
+
+
+def lock_projects(
+    session: Session, project_ids: Collection[UUID], *, deleting: Collection[UUID]
+) -> dict[UUID, Project]:
+    """Lock several project rows one at a time, in id order.
+
+    Two transactions that lock their projects here never wait for each other's rows. That takes
+    one statement for each project: locking all rows of one strength first would break the
+    order. The locks last until the caller's transaction ends.
+
+    :param session: Session of the transaction that writes
+    :param project_ids: Projects to lock
+    :param deleting: Those of them that the transaction deletes
+    :return: The locked projects by id; one that no longer exists is left out
+    """
+    locked: dict[UUID, Project] = {}
+    for project_id in sorted(project_ids):
+        project = session.exec(
+            select(Project)
+            .where(Project.id == project_id)
+            .with_for_update(key_share=project_id not in deleting)
+            .execution_options(populate_existing=True)
+        ).first()
+        if project is not None:
+            locked[project_id] = project
+    return locked
