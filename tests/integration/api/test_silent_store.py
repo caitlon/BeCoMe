@@ -8,8 +8,10 @@ async route is counted off the event loop too, once, and in its old place among 
 import asyncio
 import inspect
 import threading
+import time
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
@@ -256,9 +258,15 @@ def test_every_async_route_with_a_limit_has_a_case():
 
 @pytest.fixture
 def limiter_on(monkeypatch) -> Callable[[], None]:
-    """Return a switch for the shared limiter, with empty counters, for after the setup."""
+    """Return a switch for the shared limiter, with empty counters, for after the setup.
+
+    The in-memory store's clock stands still from then on, so a burst stays in one window
+    however slowly the machine sends it.
+    """
 
     def switch_on() -> None:
+        now = time.time()
+        monkeypatch.setattr("limits.storage.memory.time", SimpleNamespace(time=lambda: now))
         limiter.reset()
         monkeypatch.setattr(limiter, "enabled", True)
 

@@ -1,13 +1,16 @@
 """The guard that fails a test whose request asked a store on the event loop."""
 
+import ast
 import asyncio
 from collections.abc import Callable, Iterator
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
+import api as api_package
 from api.middleware.rate_limit import limiter
 from api.services.user_cache import InMemoryUserCache
 from api.store_threads import run_in_store_thread
@@ -79,6 +82,23 @@ def test_async_code_of_a_test_serves_no_request():
     asyncio.run(ask())
 
     assert store_guard.take_violations() == []
+
+
+def test_every_store_class_is_watched():
+    """The two variants of a store are named ``InMemory...`` and ``Redis...`` in this code."""
+    # GIVEN
+    api = Path(api_package.__file__).parent
+
+    # WHEN
+    stores = {
+        node.name
+        for module in api.rglob("*.py")
+        for node in ast.parse(module.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.ClassDef) and node.name.startswith(("InMemory", "Redis"))
+    }
+
+    # THEN
+    assert stores == {cls.__name__ for cls in store_guard.WATCHED_CLASSES}
 
 
 @pytest.mark.parametrize("cls", store_guard.WATCHED_CLASSES, ids=lambda cls: cls.__name__)
