@@ -43,7 +43,7 @@ from api.exceptions import (
 )
 from api.schemas.project import ProjectUpdate
 from api.sentry_filter import scrub_request_data
-from api.services import project_membership_service
+from api.services import opinion_service, project_membership_service
 from api.services.calculation_service import CalculationService
 from api.services.invitation_service import InvitationService
 from api.services.opinion_service import OpinionService
@@ -748,9 +748,8 @@ class TestProjectDeleteBeforeWriterLock:
         monkeypatch.setattr(
             CalculationService, "lock_project", waiting(CalculationService.lock_project)
         )
-        monkeypatch.setattr(
-            project_membership_service, "lock_project_for", waiting(lock_project_for)
-        )
+        for module in (opinion_service, project_membership_service):
+            monkeypatch.setattr(module, "lock_project_for", waiting(lock_project_for))
         admin_id = _admin_of(pg_engine, project_id)
 
         def write_transaction() -> None:

@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from api.db.models import ExpertOpinion, Project, User
+from api.db.models import ExpertOpinion, MemberRole, Project, ProjectMember, User
 from api.exceptions import OpinionNotFoundError, ProjectNotFoundError, ValuesOutOfRangeError
 from api.services.calculation_service import CalculationService
 from api.services.opinion_service import OpinionService
@@ -112,11 +112,14 @@ class TestOpinionServiceUpsertOpinion:
     def test_creates_new_opinion(self):
         """Creates new opinion when user has none."""
         # GIVEN
-        mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = None
-        service = OpinionService(mock_session)
         project_id = uuid4()
         user_id = uuid4()
+        mock_session = MagicMock()
+        mock_session.exec.return_value.first.side_effect = [
+            *self._lock_rows(project_id, user_id),
+            None,
+        ]
+        service = OpinionService(mock_session)
 
         # WHEN
         result = service.upsert_opinion(
@@ -157,7 +160,10 @@ class TestOpinionServiceUpsertOpinion:
             updated_at=datetime.now(UTC),
         )
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = existing
+        mock_session.exec.return_value.first.side_effect = [
+            *self._lock_rows(project_id, user_id),
+            existing,
+        ]
         service = OpinionService(mock_session)
 
         # WHEN
@@ -180,6 +186,14 @@ class TestOpinionServiceUpsertOpinion:
         mock_session.commit.assert_called_once()
 
     @staticmethod
+    def _lock_rows(project_id, user_id) -> list[object]:
+        """What the lock reads for an expert: the project, then the expert's membership."""
+        return [
+            Project(id=project_id, name="Project", admin_id=uuid4()),
+            ProjectMember(project_id=project_id, user_id=user_id, role=MemberRole.EXPERT),
+        ]
+
+    @staticmethod
     def _upsert(service, project_id, user_id, calculation_service=None):
         return service.upsert_opinion(
             project_id=project_id,
@@ -195,12 +209,16 @@ class TestOpinionServiceUpsertOpinion:
         """The result is staged after the opinion is flushed, in the one commit."""
         # GIVEN
         project_id = uuid4()
+        user_id = uuid4()
         calls = MagicMock()
-        calls.session.exec.return_value.first.return_value = None
+        calls.session.exec.return_value.first.side_effect = [
+            *self._lock_rows(project_id, user_id),
+            None,
+        ]
         service = OpinionService(calls.session)
 
         # WHEN
-        self._upsert(service, project_id, uuid4(), calls.calculation_service)
+        self._upsert(service, project_id, user_id, calls.calculation_service)
 
         # THEN
         expected = [
@@ -217,23 +235,28 @@ class TestOpinionServiceUpsertOpinion:
     def test_failed_recalculation_commits_nothing(self):
         """An error while staging the result propagates before the commit."""
         # GIVEN
+        project_id = uuid4()
+        user_id = uuid4()
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = None
+        mock_session.exec.return_value.first.side_effect = [
+            *self._lock_rows(project_id, user_id),
+            None,
+        ]
         calculation_service = MagicMock(spec=CalculationService)
         calculation_service.stage_recalculation.side_effect = RuntimeError("boom")
         service = OpinionService(mock_session)
 
         # WHEN / THEN
         with pytest.raises(RuntimeError, match="boom"):
-            self._upsert(service, uuid4(), uuid4(), calculation_service)
+            self._upsert(service, project_id, user_id, calculation_service)
         mock_session.commit.assert_not_called()
 
     def test_raises_when_the_project_is_gone_at_lock_time(self):
         """A project deleted before the lock is refused, and nothing is written."""
         # GIVEN
         mock_session = MagicMock()
+        mock_session.exec.return_value.first.return_value = None
         calculation_service = MagicMock(spec=CalculationService)
-        calculation_service.lock_project.return_value = False
         service = OpinionService(mock_session)
 
         # WHEN / THEN
@@ -247,12 +270,17 @@ class TestOpinionServiceUpsertOpinion:
     def test_without_a_calculation_service_commits_once_and_stages_nothing(self):
         """Callers that recalculate themselves get one commit and no recalculation."""
         # GIVEN
+        project_id = uuid4()
+        user_id = uuid4()
         mock_session = MagicMock()
-        mock_session.exec.return_value.first.return_value = None
+        mock_session.exec.return_value.first.side_effect = [
+            *self._lock_rows(project_id, user_id),
+            None,
+        ]
         service = OpinionService(mock_session)
 
         # WHEN
-        self._upsert(service, uuid4(), uuid4())
+        self._upsert(service, project_id, user_id)
 
         # THEN
         mock_session.commit.assert_called_once()

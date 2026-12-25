@@ -10,6 +10,7 @@ from api.exceptions import OpinionNotFoundError, ProjectNotFoundError, ValuesOut
 from api.schemas.internal import OpinionWithUser, UpsertResult
 from api.services.base import BaseService
 from api.services.calculation_service import CalculationService
+from api.services.project_lock import lock_project_for
 
 logger = logging.getLogger("api.service.opinion")
 
@@ -79,7 +80,9 @@ class OpinionService(BaseService):
 
         When a calculation service is given, the project's result is recalculated in the
         same transaction, so a failure leaves both the opinion and the result untouched.
-        The project row is locked before the opinion, in the order a project deletion takes them.
+        The project row is locked before the opinion, in the order a project deletion takes
+        them, and under that lock the user's membership and the values against the
+        project's scale are checked.
 
         :param project_id: Project UUID
         :param user_id: User UUID
@@ -89,10 +92,11 @@ class OpinionService(BaseService):
         :param upper_bound: Fuzzy number upper bound
         :param calculation_service: Recalculates the project's result with the new opinion
         :return: UpsertResult with opinion and creation flag
-        :raises ProjectNotFoundError: If the project was deleted before it could be locked
+        :raises ProjectNotFoundError: If the project or the user's membership is gone
+        :raises ValuesOutOfRangeError: If any value is outside the project's scale
         """
-        if calculation_service is not None and not calculation_service.lock_project(project_id):
-            raise ProjectNotFoundError("Project not found")
+        project = lock_project_for(self._session, project_id, user_id, admin=False)
+        self.validate_values_in_range(project, lower_bound, peak, upper_bound)
         existing = self.get_user_opinion(project_id, user_id)
 
         if existing:

@@ -135,8 +135,9 @@ def submit_opinion(
     """Submit or update own opinion for a project.
 
     If opinion already exists, it will be updated. Auto-triggers recalculation.
-    ValuesOutOfRangeError is handled by centralized exception middleware. Rate
-    limited because each call also writes to the database and recomputes the result.
+    The service checks the values against the project's scale, and ValuesOutOfRangeError
+    is handled by centralized exception middleware. Rate limited because each call also
+    writes to the database and recomputes the result.
 
     :param request: FastAPI request (for rate limiting)
     :param project: Project (verified membership)
@@ -146,8 +147,6 @@ def submit_opinion(
     :param calculation_service: Calculation service
     :return: Created or updated opinion
     """
-    opinion_service.validate_values_in_range(project, data.lower_bound, data.peak, data.upper_bound)
-
     result = opinion_service.upsert_opinion(
         project_id=project.id,
         user_id=current_user.id,

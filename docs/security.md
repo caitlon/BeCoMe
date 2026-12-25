@@ -422,8 +422,8 @@ since they already know the project is there. For audit, the API logs a denial a
 
 Another request can commit between the access check and the route's own work. Every write of an
 admin therefore reads the caller's membership and role again, in the transaction that writes and
-under the project's row lock (`api/services/project_lock.py`), so a caller who has lost either in
-the meantime changes nothing.
+under the project's row lock (`api/services/project_lock.py`), and every submission of an opinion
+the membership and the scale. A caller who has lost what the write needs changes nothing.
 
 Row-level security is deliberately off (migration `c83186b79ad7`): the tables arrived from
 Supabase with RLS enabled and forced but no policies, which is a no-op for a superuser and a

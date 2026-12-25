@@ -143,13 +143,15 @@ class TestOpinionServiceLogging:
     def test_upsert_new_opinion_logs_event(self):
         """upsert_opinion logs an opinion_upserted event for a new opinion."""
         # GIVEN
+        project_id = uuid4()
+        user_id = uuid4()
         session = MagicMock()
-        session.exec.return_value.first.return_value = None
+        session.exec.return_value.first.side_effect = [*_lock_rows(project_id, user_id), None]
         service = OpinionService(session)
 
         # WHEN
         with patch("api.services.opinion_service.logger") as mock_logger:
-            service.upsert_opinion(uuid4(), uuid4(), "role", 1.0, 2.0, 3.0)
+            service.upsert_opinion(project_id, user_id, "role", 1.0, 2.0, 3.0)
 
         # THEN
         assert mock_logger.info.call_args[1]["extra"]["event"] == "opinion_upserted"

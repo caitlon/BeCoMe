@@ -279,7 +279,7 @@ gets its result recalculated in the same transaction, or removed when no opinion
 
 The members list (`email`) and the opinions list (`user_email`) return an address only to the project admin and on the caller's own row; every other row has `null` in that field.
 
-An admin's write (update, delete, member removal, transfer, invite, revoke) checks the caller again before it writes. It is a `409` when ownership moved while the request was on its way, and a `404` when the project or the caller's membership is gone.
+An admin's write (update, delete, member removal, transfer, invite, revoke) checks the caller again before it writes. It is a `409` when ownership moved while the request was on its way, and a `404` when the project or the caller's membership is gone. A submitted opinion is checked again in the same way, against the caller's membership and the project's scale: a `404` when the project or the membership is gone, and the `422` below against the scale of that moment.
 
 ### Opinions
 
