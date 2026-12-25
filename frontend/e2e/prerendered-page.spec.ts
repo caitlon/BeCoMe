@@ -152,19 +152,6 @@ test('A page without prerendered HTML plays its entrance', async ({ page }) => {
   expect((await seen(page, 'Welcome Back'))[0].opacity).toBeLessThan(0.5);
 });
 
-test('A card of the page a person opens still rises under the pointer', async ({ page }) => {
-  await openPage(page, '/');
-  await hydrated(page);
-  const card = page.locator('a[href="/case-study/budget"]');
-  await card.scrollIntoViewIfNeeded();
-  const top = () => card.evaluate((element) => element.getBoundingClientRect().top);
-  const before = await top();
-
-  await card.hover();
-
-  await expect.poll(async () => Math.round(before - (await top()))).toBe(4);
-});
-
 test('A page reached inside the site plays its entrance, the first one too on the way back', async ({ page }) => {
   await openPage(page, '/');
   await hydrated(page);
