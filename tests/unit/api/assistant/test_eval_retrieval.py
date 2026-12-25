@@ -301,7 +301,7 @@ class TestFinalizeReport:
         """
         # GIVEN
         metrics = {"per_query": [], "hit_at_1": 1.0, "mrr": 1.0, "ndcg_at_5": 1.0}
-        config = RetrievalConfig(mode="dense", k=5, rerank=False, query_transform="none")
+        config = RetrievalConfig(mode="dense", k=5, query_transform="none")
 
         # WHEN
         report = ev._finalize_report(
@@ -320,25 +320,22 @@ class TestFinalizeReport:
         WHEN _finalize_report merges it
         THEN corpus_version stays None in the report rather than being coerced
         """
-        config = RetrievalConfig(mode="dense", k=5, rerank=False, query_transform="none")
+        config = RetrievalConfig(mode="dense", k=5, query_transform="none")
         report = ev._finalize_report({}, "docs_default", "v1.2.3", None, config, "query-model")
         assert report["corpus_version"] is None
 
     def test_records_the_retrieval_settings_next_to_the_versions(self):
         """
-        GIVEN a retrieval config with a non-default mode, rerank, query_transform, and k
+        GIVEN a retrieval config with a non-default mode, query_transform, and k
         WHEN _finalize_report merges it into the report
         THEN the report carries them, the candidates and the query model, so two reports of the same
              collection measured under different settings can be told apart
         """
-        config = RetrievalConfig(
-            mode="bm25", k=3, rerank=True, query_transform="hyde", word_weight=2.0
-        )
+        config = RetrievalConfig(mode="bm25", k=3, query_transform="hyde", word_weight=2.0)
 
         report = ev._finalize_report({}, "docs_default", "v1.2.3", "wave-1", config, "query-model")
 
         assert report["mode"] == "bm25"
-        assert report["rerank"] is True
         assert report["query_transform"] == "hyde"
         assert report["k"] == 3
         assert report["candidates"] == 12
@@ -395,8 +392,6 @@ class TestBuildRetrievalConfig:
             (["--mode", "bm25"], "mode", "bm25"),
             (["--query-transform", "none"], "query_transform", "none"),
             (["--k", "2"], "k", 2),
-            (["--rerank"], "rerank", True),
-            (["--no-rerank"], "rerank", False),
             (["--candidates", "9"], "candidates", 9),
             (["--word-weight", "2.5"], "word_weight", 2.5),
         ],
@@ -408,7 +403,7 @@ class TestBuildRetrievalConfig:
         THEN the flag's field takes its value and every other field stays as the assistant's
         """
         settings = _assistant_settings(monkeypatch, tmp_path)
-        own = RetrievalConfig(k=7, rerank=field == "rerank" and not value, candidates=4)
+        own = RetrievalConfig(k=7, candidates=4)
         monkeypatch.setattr(ev, "retrieval_config", lambda _settings: own)
 
         config = ev._build_retrieval_config(_parsed(monkeypatch, *flags), settings)
@@ -469,7 +464,6 @@ class TestScoringConfig:
             retriever = DocsRetriever(
                 store=InMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
                 config=config,
-                reranker=None,
                 llm=None,
             )
             stub_rankings(monkeypatch, retriever, {"q": "ABCDE"}, {"q": "FGEDH"})

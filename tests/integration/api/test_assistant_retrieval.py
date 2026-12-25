@@ -112,7 +112,7 @@ class TestDocsRetrieverAgainstRealPgvector:
                 ]
             )
             config = RetrievalConfig(mode="dense", k=1, query_transform="none")
-            retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+            retriever = DocsRetriever(store=store, config=config, llm=None)
 
             # WHEN
             results = await retriever.search("mean and median")
@@ -177,7 +177,7 @@ class TestDocsRetrieverAgainstRealPgvector:
                 ]
             )
             config = RetrievalConfig(mode="dense", k=2, query_transform="none")
-            retriever = DocsRetriever(store=store, config=config, reranker=None, llm=None)
+            retriever = DocsRetriever(store=store, config=config, llm=None)
 
             # WHEN
             results = await retriever.search(query_text)

@@ -1,10 +1,8 @@
-"""Factories for the assistant's model clients: chat, answer, embeddings, and rerank.
+"""Factories for the assistant's model clients: chat, answer and embeddings.
 
 The chat, answer and embedding roles point at a locally running llama-server process each,
 reached through the OpenAI-compatible API langchain_openai speaks, or, per role, at a hosted
-OpenAI-compatible endpoint (settings ``assistant_*_provider`` set to "api"). The rerank role
-(LlamaServerReranker) is not an OpenAI-shaped client - llama-server's /v1/rerank has no
-langchain_openai counterpart - so it talks to the endpoint directly over HTTP instead.
+OpenAI-compatible endpoint (settings ``assistant_*_provider`` set to "api").
 """
 
 import json
@@ -12,7 +10,6 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from typing import Any
 
-import httpx
 from langchain_core.outputs import ChatGenerationChunk, ChatResult
 from langchain_openai import ChatOpenAI, OpenAIEmbeddings, StreamChunkTimeoutError
 from pydantic import SecretStr
@@ -45,10 +42,10 @@ _CHUNK_SHAPE_ERRORS = (*_REPLY_SHAPE_ERRORS, KeyError)
 
 
 class MalformedModelResponseError(Exception):
-    """Raised when a model, embedding or rerank server answers 200 with a body that is no reply.
+    """Raised when a model or embedding server answers 200 with a body that is no reply.
 
     An HTML page from a proxy, an ``error`` object, a body without its ``choices`` or
-    ``results``: the server failed to answer, as much as if it had refused the connection,
+    ``data``: the server failed to answer, as much as if it had refused the connection,
     so it is listed in :data:`~api.assistant.upstream.UNAVAILABLE_ERRORS`. It is not an
     ``AssistantError``, which the API's error handler would answer by itself. The message
     never holds any of the body.
@@ -407,97 +404,3 @@ def make_embeddings(settings: Settings) -> OpenAIEmbeddings:
         timeout=settings.assistant_llm_timeout_seconds,
         chunk_size=_EMBEDDING_BATCH_SIZE,
     )
-
-
-def _check_rerank_result(result: Any) -> None:
-    """Check that one item of a rerank reply is well formed.
-
-    :param result: One entry of the reply's ``results`` list.
-    :raises TypeError: For an entry that is not an object, or whose ``index`` is not an
-        integer or whose ``relevance_score`` is not a number (booleans do not count).
-    :raises KeyError: For an object without ``index`` or ``relevance_score``.
-    """
-    if not isinstance(result, dict):
-        raise TypeError("a result is not an object")
-    index = result["index"]
-    score = result["relevance_score"]
-    if not isinstance(index, int) or isinstance(index, bool):
-        raise TypeError("a result index is not an integer")
-    if not isinstance(score, int | float) or isinstance(score, bool):
-        raise TypeError("a result score is not a number")
-
-
-class LlamaServerReranker:
-    """Async client for llama-server's /v1/rerank endpoint.
-
-    Not an OpenAI-compatible client - langchain_openai has no rerank counterpart - so
-    this talks to llama-server directly over HTTP, in the Jina/Cohere-shaped request
-    and response llama.cpp documents for /v1/rerank.
-    """
-
-    def __init__(self, base_url: str, model: str, timeout: float) -> None:
-        """
-        :param base_url: The rerank-role llama-server's base URL, e.g.
-            "http://127.0.0.1:8083/v1".
-        :param model: Model alias the rerank llama-server was started with.
-        :param timeout: HTTP request timeout, in seconds.
-        """
-        self._base_url = base_url
-        self._model = model
-        self._timeout = timeout
-
-    async def rerank(self, query: str, texts: list[str]) -> list[float]:
-        """Score each text's relevance to the query.
-
-        A non-2xx response raises httpx.HTTPStatusError, and an unreachable server
-        raises httpx.ConnectError, both as-is but tagged with the role ``rerank``. A 200
-        whose body is not JSON, holds no ``results`` list, or holds an item that is not an
-        object with an integer ``index`` and a numeric ``relevance_score``, raises
-        MalformedModelResponseError. The chat endpoint's service layer is what turns any
-        of them into AssistantUnavailableError.
-
-        :param query: The search query.
-        :param texts: Candidate passages, in the order to score.
-        :return: One relevance score per text, in the SAME order as texts - not
-            sorted by score. A caller that wants a ranking sorts the (text, score)
-            pairs itself.
-        :raises MalformedModelResponseError: if the response is not a JSON object with a
-            ``results`` list of well-formed items.
-        :raises ValueError: if a result's "index" falls outside range(len(texts)),
-            if the response scores the same index more than once, or if it leaves
-            any index in that range unscored.
-        """
-        async with httpx.AsyncClient(timeout=self._timeout) as client:
-            with _upstream("rerank", ()):
-                response = await client.post(
-                    f"{self._base_url}/rerank",
-                    json={"model": self._model, "query": query, "documents": texts},
-                )
-                response.raise_for_status()
-        with _upstream("rerank", (ValueError, KeyError, TypeError)):
-            results = response.json()["results"]
-            if not isinstance(results, list):
-                raise TypeError("results is not a list")
-            for result in results:
-                _check_rerank_result(result)
-        scores = [0.0] * len(texts)
-        seen_indices: set[int] = set()
-        for result in results:
-            index = result["index"]
-            if not 0 <= index < len(texts):
-                raise ValueError(
-                    f"llama-server rerank result index {index} is out of range for "
-                    f"{len(texts)} texts"
-                )
-            if index in seen_indices:
-                raise ValueError(
-                    f"llama-server rerank response scored index {index} more than once"
-                )
-            seen_indices.add(index)
-            scores[index] = result["relevance_score"]
-        missing_indices = sorted(set(range(len(texts))) - seen_indices)
-        if missing_indices:
-            raise ValueError(
-                f"llama-server rerank response left indices {missing_indices} unscored"
-            )
-        return scores

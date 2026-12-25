@@ -1,7 +1,7 @@
 """The failures that mean a service the assistant depends on cannot answer right now.
 
 The assistant reads from a model server (local by default, or a hosted provider per
-role), an embedding and rerank server, the document index in PostgreSQL and the
+role), an embedding server, the document index in PostgreSQL and the
 application's own API. When any of them fails in one of the ways listed here, the chat
 service answers "temporarily unavailable" and a tool tells the model the data is
 unavailable, instead of reporting a fault in the question.
@@ -26,20 +26,19 @@ from api.assistant.roles import UpstreamRole, tagged_role
 #: the connection and status errors, the ``openai`` client raises it bare for any error
 #: chunk, and the LangChain chat model raises a subclass of it only for a chunk whose type
 #: or code is ``server_error``),
-#: an HTTP client failure of the same kind (``httpx``), and a database that refuses or
+#: a transport failure of an HTTP client (``httpx``), and a database that refuses or
 #: drops the connection (SQLAlchemy ``OperationalError``), or whose connection is unusable
 #: (``InterfaceError``) or cannot be had from the pool in time (the pool's ``TimeoutError``),
 #: and the builtin ``ConnectionError``, which some database drivers raise bare for a refused
 #: connection, and a collection whose table is missing or unreadable
-#: (``CollectionUnavailableError``, raised by ``open_store``), and a model, embedding or
-#: rerank server whose 200 holds no reply (``MalformedModelResponseError``), and a model server
+#: (``CollectionUnavailableError``, raised by ``open_store``), and a model or embedding
+#: server whose 200 holds no reply (``MalformedModelResponseError``), and a model server
 #: that goes silent in a stream (``StalledStreamError``). ``DBAPIError``
 #: as a whole is left out on purpose: it also holds data errors such as ``IntegrityError``,
 #: which are bugs, not outages.
 UNAVAILABLE_ERRORS: tuple[type[Exception], ...] = (
     openai.APIError,
     httpx.TransportError,
-    httpx.HTTPStatusError,
     OperationalError,
     InterfaceError,
     PoolTimeoutError,

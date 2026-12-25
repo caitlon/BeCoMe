@@ -461,7 +461,7 @@ class Settings(BaseSettings):
     # Where each of the three model roles runs: "local" is the llama-server named by the
     # role's base URL above, "api" is a hosted OpenAI-compatible endpoint at that same base
     # URL, paid for with assistant_api_key_ovh (OVHcloud, an EU provider). The roles switch
-    # independently; the reranker has no hosted counterpart and always stays local.
+    # independently.
     # _validate_assistant_providers refuses an api role with no key, a non-https URL or a
     # loopback or unspecified host. On a deployed service
     # _validate_assistant_provider_pins also refuses a base URL host outside
@@ -475,8 +475,6 @@ class Settings(BaseSettings):
     # Qwen needs to answer at all; None sends nothing, for a provider that rejects the parameter.
     # An empty environment value means None.
     assistant_api_reasoning_effort: Literal["none", "low", "medium", "high"] | None = "none"
-    assistant_rerank_base_url: str = "http://127.0.0.1:8083/v1"
-    assistant_rerank_model: str = "BAAI/bge-reranker-v2-m3"
     # No default: a URL here would hard-code a password or reach a database that has none.
     assistant_vector_db_url: str = ""
     assistant_collection: str = "docs_markdown_headers_500_o10_captions_bge_m3"

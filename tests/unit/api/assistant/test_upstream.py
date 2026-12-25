@@ -29,9 +29,6 @@ class TestUnavailableErrors:
             ),
             httpx.ConnectError("refused"),
             httpx.ReadTimeout("slow"),
-            httpx.HTTPStatusError(
-                "boom", request=_REQUEST, response=httpx.Response(502, request=_REQUEST)
-            ),
             OperationalError("SELECT 1", {}, Exception("connection lost")),
             InterfaceError("SELECT 1", {}, Exception("connection closed")),
             PoolTimeoutError("QueuePool limit of size 5 overflow 10 reached"),

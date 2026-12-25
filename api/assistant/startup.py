@@ -21,7 +21,7 @@ from collections.abc import Awaitable, Callable
 from langchain_core.language_models import BaseChatModel
 
 from api.assistant.deps import get_answer_model, get_docs_retriever, get_query_model
-from api.assistant.rag.models import LlamaServerReranker, make_embeddings
+from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.retrieval import retrieval_config
 from api.assistant.roles import UpstreamRole
 from api.assistant.upstream import role_of
@@ -54,24 +54,11 @@ async def _probe_embedding(settings: Settings) -> None:
     await make_embeddings(settings).aembed_query(_PROBE_TEXT)
 
 
-async def _probe_rerank(settings: Settings) -> None:
-    """Rerank one short document.
-
-    :param settings: Application settings.
-    """
-    reranker = LlamaServerReranker(
-        settings.assistant_rerank_base_url,
-        settings.assistant_rerank_model,
-        settings.assistant_llm_timeout_seconds,
-    )
-    await reranker.rerank(_PROBE_TEXT, [_PROBE_TEXT])
-
-
 def _probes(settings: Settings) -> dict[UpstreamRole, Callable[[], Awaitable[None]]]:
     """List the probes this deployment needs, by the role each one checks.
 
-    The query model and the reranker are probed only when the retrieval config uses them,
-    as :func:`api.assistant.deps.get_docs_retriever` builds them.
+    The query model is probed only when the retrieval config uses it, as
+    :func:`api.assistant.deps.get_docs_retriever` builds it.
 
     :param settings: Application settings.
     :return: One probe per backend in use.
@@ -95,8 +82,6 @@ def _probes(settings: Settings) -> dict[UpstreamRole, Callable[[], Awaitable[Non
     }
     if config.query_transform != "none":
         probes["query"] = query
-    if config.rerank:
-        probes["rerank"] = lambda: _probe_rerank(settings)
     return probes
 
 

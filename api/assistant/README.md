@@ -50,15 +50,15 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
 2. In `.env`: `ASSISTANT_VECTOR_DB_URL=postgresql+psycopg://assistant@127.0.0.1:5433/assistant`.
    The URL has no default, and both the indexer and the backend read it; every other
    `ASSISTANT_*` variable is listed in `env/.env.example`.
-3. Model servers: `./scripts/assistant/run-llama-servers.sh` starts four: the small chat model
-   for query transforms and index building (:8081, `ASSISTANT_LLM_*`), embeddings (:8082),
-   rerank (:8083) and the answer model that writes chat answers (:8084,
-   `ASSISTANT_ANSWER_LLM_*`, Qwen3.5-9B Q8_0). The answer model adds about 10 GB of memory and
-   downloads on first start. `ASSISTANT_ANSWER_MAX_TOKENS` caps one answer (at most 4096),
-   `ASSISTANT_QUERY_MAX_TOKENS` (default 2048, at most 8192) caps one reply of the small model,
-   which writes query transforms and also the context sentences and summaries at index time; it
-   bounds a runaway reply, and a model that thinks inline needs a higher value.
-   `ASSISTANT_RETRIEVAL_K` is how many passages the chat endpoint's search returns (at most 20).
+3. Model servers: `./scripts/assistant/run-llama-servers.sh` starts three: the small chat model
+   for query transforms and index building (:8081, `ASSISTANT_LLM_*`), embeddings (:8082)
+   and the answer model that writes chat answers (:8084, `ASSISTANT_ANSWER_LLM_*`,
+   Qwen3.5-9B Q8_0). The answer model adds about 10 GB of memory and downloads on first start.
+   `ASSISTANT_ANSWER_MAX_TOKENS` caps one answer (at most 4096), `ASSISTANT_QUERY_MAX_TOKENS`
+   (default 2048, at most 8192) caps one reply of the small model, which writes query transforms and
+   also the context sentences and summaries at index time; it bounds a runaway reply, and a model
+   that thinks inline needs a higher value. `ASSISTANT_RETRIEVAL_K` is how many passages the chat
+   endpoint's search returns (at most 20).
 4. Index the documentation: `uv run python scripts/assistant/ingest.py --name
    docs_markdown_headers_500_o10_captions_bge_m3 --strategy markdown_headers --size 500
    --overlap-pct 10 --context captions` builds the collection the backend reads by default;
@@ -85,15 +85,15 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    `ASSISTANT_RETRIEVAL_K` passages. It scores hit@1/3/5, MRR and nDCG@5 for that collection
    against the golden set (`scripts/assistant/golden_set.jsonl` by default; point `--golden-set` at
    another file to use a different one). The flags `--mode`, `--query-transform`, `--k`,
-   `--candidates`, `--word-weight`, `--rerank` and `--no-rerank` try another search, and each
-   replaces only what it names. By default each ranking gives the merge 12 passages, or
+   `--candidates` and `--word-weight` try another search, and each replaces only what it
+   names. By default each ranking gives the merge 12 passages, or
    `ASSISTANT_RETRIEVAL_K` when that is larger, and the word ranking weighs 1.25 against 1. The
    model gets the first k passages. hit@5 and nDCG@5 look at the first five of the same merged
    list, built from the same number of passages per ranking (`candidates`), and MRR is over that
    list too. It can be shorter than five with `--candidates` below five or with
    `--mode bm25`, which finds only passages that share a word with the query.
    The default search translates the question, so the run needs the chat server as well. Every
-   report records `mode`, `rerank`, `query_transform`, `k`, `candidates`, `word_weight`,
+   report records `mode`, `query_transform`, `k`, `candidates`, `word_weight`,
    `query_model` (the translating model, `null` without a transform) and the collection's
    `app_version` and `corpus_version` from the `assistant_collections` registry, and is written to
    `supplementary/assistant-eval/<collection>-<timestamp>.json`. Under `translate_en`, English
@@ -276,11 +276,10 @@ The key is read from the environment only, held as a secret, and never logged, r
 `GET /api/v1/assistant/config` or written to the evaluation rows. In `api` mode the two chat
 models also send `reasoning_effort`, set by `ASSISTANT_API_REASONING_EFFORT` (`none` by
 default; an empty value sends nothing): measured on OVHcloud, Qwen3.5-9B otherwise spends
-every token on reasoning and returns no text. The reranker has no hosted counterpart and
-always stays local. The config endpoint, which answers `401` without a session, reports
-`answer_provider`, `query_provider` and `embedding_provider`, and the answer-evaluation runner
-records the same three in each row, so rows made on different providers are never mixed in one
-output file.
+every token on reasoning and returns no text. The config endpoint, which answers `401` without a
+session, reports `answer_provider`, `query_provider` and `embedding_provider`, and the
+answer-evaluation runner records the same three in each row, so rows made on different providers are
+never mixed in one output file.
 
 ## The chat endpoint
 
@@ -381,23 +380,22 @@ a fixed message, and so does a throttle store that cannot be reached. On any req
 retriever has been built once, that covers a vector database that is down, a URL that is not set,
 and a collection that is missing or that the role cannot read. Requests that arrive together on a
 cold process each open an engine and fail or succeed on their own, so a database that is down does
-not queue them; one retriever is kept and the other engines are closed. A model, embedding or rerank
-server that answers `200` with a body that is no reply (an HTML page from a proxy, an `error`
-object, no `choices` or `results`, an item of `data` without a vector or of `results` without its
-`index` and `relevance_score`, a body that is empty or cut off, a stream chunk that is not valid
-JSON, is cut inside a character, or is a JSON object of the wrong shape) is a failing server too. A
-stream chunk that is valid JSON but not an object is not caught and ends in a `500`. The warning for
-such a `503` (`assistant_dependency_unavailable`, and `assistant_tool_unavailable` for a tool)
-carries the class of the error as `reason` and the server that failed as `role`: `answer` or `query`
-for the two chat models, `embedding`, `rerank`, `vector_db` for the document index, `app_api` for
-the application, or `unknown` when nothing tagged the failure. The code that talks to a server
-writes the role on the exception (`roles.py`); the text of an error is never read for it. A spent
-message budget answers `429`.
+not queue them; one retriever is kept and the other engines are closed. A model or embedding server
+that answers `200` with a body that is no reply (an HTML page from a proxy, an `error` object, no
+`choices`, an item of `data` without a vector, a body that is empty or cut off, a stream chunk that
+is not valid JSON, is cut inside a character, or is a JSON object of the wrong shape) is a failing
+server too. A stream chunk that is valid JSON but not an object is not caught and ends in a `500`.
+The warning for such a `503` (`assistant_dependency_unavailable`, and `assistant_tool_unavailable`
+for a tool) carries the class of the error as `reason` and the server that failed as `role`:
+`answer` or `query` for the two chat models, `embedding`, `vector_db` for the document index,
+`app_api` for the application, or `unknown` when nothing tagged the failure. The code that talks to
+a server writes the role on the exception (`roles.py`); the text of an error is never read for it. A
+spent message budget answers `429`.
 
 The backends are also checked once when the process starts, in a background task, so the app
 serves at once and a failed check never stops the start or changes `/health`. Each of the answer
 model, the embedding server and the document index gets one small real request, the query model
-and the reranker only when the retrieval config uses them. A failing one is logged at `ERROR` as
+only when the retrieval config uses it. A failing one is logged at `ERROR` as
 `assistant_backend_check_failed` with the same `role` as above and the class of the error as
 `reason`, never its text; a probe that exceeds `ASSISTANT_LLM_TIMEOUT_SECONDS` has reason
 `TimeoutError`. The document-index probe builds the retriever and keeps it, so the corpus
@@ -594,8 +592,7 @@ logged at WARNING with the exception's class in `reason`.
   the corpus engine, the two chat models' clients and the throttles' Redis clients. Nothing is
   built only to be closed. A close that fails is recorded as `assistant_shutdown_close_failed`,
   with the resource and the error class, and the others still run. The embeddings client is not
-  closed, because `OpenAIEmbeddings` gives no public way to close its underlying client. The
-  reranker is not either: it opens a short-lived HTTP client for each call and holds none.
+  closed, because `OpenAIEmbeddings` gives no public way to close its underlying client.
 - **Message length.** `ASSISTANT_MAX_MESSAGE_CHARS` (default 4000, which is also the ceiling of
   the request schema) can only lower the length of a message. A longer one is answered `422`
   like any other invalid request, before the retriever is built, before the API client is built
