@@ -17,7 +17,9 @@ import {
 import { ResendVerification } from "@/components/auth/ResendVerification";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useAuth } from "@/contexts/AuthContext";
-import { useAuthSubmit } from "@/hooks/use-auth-submit";
+import { useErrorToast } from "@/hooks/use-error-toast";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
+import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { ForbiddenError, isTurnstileRefusal } from "@/lib/errors";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
@@ -31,6 +33,8 @@ const Login = () => {
   const { t } = useTranslation("auth");
   const { t: tCommon } = useTranslation();
   const { login } = useAuth();
+  const { toast } = useToast();
+  const showError = useErrorToast();
   useDocumentTitle(tCommon("pageTitle.login"));
 
   // The page that usually follows a sign-in, fetched while the form is being filled in. A failure is
@@ -46,13 +50,6 @@ const Login = () => {
   );
 
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
-
-  const { isLoading, execute } = useAuthSubmit({
-    successTitle: t("login.successTitle"),
-    successDescription: t("login.successMessage"),
-    errorTitle: t("login.errorTitle"),
-    errorFallback: t("login.errorMessage"),
-  });
 
   const loginSchema = useMemo(
     () =>
@@ -72,38 +69,39 @@ const Login = () => {
     mode: "onTouched",
   });
 
-  const onSubmit = (data: LoginFormData) =>
-    execute(
-      async () => {
-        const token = await takeTurnstileToken(turnstileRef.current);
-        await login(data.email, data.password, token);
-      },
-      (error) => {
-        // A token that went out was spent on the attempt that just failed. Without a fresh
-        // one every retry on this page would be refused for a reason that has nothing
-        // to do with the credentials the user is correcting.
-        turnstileRef.current?.reset();
-        // Two unrelated refusals answer 403 on this route, and only one of them is
-        // about the account. A bot check refused while Cloudflare's siteverify is
-        // unreachable refuses every sign-in, so claiming it here would tell every
-        // user that their long-verified account is unconfirmed, and send them to a
-        // resend flow that is guarded by the same check. Leave it to the toast,
-        // which says the check did not go through and to try again; the widget has
-        // just been reset, so there is a fresh challenge to try with.
-        // These two lines cannot be swapped: a refused bot check is itself a
-        // ForbiddenError, so the second test claims it as well and the order is
-        // the only thing keeping them apart. A test covers this ordering.
-        if (isTurnstileRefusal(error)) return false;
-        if (!(error instanceof ForbiddenError)) return false;
+  const { isLoading, run: onSubmit } = useSubmitOnce(async (data: LoginFormData) => {
+    try {
+      const token = await takeTurnstileToken(turnstileRef.current);
+      await login(data.email, data.password, token);
+      toast({ title: t("login.successTitle"), description: t("login.successMessage") });
+      // No redirect here: login() flips the session to authenticated, and
+      // GuestRoute then replaces /login with the page the visitor came from (or
+      // /projects), so Back never reopens the form.
+    } catch (error) {
+      // A token that went out was spent on the attempt that just failed. Without a fresh
+      // one every retry on this page would be refused for a reason that has nothing
+      // to do with the credentials the user is correcting.
+      turnstileRef.current?.reset();
+      // Two unrelated refusals answer 403 on this route, and only one of them is
+      // about the account. A bot check refused while Cloudflare's siteverify is
+      // unreachable refuses every sign-in, so claiming it here would tell every
+      // user that their long-verified account is unconfirmed, and send them to a
+      // resend flow that is guarded by the same check. Leave it to the toast,
+      // which says the check did not go through and to try again; the widget has
+      // just been reset, so there is a fresh challenge to try with.
+      // A refused bot check is itself a ForbiddenError, so it has to be ruled out
+      // by name. A test covers this.
+      if (error instanceof ForbiddenError && !isTurnstileRefusal(error)) {
         // Everything else 403 on this route is an unverified account, including a
         // 403 with no code at all, which is what an API deployed before the code
         // existed answers. Not a login failure to explain with the generic error
-        // toast: it has its own recovery path (resend below), so claim the error
-        // and render that instead.
+        // toast: it has its own recovery path (resend below), so render that instead.
         setNotVerified({ email: data.email, password: data.password });
-        return true;
+        return;
       }
-    );
+      showError(error, t("login.errorTitle"), t("login.errorMessage"));
+    }
+  });
 
   if (notVerified) {
     return (
@@ -129,7 +127,6 @@ const Login = () => {
 
   return (
     <AuthLayout title={t("login.title")}>
-      {/* eslint-disable-next-line react-hooks/refs -- handleSubmit defers to the browser's submit event; turnstileRef is only read/written once that event fires, never during render */}
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <FormField
           label={t("login.email")}

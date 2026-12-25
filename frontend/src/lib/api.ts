@@ -482,15 +482,13 @@ class ApiClient {
     if (epoch !== this.sessionEpoch) return response;
 
     try {
-      await this.refreshSession();
-    } catch (refreshError) {
-      if (epoch === this.sessionEpoch && isRefreshUnavailable(refreshError)) {
-        throw refreshError;
-      }
-      this.handleTerminalUnauthorized(false, input, epoch);
-      return response;
+      await this.refreshOrExpire(false, input, epoch);
+    } catch (error) {
+      // These callers read the status themselves, so an ended or replaced session is handed
+      // back as the 401 it arrived as.
+      if (error instanceof UnauthorizedError) return response;
+      throw error;
     }
-    if (epoch !== this.sessionEpoch) return response;
 
     const retried = await safeFetch(input, buildInit());
     if (retried.status === 401) {

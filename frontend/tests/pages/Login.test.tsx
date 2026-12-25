@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { mockTurnstileReset } from '@tests/support/turnstile-field';
@@ -189,20 +189,17 @@ describe('Login', () => {
     });
 
     await waitFor(() => {
-      expect(mockToast).toHaveBeenCalled();
+      expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+        title: 'Welcome back!',
+        description: 'You have successfully signed in.',
+      });
     });
     expect(mockNavigate).not.toHaveBeenCalled();
-
-    expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: expect.any(String),
-      })
-    );
   });
 
   it('shows error toast on login failure', async () => {
     const user = userEvent.setup();
-    mockLogin.mockRejectedValueOnce(new Error('Invalid credentials'));
+    mockLogin.mockRejectedValueOnce(new Error('Broken pipe'));
 
     render(<Login />);
 
@@ -213,11 +210,51 @@ describe('Login', () => {
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({
+          title: 'Sign in failed',
           variant: 'destructive',
-          description: 'Invalid credentials',
+          description: 'Broken pipe',
         })
       );
     });
+  });
+
+  // Submitted through the form, not the button: the button ignores clicks while it is loading.
+  it('sends one sign-in when the form is submitted twice in a row', async () => {
+    const user = userEvent.setup();
+    mockLogin.mockImplementation(() => new Promise(() => {}));
+
+    render(<Login />);
+
+    await user.type(getEmailInput(), 'test@example.com');
+    await user.type(getPasswordInput(), 'password123');
+    const form = screen.getByRole('button', { name: /sign in/i }).closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+    expect(mockLogin).toHaveBeenCalledOnce();
+  });
+
+  it('takes a second attempt after a failed one', async () => {
+    const user = userEvent.setup();
+    mockLogin.mockRejectedValueOnce('not an Error').mockResolvedValueOnce(undefined);
+
+    render(<Login />);
+
+    await user.type(getEmailInput(), 'test@example.com');
+    await user.type(getPasswordInput(), 'password123');
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+    await waitFor(() => {
+      expect(mockToast).toHaveBeenCalledWith({
+        title: 'Sign in failed',
+        description: 'Invalid credentials',
+        variant: 'destructive',
+      });
+    });
+    await user.click(await screen.findByRole('button', { name: /sign in/i }));
+
+    await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(2));
   });
 
   it('shows a service-unavailable toast when login fails with a ServerError', async () => {
@@ -311,9 +348,11 @@ describe('Login', () => {
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
-    it('does not offer a resend control on a 401 (bad credentials)', async () => {
+    it('names a wrong email or password in our words, with no resend control', async () => {
       const user = userEvent.setup();
-      mockLogin.mockRejectedValueOnce(new UnauthorizedError('Invalid credentials'));
+      mockLogin.mockRejectedValueOnce(
+        new UnauthorizedError('Server wording of a refused sign-in', 'invalid_credentials')
+      );
 
       render(<Login />);
 
@@ -323,7 +362,10 @@ describe('Login', () => {
 
       await waitFor(() => {
         expect(mockToast).toHaveBeenCalledWith(
-          expect.objectContaining({ variant: 'destructive' })
+          expect.objectContaining({
+            variant: 'destructive',
+            description: 'Incorrect email or password.',
+          })
         );
       });
 
