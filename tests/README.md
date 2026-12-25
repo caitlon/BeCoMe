@@ -211,7 +211,7 @@ The frontend has its own suites, run with npm from `frontend/`. They are not par
 - **Vitest unit tests** live in `frontend/tests`. Ten directories hold them (`components`,
   `contexts`, `data`, `hooks`, `i18n`, `lib`, `pages`, `public`, `seo` and `ssr`), and
   `App.test.tsx`, `App.assistant.test.tsx`, `network-guard.test.ts` and
-  `network-guard.node.test.ts` sit at the top level. `factories`, `mocks` and `support` hold
+  `network-guard.node.test.ts` sit at the top level. `factories` and `support` hold
   support code rather than tests, as do `setup.ts` and `utils.tsx`.
 - **Playwright end-to-end specs** live in `frontend/e2e`, in six projects from
   `frontend/playwright.config.ts`. `chromium`, `firefox` and `webkit` run the same functional

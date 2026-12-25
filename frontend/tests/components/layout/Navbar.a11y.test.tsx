@@ -2,37 +2,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
+import { mockPathname } from '@tests/support/signed-in-navbar';
 import { Navbar } from '@/components/layout/Navbar';
 
-const { mockUser, mockLogout, mockPathname } = vi.hoisted(() => ({
-  mockUser: {
-    id: 'user-1',
-    email: 'john@example.com',
-    first_name: 'John',
-    last_name: 'Doe',
-    photo_url: null,
-  },
-  mockLogout: vi.fn(),
-  mockPathname: { value: '/' },
-}));
-
-vi.mock('react-router', async () => {
-  const actual = await vi.importActual('react-router');
-  return {
-    ...actual,
-    useLocation: () => ({ pathname: mockPathname.value, search: '', hash: '', state: null, key: 'default' }),
-  };
-});
-
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: mockUser,
-    isLoading: false,
-    isAuthenticated: true,
-    logout: mockLogout,
-  }),
-}));
-
+vi.mock('react-router', async () => (await import('@tests/support/signed-in-navbar')).navbarRouterMock());
+vi.mock('@/contexts/AuthContext', async () => (await import('@tests/support/signed-in-navbar')).navbarAuthMock);
 vi.mock('framer-motion', () => framerMotionMock);
 
 describe('Navbar - Accessibility', () => {

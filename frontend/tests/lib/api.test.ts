@@ -3,25 +3,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Store original location
 const originalLocation = window.location;
 
-// Mock localStorage
-const localStorageMock = (() => {
-  let store: Record<string, string> = {};
-  return {
-    getItem: vi.fn((key: string) => store[key] ?? null),
-    setItem: vi.fn((key: string, value: string) => {
-      store[key] = value;
-    }),
-    removeItem: vi.fn((key: string) => {
-      delete store[key];
-    }),
-    clear: vi.fn(() => {
-      store = {};
-    }),
-  };
-})();
-
-Object.defineProperty(window, 'localStorage', { value: localStorageMock });
-
 // Mock fetch. The cases below describe responses as plain objects and mostly leave
 // `headers` out, while a real Response always has one and the client reads the CSRF
 // token off it, so fill an empty Headers in where a case did not supply its own.
@@ -49,7 +30,6 @@ let UnauthorizedError: typeof import('@/lib/errors').UnauthorizedError;
 describe('ApiClient', () => {
   beforeEach(async () => {
     vi.resetModules();
-    localStorageMock.clear();
     mockFetch.mockReset();
     // Installed per test: tests/setup.ts puts the network guard back after each one.
     vi.stubGlobal('fetch', fetchWithHeaders);

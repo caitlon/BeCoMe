@@ -12,7 +12,7 @@ afterAll(() => {
 import { QueryClient } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { render } from '@tests/utils';
+import { render, framerMotionMock } from '@tests/utils';
 import ProjectDetail from '@/pages/ProjectDetail';
 import { HttpError } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
@@ -30,7 +30,7 @@ import {
 } from '@tests/factories/project';
 
 // Use vi.hoisted for mock variables
-const { mockApi, mockToast, mockUser, mockNavigate, mockDownloadBlob } = vi.hoisted(() => ({
+const { mockApi, mockToast, mockNavigate, mockDownloadBlob } = vi.hoisted(() => ({
   mockApi: {
     getProject: vi.fn(),
     getOpinions: vi.fn(),
@@ -48,13 +48,6 @@ const { mockApi, mockToast, mockUser, mockNavigate, mockDownloadBlob } = vi.hois
   },
   mockToast: vi.fn(),
   mockDownloadBlob: vi.fn(),
-  mockUser: {
-    id: 'user-1',
-    email: 'john@example.com',
-    first_name: 'John',
-    last_name: 'Doe',
-    photo_url: null,
-  },
   mockNavigate: vi.fn(),
 }));
 
@@ -90,15 +83,9 @@ vi.mock('@/lib/download', () => ({
 }));
 
 // Mock useAuth
-vi.mock('@/contexts/AuthContext', () => ({
-  registerSignOutListener: () => () => {},
-  registerSignInListener: () => () => {},
-  useAuth: () => ({
-    user: mockUser,
-    isLoading: false,
-    isAuthenticated: true,
-  }),
-}));
+vi.mock('@/contexts/AuthContext', async () =>
+  (await import('@tests/utils')).authenticatedAuthMock((await import('@tests/factories/user')).createUser({ id: 'user-1' }))
+);
 
 // Drive the responsive layout deterministically. The page renders a single
 // layout for the active breakpoint, so tests choose desktop (grid + collapsible
@@ -109,33 +96,7 @@ vi.mock('@/hooks/use-media-query', () => ({
   useMediaQuery: () => mediaState.isDesktop,
 }));
 
-// Filter out framer-motion props
-const filterMotionProps = (props: Record<string, unknown>) => {
-  const motionProps = ['initial', 'animate', 'exit', 'variants', 'transition', 'whileHover', 'whileTap', 'whileInView', 'viewport'];
-  const filtered: Record<string, unknown> = {};
-  for (const key of Object.keys(props)) {
-    if (!motionProps.includes(key)) {
-      filtered[key] = props[key];
-    }
-  }
-  return filtered;
-};
-
-// Mock framer-motion
-vi.mock('framer-motion', () => ({
-  motion: {
-    div: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
-      <div {...filterMotionProps(props)}>{children}</div>
-    ),
-    nav: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
-      <nav {...filterMotionProps(props)}>{children}</nav>
-    ),
-    span: ({ children, ...props }: React.PropsWithChildren<Record<string, unknown>>) => (
-      <span {...filterMotionProps(props)}>{children}</span>
-    ),
-  },
-  AnimatePresence: ({ children }: React.PropsWithChildren<object>) => <>{children}</>,
-}));
+vi.mock('framer-motion', () => framerMotionMock);
 
 // Reset to the desktop layout before every test; mobile-specific tests opt in.
 beforeEach(() => {
