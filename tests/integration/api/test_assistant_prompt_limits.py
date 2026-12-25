@@ -135,18 +135,20 @@ class _WorstCaseClient:
         """Return more opinions than a block shows, each with the longest name and position.
 
         Their centroids lie in seven groups, as many as gaps of 15 percent of the scale allow,
-        which gives the longest line on how the opinions lie.
+        which gives the longest line on how the opinions lie. Three experts share each extreme, as
+        many as the line on the extremes names.
         """
+        groups = [0] * 3 + [group for group in range(1, 6) for _ in range(10)] + [6] * 3
         return [
             OpinionView(
                 expert_name=f"{index:02d}" + _LONGEST_PERSON_NAME[2:],
                 position=_text(255),
                 lower_bound=_WIDEST_NUMBER,
                 peak=_WIDEST_NUMBER,
-                upper_bound=_WIDEST_NUMBER,
-                centroid=_WIDEST_NUMBER * (1 - 0.33 * (index // 8)),
+                upper_bound=-_WIDEST_NUMBER if 3 <= index < 6 else _WIDEST_NUMBER,
+                centroid=_WIDEST_NUMBER * (1 - 0.33 * group),
             )
-            for index in range(_OPINIONS)
+            for index, group in enumerate(groups)
         ]
 
     async def aclose(self) -> None:
@@ -260,13 +262,15 @@ class TestPromptAtTheInputLimits:
         assert len(sent[1:-1]) in kept_entries
         assert not sent[1:-1] or isinstance(sent[1], HumanMessage)
         assert "the last 25 are the highest. Left out between them: 6." in last
-        assert "The opinions fall into 7 groups: 8 from " in last
+        assert "The opinions fall into 7 groups: 3 from " in last
+        extremes = next(line for line in last.splitlines() if line.startswith("Lowest value: "))
+        assert len(extremes) > 9 * 60
         assert "Some experts' opinions are not in this list" in last
         assert all(chunk.chunk_text in last for chunk in chunks)
         description = next(line for line in last.splitlines() if line.startswith("Description: "))
         assert len(description) > 1000
         prompt = "".join(entry.text for entry in sent)
-        # Without its history the worst case measures 24,095 characters (about 30,000 with a
+        # Without its history the worst case measures 25,472 characters (about 31,500 with a
         # full history budget). The floor leaves room for edits to the system prompt; the
         # smaller parts have their own asserts above.
         history_sent = sum(len(entry.text) for entry in sent[1:-1])

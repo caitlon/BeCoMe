@@ -38,7 +38,7 @@ from langchain.tools import ToolRuntime, tool
 from langchain_core.tools import BaseTool
 
 from api.assistant.agent.context import AssistantContext
-from api.assistant.agent.opinion_spread import describe_spread
+from api.assistant.agent.opinion_spread import describe_spread, listed
 from api.assistant.agent.prompt import (
     LABEL_LIMIT,
     PROJECT_DATA_TAG,
@@ -220,12 +220,19 @@ def project_list_copies(projects: Sequence[ProjectBrief]) -> list[str]:
     return [clean_text(project.name, _NAME_LIMIT) for project in projects[:_MAX_PROJECTS]]
 
 
-_OPINIONS_ORDER = "The opinions are listed by centroid, from the lowest to the highest."
+_OPINIONS_ORDER = (
+    "The opinions are listed from the lowest value to the highest. "
+    "The value of an opinion is its centroid."
+)
 _OPINION_COUNT_PREFIX = "Number of opinions: "
 _SOME_MISSING = (
     "Some experts' opinions are not in this list, so the whole group can look different."
 )
-_OPINION_VALUES_TEMPLATE = "lower={}, peak={}, upper={}, centroid={}"
+# The centroid stands first and every number has its full name: with four bare names in a row
+# the model took the upper bound for the peak and ranked the experts by it.
+_OPINION_VALUES_TEMPLATE = "centroid {} (lower bound {}, peak {}, upper bound {})"
+# Of more experts than this with the same extreme, the block gives their number, not their names.
+_MAX_TIED_NAMES = 3
 
 
 def sort_opinions_by_centroid(opinions: Sequence[OpinionView]) -> list[OpinionView]:
@@ -264,6 +271,57 @@ def _opinion_head(opinion: OpinionView) -> str:
     return f"{name} ({position})" if position else name
 
 
+def _who(opinions: Sequence[OpinionView]) -> tuple[str, list[str], list[str]]:
+    """Name the experts who share an extreme.
+
+    :param opinions: Their opinions, at least one.
+    :return: The names as a list in a sentence, or how many experts there are when they are
+        more than :data:`_MAX_TIED_NAMES`; then the numbers and the names written.
+    """
+    if len(opinions) > _MAX_TIED_NAMES:
+        count = str(len(opinions))
+        return f"{count} experts", [count], []
+    names = [clean_text(opinion.expert_name, _EXPERT_LIMIT) for opinion in opinions]
+    return listed(names), [], names
+
+
+def _width(opinion: OpinionView) -> float:
+    """Return the width of an opinion's range, from the lower to the upper bound."""
+    return opinion.upper_bound - opinion.lower_bound
+
+
+def _extremes(opinions: Sequence[OpinionView]) -> tuple[str, list[str], list[str]]:
+    """Say who gave the lowest and the highest value and who the widest range.
+
+    The model may not compute, and comparing the widths of the ranges is a computation. Two
+    numbers are equal here when the block writes them the same way.
+
+    :param opinions: The project's opinions, sorted by centroid.
+    :return: The line, every number in it and every name in it; nothing for fewer than two
+        opinions.
+    """
+    if len(opinions) < 2:
+        return "", [], []
+    parts, values, names = [], [], []
+    for label, end in (("Lowest", opinions[0]), ("Highest", opinions[-1])):
+        value = format_number(end.centroid)
+        same = [opinion for opinion in opinions if format_number(opinion.centroid) == value]
+        who, counts, written = _who(same)
+        parts.append(f"{label} value: {who}, {value}.")
+        values += [*counts, value]
+        names += written
+    widest = format_number(max(map(_width, opinions)))
+    if widest == format_number(0):
+        parts.append("Every opinion is a single number, none has a range.")
+        return " ".join(parts), values, names
+    same = [opinion for opinion in opinions if format_number(_width(opinion)) == widest]
+    who, counts, written = _who(same)
+    ends = [format_number(same[0].lower_bound), format_number(same[0].upper_bound)]
+    reach, numbers = (" to ".join(ends), ends) if len(same) == 1 else (f"{widest} wide", [widest])
+    parts.append(f"Widest range between the bounds: {who}, {reach}.")
+    return " ".join(parts), [*values, *counts, *numbers], [*names, *written]
+
+
 def _spread(opinions: Sequence[OpinionView], scale_width: float | None) -> tuple[str, list[str]]:
     """Describe how all the opinions lie on the scale, the ones left out of the rows too.
 
@@ -286,9 +344,10 @@ def render_opinions(
     """Render a project's expert opinions as a data block.
 
     The block says the order of the rows, then has a count line, a line on how the opinions
-    lie on the scale, and the rows. Of more than 50 opinions only the 25 lowest and the 25
-    highest are rows, and a sentence above the count line says how many are left out. A row
-    is the expert's name, the position in parentheses when there is one, and the four numbers.
+    lie on the scale, a line that names the experts at the extremes, and the rows. Of more
+    than 50 opinions only the 25 lowest and the 25 highest are rows, and a sentence above the
+    count line says how many are left out. A row is the expert's name, the position in
+    parentheses when there is one, and the four numbers.
 
     :param opinions: The project's opinions, which the caller passes sorted by
         :func:`sort_opinions_by_centroid`.
@@ -308,14 +367,14 @@ def render_opinions(
     if some_missing:
         lines.append(_SOME_MISSING)
     spread, _ = _spread(opinions, scale_width)
-    if spread:
-        lines.append(spread)
+    extremes, _, _ = _extremes(opinions)
+    lines += [line for line in (spread, extremes) if line]
     for opinion in _shown_opinions(opinions):
         values = _OPINION_VALUES_TEMPLATE.format(
+            format_number(opinion.centroid),
             format_number(opinion.lower_bound),
             format_number(opinion.peak),
             format_number(opinion.upper_bound),
-            format_number(opinion.centroid),
         )
         lines.append(f"- {_opinion_head(opinion)}: {values}")
     return _block(lines)
@@ -326,13 +385,14 @@ def opinion_values(opinions: Sequence[OpinionView], scale_width: float | None = 
 
     :param opinions: The project's opinions, sorted as for :func:`render_opinions`.
     :param scale_width: The width of the project's scale, as the block got it.
-    :return: The count, the numbers of the line on how the opinions lie on the scale, the
-        four numbers of each opinion the block shows and, when the block says it leaves some
-        out, how many it shows at each end and how many are left out; never a name or a
-        position. The names go through :func:`opinion_copies`.
+    :return: The count, the numbers of the lines on how the opinions lie on the scale and on
+        the extremes, the four numbers of each opinion the block shows and, when the block says
+        it leaves some out, how many it shows at each end and how many are left out; never a
+        name or a position. The names go through :func:`opinion_copies`.
     """
     _, spread_values = _spread(opinions, scale_width)
-    values = [str(len(opinions)), *spread_values]
+    _, extreme_values, _ = _extremes(opinions)
+    values = [str(len(opinions)), *spread_values, *extreme_values]
     for opinion in _shown_opinions(opinions):
         values += [
             format_number(number)
@@ -348,9 +408,14 @@ def opinion_copies(opinions: Sequence[OpinionView]) -> list[str]:
 
     :param opinions: The project's opinions, sorted as for :func:`render_opinions`.
     :return: The name of each opinion the block shows, cleaned and cut as the row's head
-        cuts it (see :func:`_opinion_head`); never a position.
+        cuts it (see :func:`_opinion_head`), and a name that stands only in the line on the
+        extremes, because its row is left out; never a position.
     """
-    return [clean_text(opinion.expert_name, _EXPERT_LIMIT) for opinion in _shown_opinions(opinions)]
+    shown = [
+        clean_text(opinion.expert_name, _EXPERT_LIMIT) for opinion in _shown_opinions(opinions)
+    ]
+    _, _, named = _extremes(opinions)
+    return [*shown, *(name for name in named if name not in shown)]
 
 
 def _reply(

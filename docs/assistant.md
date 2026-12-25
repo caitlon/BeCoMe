@@ -158,17 +158,21 @@ the app refuses it.
 
 What reaches the model passes a list of allowed fields. Email addresses, account IDs and photos are
 dropped. Each opinion carries the expert's name, position and values, and at most 50 opinions are
-sent. They are sorted by centroid, the lowest first, so the model reads the lowest and the highest
-off the list instead of comparing numbers. Of more than 50 opinions, the 25 lowest and the 25
-highest are sent, with the number left out between them. A line above the list says how the opinions
-lie on the scale: from where to where they reach, or which groups they fall into and how far apart
-those are ([How the answer is written](#how-the-answer-is-written)). A member who hid their opinions
-from other members' assistants is left out of the list entirely, though the result still counts
-them. Names, positions and descriptions are typed by users, so they are cleaned, shortened, and
-marked as data that the model must not follow as instructions. Nobody has checked them, so the model
-reports them as what was entered in the project, never as verified facts. The documentation passages
-and the assistant's earlier answers in the conversation are marked the same way, as reference text
-the model must not follow as instructions. The full list of what is sent is in [What the assistant
+sent. They are sorted by centroid, the lowest first. A line above them names who gave the lowest
+value, the highest value and the widest range, so the model repeats it instead of comparing numbers.
+Of more than three experts who share one of these, it gives the count. In each opinion the centroid
+comes first, as its value, and then the lower bound, the peak and the upper bound. Of more than 50
+opinions, the 25 lowest and the 25 highest are sent, with the number left out between them. The line
+above the list counts those too, so it can name an expert whose own opinion is left out. A line
+above the list says how the opinions lie on the scale: from where to where they reach, or which
+groups they fall into and how far apart those are ([How the answer is
+written](#how-the-answer-is-written)). A member who hid their opinions from other members'
+assistants is left out of the list entirely, though the result still counts them. Names, positions
+and descriptions are typed by users, so they are cleaned, shortened, and marked as data that the
+model must not follow as instructions. Nobody has checked them, so the model reports them as what
+was entered in the project, never as verified facts. The documentation passages and the assistant's
+earlier answers in the conversation are marked the same way, as reference text the model must not
+follow as instructions. The full list of what is sent is in [What the assistant
 sends](user/security.md#what-the-assistant-sends).
 
 Your earlier messages go along with the question, up to the last 20 and about 6,000 characters in

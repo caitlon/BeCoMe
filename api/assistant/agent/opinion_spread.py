@@ -53,7 +53,7 @@ def _standing_out(gaps: Sequence[float], scale_width: float) -> list[int]:
     return []
 
 
-def _listed(parts: Sequence[str]) -> str:
+def listed(parts: Sequence[str]) -> str:
     """Join two or more parts as a list in a sentence, or give the only one back.
 
     :param parts: The parts, at least one.
@@ -80,9 +80,7 @@ def _groups(centroids: Sequence[float], cuts: Sequence[int]) -> tuple[str, list[
         values += [size, low, high]
     gaps = [format_number(centroids[cut + 1] - centroids[cut]) for cut in cuts]
     are = "gap between them is" if len(gaps) == 1 else "gaps between them are"
-    text = (
-        f"The opinions fall into {values[0]} groups: {_listed(groups)}. The {are} {_listed(gaps)}."
-    )
+    text = f"The opinions fall into {values[0]} groups: {listed(groups)}. The {are} {listed(gaps)}."
     return text, [*values, *gaps]
 
 
