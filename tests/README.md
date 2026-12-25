@@ -178,6 +178,7 @@ tests/
 │   ├── deploy_settings.py    # settings that satisfy every deploy invariant, as fields and as environment variables
 │   ├── emitted_records.py    # reads log records at the moment they are emitted
 │   ├── fake_redis.py         # a fake Redis that several threads can share from the start
+│   ├── git_repo.py           # makes a test's tree a git checkout with its files tracked
 │   ├── helpers.py            # constants and helpers used across tiers
 │   ├── opinions.py           # builds expert opinions from triples of numbers
 │   ├── pdf_inspection.py     # reads colours back out of a rendered PDF

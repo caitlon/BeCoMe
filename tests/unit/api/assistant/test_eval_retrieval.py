@@ -12,6 +12,7 @@ from langchain_core.vectorstores import InMemoryVectorStore
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig, RetrievedChunk
 from api.config import Settings
 from tests.shared.assistant_fakes import stub_rankings
+from tests.shared.git_repo import track_files
 from tests.shared.scripts import load_script
 
 ev = load_script("scripts/assistant/eval_retrieval.py")
@@ -242,6 +243,7 @@ class TestTitleToPath:
         docs_dir.mkdir()
         (docs_dir / "one.md").write_text("# Same Title\n\nFirst file.\n", encoding="utf-8")
         (docs_dir / "two.md").write_text("# Same Title\n\nSecond file.\n", encoding="utf-8")
+        track_files(tmp_path)
 
         # WHEN / THEN
         with pytest.raises(ValueError, match=r"share a title \(docs/.+\.md and docs/.+\.md\)"):

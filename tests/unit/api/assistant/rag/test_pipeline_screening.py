@@ -19,6 +19,7 @@ from api.assistant.rag.pipeline import (
 )
 from api.assistant.rag.screening import FlaggedChunk, screening_key
 from api.config import Settings
+from tests.shared.git_repo import track_files
 
 _EVENT = "assistant_ingest_flagged_chunks"
 
@@ -135,6 +136,7 @@ def _write_docs(tmp_path, text: str) -> None:
     """
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "index.md").write_text(text, encoding="utf-8")
+    track_files(tmp_path)
 
 
 def _private_settings(tmp_path, text: str) -> Settings:
@@ -152,6 +154,7 @@ def _private_settings(tmp_path, text: str) -> Settings:
         json.dumps([{"path": "notes.md", "title": "Notes", "lang": "en", "wave": 1}]),
         encoding="utf-8",
     )
+    track_files(tmp_path)
     return Settings(
         secret_key="test-secret-key",  # pragma: allowlist secret
         assistant_private_corpus_dirs=[str(corpus)],

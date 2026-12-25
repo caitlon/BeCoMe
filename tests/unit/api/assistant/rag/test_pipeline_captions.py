@@ -11,6 +11,7 @@ import pytest
 from api.assistant.rag.chunkers import ChunkerConfig
 from api.assistant.rag.pipeline import CollectionSpec, build_collection, load_captions
 from api.config import Settings
+from tests.shared.git_repo import track_files
 
 
 @pytest.fixture(autouse=True)
@@ -132,6 +133,7 @@ class TestBuildCollectionRefusesAnUnmatchedCaptionsFile:
             "# BeCoMe\n\nBeCoMe combines the arithmetic mean and the median.\n",
             encoding="utf-8",
         )
+        track_files(tmp_path)
         captions_file = tmp_path / "captions.json"
         captions_file.write_text(json.dumps({"a" * 64: "Unrelated caption."}), encoding="utf-8")
         settings = Settings(
