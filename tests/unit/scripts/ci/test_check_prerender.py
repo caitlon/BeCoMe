@@ -49,8 +49,10 @@ pytestmark = pytest.mark.skipif(
 )
 
 ENTRY_SERVER = """export const publicRoutes = ['/', '/about', '/case-study/sample'];
-export const pageMeta = (route) => ({ title: `Title ${route}`, description: `About ${route}` });
-export const notFoundMeta = () => ({ title: 'Not found' });
+export const pageMeta = async (route, language) => ({
+  title: `Title ${route} ${language}`, description: `About ${route}`, skipLink: 'Skip',
+});
+export const notFoundMeta = async () => ({ title: 'Not found' });
 """
 DOCKER_STUB = """#!/bin/sh
 echo "$*" >> "$STUB_DOCKER_LOG"

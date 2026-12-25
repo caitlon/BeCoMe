@@ -4,7 +4,7 @@ set -euo pipefail
 # Checks that the frontend build prerenders the public pages and that nginx serves them.
 #
 # The build (`npm run build` in frontend/) renders every public route to dist/<route>/index.html
-# and writes dist/spa.html, the empty shell for the routes behind a login, and dist/404.html,
+# in English and to dist/<route>/index.cs.html in Czech, and writes dist/spa.html, the empty shell for the routes behind a login, and dist/404.html,
 # the not-found page (see frontend/scripts/prerender.mjs). The route list and the expected
 # titles come from the build's own renderer (frontend/dist-ssr), so a route added to the app
 # is checked without touching this script. The app routes come from the allowlist line of
@@ -12,8 +12,9 @@ set -euo pipefail
 # a pattern it does not know.
 #
 # Build checks (always):
-#   - every public route has its file, with a non-empty root that names its route (data-route),
-#     its own title, description and canonical link, and no robots tag;
+#   - every public route has its file in both languages, with a non-empty root that names its
+#     route (data-route), its language on <html>, its own title, description, skip link and
+#     canonical link, and no robots tag;
 #   - spa.html has the noindex tag and an empty root;
 #   - 404.html has a non-empty root with no data-route, the not-found title, the noindex tag
 #     and no canonical link;
@@ -68,8 +69,8 @@ trap cleanup EXIT
 pass() { echo "  PASS  $1"; }
 fail() { echo "  FAIL  $1" >&2; FAILURES=$((FAILURES + 1)); }
 
-# Every public route with its expected title and description as prerender.mjs writes them
-# (HTML-escaped), one "route<TAB>title<TAB>description" per line.
+# Every public route in both languages with the texts that prerender.mjs writes into its page
+# (HTML-escaped), one "route<TAB>language<TAB>title<TAB>description<TAB>skip link" per line.
 ROUTES="$WORK/routes.tsv"
 NOT_FOUND_TITLE_FILE="$WORK/not-found-title.txt"
 if ! node --input-type=module -e '
@@ -82,12 +83,15 @@ if ! node --input-type=module -e '
       .replaceAll(">", "&gt;")
       .replaceAll("\"", "&quot;")
       .replaceAll("\u0027", "&#39;");
-  const lines = publicRoutes.map((route) => {
-    const { title, description } = pageMeta(route);
-    return `${route}\t${escapeHtml(title)}\t${escapeHtml(description)}`;
-  });
+  const lines = [];
+  for (const route of publicRoutes) {
+    for (const language of ["en", "cs"]) {
+      const { title, description, skipLink } = await pageMeta(route, language);
+      lines.push([route, language, ...[title, description, skipLink].map(escapeHtml)].join("\t"));
+    }
+  }
   writeFileSync(process.argv[2], lines.join("\n") + "\n");
-  writeFileSync(process.argv[3], escapeHtml(notFoundMeta().title));
+  writeFileSync(process.argv[3], escapeHtml((await notFoundMeta()).title));
 ' "$FRONTEND/dist-ssr/entry-server.js" "$ROUTES" "$NOT_FOUND_TITLE_FILE" 2> "$WORK/routes.err"; then
   echo "error: could not load the renderer frontend/dist-ssr/entry-server.js:" >&2
   cat "$WORK/routes.err" >&2
@@ -121,33 +125,38 @@ node --input-type=module -e '
   writeFileSync(process.argv[2], paths.join("\n") + "\n");
 ' "$NGINX_CONF" "$APP_ROUTES" || exit 2
 
+# page_file <route> <language>
 page_file() {
-  if [ "$1" = "/" ]; then echo "$DIST/index.html"; else echo "$DIST$1/index.html"; fi
+  local name="index.html"
+  if [ "$2" != "en" ]; then name="index.$2.html"; fi
+  echo "$DIST${1%/}/$name"
 }
 
 title_for() {
-  awk -F'\t' -v route="$1" '$1 == route { print $2 }' "$ROUTES"
+  awk -F'\t' -v route="$1" '$1 == route && $2 == "en" { print $3 }' "$ROUTES"
 }
 
 # An empty root, with or without attributes (a prerendered page has data-route on it).
 has_empty_root() { grep -qE '<div id="root"[^>]*></div>' "$1"; }
 
-echo "=== Prerender build check ($(wc -l < "$ROUTES" | tr -d ' ') public routes) ==="
+echo "=== Prerender build check ($(wc -l < "$ROUTES" | tr -d ' ') public pages) ==="
 
-while IFS=$'\t' read -r route title description; do
-  file="$(page_file "$route")"
+while IFS=$'\t' read -r route language title description skip_link; do
+  file="$(page_file "$route" "$language")"
   if [ ! -f "$file" ]; then
-    fail "$route: $file does not exist"
+    fail "$route ($language): $file does not exist"
     continue
   fi
   problems=""
   if has_empty_root "$file"; then problems="$problems empty-root"; fi
   grep -qF "<div id=\"root\" data-route=\"$route\">" "$file" || problems="$problems data-route"
+  grep -qF "<html lang=\"$language\" data-page-language=\"$language\"" "$file" || problems="$problems language"
+  grep -qF "class=\"skip-to-content\">$skip_link</a>" "$file" || problems="$problems skip-link"
   grep -qF "<title>$title</title>" "$file" || problems="$problems title"
   grep -qF "<meta name=\"description\" content=\"$description\" />" "$file" || problems="$problems description"
   grep -qF "<link rel=\"canonical\" href=\"$ORIGIN$route\" />" "$file" || problems="$problems canonical"
   if grep -qF 'name="robots"' "$file"; then problems="$problems robots-tag"; fi
-  if [ -n "$problems" ]; then fail "$route:$problems"; else pass "$route"; fi
+  if [ -n "$problems" ]; then fail "$route ($language):$problems"; else pass "$route ($language)"; fi
 done < "$ROUTES"
 
 if [ ! -f "$DIST/spa.html" ]; then

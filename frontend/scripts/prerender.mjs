@@ -3,7 +3,9 @@
 //
 // dist/index.html, the client build's page, is the template. For every public route this
 // script renders the route to HTML, puts it inside <div id="root"> and sets the page's own
-// title, description and canonical address in the head. The routes behind a login are not
+// title, description and canonical address in the head. It does so twice, in English into
+// <route>/index.html and in Czech into <route>/index.cs.html, and the page says on <html> which one
+// it is (data-page-language). Both have the same canonical address. The routes behind a login are not
 // prerendered: dist/spa.html, the template with a noindex tag and an empty root, is what
 // nginx serves for them. dist/404.html is the not-found page, with a noindex tag and no
 // canonical link, which nginx serves with status 404 for every other address.
@@ -72,12 +74,19 @@ function fillTemplate(template, rootAttributes, html, meta) {
   page = setMeta(page, "property", "og:description", meta.description);
   page = setMeta(page, "name", "twitter:title", meta.title);
   page = setMeta(page, "name", "twitter:description", meta.description);
+  page = replaceTag(
+    page,
+    /(?<=<a [^>]*class="skip-to-content">)[^<]*(?=<\/a>)/,
+    escapeHtml(meta.skipLink),
+    "skip link",
+  );
   return page;
 }
 
-function renderPage(template, route, html, meta) {
+function renderPage(template, route, language, html, meta) {
   const canonical = `${origin}${route}`;
-  return addToHead(fillTemplate(template, ` data-route="${escapeHtml(route)}"`, html, meta), [
+  const inLanguage = replaceTag(template, /<html lang="en"/, `<html lang="${language}" data-page-language="${language}"`, "<html> tag");
+  return addToHead(fillTemplate(inLanguage, ` data-route="${escapeHtml(route)}"`, html, meta), [
     `<link rel="canonical" href="${escapeHtml(canonical)}" />`,
     `<meta property="og:url" content="${escapeHtml(canonical)}" />`,
   ]);
@@ -88,10 +97,10 @@ function renderNotFoundPage(template, html, meta) {
 }
 
 // Renders one route, failing the build on an error, an empty root or a script in the HTML.
-async function renderChecked(url) {
+async function renderChecked(url, language) {
   let html;
   try {
-    html = await render(url);
+    html = await render(url, language);
   } catch (error) {
     // render() names the route in its own message.
     fail(error instanceof Error ? error.message : `rendering ${url} failed: ${error}`);
@@ -105,8 +114,8 @@ async function renderChecked(url) {
   return html;
 }
 
-async function writePage(route, page) {
-  const target = route === "/" ? path.join(distDir, "index.html") : path.join(distDir, route, "index.html");
+async function writePage(route, language, page) {
+  const target = path.join(distDir, route, language === "en" ? "index.html" : `index.${language}.html`);
   await mkdir(path.dirname(target), { recursive: true });
   await writeFile(target, page);
   return path.relative(frontendDir, target);
@@ -143,12 +152,14 @@ written.push(path.relative(frontendDir, spaTarget));
 
 // One route after another: render() shares an i18n instance and a query client between calls.
 for (const route of publicRoutes) {
-  const html = await renderChecked(route);
-  written.push(await writePage(route, renderPage(template, route, html, pageMeta(route))));
+  for (const language of ["en", "cs"]) {
+    const html = await renderChecked(route, language);
+    written.push(await writePage(route, language, renderPage(template, route, language, html, await pageMeta(route, language))));
+  }
 }
 
 const notFoundTarget = path.join(distDir, "404.html");
-await writeFile(notFoundTarget, renderNotFoundPage(template, await renderChecked(notFoundPath), notFoundMeta()));
+await writeFile(notFoundTarget, renderNotFoundPage(template, await renderChecked(notFoundPath, "en"), await notFoundMeta()));
 written.push(path.relative(frontendDir, notFoundTarget));
 
 console.log(`prerender: wrote ${written.length} files`);

@@ -319,10 +319,10 @@ at the pages in a browser.
 It runs three steps: `vite build` (the client), `vite build --ssr src/entry-server.tsx --outDir dist-ssr`
 (the renderer, never shipped: the Dockerfile copies `dist/` only) and `node scripts/prerender.mjs`.
 
-- `src/entry-server.tsx` exports `render(url)`, which returns the HTML of one route as a signed-out
-  visitor sees it in English and the default theme. It rejects when React reports any error, a
+- `src/entry-server.tsx` exports `render(url, language)`, which returns the HTML of one route as a
+  signed-out visitor sees it in that language and the default theme. It rejects when React reports any error, a
   failure inside a Suspense boundary included, so a broken page fails the build instead of shipping
-  its loader. `pageMeta(path)` returns the title and description of a public route, built from the
+  its loader. `pageMeta(path, language)` returns the title and description of a public route, built from the
   same i18n keys and the same `documentTitle()` rule the page uses at runtime. `App.tsx` exports
   `AppWithRouter`, the same tree with the router passed in, so the server can use a static one.
 - `src/seo/publicRoutes.ts` lists the routes that need no login, with the keys of their title and
@@ -334,7 +334,9 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   gets its HTML inside `#root` and its own `<title>`, description, `og:` and `twitter:` text, a
   canonical link and `og:url` on `https://www.becomify.app`. Its root is
   `<div id="root" data-route="/about">`, the route the HTML was rendered for. It writes
-  `dist/index.html` for `/` and `dist/<path>/index.html` for the rest. It fails the build on an empty
+  `dist/index.html` for `/` and `dist/<path>/index.html` for the rest, and the same pages in Czech as
+  `index.cs.html` beside them, with the same canonical link. A page says its language on `<html>`, in
+  `lang` and `data-page-language`. nginx does not serve the Czech files yet. It fails the build on an empty
   root, a `<script>` in the rendered HTML or a render error. It also writes two pages that are not
   routes and are not indexed. `dist/spa.html` is the template with
   `<meta name="robots" content="noindex" />` and an empty root, the page nginx serves for the routes
@@ -385,8 +387,8 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   hash, so editing the script means updating the hash there; `tests/integration/test_frontend_csp.py`
   checks it.
 
-`scripts/ci/check-prerender.sh` checks a build: every public route has its file with a non-empty root
-that names its route, its title, its description and its canonical link, `spa.html` has the noindex tag
+`scripts/ci/check-prerender.sh` checks a build: every public route has its file in both languages with a
+non-empty root that names its route, its language, title, description, skip link and canonical link, `spa.html` has the noindex tag
 and an empty root, `404.html` has its title, the noindex tag, no canonical link and no `data-route`, and
 every inline script of every built page has its hash in the Content-Security-Policy. With `--docker` it
 also builds the image, runs it and fetches `/`, `/about`, `/about/`, a case study and every app route
