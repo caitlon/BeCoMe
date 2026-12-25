@@ -385,9 +385,9 @@ class TestWorkflowMode:
         """
         GIVEN a request that names a project which has a result and opinions
         WHEN a turn is answered
-        THEN the user message holds the excerpts, the project, its result, its opinions
-             and the question, in that order, with no project-id line, and all three are
-             kept as grounding
+        THEN the user message holds the project, its result, the excerpts, the opinions
+             and the question, in that order, with no project-id line, and all three project
+             blocks are kept as grounding
         """
         model = _model(_say())
         ctx = _ctx(
@@ -404,7 +404,9 @@ class TestWorkflowMode:
         await AssistantService(_settings(), model).answer(_request(), ctx)
 
         content = _shown(model)[1][0].content
-        assert content == "\n\n".join([EXCERPTS, *blocks, f"Question: {QUESTION}"]) + ENGLISH_LINE
+        project, result, opinions = blocks
+        parts = [project, result, EXCERPTS, opinions, f"Question: {QUESTION}"]
+        assert content == "\n\n".join(parts) + ENGLISH_LINE
         assert "Current project id" not in content
         assert ctx.tool_outputs == blocks
         assert set(result_values(_result(), 200.0)) <= set(ctx.data_values)
