@@ -54,7 +54,8 @@ assistant stops taking older messages into account, so repeat anything it needs 
 ## When something goes wrong
 
 **Message limit reached.** You have used your 60 messages for this hour. The hour starts with your
-first message. Wait the number of minutes the message shows.
+first message. Wait the number of minutes the message shows. Once the wait has passed, the minutes
+go and **Try again** appears.
 Asking many questions within one minute hits a shorter limit, and the error looks the same; then
 wait a minute. When no wait time is known, the error says to try again later.
 
