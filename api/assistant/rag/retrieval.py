@@ -377,9 +377,9 @@ def _keep_dense_leader(
     leader = _fusion_key(dense[0][0])
     place = next(i for i, (doc, _) in enumerate(fused) if _fusion_key(doc) == leader)
     target = _DENSE_LEADER_PLACE - 1
-    if place <= target:
-        return fused
-    return [*fused[:target], fused[place], *fused[target:place], *fused[place + 1 :]]
+    if place > target:
+        fused.insert(target, fused.pop(place))
+    return fused
 
 
 #: A leading numbered ("1.", "1)") or bulleted ("-", "*", or a bullet character) list

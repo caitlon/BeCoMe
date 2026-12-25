@@ -415,6 +415,24 @@ class TestBuildRetrievalConfig:
 
         assert config == dataclasses.replace(own, **{field: value})
 
+    @pytest.mark.parametrize(
+        ("flags", "candidates"),
+        [(["--k", "20"], 20), (["--k", "2"], 12), (["--k", "20", "--candidates", "9"], 9)],
+    )
+    def test_the_candidates_follow_a_given_k_as_they_follow_the_setting(
+        self, monkeypatch, tmp_path, flags, candidates
+    ):
+        """
+        GIVEN the assistant's settings and a --k flag, with or without --candidates
+        WHEN the config is built
+        THEN its candidates are those of an assistant with that k, unless a flag names them
+        """
+        settings = _assistant_settings(monkeypatch, tmp_path)
+
+        config = ev._build_retrieval_config(_parsed(monkeypatch, *flags), settings)
+
+        assert config.candidates == candidates
+
 
 class TestScoringConfig:
     """_scoring_config searches far enough for hit@5 without changing what comes first."""

@@ -16,8 +16,8 @@ another one; each replaces only what it names.
 The model gets the first k passages of a search. hit@5 and nDCG@5 look at the first five
 of the same merged list: each question is searched once, and each ranking gives the merge
 as many passages as in the measured search (candidates), so the first k are the ones the
-model gets. MRR is over the same list. With --candidates below five, a hybrid or reranked
-list can be shorter than five.
+model gets. MRR is over the same list. The list can be shorter than five with --candidates
+below five, and with --mode bm25, which finds only passages that share a word with the query.
 
 Needs the "assistant" extra, a running embedding llama-server and, for the query
 translation, the chat llama-server. --rerank also needs the reranker llama-server.
@@ -292,12 +292,17 @@ def _finalize_report(
 def _build_retrieval_config(args: argparse.Namespace, settings: Settings) -> RetrievalConfig:
     """Start from the assistant's retrieval config and apply the flags that were given.
 
+    A given k takes the place of the setting, so the candidates follow it as they do in the
+    assistant's own search.
+
     :param args: Parsed arguments (see _parse_args); None means the flag was not given.
     :param settings: Application settings.
     :return: The retrieval config to evaluate.
     """
     named = ("mode", "k", "rerank", "query_transform", "candidates", "word_weight")
     flags = {name: getattr(args, name) for name in named if getattr(args, name) is not None}
+    if args.k is not None:
+        settings = settings.model_copy(update={"assistant_retrieval_k": args.k})
     return replace(retrieval_config(settings), **flags)
 
 

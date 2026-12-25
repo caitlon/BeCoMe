@@ -90,7 +90,8 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    `ASSISTANT_RETRIEVAL_K` when that is larger, and the word ranking weighs 1.25 against 1. The
    model gets the first k passages. hit@5 and nDCG@5 look at the first five of the same merged
    list, built from the same number of passages per ranking (`candidates`), and MRR is over that
-   list too. With `--candidates` below five a hybrid or reranked list can be shorter than five.
+   list too. It can be shorter than five with `--candidates` below five or with
+   `--mode bm25`, which finds only passages that share a word with the query.
    The default search translates the question, so the run needs the chat server as well. Every
    report records `mode`, `rerank`, `query_transform`, `k`, `candidates`, `word_weight`,
    `query_model` (the translating model, `null` without a transform) and the collection's
