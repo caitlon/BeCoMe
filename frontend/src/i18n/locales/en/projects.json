@@ -223,6 +223,7 @@
       "descriptionMaxLength": "Description must be at most {{max}} characters",
       "unitMaxLength": "Unit must be at most 50 characters",
       "numberRequired": "Enter a number",
+      "numberOutOfRange": "Enter a number between -10¹⁵ and 10¹⁵",
       "maxGreaterMin": "Max must be greater than min"
     }
   },

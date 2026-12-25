@@ -229,6 +229,7 @@
       "descriptionMaxLength": "Popis může mít maximálně {{max}} znaků",
       "unitMaxLength": "Jednotka může mít maximálně 50 znaků",
       "numberRequired": "Zadejte číslo",
+      "numberOutOfRange": "Zadejte číslo od -10¹⁵ do 10¹⁵",
       "maxGreaterMin": "Maximum musí být větší než minimum"
     }
   },
