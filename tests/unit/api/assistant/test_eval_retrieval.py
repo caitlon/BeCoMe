@@ -331,12 +331,12 @@ class TestFinalizeReport:
         THEN the report carries them, the candidates and the query model, so two reports of the same
              collection measured under different settings can be told apart
         """
-        config = RetrievalConfig(mode="bm25", k=3, query_transform="hyde", word_weight=2.0)
+        config = RetrievalConfig(mode="bm25", k=3, word_weight=2.0)
 
         report = ev._finalize_report({}, "docs_default", "v1.2.3", "wave-1", config, "query-model")
 
         assert report["mode"] == "bm25"
-        assert report["query_transform"] == "hyde"
+        assert report["query_transform"] == "translate_en"
         assert report["k"] == 3
         assert report["candidates"] == 12
         assert report["word_weight"] == 2.0

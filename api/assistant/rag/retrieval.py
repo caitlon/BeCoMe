@@ -1,10 +1,9 @@
 """Query the document index: dense search, BM25 search, and a hybrid of the two.
 
-Hybrid mode fuses dense and BM25 rankings by reciprocal rank fusion. A query_transform
-turns the query into one or more queries actually used to search: "translate_en"
-searches with the model's English translation (a query that looks English is searched
-as it is), "multi_query" adds paraphrases of the query, and "hyde" replaces the query
-with a model-generated hypothetical answer.
+Hybrid mode fuses dense and BM25 rankings by reciprocal rank fusion.
+
+The question is searched as the model's English translation, or as written when it looks
+English. With query_transform "none" it is always searched as written.
 """
 
 import asyncio
@@ -219,8 +218,8 @@ class RetrievalConfig:
     :param mode: "dense", "bm25", or "hybrid" (reciprocal rank fusion of the other
         two).
     :param k: Number of chunks to return.
-    :param query_transform: "none", "translate_en" (skipped for a question that
-        looks English), "multi_query", or "hyde".
+    :param query_transform: "none", or "translate_en" (skipped for a question that
+        looks English).
     :param candidates: How many passages each ranking gives to the merge. The results for
         a larger k start with those for a smaller one. A single dense or bm25 search
         fetches k when k is larger. A hybrid search can give fewer than k when k is above
@@ -231,7 +230,7 @@ class RetrievalConfig:
 
     mode: Literal["bm25", "dense", "hybrid"] = "hybrid"
     k: int = 5
-    query_transform: Literal["none", "translate_en", "multi_query", "hyde"] = "translate_en"
+    query_transform: Literal["none", "translate_en"] = "translate_en"
     candidates: int = 12
     word_weight: float = 1.25
 
@@ -278,9 +277,9 @@ class RetrievedChunk:
         relevant, but on its own scale, small positive numbers rather than a cosine
         similarity or a BM25 score. There the first passage by meaning can stand above
         passages with a higher score (see _keep_dense_leader).
-        With a query_transform other than "none", the score measures relevance to
-        the transformed query or queries actually searched, not to the literal
-        text passed to search().
+        With query_transform "translate_en", the score measures relevance to the query
+        actually searched, which for a question that does not look English is its
+        translation, not the text passed to search().
     :param chunk_text: The chunk's own text, without any title or caption, read from
         the chunk_text metadata that ingestion stores on every row. A row without
         that key comes from a collection built before ingestion stored it; there
@@ -376,43 +375,6 @@ def _keep_dense_leader(
     if place > target:
         fused.insert(target, fused.pop(place))
     return fused
-
-
-#: A leading numbered ("1.", "1)") or bulleted ("-", "*", or a bullet character) list
-#: marker, with the space that follows it.
-_LIST_MARKER = re.compile(r"^(?:\d+[.)]|[-*•])\s+")
-
-
-def _clean_multi_query_variants(reply: str, original: str, limit: int) -> list[str]:
-    """Turn a multi_query model reply into deduplicated, marker-free paraphrase lines.
-
-    A model asked for several paraphrases, one per line, does not reliably comply:
-    it may add a preamble line, number or bullet the lines, or repeat the original
-    query or an earlier line verbatim. Kept lines have their list marker (if any)
-    removed; a line that is only a preamble (ends with ":"), or that repeats the
-    original query or an earlier kept line once whitespace is collapsed and case is
-    ignored, is dropped instead of becoming one more full search.
-
-    :param reply: The model's reply, already stripped of any think block.
-    :param original: The original query, so an accidental repeat of it is dropped too.
-    :param limit: The maximum number of variants to keep.
-    :return: Cleaned, deduplicated paraphrase lines, in the order the model wrote
-        them, at most limit long.
-    """
-    seen = {" ".join(original.split()).casefold()}
-    variants = []
-    for raw_line in reply.splitlines():
-        line = _LIST_MARKER.sub("", raw_line.strip()).strip()
-        if not line or line.endswith(":"):
-            continue
-        key = " ".join(line.split()).casefold()
-        if key in seen:
-            continue
-        seen.add(key)
-        variants.append(line)
-        if len(variants) == limit:
-            break
-    return variants
 
 
 def _layer_of(doc: Document) -> Layer:
@@ -608,57 +570,16 @@ class DocsRetriever:
         translation = await self._ask_llm(prompt)
         return translation or query
 
-    _MULTI_QUERY_MAX_VARIANTS = 3
-    _MULTI_QUERY_PROMPT = (
-        "Write {n} different ways to ask this same question, one per line, no "
-        "numbering or extra text:\n\n{query}"
-    )
+    async def _search_query(self, query: str) -> str:
+        """Turn the user's question into the query actually searched.
 
-    async def _multi_query_variants(self, query: str) -> list[str]:
-        """Ask the model to paraphrase the query, and search with the original too.
-
-        :param query: The user's original query.
-        :return: The original query, followed by up to _MULTI_QUERY_MAX_VARIANTS cleaned,
-            deduplicated paraphrase lines (see _clean_multi_query_variants).
+        :param query: The user's original question.
+        :return: The question itself when query_transform is "none" or it looks English
+            (see looks_english), else its English translation.
         """
-        prompt = self._MULTI_QUERY_PROMPT.format(n=self._MULTI_QUERY_MAX_VARIANTS, query=query)
-        reply = await self._ask_llm(prompt)
-        variants = _clean_multi_query_variants(reply, query, self._MULTI_QUERY_MAX_VARIANTS)
-        return [query, *variants]
-
-    _HYDE_PROMPT = (
-        "Write a short, plausible passage that would answer this question, as if it "
-        "came from technical documentation. Do not mention that you are guessing:\n\n{query}"
-    )
-
-    async def _hypothetical_answer(self, query: str) -> str:
-        """Ask the model to write a plausible answer, to search with instead of the query.
-
-        :param query: The user's original query.
-        :return: The model's hypothetical answer text, or the original query if the
-            model's reply is empty once stripped.
-        """
-        answer = await self._ask_llm(self._HYDE_PROMPT.format(query=query))
-        return answer or query
-
-    async def _transformed_queries(self, query: str) -> list[str]:
-        """Turn one query into the query, or queries, actually used to search.
-
-        :param query: The user's original query.
-        :return: A single query for "none", "translate_en", and "hyde" (the last
-            replacing rather than joining the original); the original query plus
-            paraphrases for "multi_query". "translate_en" keeps a query that already
-            looks English (see looks_english) and translates any other.
-        """
-        if self._config.query_transform == "translate_en":
-            if looks_english(query):
-                return [query]
-            return [await self._translate_to_english(query)]
-        if self._config.query_transform == "multi_query":
-            return await self._multi_query_variants(query)
-        if self._config.query_transform == "hyde":
-            return [await self._hypothetical_answer(query)]
-        return [query]
+        if self._config.query_transform == "none" or looks_english(query):
+            return query
+        return await self._translate_to_english(query)
 
     async def _search_one(self, query: str, depth: int, limit: int) -> list[tuple[Document, float]]:
         """Run a single search in the configured mode.
@@ -696,13 +617,7 @@ class DocsRetriever:
         """
         depth = self._config.candidates
         limit = max(depth, self._config.k)
-        search_queries = await self._transformed_queries(query)
-        if len(search_queries) == 1:
-            candidates = await self._search_one(search_queries[0], depth, limit)
-        else:
-            # Cut to depth before the fusion, so the fused order does not depend on k.
-            rankings = [await self._search_one(one, depth, depth) for one in search_queries]
-            candidates = _reciprocal_rank_fusion(rankings)[:limit]
+        candidates = await self._search_one(await self._search_query(query), depth, limit)
         return [
             RetrievedChunk(
                 text=doc.page_content,

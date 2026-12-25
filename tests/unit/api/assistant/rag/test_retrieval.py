@@ -27,7 +27,7 @@ from api.assistant.rag.retrieval import (
     retrieval_config,
 )
 from api.config import Settings
-from tests.shared.assistant_fakes import stub_rankings
+from tests.shared.assistant_fakes import stub_rankings, verbatim_query_model
 
 _GOLDEN_SET = Path(__file__).parents[5] / "scripts" / "assistant" / "golden_set.jsonl"
 
@@ -220,10 +220,10 @@ class TestRetrievalConfigDefaults:
         assert retrieval_config(settings) == RetrievalConfig(k=k, candidates=candidates)
 
 
-#: Two queries' rankings, best first. With the default weights, the hybrid search of the first
-#: pair starts F, G, A with three candidates a ranking and E, D, A with five. D is fourth in both.
-_DENSE = {"question": "ABCDE", "paraphrase": "FGEDH"}
-_BM25 = {"question": "FGEDH", "paraphrase": "FGEDH"}
+#: Two rankings, best first. With the default weights, the search of the pair starts F, G, A
+#: with three candidates a ranking and E, D, A with five. D is fourth in both.
+_DENSE = {"question": "ABCDE"}
+_BM25 = {"question": "FGEDH"}
 
 
 async def _ranked_titles(monkeypatch, **fields) -> list[str]:
@@ -231,7 +231,7 @@ async def _ranked_titles(monkeypatch, **fields) -> list[str]:
     retriever = DocsRetriever(
         store=_RelevanceScoredInMemoryVectorStore(DeterministicFakeEmbedding(size=16)),
         config=RetrievalConfig(**fields),
-        llm=FakeListChatModel(responses=["paraphrase"]),
+        llm=verbatim_query_model(),
     )
     stub_rankings(monkeypatch, retriever, _DENSE, _BM25)
     return [chunk.title for chunk in await retriever.search("question")]
@@ -246,7 +246,6 @@ class TestCandidates:
         [
             ("hybrid", "none", "FGA", "FGAEB"),
             ("dense", "none", "ABC", "ABCDE"),
-            ("dense", "multi_query", "AFB", "AFBGC"),
         ],
     )
     async def test_a_larger_k_extends_the_list_and_keeps_its_beginning(
@@ -538,8 +537,8 @@ class TestDocsRetrieverDenseSearch:
         assert any(chunk.score < 0 for chunk in results)
 
 
-class TestTranslateEnTransform:
-    """query_transform="translate_en" searches with the model's English translation."""
+class TestTranslation:
+    """A question that does not look English is searched as its English translation."""
 
     def test_query_transform_other_than_none_requires_an_llm(self):
         """
@@ -583,7 +582,7 @@ class TestTranslateEnTransform:
         """
         GIVEN a fake model whose reply carries a <think>...</think> block before the
              actual translation
-        WHEN _transformed_queries runs with query_transform="translate_en"
+        WHEN _search_query runs
         THEN the returned query holds only the translation, with no trace of the block
         """
         # GIVEN
@@ -594,20 +593,19 @@ class TestTranslateEnTransform:
                 "<think>This is Czech, translating to English.</think>\n\nWhat does BeCoMe combine?"
             ]
         )
-        config = RetrievalConfig(mode="dense", query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=llm)
 
         # WHEN
-        queries = await retriever._transformed_queries("Co kombinuje BeCoMe?")
+        query = await retriever._search_query("Co kombinuje BeCoMe?")
 
         # THEN
-        assert queries == ["What does BeCoMe combine?"]
+        assert query == "What does BeCoMe combine?"
 
     @pytest.mark.asyncio
     async def test_falls_back_to_the_original_query_on_an_empty_reply(self):
         """
         GIVEN a fake model that replies with only whitespace
-        WHEN _transformed_queries runs with query_transform="translate_en"
+        WHEN _search_query runs
         THEN it falls back to the original query instead of searching with an
              empty string
         """
@@ -615,14 +613,13 @@ class TestTranslateEnTransform:
         embeddings = DeterministicFakeEmbedding(size=16)
         store = InMemoryVectorStore(embeddings)
         llm = FakeListChatModel(responses=["   "])
-        config = RetrievalConfig(mode="dense", query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=llm)
 
         # WHEN
-        queries = await retriever._transformed_queries("Co kombinuje BeCoMe?")
+        query = await retriever._search_query("Co kombinuje BeCoMe?")
 
         # THEN
-        assert queries == ["Co kombinuje BeCoMe?"]
+        assert query == "Co kombinuje BeCoMe?"
 
 
 class TestQuestionLanguage:
@@ -951,332 +948,46 @@ class TestLooksEnglish:
         assert sum(english) / len(english) >= 0.9
 
 
-class TestTranslateEnSkipsEnglishQueries:
-    """translate_en spends a chat-model call only on questions that are not English."""
+class TestEnglishQueriesSkipTranslation:
+    """A chat-model call is spent only on questions that are not English."""
 
     @pytest.mark.asyncio
     async def test_an_english_query_is_searched_as_is_without_calling_the_model(self):
         """
-        GIVEN query_transform="translate_en" and a model that records every call
-        WHEN _transformed_queries runs with an English question
+        GIVEN a model that records every call
+        WHEN _search_query runs with an English question
         THEN the question comes back unchanged and the model was never called
         """
         # GIVEN
         store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         llm = _RecordingFakeChatModel(responses=["should not be used"])
-        config = RetrievalConfig(mode="dense", query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=llm)
 
         # WHEN
-        queries = await retriever._transformed_queries("What does BeCoMe combine?")
+        query = await retriever._search_query("What does BeCoMe combine?")
 
         # THEN
-        assert queries == ["What does BeCoMe combine?"]
+        assert query == "What does BeCoMe combine?"
         assert llm.call_count == 0
 
     @pytest.mark.asyncio
     async def test_a_czech_query_is_still_translated(self):
         """
-        GIVEN query_transform="translate_en" and a model that records every call
-        WHEN _transformed_queries runs with a Czech question
+        GIVEN a model that records every call
+        WHEN _search_query runs with a Czech question
         THEN the model is called once and its translation is what gets searched
         """
         # GIVEN
         store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
         llm = _RecordingFakeChatModel(responses=["What does BeCoMe combine?"])
-        config = RetrievalConfig(mode="dense", query_transform="translate_en")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=llm)
 
         # WHEN
-        queries = await retriever._transformed_queries("Co kombinuje BeCoMe?")
+        query = await retriever._search_query("Co kombinuje BeCoMe?")
 
         # THEN
-        assert queries == ["What does BeCoMe combine?"]
+        assert query == "What does BeCoMe combine?"
         assert llm.call_count == 1
-
-
-class TestMultiQueryTransform:
-    """query_transform="multi_query" searches with the original query plus paraphrases."""
-
-    @pytest.mark.asyncio
-    async def test_transformed_queries_includes_the_original_and_every_variant_line(self):
-        """
-        GIVEN a fake model that returns two paraphrased lines, with a blank line
-             between them
-        WHEN _transformed_queries runs with query_transform="multi_query"
-        THEN it returns the original query followed by both variants, blank line dropped
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        llm = FakeListChatModel(
-            responses=["How does BeCoMe aggregate opinions?\n\nWhat is the BeCoMe formula?\n"]
-        )
-        config = RetrievalConfig(mode="dense", query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        # WHEN
-        queries = await retriever._transformed_queries("What does BeCoMe combine?")
-
-        # THEN
-        assert queries == [
-            "What does BeCoMe combine?",
-            "How does BeCoMe aggregate opinions?",
-            "What is the BeCoMe formula?",
-        ]
-
-    @pytest.mark.asyncio
-    async def test_a_document_matched_only_by_a_variant_is_still_retrieved(self):
-        """
-        GIVEN a model that generates one variant identical to a stored document's text
-        WHEN search() runs with query_transform="multi_query" and k covers both documents
-        THEN that document is present in the results, even though the ORIGINAL query
-             text does not match it at all
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = _RelevanceScoredInMemoryVectorStore(embeddings)
-        exact_text = "BeCoMe combines the arithmetic mean and the median."
-        await store.aadd_documents(
-            [
-                _doc(exact_text, title="Method"),
-                _doc("The frontend uses React and TypeScript.", title="Frontend"),
-            ]
-        )
-        llm = FakeListChatModel(responses=[exact_text])  # one variant, identical to the stored doc
-        config = RetrievalConfig(mode="dense", k=2, query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        # WHEN
-        results = await retriever.search("some unrelated original query text")
-
-        # THEN
-        assert len(results) == 2
-        assert {chunk.title for chunk in results} == {"Method", "Frontend"}
-
-    @pytest.mark.asyncio
-    async def test_strips_a_think_block_before_splitting_into_variants(self):
-        """
-        GIVEN a fake model whose reply opens with a multi-line <think>...</think>
-             block before the paraphrase lines
-        WHEN _transformed_queries runs with query_transform="multi_query"
-        THEN none of the reasoning lines appear among the returned queries
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        llm = FakeListChatModel(
-            responses=[
-                "<think>Let me think of two paraphrases\nfor this question.</think>\n\n"
-                "How does BeCoMe aggregate opinions?\nWhat is the BeCoMe formula?"
-            ]
-        )
-        config = RetrievalConfig(mode="dense", query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        # WHEN
-        queries = await retriever._transformed_queries("What does BeCoMe combine?")
-
-        # THEN
-        assert queries == [
-            "What does BeCoMe combine?",
-            "How does BeCoMe aggregate opinions?",
-            "What is the BeCoMe formula?",
-        ]
-
-    @pytest.mark.asyncio
-    async def test_cleans_a_messy_reply_and_caps_the_variant_count(self):
-        """
-        GIVEN a reply with a preamble line, several different list-marker styles, two
-             lines that repeat the original query once cleaned, one line that repeats
-             an earlier variant once cleaned, and more than _MULTI_QUERY_MAX_VARIANTS
-             distinct candidates left over
-        WHEN _transformed_queries runs with query_transform="multi_query"
-        THEN the preamble and every repeat are dropped, each kept line has its list
-             marker removed, and at most _MULTI_QUERY_MAX_VARIANTS variants follow the
-             original query, which stays first
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        llm = FakeListChatModel(
-            responses=[
-                "Here are three ways to ask that:\n"
-                "1. How does BeCoMe aggregate expert opinions?\n"
-                "2) What does BeCoMe combine?\n"
-                "- What Does BeCoMe combine?\n"
-                "* What is combined by BeCoMe?\n"
-                "• How does BeCoMe aggregate expert opinions?\n"
-                "5. What is the BeCoMe formula?\n"
-                "6. Which two statistics does BeCoMe combine?"
-            ]
-        )
-        config = RetrievalConfig(mode="dense", query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        # WHEN
-        queries = await retriever._transformed_queries("What does BeCoMe combine?")
-
-        # THEN
-        assert queries == [
-            "What does BeCoMe combine?",
-            "How does BeCoMe aggregate expert opinions?",
-            "What is combined by BeCoMe?",
-            "What is the BeCoMe formula?",
-        ]
-
-    @pytest.mark.asyncio
-    async def test_falls_back_to_just_the_original_query_on_an_empty_reply(self):
-        """
-        GIVEN a fake model that replies with only whitespace
-        WHEN _transformed_queries runs with query_transform="multi_query"
-        THEN it falls back to a single-element list holding just the original query
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        llm = FakeListChatModel(responses=["   "])
-        config = RetrievalConfig(mode="dense", query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        # WHEN
-        queries = await retriever._transformed_queries("What does BeCoMe combine?")
-
-        # THEN
-        assert queries == ["What does BeCoMe combine?"]
-
-    @pytest.mark.asyncio
-    async def test_fuses_the_paraphrase_rankings_over_hybrid_search(self, monkeypatch):
-        """
-        GIVEN mode="hybrid" and query_transform="multi_query", with dense and bm25
-             search stubbed so the original query finds only "Frontend" and both
-             paraphrases find only "Median"
-        WHEN search() runs with k=1
-        THEN "Median" comes back, since it leads two of the three per-query hybrid
-             rankings being fused; a search that ignored the paraphrases would have
-             returned "Frontend"
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = _RelevanceScoredInMemoryVectorStore(embeddings)
-        median = _doc("The median is robust to outliers.", title="Median")
-        frontend = _doc("The frontend uses React and TypeScript.", title="Frontend")
-        found_by_query = {
-            "original question": frontend,
-            "first paraphrase": median,
-            "second paraphrase": median,
-        }
-        llm = FakeListChatModel(responses=["first paraphrase\nsecond paraphrase"])
-        config = RetrievalConfig(mode="hybrid", k=1, query_transform="multi_query")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        async def _stub_search(query, fetch_k):
-            return [(found_by_query[query], 1.0)]
-
-        monkeypatch.setattr(retriever, "_search_dense", _stub_search)
-        monkeypatch.setattr(retriever, "_search_bm25", _stub_search)
-
-        # WHEN
-        results = await retriever.search("original question")
-
-        # THEN
-        assert [chunk.title for chunk in results] == ["Median"]
-
-
-class TestHydeTransform:
-    """query_transform="hyde" searches with a model-generated hypothetical answer."""
-
-    @pytest.mark.asyncio
-    async def test_transformed_queries_is_just_the_hypothetical_answer(self):
-        """
-        GIVEN a fake model that returns one hypothetical answer
-        WHEN _transformed_queries runs with query_transform="hyde"
-        THEN it returns exactly that text, replacing rather than joining the original
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        llm = FakeListChatModel(responses=["The best compromise combines the mean and the median."])
-        config = RetrievalConfig(mode="dense", query_transform="hyde")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        # WHEN
-        queries = await retriever._transformed_queries("What is the best compromise?")
-
-        # THEN
-        assert queries == ["The best compromise combines the mean and the median."]
-
-    @pytest.mark.asyncio
-    async def test_searches_with_the_hypothetical_answer_not_the_original_query(self):
-        """
-        GIVEN a store whose only document matches the model's hypothetical answer
-             exactly, and does not match the original query text at all
-        WHEN search() runs with query_transform="hyde"
-        THEN that document is found with a near-1.0 score
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = _RelevanceScoredInMemoryVectorStore(embeddings)
-        hypothetical = "BeCoMe combines the arithmetic mean and the median."
-        await store.aadd_documents([_doc(hypothetical, title="Method")])
-        llm = FakeListChatModel(responses=[hypothetical])
-        config = RetrievalConfig(mode="dense", k=1, query_transform="hyde")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        # WHEN
-        results = await retriever.search("What does BeCoMe do?")
-
-        # THEN
-        assert results[0].title == "Method"
-        assert results[0].score > 0.99
-
-    @pytest.mark.asyncio
-    async def test_strips_a_think_block_from_the_hypothetical_answer(self):
-        """
-        GIVEN a fake model whose reply carries a <think>...</think> block before the
-             actual hypothetical answer
-        WHEN _transformed_queries runs with query_transform="hyde"
-        THEN the returned query holds only the hypothetical answer, with no trace of
-             the block
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        llm = FakeListChatModel(
-            responses=[
-                "<think>The user is asking about the compromise method.</think>\n\n"
-                "The best compromise combines the mean and the median."
-            ]
-        )
-        config = RetrievalConfig(mode="dense", query_transform="hyde")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        # WHEN
-        queries = await retriever._transformed_queries("What is the best compromise?")
-
-        # THEN
-        assert queries == ["The best compromise combines the mean and the median."]
-
-    @pytest.mark.asyncio
-    async def test_falls_back_to_the_original_query_on_an_empty_reply(self):
-        """
-        GIVEN a fake model that replies with only a think block and nothing else
-        WHEN _transformed_queries runs with query_transform="hyde"
-        THEN it falls back to the original query instead of searching with an
-             empty string
-        """
-        # GIVEN
-        embeddings = DeterministicFakeEmbedding(size=16)
-        store = InMemoryVectorStore(embeddings)
-        llm = FakeListChatModel(responses=["<think>Still deciding what to write.</think>"])
-        config = RetrievalConfig(mode="dense", query_transform="hyde")
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
-
-        # WHEN
-        queries = await retriever._transformed_queries("What is the best compromise?")
-
-        # THEN
-        assert queries == ["What is the best compromise?"]
 
 
 class _RecordingFakeChatModel(FakeListChatModel):
@@ -1291,45 +1002,29 @@ class _RecordingFakeChatModel(FakeListChatModel):
         return super()._call(*args, **kwargs)
 
 
-class TestQueryTransformsRunAtZeroTemperature:
-    """Every query_transform must produce the same search query for the same question.
+class TestTranslationRunsAtZeroTemperature:
+    """The same question must be translated the same way every time.
 
-    A transform that samples would translate, paraphrase, or hypothesize differently
-    across otherwise-identical searches, so the same user question could retrieve
-    different chunks from one run to the next.
+    A translation that samples would differ across otherwise-identical searches, so the
+    same user question could retrieve different chunks from one run to the next.
     """
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ("query_transform", "response"),
-        [
-            pytest.param("translate_en", "What does BeCoMe combine?", id="translate_en"),
-            pytest.param(
-                "multi_query",
-                "How does BeCoMe aggregate opinions?\nWhat is the BeCoMe formula?",
-                id="multi_query",
-            ),
-            pytest.param("hyde", "BeCoMe combines the arithmetic mean and the median.", id="hyde"),
-        ],
-    )
-    async def test_transform_invokes_the_model_with_temperature_zero(
-        self, query_transform, response
-    ):
+    async def test_translation_invokes_the_model_with_temperature_zero(self):
         """
         GIVEN a chat model that records the keyword arguments of its last call
-        WHEN _transformed_queries runs, for each of translate_en, multi_query, and hyde
+        WHEN _search_query runs with a Czech question
         THEN the model was called with temperature=0, so the same question always
              becomes the same search query
         """
         # GIVEN
         embeddings = DeterministicFakeEmbedding(size=16)
         store = InMemoryVectorStore(embeddings)
-        llm = _RecordingFakeChatModel(responses=[response])
-        config = RetrievalConfig(mode="dense", query_transform=query_transform)
-        retriever = DocsRetriever(store=store, config=config, llm=llm)
+        llm = _RecordingFakeChatModel(responses=["What does BeCoMe combine?"])
+        retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=llm)
 
         # WHEN
-        await retriever._transformed_queries("Co kombinuje BeCoMe?")
+        await retriever._search_query("Co kombinuje BeCoMe?")
 
         # THEN
         assert llm.recorded_temperature == 0

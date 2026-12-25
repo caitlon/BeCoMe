@@ -22,6 +22,7 @@ import requests
 from langchain_core.callbacks import AsyncCallbackManagerForLLMRun, CallbackManagerForLLMRun
 from langchain_core.documents import Document
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
+from langchain_core.language_models.fake_chat_models import FakeListChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, ToolMessage
 from langchain_core.messages.ai import UsageMetadata
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
@@ -251,6 +252,11 @@ class StaticDocsRetriever:
         """
         self.queries.append(query)
         return list(self._chunks)
+
+
+def verbatim_query_model() -> FakeListChatModel:
+    """A query model whose reply is empty, so the retriever searches the question as written."""
+    return FakeListChatModel(responses=[" "])
 
 
 def stub_rankings(

@@ -38,9 +38,8 @@ async def _translation_prompt(question: str) -> str:
     """Return the prompt the search sends to the model for a question."""
     llm = _PromptRecorder(responses=["translated"])
     store = InMemoryVectorStore(DeterministicFakeEmbedding(size=16))
-    config = RetrievalConfig(mode="dense", query_transform="translate_en")
-    retriever = DocsRetriever(store=store, config=config, llm=llm)
-    assert await retriever._transformed_queries(question) == ["translated"]
+    retriever = DocsRetriever(store=store, config=RetrievalConfig(), llm=llm)
+    assert await retriever._search_query(question) == "translated"
     return llm.prompt
 
 
