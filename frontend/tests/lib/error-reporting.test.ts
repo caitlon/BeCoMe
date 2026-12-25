@@ -121,19 +121,21 @@ describe('error reporting', () => {
 
   it('does nothing in the prerender, which has no window', async () => {
     vi.stubGlobal('window', undefined);
-    const { reportError } = await load();
+    const { reportError, startErrorReporting } = await load();
 
     reportError(new Error('boom'));
+    await startErrorReporting();
     await vi.dynamicImportSettled();
 
     expect(sentry.startSentry).not.toHaveBeenCalled();
   });
 
   it('does nothing in a build without a DSN', async () => {
-    const { reportError } = await load({ dsn: '' });
+    const { reportError, startErrorReporting } = await load({ dsn: '' });
 
     uncaught(new Error('boom'));
     reportError(new Error('boom'));
+    await startErrorReporting();
     await vi.dynamicImportSettled();
 
     expect(sentry.startSentry).not.toHaveBeenCalled();
