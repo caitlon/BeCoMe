@@ -398,7 +398,7 @@ class TestWorkflowMode:
         blocks = [
             render_project(wide),
             render_context_block([], _result(), 200.0),
-            render_opinions([_opinion()]),
+            render_opinions([_opinion()], 200.0, some_missing=True),
         ]
 
         await AssistantService(_settings(), model).answer(_request(), ctx)
@@ -410,11 +410,34 @@ class TestWorkflowMode:
         assert set(result_values(_result(), 200.0)) <= set(ctx.data_values)
         ctx.client.get_opinions.assert_awaited_once_with(PROJECT_ID)
 
+    @pytest.mark.parametrize(("num_experts", "said"), [(3, True), (2, False), (None, False)])
+    async def test_says_when_the_result_counts_experts_the_list_does_not_show(
+        self, num_experts, said
+    ):
+        """
+        GIVEN two opinions and a result of three experts, of these two, or no result yet
+        WHEN a workflow turn is answered
+        THEN the model reads how the two lie on the scale every time, and that opinions are
+             missing from the list only in the first case
+        """
+        model = _model(_say())
+        opinions = [_opinion(), _opinion().model_copy(update={"centroid": 90.0})]
+        counted = {"num_experts": num_experts}
+        result = _result().model_copy(update=counted) if num_experts else None
+        ctx = _ctx(project_id=PROJECT_ID, result=result, opinions=opinions)
+
+        await AssistantService(_settings(), model).answer(_request(), ctx)
+
+        content = _shown(model)[1][0].content
+        assert "The two opinions are 48.00 apart" in content
+        assert ("opinions are not in this list" in content) is said
+
     async def test_shows_the_opinions_from_the_lowest_centroid_to_the_highest(self):
         """
         GIVEN a named project whose opinions come with the higher one first
         WHEN a workflow turn is answered
-        THEN the block, the numbers and the names all go from the lowest up
+        THEN the block, the numbers and the names all go from the lowest up, and the block
+             says how far apart the opinions are on the scale of the project
         """
         model = _model(_say())
         low = _opinion()
@@ -423,10 +446,11 @@ class TestWorkflowMode:
 
         await AssistantService(_settings(), model).answer(_request(), ctx)
 
-        block = render_opinions([low, high])
+        block, values = render_opinions([low, high], 100.0), opinion_values([low, high], 100.0)
+        assert "The two opinions are 48.00 apart, which is 48.00 % of the scale width." in block
         assert block in _shown(model)[1][0].content
         assert block in ctx.tool_outputs
-        assert ctx.data_values[-len(opinion_values([low, high])) :] == opinion_values([low, high])
+        assert ctx.data_values[-len(values) :] == values
         assert ctx.expert_name_copies == ["Jana Novakova", "Karel Dvorak"]
 
     async def test_a_reply_may_repeat_only_the_names_of_the_rows_shown(self):

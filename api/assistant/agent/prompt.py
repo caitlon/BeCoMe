@@ -56,7 +56,7 @@ average of the mean's and the median's.
 - A small maximum error does not mean the panel agreed. It measures how close the \
 mean and the median landed, not how close the experts are to each other.
 
-The agreement level divides the maximum error by the width of the project's scale: \
+The confidence level divides the maximum error by the width of the project's scale: \
 up to {_HIGH_PERCENT} percent of that width is "high", up to {_MODERATE_PERCENT} percent is \
 "moderate", beyond that \
 is "low". The results screen shows it as the confidence badge, for example "High \
@@ -319,7 +319,8 @@ def _project_block(project: ResultView, scale_width: float | None) -> str:
         f"Maximum error: {format_number(project.max_error)} (half of that difference)",
         *([f"Maximum error as a share of the scale width: {share} %"] if share else []),
         f"Number of experts: {project.num_experts}",
-        f"Agreement level: {clean_text(project.agreement_level, LABEL_LIMIT)}",
+        f"Confidence level: {clean_text(project.agreement_level, LABEL_LIMIT)} "
+        "(it compares only the mean with the median)",
     ]
     if project.likert_value is not None and project.likert_decision is not None:
         decision = clean_text(project.likert_decision, LABEL_LIMIT)

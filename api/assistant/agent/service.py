@@ -901,13 +901,16 @@ class AssistantService:
             ctx.data_values.extend(project_values(project))
             ctx.project_name_copies.extend(project_copies(project))
             ctx.scale_unit_copies.extend(scale_unit_copies(project))
+            scale_width = project.scale_max - project.scale_min
             if result is not None:
-                scale_width = project.scale_max - project.scale_min
                 project_blocks.append(render_context_block([], result, scale_width))
                 ctx.data_values.extend(result_values(result, scale_width))
             if opinions:
-                project_blocks.append(render_opinions(opinions))
-                ctx.data_values.extend(opinion_values(opinions))
+                some_missing = result is not None and len(opinions) < result.num_experts
+                project_blocks.append(
+                    render_opinions(opinions, scale_width, some_missing=some_missing)
+                )
+                ctx.data_values.extend(opinion_values(opinions, scale_width))
                 ctx.expert_name_copies.extend(opinion_copies(opinions))
             ctx.tool_outputs.extend(project_blocks)
         # Embeddings are not LangChain runnables and emit no callbacks, so a recorded turn
