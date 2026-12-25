@@ -12,6 +12,7 @@ from langchain_core.embeddings import Embeddings
 from langchain_postgres import PGEngine, PGVectorStore
 from langchain_postgres.v2.hybrid_search_config import HybridSearchConfig
 from psycopg import sql
+from psycopg.errors import UndefinedTable
 
 from api.assistant.errors import SetupError
 from api.db.error_text import keeps_its_message
@@ -103,6 +104,41 @@ def make_engine(url: str, *, statement_timeout_ms: int | None = None) -> PGEngin
     # there, so it logs a failure by type instead of asyncio's default, which prints the repr.
     engine._loop.set_exception_handler(loop_exception_handler)  # type: ignore[union-attr]
     return engine
+
+
+def libpq_dsn(url: str) -> str:
+    """Turn a SQLAlchemy connection URL into one psycopg takes.
+
+    :param url: SQLAlchemy connection URL (Settings.assistant_vector_db_url).
+    :return: The URL without the driver name in its scheme.
+    """
+    return url.replace("postgresql+psycopg://", "postgresql://")
+
+
+def collection_versions(url: str, name: str) -> tuple[str | None, str | None] | None:
+    """Read one collection's app and corpus version from the assistant_collections registry.
+
+    Opens a connection of its own, not one of the langchain PGEngine pool:
+    assistant_collections is a plain table the ingest pipeline manages directly, outside
+    langchain-postgres.
+
+    :param url: SQLAlchemy connection URL (Settings.assistant_vector_db_url).
+    :param name: The collection's table name (assistant_collections.name).
+    :return: (app_version, corpus_version) for that collection, or None when there is no
+        registry row for it: the registry table has never been created, or this collection
+        was never recorded.
+    :raises psycopg.Error: If the database cannot be reached or the query fails for another
+        reason.
+    """
+    with psycopg.connect(libpq_dsn(url), connect_timeout=5) as conn:
+        try:
+            row = conn.execute(
+                "SELECT app_version, corpus_version FROM assistant_collections WHERE name = %s",
+                (name,),
+            ).fetchone()
+        except UndefinedTable:
+            return None
+    return (row[0], row[1]) if row is not None else None
 
 
 _STAGING_SUFFIX = "_staging"

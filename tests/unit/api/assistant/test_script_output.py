@@ -82,9 +82,18 @@ class _Ended(NamedTuple):
 
 
 def _run(
-    tmp_path: Path, script: str, *arguments: str, patched: str = "", stand_in: str = "", **env: str
+    tmp_path: Path,
+    script: str,
+    *arguments: str,
+    patched: str = "",
+    stand_in: str = "",
+    secret_key: bool = True,
+    **env: str,
 ) -> tuple[_Ended, str]:
     """Run a script with a bare environment, away from any ``.env`` and from the network.
+
+    :param secret_key: Whether the environment holds a ``SECRET_KEY``, which the application's
+        settings require.
 
     :return: How it ended, and the marker its exceptions held.
     """
@@ -96,7 +105,7 @@ def _run(
         env={
             "PATH": os.environ["PATH"],
             "PYTHONPATH": str(_ROOT),
-            "SECRET_KEY": uuid.uuid4().hex,
+            **({"SECRET_KEY": uuid.uuid4().hex} if secret_key else {}),
             "MARKER": marker,
             "PATCHED": patched,
             "STAND_IN": stand_in,
@@ -278,6 +287,18 @@ def test_a_captions_file_that_cannot_be_read_is_not_a_first_run(tmp_path, conten
     assert (ended.code, ended.out) == (1, "")
     assert said in ended.err
     assert "sentinel" not in ended.err
+
+
+def test_the_grader_s_help_needs_no_setting_of_the_application(tmp_path):
+    """
+    GIVEN an empty folder and an environment without SECRET_KEY
+    WHEN the grader runs with --help
+    THEN it exits 0 and prints its usage
+    """
+    ended, _ = _run(tmp_path, "grade_answers.py", "--help", secret_key=False)
+
+    assert ended.code == 0, ended.err
+    assert "--answers" in ended.out
 
 
 def test_seeding_refuses_a_folder_as_its_output_before_it_writes(tmp_path):

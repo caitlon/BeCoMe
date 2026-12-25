@@ -1,4 +1,4 @@
-"""Integration tests for pipeline.py, and for eval_retrieval.py's read of the registry
+"""Integration tests for pipeline.py, and for store.py's read of the registry
 it writes, against real PostgreSQL+pgvector and a fake embedding HTTP server (fakes the
 model server, not the database)."""
 
@@ -16,12 +16,11 @@ from api.assistant.rag.chunkers import ChunkerConfig
 from api.assistant.rag.enrich import chunk_key
 from api.assistant.rag.pipeline import CollectionSpec, build_collection
 from api.assistant.rag.retrieval import DocsRetriever, RetrievalConfig
-from api.assistant.rag.store import make_engine, open_store
+from api.assistant.rag.store import collection_versions, make_engine, open_store
 from api.config import Settings
 from tests.shared.assistant_fakes import verbatim_query_model
 from tests.shared.git_repo import track_files
 from tests.shared.pgvector import needs_pgvector
-from tests.shared.scripts import load_script
 
 pytestmark = needs_pgvector
 
@@ -722,11 +721,8 @@ class TestRebuild:
         postgresql.commit()
 
 
-_eval_retrieval = load_script("scripts/assistant/eval_retrieval.py")
-
-
-class TestFetchCollectionRow:
-    """eval_retrieval.py's _fetch_collection_row reads back what pipeline.py records.
+class TestCollectionVersions:
+    """store.py's collection_versions reads back what pipeline.py records.
 
     An integration test, not a unit test: it runs both sides of the same table against a
     real database, so a future rename of assistant_collections.app_version or
@@ -741,14 +737,14 @@ class TestFetchCollectionRow:
         """
         GIVEN a local corpus that is its own git repository, tagged wave-1, indexed by
             build_collection
-        WHEN _fetch_collection_row reads that collection's registry row
+        WHEN collection_versions reads that collection's registry row
         THEN it returns the same app_version and corpus_version the registry holds
         """
         # GIVEN
         settings = _tagged_corpus_settings(postgresql, fake_embedding_server, tagged_corpus)
         vector_db_url = settings.assistant_vector_db_url
         spec = CollectionSpec(
-            name="docs_test_fetch_collection_row",
+            name="docs_test_collection_versions",
             chunker=ChunkerConfig(size=500, overlap_pct=10),
             context="none",
             wave=1,
@@ -756,24 +752,21 @@ class TestFetchCollectionRow:
         await build_collection(spec, settings, repo_root=tmp_path)
 
         # WHEN
-        row = await _eval_retrieval._fetch_collection_row(vector_db_url, spec.name)
+        row = collection_versions(vector_db_url, spec.name)
 
         # THEN: matches what the registry actually holds, cross-checked independently
         assert row == (None, "wave-1")
         registry_rows = await _registry_rows(postgresql, spec.name)
         assert row == registry_rows[0][-2:]
 
-    @pytest.mark.asyncio
-    async def test_returns_none_for_an_unknown_collection_name(self, postgresql):
+    def test_returns_none_for_an_unknown_collection_name(self, postgresql):
         """
         GIVEN a fresh database with no assistant_collections row for a given name
-        WHEN _fetch_collection_row looks it up
+        WHEN collection_versions looks it up
         THEN it returns None rather than raising
         """
         # WHEN
-        row = await _eval_retrieval._fetch_collection_row(
-            _connection_url(postgresql), "does_not_exist"
-        )
+        row = collection_versions(_connection_url(postgresql), "does_not_exist")
 
         # THEN
         assert row is None

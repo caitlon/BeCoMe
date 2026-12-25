@@ -130,16 +130,8 @@ def _merge_captions(
     :return: (merged, added, replaced): the merged mapping, and how many keys in
         new_captions were new versus already present in existing.
     """
-    merged = dict(existing)
-    added = 0
-    replaced = 0
-    for key, caption in new_captions.items():
-        if key in merged:
-            replaced += 1
-        else:
-            added += 1
-        merged[key] = caption
-    return merged, added, replaced
+    replaced = len(new_captions.keys() & existing.keys())
+    return existing | new_captions, len(new_captions) - replaced, replaced
 
 
 def _write_captions(path: Path, captions: dict[str, str]) -> None:
