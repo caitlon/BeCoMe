@@ -1,5 +1,5 @@
 import "@/i18n/english/projects";
-import { useState, useEffect, useId } from "react";
+import { useState, useEffect, useId, useRef } from "react";
 import { useParams, Link, useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -129,6 +129,16 @@ const ProjectDetail = () => {
     enabled: !!id && isAdmin,
   });
 
+  // A deleted or left project is dropped from the cache only as the page goes: the toast renders
+  // the page again while it is still on screen, and its queries would ask for the project anew.
+  const projectGone = useRef(false);
+  useEffect(
+    () => () => {
+      if (projectGone.current) queryClient.removeQueries({ queryKey: queryKeys.project(projectId) });
+    },
+    [projectId, queryClient],
+  );
+
   const project = projectQuery.data ?? null;
   const opinions = opinionsQuery.data ?? [];
   const result = resultQuery.data ?? null;
@@ -235,7 +245,7 @@ const ProjectDetail = () => {
     try {
       await api.deleteProject(projectId);
       toast({ title: t("toast.projectDeleted") });
-      queryClient.removeQueries({ queryKey: queryKeys.project(projectId) });
+      projectGone.current = true;
       queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
       forgetAssistantProject(projectId);
       navigate("/projects");
@@ -252,7 +262,7 @@ const ProjectDetail = () => {
     try {
       await api.leaveProject(projectId);
       toast({ title: t("toast.leftProject") });
-      queryClient.removeQueries({ queryKey: queryKeys.project(projectId) });
+      projectGone.current = true;
       queryClient.invalidateQueries({ queryKey: queryKeys.projects, exact: true });
       forgetAssistantProject(projectId);
       navigate("/projects");
