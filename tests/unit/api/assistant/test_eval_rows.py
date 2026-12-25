@@ -48,7 +48,8 @@ class TestReadJsonl:
         """
         GIVEN a file whose third line is cut short and holds a marker
         WHEN it is read
-        THEN a ValueError names the file and line 3, and neither its message nor its traceback has the line
+        THEN a ValueError names the file and line 3, and neither its message nor its traceback
+             has the line
         """
         # GIVEN
         path = tmp_path / "rows.jsonl"

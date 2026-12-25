@@ -505,7 +505,7 @@ class TestStripThinkBlock:
 
     def test_removes_only_the_first_complete_block(self):
         """
-        GIVEN a reply with two complete blocks, as ingest and retrieval may receive
+        GIVEN a reply with two complete blocks, as retrieval may receive
         WHEN strip_think_block runs
         THEN only the first is removed: the answer path reads every block elsewhere
         """
