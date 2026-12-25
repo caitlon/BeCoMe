@@ -5,7 +5,7 @@ by centralized middleware, routes focus on business logic only.
 """
 
 import logging
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -185,22 +185,42 @@ def _may_mail(throttle: EmailSendThrottle, email: str, *, created: bool) -> bool
     return throttle.allow(email)
 
 
-async def _send_quietly(send: Awaitable[None], service: BaseService, event: str) -> None:
-    """Release the connection, then await a transactional send and swallow a provider failure.
+async def _run_and_release[**P, T](
+    service: BaseService, work: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -> T:
+    """Run database work in a worker thread and give the connection back in the same call.
+
+    A release in a second call needs a worker thread again. When requests that wait for a
+    connection hold every thread, that call cannot start, and neither side gets further.
+
+    :param service: A service on the request's session.
+    :param work: What to run. It commits its own writes, and the objects it returns are
+        detached, so they are read with the columns they have.
+    :return: What ``work`` returns.
+    """
+
+    def run() -> T:
+        try:
+            return work(*args, **kwargs)
+        finally:
+            service.release_connection()
+
+    return await run_in_threadpool(run)
+
+
+async def _send_quietly(send: Awaitable[None], event: str) -> None:
+    """Await a transactional send and swallow a provider failure.
 
     The endpoints that mail an unauthenticated address answer identically whether or
     not an email went out. Letting a provider error through would undo that: the caller
     would learn that a send was attempted, and therefore that the address has an
     account.
 
-    The send can take seconds, so the connection goes back to the pool first. The caller has
-    committed its writes, and must read no ORM object afterwards.
+    The send can take seconds, so the caller has given its connection back.
 
     :param send: The pending send coroutine.
-    :param service: A service on the request's session.
     :param event: Structured log event name to record on failure.
     """
-    await run_in_threadpool(service.release_connection)
     try:
         await send
     except EmailSendError:
@@ -264,14 +284,14 @@ async def register(
     # Blocking work (bcrypt plus the account write), so it runs in a worker thread
     # rather than freezing every other request on this worker for a few hundred ms.
     # The session is handed to that thread and back sequentially, never shared.
-    result = await run_in_threadpool(
+    result = await _run_and_release(
+        verification,
         registration.register,
         email=data.email,
         password=data.password,
         first_name=data.first_name,
         last_name=data.last_name,
     )
-    await run_in_threadpool(verification.release_connection)
 
     # Every branch is capped per address (a hashed key), so posting a victim's address
     # here from rotating IPs cannot flood their inbox past the per-IP limiter. The
@@ -282,14 +302,16 @@ async def register(
     # both the wrong message and a second charge against the same budget.
     if result.user is not None:
         if _may_mail(throttle, data.email, created=result.created):
-            verify_url = await run_in_threadpool(
-                verification.create_verification_url, result.user, result.credentials
+            verify_url = await _run_and_release(
+                verification,
+                verification.create_verification_url,
+                result.user,
+                result.credentials,
             )
             await _send_quietly(
                 email_service.send_email_verification(
                     to_email=data.email, verify_url=verify_url, language=language
                 ),
-                verification,
                 "verification_email_failed",
             )
     elif throttle.allow(data.email):
@@ -303,7 +325,6 @@ async def register(
                 reset_url=f"{frontend}/forgot-password",
                 language=language,
             ),
-            verification,
             "registration_notice_email_failed",
         )
 
@@ -602,15 +623,15 @@ async def resend_verification(
     # not consume that address's budget: it takes no authentication to name someone
     # else's address here, and a spent budget silently suppresses the mail a genuine
     # signup depends on.
-    pending = await run_in_threadpool(service.find_unverified_account, data.email)
-    await run_in_threadpool(service.release_connection)
+    pending = await _run_and_release(service, service.find_unverified_account, data.email)
     if pending is not None and throttle.allow(data.email):
-        verify_url = await run_in_threadpool(service.create_resend_url, pending, hashed_password)
+        verify_url = await _run_and_release(
+            service, service.create_resend_url, pending, hashed_password
+        )
         await _send_quietly(
             email_service.send_email_verification(
                 to_email=data.email, verify_url=verify_url, language=language
             ),
-            service,
             "verification_email_failed",
         )
 
@@ -754,13 +775,12 @@ async def forgot_password(
     # send happens, preserving the anti-enumeration guarantee.
     if throttle.allow(data.email):
         # It can wait for another transaction of the account, so it runs off the event loop.
-        reset_url = await run_in_threadpool(service.create_reset_token, data.email)
+        reset_url = await _run_and_release(service, service.create_reset_token, data.email)
         if reset_url is not None:
             await _send_quietly(
                 email_service.send_password_reset(
                     to_email=data.email, reset_url=reset_url, language=language
                 ),
-                service,
                 "password_reset_email_failed",
             )
 

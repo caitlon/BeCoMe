@@ -19,6 +19,7 @@ from unittest.mock import MagicMock
 from uuid import UUID
 
 import pytest
+from anyio import to_thread
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx import Response
@@ -516,8 +517,10 @@ def test_others_are_answered_while_a_link_waits_for_a_connection(pool_client, en
     """Every connection can be out when the activation link is stored."""
     # GIVEN a pending account, and another request that takes the only connection between the
     # lookup of the address and the write of the link
-    pool_client.app.dependency_overrides[get_email_service] = FakeEmailSender
+    sender = FakeEmailSender()
+    pool_client.app.dependency_overrides[get_email_service] = lambda: sender
     register(pool_client, _PENDING_ADDRESS)
+    sender.verification_calls.clear()
     # The mail limit is asked on the loop, so the stand-in below takes the connection there.
     event.remove(engine, "checkout", _refuse_on_the_event_loop)
     with ThreadPoolExecutor() as threads:
@@ -543,6 +546,43 @@ def test_others_are_answered_while_a_link_waits_for_a_connection(pool_client, en
         assert health.status_code == 200
         assert still_waiting
         assert waiting.result().status_code == 202
+        assert len(sender.verification_calls) == 1
+
+
+def _leave_one_worker_thread() -> None:
+    to_thread.current_default_thread_limiter().total_tokens = 1
+
+
+@pytest.mark.parametrize(
+    ("path", "prepare", "fields"),
+    [
+        ("register", None, ("email", "password", "first_name", "last_name")),
+        ("resend-verification", register, ("email", "password")),
+        ("forgot-password", register_verified, ("email",)),
+    ],
+    ids=["sign-up", "resend", "forgot password"],
+)
+def test_requests_at_once_get_by_with_one_worker_thread(pool_client, path, prepare, fields):
+    """A request that waits for a connection never keeps the thread its holder needs."""
+    # GIVEN eight addresses, and one thread for all the work off the event loop
+    sender = FakeEmailSender()
+    pool_client.app.dependency_overrides[get_email_service] = lambda: sender
+    requests = [_REGISTRATION | {"email": f"{number}@example.com"} for number in range(8)]
+    for request in requests:
+        if prepare is not None:
+            prepare(pool_client, request["email"])
+    pool_client.portal.call(_leave_one_worker_thread)
+
+    def send(request: dict[str, str]) -> int:
+        body = {field: request[field] for field in fields}
+        return pool_client.post(f"/api/v1/auth/{path}", json=body).status_code
+
+    # WHEN they arrive together
+    with ThreadPoolExecutor(len(requests)) as threads:
+        answers = list(threads.map(send, requests))
+
+    # THEN every one of them is answered
+    assert answers == [202] * len(requests)
 
 
 def test_no_connection_is_held_after_the_account_could_not_be_read(
