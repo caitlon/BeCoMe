@@ -12,9 +12,9 @@ The app is driven in-process (httpx's ASGI transport), with the fixtures user si
 a bearer token the way every route authenticates, so authorization and the tenant checks
 run as in production. The mode is chosen through ``assistant_mode``: the service reads its
 settings through a FastAPI dependency, and the runner overrides that one dependency with a
-copy of the settings that carries the requested mode and has LangSmith tracing switched off
-unless ``--trace`` is passed, because tracing sends the question and answer text to a remote
-service.
+copy of the settings that carries the requested mode and has LangSmith tracing switched off unless
+``--trace`` is passed, because tracing sends question and answer text to a remote service. With
+``--trace`` the service still records only a ``workflow`` turn that names no project.
 
 Needs ``ASSISTANT_ENABLED=true`` and the model servers the settings point at; the runner
 starts none. The database must hold the fixtures' user and projects. Set
@@ -268,9 +268,10 @@ def _eval_settings(settings: Settings, mode: str, trace: bool) -> Settings:
     """Copy the settings with the requested mode, the sources shown, and tracing off unless traced.
 
     The runner measures the answer as the model wrote it, markers and sources included, so it
-    shows them whatever the environment says. Tracing sends the full text of questions and
-    answers to a remote service, so it is off, whatever the environment says, unless ``trace``
-    is set; then the environment's setting stands.
+    shows them whatever the environment says. Tracing sends question and answer text to a remote
+    service, so it is off, whatever the environment says, unless ``trace`` is set. Then the
+    environment's setting stands, and the service records only a ``workflow`` turn that names no
+    project.
 
     :param settings: The application settings.
     :param mode: ``workflow``, ``hybrid`` or ``agent``.
@@ -534,7 +535,8 @@ async def run_eval(
     output.parent.mkdir(parents=True, exist_ok=True)
     run_settings = _eval_settings(settings, mode, trace)
     traced = run_settings.assistant_langsmith_enabled
-    print(f"tracing: {'on' if traced else 'off'}", file=sys.stderr)
+    scope = "on, workflow turns without a project only" if traced else "off"
+    print(f"tracing: {scope}", file=sys.stderr)
     if trace and not traced:
         print(
             "tracing: --trace given but ASSISTANT_LANGSMITH_ENABLED is off, nothing is traced",
@@ -552,7 +554,7 @@ async def run_eval(
             base_url="http://eval.invalid",
         ) as http:
             # The service opens its own tracing scope per turn; this one wraps the loop so that
-            # ambient tracing is suppressed for anything outside a turn when the setting is off.
+            # ambient tracing is suppressed for anything outside a turn.
             with tracing_scope(run_settings), output.open("a", encoding="utf-8") as sink:
                 for number, record in enumerate(todo, start=1):
                     key = record.get("project")
@@ -616,7 +618,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--trace",
         action="store_true",
-        help="Leave LangSmith tracing as the environment sets it (sends question and answer text)",
+        help=(
+            "Leave LangSmith tracing as the environment sets it (records only workflow questions "
+            "without a project)"
+        ),
     )
     parser.add_argument(
         "--stream",

@@ -55,11 +55,12 @@ your browser tab. Signing out erases it, in this tab or in any other tab of the 
 the tab ends it too, but a browser that reopens the tab or restores its windows may bring it back, so
 sign out on a shared computer.
 
-Turns, the answers included, are also recorded in a trace store in the EU and kept there for 14
-days, with member names and positions replaced by labels. The store is run by a US company
-(LangChain), and the EU standard contractual clauses cover that transfer. Names are also found in
-their Czech case forms and without diacritics, but a typo, a diminutive or nickname, a position the model
-translates, and the name of a person who is not in the project pass through unchanged. The
+A question you send while the panel is set to "Method and app" is also recorded, with its answer, in
+a trace store in the EU and kept there for 14 days. The top of the panel shows what it is set to, on
+a project's page too. The record holds your question, the earlier messages of that
+conversation, the documentation excerpts and the answer, so a name you type there is recorded. While
+the panel is set to a project, nothing of the turn is recorded in the trace store. The store is run by a US company
+(LangChain), and the EU standard contractual clauses cover that transfer. The
 [Privacy notice](https://www.becomify.app/privacy) has the details, and
 [Where the data is processed](../data-location.md) lists where each service runs.
 

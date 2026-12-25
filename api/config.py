@@ -542,9 +542,10 @@ class Settings(BaseSettings):
     # repository root. None means no captions file, and a collection build then fails.
     assistant_captions_file: str | None = None
     # LangSmith tracing of the assistant, switched on by assistant_langsmith_enabled alone. With
-    # it on, the full text of questions, tool replies and answers goes to the endpoint below,
-    # so it needs a key (_validate_assistant_langsmith). It defaults to the EU endpoint, and
-    # a deployed service may use only that one (_validate_assistant_deploy).
+    # it on, the text of a chat turn that names no project goes to the endpoint below (the rule
+    # is in api/assistant/agent/tracing.py), so it needs a key (_validate_assistant_langsmith).
+    # It defaults to the EU endpoint, and a deployed service may use only that one
+    # (_validate_assistant_deploy).
     assistant_langsmith_enabled: bool = False
     assistant_langsmith_api_key: SecretStr | None = None
     assistant_langsmith_endpoint: str = _LANGSMITH_EU_ENDPOINT
@@ -684,13 +685,11 @@ class Settings(BaseSettings):
         none of the per-user, the per-address and the global limit to zero, and the
         per-address limit must stay below the global one, since an address that could spend
         the whole ceiling would not be capped by it. Neither check applies to a laptop.
-        LangSmith tracing sends the text of questions, tool replies and answers, which is
-        project data read as the signed-in user, to a third-party endpoint, so a deployed
-        service may trace
-        only to the EU endpoint, into a named project other than the local default, and only
-        through assistant_langsmith_enabled: the library's own switches (``LANGSMITH_TRACING``
-        and its variants) and its ``RUNS_ENDPOINTS`` lists are refused there. The corpus
-        database must be its own: a non-empty
+        LangSmith tracing sends the text of questions and answers to a third-party endpoint,
+        so a deployed service may trace only to the EU endpoint, into a named project other
+        than the local default, and only through assistant_langsmith_enabled: the library's
+        own switches (``LANGSMITH_TRACING`` and its variants) and its ``RUNS_ENDPOINTS``
+        lists are refused there. The corpus database must be its own: a non-empty
         assistant_vector_db_url, a ``postgresql+psycopg`` URL that names one host and a
         database, carries no host, hostaddr, port, dbname or service query override,
         names neither database_url nor migration_database_url, and has a single sslmode

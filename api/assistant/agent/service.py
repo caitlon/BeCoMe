@@ -105,9 +105,6 @@ _HISTORY_CHAR_BUDGET = 6000
 # Which limit ended a turn: the one on the work before the first byte, or the turn's own.
 TimeoutLimit = Literal["first_byte", "turn"]
 
-# The most seconds the fetch of the opinions for the trace mask may take, in every mode.
-_ROSTER_FETCH_SECONDS = 5.0
-
 # Runs the check of every finished answer, off the event loop. It has one worker: Python runs
 # one thread at a time, so more add no speed and hold the event loop longer, and markdown-it-py
 # and mdurl, which only the check uses, fill caches on first use in a way another thread could
@@ -319,7 +316,7 @@ class TurnDraft:
     :ivar messages: The conversation for the model, ending with this turn's user message.
     :ivar started: The event loop's clock when :meth:`AssistantService.prepare` began.
     :ivar deadline_at: The event loop's clock when the turn runs out of time.
-    :ivar trace: The turn's root LangSmith run, or None when tracing is off.
+    :ivar trace: The turn's root LangSmith run, or None when the turn is not recorded.
     """
 
     request: AssistantChatRequest
@@ -450,17 +447,17 @@ class AssistantService:
         ]
         deadline_at = started + self._settings.assistant_turn_timeout_seconds
         first_byte_at, limit = self._first_byte_bound(started, deadline_at)
-        trace = start_turn(self._settings, request.message, ctx.roster)
-        if trace is not None and ctx.current_project_id is not None:
-            # Complete once the current project's opinions are read into it (see below).
-            ctx.roster.incomplete = True
+        trace = start_turn(
+            self._settings,
+            request.message,
+            ctx.roster,
+            project_ids=(request.project_id, ctx.current_project_id),
+        )
         try:
             with tracing_scope(self._settings, parent=trace):
                 try:
                     async with asyncio.timeout_at(first_byte_at) as deadline:
                         parts = [] if mode == "agent" else await self._fetch(request, ctx)
-                        if trace is not None:
-                            await self._register_participants(ctx, deadline_at)
                         if mode != "workflow" and ctx.current_project_id is not None:
                             parts.append(f"Current project id: {ctx.current_project_id}")
                         messages.append(HumanMessage(content=user_message(parts, request.message)))
@@ -871,40 +868,6 @@ class AssistantService:
         )
         return AssistantUnavailableError("the model gave an empty answer")
 
-    @staticmethod
-    async def _register_participants(ctx: AssistantContext, deadline_at: float) -> None:
-        """Fetch the current project's opinions for the trace mask alone.
-
-        A question or an answer can name an expert the model never reads about: one the modes
-        with tools did not fetch, or one who objected to the assistant and so is left out of
-        what the model is shown. The trace of the turn is masked with the experts the turn has
-        met, so this reads the complete list, objectors included. Nothing fetched here reaches
-        the model, and a workflow turn that cannot read it loses its trace. The fetch
-        has a bound of its own, :data:`_ROSTER_FETCH_SECONDS`, capped by the turn's deadline. A
-        failure or timeout changes neither the answer nor the errors of the turn, but leaves
-        the roster incomplete, so the turn's trace is dropped.
-
-        :param ctx: The turn's context; its roster is filled.
-        :param deadline_at: The event loop's clock when the turn runs out of time.
-        """
-        if ctx.current_project_id is None:
-            return
-        bound = min(asyncio.get_running_loop().time() + _ROSTER_FETCH_SECONDS, deadline_at)
-        try:
-            async with asyncio.timeout_at(bound):
-                opinions = await ctx.client.get_opinions(ctx.current_project_id, full=True)
-            ctx.roster.add(from_both_ends(sort_opinions_by_centroid(opinions)))
-            ctx.roster.incomplete = False
-        except Exception as exc:
-            logger.debug(
-                "Assistant roster could not be fetched",
-                extra={
-                    "event": "assistant_roster_unavailable",
-                    "reason": type(exc).__name__,
-                    "role": role_of(exc),
-                },
-            )
-
     async def _fetch(self, request: AssistantChatRequest, ctx: AssistantContext) -> list[str]:
         """Fetch what the model is shown ahead of the question, in workflow and hybrid modes.
 
@@ -950,8 +913,8 @@ class AssistantService:
                 ctx.data_values.extend(opinion_values(opinions))
                 ctx.expert_name_copies.extend(opinion_copies(opinions))
             ctx.tool_outputs.extend(project_blocks)
-        # Embeddings are not LangChain runnables and emit no callbacks, so the search is
-        # traced here, as a child of the turn's run.
+        # Embeddings are not LangChain runnables and emit no callbacks, so a recorded turn
+        # gets the search from here, as a child of its run.
         with ls.trace(
             "docs_search", run_type="retriever", inputs={"query": request.message}
         ) as span:

@@ -677,19 +677,17 @@ expert's name and position in the opinions block, except for members who objecte
 everyone but themselves. The result block still includes their values in the aggregates (mean,
 median, best compromise, number of experts), so with a single objector their values follow from the
 aggregates and the visible rows; the prompt forbids the model to compute them. The missing row also
-shows other members who objected. Tracing sends the text of questions, history, tool replies and
-answers to LangSmith, but the names and positions of the turn's participants are replaced before
-anything leaves the process, and a trace is dropped rather than sent unmasked when the roster of the
-turn's project cannot be read. A turn that has participants and holds writing in a script other than
-Latin is not sent either. The mask does not find a stored name in another alphabet. It also reads
-text with its character references decoded, as the chat panel shows it. The mask misses
-typos, diminutives, forms that change a word's stem, a position the model translates or paraphrases
-and names inside e-mail addresses, and the drop for an unread roster does not cover a project of more
-than 100 experts, nor a turn with no current project whose text names
-another project's experts. The full list is in
-[`api/assistant/README.md`](../api/assistant/README.md#tracing). With `assistant_langsmith_enabled`
-on, a deployed service must use the EU endpoint and a named project other than the local default,
-and the LangSmith library's own switches (`LANGSMITH_TRACING` and its `LANGCHAIN_` variants) and its
+shows other members who objected. Tracing records a chat turn only when it certainly holds nothing
+of a project: the mode is `workflow`, and neither the request nor the turn's context names a
+project. For such a turn LangSmith gets the question, the history, the documents found, the model
+calls and the answer, a name typed into the question included. For every other turn no run is made,
+so nothing the turn reads from a project reaches LangSmith. The rule leans on the chat panel, which
+keeps one conversation per project and one for the general window. A request built by hand sends
+whatever its author put into it. The tracing section of
+[`api/assistant/README.md`](../api/assistant/README.md#tracing) has the detail. With
+`assistant_langsmith_enabled` on, a deployed service must use the EU endpoint and a named project
+other than the local default, and the LangSmith library's own switches (`LANGSMITH_TRACING` and its
+`LANGCHAIN_` variants) and its
 `RUNS_ENDPOINTS` lists are refused there: `assistant_langsmith_enabled` is the only way to turn
 tracing on. The key, https and loopback checks stay in `_validate_assistant_providers`. On a
 deployed service with the assistant on the validator also pins each hosted role: the base URL host must be in

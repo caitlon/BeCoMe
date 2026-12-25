@@ -31,7 +31,11 @@ from api.assistant.agent.generation import raised_at
 from api.middleware.unhandled_errors import UnhandledErrorMiddleware
 from api.routes import assistant as assistant_routes
 from tests.integration.api import test_assistant_chat as chat_tests
-from tests.integration.api.conftest import _HeaderOnlyClient, build_test_app
+from tests.integration.api.conftest import (
+    _HeaderOnlyClient,
+    build_test_app,
+    register_and_login,
+)
 from tests.integration.api.test_assistant_chat import (
     _ALL_MODES,
     _ANSWER_SENTINEL,
@@ -206,7 +210,7 @@ class TestLogsOfAnAnsweredTurnCarryNoText:
             the model was shown the question, the name and the position (workflow and hybrid
             read the project ahead; the tool modes through the tool), some library record was
             captured (so the capture is live), the app's own assistant_turn record was captured,
-            the trace client received runs when tracing is on, and no record's message,
+            no trace client was built even when tracing is on, and no record's message,
             arguments, attributes, traceback or stack holds a sentinel
         """
         # GIVEN
@@ -238,8 +242,7 @@ class TestLogsOfAnAnsweredTurnCarryNoText:
         assert any(record.name.split(".")[0].startswith(_LIBRARY_PREFIXES) for record in records)
         assert any(getattr(record, "event", "") == "assistant_turn" for record in records)
         if traced:
-            (recorder,) = trace_clients
-            assert recorder.bodies
+            assert trace_clients == []  # the turn names a project, so it is not recorded
         _assert_records_hold_no_text(emitted)
 
 
@@ -257,7 +260,7 @@ class TestLogsOfAFailedStreamCarryNoText:
         WHEN a turn is posted through /chat/stream in each mode
         THEN the stream ends with its error event holding the fixed public text, the failure
             was recorded as a RuntimeError (so the stub model's exception is what failed and
-            the capture is live), the trace client received runs when tracing is on, and no
+            the capture is live), no trace client was built even when tracing is on, and no
             record's message, arguments, attributes, traceback or stack holds a sentinel
         """
         # GIVEN
@@ -285,8 +288,7 @@ class TestLogsOfAFailedStreamCarryNoText:
         failure = [r for r in records if getattr(r, "event", "") == "assistant_stream_failed"]
         assert {getattr(r, "reason", "") for r in failure} == {"RuntimeError"}
         if traced:
-            (recorder,) = trace_clients
-            assert recorder.bodies
+            assert trace_clients == []  # the turn names a project, so it is not recorded
         _assert_records_hold_no_text(emitted)
 
 
@@ -305,9 +307,8 @@ class TestLogsOfAFailedChatTurnCarryNoText:
         THEN the answer is the fixed 500 body without the sentinel, the failure was recorded
             once as an assistant_error event naming a RuntimeError, where it was raised and the
             request id (so the stub model's exception is what failed and the capture is live),
-            the trace
-            client received runs when tracing is on, and no record's message, arguments,
-            attributes, traceback or stack holds a sentinel
+            no trace client was built even when tracing is on, and no record's message,
+            arguments, attributes, traceback or stack holds a sentinel
         """
         # GIVEN
         owner = _owner_project(client, position=_POSITION_SENTINEL, first_name=_NAME_SENTINEL)
@@ -332,8 +333,70 @@ class TestLogsOfAFailedChatTurnCarryNoText:
         assert failure.request_id  # type: ignore[attr-defined]
         assert failure.where  # type: ignore[attr-defined]
         if traced:
-            (recorder,) = trace_clients
-            assert recorder.bodies
+            assert trace_clients == []  # the turn names a project, so it is not recorded
+        _assert_records_hold_no_text(emitted)
+
+
+class TestLogsOfARecordedTurnCarryNoText:
+    """A turn without a project is recorded, and still writes no record with its text."""
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS, ids=_ENDPOINT_IDS)
+    def test_no_record_of_an_answered_turn_holds_its_text(
+        self, assistant_settings, client, configure, monkeypatch, endpoint
+    ):
+        """
+        GIVEN tracing on, the real chat client talking to a stub server on localhost, a
+            question with no project and every library logger at DEBUG
+        WHEN the turn is answered through /chat or /chat/stream
+        THEN the trace client received the question and the answer, and no record holds
+            either
+        """
+        # GIVEN
+        token = register_and_login(client, "recorded-logs@example.com")
+        body = {"message": f"Question {_QUESTION_SENTINEL}?"}
+        with (
+            _captured_tracing(monkeypatch, configure) as trace_clients,
+            _streaming_stub_server("no-project") as server,
+        ):
+            configure(ASSISTANT_MODE="workflow", ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
+
+            # WHEN
+            response, records, emitted = _post_capturing_records(client, endpoint, body, token)
+
+        # THEN
+        assert response.status_code == 200
+        (recorder,) = trace_clients
+        payload = "\n".join(recorder.bodies)
+        assert _QUESTION_SENTINEL in payload
+        assert _ANSWER_SENTINEL in payload
+        assert any(getattr(record, "event", "") == "assistant_turn" for record in records)
+        _assert_records_hold_no_text(emitted)
+
+    @pytest.mark.parametrize("endpoint", _ENDPOINTS, ids=_ENDPOINT_IDS)
+    def test_no_record_of_a_failed_turn_holds_its_text(
+        self, assistant_settings, client, configure, monkeypatch, endpoint
+    ):
+        """
+        GIVEN tracing on, a question with no project and a model that raises an exception
+            whose message holds a sentinel
+        WHEN the turn is posted through /chat or /chat/stream
+        THEN the trace client received the question, and no record holds it or the
+            exception's text
+        """
+        # GIVEN
+        token = register_and_login(client, "recorded-failure@example.com")
+        body = {"message": f"Question {_QUESTION_SENTINEL}?"}
+        with _captured_tracing(monkeypatch, configure) as trace_clients:
+            _use_model(client, _RaisingModel(responses=[]))
+
+            # WHEN
+            response, _records, emitted = _post_capturing_records(client, endpoint, body, token)
+
+        # THEN
+        assert response.status_code == (500 if endpoint == CHAT else 200)
+        assert _ERROR_SENTINEL not in response.text
+        (recorder,) = trace_clients
+        assert _QUESTION_SENTINEL in "\n".join(recorder.bodies)
         _assert_records_hold_no_text(emitted)
 
 
