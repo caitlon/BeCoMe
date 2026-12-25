@@ -963,6 +963,32 @@ class TestExtremes:
             "Widest range between the bounds: 7 experts, 2.00 wide."
         )
 
+    def test_numbers_that_are_written_the_same_way_share_the_extreme(self):
+        """
+        GIVEN centroids and ranges that differ only behind the second decimal or in the last digit
+        WHEN they are rendered
+        THEN their experts share the extreme
+        """
+        close = [_ranged("Ada", 0, 0.3, 0.3), _ranged("Bea", 0.196, 0.2, 0.2)]
+        ranges = [_ranged("Ada", 0.2, 0.25, 0.3), _ranged("Bea", 0, 0.05, 0.1)]
+        crisp = _ranged("Cyr", 7, 7, 7)
+
+        assert "Lowest value: Bea and Ada, 0.20." in self._line([*close, crisp])
+        assert "bounds: Bea and Ada, 0.10 wide." in self._line([*ranges, crisp])
+
+    def test_single_numbers_have_no_widest_range(self):
+        """
+        GIVEN opinions whose three numbers are equal
+        WHEN they are rendered
+        THEN the line says that none has a range, and names nobody for it
+        """
+        line = self._line([_at("Ada", 25.0), _at("Bea", 75.0)])
+
+        assert line == (
+            "Lowest value: Ada, 25.00. Highest value: Bea, 75.00. "
+            "Every opinion is a single number, none has a range."
+        )
+
     def test_a_single_opinion_has_no_extremes(self):
         """
         GIVEN one opinion
@@ -989,6 +1015,23 @@ class TestExtremes:
         assert {"11.50", "48.50"} <= set(opinion_values(opinions))
         assert opinion_copies(opinions).count("Wide 7") == 1
         assert opinion_copies(opinions).count("E00") == 1
+
+    def test_equal_ranges_at_different_places_give_the_width_and_every_name(self):
+        """
+        GIVEN sixty opinions of which two in left-out rows share the widest range elsewhere
+        WHEN they are rendered and their values and names are listed
+        THEN the line has both names and the width, and the check knows them all
+        """
+        opinions = [_at(f"E{i:02d}", float(i)) for i in range(60)]
+        for at, name in ((30, "Wide 7"), (32, "Wide 8")):
+            bounds = {"lower_bound": at - 20.5, "upper_bound": at + 16.5}
+            opinions[at] = opinions[at].model_copy(update={"expert_name": name, **bounds})
+
+        block = render_opinions(opinions)
+
+        assert "Widest range between the bounds: Wide 7 and Wide 8, 37.00 wide." in block
+        assert "37.00" in opinion_values(opinions)[:6]
+        assert {"Wide 7", "Wide 8"} <= set(opinion_copies(opinions))
 
     def test_a_hostile_name_cannot_close_the_block_from_the_line(self):
         """
@@ -1364,8 +1407,8 @@ class TestOpinionValues:
 
         values = opinion_values(opinions, 200.0)
 
-        assert values[:6] == ["2", "30.00", "15.00", "20.00", "50.00", "0.00"]
-        assert values[6:] == [*["20.00"] * 4, *["50.00"] * 4]
+        assert values[:5] == ["2", "30.00", "15.00", "20.00", "50.00"]
+        assert values[5:] == [*["20.00"] * 4, *["50.00"] * 4]
         assert all(value in render_opinions(opinions, 200.0) for value in values)
 
     def test_an_empty_list_has_a_count_of_zero(self):
@@ -1399,8 +1442,8 @@ class TestOpinionValues:
 
         values = opinion_values(opinions)
 
-        assert values[:5] == ["60", "0.00", "59.00", "60", "0.00"]
-        assert values[5:] == [*[f"{i}.00" for i in shown for _ in range(4)], "25", "10"]
+        assert values[:3] == ["60", "0.00", "59.00"]
+        assert values[3:] == [*[f"{i}.00" for i in shown for _ in range(4)], "25", "10"]
         assert opinion_copies(opinions) == [f"E{i:02d}" for i in shown]
         block = render_opinions(opinions)
         assert all(value in block for value in values)

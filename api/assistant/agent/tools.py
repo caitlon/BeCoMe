@@ -311,6 +311,9 @@ def _extremes(opinions: Sequence[OpinionView]) -> tuple[str, list[str], list[str
         values += [*counts, value]
         names += written
     widest = format_number(max(map(_width, opinions)))
+    if widest == format_number(0):
+        parts.append("Every opinion is a single number, none has a range.")
+        return " ".join(parts), values, names
     same = [opinion for opinion in opinions if format_number(_width(opinion)) == widest]
     who, counts, written = _who(same)
     ends = [format_number(same[0].lower_bound), format_number(same[0].upper_bound)]
@@ -341,9 +344,10 @@ def render_opinions(
     """Render a project's expert opinions as a data block.
 
     The block says the order of the rows, then has a count line, a line on how the opinions
-    lie on the scale, a line that names the experts at the extremes, and the rows. Of more than 50 opinions only the 25 lowest and the 25
-    highest are rows, and a sentence above the count line says how many are left out. A row
-    is the expert's name, the position in parentheses when there is one, and the four numbers.
+    lie on the scale, a line that names the experts at the extremes, and the rows. Of more
+    than 50 opinions only the 25 lowest and the 25 highest are rows, and a sentence above the
+    count line says how many are left out. A row is the expert's name, the position in
+    parentheses when there is one, and the four numbers.
 
     :param opinions: The project's opinions, which the caller passes sorted by
         :func:`sort_opinions_by_centroid`.

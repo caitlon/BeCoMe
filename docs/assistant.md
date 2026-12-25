@@ -162,7 +162,8 @@ sent. They are sorted by centroid, the lowest first. A line above them names who
 value, the highest value and the widest range, so the model repeats it instead of comparing numbers.
 Of more than three experts who share one of these, it gives the count. In each opinion the centroid
 comes first, as its value, and then the lower bound, the peak and the upper bound. Of more than 50
-opinions, the 25 lowest and the 25 highest are sent, with the number left out between them. A line
+opinions, the 25 lowest and the 25 highest are sent, with the number left out between them. The line
+above the list counts those too, so it can name an expert whose own opinion is left out. A line
 above the list says how the opinions lie on the scale: from where to where they reach, or which
 groups they fall into and how far apart those are ([How the answer is
 written](#how-the-answer-is-written)). A member who hid their opinions from other members'
