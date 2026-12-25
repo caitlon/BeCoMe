@@ -415,7 +415,7 @@ class TestPdfLoader:
 
 
 class TestLatexLoader:
-    """LaTeX text is extracted with pylatexenc's default macro handling."""
+    """LaTeX text is extracted with pylatexenc's default macro handling, pictures aside."""
 
     def test_extracts_text_and_degrades_unknown_macros_gracefully(self, tmp_path):
         """
@@ -455,3 +455,43 @@ class TestLatexLoader:
         assert "FUZZY SET THEORY" in text
         assert "Zadeh1965" in text
         assert "Klir1995" in text
+
+    def test_a_picture_leaves_no_placeholder(self, tmp_path):
+        """
+        GIVEN a figure with two \\includegraphics, one with options and one without, a
+             caption and a source line
+        WHEN load_source reads it
+        THEN the caption and the source stay, and the pictures give no text: no
+             placeholder and no file name
+        """
+        # GIVEN
+        tex_path = tmp_path / "chapter2.tex"
+        _touch(
+            tex_path,
+            "\\begin{figure}[H]\n"
+            "    \\includegraphics[width=0.8\\textwidth]{figures/first.pdf}\n"
+            "    \\includegraphics{figures/second.png}\n"
+            "    \\caption{Phases of the method}\n"
+            "    \\sourcegraf{Source: \\textcite{Klir1995}}\n"
+            "\\end{figure}\n",
+        )
+        source = CorpusSource(
+            path=tex_path,
+            layer="local",
+            kind="latex",
+            title="Chapter 2",
+            lang="en",
+            url=None,
+            wave=1,
+        )
+
+        # WHEN
+        documents = load_source(source)
+
+        # THEN
+        text = documents[0].page_content
+        assert "Phases of the method" in text
+        assert "Source: Klir1995" in text
+        assert "g r a p h i c s" not in text
+        assert "<" not in text
+        assert "figures/" not in text
