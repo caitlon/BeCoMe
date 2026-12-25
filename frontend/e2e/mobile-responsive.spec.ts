@@ -126,8 +126,8 @@ test.describe('Mobile Responsive', () => {
       await page.reload();
       await page.getByRole('button', { name: button }).focus();
 
-      // The first match is the box on screen, the second its copy for a screen reader.
-      const tooltip = page.getByText(reason).first();
+      const tooltip = page.getByRole('tooltip');
+      await expect(tooltip).toHaveText(reason);
       await expect(tooltip).toBeInViewport({ ratio: 1 });
       expect(await tooltip.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
     }
