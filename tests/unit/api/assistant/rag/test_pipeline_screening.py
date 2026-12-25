@@ -121,7 +121,7 @@ def _spec(**overrides) -> CollectionSpec:
     """
     fields = {
         "name": "docs_test_screening",
-        "chunker": ChunkerConfig(strategy="markdown_headers", size=500, overlap_pct=10),
+        "chunker": ChunkerConfig(size=500, overlap_pct=10),
         "context": "none",
         "wave": 1,
     }

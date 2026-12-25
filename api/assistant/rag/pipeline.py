@@ -31,13 +31,16 @@ from api.config import Settings
 
 logger = logging.getLogger(__name__)
 
+# Live databases hold this registry column as NOT NULL, and an older release reads it.
+_CHUNKER_STRATEGY = "markdown_headers"
+
 
 @dataclass(frozen=True)
 class CollectionSpec:
-    """Which chunker, context mode, and corpus wave one named collection represents.
+    """Which chunk sizes, context mode, and corpus wave one named collection represents.
 
     :param name: The collection's table name in the assistant's vector database.
-    :param chunker: Chunking strategy and size for this collection.
+    :param chunker: Chunk size and overlap for this collection.
     :param context: Per-chunk context enrichment mode.
     :param wave: Highest corpus wave to include (see corpus.py::build_manifest).
     :param accepted_flagged: `screening_key`s of chunks outside the public layer the owner read, judged
@@ -191,7 +194,7 @@ async def _publish_collection(
             """,
             (
                 spec.name,
-                spec.chunker.strategy,
+                _CHUNKER_STRATEGY,
                 spec.chunker.size,
                 spec.chunker.overlap_pct,
                 spec.context,
@@ -289,8 +292,7 @@ async def build_collection(
     :raises FlaggedChunksError: If screening.py flags a chunk outside the public layer (the
         private layer, or no layer label) whose key is not in spec.accepted_flagged. Raised
         right after screening, before enrichment, any chat-model call, the staging table and
-        any database write, so the live collection stays as it was. (With the "semantic"
-        chunker, `split` has already called the embedding endpoint by then.)
+        any database write, so the live collection stays as it was.
     :raises FileNotFoundError: If spec.context is "captions" and the configured
         captions file does not exist.
     :raises ValueError: If spec.context is "captions" and load_captions() rejects the
@@ -312,7 +314,7 @@ async def build_collection(
     corpus_version = git_version((repo_root / local_manifest).parent) if local_manifest else None
     documents = load_corpus(settings, repo_root, spec.wave)
     embeddings = make_embeddings(settings)
-    chunks = split(documents, spec.chunker, embeddings=embeddings)
+    chunks = split(documents, spec.chunker)
     flagged = screen_chunks(chunks)
     if flagged:
         logger.warning(

@@ -78,9 +78,8 @@ pieces of about 500 characters with a 10% overlap. Every passage keeps its headi
 
 Twenty-two ways of cutting were measured on development questions, and nine of them tied on how
 often the right passage was among the first five. Cutting at headings was chosen among the nine
-because it is the one that keeps the section name. Semantic chunking, which cuts where the meaning
-shifts, came last: it made few large passages and found the right one in about half of the
-questions.
+because it is the one that keeps the section name. Cutting where the meaning shifts came last: it
+made few large passages and found the right one in about half of the questions.
 
 Before a passage is indexed, a caption of one or two sentences is put in front of it, together with
 the document's title. The caption says what the passage is about in plain English, so a passage that

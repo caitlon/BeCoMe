@@ -141,7 +141,7 @@ class TestBuildCollectionRefusesAnUnmatchedCaptionsFile:
         )
         spec = CollectionSpec(
             name="docs_test_captions_all_missing",
-            chunker=ChunkerConfig(strategy="markdown_headers", size=500, overlap_pct=10),
+            chunker=ChunkerConfig(size=500, overlap_pct=10),
             context="captions",
             wave=1,
         )
@@ -170,7 +170,7 @@ class TestBuildCollectionValidatesTheNameBeforeAnyWork:
         settings = Settings(secret_key="test-secret-key")
         spec = CollectionSpec(
             name="a" * 56,
-            chunker=ChunkerConfig(strategy="markdown_headers", size=500, overlap_pct=10),
+            chunker=ChunkerConfig(size=500, overlap_pct=10),
             context="none",
             wave=1,
         )

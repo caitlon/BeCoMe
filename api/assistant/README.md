@@ -60,9 +60,9 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    that thinks inline needs a higher value. `ASSISTANT_RETRIEVAL_K` is how many passages the chat
    endpoint's search returns (at most 20).
 4. Index the documentation: `uv run python scripts/assistant/ingest.py --name
-   docs_markdown_headers_500_o10_captions_bge_m3 --strategy markdown_headers --size 500
-   --overlap-pct 10 --context captions` builds the collection the backend reads by default;
-   `--help` lists the chunker, context and wave options. Rerunning it with the same `--name`
+   docs_markdown_headers_500_o10_captions_bge_m3 --size 500 --overlap-pct 10
+   --context captions` builds the collection the backend reads by default; `--help` lists the
+   size, overlap, context and wave options. Rerunning it with the same `--name`
    replaces that collection: the build writes into a staging table and swaps it in only once
    every chunk is stored, so a build that fails leaves the previous collection in place.
    The ingest also lists chunks that look like planted instructions or carry the assistant's
@@ -779,7 +779,7 @@ ASSISTANT_EMBEDDING_MODEL=bge-m3 \
   scripts/db/tunnel.sh dev dev-vector -- sh -c \
   'ASSISTANT_VECTOR_DB_URL="postgresql+psycopg://<owner>@localhost:$DB_TUNNEL_PORT/<database>?sslmode=verify-full&sslrootcert=$DB_TUNNEL_ROOT_CERT" \
    uv run python scripts/assistant/ingest.py --name docs_markdown_headers_500_o10_captions_bge_m3 \
-   --strategy markdown_headers --size 500 --overlap-pct 10 --context captions'
+   --size 500 --overlap-pct 10 --context captions'
 ```
 
 Use `prod prod-vector` for the production corpus. The inner `sh -c` is what expands
@@ -837,8 +837,8 @@ there (`ASSISTANT_PRIVATE_CORPUS_DIRS` is a JSON list, `'["/abs/corpus"]'`).
    chunk's text, so captions written once serve every environment whose chunks have the same
    text.
 2. In the same checkout and the same shell environment as the ingest, run `uv run python
-   scripts/assistant/captions.py missing --strategy markdown_headers --size 500 --overlap-pct 10`.
-   It takes the chunking flags (`--strategy`, `--size`, `--overlap-pct`, `--wave`), not `--name`
+   scripts/assistant/captions.py missing --size 500 --overlap-pct 10`.
+   It takes the chunking flags (`--size`, `--overlap-pct`, `--wave`), not `--name`
    or `--context`. Without `ASSISTANT_CAPTIONS_FILE` it stops with an error; without the
    private-layer variables it checks only the public layer and can report `0` while private
    chunks have no caption. It prints `<missing> of <total>
@@ -890,8 +890,8 @@ a warning, by count only, when just some chunks miss one.
 
 ### Refreshing captions after a corpus or chunker change
 
-1. `uv run python scripts/assistant/captions.py missing --strategy markdown_headers --size 500
-   --overlap-pct 10 --out batch.json` chunks the corpus exactly as a real ingest run would,
+1. `uv run python scripts/assistant/captions.py missing --size 500 --overlap-pct 10
+   --out batch.json` chunks the corpus exactly as a real ingest run would,
    reports how many of its chunks have no caption yet and how many captions match no chunk at
    all, and, with `--out`, writes the documents that do - full text and all - to a JSON file.
    It touches only the corpus and the captions file: no chat model, no embedding server, no
@@ -904,8 +904,8 @@ a warning, by count only, when just some chunks miss one.
    captions into `ASSISTANT_CAPTIONS_FILE`, creating it on the first run, and reports how many
    captions were added versus replaced.
 4. `captions.py prune`, with the same flags as `missing`, drops the captions whose fragment no
-   longer exists. Pass the flags of the collection you build: under a different chunker or
-   wave, captions that are still in use would count as stale. `missing` reports how many
+   longer exists. Pass the flags of the collection you build: under a different size, overlap
+   or wave, captions that are still in use would count as stale. `missing` reports how many
    captions `prune` would drop, so run it first; `prune` refuses outright when not a single
    caption matches a fragment.
 5. Commit the updated captions file in the corpus repository.
