@@ -37,7 +37,7 @@ export function DeleteConfirmModal({
   const { isLoading, run: handleConfirm } = useSubmitOnce(() => onConfirm());
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={isLoading ? undefined : onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">

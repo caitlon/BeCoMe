@@ -300,6 +300,33 @@ describe('DeleteAccountDialog', () => {
     expect(screen.getByRole('button', { name: 'Delete My Account' })).toBeEnabled();
   });
 
+  it('stays open while the deletion is sent, and shows its refusal in the same opening', async () => {
+    const deletion = deferred<void>();
+    mockApi.deleteAccount.mockReturnValueOnce(deletion.promise);
+    const onOpenChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DeleteAccountDialog
+        open
+        onOpenChange={onOpenChange}
+        currentUserId={CURRENT_USER_ID}
+        onConfirmed={vi.fn()}
+      />
+    );
+    await user.click(await fillPassword(user));
+    expect(mockApi.deleteAccount).toHaveBeenCalledTimes(1);
+
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(onOpenChange).not.toHaveBeenCalled();
+
+    await act(async () => deletion.reject(new HttpError('wrong', 400, 'current_password_incorrect')));
+    expect(screen.getByRole('alert')).toHaveTextContent('Current password is incorrect.');
+
+    await user.keyboard('{Escape}');
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it('accepts a retyped password after a refusal', async () => {
     mockApi.deleteAccount
       .mockRejectedValueOnce(

@@ -120,7 +120,7 @@ export function InviteExpertModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={isLoading ? undefined : handleClose}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="font-display text-xl font-normal">
@@ -147,7 +147,7 @@ export function InviteExpertModal({
           </div>
 
           <div className="flex justify-end gap-3 pt-2">
-            <Button type="button" variant="outline" onClick={handleClose}>
+            <Button type="button" variant="outline" onClick={handleClose} disabled={isLoading}>
               {t("invite.cancel")}
             </Button>
             <SubmitButton isLoading={isLoading} loadingText={t("invite.inviting")}>

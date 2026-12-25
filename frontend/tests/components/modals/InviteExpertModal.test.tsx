@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { deferred } from '@tests/support/deferred';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
 import { HttpError } from '@/lib/errors';
@@ -99,6 +100,27 @@ describe('InviteExpertModal', () => {
         'true'
       );
     });
+  });
+
+  it('stays open while the invitation is sent, and says in the same opening that it went out', async () => {
+    const invitation = deferred<void>();
+    mockInviteExpert.mockReturnValueOnce(invitation.promise);
+    const user = userEvent.setup();
+    render(<InviteExpertModal {...defaultProps} />);
+
+    await user.type(getEmailInput(), 'expert@example.com');
+    await user.click(getSubmitButton());
+    await waitFor(() => expect(mockInviteExpert).toHaveBeenCalledTimes(1));
+
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled();
+
+    await act(async () => invitation.resolve());
+    expect(screen.getByRole('button', { name: 'Done' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(defaultProps.onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });
 
   it('ignores a re-entrant submit from a double-click (calls the API only once)', async () => {

@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from '@tests/utils'
+import { deferred } from '@tests/support/deferred'
 import userEvent from '@testing-library/user-event'
 import { describe, it, expect, vi } from 'vitest'
 import { DeleteConfirmModal } from '@/components/modals/DeleteConfirmModal'
@@ -73,6 +74,29 @@ describe('DeleteConfirmModal', () => {
     await waitFor(() => {
       expect(onConfirm).toHaveBeenCalledTimes(1)
     })
+  })
+
+  it('stays open while the confirmation is sent', async () => {
+    const user = userEvent.setup()
+    const onOpenChange = vi.fn()
+    const confirmation = deferred<void>()
+
+    render(
+      <DeleteConfirmModal
+        {...defaultProps}
+        onOpenChange={onOpenChange}
+        onConfirm={() => confirmation.promise}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /delete/i }))
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    await act(async () => confirmation.resolve())
+    await user.keyboard('{Escape}')
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   it('shows loading state during confirmation', async () => {

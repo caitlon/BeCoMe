@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { deferred } from '@tests/support/deferred';
 import { render } from '@tests/utils';
 import i18n from '@/i18n';
 import { HttpError } from '@/lib/errors';
@@ -334,6 +335,27 @@ describe('CreateProjectModal', () => {
     await waitFor(() => {
       expect(screen.getByText(/creating/i)).toBeInTheDocument();
     });
+  });
+
+  it('stays open while the project is sent, and keeps what was typed after a refusal', async () => {
+    const creation = deferred<void>();
+    mockCreateProject.mockReturnValueOnce(creation.promise);
+    const user = userEvent.setup();
+    render(<CreateProjectModal {...defaultProps} />);
+
+    await user.type(getNameInput(), 'Slow project');
+    await user.click(getSubmitButton());
+    await waitFor(() => expect(mockCreateProject).toHaveBeenCalledTimes(1));
+
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(defaultProps.onOpenChange).not.toHaveBeenCalled();
+
+    await act(async () => creation.reject(new Error('boom')));
+    expect(getNameInput()).toHaveValue('Slow project');
+    await user.keyboard('{Escape}');
+    expect(defaultProps.onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });
 
   it('ignores a re-entrant submit from a double-click (calls the API only once)', async () => {

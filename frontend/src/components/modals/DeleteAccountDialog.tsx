@@ -39,7 +39,8 @@ interface DeleteAccountDialogProps {
  * deleted, or transferred to another member (GDPR Art. 17 right to erasure), and the
  * current password confirms the request, as it does for a password change. Every opening
  * starts from the default choices and an empty password. Enter in the password field
- * submits the form.
+ * submits the form. A deletion that is sent cannot be taken back, so the dialog stays open
+ * until its answer.
  */
 export function DeleteAccountDialog({
   open,
@@ -140,7 +141,7 @@ export function DeleteAccountDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={submitting ? undefined : onOpenChange}>
       <DialogContent className="max-h-dvh overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-destructive">
