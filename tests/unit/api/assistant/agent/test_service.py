@@ -618,23 +618,6 @@ class TestTools:
 class TestHybridMode:
     """Hybrid mode fetches the project and its result, then lets the model use the tools."""
 
-    async def test_the_trace_roster_keeps_places_for_the_experts_the_tool_shows(self):
-        """
-        GIVEN 150 opinions, registered for the trace mask before the model asks for them
-        WHEN a hybrid turn reads them through the tool
-        THEN every name the block shows is masked
-        """
-        ctx = _ctx(project_id=PROJECT_ID, opinions=shuffled_opinions())
-        model = _model(_call("get_project_opinions", project_id=PROJECT_ID), _say())
-
-        deadline_at = asyncio.get_running_loop().time() + 30
-        await AssistantService._register_participants(ctx, deadline_at)
-        await AssistantService(_settings("hybrid"), model).answer(_request(), ctx)
-
-        assert len(ctx.expert_name_copies) == 50
-        masked = mask_participants("; ".join(ctx.expert_name_copies), ctx.roster)
-        assert not [name for name in ctx.expert_name_copies if name in masked]
-
     async def test_fetches_the_project_and_result_but_leaves_opinions_to_the_tool(self):
         """
         GIVEN a named project with a result and opinions
@@ -2617,196 +2600,37 @@ class TestTurnRun:
 
 @pytest.mark.asyncio
 class TestRoster:
-    """The turn's roster learns the experts the model reads about, and, when traced, the rest."""
+    """The turn's roster learns the experts whose opinions the turn reads."""
 
-    async def test_the_opinions_fetched_ahead_are_registered(self, run):
+    async def test_the_opinions_fetched_ahead_are_registered(self):
         """
-        GIVEN a traced workflow turn on a project with opinions
+        GIVEN a workflow turn on a project with opinions
         WHEN the turn is answered
-        THEN the roster knows the expert, under the label the block gave, and is complete
+        THEN the roster knows the expert, under the label the block gave
         """
         ctx = _ctx(project_id=PROJECT_ID, result=_result(), opinions=[_opinion()])
 
         await AssistantService(_settings(), _model(_say())).answer(_request(), ctx)
 
         assert mask_participants("Jana Novakova", ctx.roster) == "Expert 1"
-        assert not ctx.roster.incomplete
-
-    async def test_a_traced_workflow_turn_masks_an_objector_the_model_never_reads_about(self, run):
-        """
-        GIVEN a traced workflow turn on a project where one expert objected, so the assistant
-            view omits them and the complete list holds them
-        WHEN it is answered
-        THEN the model was shown only the assistant view, the roster also knows the
-            objector's name, and the roster is complete
-        """
-        visible, objector = (
-            _opinion(),
-            _opinion().model_copy(update={"expert_name": "Karel Skryty"}),
-        )
-        ctx = _ctx(project_id=PROJECT_ID, result=_result())
-
-        async def opinions(project_id, *, full=False):
-            return [visible, objector] if full else [visible]
-
-        ctx.client.get_opinions.side_effect = opinions
-        model = _model(_say())
-
-        await AssistantService(_settings(), model).answer(_request(), ctx)
-
-        assert [call.kwargs for call in ctx.client.get_opinions.await_args_list] == [
-            {},
-            {"full": True},
-        ]
-        shown = "\n".join(str(message.content) for message in model.seen[0])
-        assert "Novakova" in shown
-        assert "Skryty" not in shown
-        assert "Skryty" not in "".join(ctx.tool_outputs)
-        assert mask_participants("Karel Skryty", ctx.roster).startswith("Expert")
-        assert not ctx.roster.incomplete
-
-    async def test_a_traced_workflow_turn_whose_complete_list_fails_leaves_the_roster_incomplete(
-        self, run
-    ):
-        """
-        GIVEN a traced workflow turn whose roster fetch fails after the model's view was read
-        WHEN it is answered
-        THEN the turn answers as it would have, and the roster is incomplete so the trace is
-            dropped: the names the model did not read about may be missing from it
-        """
-        ctx = _ctx(project_id=PROJECT_ID, result=_result(), opinions=[_opinion()])
-
-        async def opinions(project_id, *, full=False):
-            if full:
-                raise AssistantUpstreamError("bad")
-            return [_opinion()]
-
-        ctx.client.get_opinions.side_effect = opinions
-
-        response = await AssistantService(_settings(), _model(_say("Fine."))).answer(
-            _request(), ctx
-        )
-
-        assert response.answer == "Fine."
-        assert ctx.roster.incomplete
 
     @pytest.mark.parametrize("mode", ["hybrid", "agent"])
-    async def test_a_traced_turn_fetches_the_experts_for_the_roster_alone(self, run, mode):
+    async def test_a_tool_mode_turn_fetches_no_opinions_ahead(self, mode):
         """
-        GIVEN a traced hybrid or agent turn on a project with opinions
-        WHEN it is answered
-        THEN the opinions were fetched once, the roster knows the expert, and the model was
-            shown no opinions block and no name
-        """
-        model = _model(_say())
-        ctx = _ctx(project_id=PROJECT_ID, result=_result(), opinions=[_opinion()])
-
-        await AssistantService(_settings(mode), model).answer(_request(), ctx)
-
-        ctx.client.get_opinions.assert_awaited_once_with(PROJECT_ID, full=True)
-        assert mask_participants("Jana Novakova", ctx.roster) == "Expert 1"
-        assert not ctx.roster.incomplete
-        shown = "\n".join(str(message.content) for message in model.seen[0])
-        assert "Novakova" not in shown
-        assert "Number of opinions" not in shown
-        assert "Number of opinions" not in "".join(ctx.tool_outputs)
-
-    @pytest.mark.parametrize("mode", ["hybrid", "agent"])
-    async def test_an_untraced_turn_fetches_nothing_extra(self, mode):
-        """
-        GIVEN a hybrid or agent turn on a project, tracing off
-        WHEN it is answered
+        GIVEN a hybrid or agent turn on a project, and a model that calls no tool
+        WHEN it is answered with tracing on
         THEN the opinions are not fetched
         """
         ctx = _ctx(project_id=PROJECT_ID, result=_result(), opinions=[_opinion()])
-
-        await AssistantService(_settings(mode), _model(_say())).answer(_request(), ctx)
-
-        ctx.client.get_opinions.assert_not_awaited()
-
-    async def test_a_traced_turn_without_a_project_fetches_nothing(self, run):
-        """
-        GIVEN a traced agent turn that names no project
-        WHEN it is answered
-        THEN no opinions are fetched and the turn answers
-        """
-        ctx = _ctx()
-
-        response = await AssistantService(_settings("agent"), _model(_say("Fine."))).answer(
-            _request(), ctx
+        settings = _settings(
+            mode,
+            assistant_langsmith_enabled=True,
+            assistant_langsmith_api_key="lsv2_test",  # pragma: allowlist secret
         )
 
-        assert response.answer == "Fine."
+        await AssistantService(settings, _model(_say())).answer(_request(), ctx)
+
         ctx.client.get_opinions.assert_not_awaited()
-
-    @pytest.mark.parametrize(
-        ("failure", "role"),
-        [
-            (AssistantNotFoundError("gone"), "unknown"),
-            (AssistantUpstreamError("bad"), "app_api"),
-            (tagged(httpx.ConnectError("refused"), "app_api"), "app_api"),
-        ],
-        ids=["not found", "upstream", "tagged by the client"],
-    )
-    async def test_a_failing_fetch_for_the_roster_changes_nothing(self, run, failure, role):
-        """
-        GIVEN a traced agent turn whose roster fetch fails
-        WHEN it is answered
-        THEN the turn answers as it would have, and the failure is logged without text
-        """
-        ctx = _ctx(project_id=PROJECT_ID, result=_result())
-        ctx.client.get_opinions.side_effect = failure
-
-        with captured_log_records(SERVICE_LOGGER) as records:
-            response = await AssistantService(_settings("agent"), _model(_say("Fine."))).answer(
-                _request(), ctx
-            )
-
-        assert response.answer == "Fine."
-        assert ctx.roster.incomplete
-        (record,) = [
-            r for r in records if r.__dict__.get("event") == "assistant_roster_unavailable"
-        ]
-        assert record.__dict__["reason"] == type(failure).__name__
-        assert record.__dict__["role"] == role
-
-    async def test_a_slow_roster_fetch_is_cut_off_and_the_turn_still_answers(
-        self, run, monkeypatch
-    ):
-        """
-        GIVEN a traced agent turn whose roster fetch hangs
-        WHEN the turn is answered
-        THEN the fetch is cut off, the turn answers, and the roster is incomplete
-        """
-        monkeypatch.setattr(service_module, "_ROSTER_FETCH_SECONDS", 0.05)
-        ctx = _ctx(project_id=PROJECT_ID, result=_result())
-
-        async def hang(project_id, full=False):
-            await asyncio.sleep(30)
-
-        ctx.client.get_opinions.side_effect = hang
-        service = AssistantService(_settings("agent"), _model(_say("Fine.")))
-
-        response = await service.answer(_request(), ctx)
-
-        assert response.answer == "Fine."
-        assert ctx.roster.incomplete
-
-    async def test_a_workflow_fetch_that_fails_before_the_opinions_leaves_the_roster_incomplete(
-        self, run
-    ):
-        """
-        GIVEN a traced workflow turn whose project cannot be read
-        WHEN it is prepared
-        THEN it fails as before, and the roster is incomplete
-        """
-        ctx = _ctx(project_id=PROJECT_ID, result=_result())
-        ctx.client.get_project.side_effect = AssistantNotFoundError("gone")
-
-        with pytest.raises(ProjectNotFoundError):
-            await AssistantService(_settings(), _model(_say())).prepare(_request(), ctx)
-
-        assert ctx.roster.incomplete
 
 
 async def _until_response(items):

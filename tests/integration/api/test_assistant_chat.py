@@ -3259,10 +3259,9 @@ class _CapturingClient(tracing.MaskingClient):
         return requests.Response()
 
 
-# What the tests of the trace mask put in the model's way: a member named in the question,
+# What the tests of the traces put in the model's way: a member named in the question,
 # another in the history in other cases, and both in the scripted answer, which also quotes
-# a position. Every string below must be gone from the trace; the stems cover the declined
-# forms the texts use.
+# a position.
 _SECOND_FIRST_NAME = "Bohumila"
 _SECOND_LAST_NAME = "Kratochvilova"
 _OWNER_POSITION_IN_TRACE = "Hydrologist at Povodi Labe"
@@ -3276,24 +3275,14 @@ _TRACE_ANSWER = (
     "Zwiebelsteinovi to vychazi jinak nez Bohumile Kratochvilove, ktera je Dam Safety Officer "
     "at Lipna."
 )
-_TRACE_SECRETS = [
-    OWNER_FIRST_NAME,
-    OWNER_LAST_NAME,
-    _SECOND_FIRST_NAME[:-1],
-    _SECOND_LAST_NAME[:-1],
-    "Hydrologist",
-    "Povodi",
-    "Dam Safety",
-    "Lipn",
-]
 
 
-class TestTracesCarryNoMemberData:
-    """What reaches LangSmith holds no expert name and no position, whichever mode answers."""
+class TestOnlyATurnWithoutAProjectIsTraced:
+    """A turn that may hold something of a project leaves nothing at LangSmith."""
 
     @pytest.fixture
     def clients(self, monkeypatch, configure):
-        """Switch tracing on and build the shared client as a capturing one, anonymizer kept."""
+        """Switch tracing on and list the LangSmith clients the turns build."""
         monkeypatch.setenv("ASSISTANT_LANGSMITH_API_KEY", "ls-key")  # pragma: allowlist secret
         configure(ASSISTANT_LANGSMITH_ENABLED="true", ASSISTANT_LANGSMITH_PROJECT="minimised")
         built: list[_CapturingClient] = []
@@ -3320,42 +3309,44 @@ class TestTracesCarryNoMemberData:
         return owner
 
     @staticmethod
-    def _model(mode: str, project_id: str, *, call_tool: bool) -> ScriptedToolCallingModel:
+    def _model(mode: str, project_id: str) -> ScriptedToolCallingModel:
         """A model that answers the scripted text, after reading the opinions in the tool modes."""
         answer = AIMessage(content=_TRACE_ANSWER)
-        if mode == "workflow" or not call_tool:
+        if mode == "workflow":
             return ScriptedToolCallingModel(responses=[answer])
         return ScriptedToolCallingModel(
             responses=[_tool_call("get_project_opinions", project_id), answer]
         )
 
-    @staticmethod
-    def _runs(traced: _CapturingClient) -> list[dict[str, Any]]:
-        return [json.loads(body) for body in traced.bodies]
-
     @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    @pytest.mark.parametrize("mode", _ALL_MODES)
-    def test_the_model_sees_names_and_the_trace_sees_neither_names_nor_positions(
-        self, assistant_settings, client, configure, clients, mode, endpoint
+    @pytest.mark.parametrize(
+        ("mode", "names_project"),
+        [
+            ("workflow", True),
+            ("hybrid", True),
+            ("hybrid", False),
+            ("agent", True),
+            ("agent", False),
+        ],
+    )
+    def test_a_turn_that_reads_a_project_builds_no_langsmith_client(
+        self, assistant_settings, client, configure, clients, mode, names_project, endpoint
     ):
         """
-        GIVEN a project with two members with distinctive names and positions, and tracing on
-            to a client that keeps what it would send; a question that names one member, a
-            history that names the other in other cases, and a model that answers naming both
-            in other cases and quoting a position
-        WHEN the owner asks through the real route in each mode: with the opinions fetched
-            ahead in the workflow mode, through the tool in the hybrid and agent modes
-        THEN the model was shown both names and both positions, and nothing the client would have
-            sent to LangSmith holds a name or a position in any of the forms used, while the
-            question, the history and the answer carry the labels of the opinions block and the
-            numbers are there
+        GIVEN a project with two members and tracing on; a question that names one member, a
+            history that names the other, and a model that answers naming both
+        WHEN the owner asks in each mode: about the open project in the workflow mode, and
+            with and without it in the modes with tools, where the model reads the opinions
+            through the tool
+        THEN the model was shown both names and positions, and no LangSmith client was built,
+            so no run of the turn was made
         """
         # GIVEN
         owner = self._two_members(client, configure, mode)
-        model = self._model(mode, owner["id"], call_tool=True)
+        model = self._model(mode, owner["id"])
         _use_model(client, model)
         body: dict[str, Any] = {"message": _TRACE_QUESTION, "history": _TRACE_HISTORY}
-        if mode == "workflow":
+        if names_project:
             body["project_id"] = owner["id"]
 
         # WHEN
@@ -3364,149 +3355,24 @@ class TestTracesCarryNoMemberData:
         # THEN
         assert response.status_code == 200
         shown = _shown(model)
-        for name in (OWNER_FIRST_NAME, OWNER_LAST_NAME, _SECOND_FIRST_NAME, _SECOND_LAST_NAME):
-            assert name in shown
         for first, last, position in (
             (OWNER_FIRST_NAME, OWNER_LAST_NAME, _OWNER_POSITION_IN_TRACE),
             (_SECOND_FIRST_NAME, _SECOND_LAST_NAME, _SECOND_POSITION),
         ):
             assert f"- {first} {last} ({position}): lower=" in shown
-        (traced,) = clients
-        payload = "\n".join(traced.bodies)
-        for secret in _TRACE_SECRETS:
-            assert secret not in payload
-        owner_label = re.search(rf"- (Expert \d): lower={OWNER_LOWER:.2f}", payload)
-        assert owner_label is not None
-        other_label = "Expert 2" if owner_label[1] == "Expert 1" else "Expert 1"
-        runs = self._runs(traced)
-        # Every kind of run went through the client, and the root run, posted before any
-        # opinion was fetched in the tool modes, already carries the label.
-        created = {(run["name"], run["run_type"]) for run in runs if "name" in run}
-        assert ("assistant_turn", "chain") in created
-        assert any(run_type == "llm" for _, run_type in created)
-        if mode != "workflow":
-            assert ("get_project_opinions", "tool") in created
-        root = next(run for run in runs if run.get("name") == "assistant_turn")
-        assert root["inputs"] == {"question": f"Co \u0159\u00edk\u00e1 {owner_label[1]}?"}
-        llm_inputs = "\n".join(
-            json.dumps(run["inputs"], ensure_ascii=False)
-            for run in runs
-            if run.get("run_type") == "llm" and "inputs" in run
-        )
-        assert f"{other_label} jsem se neptal. {owner_label[1]} ano." in llm_inputs
-        answers = [
-            run["outputs"]["answer"]
-            for run in runs
-            if run.get("outputs", {}).get("answer") is not None
-        ]
-        assert answers == [
-            f"{owner_label[1]} to vychazi jinak nez {other_label}, ktera je "
-            f"[position of {other_label}]."
-        ]
-        assert f"{OWNER_PEAK:.2f}" in payload
-
-    @pytest.mark.parametrize(
-        ("mode", "failing"), [("agent", "get_opinions"), ("workflow", "get_project")]
-    )
-    def test_a_turn_whose_experts_could_not_be_read_sends_no_trace(
-        self, assistant_settings, client, configure, clients, mode, failing
-    ):
-        """
-        GIVEN a traced turn on a project, in which the roster fetch (agent mode) or the
-            project read (workflow mode) fails
-        WHEN the owner asks
-        THEN nothing is sent to LangSmith
-        """
-        owner = self._two_members(client, configure, mode)
-        _use_model(client, _scripted("Fine."))
-        body = {"message": "Who took part?", "project_id": owner["id"]}
-
-        with patch.object(UserApiClient, failing, side_effect=AssistantUpstreamError("bad")):
-            client.post(CHAT, json=body, headers=auth_header(owner["token"]))
-
-        (traced,) = clients
-        assert traced.bodies == []
-
-    @pytest.mark.parametrize("mode", ["hybrid", "agent"])
-    def test_a_traced_turn_that_never_reads_the_opinions_still_masks_the_members(
-        self, assistant_settings, client, configure, clients, mode
-    ):
-        """
-        GIVEN a traced hybrid or agent turn on a project with two members, and a model that
-            answers naming them without calling the opinions tool
-        WHEN the owner asks
-        THEN the model was shown no opinions block, and the trace holds no name either: the
-            roster was fetched for the mask alone
-        """
-        # GIVEN
-        owner = self._two_members(client, configure, mode)
-        model = self._model(mode, owner["id"], call_tool=False)
-        _use_model(client, model)
-        body = {"message": _TRACE_QUESTION, "history": _TRACE_HISTORY, "project_id": owner["id"]}
-
-        # WHEN
-        response = client.post(CHAT, json=body, headers=auth_header(owner["token"]))
-
-        # THEN
-        assert response.status_code == 200
-        assert "Number of opinions" not in _shown(model)
-        (traced,) = clients
-        payload = "\n".join(traced.bodies)
-        for secret in _TRACE_SECRETS:
-            assert secret not in payload
-        assert "Expert 1" in payload
-        assert "Expert 2" in payload
+        assert clients == []
 
     @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    @pytest.mark.parametrize("mode", _ALL_MODES)
-    def test_an_objectors_name_typed_by_the_asker_is_still_masked(
-        self, assistant_settings, client, configure, clients, mode, endpoint
+    def test_a_workflow_turn_with_no_current_project_sends_its_trace(
+        self, assistant_settings, client, clients, endpoint
     ):
         """
-        GIVEN a traced turn on a project whose third member objected to the assistant, and a
-            question that names that member
-        WHEN another member asks in each mode, over both routes
-        THEN the model was shown nothing of the objector, and the trace holds neither their
-            name nor their position: the roster was filled from the complete list, which
-            never reached the model
-        """
-        # GIVEN
-        configure(ASSISTANT_MODE=mode)
-        project = _project_with_an_objector(client)
-        model = _scripted("Fine.")
-        _use_model(client, model)
-        body = {
-            "message": f"Co rika {_OBJECTOR_FIRST_NAME} {_OBJECTOR_LAST_NAME}?",
-            "project_id": project["id"],
-        }
-
-        # WHEN
-        response = client.post(endpoint, json=body, headers=auth_header(project["token"]))
-
-        # THEN
-        assert response.status_code == 200
-        shown = _shown(model)
-        assert _OBJECTOR_LAST_NAME not in shown.replace(body["message"], "")
-        (traced,) = clients
-        payload = "\n".join(traced.bodies)
-        for secret in (_OBJECTOR_FIRST_NAME, _OBJECTOR_LAST_NAME, _OBJECTOR_POSITION):
-            assert secret not in payload
-        root = next(run for run in self._runs(traced) if run.get("name") == "assistant_turn")
-        assert re.fullmatch(r"Co rika Expert \d\?", root["inputs"]["question"])
-
-    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    @pytest.mark.parametrize("mode", _ALL_MODES)
-    def test_a_turn_with_no_current_project_still_sends_its_trace(
-        self, assistant_settings, client, configure, clients, mode, endpoint
-    ):
-        """
-        GIVEN tracing on and a question that names no project, so no opinions are fetched
-        WHEN it is answered in each mode
+        GIVEN tracing on in the workflow mode and a question that names no project
+        WHEN it is answered
         THEN the answer is 200 and the whole trace is sent, with the question as it was
         """
         # GIVEN
-        configure(ASSISTANT_MODE=mode)
-        token = register_and_login(client, f"no-project-{mode}@example.com")
+        token = register_and_login(client, "no-project@example.com")
         _use_model(client, _scripted("Just an answer."))
 
         # WHEN
@@ -3517,7 +3383,7 @@ class TestTracesCarryNoMemberData:
         # THEN
         assert response.status_code == 200
         (traced,) = clients
-        runs = self._runs(traced)
+        runs = [json.loads(body) for body in traced.bodies]
         root = next(run for run in runs if run.get("name") == "assistant_turn")
         assert root["inputs"] == {"question": "What is BeCoMe?"}
         assert any(run.get("outputs", {}).get("answer") == "Just an answer." for run in runs)

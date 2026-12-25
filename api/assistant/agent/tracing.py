@@ -1,25 +1,24 @@
 """LangSmith tracing for the assistant agent, opt-in through one setting.
 
-When tracing is on, the text of questions, history, tool replies and answers goes to the
-configured LangSmith endpoint, but not the names and positions of the turn's participants.
-Those are the experts of every opinions list the turn fetched or read in a block, and they are
-replaced with ``Expert 1``, ``Expert 2`` and ``[position of Expert 1]`` before anything leaves
-the process (see :class:`~api.assistant.agent.masking.TurnRoster`). Every run of the turn is
-masked with the roster as it stands when the turn ends. ``assistant_langsmith_enabled`` is the
-only switch, in every environment, and a deployed service may use only the EU endpoint
-(Settings refuses the rest). With it off, which is the default, nothing is traced and
-nothing leaves the machine, whatever the LangSmith library's own environment variables say.
+A chat turn is recorded only when it certainly holds nothing of a project: tracing is on, the
+mode is ``workflow`` and the turn names no project (see :func:`start_turn`). LangSmith then gets
+the text of the question, the history, the documents found, the model calls and the answer. For
+any other turn no run is made, whether it is streamed or not, answers, fails or is cancelled.
+``assistant_langsmith_enabled`` is the only switch, in every environment, and a deployed service
+may use only the EU endpoint (Settings refuses the rest). With it off, which is the default,
+nothing is traced and nothing leaves the machine, whatever the LangSmith library's own
+environment variables say.
 
-A turn is one trace: :func:`start_turn` opens a root run in ``prepare``, and the scope of
-each phase (prepare, then generation) hangs its runs under it until :func:`end_turn`.
+A recorded turn is one trace: :func:`start_turn` opens a root run in ``prepare``, and the scope
+of each phase (prepare, then generation) hangs its runs under it until :func:`end_turn`.
 
-The participants are known only once the turn has fetched their opinions, which in agent
-mode happens after the question and the first model call have started. So the shared client
-holds every run of a turn in memory and, when the turn ends, reads the opinions blocks of all
-of them into the roster, then masks and sends the runs in order. That work runs on a worker
-thread of the client, not on the event loop. Two layers apply: the roster mask, then the
-opinions-block mask by shape (see :func:`~api.assistant.agent.tools.mask_opinion_names`),
-which also runs in the client's anonymizer. A call that cannot be tied to a turn, or that
+The shared client also masks experts' names and positions. It holds every run of a turn in
+memory and, when the turn ends, reads the opinions blocks of all of them into the turn's
+roster, then masks and sends the runs in order. That work runs on a worker thread of the
+client, not on the event loop. Two layers apply: the roster mask, then the opinions-block mask
+by shape (see :func:`~api.assistant.agent.tools.mask_opinion_names`), which also runs in the
+client's anonymizer. A recorded turn fetches no opinions, so its roster learns only from an
+opinions block that the turn's own text holds. A call that cannot be tied to a turn, or that
 cannot be masked, is dropped and never sent as it is.
 
 The chat panel decodes character references and draws nothing for invisible characters, so a
@@ -523,26 +522,23 @@ def shutdown_tracing() -> None:
 
 @contextmanager
 def tracing_scope(settings: Settings, parent: RunTree | None = None) -> Iterator[None]:
-    """Scope LangSmith tracing to one phase of an assistant turn, off unless enabled.
+    """Scope LangSmith tracing to one phase of a recorded turn, off everywhere else.
 
-    ``assistant_langsmith_enabled`` is off by default, so a laptop with no LangSmith
-    account runs the assistant with nothing traced and nothing sent over the network.
-    That holds even when the process environment carries ``LANGSMITH_TRACING=true`` or
-    ``LANGCHAIN_TRACING_V2=true``: with the setting off, the scope switches tracing
-    off explicitly, so the setting is the only switch.
+    Only a turn that :func:`start_turn` recorded is traced. Without its root run, and with
+    ``assistant_langsmith_enabled`` off, the scope switches tracing off explicitly. That holds
+    even when the process environment carries ``LANGSMITH_TRACING=true`` or
+    ``LANGCHAIN_TRACING_V2=true``, so nothing inside the scope starts a trace of its own.
 
-    When it is on, tracing is scoped to this one call rather than switched on
-    process-wide. The full text of questions, tool replies and answers then goes to
-    the configured LangSmith endpoint, with the turn's participants hidden once the turn
-    ends (see :func:`start_turn`).
+    For a recorded turn, tracing is scoped to this one call rather than switched on
+    process-wide.
 
     :param settings: Application settings.
-    :param parent: The turn's root run from :func:`start_turn`. The runs made inside the
-        scope become its children; without it they form a trace of their own.
-    :return: A context manager that traces what runs inside it when tracing is
-        enabled and suppresses tracing when it is not.
+    :param parent: The turn's root run from :func:`start_turn`, or None for a turn that is not
+        recorded. The runs made inside the scope become its children.
+    :return: A context manager that traces what runs inside it under the parent and
+        suppresses tracing when there is none.
     """
-    if not settings.assistant_langsmith_enabled:
+    if parent is None or not settings.assistant_langsmith_enabled:
         with ls.tracing_context(enabled=False):
             yield
         return
@@ -555,20 +551,49 @@ def tracing_scope(settings: Settings, parent: RunTree | None = None) -> Iterator
         yield
 
 
-def start_turn(settings: Settings, question: str, roster: TurnRoster) -> RunTree | None:
-    """Open the root run of an assistant turn.
+def _may_record(settings: Settings, project_ids: tuple[uuid.UUID | str | None, ...]) -> bool:
+    """Tell whether a turn certainly holds nothing of a project, so it may be recorded.
+
+    Tracing is on, the mode is ``workflow``, which has no tools, and neither the request nor
+    the turn's context names a project. In the modes with tools a tool may read a project at any
+    moment of a turn, so nothing is known when the turn starts and no turn is recorded.
+
+    The history of a turn without a project holds none of a project's turns. The chat panel
+    keeps one conversation per project and one for the general window (``storageKeyFor`` in
+    ``frontend/src/components/assistant/history-storage.ts``), and this rule leans on it.
+
+    :param settings: Application settings.
+    :param project_ids: The request's project and the context's.
+    :return: Whether the turn may be recorded.
+    """
+    return (
+        settings.assistant_langsmith_enabled
+        and settings.assistant_mode == "workflow"
+        and all(project_id is None for project_id in project_ids)
+    )
+
+
+def start_turn(
+    settings: Settings,
+    question: str,
+    roster: TurnRoster,
+    *,
+    project_ids: tuple[uuid.UUID | str | None, ...],
+) -> RunTree | None:
+    """Open the root run of an assistant turn, if the turn may be recorded.
 
     The turn's runs are held by the shared client from this moment until :func:`end_turn`,
-    so nothing of the turn reaches LangSmith before the roster is complete. The root run is
-    queued for the shared client's background thread, so the caller does not wait for
-    LangSmith.
+    so nothing of the turn reaches LangSmith before it ends. The root run is queued for the
+    shared client's background thread, so the caller does not wait for LangSmith.
 
     :param settings: Application settings.
     :param question: The user's message, the run's input.
-    :param roster: The turn's participants, filled as the turn fetches opinions.
-    :return: The root run, or None when tracing is off.
+    :param roster: The turn's participants.
+    :param project_ids: The request's project and the context's; a turn that names either is
+        not recorded.
+    :return: The root run, or None when the turn is not recorded (see :func:`_may_record`).
     """
-    if not settings.assistant_langsmith_enabled:
+    if not _may_record(settings, project_ids):
         return None
     client = _shared_client(settings)
     run = RunTree(

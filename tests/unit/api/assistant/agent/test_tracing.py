@@ -1,5 +1,8 @@
 """Tests for the LangSmith tracing scope, a no-op unless explicitly enabled."""
 
+import asyncio
+import contextlib
+import functools
 import json
 import logging
 import threading
@@ -7,25 +10,37 @@ import uuid
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
+import httpx
 import langsmith as ls
 import pytest
 import requests
-from langchain_core.messages import ToolMessage
+from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tools import tool
 from langsmith.run_helpers import get_tracing_context
 
 from api.assistant.agent import tracing
 from api.assistant.agent.masking import TurnRoster
+from api.assistant.agent.service import AssistantService
 from api.assistant.agent.tools import render_opinions
+from api.assistant.errors import (
+    AssistantNotFoundError,
+    AssistantUnavailableError,
+    AssistantUpstreamError,
+)
 from api.assistant.views import OpinionView
 from api.config import Settings
-from tests.shared.assistant_fakes import NoNetworkAdapter
+from api.exceptions import ProjectNotFoundError
+from api.schemas.assistant import AssistantChatRequest, ChatTurn
+from tests.shared.assistant_fakes import NoNetworkAdapter, ScriptedToolCallingModel
 from tests.shared.helpers import captured_log_records
 from tests.shared.timing import assert_linear_time
+from tests.unit.api.assistant.agent import test_service as turns
 
 _ENDPOINT = "https://eu.api.smith.langchain.com"
 _API_KEY = "lsv2_test"  # pragma: allowlist secret
 _AMBIENT_TRACING_VARIABLES = ["LANGSMITH_TRACING", "LANGCHAIN_TRACING_V2"]
+# A turn that names no project, which is the only kind the rule records.
+_start = functools.partial(tracing.start_turn, project_ids=())
 
 
 @pytest.fixture(autouse=True)
@@ -100,6 +115,24 @@ def _enabled_settings(**overrides) -> Settings:
     )
 
 
+@pytest.fixture
+def asked(monkeypatch) -> list[str]:
+    """Note every run any LangSmith client is asked for, before it can be held or dropped."""
+    calls: list[str] = []
+
+    def noting(method):
+        def noted(self, *args, **kwargs):
+            calls.append(method.__name__)
+            return method(self, *args, **kwargs)
+
+        return noted
+
+    for client_class in (ls.Client, tracing.MaskingClient):
+        for name in ("create_run", "update_run"):
+            monkeypatch.setattr(client_class, name, noting(getattr(client_class, name)))
+    return calls
+
+
 class TestDisabledScope:
     """With the setting off, nothing is traced, whatever the environment says."""
 
@@ -145,32 +178,55 @@ class TestDisabledScope:
 
 
 class TestEnabledScope:
-    """With the setting on, tracing runs against the configured endpoint and project."""
+    """With the setting on, a recorded turn's scope runs against the configured endpoint."""
 
     def test_turns_tracing_on_inside_the_scope_only(self):
         """
-        GIVEN tracing switched on with a key
-        WHEN the library is asked whether tracing is enabled, inside and outside the scope
+        GIVEN a recorded turn
+        WHEN the library is asked whether tracing is enabled, inside and outside its scope
         THEN it says yes inside and no outside
         """
-        with tracing.tracing_scope(_enabled_settings()):
+        settings = _enabled_settings()
+        turn = _start(settings, "q", TurnRoster())
+
+        with tracing.tracing_scope(settings, parent=turn):
             inside = ls.utils.tracing_is_enabled()
 
         assert inside is True
         assert ls.utils.tracing_is_enabled() is False
 
+    @pytest.mark.parametrize("variable", _AMBIENT_TRACING_VARIABLES)
+    def test_a_scope_without_a_recorded_turn_records_nothing(self, variable, monkeypatch, asked):
+        """
+        GIVEN the setting on, a tracing switch set to true in the process environment, and no
+            recorded turn
+        WHEN a traced block and a chat model run inside a scope
+        THEN no LangSmith client is asked to create or update a run
+        """
+        monkeypatch.setenv(variable, "true")
+        ls.utils.get_env_var.cache_clear()
+
+        with tracing.tracing_scope(_enabled_settings()):
+            with ls.trace("child", inputs={"a": "typed text"}):
+                pass
+            ScriptedToolCallingModel(responses=[AIMessage(content="a")]).invoke("typed text")
+
+        assert asked == []
+
     def test_uses_the_settings_and_not_the_ambient_environment(self, monkeypatch):
         """
         GIVEN an environment that names another LangSmith endpoint and key
-        WHEN a scope is entered with tracing on
+        WHEN the scope of a recorded turn is entered
         THEN the client in the tracing context carries the endpoint and key of the
             settings, and the project is the configured one
         """
         monkeypatch.setenv("LANGSMITH_ENDPOINT", "https://ambient.example")
         monkeypatch.setenv("LANGSMITH_API_KEY", "ambient-key")
         ls.utils.get_env_var.cache_clear()
+        settings = _enabled_settings(assistant_langsmith_project="local-proj")
+        turn = _start(settings, "q", TurnRoster())
 
-        with tracing.tracing_scope(_enabled_settings(assistant_langsmith_project="local-proj")):
+        with tracing.tracing_scope(settings, parent=turn):
             context = get_tracing_context()
 
         assert context["client"].api_url == _ENDPOINT
@@ -180,14 +236,16 @@ class TestEnabledScope:
     def test_builds_one_client_for_the_whole_process(self):
         """
         GIVEN tracing switched on
-        WHEN two scopes are entered one after the other
+        WHEN the scopes of a recorded turn are entered one after the other
         THEN one client was built and both scopes used it
         """
         fake_client = MagicMock()
         clients = []
+        settings = _enabled_settings()
         with patch.object(tracing, "_new_client", return_value=fake_client) as client_cls:
+            turn = _start(settings, "q", TurnRoster())
             for _ in range(2):
-                with tracing.tracing_scope(_enabled_settings()):
+                with tracing.tracing_scope(settings, parent=turn):
                     clients.append(get_tracing_context()["client"])
 
         client_cls.assert_called_once()
@@ -197,11 +255,17 @@ class TestEnabledScope:
 
     def test_an_error_inside_the_scope_propagates(self):
         """
-        GIVEN a scope with tracing on
+        GIVEN the scope of a recorded turn
         WHEN the body raises
         THEN the error reaches the caller
         """
-        with pytest.raises(RuntimeError, match="boom"), tracing.tracing_scope(_enabled_settings()):
+        settings = _enabled_settings()
+        turn = _start(settings, "q", TurnRoster())
+
+        with (
+            pytest.raises(RuntimeError, match="boom"),
+            tracing.tracing_scope(settings, parent=turn),
+        ):
             raise RuntimeError("boom")
 
 
@@ -328,7 +392,7 @@ class TestErrorsAreMasked:
 
         settings = _enabled_settings()
         with patch.object(tracing, "_new_client", build):
-            turn = tracing.start_turn(settings, "q", TurnRoster())
+            turn = _start(settings, "q", TurnRoster())
             with (
                 pytest.raises(ValueError, match="Number of opinions"),
                 tracing.tracing_scope(settings, parent=turn),
@@ -358,7 +422,7 @@ class TestTurnRun:
         THEN there is no run and no client was built
         """
         with patch.object(tracing, "_new_client") as client_cls:
-            run = tracing.start_turn(_settings(), "question", TurnRoster())
+            run = _start(_settings(), "question", TurnRoster())
 
         assert run is None
         client_cls.assert_not_called()
@@ -372,9 +436,7 @@ class TestTurnRun:
         """
         client = MagicMock()
         with patch.object(tracing, "_new_client", return_value=client):
-            run = tracing.start_turn(
-                _enabled_settings(assistant_langsmith_project="p"), "why?", TurnRoster()
-            )
+            run = _start(_enabled_settings(assistant_langsmith_project="p"), "why?", TurnRoster())
 
         assert run is not None
         (call,) = client.create_run.call_args_list
@@ -393,7 +455,7 @@ class TestTurnRun:
         client = MagicMock()
         roster = TurnRoster()
         with patch.object(tracing, "_new_client", return_value=client):
-            run = tracing.start_turn(_enabled_settings(), "q", roster)
+            run = _start(_enabled_settings(), "q", roster)
 
         calls = [call[0] for call in client.method_calls]
         assert calls.index("hold") < calls.index("create_run")
@@ -407,7 +469,7 @@ class TestTurnRun:
         """
         client = MagicMock()
         with patch.object(tracing, "_new_client", return_value=client):
-            run = tracing.start_turn(_enabled_settings(), "q", TurnRoster())
+            run = _start(_enabled_settings(), "q", TurnRoster())
             tracing.end_turn(run, outputs={"answer": "a"})
             tracing.end_turn(run, error="Late")
 
@@ -422,6 +484,41 @@ class TestTurnRun:
         THEN nothing happens
         """
         tracing.end_turn(None, error="Boom")
+
+    @pytest.mark.parametrize(
+        "project_ids",
+        [
+            (uuid.UUID(turns.PROJECT_ID), None),
+            (None, turns.PROJECT_ID),
+            (uuid.UUID(turns.PROJECT_ID), turns.PROJECT_ID),
+            (None, ""),
+        ],
+        ids=["in the request", "in the context", "in both", "blank"],
+    )
+    def test_a_turn_that_names_a_project_opens_no_run(self, project_ids, asked):
+        """
+        GIVEN tracing switched on in the workflow mode
+        WHEN a turn is started whose request or context names a project
+        THEN there is no run and no client was asked for one
+        """
+        run = tracing.start_turn(
+            _enabled_settings(), "question", TurnRoster(), project_ids=project_ids
+        )
+
+        assert run is None
+        assert asked == []
+
+    @pytest.mark.parametrize("mode", ["hybrid", "agent"])
+    def test_a_turn_in_a_mode_with_tools_opens_no_run(self, mode, asked):
+        """
+        GIVEN tracing switched on in a mode whose tools may read a project
+        WHEN a turn that names no project is started
+        THEN there is no run and no client was asked for one
+        """
+        run = _start(_enabled_settings(assistant_mode=mode), "question", TurnRoster())
+
+        assert run is None
+        assert asked == []
 
 
 class TestHeldTurn:
@@ -454,7 +551,7 @@ class TestHeldTurn:
         """
         settings = _enabled_settings()
         roster = TurnRoster()
-        run = tracing.start_turn(settings, "What does Alice Novak think?", roster)
+        run = _start(settings, "What does Alice Novak think?", roster)
         with (
             tracing.tracing_scope(settings, parent=run),
             ls.trace("child", inputs={"note": "Novakovi said: Hydrologist"}) as span,
@@ -480,7 +577,7 @@ class TestHeldTurn:
         THEN neither the create nor the update of any run was sent
         """
         settings = _enabled_settings()
-        run = tracing.start_turn(settings, "q", TurnRoster())
+        run = _start(settings, "q", TurnRoster())
         with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={"a": 1}):
             pass
 
@@ -506,7 +603,7 @@ class TestHeldTurn:
             with the id of a trace no turn owns
         THEN it is dropped, and the turn's own runs are not affected
         """
-        run = tracing.start_turn(_enabled_settings(), "q", TurnRoster())
+        run = _start(_enabled_settings(), "q", TurnRoster())
         (client,) = built
 
         client.update_run(run.id, outputs={"x": "Alice Novak"}, **ids(run))
@@ -522,7 +619,7 @@ class TestHeldTurn:
         THEN one WARNING says so, and the unknown trace is logged below it
         """
         tracing._warn_no_trace_id.cache_clear()
-        run = tracing.start_turn(_enabled_settings(), "q", TurnRoster())
+        run = _start(_enabled_settings(), "q", TurnRoster())
 
         with captured_log_records("api.assistant.agent.tracing") as records:
             for ids in ({}, {}, {"trace_id": uuid.uuid4()}):
@@ -542,7 +639,7 @@ class TestHeldTurn:
         settings = _enabled_settings()
         roster = TurnRoster()
         roster.incomplete = True
-        run = tracing.start_turn(settings, "q", roster)
+        run = _start(settings, "q", roster)
         (client,) = built
         with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={}):
             pass
@@ -569,7 +666,7 @@ class TestHeldTurn:
         THEN the question, in the root run, is masked too
         """
         settings = _enabled_settings()
-        run = tracing.start_turn(settings, "What does Stranger Unknown think?", TurnRoster())
+        run = _start(settings, "What does Stranger Unknown think?", TurnRoster())
         block = render_opinions([_opinion("Stranger Unknown")])
         with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={}) as span:
             span.end(outputs={"block": block})
@@ -590,7 +687,7 @@ class TestHeldTurn:
         """
         roster = TurnRoster()
         roster.add([_opinion("Alice Novak")])
-        run = tracing.start_turn(_enabled_settings(), "q", roster)
+        run = _start(_enabled_settings(), "q", roster)
         (client,) = built
         inputs = {"q": "Alice Novak"}
 
@@ -617,7 +714,7 @@ class TestHeldTurn:
         WHEN it is ended again, and its trace released again
         THEN nothing more is sent
         """
-        run = tracing.start_turn(_enabled_settings(), "q", TurnRoster())
+        run = _start(_enabled_settings(), "q", TurnRoster())
         tracing.end_turn(run, outputs={"answer": "a"})
         (client,) = built
         sent = len(client.bodies)
@@ -639,8 +736,8 @@ class TestHeldTurn:
         roster = TurnRoster()
         roster.add([_opinion("Alice Novak")])
         with patch.object(tracing, "_MAX_HELD_TRACES", 1):
-            first = tracing.start_turn(_enabled_settings(), "Alice Novak asks", roster)
-            second = tracing.start_turn(_enabled_settings(), "other", TurnRoster())
+            first = _start(_enabled_settings(), "Alice Novak asks", roster)
+            second = _start(_enabled_settings(), "other", TurnRoster())
         (client,) = built
 
         tracing.end_turn(first, outputs={"answer": "Alice Novak answers"})
@@ -660,7 +757,7 @@ class TestHeldTurn:
         THEN the other runs are still sent and no error reaches the caller
         """
         settings = _enabled_settings()
-        run = tracing.start_turn(settings, "q", TurnRoster())
+        run = _start(settings, "q", TurnRoster())
         with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={"a": 1}):
             pass
         (client,) = built
@@ -719,7 +816,7 @@ class TestReleaseWorker:
         settings = _enabled_settings()
         roster = TurnRoster()
         roster.add([_opinion("Alice Novak")])
-        run = tracing.start_turn(settings, "Alice Novak asks", roster)
+        run = _start(settings, "Alice Novak asks", roster)
         (client,) = built
         client.gate.clear()
         with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={"a": "Alice"}):
@@ -750,7 +847,7 @@ class TestReleaseWorker:
         """
         roster = TurnRoster()
         roster.add([_opinion("Alice Novak")])
-        run = tracing.start_turn(_enabled_settings(), "q", roster)
+        run = _start(_enabled_settings(), "q", roster)
         (client,) = built
         client.gate.clear()
         tracing.end_turn(run, outputs={"answer": "a"})
@@ -779,7 +876,7 @@ class TestReleaseWorker:
         WHEN the turn ends
         THEN the late call is sent after every held call
         """
-        run = tracing.start_turn(_enabled_settings(), "q", TurnRoster())
+        run = _start(_enabled_settings(), "q", TurnRoster())
         (client,) = built
         late = threading.Thread(
             target=client.update_run,
@@ -809,7 +906,7 @@ class TestReleaseWorker:
         """
         roster = TurnRoster()
         roster.add([_opinion("Alice Novak")])
-        run = tracing.start_turn(_enabled_settings(), "q", roster)
+        run = _start(_enabled_settings(), "q", roster)
         (client,) = built
         tracing.end_turn(run)
         client.wait_idle(10)
@@ -829,8 +926,8 @@ class TestReleaseWorker:
         roster = TurnRoster()
         roster.add([_opinion("Alice Novak")])
         with patch.object(tracing, "_MAX_RELEASED_TRACES", 1):
-            first = tracing.start_turn(_enabled_settings(), "q", roster)
-            second = tracing.start_turn(_enabled_settings(), "q", TurnRoster())
+            first = _start(_enabled_settings(), "q", roster)
+            second = _start(_enabled_settings(), "q", TurnRoster())
             tracing.end_turn(first)
             tracing.end_turn(second)
         (client,) = built
@@ -853,7 +950,7 @@ class TestReleaseWorker:
             the exception class and carries none of the text
         """
         settings = _enabled_settings()
-        run = tracing.start_turn(settings, "q", TurnRoster())
+        run = _start(settings, "q", TurnRoster())
         (client,) = built
         with tracing.tracing_scope(settings, parent=run), ls.trace("bad", inputs={"a": "BOOM"}):
             pass
@@ -1035,7 +1132,7 @@ class TestOtherScript:
             one INFO record names the event and the reason and holds none of the text
         """
         settings = _enabled_settings()
-        run = tracing.start_turn(settings, question, self._roster(name))
+        run = _start(settings, question, self._roster(name))
         (client,) = clients
         with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={"h": history}):
             pass
@@ -1056,7 +1153,7 @@ class TestOtherScript:
         THEN nothing is sent
         """
         settings = _enabled_settings()
-        run = tracing.start_turn(settings, "Кто дальше всех?", TurnRoster())
+        run = _start(settings, "Кто дальше всех?", TurnRoster())
         with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={}) as span:
             span.end(outputs={"block": render_opinions([_opinion("Karel Beneš")])})
 
@@ -1075,7 +1172,7 @@ class TestOtherScript:
             "Řekni, čo ťa trápi: zażółć, Straße, Δmax, &Delta;max, ΓΩMean, ΓΩΔ\x0bΣΛΠ, 5 \u00b5s, "
             "Karel Beneš"
         )
-        run = tracing.start_turn(_enabled_settings(), question, self._roster())
+        run = _start(_enabled_settings(), question, self._roster())
 
         with captured_log_records("api.assistant.agent.tracing") as records:
             tracing.end_turn(run, outputs={"answer": "Karel Beneš"})
@@ -1093,7 +1190,7 @@ class TestOtherScript:
         WHEN it ends with a Russian question
         THEN it is sent as it is
         """
-        run = tracing.start_turn(_enabled_settings(), "Что такое BeCoMe?", TurnRoster())
+        run = _start(_enabled_settings(), "Что такое BeCoMe?", TurnRoster())
 
         tracing.end_turn(run, outputs={"answer": "a"})
 
@@ -1106,7 +1203,7 @@ class TestOtherScript:
         THEN it is not sent, it is logged at DEBUG with the reason, and there is still one
             INFO record
         """
-        run = tracing.start_turn(_enabled_settings(), "Кто это?", self._roster())
+        run = _start(_enabled_settings(), "Кто это?", self._roster())
         (client,) = clients
 
         with captured_log_records("api.assistant.agent.tracing") as records:
@@ -1126,7 +1223,7 @@ class TestOtherScript:
         WHEN a late call in Cyrillic arrives, then a late call in Latin letters
         THEN neither is sent, and one INFO record names the drop
         """
-        run = tracing.start_turn(_enabled_settings(), "q", self._roster())
+        run = _start(_enabled_settings(), "q", self._roster())
         (client,) = clients
         tracing.end_turn(run, outputs={"answer": "a"})
         sent = len(client.bodies)
@@ -1179,7 +1276,7 @@ class TestOtherScript:
             raise ValueError("Нет такого проекта")
 
         settings = _enabled_settings()
-        run = tracing.start_turn(settings, "q", self._roster())
+        run = _start(settings, "q", self._roster())
         with (
             pytest.raises(ValueError, match="Нет такого"),
             tracing.tracing_scope(settings, parent=run),
@@ -1205,7 +1302,7 @@ class TestOtherScript:
         if unreadable == "circular":
             value["self"] = value
         roster = self._roster() if participants else TurnRoster()
-        run = tracing.start_turn(_enabled_settings(), "q", roster)
+        run = _start(_enabled_settings(), "q", roster)
         (client,) = clients
         client.update_run(run.id, trace_id=run.trace_id, outputs=value)
 
@@ -1848,7 +1945,7 @@ class TestShownText:
         THEN the question is masked
         """
         settings = _enabled_settings()
-        run = tracing.start_turn(settings, "What does Stranger Unknown think?", TurnRoster())
+        run = _start(settings, "What does Stranger Unknown think?", TurnRoster())
         with tracing.tracing_scope(settings, parent=run), ls.trace("child", inputs={}) as span:
             span.end(outputs={"block": block})
 
@@ -1941,19 +2038,19 @@ class TestShutdownTracing:
 
     def test_flushes_and_drops_the_shared_client(self):
         """
-        GIVEN a scope that built the shared client
-        WHEN tracing is shut down and a new scope is entered
-        THEN the first client was flushed once, and the new scope built a second client
+        GIVEN a recorded turn that built the shared client
+        WHEN tracing is shut down and another turn is recorded
+        THEN the first client was flushed once, and the new turn built a second client
         """
         first, second = MagicMock(), MagicMock()
         with patch.object(tracing, "_new_client", side_effect=[first, second]) as client_cls:
-            with tracing.tracing_scope(_enabled_settings()):
-                pass
+            _start(_enabled_settings(), "q", TurnRoster())
 
             tracing.shutdown_tracing()
 
             first.cleanup.assert_called_once()
-            with tracing.tracing_scope(_enabled_settings()):
+            turn = _start(_enabled_settings(), "q", TurnRoster())
+            with tracing.tracing_scope(_enabled_settings(), parent=turn):
                 assert get_tracing_context()["client"] is second
 
         assert client_cls.call_count == 2
@@ -1972,14 +2069,13 @@ class TestShutdownTracing:
 
     def test_flushes_a_client_only_once(self):
         """
-        GIVEN a scope that built the shared client
+        GIVEN a recorded turn that built the shared client
         WHEN tracing is shut down twice
         THEN the client was flushed once
         """
         client = MagicMock()
         with patch.object(tracing, "_new_client", return_value=client):
-            with tracing.tracing_scope(_enabled_settings()):
-                pass
+            _start(_enabled_settings(), "q", TurnRoster())
 
             tracing.shutdown_tracing()
             tracing.shutdown_tracing()
@@ -2001,8 +2097,8 @@ class TestShutdownTracing:
             return clients[-1]
 
         with patch.object(tracing, "_new_client", build):
-            first = tracing.start_turn(_enabled_settings(), "ended", TurnRoster())
-            tracing.start_turn(_enabled_settings(), "unfinished", TurnRoster())
+            first = _start(_enabled_settings(), "ended", TurnRoster())
+            _start(_enabled_settings(), "unfinished", TurnRoster())
             (client,) = clients
             client.gate.clear()
             tracing.end_turn(first, outputs={"answer": "a"})
@@ -2018,3 +2114,343 @@ class TestShutdownTracing:
 
         assert sent_at_cleanup == [2]
         assert all("unfinished" not in body for body in client._bodies)
+
+
+class _DownModel(ScriptedToolCallingModel):
+    """A chat model whose server is down."""
+
+    def _generate(self, messages, *args, **kwargs):
+        raise httpx.ConnectError("the model server went away")
+
+    async def _astream(self, messages, *args, **kwargs):
+        raise httpx.ConnectError("the model server went away")
+        yield  # pragma: no cover
+
+
+class _HangingModel(ScriptedToolCallingModel):
+    """A chat model that never replies; ``entered`` is set when a call has reached it."""
+
+    entered: asyncio.Event
+
+    async def _agenerate(self, messages, *args, **kwargs):
+        self.entered.set()
+        await asyncio.sleep(30)
+
+    async def _astream(self, messages, *args, **kwargs):
+        self.entered.set()
+        await asyncio.sleep(30)
+        yield  # pragma: no cover
+
+
+def _turn_context(
+    *,
+    project: bool,
+    search_failure: Exception | None = None,
+    barrier: asyncio.Barrier | None = None,
+):
+    """Build a turn's context whose search asks a chat model first, as query translation does."""
+    ctx = turns._ctx(
+        project_id=turns.PROJECT_ID if project else None,
+        result=turns._result(),
+        opinions=[turns._opinion()],
+    )
+
+    async def search(query: str):
+        if barrier is not None:
+            await asyncio.wait_for(barrier.wait(), 10)
+        await ScriptedToolCallingModel(responses=[AIMessage(content="translated")]).ainvoke(query)
+        if search_failure is not None:
+            raise search_failure
+        return [turns._chunk()]
+
+    ctx.retriever.search.side_effect = search
+    return ctx
+
+
+def _chat_request(
+    message: str, *, project: bool, history: list[ChatTurn] | None = None
+) -> AssistantChatRequest:
+    return AssistantChatRequest(
+        message=message,
+        history=history or [],
+        project_id=turns.PROJECT_ID if project else None,
+    )
+
+
+async def _take_turn(how: str, service: AssistantService, request, ctx) -> None:
+    """Answer one turn as ``/chat`` does (``answer``) or as ``/chat/stream`` does."""
+    if how == "answer":
+        await service.answer(request, ctx)
+        return
+    turn = await service.prepare(request, ctx)
+    async for _ in service.stream(turn):
+        pass
+
+
+def _recorded_settings(mode: str = "workflow", **overrides) -> Settings:
+    return turns._settings(
+        mode,
+        assistant_langsmith_enabled=True,
+        assistant_langsmith_api_key=_API_KEY,
+        **overrides,
+    )
+
+
+@pytest.fixture
+def capturing():
+    """Build the shared client as a capturing one and list the clients built."""
+    clients: list[_CapturingClient] = []
+
+    def build(**kwargs):
+        clients.append(_CapturingClient(**kwargs))
+        return clients[-1]
+
+    with patch.object(tracing, "_new_client", build):
+        yield clients
+
+
+@pytest.mark.asyncio
+class TestWhatATurnRecords:
+    """Only a workflow turn that names no project reaches LangSmith."""
+
+    @pytest.mark.parametrize("how", ["answer", "stream"])
+    @pytest.mark.parametrize(
+        ("ending", "raised"),
+        [
+            ("answers", None),
+            ("search fails", AssistantUnavailableError),
+            ("project fetch fails", AssistantUpstreamError),
+            ("model fails", AssistantUnavailableError),
+            ("times out", AssistantUnavailableError),
+            ("project refused", ProjectNotFoundError),
+        ],
+    )
+    async def test_a_project_turn_makes_no_run_however_it_ends(self, how, ending, raised, asked):
+        """
+        GIVEN tracing on in the workflow mode, a turn that names a project, and a search that
+            asks a chat model for a translation
+        WHEN the turn answers, fails, times out or is refused
+        THEN no LangSmith client is asked to create or update a run, for the translation and
+            the search included
+        """
+        # GIVEN
+        overrides = {"assistant_turn_timeout_seconds": 0.2} if ending == "times out" else {}
+        ctx = _turn_context(
+            project=True,
+            search_failure=httpx.ConnectError("refused") if ending == "search fails" else None,
+        )
+        if ending == "project fetch fails":
+            ctx.client.get_project.side_effect = AssistantUpstreamError("bad")
+        if ending == "project refused":
+            ctx.client.get_project.side_effect = AssistantNotFoundError("gone")
+        model: ScriptedToolCallingModel = ScriptedToolCallingModel(
+            responses=[AIMessage(content="One two three.")]
+        )
+        if ending == "model fails":
+            model = _DownModel(responses=[])
+        if ending == "times out":
+            model = _HangingModel(responses=[], entered=asyncio.Event())
+        service = AssistantService(_recorded_settings(**overrides), model)
+
+        # WHEN
+        outcome = pytest.raises(raised) if raised else contextlib.nullcontext()
+        with outcome:
+            await _take_turn(how, service, _chat_request("ALPHA question", project=True), ctx)
+
+        # THEN
+        assert asked == []
+
+    @pytest.mark.parametrize("how", ["answer", "stream"])
+    async def test_a_cancelled_project_turn_makes_no_run(self, how, asked):
+        """
+        GIVEN a project turn that is waiting for the model
+        WHEN its task is cancelled
+        THEN no LangSmith client is asked to create or update a run
+        """
+        model = _HangingModel(responses=[], entered=asyncio.Event())
+        service = AssistantService(_recorded_settings(), model)
+        task = asyncio.create_task(
+            _take_turn(
+                how,
+                service,
+                _chat_request("ALPHA question", project=True),
+                _turn_context(project=True),
+            )
+        )
+        await asyncio.wait_for(model.entered.wait(), 10)
+
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+        assert asked == []
+
+    async def test_a_project_stream_closed_in_the_middle_makes_no_run(self, asked):
+        """
+        GIVEN a project turn streamed up to its first piece
+        WHEN the consumer closes the stream, as a dropped connection does
+        THEN no LangSmith client is asked to create or update a run
+        """
+        model = ScriptedToolCallingModel(responses=[AIMessage(content="One two three.")])
+        service = AssistantService(_recorded_settings(), model)
+        turn = await service.prepare(
+            _chat_request("ALPHA question", project=True), _turn_context(project=True)
+        )
+        items = service.stream(turn)
+        first = await anext(items)
+
+        await items.aclose()
+
+        assert first.startswith("One")
+        assert model.closed_early
+        assert asked == []
+
+    @pytest.mark.parametrize("how", ["answer", "stream"])
+    @pytest.mark.parametrize("project", [True, False], ids=["project", "no project"])
+    @pytest.mark.parametrize("mode", ["hybrid", "agent"])
+    async def test_a_turn_in_a_mode_with_tools_makes_no_run(self, mode, project, how, asked):
+        """
+        GIVEN tracing on in a mode with tools, and a model that reads a project's opinions
+            through the tool, whether the turn names the project or not
+        WHEN the turn is answered
+        THEN the opinions were read and no LangSmith client was asked for a run
+        """
+        model = turns._model(
+            turns._call("get_project_opinions", project_id=turns.PROJECT_ID),
+            turns._say("Done."),
+        )
+        ctx = _turn_context(project=project)
+        service = AssistantService(_recorded_settings(mode), model)
+
+        await _take_turn(how, service, _chat_request("ALPHA question", project=project), ctx)
+
+        ctx.client.get_opinions.assert_awaited_once()
+        assert asked == []
+
+    @pytest.mark.parametrize("how", ["answer", "stream"])
+    @pytest.mark.parametrize(
+        ("question", "earlier", "answer"),
+        [
+            ("What is the compromise?", "What is the median?", "It is the midpoint."),
+            ("Что такое компромисс?", "Что такое медиана?", "Это середина."),
+        ],
+        ids=["latin", "cyrillic"],
+    )
+    async def test_a_turn_without_a_project_is_recorded_whole(
+        self, how, question, earlier, answer, capturing
+    ):
+        """
+        GIVEN tracing on in the workflow mode and a turn that names no project, with an
+            earlier question in its history
+        WHEN it is answered
+        THEN LangSmith gets the question, the history, the documents, the model calls and the
+            answer
+        """
+        # GIVEN
+        model = ScriptedToolCallingModel(responses=[AIMessage(content=answer)])
+        history = [ChatTurn(role="user", content=earlier)]
+        request = _chat_request(question, project=False, history=history)
+
+        # WHEN
+        await _take_turn(
+            how,
+            AssistantService(_recorded_settings(), model),
+            request,
+            _turn_context(project=False),
+        )
+
+        # THEN
+        (client,) = capturing
+        runs = [json.loads(body) for body in client.bodies]
+        root = next(run for run in runs if run.get("name") == "assistant_turn")
+        assert root["inputs"] == {"question": question}
+        llm = [run for run in runs if run.get("run_type") == "llm" and "inputs" in run]
+        assert len({run["id"] for run in llm}) == 2  # the translation and the answer
+        assert earlier in json.dumps([run["inputs"] for run in llm], ensure_ascii=False)
+        assert any(run.get("name") == "docs_search" for run in runs)
+        assert turns._chunk().text.splitlines()[-1] in "\n".join(client.bodies)
+        assert [
+            run["outputs"]["answer"] for run in runs if "answer" in (run.get("outputs") or {})
+        ] == [answer]
+
+    @pytest.mark.parametrize("how", ["answer", "stream"])
+    async def test_a_failed_turn_without_a_project_is_recorded_with_its_error(self, how, capturing):
+        """
+        GIVEN a turn that names no project and a model server that is down
+        WHEN it is answered
+        THEN LangSmith gets the question and the root run's error
+        """
+        service = AssistantService(_recorded_settings(), _DownModel(responses=[]))
+
+        with pytest.raises(AssistantUnavailableError):
+            await _take_turn(
+                how,
+                service,
+                _chat_request("BRAVO question", project=False),
+                _turn_context(project=False),
+            )
+
+        (client,) = capturing
+        runs = [json.loads(body) for body in client.bodies]
+        root = next(run for run in runs if run.get("name") == "assistant_turn")
+        assert root["inputs"] == {"question": "BRAVO question"}
+        assert any(
+            run.get("id") == root["id"] and run.get("error") == "AssistantUnavailableError"
+            for run in runs
+        )
+
+    async def test_only_the_turn_without_a_project_is_recorded_after_a_project_turn(
+        self, capturing
+    ):
+        """
+        GIVEN a process that has answered a project turn
+        WHEN it then answers a turn that names no project
+        THEN LangSmith got the second turn and nothing of the first
+        """
+        # A model each: a trace records the model's configuration, which for a scripted one
+        # holds every reply it was given.
+        for marker, project in (("ALPHA", True), ("BRAVO", False)):
+            model = ScriptedToolCallingModel(responses=[AIMessage(content=f"{marker} answer.")])
+            await AssistantService(_recorded_settings(), model).answer(
+                _chat_request(f"{marker} question", project=project),
+                _turn_context(project=project),
+            )
+
+        (client,) = capturing
+        payload = "\n".join(client.bodies)
+        assert "BRAVO question" in payload
+        assert "BRAVO answer." in payload
+        for part in ("ALPHA", "Novakova", "Hydrologist"):
+            assert part not in payload
+
+    async def test_of_two_turns_at_once_only_the_one_without_a_project_is_recorded(self, capturing):
+        """
+        GIVEN a project turn and a turn that names no project, both inside their search at
+            the same moment
+        WHEN both are answered
+        THEN LangSmith got one trace, of the turn without a project
+        """
+        # GIVEN
+        barrier = asyncio.Barrier(2)
+        answered = [
+            AssistantService(
+                _recorded_settings(),
+                ScriptedToolCallingModel(responses=[AIMessage(content=f"{marker} answer.")]),
+            ).answer(
+                _chat_request(f"{marker} question", project=project),
+                _turn_context(project=project, barrier=barrier),
+            )
+            for marker, project in (("ALPHA", True), ("BRAVO", False))
+        ]
+
+        # WHEN
+        await asyncio.gather(*answered)
+
+        # THEN
+        (client,) = capturing
+        runs = [json.loads(body) for body in client.bodies]
+        assert len({run["trace_id"] for run in runs if "trace_id" in run}) == 1
+        payload = "\n".join(client.bodies)
+        assert "BRAVO question" in payload
+        for part in ("ALPHA", "Novakova", "Hydrologist"):
+            assert part not in payload

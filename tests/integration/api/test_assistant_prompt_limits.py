@@ -131,7 +131,7 @@ class _WorstCaseClient:
             calculated_at=datetime.now(UTC),
         )
 
-    async def get_opinions(self, project_id: str, *, full: bool = False) -> list[OpinionView]:
+    async def get_opinions(self, project_id: str) -> list[OpinionView]:
         """Return more opinions than a block shows, each with the longest name and position."""
         return [
             OpinionView(
