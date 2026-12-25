@@ -78,29 +78,38 @@ test.describe('Mobile Responsive', () => {
     await context.close();
   });
 
-  test('the reason why the example project takes no invitation fits a narrow screen', async ({ page }) => {
+  test('the reason why the example project takes no invitation fits a narrow screen', async ({ browser }) => {
+    const context = await browser.newContext({ hasTouch: true, viewport: { width: 390, height: 844 } });
+    const page = await context.newPage();
+
     // The test database has no example project, so this one is answered as if it were.
     await page.route(/\/api\/v1\/projects\/[^/]+$/, async (route) => {
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...(await response.json()), is_example: true } });
     });
-    await registerUser(page, `mobile-tooltip-${uniqueId()}@test.com`);
-    await createProjectAndNavigate(page, `Tooltip ${Date.now()}`, { unit: '' });
+    await registerUser(page, `mobile-example-${uniqueId()}@test.com`);
+    await createProjectAndNavigate(page, `Example ${Date.now()}`, { unit: '' });
 
     for (const [language, button, reason] of [
-      ['en', 'Invite Experts', /^The example project already has/],
-      ['cs', 'Pozvat experty', /^Ukázkový projekt už má/],
+      ['en', 'Invite Experts', /The panel of the example project is fixed/],
+      ['cs', 'Pozvat experty', /Složení expertů ukázkového projektu se nemění/],
     ] as const) {
       await page.evaluate((value) => localStorage.setItem('become-language', value), language);
-      await page.setViewportSize({ width: 390, height: 844 });
       await page.reload();
-      await page.getByRole('button', { name: button }).focus();
+      // Playwright waits for an aria-disabled button to become enabled, hence the force.
+      await page.getByRole('button', { name: button }).tap({ force: true });
 
-      const tooltip = page.getByRole('tooltip');
-      await expect(tooltip).toHaveText(reason);
-      await expect(tooltip).toBeInViewport({ ratio: 1 });
-      expect(await tooltip.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      const sentence = page.getByText(reason);
+      await expect(sentence).toBeVisible();
+      await expect(sentence).toBeInViewport({ ratio: 1 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
+      ).toBe(0);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
     }
+
+    await page.close();
+    await context.close();
   });
 
   test('mobile hamburger menu opens and closes', async ({ browser }) => {

@@ -1,5 +1,5 @@
 import "@/i18n/english/projects";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useId } from "react";
 import { useParams, Link, useNavigate } from "react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
@@ -29,12 +29,6 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { PageShell } from "@/components/layout/PageShell";
 import { InviteExpertModal } from "@/components/modals/InviteExpertModal";
 import { DeleteConfirmModal } from "@/components/modals/DeleteConfirmModal";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
   OpinionForm,
@@ -90,6 +84,7 @@ const ProjectDetail = () => {
   const [profileMember, setProfileMember] = useState<Member | null>(null);
 
   const [transferTarget, setTransferTarget] = useState<Member | null>(null);
+  const inviteReasonId = useId();
 
   /* v8 ignore next -- defensive fallback: id always provided by route params */
   const projectId = id ?? "";
@@ -403,39 +398,24 @@ const ProjectDetail = () => {
             {isAdmin && (
               <div className="flex gap-2">
                 {/* aria-disabled rather than disabled: a disabled button leaves the tab
-                    order and stops emitting pointer events, which would put the
-                    explanation out of reach of both the keyboard and the tooltip. The
-                    button stays focusable and the click is refused instead. */}
-                {/* Its own provider: App mounts one around the whole tree, but this
-                    page is also rendered on its own in tests, and Radix throws without
-                    an ancestor provider. Nesting one is allowed and costs nothing. */}
-                <TooltipProvider>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className={
-                          project.is_example
-                            ? "gap-2 opacity-50 cursor-not-allowed"
-                            : "gap-2"
-                        }
-                        aria-disabled={project.is_example || undefined}
-                        onClick={() => {
-                          if (!project.is_example) setInviteModalOpen(true);
-                        }}
-                      >
-                        <UserPlus className="icon-sm" />
-                        {t("detail.inviteExperts")}
-                      </Button>
-                    </TooltipTrigger>
-                    {project.is_example && (
-                      <TooltipContent>
-                        {t("detail.inviteDisabledOnExample")}
-                      </TooltipContent>
-                    )}
-                  </Tooltip>
-                </TooltipProvider>
+                    order, which would put its description out of reach of the keyboard. */}
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className={
+                    project.is_example
+                      ? "gap-2 opacity-50 cursor-not-allowed"
+                      : "gap-2"
+                  }
+                  aria-disabled={project.is_example || undefined}
+                  aria-describedby={project.is_example ? inviteReasonId : undefined}
+                  onClick={() => {
+                    if (!project.is_example) setInviteModalOpen(true);
+                  }}
+                >
+                  <UserPlus className="icon-sm" />
+                  {t("detail.inviteExperts")}
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
@@ -470,7 +450,15 @@ const ProjectDetail = () => {
           <Alert className="mb-6">
             <Info className="icon-sm" />
             <AlertTitle>{t("detail.exampleBanner.title")}</AlertTitle>
-            <AlertDescription>{t("detail.exampleBanner.body")}</AlertDescription>
+            <AlertDescription>
+              {t("detail.exampleBanner.body")}
+              {isAdmin && (
+                <>
+                  {" "}
+                  <span id={inviteReasonId}>{t("detail.exampleBanner.inviteReason")}</span>
+                </>
+              )}
+            </AlertDescription>
           </Alert>
         )}
 

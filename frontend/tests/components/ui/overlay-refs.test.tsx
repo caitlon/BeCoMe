@@ -10,7 +10,6 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import {
   Toast, ToastAction, ToastClose, ToastDescription, ToastProvider, ToastTitle, ToastViewport,
 } from '@/components/ui/toast';
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 
 /** Refs by wrapper name; a case passes only the one it checks. */
 type Refs = Record<string, RefCallback<HTMLElement>>;
@@ -66,15 +65,6 @@ const toast = (refs: Refs) => (
   </ToastProvider>
 );
 
-const tooltip = (refs: Refs) => (
-  <TooltipProvider>
-    <Tooltip open>
-      <TooltipTrigger>Help</TooltipTrigger>
-      <TooltipContent ref={refs.TooltipContent}>Tip</TooltipContent>
-    </Tooltip>
-  </TooltipProvider>
-);
-
 const cases: [string, (refs: Refs) => ReactElement, () => HTMLElement | null][] = [
   ['DialogContent', dialog, () => screen.getByRole('dialog')],
   ['DialogTitle', dialog, () => screen.getByRole('heading', { name: 'Title' })],
@@ -95,7 +85,6 @@ const cases: [string, (refs: Refs) => ReactElement, () => HTMLElement | null][] 
   ['ToastDescription', toast, () => screen.getByText('Description')],
   ['ToastAction', toast, () => screen.getByRole('button', { name: 'Undo' })],
   ['ToastClose', toast, () => screen.getByRole('button', { name: 'Close' })],
-  ['TooltipContent', tooltip, () => screen.getByRole('tooltip')],
 ];
 
 describe('overlay components pass their ref to the DOM', () => {
