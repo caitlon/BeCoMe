@@ -146,7 +146,6 @@ class AccountDeletionService(BaseService):
         try:
             self._session.close()
             gone = self._session.exec(statement).first() is None
-            self._session.close()
         except SQLAlchemyError:
             logger.exception(
                 "Account deletion could not be confirmed",
