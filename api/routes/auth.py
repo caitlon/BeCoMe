@@ -90,6 +90,7 @@ from api.openapi_responses import (
     Refusal,
     refusals,
 )
+from api.routes.releasing_route import ReleasingRoute
 from api.schemas.auth import (
     ForgotPasswordRequest,
     LoginResponse,
@@ -112,7 +113,12 @@ from api.services.password_reset_service import PasswordResetService
 from api.services.registration_service import RegistrationService
 from api.services.user_service import UserService
 
-router = APIRouter(prefix="/api/v1/auth", tags=["auth"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1/auth",
+    tags=["auth"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 logger = logging.getLogger("api.route.auth")
 

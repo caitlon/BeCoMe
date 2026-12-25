@@ -30,6 +30,7 @@ from api.openapi_responses import (
     refusals,
 )
 from api.pagination import PaginationParams
+from api.routes.releasing_route import ReleasingRoute
 from api.schemas.calculation import CalculationResultResponse, FuzzyNumberOutput
 from api.schemas.opinion import OpinionCreate, OpinionResponse
 from api.services.agreement_level import derive_agreement
@@ -46,7 +47,12 @@ from api.services.project_membership_service import ProjectMembershipService
 # result_export_service.
 logger = logging.getLogger("api.route.opinions")
 
-router = APIRouter(prefix="/api/v1/projects", tags=["opinions"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1/projects",
+    tags=["opinions"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 _NOTHING_TO_EXPORT = "No calculation result to export"
 

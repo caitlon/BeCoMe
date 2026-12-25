@@ -12,6 +12,7 @@ from uuid import UUID
 from fastapi import Cookie, Depends, HTTPException, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.security import OAuth2PasswordBearer
+from sqlmodel import Session
 
 from api.auth.cookies import ACCESS_COOKIE
 from api.auth.jwt import TokenError, TokenPayload, decode_access_token, decode_token
@@ -99,6 +100,23 @@ def _user_id_from_token(token: str, store: RevocationStore) -> UUID:
         raise unauthorized(INVALID_CREDENTIALS_DETAIL) from e
 
 
+def _read_user(session: Session, user_id: UUID) -> User | None:
+    """Load a user and give the connection back in the same worker-thread call.
+
+    A release in a second call needs a worker thread again, and requests that wait for a
+    connection can hold every one.
+
+    :param session: The request's session.
+    :param user_id: Whose row to read.
+    :return: The user, detached with its columns loaded, or None when there is no such user.
+    """
+    service = UserService(session)
+    try:
+        return service.get_by_id(user_id)
+    finally:
+        service.release_connection()
+
+
 async def get_current_user(
     token: Annotated[str, Depends(_get_access_token)],
     session: DbSession,
@@ -132,12 +150,10 @@ async def get_current_user(
     if cached is not None:
         user = cached.to_user()
     else:
-        user_service = UserService(session)
-        loaded = await run_in_threadpool(user_service.get_by_id, user_id)
+        loaded = await run_in_threadpool(_read_user, session, user_id)
         if loaded is None:
             _log_user_missing(user_id)
             raise unauthorized(INVALID_CREDENTIALS_DETAIL)
-        await run_in_threadpool(session.close)
         cache.set(CachedUserData.from_user(loaded), get_settings().user_cache_ttl_seconds)
         user = loaded
 
@@ -176,12 +192,10 @@ async def get_current_user_fresh(
     """
     user_id = _user_id_from_token(token, store)
 
-    user_service = UserService(session)
-    user = await run_in_threadpool(user_service.get_by_id, user_id)
+    user = await run_in_threadpool(_read_user, session, user_id)
     if user is None:
         _log_user_missing(user_id)
         raise unauthorized(INVALID_CREDENTIALS_DETAIL)
-    await run_in_threadpool(session.close)
     set_user_id(str(user.id))
     return user
 

@@ -21,6 +21,7 @@ from api.exceptions import (
 from api.middleware.rate_limit import LIMIT_WRITE, limiter
 from api.openapi_responses import CSRF_REFUSED, RATE_LIMITED, UNREADABLE_BODY, refusals
 from api.pagination import PaginationParams
+from api.routes.releasing_route import ReleasingRoute
 from api.schemas.invitation import (
     InvitationListItemResponse,
     InvitationResponse,
@@ -32,7 +33,12 @@ from api.services.invitation_service import InvitationService
 
 logger = logging.getLogger("api.route.invitations")
 
-router = APIRouter(prefix="/api/v1", tags=["invitations"], responses=refusals(RATE_LIMITED))
+router = APIRouter(
+    prefix="/api/v1",
+    tags=["invitations"],
+    responses=refusals(RATE_LIMITED),
+    route_class=ReleasingRoute,
+)
 
 
 def _log_invitation_rejected(reason: str, project_id: UUID, inviter_id: UUID, email: str) -> None:

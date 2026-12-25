@@ -32,7 +32,7 @@ from api.services.email_policy import EmailAddressPolicy
 from api.services.email_verification_service import EmailVerificationService, PendingCredentials
 from api.services.user_cache import get_user_cache
 from api.services.user_service import UserService
-from tests import api_answer_guard
+from tests import api_answer_guard, connection_guard
 from tests.shared.database import sqlite_engine
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, insert_demo_experts
 from tests.shared.pgvector import PG_CTL
@@ -52,6 +52,7 @@ _OFFLINE_EMAIL_POLICY = EmailAddressPolicy(
 
 
 api_answer_guard.install()
+connection_guard.install()
 
 
 @pytest.fixture(autouse=True)
@@ -61,6 +62,16 @@ def _every_answer_is_declared() -> Iterator[None]:
     yield
     if found := api_answer_guard.take_violations():
         pytest.fail("undeclared answer(s):\n" + "\n".join(found), pytrace=False)
+
+
+@pytest.fixture(autouse=True)
+def _every_worker_call_gives_its_connection_back() -> Iterator[None]:
+    """Fail a test whose app kept a connection when a worker-thread call ended."""
+    connection_guard.take_violations()
+    yield
+    if found := connection_guard.take_violations():
+        report = "connection(s) kept after a worker-thread call:\n" + "\n".join(found)
+        pytest.fail(report, pytrace=False)
 
 
 def create_test_app() -> FastAPI:
