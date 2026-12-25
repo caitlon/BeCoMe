@@ -72,6 +72,10 @@ describe('the English texts of the pages', () => {
 
     // The first names the namespaces for i18next, the second is read by the prerender, which has them all.
     expect(other.sort()).toEqual(['i18n/index.ts', 'seo/publicRoutes.ts']);
+    const inBrowser = ['main.tsx', ...pages.map((page) => `pages/${page}`)].flatMap((file) => [
+      ...broughtBy(path.join(src, file)),
+    ]);
+    expect(inBrowser).not.toContain(path.join(src, 'seo/publicRoutes.ts'));
   });
 
   it('looks at real files', () => {
