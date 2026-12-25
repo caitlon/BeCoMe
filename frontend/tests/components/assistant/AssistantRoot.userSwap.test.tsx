@@ -9,7 +9,7 @@ import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { AuthProvider, useAuth } from '@/contexts/AuthContext';
 import { AssistantUIProvider, useAssistantUI } from '@/contexts/AssistantUIContext';
 import { queryKeys } from '@/lib/queryKeys';
-import type { AssistantChatResponse } from '@/types/api';
+import { createAssistantResponse } from '@tests/factories/assistant';
 
 // The real AuthProvider, root, panel and hook. Only the transport, the config and the media query are replaced.
 vi.mock('@/hooks/use-media-query', () => ({ useMediaQuery: () => true }));
@@ -52,14 +52,7 @@ vi.mock('@/components/assistant/sse', () => ({
   readAssistantSseStream: (...args: unknown[]) => mockRead(...args),
 }));
 
-const RESPONSE: AssistantChatResponse = {
-  answer: 'The best compromise is the midpoint.',
-  sources: [],
-  tools_used: [],
-  checks: { citations_valid: true, numbers_grounded: true, ungrounded_numbers: [] },
-  usage: { input_tokens: 1, output_tokens: 1, total_tokens: 2, llm_calls: 1, complete: true },
-  timing: { ttft_ms: 1, total_ms: 2 },
-};
+const RESPONSE = createAssistantResponse();
 
 const USER_A = { id: 'user-a', email: 'a@example.com', first_name: 'A' };
 const USER_B = { id: 'user-b', email: 'b@example.com', first_name: 'B' };
