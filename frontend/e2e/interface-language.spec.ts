@@ -105,8 +105,12 @@ for (const { path, english, czech } of [
 }
 
 test('a switch goes from complete English to complete Czech and back, also when it comes before the app', async ({ page }) => {
+  let pageCodeArrives = () => {};
+  const pageCodeHeld = new Promise<void>((resolve) => {
+    pageCodeArrives = resolve;
+  });
   await page.route(/\/assets\/About-[^/]+\.js$/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 1000));
+    await pageCodeHeld;
     await route.continue();
   });
   // Held back, so that the page has to live with the wait.
@@ -124,6 +128,7 @@ test('a switch goes from complete English to complete Czech and back, also when 
   const asked = page.waitForRequest(CZECH_TEXTS);
   expect(await isHydrated(page)).toBe(false);
   await switcher(page).click();
+  pageCodeArrives();
   await asked;
   await expect(heading(page, 'About BeCoMe')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');

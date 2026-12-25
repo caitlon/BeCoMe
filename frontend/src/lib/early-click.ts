@@ -36,9 +36,12 @@ export function repeatEarlyClick(): void {
     button.click();
     return;
   }
-  // On the 404 page React has drawn the same buttons anew. Their names may have changed with the theme,
-  // so the place tells which one it was. A different number of them is a different page.
+  // React has drawn the page anew: the 404 page, or the page of a reader of another language. The names of
+  // its buttons may have changed with the theme, so the place tells which one it was. A different number of
+  // them is a different page.
   const now = document.querySelectorAll<HTMLButtonElement>("#root button");
   const before = [...(among ?? [])];
-  if (now.length === before.length) now[before.indexOf(button)]?.click();
+  const redrawn = now.length === before.length ? now[before.indexOf(button)] : undefined;
+  // The language button may offer the other language by now, because the page already has the wanted one.
+  if (redrawn?.dataset.language === button.dataset.language) redrawn?.click();
 }

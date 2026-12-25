@@ -38,6 +38,7 @@ export function LanguageSwitcher() {
       onPointerEnter={prepare}
       onFocus={prepare}
       onClick={toggleLanguage}
+      data-language={nextLang.code}
       className="h-10 px-3 hover:bg-muted transition-colors duration-300"
       aria-label={t("switchToLanguage", { code: currentLang.toUpperCase(), language: nextLang.name })}
     >

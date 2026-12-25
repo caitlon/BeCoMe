@@ -64,6 +64,17 @@ describe("a click before the app holds the page", () => {
     expect(heard).toEqual(["theme, dark now"]);
   });
 
+  it("is dropped when the language button offers the other language by now", () => {
+    button("language").dataset.language = "cs";
+    keepOnlyServerClicks(document.getElementById("root")!);
+    button("language").click();
+    button("language").outerHTML = '<button aria-label="language" data-language="en"></button>';
+
+    repeatEarlyClick();
+
+    expect(heard).toEqual([]);
+  });
+
   it("is dropped when the new page has other buttons", () => {
     keepOnlyServerClicks(document.getElementById("root")!);
     button("theme").click();
