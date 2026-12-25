@@ -38,33 +38,33 @@ export function cleanSources(value: unknown): SourceRef[] {
   return sources;
 }
 
-export function cleanToolsUsed(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((tool): tool is string => typeof tool === "string") : [];
-}
-
 function cleanStrings(value: unknown): string[] | undefined {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : undefined;
 }
 
+export function cleanToolsUsed(value: unknown): string[] {
+  return cleanStrings(value) ?? [];
+}
+
+// The lists beside the ungrounded numbers are optional: a missing or malformed one is left out.
+const OPTIONAL_CHECK_LISTS = [
+  "project_name_numbers",
+  "expert_name_numbers",
+  "scale_unit_numbers",
+  "unknown_citations",
+] as const;
+
 /** Only a complete set of checks counts; anything else is treated as "no checks". */
 export function cleanChecks(value: unknown): AnswerChecks | null {
   if (!isRecord(value)) return null;
-  const { citations_valid, numbers_grounded, ungrounded_numbers } = value;
-  const { project_name_numbers, expert_name_numbers, scale_unit_numbers, unknown_citations } = value;
+  const { citations_valid, numbers_grounded } = value;
   if (typeof citations_valid !== "boolean" || typeof numbers_grounded !== "boolean") return null;
-  if (!Array.isArray(ungrounded_numbers)) return null;
-  // The lists beside the ungrounded numbers are optional: a missing or malformed one is left out.
-  const projectNameNumbers = cleanStrings(project_name_numbers);
-  const expertNameNumbers = cleanStrings(expert_name_numbers);
-  const scaleUnitNumbers = cleanStrings(scale_unit_numbers);
-  const unknownCitations = cleanStrings(unknown_citations);
-  return {
-    citations_valid,
-    numbers_grounded,
-    ungrounded_numbers: ungrounded_numbers.filter((n): n is string => typeof n === "string"),
-    ...(projectNameNumbers && { project_name_numbers: projectNameNumbers }),
-    ...(expertNameNumbers && { expert_name_numbers: expertNameNumbers }),
-    ...(scaleUnitNumbers && { scale_unit_numbers: scaleUnitNumbers }),
-    ...(unknownCitations && { unknown_citations: unknownCitations }),
-  };
+  const ungrounded_numbers = cleanStrings(value.ungrounded_numbers);
+  if (!ungrounded_numbers) return null;
+  const checks: AnswerChecks = { citations_valid, numbers_grounded, ungrounded_numbers };
+  for (const key of OPTIONAL_CHECK_LISTS) {
+    const list = cleanStrings(value[key]);
+    if (list) checks[key] = list;
+  }
+  return checks;
 }

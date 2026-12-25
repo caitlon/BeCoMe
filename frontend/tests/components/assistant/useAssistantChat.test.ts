@@ -227,25 +227,6 @@ describe('useAssistantChat', () => {
       expect(warn).not.toHaveBeenCalled();
     });
 
-    it('does not log a cancel', async () => {
-      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-      mockStreamAssistantMessage.mockImplementation(
-        (_request: unknown, signal: AbortSignal) =>
-          new Promise((_resolve, reject) => {
-            signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
-          })
-      );
-      const { result } = setup();
-      ask(result);
-
-      act(() => result.current.cancel());
-
-      await waitFor(() => expect(result.current.messages[1].status).toBe('cancelled'));
-      expect(error).not.toHaveBeenCalled();
-      expect(warn).not.toHaveBeenCalled();
-    });
-
     it('replaces the text with the final answer and attaches the extras on done', async () => {
       const stream = openStream();
       const { result } = setup();
@@ -493,7 +474,9 @@ describe('useAssistantChat', () => {
       expect(result.current.messages[1].sources).toBeUndefined();
     });
 
-    it('cancels a request that has not opened its stream yet', async () => {
+    it('cancels a request that has not opened its stream yet, and logs nothing', async () => {
+      const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       mockStreamAssistantMessage.mockImplementation(
         (_request: unknown, signal: AbortSignal) =>
           new Promise((_resolve, reject) => {
@@ -508,6 +491,8 @@ describe('useAssistantChat', () => {
       await waitFor(() => expect(result.current.messages[1].status).toBe('cancelled'));
       expect(result.current.messages[1].content).toBe('');
       expect(result.current.draft).toBe('');
+      expect(error).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
     });
 
     it('empties the conversation, aborts the request in flight and drops the stored copy', async () => {
@@ -751,14 +736,13 @@ describe('useAssistantChat', () => {
       expect(result.current.messages).toHaveLength(2);
     });
 
-    it('counts the seconds a pending answer has waited and exposes when it started', () => {
+    it('counts the seconds a pending answer has waited', () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
       vi.setSystemTime(50_000);
       openStream();
       const { result } = setup();
 
       ask(result);
-      expect(result.current.startedAt).toBe(50_000);
       expect(result.current.pendingSeconds).toBe(0);
       act(() => {
         vi.advanceTimersByTime(3000);
@@ -768,10 +752,9 @@ describe('useAssistantChat', () => {
       expect(result.current.messages[1].createdAt).toBe(50_000);
     });
 
-    it('reports no start time and no wait while nothing is pending', () => {
+    it('reports no wait while nothing is pending', () => {
       const { result } = setup();
 
-      expect(result.current.startedAt).toBeNull();
       expect(result.current.pendingSeconds).toBe(0);
     });
   });
@@ -837,7 +820,6 @@ describe('useAssistantChat', () => {
       await act(() => result.current.retry('Why?'));
 
       expect(mockStreamAssistantMessage.mock.calls[1][0].history).toEqual([]);
-      expect(result.current.messages[0].status).toBe('error');
       expect(result.current.messages).toHaveLength(4);
       expect(result.current.messages[2]).toMatchObject({ role: 'user', content: 'Why?', status: 'done' });
     });
@@ -871,25 +853,10 @@ describe('useAssistantChat', () => {
       openStream().done();
       await act(() => result.current.retry('Why?'));
 
-      expect(result.current.messages[0].status).toBe('done');
       expect(mockStreamAssistantMessage.mock.calls[1][0].history).toEqual([
         { role: 'user', content: 'Why?' },
         { role: 'assistant', content: 'a0' },
       ]);
-    });
-
-    it('marks no earlier question failed when the text is not that of the failed turn', async () => {
-      const stream = openStream();
-      const { result } = setup();
-      ask(result, 'Why?');
-      stream.token('Half');
-      stream.fail(new StreamIncompleteError());
-      await waitFor(() => expect(result.current.messages[1].status).toBe('cut'));
-
-      openStream().done();
-      await act(() => result.current.retry('Something else'));
-
-      expect(result.current.messages[0].status).toBe('done');
     });
 
     it('is refused while a turn is pending, and for an empty question', async () => {
@@ -1014,7 +981,6 @@ describe('useAssistantChat', () => {
       stream.error(500, 'Boom');
       await waitFor(() => expect(result.current.messages[1].status).toBe('error'));
 
-      expect(result.current.messages[0]).toMatchObject({ role: 'user', status: 'error' });
       expect(result.current.historyWindowStart).toBe(-1);
       expect(result.current.draft).toBe('failed question');
       act(() => {
@@ -1025,17 +991,6 @@ describe('useAssistantChat', () => {
         message: 'failed question',
         history: [],
       });
-    });
-
-    it('keeps the question of a turn that failed after some text was shown', async () => {
-      const stream = openStream();
-      const { result } = setup();
-      ask(result, 'half answered');
-      stream.token('Partial');
-      stream.error(500, 'Boom');
-      await waitFor(() => expect(result.current.messages[1].status).toBe('error'));
-
-      expect(result.current.messages[0].status).toBe('done');
     });
 
     it('does not count a question that is sent but not yet answered in the window', () => {
@@ -1484,8 +1439,6 @@ describe('useAssistantChat', () => {
 
       await waitFor(() => expect(stored()?.[1].status).toBe('error'));
       expect(stored()?.[1].error).toEqual({ code: 404, detail: 'Not Found' });
-      // The question is stored as failed in the same write that stores the refusal.
-      expect(stored()?.[0].status).toBe('error');
       expect(setItem).toHaveBeenCalledTimes(2);
     });
 

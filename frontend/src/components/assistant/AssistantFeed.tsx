@@ -84,8 +84,6 @@ export interface AssistantFeedProps {
   readonly mode: AssistantConfigResponse["mode"];
   /** Sends the given question again as a new turn. */
   readonly onRetry: (text: string) => void;
-  /** The conversation is about a project, not the general thread. */
-  readonly projectScoped: boolean;
   /** The project the conversation is about; null for the general thread. */
   readonly projectId: string | null;
 }
@@ -102,11 +100,11 @@ export function AssistantFeed({
   pendingSeconds,
   mode,
   onRetry,
-  projectScoped,
   projectId,
 }: AssistantFeedProps) {
   const { t } = useTranslation("assistant");
   const { openAssistant, closeAssistant } = useAssistantUI();
+  const projectScoped = Boolean(projectId);
   const scrollRef = useRef<HTMLDivElement>(null);
   const handleScroll = useStickToBottom(scrollRef, messages);
   const last = messages[messages.length - 1];

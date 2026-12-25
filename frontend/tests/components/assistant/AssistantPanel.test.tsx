@@ -44,7 +44,6 @@ function makeChat(overrides: Record<string, unknown> = {}) {
     clear: vi.fn(),
     isPending: false,
     pendingSeconds: 0,
-    startedAt: null,
     historyWindowStart: -1,
     ...overrides,
   };

@@ -38,7 +38,6 @@ function props(overrides: Partial<AssistantFeedProps> = {}): AssistantFeedProps 
     pendingSeconds: 0,
     mode: 'workflow',
     onRetry: vi.fn(),
-    projectScoped: true,
     projectId: 'p1',
     ...overrides,
   };
@@ -110,12 +109,12 @@ describe('AssistantFeed', () => {
 
     it('names two phases, not three, in a conversation that has no project to read', () => {
       const { rerender } = renderFeed({
-        messages: waiting, isPending: true, mode: 'hybrid', pendingSeconds: 4, projectScoped: false,
+        messages: waiting, isPending: true, mode: 'hybrid', pendingSeconds: 4, projectId: null,
       });
       expect(within(log()).getByText('Searching the documentation…')).toBeInTheDocument();
       expect(within(log()).queryByText('Reading the project…')).not.toBeInTheDocument();
 
-      rerender({ messages: waiting, isPending: true, mode: 'hybrid', pendingSeconds: 8, projectScoped: false });
+      rerender({ messages: waiting, isPending: true, mode: 'hybrid', pendingSeconds: 8, projectId: null });
 
       expect(within(log()).getByText('Writing the answer. This can take up to a minute.')).toBeInTheDocument();
     });
@@ -488,7 +487,7 @@ describe('AssistantFeed', () => {
     });
 
     it('is kept on a 404 outside a project', () => {
-      renderFeed({ messages: [user('Q?'), failure(404)], projectScoped: false, projectId: null });
+      renderFeed({ messages: [user('Q?'), failure(404)], projectId: null });
 
       expect(storedKeys()).toEqual(ALL_KEYS);
     });
@@ -549,7 +548,7 @@ describe('AssistantFeed', () => {
 
     it('reads a 404 outside a project as the assistant being unavailable and offers a retry', () => {
       const onRetry = vi.fn();
-      renderFeed({ messages: [user('Q?'), failure(404)], projectScoped: false, onRetry });
+      renderFeed({ messages: [user('Q?'), failure(404)], projectId: null, onRetry });
 
       expect(screen.getByText('The assistant is temporarily unavailable.')).toBeInTheDocument();
       expect(screen.queryByText('This project is not available.')).not.toBeInTheDocument();
