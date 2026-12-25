@@ -588,6 +588,12 @@ is shown as text, never run. An answer therefore cannot place a link or a script
 only links in an answer are its own `[n]` markers, when sources are on. Your own messages are shown
 as plain text.
 
+The panel marks the text of each answer for software that reads the page: schema.org microdata
+says that its digital source is trained algorithmic media, which means that a generative model
+wrote it. The API says the same in every complete answer, as `digital_source_type`. The mark is
+not part of the text, so text you copy out of the panel does not carry it. When you pass such text
+on, say yourself that an AI wrote it. No tool checks whether a text came from the assistant.
+
 ## Limits on use
 
 Any signed-in user can use the assistant. These limits keep one user, or a burst of users, from
