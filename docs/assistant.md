@@ -139,9 +139,12 @@ more complete. It only added claims that the passages do not support.
 
 No second model reorders the merged passages before the three are picked. One that does was
 measured: it improved the meaning search alone, barely changed the combined one, cost half a second
-to a second per question and has no host in the EU. Searching with a made-up answer in place of the
-question was measured too. It added nothing to the final setup and cost about two seconds per
-question.
+to a second per question and has no host in the EU.
+
+The question is not rewritten in any other way. A made-up answer in its place added nothing in
+either setup it was tried on and cost about two seconds per question. Paraphrases of the question
+searched beside it did not help either: the right passage was among the first five for 80% of 15
+development questions, against 87% for the question alone. The translation gave 93%.
 
 The search uses your latest message on its own. A follow-up such as "and why is that?" is searched
 as it stands, without the earlier turns, which is a known limit.

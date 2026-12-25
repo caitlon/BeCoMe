@@ -367,7 +367,7 @@ def _parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--query-transform",
-        choices=["none", "translate_en", "multi_query", "hyde"],
+        choices=["none", "translate_en"],
         dest="query_transform",
         help="Query transform to apply before retrieval (default: the assistant's own)",
     )
