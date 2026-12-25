@@ -88,10 +88,24 @@ describe('the unsent text', () => {
     expect(chat.current.draft).toBe('the same question');
   });
 
-  it('of the general window stays when there is nothing to take along', () => {
+  it('of a question that fails after the person has gone elsewhere does not follow them', async () => {
+    const { chat, goTo, type } = openAt('p1');
+    let refuse = (_error: Error) => {};
+    mockStreamAssistantMessage.mockReturnValueOnce(new Promise((_resolve, reject) => (refuse = reject)));
+    type('project secret');
+    act(() => void chat.current.sendMessage());
+
+    goTo(null);
+    await act(async () => refuse(new Error('refused')));
+
+    expect(chat.current.draft).toBe('');
+  });
+
+  it.each(['', ' \n '])('of the general window stays when there is only "%s" to take along', (nothing) => {
     const { chat, goTo, type } = openAt(null);
     type('typed there before');
     goTo('p1');
+    type(nothing);
 
     act(() => chat.current.takeDraftToGeneral());
     goTo(null);

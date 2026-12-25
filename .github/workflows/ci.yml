@@ -485,9 +485,9 @@ jobs:
           - name: chromium-assistant
             projects: --project=chromium e2e/assistant-
             # The least number of tests this shard must run, none of them skipped (the check
-            # step below). 15 is what the two assistant specs hold in chromium today: raise it
+            # step below). 16 is what the two assistant specs hold in chromium today: raise it
             # when tests are added there.
-            min_tests: 15
+            min_tests: 16
     needs: lint
     env:
       # An account is unusable until its emailed link is redeemed, so the suite has to

@@ -386,7 +386,7 @@ export function useAssistantChat({
   const takeDraftToGeneral = useCallback(() => {
     const generalKey = storageKeyFor(userId, null);
     setDrafts((prev) => {
-      const text = prev[storageKey];
+      const text = prev[storageKey]?.trim();
       return text ? { ...prev, [storageKey]: "", [generalKey]: text } : prev;
     });
   }, [userId, storageKey]);

@@ -213,6 +213,8 @@ test.describe('Assistant panel', () => {
     await dialog.getByRole('button', { name: 'Close' }).click();
 
     await page.getByRole('navigation').getByRole('link', { name: 'Docs' }).click();
+    // The header is there on every page, and its button opens the panel for the page on the screen.
+    await expect(page.getByRole('heading', { level: 1, name: 'Documentation' })).toBeVisible();
     await page.getByRole('button', { name: 'Assistant' }).first().click();
     await expect(dialog).toHaveAccessibleDescription('Method and app');
     await expect(box(page)).toHaveValue('');
@@ -221,6 +223,7 @@ test.describe('Assistant panel', () => {
     await dialog.getByRole('button', { name: 'Close' }).click();
 
     await page.goBack();
+    await expect(page.getByRole('heading', { level: 1, name: 'Flood prevention' })).toBeVisible();
     await page.getByRole('button', { name: 'Assistant' }).first().click();
     await expect(dialog).toHaveAccessibleDescription('Project “Flood prevention”');
     await expect(box(page)).toHaveValue('typed in the project');
