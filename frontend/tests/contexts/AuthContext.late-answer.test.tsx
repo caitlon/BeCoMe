@@ -1,13 +1,10 @@
-import { ReactNode } from 'react'
-import { renderHook, act, waitFor } from '@testing-library/react'
+import { act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { I18nextProvider } from 'react-i18next'
-import { AuthProvider, useAuth } from '@/contexts/AuthContext'
+import { useAuth } from '@/contexts/AuthContext'
 import { api } from '@/lib/api'
-import i18n from '@/i18n'
 import type { User } from '@/types/api'
 import { createUser } from '@tests/factories/user'
+import { AUTH_CHANNEL, mountTab } from '@tests/support/auth-tab'
 import { deferred } from '@tests/support/deferred'
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel'
 
@@ -35,18 +32,6 @@ describe('AuthContext and an answer of the session before', () => {
     vi.unstubAllGlobals()
   })
 
-  function mountTab() {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={queryClient}>
-        <I18nextProvider i18n={i18n}>
-          <AuthProvider>{children}</AuthProvider>
-        </I18nextProvider>
-      </QueryClientProvider>
-    )
-    return renderHook(() => useAuth(), { wrapper })
-  }
-
   async function tokenOfNextProfileSave(user: User): Promise<string | undefined> {
     send.mockResolvedValueOnce(answerFor(user, ''))
     await api.updateCurrentUser({ first_name: 'New' })
@@ -58,7 +43,7 @@ describe('AuthContext and an answer of the session before', () => {
   it('saves with the token of the account that signed in, when the old check answers last', async () => {
     const oldProbe = deferred<Response>()
     send.mockReturnValueOnce(oldProbe.promise)
-    const { result } = mountTab()
+    const { result } = mountTab(useAuth)
     send
       .mockResolvedValueOnce(answerFor({ access_token: 't', token_type: 'bearer', user: accountB }, 'token-b'))
       .mockResolvedValueOnce(answerFor(accountB, 'token-b'))
@@ -72,13 +57,13 @@ describe('AuthContext and an answer of the session before', () => {
 
   it('saves with the token of the account that signed in in another tab', async () => {
     send.mockResolvedValueOnce(answerFor(accountA, 'token-a'))
-    const { result } = mountTab()
+    const { result } = mountTab(useAuth)
     await waitFor(() => expect(result.current.user?.id).toBe('a'))
     const oldProbe = deferred<Response>()
     send.mockReturnValueOnce(oldProbe.promise).mockResolvedValueOnce(answerFor(accountB, 'token-b'))
     act(() => void result.current.refreshUser())
 
-    await act(async () => new FakeBroadcastChannel('become-auth').postMessage({ type: 'signed-in' }))
+    await act(async () => new FakeBroadcastChannel(AUTH_CHANNEL).postMessage({ type: 'signed-in' }))
     await waitFor(() => expect(result.current.user?.id).toBe('b'))
     await act(async () => oldProbe.resolve(answerFor(accountA, 'token-a')))
 
@@ -88,13 +73,13 @@ describe('AuthContext and an answer of the session before', () => {
 
   it('keeps its token when the old check answers after a sign-out in another tab', async () => {
     send.mockResolvedValueOnce(answerFor(accountA, 'token-a'))
-    const { result } = mountTab()
+    const { result } = mountTab(useAuth)
     await waitFor(() => expect(result.current.user?.id).toBe('a'))
     const oldProbe = deferred<Response>()
     send.mockReturnValueOnce(oldProbe.promise)
     act(() => void result.current.refreshUser())
 
-    await act(async () => new FakeBroadcastChannel('become-auth').postMessage({ type: 'signed-out' }))
+    await act(async () => new FakeBroadcastChannel(AUTH_CHANNEL).postMessage({ type: 'signed-out' }))
     await act(async () => oldProbe.resolve(answerFor(accountA, 'token-late')))
 
     expect(result.current.status).toBe('unauthenticated')
