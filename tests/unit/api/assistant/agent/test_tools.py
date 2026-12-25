@@ -963,6 +963,24 @@ class TestRenderOpinions:
             f"- E{i:02d}" for i in [*range(25), *range(35, 60)]
         ]
 
+    def test_says_how_all_the_opinions_lie_when_it_knows_the_scale(self):
+        """
+        GIVEN sixty opinions in two groups whose border is in the rows left out
+        WHEN they are rendered with the width of the scale
+        THEN the line under the count describes all sixty, and without the width it is absent
+        """
+        opinions = [_at(f"E{i:02d}", i / 10) for i in range(30)]
+        opinions += [_at(f"E{i:02d}", 60 + i / 10) for i in range(30, 60)]
+
+        lines = render_opinions(opinions, 100.0).splitlines()
+
+        assert lines[3:5] == [
+            "Number of opinions: 60",
+            "The opinions fall into 2 groups: 30 from 0.00 to 2.90 and 30 from 63.00 to 65.90. "
+            "The gap between them is 60.10.",
+        ]
+        assert [*lines[:4], *lines[5:]] == render_opinions(opinions).splitlines()
+
     def test_cuts_a_name_to_sixty_characters(self):
         """
         GIVEN an opinion with a very long name
@@ -1228,6 +1246,19 @@ class TestOpinionValues:
 
         assert values == ["2", *["37.00", "42.00", "47.00", "42.00"] * 2]
         assert all(value in render_opinions(opinions) for value in values)
+
+    def test_lists_the_numbers_of_the_line_on_the_spread(self):
+        """
+        GIVEN two opinions and the width of the scale
+        WHEN the values are listed
+        THEN the distance and its share stand after the count
+        """
+        opinions = [_at("Low", 20.0), _at("High", 50.0)]
+
+        values = opinion_values(opinions, 200.0)
+
+        assert values == ["2", "30.00", "15.00", *["20.00"] * 4, *["50.00"] * 4]
+        assert all(value in render_opinions(opinions, 200.0) for value in values)
 
     def test_an_empty_list_has_a_count_of_zero(self):
         """

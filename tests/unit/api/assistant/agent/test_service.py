@@ -414,7 +414,8 @@ class TestWorkflowMode:
         """
         GIVEN a named project whose opinions come with the higher one first
         WHEN a workflow turn is answered
-        THEN the block, the numbers and the names all go from the lowest up
+        THEN the block, the numbers and the names all go from the lowest up, and the block
+             says how far apart the opinions are on the scale of the project
         """
         model = _model(_say())
         low = _opinion()
@@ -423,10 +424,11 @@ class TestWorkflowMode:
 
         await AssistantService(_settings(), model).answer(_request(), ctx)
 
-        block = render_opinions([low, high])
+        block, values = render_opinions([low, high], 100.0), opinion_values([low, high], 100.0)
+        assert "The two opinions are 48.00 apart, which is 48.00 % of the scale width." in block
         assert block in _shown(model)[1][0].content
         assert block in ctx.tool_outputs
-        assert ctx.data_values[-len(opinion_values([low, high])) :] == opinion_values([low, high])
+        assert ctx.data_values[-len(values) :] == values
         assert ctx.expert_name_copies == ["Jana Novakova", "Karel Dvorak"]
 
     async def test_a_reply_may_repeat_only_the_names_of_the_rows_shown(self):

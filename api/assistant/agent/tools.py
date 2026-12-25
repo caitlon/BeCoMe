@@ -38,6 +38,7 @@ from langchain.tools import ToolRuntime, tool
 from langchain_core.tools import BaseTool
 
 from api.assistant.agent.context import AssistantContext
+from api.assistant.agent.opinion_spread import describe_spread
 from api.assistant.agent.prompt import (
     LABEL_LIMIT,
     PROJECT_DATA_TAG,
@@ -87,7 +88,7 @@ _GET_PROJECT_DESCRIPTION = (
 )
 _GET_PROJECT_RESULT_DESCRIPTION = (
     "Get the calculated result of one of the user's projects: the best compromise, the "
-    "mean, the median, the maximum error and the agreement level. Argument project_id: "
+    "mean, the median, the maximum error and the confidence level. Argument project_id: "
     "the project's id, from the project list or the current project."
 )
 _GET_PROJECT_OPINIONS_DESCRIPTION = (
@@ -260,16 +261,31 @@ def _opinion_head(opinion: OpinionView) -> str:
     return f"{name} ({position})" if position else name
 
 
-def render_opinions(opinions: Sequence[OpinionView]) -> str:
+def _spread(opinions: Sequence[OpinionView], scale_width: float | None) -> tuple[str, list[str]]:
+    """Describe how all the opinions lie on the scale, the ones left out of the rows too.
+
+    :param opinions: The project's opinions, sorted by centroid.
+    :param scale_width: The width of the project's scale, or None when it is not known.
+    :return: What :func:`~api.assistant.agent.opinion_spread.describe_spread` returns, and
+        an empty text with no numbers without a width.
+    """
+    if not scale_width:
+        return "", []
+    return describe_spread([opinion.centroid for opinion in opinions], scale_width)
+
+
+def render_opinions(opinions: Sequence[OpinionView], scale_width: float | None = None) -> str:
     """Render a project's expert opinions as a data block.
 
-    The block says the order of the rows, then has a count line and the rows. Of more than
-    50 opinions only the 25 lowest and the 25 highest are rows, and a sentence above the
-    count line says how many are left out. A row is the expert's name, the position in
-    parentheses when there is one, and the four numbers.
+    The block says the order of the rows, then has a count line, a line on how the opinions
+    lie on the scale, and the rows. Of more than 50 opinions only the 25 lowest and the 25
+    highest are rows, and a sentence above the count line says how many are left out. A row
+    is the expert's name, the position in parentheses when there is one, and the four numbers.
 
     :param opinions: The project's opinions, which the caller passes sorted by
         :func:`sort_opinions_by_centroid`.
+    :param scale_width: The width of the project's scale. Without it the block leaves out how
+        the opinions lie on the scale.
     :return: The block.
     """
     lines = [_OPINIONS_ORDER]
@@ -279,6 +295,9 @@ def render_opinions(opinions: Sequence[OpinionView]) -> str:
             f"are the highest. Left out between them: {len(opinions) - _MAX_OPINIONS}."
         )
     lines.append(f"{_OPINION_COUNT_PREFIX}{len(opinions)}")
+    spread, _ = _spread(opinions, scale_width)
+    if spread:
+        lines.append(spread)
     for opinion in _shown_opinions(opinions):
         values = _OPINION_VALUES_TEMPLATE.format(
             format_number(opinion.lower_bound),
@@ -290,15 +309,18 @@ def render_opinions(opinions: Sequence[OpinionView]) -> str:
     return _block(lines)
 
 
-def opinion_values(opinions: Sequence[OpinionView]) -> list[str]:
+def opinion_values(opinions: Sequence[OpinionView], scale_width: float | None = None) -> list[str]:
     """List the numbers of an opinions list, as :func:`render_opinions` writes them.
 
     :param opinions: The project's opinions, sorted as for :func:`render_opinions`.
-    :return: The count, the four numbers of each opinion the block shows and, when the
-        block says it leaves some out, how many it shows at each end and how many are left
-        out; never a name or a position. The names go through :func:`opinion_copies`.
+    :param scale_width: The width of the project's scale, as the block got it.
+    :return: The count, the numbers of the line on how the opinions lie on the scale, the
+        four numbers of each opinion the block shows and, when the block says it leaves some
+        out, how many it shows at each end and how many are left out; never a name or a
+        position. The names go through :func:`opinion_copies`.
     """
-    values = [str(len(opinions))]
+    _, spread_values = _spread(opinions, scale_width)
+    values = [str(len(opinions)), *spread_values]
     for opinion in _shown_opinions(opinions):
         values += [
             format_number(number)
