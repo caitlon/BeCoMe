@@ -1561,51 +1561,6 @@ class TestStream:
             _run(client, fixtures, question, output, stream=False)
         assert len(_rows(output)) == 1
 
-    def test_rows_from_before_the_stream_existed_count_as_chat(
-        self, assistant_settings, client, tmp_path
-    ):
-        """
-        GIVEN a row of the arm written before rows had a transport field
-        WHEN the arm is resumed over /chat, and then over the stream route
-        THEN the first run is accepted and the second is refused
-        """
-        # GIVEN
-        fixtures = _setup(client, _scripted("One.", "Two."))
-        output = tmp_path / "out.jsonl"
-        _run(client, fixtures, [{"id": "q1", "question": "One?"}], output)
-        legacy = {key: value for key, value in _rows(output)[0].items() if key != "transport"}
-        output.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
-        second = [{"id": "q2", "question": "Two?"}]
-
-        # WHEN / THEN
-        with pytest.raises(ea.RunRefusedError, match="transport"):
-            _run(client, fixtures, second, output, stream=True)
-        assert _run(client, fixtures, second, output)["rows"] == 1
-
-    def test_rows_from_before_the_providers_existed_count_as_local(
-        self, assistant_settings, client, tmp_path
-    ):
-        """
-        GIVEN a row of the arm written before rows recorded a provider per role
-        WHEN the arm is resumed with every role local
-        THEN the run is accepted and appends its row
-        """
-        # GIVEN
-        fixtures = _setup(client, _scripted("One.", "Two."))
-        output = tmp_path / "out.jsonl"
-        _run(client, fixtures, [{"id": "q1", "question": "One?"}], output)
-        providers = {"answer_provider", "query_provider", "embedding_provider"}
-        legacy = {k: v for k, v in _rows(output)[0].items() if k not in providers}
-        output.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
-
-        # WHEN
-        result = _run(client, fixtures, [{"id": "q2", "question": "Two?"}], output)
-
-        # THEN
-        assert result["rows"] == 1
-        for provider in sorted(providers):
-            assert {row[provider] for row in _rows(output)[1:]} == {"local"}
-
 
 class TestProvenance:
     """Rows of one arm must come from one configuration."""
@@ -1663,6 +1618,27 @@ class TestProvenance:
         # WHEN / THEN
         with pytest.raises(ea.RunRefusedError, match=field):
             _run(client, fixtures, question, output)
+        assert len(_rows(output)) == 1
+
+    @pytest.mark.parametrize("field", ["transport", "app_version"])
+    def test_a_row_without_a_provenance_field_is_refused(
+        self, field, assistant_settings, client, tmp_path
+    ):
+        """
+        GIVEN a row of this arm that lacks a provenance field, the current value set or null
+        WHEN the arm is run again
+        THEN the run is refused naming that field, and nothing is appended
+        """
+        # GIVEN
+        fixtures = _setup(client, _scripted("One.", "Two."))
+        output = tmp_path / "out.jsonl"
+        _run(client, fixtures, [{"id": "q1", "question": "One?"}], output)
+        row = {key: value for key, value in _rows(output)[0].items() if key != field}
+        output.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+        # WHEN / THEN
+        with pytest.raises(ea.RunRefusedError, match=field):
+            _run(client, fixtures, [{"id": "q2", "question": "Two?"}], output)
         assert len(_rows(output)) == 1
 
     def test_the_recorded_retrieval_settings_are_what_deps_builds(self, monkeypatch):
@@ -1914,7 +1890,7 @@ class TestInputErrors:
 
         # THEN
         assert again["rows"] == 0
-        assert len(ea._read_rows(output)) == 1
+        assert len(ea.read_rows(output)) == 1
 
     def test_a_line_separator_inside_a_question_does_not_split_the_record(self, tmp_path):
         """

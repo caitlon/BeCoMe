@@ -488,7 +488,7 @@ class TestMain:
             "make_chat_model": MagicMock(),
             "DocsRetriever": retriever_class,
             "_title_to_path": MagicMock(return_value={}),
-            "_fetch_collection_row": AsyncMock(return_value=("v1", "c1")),
+            "collection_versions": MagicMock(return_value=("v1", "c1")),
             "_evaluate": AsyncMock(return_value=metrics),
         }.items():
             monkeypatch.setattr(ev, name, stand_in)

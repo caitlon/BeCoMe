@@ -22,6 +22,7 @@ from api.assistant.rag.models import make_embeddings
 from api.assistant.rag.screening import FlaggedChunk, screen_chunks
 from api.assistant.rag.store import (
     create_collection,
+    libpq_dsn,
     make_engine,
     open_store,
     staging_table,
@@ -153,8 +154,7 @@ async def _publish_collection(
     :param corpus_version: git_version() of the private corpus repository, or None
         when there is no local layer or it is not a repository.
     """
-    dsn = vector_db_url.replace("postgresql+psycopg://", "postgresql://")
-    async with await psycopg.AsyncConnection.connect(dsn) as conn:
+    async with await psycopg.AsyncConnection.connect(libpq_dsn(vector_db_url)) as conn:
         await swap_in_staging(conn, spec.name)
         await conn.execute(
             """

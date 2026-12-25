@@ -34,9 +34,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import psycopg
-from psycopg.errors import UndefinedTable
-
 from api.assistant.errors import MissingFileError, SetupError
 from api.assistant.rag.corpus import build_manifest
 from api.assistant.rag.models import make_chat_model, make_embeddings
@@ -46,9 +43,10 @@ from api.assistant.rag.retrieval import (
     RetrievedChunk,
     retrieval_config,
 )
-from api.assistant.rag.store import make_engine, open_store
+from api.assistant.rag.store import collection_versions, make_engine, open_store
 from api.config import Settings, get_settings
 from api.error_hooks import install_process_hooks
+from scripts.assistant.eval_rows import JsonLineError, read_jsonl
 
 
 def _title_to_path(repo_root: Path) -> dict[str, str]:
@@ -88,19 +86,13 @@ def _load_golden_set(path: Path) -> list[dict[str, Any]]:
         the number of the line only.
     """
     try:
-        lines = path.read_text(encoding="utf-8").splitlines()
+        return [entry for _, entry in read_jsonl(path)]
     except FileNotFoundError:
         raise MissingFileError(f"golden set not found: {path}") from None
     except IsADirectoryError:
         raise SetupError(f"golden set is a folder, not a file: {path}") from None
-    entries = []
-    for number, line in enumerate(lines, start=1):
-        if line.strip():
-            try:
-                entries.append(json.loads(line))
-            except json.JSONDecodeError:
-                raise SetupError(f"line {number} of {path} is not valid JSON") from None
-    return entries
+    except JsonLineError as exc:
+        raise SetupError(str(exc)) from None
 
 
 def _dcg(relevances: list[int]) -> float:
@@ -197,40 +189,12 @@ async def _evaluate(
     }
 
 
-async def _fetch_collection_row(
-    vector_db_url: str, name: str
-) -> tuple[str | None, str | None] | None:
-    """Read one collection's app/corpus version from the assistant_collections registry.
-
-    Uses its own connection, the same pattern pipeline.py's _publish_collection uses,
-    rather than the langchain PGEngine pool: assistant_collections is a plain table the
-    ingest pipeline manages directly, outside langchain-postgres.
-
-    :param vector_db_url: Settings.assistant_vector_db_url.
-    :param name: The collection's table name (assistant_collections.name).
-    :return: (app_version, corpus_version) for that collection, or None when there is
-        no registry row for it - either the table has never been created (nothing has
-        been ingested anywhere yet), or this particular collection was never recorded.
-    """
-    dsn = vector_db_url.replace("postgresql+psycopg://", "postgresql://")
-    async with await psycopg.AsyncConnection.connect(dsn) as conn:
-        try:
-            cursor = await conn.execute(
-                "SELECT app_version, corpus_version FROM assistant_collections WHERE name = %s",
-                (name,),
-            )
-        except UndefinedTable:
-            return None
-        row = await cursor.fetchone()
-    return (row[0], row[1]) if row is not None else None
-
-
 def _require_collection_versions(
     row: tuple[str | None, str | None] | None, name: str
 ) -> tuple[str | None, str | None]:
     """Fail loudly on a missing registry row, instead of writing an untraceable report.
 
-    :param row: _fetch_collection_row()'s result.
+    :param row: collection_versions()'s result.
     :param name: The collection name, for the error message.
     :return: row, unwrapped.
     :raises SetupError: If row is None - a report with no app_version or corpus_version
@@ -256,7 +220,7 @@ def _finalize_report(
 ) -> dict[str, Any]:
     """Attach the collection, its registry versions, and the retrieval settings used.
 
-    Kept pure and separate from _fetch_collection_row, so the report shape (what every
+    Kept pure and separate from the registry read, so the report shape (what every
     measured number must carry, per the plan's global constraint) is unit-testable
     without a database connection. Recording the retrieval settings next to the
     versions lets two reports of the same collection, measured under different
@@ -397,7 +361,9 @@ async def _main() -> None:
     engine = make_engine(settings.assistant_vector_db_url)
     try:
         store = open_store(engine, table=args.collection, embeddings=embeddings)
-        row = await _fetch_collection_row(settings.assistant_vector_db_url, args.collection)
+        row = await asyncio.to_thread(
+            collection_versions, settings.assistant_vector_db_url, args.collection
+        )
         app_version, corpus_version = _require_collection_versions(row, args.collection)
         retriever = DocsRetriever(store=store, config=_scoring_config(config), llm=llm)
         metrics = await _evaluate(entries, retriever, title_to_path)

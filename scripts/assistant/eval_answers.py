@@ -55,10 +55,12 @@ from api.assistant.agent.prompt import SYSTEM_PROMPT
 from api.assistant.agent.tracing import shutdown_tracing, tracing_scope
 from api.assistant.rag.pipeline import git_version
 from api.assistant.rag.retrieval import retrieval_config
+from api.assistant.rag.store import collection_versions
 from api.auth.jwt import create_access_token
 from api.config import Settings, get_settings
 from api.main import create_app
 from api.middleware import rate_limit
+from scripts.assistant.eval_rows import RunRefusedError, latest_rows, read_jsonl, read_rows
 
 CHAT = "/api/v1/assistant/chat"
 STREAM = "/api/v1/assistant/chat/stream"
@@ -103,18 +105,6 @@ _PROVENANCE_FIELDS = (
     "query_provider",
     "embedding_provider",
 )
-# What a row written before the field existed is taken to hold: only /chat existed, and
-# every model role ran on a local server.
-_PROVENANCE_DEFAULTS = {
-    "transport": "chat",
-    "answer_provider": "local",
-    "query_provider": "local",
-    "embedding_provider": "local",
-}
-
-
-class RunRefusedError(Exception):
-    """The run must not start; the message says why."""
 
 
 def _starts_per_window() -> int:
@@ -217,12 +207,11 @@ def _load_questions(path: Path, project_keys: set[str]) -> list[dict[str, Any]]:
         and ``project`` (a fixtures key).
     :param project_keys: The keys the fixtures define.
     :return: The records, in file order.
-    :raises ValueError: If a record is not a JSON object, lacks an id or a question, or names
-        an unknown project key. The message names the line and the key, never the question.
+    :raises ValueError: If a line is not valid JSON, or a record is not a JSON object, lacks an
+        id or a question, or names an unknown project key. The message names the line or the
+        record and the key, never the question.
     """
-    records = [
-        json.loads(line) for line in path.read_text(encoding="utf-8").split("\n") if line.strip()
-    ]
+    records = [record for _, record in read_jsonl(path)]
     for number, record in enumerate(records, start=1):
         if not isinstance(record, dict):
             raise ValueError(f"question record {number} is not a JSON object")
@@ -232,61 +221,6 @@ def _load_questions(path: Path, project_keys: set[str]) -> list[dict[str, Any]]:
         if key is not None and key not in project_keys:
             raise ValueError(f"question record {number} names the unknown project {key!r}")
     return records
-
-
-def _row_problem(row: Any) -> str | None:
-    """Say why a decoded output line is not an eval row, or None when it is.
-
-    :param row: One decoded JSON line.
-    :return: The failed condition, such as ``no status``, or None.
-    """
-    if not isinstance(row, dict):
-        return "not a JSON object"
-    for field in ("id", "arm", "status"):
-        if field not in row:
-            return f"no {field}"
-        if not isinstance(row[field], str):
-            return f"{field} is not a string"
-    return None
-
-
-def _read_rows(path: Path) -> list[dict[str, Any]]:
-    """Read every row of an output file, oldest first.
-
-    :param path: The output JSONL; it may not exist yet.
-    :return: The rows, or an empty list.
-    :raises RunRefusedError: If a line is not valid JSON, for instance a last line cut short
-        by a crash, or is JSON but not an object whose ``id``, ``arm`` and ``status`` are
-        strings; the message names the line and the failed condition.
-    """
-    if not path.exists():
-        return []
-    rows = []
-    # Split on "\n" alone: str.splitlines also breaks at U+2028, U+2029 and U+0085, which an
-    # answer may hold unescaped, since rows are written with ensure_ascii=False.
-    for number, line in enumerate(path.read_text(encoding="utf-8").split("\n"), start=1):
-        if not line.strip():
-            continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            raise RunRefusedError(f"{path}: line {number} is not valid JSON") from None
-        reason = _row_problem(row)
-        if reason is not None:
-            raise RunRefusedError(f"{path}: line {number} is not an eval row: {reason}")
-        rows.append(row)
-    return rows
-
-
-def latest_rows(path: Path) -> dict[tuple[str, str], dict[str, Any]]:
-    """Return the winning row per ``(id, arm)``: the last one written.
-
-    A failed turn that was asked again with ``--retry-failed`` has two rows; the later wins.
-
-    :param path: The output JSONL; it may not exist yet.
-    :return: ``{(id, arm): row}``.
-    """
-    return {(row["id"], row["arm"]): row for row in _read_rows(path)}
 
 
 def _stop_reason(status: str, consecutive: int) -> str | None:
@@ -320,7 +254,7 @@ def _provenance_problem(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str
     differing = [
         field
         for field in _PROVENANCE_FIELDS
-        if any(row.get(field, _PROVENANCE_DEFAULTS.get(field)) != meta[field] for row in same_arm)
+        if any(field not in row or row[field] != meta[field] for row in same_arm)
     ]
     if not differing:
         return None
@@ -359,16 +293,10 @@ def _collection_versions(settings: Settings) -> tuple[str | None, str | None]:
     url = settings.assistant_vector_db_url
     if not url:
         return None, None
-    dsn = url.replace("postgresql+psycopg://", "postgresql://")
     try:
-        with psycopg.connect(dsn, connect_timeout=5) as conn:
-            row = conn.execute(
-                "SELECT app_version, corpus_version FROM assistant_collections WHERE name = %s",
-                (settings.assistant_collection,),
-            ).fetchone()
+        return collection_versions(url, settings.assistant_collection) or (None, None)
     except psycopg.Error:
         return None, None
-    return (row[0], row[1]) if row is not None else (None, None)
 
 
 def _endpoint(base_url: str) -> str:
@@ -586,7 +514,7 @@ async def run_eval(
         "query_provider": settings.assistant_llm_provider,
         "embedding_provider": settings.assistant_embedding_provider,
     }
-    problem = _provenance_problem(_read_rows(output), meta)
+    problem = _provenance_problem(read_rows(output), meta)
     if problem is not None:
         raise RunRefusedError(problem)
     done = {

@@ -167,8 +167,9 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    turn like any other, so three in a row still stop the run.
    The transport (`stream` or `chat`) is a row's `transport` field and a provenance field, so
    a file already holding rows of an arm over one transport refuses the other under that arm;
-   rows written before the field existed count as `chat`. The runner prints
-   `transport: stream` or `transport: chat` on stderr at the start, next to the pacing line.
+   a row that lacks a provenance field differs in it, so a run over its arm is refused. The
+   runner prints `transport: stream` or `transport: chat` on stderr at the start, next to the
+   pacing line.
    The pacing, the retry rules and the stop rules are the same for both.
 
    ```bash
@@ -187,9 +188,9 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    does an output path that is the answers file, the questions file or the other output, and a
    question record with a field of the wrong type. No model runs and the grader reads no
    setting: the grades are checks on the text and on the row's own fields, so a rerun repeats
-   them. It reads the rows through the runner's `latest_rows`, so it needs the environment the
-   runner needs to import. A row whose turn failed is graded `completed: false` with null
-   checks. The checks are:
+   them. It reads the rows with the runner's own `latest_rows`, from
+   `scripts/assistant/eval_rows.py`. A row whose turn failed is graded `completed: false` with
+   null checks. The checks are:
 
    - the answer's language against the question's (null when the answer is too short or has no
      function word to decide, which the summary counts as `lang_unknown`);
