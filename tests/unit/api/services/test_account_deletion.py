@@ -277,10 +277,10 @@ class TestDeletion:
         ]
         assert [c[0] for c in calls.mock_calls if c[0] in expected] == expected
 
-    @pytest.mark.parametrize("failing", ["recalculation", "flush"])
+    @pytest.mark.parametrize("failing", ["lock", "recalculation", "flush"])
     def test_a_failure_before_the_commit_rolls_back(self, failing):
         """
-        GIVEN a recalculation or a flush that fails
+        GIVEN a lock, a recalculation or a flush that fails
         WHEN the account is deleted
         THEN the error comes out with the transaction rolled back and nothing committed
         """
@@ -292,6 +292,8 @@ class TestDeletion:
         )
         if failing == "flush":
             session.flush.side_effect = RuntimeError("boom")
+        if failing == "lock":
+            session.exec.side_effect = RuntimeError("boom")
 
         # WHEN / THEN
         with patch(_CALCULATION) as calculation_class:

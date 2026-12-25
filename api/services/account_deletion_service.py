@@ -63,8 +63,7 @@ class AccountDeletionService(BaseService):
 
         The log records are written after the commit, the connection goes back to the pool
         and the cached snapshot of the account is dropped. Stored files and tokens are the
-        caller's, this method changes only the database. An account that is already gone
-        ends the call.
+        caller's. An account that is already gone ends the call.
 
         :param user_id: Account to delete
         :param dispositions: One for each project the account owns
