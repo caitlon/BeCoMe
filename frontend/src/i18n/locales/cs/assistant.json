@@ -78,6 +78,7 @@
       "unavailableHint": "Model neodpovídá.",
       "busy": "Asistent je právě vytížený.",
       "busyHint": "Další otázku teď nemůže přijmout. Zkuste to znovu později.",
+      "busyHintMinutes": "Další otázku teď nemůže přijmout. Zkuste to znovu za {{minutes}} min.",
       "notFound": "Tento projekt není dostupný.",
       "notFoundHint": "Mohl být smazán nebo už nejste jeho členem.",
       "generic": "Něco se pokazilo. Zkuste to prosím znovu.",

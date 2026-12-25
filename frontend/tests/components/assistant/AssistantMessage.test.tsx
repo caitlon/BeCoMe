@@ -467,6 +467,23 @@ describe('AssistantMessage', () => {
     });
 
     it.each([
+      ['en', 60, 'It cannot take another question right now. Try again later.'],
+      ['en', 61, 'It cannot take another question right now. Try again in 2 min.'],
+      ['en', Number.POSITIVE_INFINITY, 'It cannot take another question right now. Try again later.'],
+      ['cs', 3600, 'Další otázku teď nemůže přijmout. Zkuste to znovu za 60 min.'],
+    ])('names the minutes of a busy wait only when it is longer than one (%s, %s s)', async (lang, retryAfter, hint) => {
+      await i18n.changeLanguage(lang);
+
+      renderMessage({
+        status: 'error',
+        content: '',
+        error: { code: 503, detail: DETAIL, reason: 'assistant_busy', retryAfter },
+      });
+
+      expect(screen.getByText(hint)).toBeInTheDocument();
+    });
+
+    it.each([
       ['en', 'The assistant is temporarily unavailable.', 'The model is not responding.'],
       ['cs', 'Asistent je dočasně nedostupný.', 'Model neodpovídá.'],
     ])('keeps the unavailable texts for a 503 with no reason (%s)', async (lang, title, hint) => {

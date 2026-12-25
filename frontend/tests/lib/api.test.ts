@@ -2044,6 +2044,20 @@ describe('ApiClient', () => {
       expect(error).toMatchObject({ retryAfter: 30 });
     });
 
+    it('throws a ServerError carrying Retry-After for a busy 503 before the stream starts', async () => {
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        status: 503,
+        headers: new Headers({ 'Retry-After': '5' }),
+        json: () => Promise.resolve({ detail: 'busy', code: 'assistant_busy' }),
+      });
+
+      const { ServerError } = await import('@/lib/errors');
+      const error: unknown = await api.requestStream('/some/stream', { method: 'POST' }).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(ServerError);
+      expect(error).toMatchObject({ status: 503, code: 'assistant_busy', retryAfter: 5 });
+    });
+
     it('throws a ServerError for a 503 and an HttpError for a 404 before the stream starts', async () => {
       mockFetch
         .mockResolvedValueOnce({ ok: false, status: 503, json: () => Promise.resolve({ detail: 'down' }) })

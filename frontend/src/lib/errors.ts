@@ -110,7 +110,12 @@ export class RateLimitError extends HttpError {
 }
 
 export class ServerError extends HttpError {
-  constructor(message = 'Server error', status = 500, code?: string) {
+  constructor(
+    message = 'Server error',
+    status = 500,
+    code?: string,
+    public readonly retryAfter?: number
+  ) {
     super(message, status, code);
   }
 }
