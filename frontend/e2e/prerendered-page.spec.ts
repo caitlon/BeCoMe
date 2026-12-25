@@ -66,8 +66,6 @@ async function openPage(page: Page, address: string, language: 'en' | 'cs' = 'en
     // An entrance can be over by the next frame of a busy machine, so its start is taken from here.
     window.headingsAdded = [];
     new MutationObserver((changes) => {
-      // The HTML of the page itself, whose styles are not there yet.
-      if (document.readyState === 'loading') return;
       for (const added of changes.flatMap((change) => [...change.addedNodes])) {
         const heading = added instanceof Element && (added.matches('h1') ? added : added.querySelector('h1'));
         if (heading) window.headingsAdded.push({ text: heading.textContent ?? '', opacity: opacityOf(heading) });
@@ -80,7 +78,9 @@ async function openPage(page: Page, address: string, language: 'en' | 'cs' = 'en
 
 const hydrated = (page: Page) =>
   expect
-    .poll(() => page.locator('h1').evaluate((h1) => Object.keys(h1).some((key) => key.startsWith('__reactFiber$'))))
+    .poll(() => page.locator('h1').evaluate((h1) => Object.keys(h1).some((key) => key.startsWith('__reactFiber$'))), {
+      timeout: 15_000,
+    })
     .toBe(true);
 
 const seen = (page: Page, text: string) =>
@@ -106,11 +106,13 @@ async function lookOn(page: Page) {
   );
 }
 
-/** Whether the heading was faded in when it came into the page the last time. */
-const entered = (page: Page, text: string) =>
-  page.evaluate((wanted) => window.headingsAdded.filter((heading) => heading.text.includes(wanted)).pop()?.opacity === 0, text);
+/** The headings that came into the page hidden, to fade in. */
+const fadedIn = (page: Page) =>
+  page.evaluate(() => window.headingsAdded.filter(({ opacity }) => opacity < 1).map(({ text }) => text));
 
-const lastOpacity = async (page: Page, text: string) => (await seen(page, text)).pop()?.opacity;
+/** Waits until the heading stands where its entrance ends. */
+const standsStill = (page: Page, text: string) =>
+  expect.poll(async () => (await seen(page, text)).pop()?.opacity, { timeout: 15_000 }).toBe(1);
 
 test.describe('Without JavaScript', () => {
   test.use({ javaScriptEnabled: false });
@@ -148,6 +150,7 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 
     const states = await page.evaluate(() => window.headingSeen);
     expect(states.map((state) => state.text)).toEqual(states.map(() => 'About BeCoMe'));
+    expect(await fadedIn(page)).toEqual([]);
     expect(states.map((state) => state.opacity)).toEqual(states.map(() => 1));
     expect(states.map((state) => state.hidden)).toEqual(states.map(() => 0));
     expect(new Set(states.map((state) => state.top)).size).toBe(1);
@@ -166,9 +169,12 @@ for (const { what, address, language, first, last } of [
   { what: 'The 404 page', address: '/nowhere', language: 'en', first: '404', last: '404' },
 ] as const) {
   test(`${what} takes the place of the prerendered one in one frame`, async ({ page }) => {
+    let arrive = () => {};
+    const held = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
     await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
-      // Later than the three seconds after which a Czech visitor sees the English HTML.
-      if (language === 'cs') await new Promise((resolve) => setTimeout(resolve, 4_000));
+      await held;
       await route.continue();
     });
     // The page itself is another download, and no loader may show while it comes.
@@ -178,6 +184,9 @@ for (const { what, address, language, first, last } of [
     });
 
     await openPage(page, address, language);
+    // A Czech visitor sees the English HTML only after three seconds without the app.
+    await standsStill(page, first);
+    arrive();
     await expect(page.getByRole('heading', { level: 1, name: last })).toBeVisible({ timeout: 15_000 });
     await hydrated(page);
     await lookOn(page);
@@ -185,6 +194,7 @@ for (const { what, address, language, first, last } of [
     const states = await page.evaluate(() => window.headingSeen);
     expect(states[0].text).toBe(first);
     expect(states[states.length - 1].text).toBe(last);
+    expect(await fadedIn(page)).toEqual([]);
     expect(states.map((state) => state.opacity)).toEqual(states.map(() => 1));
     expect(states.map((state) => state.hidden)).toEqual(states.map(() => 0));
   });
@@ -204,14 +214,14 @@ for (const { language, heading } of [
       await route.continue();
     });
     await openPage(page, '/about', language);
-    // Once it is painted, not once it is in a document that still waits for its stylesheet.
-    await expect.poll(() => lastOpacity(page, 'About BeCoMe'), { timeout: 10_000 }).toBe(1);
+    // Once it has its styles, not once it is in a document that still waits for its stylesheet.
+    await standsStill(page, 'About BeCoMe');
     await page.evaluate(() => window.scrollTo(0, 500));
 
     arrive();
     await expect(page.getByRole('heading', { level: 1, name: heading })).toBeAttached();
     await hydrated(page);
-    await page.waitForTimeout(500);
+    await lookOn(page);
 
     expect(await page.evaluate(() => window.scrollY)).toBe(500);
     await expect(page.getByRole('navigation').first()).not.toHaveCSS('box-shadow', 'none');
@@ -221,8 +231,8 @@ for (const { language, heading } of [
 test('A page without prerendered HTML plays its entrance', async ({ page }) => {
   await openPage(page, '/login');
 
-  await expect.poll(() => lastOpacity(page, 'Welcome Back')).toBe(1);
-  expect(await entered(page, 'Welcome Back')).toBe(true);
+  await standsStill(page, 'Welcome Back');
+  expect(await fadedIn(page)).toContain('Welcome Back');
 });
 
 test('A page reached inside the site starts at the top and plays its entrance, the first one too on the way back', async ({ page }) => {
@@ -232,18 +242,20 @@ test('A page reached inside the site starts at the top and plays its entrance, t
   const opened = await page.evaluate(() => window.headingSeen);
   expect(opened[0].text).toContain('Many expert opinions');
   expect(opened.map((state) => state.opacity)).toEqual(opened.map(() => 1));
+  expect(await fadedIn(page)).toEqual([]);
 
   await page.evaluate(() => window.scrollTo(0, 900));
 
   await page.getByRole('navigation', NAV).getByRole('link', { name: 'About' }).click();
-  await expect.poll(() => lastOpacity(page, 'About BeCoMe')).toBe(1);
-  expect(await entered(page, 'About BeCoMe')).toBe(true);
+  await standsStill(page, 'About BeCoMe');
+  expect(await fadedIn(page)).toContain('About BeCoMe');
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
 
   await page.evaluate(() => {
     window.headingSeen = [];
+    window.headingsAdded = [];
   });
   await page.goBack();
-  await expect.poll(() => lastOpacity(page, 'Many expert opinions')).toBe(1);
-  expect(await entered(page, 'Many expert opinions')).toBe(true);
+  await standsStill(page, 'Many expert opinions');
+  expect(await fadedIn(page)).toContainEqual(expect.stringContaining('Many expert opinions'));
 });
