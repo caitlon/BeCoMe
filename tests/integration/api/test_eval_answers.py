@@ -28,7 +28,7 @@ from langsmith import run_helpers
 from api.assistant import deps
 from api.assistant.agent import tracing
 from api.assistant.agent.prompt import SYSTEM_PROMPT
-from api.assistant.rag.retrieval import RetrievedChunk
+from api.assistant.rag.retrieval import RetrievedChunk, retrieval_config
 from api.assistant.rate_limit import (
     get_assistant_address_throttle,
     get_assistant_global_throttle,
@@ -52,8 +52,8 @@ DB_URL = "postgresql+psycopg://u:p@127.0.0.1:9/db"  # pragma: allowlist secret
 # Spelled out, not read from the script, so that dropping a field there fails a test.
 PROVENANCE_FIELDS = (  # noqa: SIM905
     "mode prompt_sha256 corpus_version app_version answer_model retrieval_mode "
-    "retrieval_query_transform retrieval_rerank retrieval_k answer_max_tokens query_model "
-    "max_tool_calls collection code_version answer_endpoint transport "
+    "retrieval_query_transform retrieval_rerank retrieval_k retrieval_candidates answer_max_tokens "
+    "query_model max_tool_calls collection code_version answer_endpoint transport "
     "answer_provider query_provider embedding_provider"
 ).split()
 GOOD_ROW = json.dumps({"id": "q0", "arm": "cli", "status": "ok"})
@@ -223,6 +223,7 @@ class TestRunEval:
             "v1",
             "c2",
         )
+        assert first["retrieval_candidates"] == 3
         assert first["timestamp"].endswith("+00:00")
         settings = get_settings()
         assert first["answer_max_tokens"] == settings.assistant_answer_max_tokens
@@ -1606,6 +1607,28 @@ class TestStream:
         for provider in sorted(providers):
             assert {row[provider] for row in _rows(output)[1:]} == {"local"}
 
+    def test_rows_from_before_the_candidates_existed_count_as_their_own_k(
+        self, assistant_settings, client, tmp_path
+    ):
+        """
+        GIVEN a row of this arm with no retrieval_candidates field
+        WHEN the arm is resumed with the same k
+        THEN the run is accepted and appends its row
+        """
+        # GIVEN
+        fixtures = _setup(client, _scripted("One.", "Two."))
+        output = tmp_path / "out.jsonl"
+        _run(client, fixtures, [{"id": "q1", "question": "One?"}], output)
+        legacy = {k: v for k, v in _rows(output)[0].items() if k != "retrieval_candidates"}
+        output.write_text(json.dumps(legacy) + "\n", encoding="utf-8")
+
+        # WHEN
+        result = _run(client, fixtures, [{"id": "q2", "question": "Two?"}], output)
+
+        # THEN
+        assert result["rows"] == 1
+        assert _rows(output)[1]["retrieval_candidates"] == 3
+
 
 class TestProvenance:
     """Rows of one arm must come from one configuration."""
@@ -1685,7 +1708,7 @@ class TestProvenance:
             retriever = deps.get_docs_retriever()
 
         # THEN
-        assert retriever._config == ea._retrieval_config(get_settings())
+        assert retriever._config == retrieval_config(get_settings())
         assert retriever._config.k == 7
 
     def test_main_exits_2_on_a_refused_run(self, assistant_settings, client, tmp_path, capsys):

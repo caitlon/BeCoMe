@@ -22,6 +22,7 @@ from api.assistant.errors import SetupError
 from api.assistant.rag.corpus import Layer
 from api.assistant.rag.interface_words import interface_words_in
 from api.assistant.rag.models import LlamaServerReranker, strip_think_block
+from api.config import Settings
 
 #: Unicode-aware by default for str patterns in Python 3, so Czech diacritics count
 #: as word characters (verified directly, 2026-09-14).
@@ -214,12 +215,37 @@ class RetrievalConfig:
     :param rerank: Whether to rerank the candidates before truncating to k.
     :param query_transform: "none", "translate_en" (skipped for a question that
         looks English), "multi_query", or "hyde".
+    :param candidates: How many passages each ranking gives to the merge; None means k,
+        or 4 times k with rerank (see candidate_depth). With it fixed, the results for a
+        larger k start with those for a smaller one.
     """
 
     mode: Literal["bm25", "dense", "hybrid"] = "hybrid"
     k: int = 5
     rerank: bool = False
     query_transform: Literal["none", "translate_en", "multi_query", "hyde"] = "translate_en"
+    candidates: int | None = None
+
+    @property
+    def candidate_depth(self) -> int:
+        """How many passages each ranking gives to the merge.
+
+        :return: candidates when set, else 4 times k with rerank, else k.
+        """
+        if self.candidates is not None:
+            return self.candidates
+        return self.k * 4 if self.rerank else self.k
+
+
+def retrieval_config(settings: Settings) -> RetrievalConfig:
+    """Return the retrieval config the assistant searches with.
+
+    The one place that turns settings into it, so an evaluation measures the same search.
+
+    :param settings: Application settings.
+    :return: RetrievalConfig's defaults, with k from assistant_retrieval_k.
+    """
+    return RetrievalConfig(k=settings.assistant_retrieval_k)
 
 
 @dataclass(frozen=True)
@@ -494,17 +520,19 @@ class DocsRetriever:
             reverse=True,
         )
 
-    async def _search_hybrid(self, query: str, fetch_k: int) -> list[tuple[Document, float]]:
+    async def _search_hybrid(
+        self, query: str, depth: int, limit: int
+    ) -> list[tuple[Document, float]]:
         """Combine dense and BM25 search via reciprocal rank fusion.
 
         :param query: The search query.
-        :param fetch_k: How many candidates to fetch from each of dense and bm25
-            search, and how many fused results to return.
+        :param depth: How many candidates to fetch from each of dense and bm25 search.
+        :param limit: How many fused results to return.
         :return: Fused (Document, score) pairs, highest fused score first.
         """
-        dense = await self._search_dense(query, fetch_k)
-        bm25 = await self._search_bm25(query, fetch_k)
-        return _reciprocal_rank_fusion([dense, bm25])[:fetch_k]
+        dense = await self._search_dense(query, depth)
+        bm25 = await self._search_bm25(query, depth)
+        return _reciprocal_rank_fusion([dense, bm25])[:limit]
 
     async def _ask_llm(self, prompt: str) -> str:
         """Send one prompt to the chat model and return its cleaned reply.
@@ -605,19 +633,21 @@ class DocsRetriever:
             return [await self._hypothetical_answer(query)]
         return [query]
 
-    async def _search_one(self, query: str, fetch_k: int) -> list[tuple[Document, float]]:
+    async def _search_one(self, query: str, depth: int, limit: int) -> list[tuple[Document, float]]:
         """Run a single search in the configured mode.
 
         :param query: One search query: the original, or one produced by a
             query_transform.
-        :param fetch_k: How many candidates to fetch.
+        :param depth: How many candidates each side of a hybrid search gives to its fusion.
+        :param limit: How many results to return. Dense and bm25 alone fetch this many,
+            because a deeper fetch does not change their order.
         :return: (Document, score) pairs.
         """
         if self._config.mode == "dense":
-            return await self._search_dense(query, fetch_k)
+            return await self._search_dense(query, limit)
         if self._config.mode == "bm25":
-            return await self._search_bm25(query, fetch_k)
-        return await self._search_hybrid(query, fetch_k)
+            return await self._search_bm25(query, limit)
+        return await self._search_hybrid(query, depth, limit)
 
     async def search(self, query: str) -> list[RetrievedChunk]:
         """Search the index and return the top-k chunks, most relevant first.
@@ -637,14 +667,17 @@ class DocsRetriever:
         :raises ValueError: If a retrieved document's layer metadata is not a known
             layer (a corrupt index row).
         """
-        fetch_k = self._config.k * 4 if self._config.rerank else self._config.k
+        depth = self._config.candidate_depth
+        limit = max(depth, self._config.k)
         search_queries = await self._transformed_queries(query)
-        rankings = [await self._search_one(one, fetch_k) for one in search_queries]
-        candidates = (
-            rankings[0] if len(rankings) == 1 else _reciprocal_rank_fusion(rankings)[:fetch_k]
-        )
+        if len(search_queries) == 1:
+            candidates = await self._search_one(search_queries[0], depth, limit)
+        else:
+            # Cut to depth before the fusion, so the fused order does not depend on k.
+            rankings = [await self._search_one(one, depth, depth) for one in search_queries]
+            candidates = _reciprocal_rank_fusion(rankings)[:limit]
         if self._config.rerank and candidates:
-            candidates = await self._apply_rerank(query, candidates)
+            candidates = await self._apply_rerank(query, candidates[:depth])
         return [
             RetrievedChunk(
                 text=doc.page_content,

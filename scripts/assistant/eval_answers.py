@@ -54,7 +54,7 @@ from fastapi import FastAPI
 from api.assistant.agent.prompt import SYSTEM_PROMPT
 from api.assistant.agent.tracing import shutdown_tracing, tracing_scope
 from api.assistant.rag.pipeline import git_version
-from api.assistant.rag.retrieval import RetrievalConfig
+from api.assistant.rag.retrieval import retrieval_config
 from api.auth.jwt import create_access_token
 from api.config import Settings, get_settings
 from api.main import create_app
@@ -94,6 +94,7 @@ _PROVENANCE_FIELDS = (
     "retrieval_query_transform",
     "retrieval_rerank",
     "retrieval_k",
+    "retrieval_candidates",
     "answer_max_tokens",
     "query_model",
     "max_tool_calls",
@@ -310,17 +311,6 @@ def _stop_reason(status: str, consecutive: int) -> str | None:
     return None
 
 
-def _retrieval_config(settings: Settings) -> RetrievalConfig:
-    """Return the retrieval settings the chat service searches with.
-
-    It repeats what ``deps.get_docs_retriever`` builds; a test compares the two.
-
-    :param settings: The application settings.
-    :return: The config.
-    """
-    return RetrievalConfig(k=settings.assistant_retrieval_k)
-
-
 def _provenance_problem(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str | None:
     """Name the fields in which this run differs from the rows its arm already holds.
 
@@ -328,11 +318,16 @@ def _provenance_problem(rows: list[dict[str, Any]], meta: dict[str, Any]) -> str
     :param meta: This run's row metadata.
     :return: A message listing the differing fields, or None when the arm is consistent.
     """
-    same_arm = [row for row in rows if row["arm"] == meta["arm"]]
+    # A row written before retrieval_candidates existed searched with as many as its k.
+    same_arm = [
+        {**_PROVENANCE_DEFAULTS, "retrieval_candidates": row.get("retrieval_k"), **row}
+        for row in rows
+        if row["arm"] == meta["arm"]
+    ]
     differing = [
         field
         for field in _PROVENANCE_FIELDS
-        if any(row.get(field, _PROVENANCE_DEFAULTS.get(field)) != meta[field] for row in same_arm)
+        if any(row.get(field) != meta[field] for row in same_arm)
     ]
     if not differing:
         return None
@@ -576,7 +571,7 @@ async def run_eval(
         route's limit cannot be paced to.
     """
     projects = _project_ids(fixtures)
-    retrieval = _retrieval_config(settings)
+    retrieval = retrieval_config(settings)
     meta = {
         "arm": arm,
         "mode": mode,
@@ -586,6 +581,7 @@ async def run_eval(
         "retrieval_query_transform": retrieval.query_transform,
         "retrieval_rerank": retrieval.rerank,
         "retrieval_k": retrieval.k,
+        "retrieval_candidates": retrieval.candidate_depth,
         "answer_max_tokens": settings.assistant_answer_max_tokens,
         "query_model": settings.assistant_llm_model,
         "max_tool_calls": settings.assistant_max_tool_calls,

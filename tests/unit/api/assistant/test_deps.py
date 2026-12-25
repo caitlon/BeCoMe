@@ -233,7 +233,7 @@ class TestGetDocsRetriever:
         config = RetrievalConfig(k=3, rerank=True)
         with (
             patch.object(deps, "get_settings", return_value=settings),
-            patch.object(deps, "RetrievalConfig", return_value=config),
+            patch.object(deps, "retrieval_config", return_value=config),
             patch.object(deps, "get_query_model", return_value=MagicMock()),
             patch.object(deps, "make_engine"),
             patch.object(deps, "open_store"),
@@ -263,7 +263,7 @@ class TestGetDocsRetriever:
         config = RetrievalConfig(k=3, query_transform="none")
         with (
             patch.object(deps, "get_settings", return_value=settings),
-            patch.object(deps, "RetrievalConfig", return_value=config),
+            patch.object(deps, "retrieval_config", return_value=config),
             patch.object(deps, "get_query_model") as get_query_model,
             patch.object(deps, "make_engine"),
             patch.object(deps, "open_store"),

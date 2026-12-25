@@ -112,7 +112,11 @@ def backends(monkeypatch):
 
 def _configure(monkeypatch, **fields) -> None:
     """Make the check read a retrieval config with the given fields."""
-    monkeypatch.setattr(startup, "RetrievalConfig", lambda k: RetrievalConfig(k=k, **fields))
+    monkeypatch.setattr(
+        startup,
+        "retrieval_config",
+        lambda settings: RetrievalConfig(k=settings.assistant_retrieval_k, **fields),
+    )
 
 
 def _records(caplog, level: int) -> list[logging.LogRecord]:
