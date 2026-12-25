@@ -3,8 +3,12 @@
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
 
+import pytest
+
 from api.db.models import MemberRole, Project, ProjectMember, User
+from api.schemas.auth import ProjectDisposition
 from api.schemas.project import ProjectCreate, ProjectUpdate
+from api.services.account_deletion_service import AccountDeletionService
 from api.services.calculation_service import CalculationService
 from api.services.invitation_service import InvitationService
 from api.services.opinion_service import OpinionService
@@ -135,6 +139,99 @@ class TestUserServiceLogging:
 
         # THEN
         assert mock_logger.info.call_args[1]["extra"]["event"] == "user_deleted"
+
+
+def _deletion_session(*, commit_error: Exception | None = None) -> MagicMock:
+    """A session for the deletion of an account that hands over one project, removes another."""
+    user_id, heir_id = uuid4(), uuid4()
+    handed, removed = sorted([uuid4(), uuid4()])
+    session = MagicMock()
+    session.scalars.return_value.all.side_effect = [{handed, removed}, {handed, removed}, []]
+    session.exec.return_value.first.side_effect = [
+        Project(id=handed, name="P", admin_id=user_id, scale_min=0, scale_max=10),
+        Project(id=removed, name="Q", admin_id=user_id, scale_min=0, scale_max=10),
+        User(id=user_id, email="u@x.io", hashed_password="x", first_name="U"),
+        ProjectMember(project_id=handed, user_id=heir_id, role=MemberRole.EXPERT),
+        ProjectMember(project_id=handed, user_id=user_id, role=MemberRole.ADMIN),
+    ]
+    session.get.return_value = User(
+        id=heir_id, email="h@x.io", hashed_password="x", first_name="H", is_demo=False
+    )
+    session.commit.side_effect = commit_error
+    session.user_id, session.heir_id = user_id, heir_id
+    session.handed, session.removed = handed, removed
+    return session
+
+
+def _delete_account(session: MagicMock, cache: MagicMock | None = None) -> None:
+    AccountDeletionService(session, cache).delete(
+        session.user_id,
+        [
+            ProjectDisposition(
+                project_id=session.handed, action="transfer", new_admin_id=session.heir_id
+            ),
+            ProjectDisposition(project_id=session.removed, action="delete"),
+        ],
+    )
+
+
+class TestAccountDeletionLogging:
+    """A deletion logs what it did, and only once that is committed."""
+
+    def test_logs_the_transfer_the_removal_and_the_account_after_the_commit(self):
+        """The events and their fields are those of the single actions."""
+        # GIVEN
+        session = _deletion_session()
+        calls = MagicMock()
+        calls.attach_mock(session, "session")
+
+        # WHEN
+        with (
+            patch("api.services.project_service.logger", calls.projects),
+            patch("api.services.account_deletion_service.logger", calls.accounts),
+        ):
+            _delete_account(session)
+
+        # THEN
+        order = ["session.commit", "projects.info", "accounts.info"]
+        assert [c[0] for c in calls.mock_calls if c[0] in order] == [
+            "session.commit",
+            "projects.info",
+            "projects.info",
+            "accounts.info",
+        ]
+        records = [
+            c[2]["extra"] for c in calls.mock_calls if c[0] in ("projects.info", "accounts.info")
+        ]
+        assert records == [
+            {
+                "event": "ownership_transferred",
+                "project_id": str(session.handed),
+                "old_admin_id": str(session.user_id),
+                "new_admin_id": str(session.heir_id),
+            },
+            {"event": "project_deleted", "project_id": str(session.removed)},
+            {"event": "user_deleted", "user_id": str(session.user_id)},
+        ]
+
+    def test_logs_nothing_and_drops_no_cache_when_the_commit_fails(self):
+        """No record says that something happened which did not."""
+        # GIVEN
+        session = _deletion_session(commit_error=RuntimeError("lost"))
+        cache = MagicMock()
+
+        # WHEN
+        with (
+            patch("api.services.project_service.logger") as project_logger,
+            patch("api.services.account_deletion_service.logger") as account_logger,
+            pytest.raises(RuntimeError, match="lost"),
+        ):
+            _delete_account(session, cache)
+
+        # THEN
+        project_logger.info.assert_not_called()
+        account_logger.info.assert_not_called()
+        cache.invalidate.assert_not_called()
 
 
 class TestOpinionServiceLogging:

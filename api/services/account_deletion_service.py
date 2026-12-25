@@ -36,15 +36,17 @@ class AccountDeletionService(BaseService):
     def delete(self, user_id: UUID, dispositions: Sequence[ProjectDisposition]) -> str | None:
         """Delete an account, after handing over or deleting every project it owns.
 
-        All of it is one transaction, so a refusal or a failure changes nothing. Every
-        project the account touches is locked first, in id order, and then the account's
-        row FOR UPDATE, after which no row that refers to the account can be added. The
-        dispositions are checked under these locks. The account's opinions go with it (FK
-        cascade), and the result of every remaining project that had one is recalculated.
+        All of it is one transaction: a refusal, or a failure before the commit is applied,
+        changes nothing. Every project the account touches is locked first, in id order, and
+        then the account's row FOR UPDATE, after which no row that refers to the account can
+        be added. The dispositions are checked under these locks. The account's opinions go
+        with it (FK cascade), and the result of every remaining project that had one is
+        recalculated.
 
         The log records are written after the commit, the connection goes back to the pool
-        and the cached snapshot of the account is dropped. The caller revokes the tokens and
-        removes the stored files. An account that is already gone ends the call.
+        and the cached snapshot of the account is dropped. Stored files and tokens are the
+        caller's, this method changes only the database. An account that is already gone
+        ends the call.
 
         :param user_id: Account to delete
         :param dispositions: One for each project the account owns
@@ -55,42 +57,43 @@ class AccountDeletionService(BaseService):
         :raises InvalidProjectDispositionError: If a transfer target is not another member
         """
         deleted_ids = {d.project_id for d in dispositions if d.action == "delete"}
-        row, projects = self._lock(user_id, deleted_ids)
-        if row is None:
-            self._session.rollback()
-            return None
-        photo_key = row.photo_url
-        # Read under the locks: a listed project takes a new opinion until its row is locked,
-        # and the deletion of the account removes the rows.
-        with_opinion = set(
-            self._session.scalars(
-                select(ExpertOpinion.project_id).where(ExpertOpinion.user_id == user_id)
-            ).all()
-        )
         try:
+            row, projects = self._lock(user_id, deleted_ids)
+            if row is None:
+                self._session.rollback()
+                return None
+            photo_key = row.photo_url
+            # Read under the locks: a listed project takes a new opinion until its row is
+            # locked, and the deletion of the account removes the rows.
+            with_opinion = set(
+                self._session.scalars(
+                    select(ExpertOpinion.project_id).where(ExpertOpinion.user_id == user_id)
+                ).all()
+            )
             transfers, deletions = self._checked(user_id, dispositions, projects)
-        except (AccountHasOwnedProjectsError, InvalidProjectDispositionError):
+
+            project_service = ProjectService(self._session)
+            for project, membership in transfers:
+                project_service.stage_transfer(project, membership)
+            for project in deletions:
+                project_service.stage_deletion(project)
+            # Read before the commit, which expires what the session has loaded.
+            transferred = [(project.id, membership.user_id) for project, membership in transfers]
+            self._session.delete(row)
+            self._session.flush()
+            calculation_service = CalculationService(self._session)
+            for project_id in sorted(with_opinion - deleted_ids):
+                calculation_service.stage_recalculation(project_id)
+            self._session.commit()
+        except Exception:
+            # The caller goes on with this session, which a failed flush leaves unusable
+            # until it is rolled back.
             self._session.rollback()
             raise
 
-        project_service = ProjectService(self._session)
-        for project, membership in transfers:
-            project_service.stage_transfer(project, membership)
-        for project in deletions:
-            project_service.stage_deletion(project)
-        # Read before the commit, which expires what the session has loaded.
-        transferred = [(project.id, membership.user_id) for project, membership in transfers]
-        deleted = [project.id for project in deletions]
-        self._session.delete(row)
-        self._session.flush()
-        calculation_service = CalculationService(self._session)
-        for project_id in sorted(with_opinion - deleted_ids):
-            calculation_service.stage_recalculation(project_id)
-        self._session.commit()
-
         for project_id, new_admin_id in transferred:
             project_service.log_ownership_transferred(project_id, user_id, new_admin_id)
-        for project_id in deleted:
+        for project_id in deleted_ids:
             project_service.log_project_deleted(project_id)
         logger.info("User deleted", extra={"event": "user_deleted", "user_id": str(user_id)})
         self.release_connection()
@@ -145,11 +148,11 @@ class AccountDeletionService(BaseService):
         dispositions: Sequence[ProjectDisposition],
         projects: dict[UUID, Project],
     ) -> tuple[list[tuple[Project, ProjectMember]], list[Project]]:
-        """Check the dispositions against the locked rows.
+        """Check the dispositions against the owned projects and the new admins.
 
         :param user_id: Account to delete
         :param dispositions: What the request says about each owned project
-        :param projects: The locked projects
+        :param projects: The projects by id, locked when the result is used to write
         :return: The transfers, each with the new admin's membership, and the deletions
         :raises AccountHasOwnedProjectsError: If the dispositions do not name each owned
             project exactly once

@@ -145,6 +145,11 @@ class TestDeletion:
             ("projects", THIRD, "NO KEY UPDATE"),
             ("users", USER_ID, "UPDATE"),
         ]
+        # A row the session already holds is read again, as it is under the lock.
+        assert [
+            call.args[0].get_execution_options().get("populate_existing")
+            for call in session.exec.call_args_list[:4]
+        ] == [True] * 4
         session.commit.assert_called_once()
 
     def test_a_project_that_joins_the_list_starts_the_locks_again(self):
@@ -272,11 +277,12 @@ class TestDeletion:
         ]
         assert [c[0] for c in calls.mock_calls if c[0] in expected] == expected
 
-    def test_a_failed_recalculation_commits_nothing(self):
+    @pytest.mark.parametrize("failing", ["recalculation", "flush"])
+    def test_a_failure_before_the_commit_rolls_back(self, failing):
         """
-        GIVEN a recalculation that fails
+        GIVEN a recalculation or a flush that fails
         WHEN the account is deleted
-        THEN the error comes out before any commit
+        THEN the error comes out with the transaction rolled back and nothing committed
         """
         # GIVEN
         session = _session(
@@ -284,12 +290,17 @@ class TestDeletion:
             rows=[_project(FIRST, HEIR_ID), _account()],
             opinions=(FIRST,),
         )
+        if failing == "flush":
+            session.flush.side_effect = RuntimeError("boom")
 
         # WHEN / THEN
         with patch(_CALCULATION) as calculation_class:
-            calculation_class.return_value.stage_recalculation.side_effect = RuntimeError("boom")
+            if failing == "recalculation":
+                stage = calculation_class.return_value.stage_recalculation
+                stage.side_effect = RuntimeError("boom")
             with pytest.raises(RuntimeError, match="boom"):
                 AccountDeletionService(session).delete(USER_ID, [])
+        session.rollback.assert_called_once()
         session.commit.assert_not_called()
 
     def test_gives_the_connection_back_before_the_cache_is_asked(self):

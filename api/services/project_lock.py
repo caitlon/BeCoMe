@@ -63,9 +63,10 @@ def lock_projects(
 ) -> dict[UUID, Project]:
     """Lock several project rows one at a time, in id order.
 
-    Two transactions that lock their projects here never wait for each other's rows. That takes
-    one statement for each project: locking all rows of one strength first would break the
-    order. The locks last until the caller's transaction ends.
+    One of two transactions that lock their projects here can wait for the other, but never each
+    for the other, since both take the rows in id order. That takes one statement for each
+    project: locking all rows of one strength first would break the order. The locks last until
+    the caller's transaction ends.
 
     :param session: Session of the transaction that writes
     :param project_ids: Projects to lock
