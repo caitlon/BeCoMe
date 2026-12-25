@@ -333,6 +333,8 @@ describe('AssistantFeed', () => {
         vi.advanceTimersByTime(1_000);
       });
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(screen.getByText('Message limit reached. Try again later.')).toBeInTheDocument();
+      expect(screen.queryByText(/ min\.$/)).not.toBeInTheDocument();
     });
 
     it.each([
@@ -357,15 +359,21 @@ describe('AssistantFeed', () => {
       expect(screen.queryByText(/ min\.$/)).not.toBeInTheDocument();
     });
 
-    it('names the minutes in the newest busy answer only', () => {
-      const error = { code: 503, detail: 'x', reason: 'assistant_busy', retryAfter: 3600 };
-      const busy = () => failure(503, { createdAt: Date.now(), error });
-      renderFeed({ messages: [user('Q?'), busy(), user('Q?'), busy()] });
+    it.each([
+      [
+        'busy answer',
+        { code: 503, detail: 'x', reason: 'assistant_busy', retryAfter: 3600 },
+        'It cannot take another question right now.',
+      ],
+      ['message limit', { code: 429, detail: 'x', retryAfter: 3600 }, 'Message limit reached.'],
+    ])('names the minutes in the newest %s only', (_kind, error, opening) => {
+      const refused = () => failure(error.code, { createdAt: Date.now(), error });
+      renderFeed({ messages: [user('Q?'), refused(), user('Q?'), refused()] });
 
-      const hints = screen.getAllByText(/^It cannot take another question right now/);
-      expect(hints.map((hint) => hint.textContent)).toEqual([
-        'It cannot take another question right now. Try again later.',
-        'It cannot take another question right now. Try again in 60 min.',
+      const lines = screen.getAllByText((text) => text.startsWith(opening));
+      expect(lines.map((line) => line.textContent)).toEqual([
+        `${opening} Try again later.`,
+        `${opening} Try again in 60 min.`,
       ]);
     });
 
@@ -387,6 +395,8 @@ describe('AssistantFeed', () => {
       });
 
       expect(screen.getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+      expect(screen.getByText('Message limit reached. Try again later.')).toBeInTheDocument();
+      expect(screen.queryByText(/ min\.$/)).not.toBeInTheDocument();
     });
 
     it('offers the retry on the first render for a Retry-After of 0', () => {

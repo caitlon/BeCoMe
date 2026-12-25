@@ -45,7 +45,7 @@ interface FailureBlockProps {
   readonly projectScoped: boolean;
   /** Announce the block to screen readers; off for a block that was already there. */
   readonly announce?: boolean;
-  /** The wait that a busy answer named has passed, so its minutes no longer hold. */
+  /** The wait that a busy answer or a message limit named has passed, so its minutes no longer hold. */
   readonly waitOver?: boolean;
 }
 
@@ -98,7 +98,7 @@ function FailureBlock({
   } else if (error?.code === 429) {
     const seconds = error.retryAfter;
     title =
-      seconds !== undefined && Number.isFinite(seconds) && seconds > 0
+      !waitOver && seconds !== undefined && Number.isFinite(seconds) && seconds > 0
         ? t("message.errors.rateLimited", { minutes: Math.ceil(seconds / 60) })
         : t("message.errors.rateLimitedGeneric");
   } else if (isBusy(error)) {
