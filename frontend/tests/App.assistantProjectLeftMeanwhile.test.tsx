@@ -1,8 +1,8 @@
-import { describe, it, expect, vi, beforeEach, afterEach, type MockInstance } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, screen, waitFor } from '@testing-library/react';
 import { createUser } from '@tests/factories/user';
+import { openAssistantTabs, reached, renderApp } from '@tests/support/assistant-tab';
 import { deferred, type Deferred } from '@tests/support/deferred';
-import { settleImports } from '@tests/support/lazy-chunk';
 import { projectRows } from '@tests/support/project-rows';
 import { FakeBroadcastChannel } from '@tests/support/fake-broadcast-channel';
 import { framerMotionMock } from '@tests/utils';
@@ -23,10 +23,6 @@ vi.mock('@/components/assistant/useAssistantConfig', () => ({
   useAssistantConfig: () => ({ isSuccess: true, data: { enabled: true, mode: 'chat' } }),
 }));
 
-const panel = vi.hoisted(() => ({ rendered: 0, threw: 0, chunkFailed: 0 }));
-
-type Panel = 'is on screen' | 'threw' | 'did not load';
-
 const KEPT_ID = '0b1c2d3e-4f5a-4b6c-8d7e-9f0a1b2c3d4e';
 const GONE_ID = '3f2a9c1e-7b4d-4e8a-9c2f-1a5b6d7e8f90';
 const LATE_ID = '7c8d9e0f-1a2b-4c3d-9e4f-5a6b7c8d9e0f';
@@ -35,48 +31,6 @@ const GENERAL = keyOf('user-a', 'general');
 const KEPT = keyOf('user-a', KEPT_ID);
 const GONE = keyOf('user-a', GONE_ID);
 const UNRELATED = 'unrelated';
-
-// Registered anew for each test: the stand-ins import the fresh AuthContext after resetModules.
-function mockPageAndPanel(state: Panel) {
-  vi.doMock('@/pages/Landing', async () => {
-    const { useAuth } = await import('@/contexts/AuthContext');
-    function Landing() {
-      const { user, status } = useAuth();
-      return (
-        <main id="main-content" tabIndex={-1}>
-          <p>
-            {status}: {user?.id ?? 'nobody'}
-          </p>
-        </main>
-      );
-    }
-    return { default: Landing };
-  });
-  vi.doMock('@/components/assistant/AssistantPanel', () => ({
-    AssistantPanel: () => {
-      if (state === 'threw') {
-        panel.threw += 1;
-        throw new Error('panel failed');
-      }
-      panel.rendered += 1;
-      return null;
-    },
-  }));
-  if (state === 'did not load') {
-    vi.doMock('@/components/assistant/AssistantRoot', () => {
-      panel.chunkFailed += 1;
-      throw new Error('chunk failed');
-    });
-  } else {
-    vi.doUnmock('@/components/assistant/AssistantRoot');
-  }
-}
-
-const reached: Record<Panel, () => number> = {
-  'is on screen': () => panel.rendered,
-  threw: () => panel.threw,
-  'did not load': () => panel.chunkFailed,
-};
 
 const store = (...keys: string[]) => keys.forEach((key) => window.sessionStorage.setItem(key, '[]'));
 const stored = (key: string) => window.sessionStorage.getItem(key) !== null;
@@ -97,15 +51,6 @@ async function comeBack(event: Return = 'visibilitychange', state: DocumentVisib
   visibility.mockRestore();
 }
 
-async function renderApp(state: Panel = 'is on screen') {
-  mockPageAndPanel(state);
-  const { default: App } = await import('@/App');
-  const view = render(<App />);
-  await settleImports();
-  await screen.findByText('authenticated: user-a');
-  return view;
-}
-
 /** Makes the next project list wait until the test answers it. */
 function holdTheList(): Deferred<Array<{ id: string }>> {
   const list = deferred<Array<{ id: string }>>();
@@ -118,33 +63,19 @@ async function answer(list: Deferred<Array<{ id: string }>>, projects: Array<{ i
 }
 
 describe('a project left or deleted while the tab was closed', () => {
-  let consoleError: MockInstance;
-  let otherTab: FakeBroadcastChannel;
+  let tabs: ReturnType<typeof openAssistantTabs>;
 
   beforeEach(() => {
-    vi.resetModules();
-    vi.stubEnv('VITE_ASSISTANT_ENABLED', 'true');
-    FakeBroadcastChannel.reset();
-    vi.stubGlobal('BroadcastChannel', FakeBroadcastChannel);
-    otherTab = new FakeBroadcastChannel('become-auth');
-    window.sessionStorage.clear();
+    tabs = openAssistantTabs('become-auth');
     transport.getCurrentUser.mockReset().mockResolvedValue(createUser({ id: 'user-a' }));
     transport.getProjects.mockReset().mockResolvedValue([]);
     transport.setOnSessionExpired.mockReset();
-    panel.rendered = 0;
-    panel.threw = 0;
-    panel.chunkFailed = 0;
-    consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.useFakeTimers({ toFake: ['Date'] });
   });
 
   afterEach(() => {
-    otherTab.close();
-    consoleError.mockRestore();
     vi.useRealTimers();
-    window.sessionStorage.clear();
-    vi.unstubAllGlobals();
-    vi.unstubAllEnvs();
+    tabs.close();
   });
 
   it.each(['is on screen', 'threw', 'did not load'] as const)(
@@ -156,7 +87,7 @@ describe('a project left or deleted while the tab was closed', () => {
       await renderApp(state);
 
       await waitFor(() => expect(stored(GONE)).toBe(false));
-      await waitFor(() => expect(reached[state]()).toBeGreaterThan(0));
+      await waitFor(() => expect(reached(state)).toBeGreaterThan(0));
       expect([GENERAL, KEPT, UNRELATED].filter(stored)).toEqual([GENERAL, KEPT, UNRELATED]);
       expect(transport.getProjects).toHaveBeenCalledExactlyOnceWith({ limit: 100 });
       // Every tab checks for itself when its session starts, so it tells nobody.
@@ -216,9 +147,9 @@ describe('a project left or deleted while the tab was closed', () => {
       const list = holdTheList();
       await renderApp();
 
-      await act(async () => otherTab.postMessage({ type: 'signed-out' }));
+      await act(async () => tabs.otherTab.postMessage({ type: 'signed-out' }));
       transport.getCurrentUser.mockResolvedValue(createUser({ id: nextUser }));
-      await act(async () => otherTab.postMessage({ type: 'signed-in' }));
+      await act(async () => tabs.otherTab.postMessage({ type: 'signed-in' }));
       await screen.findByText(`authenticated: ${nextUser}`);
       store(keyOf(nextUser, GONE_ID));
       await answer(list, []);
@@ -317,7 +248,7 @@ describe('a project left or deleted while the tab was closed', () => {
 
     it('asks nothing once the person has signed out', async () => {
       await removedWhileOpen();
-      await act(async () => otherTab.postMessage({ type: 'signed-out' }));
+      await act(async () => tabs.otherTab.postMessage({ type: 'signed-out' }));
       store(GONE);
       later(FIVE_MINUTES);
 
@@ -331,11 +262,11 @@ describe('a project left or deleted while the tab was closed', () => {
       { clock: 'was set back', step: -60_000 },
     ])('looks at once when the person signs in again and the clock $clock', async ({ step }) => {
       await removedWhileOpen();
-      await act(async () => otherTab.postMessage({ type: 'signed-out' }));
+      await act(async () => tabs.otherTab.postMessage({ type: 'signed-out' }));
       store(GONE);
       later(step);
 
-      await act(async () => otherTab.postMessage({ type: 'signed-in' }));
+      await act(async () => tabs.otherTab.postMessage({ type: 'signed-in' }));
 
       await waitFor(() => expect(stored(GONE)).toBe(false));
     });
