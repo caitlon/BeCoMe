@@ -36,10 +36,12 @@ export async function startBuiltApp({ turnstileSiteKey = '', prerendered = false
   }
 }
 
+const SHELL_ROUTES = /^\/(login|register|forgot-password|reset-password|verify-email|projects|profile|onboarding)(\/|$)/;
+
 /**
- * Gives a public address its own page and a page behind a login the empty shell, as nginx.conf does.
- * Vite's preview would answer both with the landing page, which the app does not hydrate elsewhere.
- * An address of no page gets the shell too, where nginx has a 404 page.
+ * Gives a public address its own page, a page behind a login the empty shell and any other address
+ * the 404 page (with status 200), as nginx.conf does. Vite's preview would answer all of them with
+ * the landing page, which the app does not hydrate elsewhere.
  */
 function pagesAsNginxServesThem(dist: string): Plugin {
   return {
@@ -49,7 +51,8 @@ function pagesAsNginxServesThem(dist: string): Plugin {
         const { pathname } = new URL(request.url ?? '/', 'http://localhost');
         if (path.extname(pathname) === '') {
           const page = path.posix.join(pathname, 'index.html');
-          request.url = existsSync(path.join(dist, page)) ? page : '/spa.html';
+          const fallback = SHELL_ROUTES.test(pathname) ? '/spa.html' : '/404.html';
+          request.url = existsSync(path.join(dist, page)) ? page : fallback;
         }
         next();
       });

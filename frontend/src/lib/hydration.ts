@@ -23,9 +23,9 @@ export function setHydrating(value: boolean): void {
 }
 
 /**
- * Whether the visitor could already see a page when the app mounted: the server's, which React
- * hydrates or, for a Czech visitor and on the 404 page, replaces. The first page is then shown at
- * rest, because an entrance would hide what is on the screen and bring it in again.
+ * Whether the app mounted over a page from the server, which React hydrates or, for a Czech visitor
+ * and on the 404 page, replaces. The first page is then shown at rest, because an entrance would
+ * hide what may be on the screen already and bring it in again.
  */
 let overServerPage = false;
 

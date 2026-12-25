@@ -1,4 +1,5 @@
 import {
+  isValidElement,
   Suspense,
   useCallback,
   useEffect,
@@ -11,7 +12,7 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig, PresenceContext } from "framer-motion";
-import { BrowserRouter, Routes, Route, useLocation } from "react-router";
+import { BrowserRouter, createRoutesFromElements, matchRoutes, Routes, Route, useLocation } from "react-router";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { RouteAnnouncer } from "@/components/RouteAnnouncer";
@@ -19,7 +20,7 @@ import { LanguageRetry } from "@/components/LanguageRetry";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PageLoader } from "@/components/PageLoader";
 import { isHydrating, isOverServerPage } from "@/lib/hydration";
-import { lazyPage } from "@/lib/lazy-page";
+import { lazyPage, type LazyPage } from "@/lib/lazy-page";
 import { createQueryClient } from "@/lib/queryClient";
 import { AssistantProvider, AssistantEntry, useProjectsLeftElsewhere } from "@/components/assistant";
 
@@ -108,6 +109,42 @@ function PageWithAssistant({ children }: { readonly children: ReactNode }) {
   );
 }
 
+const pages = () => (
+  <>
+    <Route element={<AppLayout />}>
+      <Route path="/" element={<Landing />} />
+      <Route path="/about" element={<About />} />
+      <Route path="/docs" element={<Documentation />} />
+      <Route path="/faq" element={<FaqPage />} />
+      <Route path="/privacy" element={<Privacy />} />
+      <Route path="/terms" element={<Terms />} />
+      <Route path="/case-studies" element={<CaseStudies />} />
+      <Route path="/case-study/:id" element={<CaseStudy />} />
+      <Route path="/forgot-password" element={<ForgotPassword />} />
+      <Route path="/reset-password" element={<ResetPassword />} />
+      <Route path="/verify-email" element={<VerifyEmail />} />
+      <Route path="*" element={<NotFound />} />
+    </Route>
+    <Route element={<AppLayout guard="guest" />}>
+      <Route path="/login" element={<Login />} />
+      <Route path="/register" element={<Register />} />
+    </Route>
+    <Route element={<AppLayout guard="session" />}>
+      <Route path="/projects" element={<Projects />} />
+      <Route path="/projects/:id" element={<ProjectDetail />} />
+      <Route path="/profile" element={<Profile />} />
+      <Route path="/onboarding" element={<Onboarding />} />
+    </Route>
+  </>
+);
+
+/** Loads the page of an address ahead, so that its first render shows it and no loader. */
+// eslint-disable-next-line react-refresh/only-export-components -- it reads the routes above
+export async function preloadPage(pathname: string): Promise<void> {
+  const page = matchRoutes(createRoutesFromElements(pages()), pathname)?.pop()?.route.element;
+  if (isValidElement(page)) await (page.type as LazyPage).preload();
+}
+
 interface AppWithRouterProps {
   /** Wraps the routed tree: the browser router on the client, a static one on the server. */
   readonly Router: ComponentType<{ children: ReactNode }>;
@@ -127,32 +164,7 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
                 <LanguageRetry />
                 <PageWithAssistant>
                   <ErrorBoundary>
-                    <Routes>
-                      <Route element={<AppLayout />}>
-                        <Route path="/" element={<Landing />} />
-                        <Route path="/about" element={<About />} />
-                        <Route path="/docs" element={<Documentation />} />
-                        <Route path="/faq" element={<FaqPage />} />
-                        <Route path="/privacy" element={<Privacy />} />
-                        <Route path="/terms" element={<Terms />} />
-                        <Route path="/case-studies" element={<CaseStudies />} />
-                        <Route path="/case-study/:id" element={<CaseStudy />} />
-                        <Route path="/forgot-password" element={<ForgotPassword />} />
-                        <Route path="/reset-password" element={<ResetPassword />} />
-                        <Route path="/verify-email" element={<VerifyEmail />} />
-                        <Route path="*" element={<NotFound />} />
-                      </Route>
-                      <Route element={<AppLayout guard="guest" />}>
-                        <Route path="/login" element={<Login />} />
-                        <Route path="/register" element={<Register />} />
-                      </Route>
-                      <Route element={<AppLayout guard="session" />}>
-                        <Route path="/projects" element={<Projects />} />
-                        <Route path="/projects/:id" element={<ProjectDetail />} />
-                        <Route path="/profile" element={<Profile />} />
-                        <Route path="/onboarding" element={<Onboarding />} />
-                      </Route>
-                    </Routes>
+                    <Routes>{pages()}</Routes>
                   </ErrorBoundary>
                 </PageWithAssistant>
               </Router>

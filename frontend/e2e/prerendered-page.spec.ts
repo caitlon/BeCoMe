@@ -35,23 +35,22 @@ async function openPage(page: Page, address: string, language: 'en' | 'cs' = 'en
     window.headingSeen = [];
     const look = () => {
       const heading = document.querySelector('#root h1');
+      const now = { text: '', opacity: 0, top: 0, hidden: 0 };
       if (heading && getComputedStyle(heading).visibility === 'visible') {
-        let opacity = 1;
+        now.text = heading.textContent ?? '';
+        now.opacity = 1;
         for (let node: Element | null = heading; node; node = node.parentElement) {
-          opacity *= Number(getComputedStyle(node).opacity);
+          now.opacity *= Number(getComputedStyle(node).opacity);
         }
-        const now = {
-          text: heading.textContent ?? '',
-          opacity: Math.round(opacity * 100) / 100,
-          top: Math.round(heading.getBoundingClientRect().top + window.scrollY),
-          hidden: [...document.querySelectorAll('#root main *')].filter(
-            (element) => Number(getComputedStyle(element).opacity) < 0.5,
-          ).length,
-        };
-        if (JSON.stringify(window.headingSeen[window.headingSeen.length - 1]) !== JSON.stringify(now)) {
-          window.headingSeen.push(now);
-        }
+        now.opacity = Math.round(now.opacity * 100) / 100;
+        now.top = Math.round(heading.getBoundingClientRect().top + window.scrollY);
+        now.hidden = [...document.querySelectorAll('#root main *')].filter(
+          (element) => Number(getComputedStyle(element).opacity) < 0.5,
+        ).length;
       }
+      const last = window.headingSeen[window.headingSeen.length - 1];
+      // Nothing is recorded before the first heading; a heading that is gone again is an empty entry.
+      if ((last || now.text !== '') && JSON.stringify(last) !== JSON.stringify(now)) window.headingSeen.push(now);
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
@@ -111,21 +110,40 @@ for (const reducedMotion of ['no-preference', 'reduce'] as const) {
   });
 }
 
-test('A Czech visitor sees nothing disappear, however late the app comes', async ({ page }) => {
-  // Later than the three seconds after which the page shows its English HTML.
-  await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 4_000));
-    await route.continue();
+for (const { what, address, language, first, last } of [
+  {
+    what: 'The page of a Czech visitor whose app comes late',
+    address: '/about',
+    language: 'cs',
+    first: 'About BeCoMe',
+    last: 'O metodě BeCoMe',
+  },
+  { what: 'The 404 page', address: '/nowhere', language: 'en', first: '404', last: '404' },
+] as const) {
+  test(`${what} takes the place of the prerendered one in one frame`, async ({ page }) => {
+    await page.route(/\/assets\/index-[^/]+\.js$/, async (route) => {
+      // Later than the three seconds after which a Czech visitor sees the English HTML.
+      if (language === 'cs') await new Promise((resolve) => setTimeout(resolve, 4_000));
+      await route.continue();
+    });
+    // The page itself is another download, and no loader may show while it comes.
+    await page.route(/\/assets\/(About|NotFound)-[^/]+\.js$/, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 700));
+      await route.continue();
+    });
+
+    await openPage(page, address, language);
+    await expect(page.getByRole('heading', { level: 1, name: last })).toBeVisible({ timeout: 15_000 });
+    await hydrated(page);
+    await page.waitForTimeout(800);
+
+    const states = await page.evaluate(() => window.headingSeen);
+    expect(states[0].text).toBe(first);
+    expect(states[states.length - 1].text).toBe(last);
+    expect(states.map((state) => state.opacity)).toEqual(states.map(() => 1));
+    expect(states.map((state) => state.hidden)).toEqual(states.map(() => 0));
   });
-
-  await openPage(page, '/about', 'cs');
-  await expect(page.getByRole('heading', { level: 1, name: 'O metodě BeCoMe' })).toBeVisible({ timeout: 15_000 });
-  await page.waitForTimeout(800);
-
-  const states = await page.evaluate(() => window.headingSeen);
-  expect(states.map((state) => state.opacity)).toEqual(states.map(() => 1));
-  expect(states.map((state) => state.hidden)).toEqual(states.map(() => 0));
-});
+}
 
 test('A page without prerendered HTML plays its entrance', async ({ page }) => {
   await openPage(page, '/login');

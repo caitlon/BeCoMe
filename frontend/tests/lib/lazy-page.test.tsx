@@ -112,4 +112,38 @@ describe('lazyPage', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
+
+  it('renders at once when it was loaded ahead', async () => {
+    const { Page, load, chunk } = pageToLoad();
+    chunk.resolve({ default: () => <p>the page</p> });
+    await Page.preload();
+
+    render(inApp(<Page />));
+
+    expect(screen.getByText('the page')).toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves a failure to load ahead to the render', async () => {
+    const load = vi.fn<() => Promise<PageModule>>().mockRejectedValueOnce(new Error('chunk gone'));
+    load.mockResolvedValueOnce({ default: () => <p>the page</p> });
+    const Page = lazyPage(load);
+    await Page.preload();
+
+    render(inApp(<Page />));
+
+    expect(await screen.findByText('the page')).toBeInTheDocument();
+  });
+
+  it('keeps the page mounted when its chunk is loaded again', async () => {
+    const { Page, chunk } = pageToLoad();
+    const view = render(inApp(<Page />));
+    await act(async () => chunk.resolve({ default: () => <input aria-label="draft" /> }));
+    const input = screen.getByLabelText('draft');
+
+    await Page.preload();
+    view.rerender(inApp(<Page />));
+
+    expect(screen.getByLabelText('draft')).toBe(input);
+  });
 });

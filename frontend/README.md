@@ -283,8 +283,9 @@ the heading and when the page answers. It runs by hand only, because the times d
 
 A prerendered page is written at rest: its elements stand where their entrance animation ends
 (`AT_REST` in `src/App.tsx`), so the text can be read as soon as the HTML is there. The app starts the
-same way over such a page, whether it hydrates it or replaces it (Czech, the 404 page). The pages a
-person goes to afterwards play their entrances, and so does a page behind a login. `scripts/prerender.mjs`
+same way over such a page, whether it hydrates it or replaces it (Czech, the 404 page). Before it replaces
+a page that the visitor can already read, `mountApp` loads the page that takes its place, so no loader
+comes between the two. The pages a person goes to afterwards play their entrances, and so does a page behind a login. `scripts/prerender.mjs`
 fails the build on an element with an opacity below one half, and `e2e/prerendered-page.spec.ts` looks
 at the pages in a browser.
 

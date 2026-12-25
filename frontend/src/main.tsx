@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import * as Sentry from "@sentry/react";
-import App from "./App.tsx";
+import App, { preloadPage } from "./App.tsx";
 import { reportingOptions } from "@/lib/sentry";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { RevealOnCommit } from "@/components/RevealOnCommit";
@@ -41,4 +41,4 @@ const tree = (
 
 // A Czech visitor waits for the texts, so the first thing they see is Czech. When the texts did not
 // load, the page is English, and the prerendered HTML can be hydrated.
-void i18nReady.then(() => mountApp(rootElement, tree, toSupportedLanguage(i18n.language)));
+void i18nReady.then(() => mountApp(rootElement, tree, toSupportedLanguage(i18n.language), preloadPage));
