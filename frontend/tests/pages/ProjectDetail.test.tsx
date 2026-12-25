@@ -14,6 +14,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import ProjectDetail from '@/pages/ProjectDetail';
+import i18n from '@/i18n';
 import { HttpError } from '@/lib/api';
 import { queryKeys } from '@/lib/queryKeys';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
@@ -191,6 +192,57 @@ describe('ProjectDetail', () => {
     render(<ProjectDetail />);
 
     expect(await screen.findByText('This is an example project')).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'en',
+      'Invite Experts',
+      'The example project takes no invitations, so create your own project to invite experts.',
+    ],
+    [
+      'cs',
+      'Pozvat experty',
+      'Do ukázkového projektu nelze nikoho pozvat, experty můžete zvát do vlastního projektu.',
+    ],
+  ])('tells the admin of an example project why nobody can be invited (%s)', async (language, name, reason) => {
+    const user = userEvent.setup();
+    mockApi.getProject.mockResolvedValue(
+      createProjectWithRole({ id: 'project-1', role: 'admin', is_example: true }),
+    );
+    await i18n.changeLanguage(language);
+
+    try {
+      render(<ProjectDetail />);
+
+      const button = await screen.findByRole('button', { name });
+      expect(screen.getByText(reason)).toBeInTheDocument();
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      expect(button).toHaveAccessibleDescription(reason);
+
+      await user.click(button);
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it('gives an expert of an example project no reason about inviting', async () => {
+    mockApi.getProject.mockResolvedValue(
+      createProjectWithRole({ id: 'project-1', role: 'expert', is_example: true }),
+    );
+
+    render(<ProjectDetail />);
+
+    expect(await screen.findByText('This is an example project')).toBeInTheDocument();
+    expect(screen.queryByText(/example project takes no invitations/)).not.toBeInTheDocument();
+  });
+
+  it('gives the invite button of an ordinary project no description', async () => {
+    render(<ProjectDetail />);
+
+    const button = await screen.findByRole('button', { name: 'Invite Experts' });
+    expect(button).not.toHaveAttribute('aria-describedby');
   });
 
   it('shows no banner on an ordinary project', async () => {

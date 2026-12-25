@@ -8,7 +8,6 @@ import {
   type ReactNode,
 } from "react";
 import { Toaster } from "@/components/ui/toaster";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, createRoutesFromElements, matchRoutes, Routes, Route, useLocation } from "react-router";
 import { AuthProvider } from "@/contexts/AuthContext";
@@ -143,20 +142,18 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
     <Motion>
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
-          <TooltipProvider>
-            <AssistantProvider>
-              <Toaster />
-              <Router>
-                <RouteAnnouncer />
-                <LanguageRetry />
-                <PageWithAssistant>
-                  <ErrorBoundary>
-                    <Routes>{pages()}</Routes>
-                  </ErrorBoundary>
-                </PageWithAssistant>
-              </Router>
-            </AssistantProvider>
-          </TooltipProvider>
+          <AssistantProvider>
+            <Toaster />
+            <Router>
+              <RouteAnnouncer />
+              <LanguageRetry />
+              <PageWithAssistant>
+                <ErrorBoundary>
+                  <Routes>{pages()}</Routes>
+                </ErrorBoundary>
+              </PageWithAssistant>
+            </Router>
+          </AssistantProvider>
         </AuthProvider>
       </QueryClientProvider>
     </Motion>

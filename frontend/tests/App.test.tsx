@@ -55,9 +55,6 @@ vi.mock('@/contexts/AuthContext', () => ({
 
 // 4. Mock UI providers as no-ops
 vi.mock('@/components/ui/toaster', () => ({ Toaster: () => null }));
-vi.mock('@/components/ui/tooltip', () => ({
-  TooltipProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
-}));
 vi.mock('@/components/RouteAnnouncer', () => ({ RouteAnnouncer: () => null }));
 vi.mock('@/components/layout/Navbar', () => ({ Navbar: () => null }));
 
