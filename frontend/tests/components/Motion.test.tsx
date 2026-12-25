@@ -49,6 +49,30 @@ describe('Motion', () => {
     expect(animate).not.toHaveBeenCalled();
   });
 
+  it('does not play the steps of an element that was there before', async () => {
+    const animate = vi.spyOn(Element.prototype, 'animate');
+    render(
+      <Motion>
+        <Entrances>
+          <motion.i initial={{ opacity: 0 }} animate={{ opacity: [0, 1, 0] }} transition={{ duration: 0.1 }} />
+          <Loaded />
+        </Entrances>
+      </Motion>,
+    );
+
+    act(() => chunk.arrive());
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('true'));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(animate).not.toHaveBeenCalled();
+  });
+
+  it('shows an element that nothing below it puts at rest', () => {
+    render(<Motion><Block name="Alone" /></Motion>);
+
+    expect(screen.getByText('Alone')).toHaveStyle({ opacity: 1 });
+  });
+
   it('lets an element that comes later play its entrance', async () => {
     const page = (name: string) => (
       <Motion><Entrances key={name}><Block name={name} /><Loaded /></Entrances></Motion>

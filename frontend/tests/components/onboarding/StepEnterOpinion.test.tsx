@@ -9,7 +9,9 @@ vi.mock('framer-motion', () => ({
   ...framerMotionMock,
   m: {
     ...framerMotionMock.m,
-    polygon: ({ animate }: { animate: { points: string } }) => <polygon points={animate.points} />,
+    polygon: ({ initial, animate }: { initial: unknown; animate: { points: string } }) => (
+      <polygon points={animate.points} data-initial={JSON.stringify(initial)} />
+    ),
   },
 }));
 const loaded = vi.hoisted(() => ({ current: true }));
@@ -29,6 +31,16 @@ describe('StepEnterOpinion', () => {
     rerender(<StepEnterOpinion />);
 
     expect(container.querySelector('polygon')).toBe(preview);
+  });
+
+  it.each([
+    [true, '{"opacity":0}'],
+    [false, 'false'],
+  ])('fades the preview in only when it can move: %s', (canMove, initial) => {
+    loaded.current = canMove;
+    const { container } = render(<StepEnterOpinion />);
+
+    expect(container.querySelector('polygon')).toHaveAttribute('data-initial', initial);
   });
 
   it('renders 3 number inputs', () => {
