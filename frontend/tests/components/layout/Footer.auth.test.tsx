@@ -3,16 +3,7 @@ import { screen } from '@testing-library/react';
 import { render } from '@tests/utils';
 import { Footer } from '@/components/layout/Footer';
 
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: { id: '1', email: 'test@test.com', first_name: 'Test', last_name: 'User', photo_url: null },
-    isLoading: false,
-    isAuthenticated: true,
-    login: vi.fn(),
-    logout: vi.fn(),
-    refreshUser: vi.fn(),
-  }),
-}));
+vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
 
 describe('Footer - Authenticated', () => {
   it('shows one "Go to Projects" link to /projects and no "Create Account" link', () => {

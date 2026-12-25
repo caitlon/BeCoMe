@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { deferred, type Deferred } from '@tests/support/deferred';
 import { projectRows } from '@tests/support/project-rows';
+import { createMember, createProjectWithRole } from '@tests/factories/project';
 import { DeleteAccountDialog } from '@/components/modals/DeleteAccountDialog';
 import { HttpError } from '@/lib/errors';
 import type { Member, ProjectWithRole } from '@/types/api';
@@ -26,33 +27,11 @@ const CURRENT_USER_ID = 'owner-1';
 const PASSWORD = 'my-password'; // pragma: allowlist secret
 
 function ownedProject(overrides: Partial<ProjectWithRole> = {}): ProjectWithRole {
-  return {
-    id: 'proj-1',
-    name: 'Owned Project',
-    description: null,
-    scale_min: 0,
-    scale_max: 100,
-    scale_unit: '',
-    admin_id: CURRENT_USER_ID,
-    created_at: '2026-01-01T00:00:00Z',
-    member_count: 2,
-    is_example: false,
-    role: 'admin',
-    ...overrides,
-  };
+  return createProjectWithRole({ id: 'proj-1', name: 'Owned Project', admin_id: CURRENT_USER_ID, ...overrides });
 }
 
 function member(overrides: Partial<Member> = {}): Member {
-  return {
-    user_id: 'member-1',
-    email: 'jane@example.com',
-    first_name: 'Jane',
-    last_name: 'Roe',
-    photo_url: null,
-    role: 'expert',
-    joined_at: '2026-01-02T00:00:00Z',
-    ...overrides,
-  };
+  return createMember({ user_id: 'member-1', first_name: 'Jane', last_name: 'Roe', ...overrides });
 }
 
 function renderDialog(onConfirmed = vi.fn().mockResolvedValue(undefined)) {

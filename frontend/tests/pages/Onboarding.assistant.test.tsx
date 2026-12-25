@@ -9,22 +9,7 @@ vi.mock('react-router', async () => {
   return { ...actual, useNavigate: () => vi.fn() };
 });
 
-vi.mock('@/contexts/AuthContext', () => ({
-  registerSignOutListener: () => () => {},
-  registerSignInListener: () => () => {},
-  useAuth: () => ({
-    user: {
-      id: 'user-1',
-      email: 'john@example.com',
-      first_name: 'John',
-      last_name: 'Doe',
-      photo_url: null,
-    },
-    isLoading: false,
-    isAuthenticated: true,
-    logout: vi.fn(),
-  }),
-}));
+vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
 
 vi.mock('framer-motion', () => framerMotionMock);
 

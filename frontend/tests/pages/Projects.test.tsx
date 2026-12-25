@@ -48,15 +48,7 @@ vi.mock('@/lib/api', () => ({
 }));
 
 // Mock useAuth
-vi.mock('@/contexts/AuthContext', () => ({
-  registerSignOutListener: () => () => {},
-  registerSignInListener: () => () => {},
-  useAuth: () => ({
-    user: { id: '1', email: 'test@example.com', first_name: 'Test' },
-    isLoading: false,
-    isAuthenticated: true,
-  }),
-}));
+vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
 
 // Mock useToast
 const mockToast = vi.fn();

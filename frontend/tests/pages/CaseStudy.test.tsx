@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen, within } from '@testing-library/react';
-import { render, framerMotionMock } from '@tests/utils';
+import { render, framerMotionMock, unauthenticatedAuthMock } from '@tests/utils';
 import CaseStudy from '@/pages/CaseStudy';
 import { caseStudies } from '@/data/caseStudies';
 import i18n from '@/i18n';
@@ -18,13 +18,7 @@ vi.mock('react-router', async () => {
   };
 });
 
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: null,
-    isLoading: false,
-    isAuthenticated: false,
-  }),
-}));
+vi.mock('@/contexts/AuthContext', () => unauthenticatedAuthMock);
 
 vi.mock('framer-motion', () => framerMotionMock);
 

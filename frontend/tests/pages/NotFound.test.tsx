@@ -1,17 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen } from '@testing-library/react';
-import { render } from '@tests/utils';
+import { render, unauthenticatedAuthMock } from '@tests/utils';
 import NotFound from '@/pages/NotFound';
 import { logger } from '@/lib/logger';
 
 // Mock useAuth
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: null,
-    isLoading: false,
-    isAuthenticated: false,
-  }),
-}));
+vi.mock('@/contexts/AuthContext', () => unauthenticatedAuthMock);
 
 describe('NotFound', () => {
   beforeEach(() => {

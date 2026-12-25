@@ -1,7 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { screen } from '@testing-library/react';
 import { settleImports } from '@tests/support/lazy-chunk';
-import { createUser } from '@tests/factories/user';
 
 vi.mock('react-router', async () => {
   const actual = await vi.importActual('react-router');
@@ -23,19 +22,7 @@ vi.mock('@/hooks/use-toast', () => ({
   useToast: () => ({ toast: vi.fn() }),
 }));
 
-const mockUser = createUser({ first_name: 'John', last_name: 'Doe' });
-vi.mock('@/contexts/AuthContext', () => ({
-  registerSignOutListener: () => () => {},
-  registerSignInListener: () => () => {},
-  useAuth: () => ({
-    user: mockUser,
-    isLoading: false,
-    isAuthenticated: true,
-    refreshUser: vi.fn(),
-    setCurrentUser: vi.fn(),
-    logout: vi.fn(),
-  }),
-}));
+vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
 
 describe('Profile assistant privacy card', () => {
   beforeEach(() => {

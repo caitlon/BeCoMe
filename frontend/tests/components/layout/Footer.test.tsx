@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { screen } from '@testing-library/react';
-import { render, unauthenticatedAuthMock } from '@tests/utils';
+import { render, authenticatedAuthMock, unauthenticatedAuthMock } from '@tests/utils';
 import { Footer } from '@/components/layout/Footer';
 import * as AuthContext from '@/contexts/AuthContext';
 import { createUser } from '@tests/factories/user';
@@ -63,12 +63,7 @@ describe('Footer', () => {
   });
 
   it('offers the way to the projects, not sign-in, to a signed-in user', () => {
-    vi.mocked(AuthContext.useAuth).mockReturnValue({
-      ...unauthenticatedAuthMock.useAuth(),
-      status: 'authenticated',
-      isAuthenticated: true,
-      user: createUser({ id: '1' }),
-    });
+    vi.mocked(AuthContext.useAuth).mockReturnValue(authenticatedAuthMock(createUser({ id: '1' })).useAuth());
     render(<Footer />);
 
     expect(screen.getByRole('link', { name: /go to projects/i })).toHaveAttribute('href', '/projects');

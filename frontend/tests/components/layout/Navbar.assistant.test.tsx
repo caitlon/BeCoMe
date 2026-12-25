@@ -7,15 +7,7 @@ import { render } from '@tests/utils';
 const mockOpenAssistant = vi.fn();
 let triggerFails = false;
 
-vi.mock('@/contexts/AuthContext', () => ({
-  registerSignOutListener: () => () => {},
-  registerSignInListener: () => () => {},
-  useAuth: () => ({
-    user: { id: 'u1', email: 'a@b.com', first_name: 'A', last_name: 'B', photo_url: null },
-    isAuthenticated: true,
-    logout: vi.fn(),
-  }),
-}));
+vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
 
 // Static, not per-test: only the env var varies below, and both cases want
 // the backend to look available once (if ever) the trigger chunk loads.

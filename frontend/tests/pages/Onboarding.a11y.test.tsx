@@ -3,14 +3,7 @@ import { screen, within } from '@testing-library/react';
 import { render, framerMotionMock } from '@tests/utils';
 import Onboarding from '@/pages/Onboarding';
 
-const { mockUser, mockPathname } = vi.hoisted(() => ({
-  mockUser: {
-    id: 'user-1',
-    email: 'john@example.com',
-    first_name: 'John',
-    last_name: 'Doe',
-    photo_url: null,
-  },
+const { mockPathname } = vi.hoisted(() => ({
   mockPathname: { value: '/onboarding' },
 }));
 
@@ -23,14 +16,7 @@ vi.mock('react-router', async () => {
   };
 });
 
-vi.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: mockUser,
-    isLoading: false,
-    isAuthenticated: true,
-    logout: vi.fn(),
-  }),
-}));
+vi.mock('@/contexts/AuthContext', async () => (await import('@tests/utils')).authenticatedAuthMock());
 
 vi.mock('framer-motion', () => framerMotionMock);
 

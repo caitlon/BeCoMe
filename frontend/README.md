@@ -376,8 +376,8 @@ cannot read that line. CI runs both after the frontend build.
 ## Testing
 
 Unit tests live in `tests/` and run under Vitest with happy-dom. The subdirectories are
-`components`, `contexts`, `data`, `hooks`, `i18n`, `lib`, `pages`, `seo` and `ssr`, plus `factories`,
-`mocks` and `support` for shared test data, API mocks and the hydration helpers.
+`components`, `contexts`, `data`, `hooks`, `i18n`, `lib`, `pages`, `seo` and `ssr`, plus `factories` and
+`support` for shared test data and test helpers, such as the hydration ones.
 
 A unit test sends no network request. `tests/setup.ts` installs the guard in
 `tests/support/network-guard.ts` over `fetch`, `XMLHttpRequest`, `WebSocket` and
