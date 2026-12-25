@@ -149,7 +149,7 @@ class TestSplit:
         """
         # GIVEN
         text = "First short paragraph here.\n\nSecond short paragraph there."
-        config = ChunkerConfig(size=30, overlap_pct=0)
+        config = ChunkerConfig(size=40, overlap_pct=0)
 
         # WHEN
         chunks = split([_doc(text)], config)

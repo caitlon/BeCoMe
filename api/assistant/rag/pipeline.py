@@ -31,7 +31,8 @@ from api.config import Settings
 
 logger = logging.getLogger(__name__)
 
-# Live databases hold this registry column as NOT NULL, and an older release reads it.
+# Loaded databases hold this registry column as NOT NULL, and the build creates the table only
+# when it is missing.
 _CHUNKER_STRATEGY = "markdown_headers"
 
 
