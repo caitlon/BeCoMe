@@ -19,7 +19,7 @@ const median = (numbers) => [...numbers].sort((a, b) => a - b)[Math.floor(number
 function watchHeading() {
   window.firstRead = {};
   const look = () => {
-    // While this class is on, a Czech visitor waits for Czech, and the heading under it is English.
+    // While this class is on, the page is hidden, because it is not in the visitor's language.
     const waiting = document.documentElement.classList.contains("lang-pending");
     const heading = waiting ? null : document.querySelector("#root h1");
     if (heading?.getClientRects().length && getComputedStyle(heading).visibility === "visible") {

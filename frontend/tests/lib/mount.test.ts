@@ -30,6 +30,7 @@ describe('mountApp', () => {
   const preloadPage = vi.fn(() => Promise.resolve());
 
   beforeEach(() => {
+    document.documentElement.dataset.pageLanguage = 'en';
     setHydrating(false);
     preloadPage.mockClear();
     globalThis.history.pushState({}, '', '/about');
@@ -41,13 +42,14 @@ describe('mountApp', () => {
   });
 
   afterEach(() => {
+    delete document.documentElement.dataset.pageLanguage;
     setHydrating(false);
     setOverServerPage(false);
   });
 
   it.each([
     ['hydrates', '<main>About</main>', '/about', 'en', true],
-    ['replaces for a Czech visitor', '<main>About</main>', '/about', 'cs', true],
+    ['replaces for a reader of another language', '<main>About</main>', '/about', 'cs', true],
     ['replaces on the 404 page', '<main>404</main>', undefined, 'en', true],
     ['does not find', '', undefined, 'en', false],
   ] as const)('knows, before it renders, whether there is a page that it %s', async (_what, html, route, language, expected) => {
@@ -97,7 +99,7 @@ describe('mountApp', () => {
     expect(mocks.reportError).toHaveBeenCalledTimes(2);
   });
 
-  it('renders a fresh tree for a Czech visitor and leaves the flag off', async () => {
+  it('renders a fresh tree for a reader of another language and leaves the flag off', async () => {
     await mountApp(rootWith('<main>About</main>', '/about'), tree, 'cs', preloadPage);
 
     expect(mocks.createRoot).toHaveBeenCalled();

@@ -6,21 +6,19 @@ import { LanguageSwitcher } from '@/components/LanguageSwitcher';
 import i18n from '@/i18n';
 
 // Mock i18n with hoisted variables
-const { mockI18n, mockChangeLanguage, mockPrepareLanguage, mockToast } = vi.hoisted(() => {
-  const changeLanguage = vi.fn();
+const { mockI18n, mockChooseLanguage, mockPrepareLanguage, mockToast } = vi.hoisted(() => {
   return {
-    mockChangeLanguage: changeLanguage,
+    mockChooseLanguage: vi.fn(),
     mockPrepareLanguage: vi.fn(),
     mockToast: vi.fn(),
     mockI18n: {
       resolvedLanguage: 'en',
       language: 'en',
-      changeLanguage,
     },
   };
 });
 
-// Only the resolvedLanguage/language/changeLanguage trio is faked (so the
+// Only the resolvedLanguage/language pair is faked (so the
 // resolvedLanguage-fallback branches below stay easy to drive); `t` stays
 // the real hook so the aria-label is checked against the actual translations.
 vi.mock('react-i18next', async () => {
@@ -36,6 +34,7 @@ vi.mock('react-i18next', async () => {
 
 vi.mock('@/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/i18n')>()),
+  chooseLanguage: mockChooseLanguage,
   prepareLanguage: mockPrepareLanguage,
 }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: mockToast }) }));
@@ -45,7 +44,7 @@ describe('LanguageSwitcher', () => {
     vi.clearAllMocks();
     mockI18n.resolvedLanguage = 'en';
     mockI18n.language = 'en';
-    mockChangeLanguage.mockImplementation((language: string) => {
+    mockChooseLanguage.mockImplementation((language: string) => {
       mockI18n.resolvedLanguage = language;
       return Promise.resolve();
     });
@@ -104,17 +103,17 @@ describe('LanguageSwitcher', () => {
     }
   });
 
-  it('calls changeLanguage with "cs" when current is "en"', async () => {
+  it('chooses "cs" when current is "en"', async () => {
     const user = userEvent.setup();
     render(<LanguageSwitcher />);
 
     await user.click(screen.getByRole('button'));
 
-    expect(mockChangeLanguage).toHaveBeenCalledWith('cs');
+    expect(mockChooseLanguage).toHaveBeenCalledWith('cs');
   });
 
   it('says so when the texts of the language did not load', async () => {
-    mockChangeLanguage.mockResolvedValue(undefined);
+    mockChooseLanguage.mockResolvedValue(undefined);
     const user = userEvent.setup();
     render(<LanguageSwitcher />);
 
@@ -147,7 +146,7 @@ describe('LanguageSwitcher', () => {
     mockPrepareLanguage.mockClear();
     await user.tab();
     expect(mockPrepareLanguage).toHaveBeenLastCalledWith('cs');
-    expect(mockChangeLanguage).not.toHaveBeenCalled();
+    expect(mockChooseLanguage).not.toHaveBeenCalled();
   });
 
   it('shows CS and switches to EN when language is Czech', async () => {
@@ -161,7 +160,7 @@ describe('LanguageSwitcher', () => {
 
     await user.click(screen.getByRole('button'));
 
-    expect(mockChangeLanguage).toHaveBeenCalledWith('en');
+    expect(mockChooseLanguage).toHaveBeenCalledWith('en');
   });
 
   it('handles language with region code (e.g., cs-CZ)', async () => {

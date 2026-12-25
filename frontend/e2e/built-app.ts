@@ -44,8 +44,11 @@ export async function startBuiltApp({
 
 const SHELL_ROUTES = /^\/(login|register|forgot-password|reset-password|verify-email|projects(\/[^/]+)?|profile|onboarding)\/?$/;
 
+/** The first of the two languages in the browser's list, which is in the order of its preference. */
+const readsCzech = (list = '') => /^(?:(?!(?:cs|en)\b)[^,]*,\s*)*cs(?:[-;,]|$)/i.test(list);
+
 /**
- * Gives a public address its own page, a page behind a login the empty shell and any other address
+ * Gives a public address its own page in the reader's language, a page behind a login the empty shell and any other address
  * the 404 page (with status 200), as nginx.conf does. Vite's preview would answer all of them with
  * the landing page, which the app does not hydrate elsewhere.
  */
@@ -56,7 +59,8 @@ function pagesAsNginxServesThem(dist: string): Plugin {
       server.middlewares.use((request, _response, next) => {
         const { pathname } = new URL(request.url ?? '/', 'http://localhost');
         if (path.extname(pathname) === '') {
-          const page = path.posix.join(pathname, 'index.html');
+          const file = readsCzech(request.headers['accept-language']) ? 'index.cs.html' : 'index.html';
+          const page = path.posix.join(pathname, file);
           const fallback = SHELL_ROUTES.test(pathname) ? '/spa.html' : '/404.html';
           request.url = existsSync(path.join(dist, page)) ? page : fallback;
         }

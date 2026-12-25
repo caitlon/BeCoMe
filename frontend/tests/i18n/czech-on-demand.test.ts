@@ -7,10 +7,24 @@ vi.mock('@/lib/error-reporting', () => reporting);
 
 const chunk = { asked: 0, gone: false };
 
+interface Visitor {
+  readonly language?: string;
+  readonly stored?: string;
+  /** The language the server wrote the page in, when it is one of its pages. */
+  readonly page?: 'en' | 'cs';
+}
+
 /** Starts the app's texts afresh for a browser that reports `language`, or has stored `stored`. */
-async function start({ language = 'en-US', stored }: { language?: string; stored?: string }) {
+async function start({ language = 'en-US', stored, page }: Visitor) {
   vi.stubGlobal('navigator', { language, languages: [language] });
+  if (page) {
+    document.documentElement.lang = page;
+    document.documentElement.dataset.pageLanguage = page;
+  }
   if (stored) localStorage.setItem('become-language', stored);
+  // i18next itself survives vi.resetModules(), with the language of the test before.
+  const { default: singleton } = await import('i18next');
+  Object.assign(singleton, { language: undefined, resolvedLanguage: undefined });
   const module = await import('@/i18n');
   return { ...module, i18n: module.default };
 }
@@ -35,6 +49,7 @@ describe('the Czech texts', () => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     localStorage.clear();
+    delete document.documentElement.dataset.pageLanguage;
     const { default: i18n } = await import('@/i18n');
     await i18n.changeLanguage('en');
   });
@@ -50,7 +65,9 @@ describe('the Czech texts', () => {
   it.each([
     ['a Czech browser', { language: 'cs-CZ' }],
     ['a stored choice of Czech', { stored: 'cs' }],
-  ])('are there once the start is ready, for %s', async (_name, visitor) => {
+    ['a stored choice of Czech on an English page', { stored: 'cs', page: 'en' }],
+    ['a Czech page', { page: 'cs' }],
+  ] as const)('are there once the start is ready, for %s', async (_name, visitor) => {
     const { i18n, i18nReady } = await start(visitor);
     await i18nReady;
 
@@ -60,6 +77,18 @@ describe('the Czech texts', () => {
     expect(i18n.t('assistant:trigger.header')).toBe('Asistent');
     expect(document.documentElement.lang).toMatch(/^cs/);
     expect(chunk.asked).toBe(1);
+  });
+
+  it.each([
+    ['an English page in a Czech browser', { language: 'cs-CZ', page: 'en' }],
+    ['a stored choice of English on a Czech page', { language: 'cs-CZ', stored: 'en', page: 'cs' }],
+  ] as const)('are not asked for on %s', async (_name, visitor) => {
+    const { i18n, i18nReady } = await start(visitor);
+    await i18nReady;
+
+    expect(i18n.language).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
+    expect(chunk.asked).toBe(0);
   });
 
   it('are asked for by a switch, and the page stays English until they arrive', async () => {
@@ -183,6 +212,60 @@ describe('the Czech texts', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('may take their time on a Czech page, which stays as it is meanwhile', async () => {
+    vi.useFakeTimers();
+    try {
+      let arrive = () => {};
+      vi.doMock('@/i18n/cs', () => new Promise((resolve) => {
+        arrive = () => resolve({ default: cs, assistantTexts: assistant });
+      }));
+      const { i18n, i18nReady } = await start({ page: 'cs' });
+      const ready = vi.fn();
+      void i18nReady.then(ready);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(ready).not.toHaveBeenCalled();
+      expect(document.documentElement.lang).toBe('cs');
+
+      arrive();
+      await vi.advanceTimersByTimeAsync(0);
+      await i18nReady;
+      expect(i18n.t('nav.signIn')).toBe('Přihlásit se');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('that take too long for a switch on a page that came in Czech are given up like on any other', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.doMock('@/i18n/cs', () => new Promise(() => {}));
+      const { i18n, i18nReady } = await start({ stored: 'en', page: 'cs' });
+      await i18nReady;
+      const switched = vi.fn();
+      void i18n.changeLanguage('cs').then(switched);
+
+      await vi.advanceTimersByTimeAsync(5_100);
+
+      expect(switched).toHaveBeenCalled();
+      expect(i18n.resolvedLanguage).toBe('en');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('that did not load leave a Czech page to the English app, and come with the next try', async () => {
+    chunk.gone = true;
+    const { i18n, i18nReady, retryLanguage } = await start({ page: 'cs' });
+    await i18nReady;
+    expect(i18n.language).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
+
+    chunk.gone = false;
+    await retryLanguage();
+    expect(i18n.t('nav.signIn')).toBe('Přihlásit se');
   });
 
   it('are not asked for again when they are on the page', async () => {

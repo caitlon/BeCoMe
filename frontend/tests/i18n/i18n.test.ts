@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import i18n, { defaultNS, resources as shipped } from '@/i18n';
+import i18n, { chooseLanguage, defaultNS, resources as shipped } from '@/i18n';
 import cs from '@/i18n/cs';
 import { english } from '@tests/support/english-texts';
 
@@ -74,10 +74,31 @@ describe('i18n configuration', () => {
     expect(order?.[0]).toBe('localStorage');
   });
 
-  it('caches language preference to localStorage', () => {
-    const detection = i18n.options.detection as Record<string, unknown> | undefined;
-    const caches = detection?.caches as string[] | undefined;
-    expect(caches).toContain('localStorage');
+  it('stores the language that a person chooses, and not one that it only shows', async () => {
+    localStorage.removeItem('become-language');
+    try {
+      await i18n.changeLanguage('cs');
+      expect(localStorage.getItem('become-language')).toBeNull();
+
+      await chooseLanguage('en');
+      expect(i18n.language).toBe('en');
+      expect(localStorage.getItem('become-language')).toBe('en');
+    } finally {
+      localStorage.removeItem('become-language');
+    }
+  });
+
+  it('changes the language when the choice cannot be stored', async () => {
+    const blocked = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    try {
+      await chooseLanguage('cs');
+      expect(i18n.language).toBe('cs');
+    } finally {
+      blocked.mockRestore();
+      await i18n.changeLanguage('en');
+    }
   });
 
   it('sets document.documentElement.lang on initial load', () => {

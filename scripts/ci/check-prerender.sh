@@ -29,7 +29,9 @@ set -euo pipefail
 # unknown case study, and a plain 404 with the security headers for a missing asset, also one
 # under an allowlisted prefix (/projects/x.js), and a real 404 for an allowlisted route, a project
 # id, a prerendered page and an asset path followed by a newline (/login%0A, /projects%0A,
-# /projects/abc%0A, /privacy%0A, /assets/missing.js%0A). The container and the image are removed
+# /projects/abc%0A, /privacy%0A, /assets/missing.js%0A). A public page comes in the language of the
+# browser's list (tests/shared/reader_languages.json) and names the header in Vary; no other answer
+# does. The container and the image are removed
 # afterwards.
 #
 # Usage (after `cd frontend && npm run build`):
@@ -222,9 +224,12 @@ if [ "$DOCKER" = true ]; then
     sleep 1
   done
 
-  # fetch <path> -> sets STATUS, and leaves the headers and body in $WORK/headers and $WORK/body.
+  # fetch <path> [curl options] -> sets STATUS, and leaves the headers and body in $WORK/headers and
+  # $WORK/body.
   fetch() {
-    STATUS="$(curl -s -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' --max-time 10 "$BASE$1" || true)"
+    local target="$BASE$1"
+    shift
+    STATUS="$(curl -s -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' --max-time 10 "$@" "$target" || true)"
   }
 
   # check_response <label> [expected status, 200 by default]
@@ -258,6 +263,51 @@ if [ "$DOCKER" = true ]; then
       else
         pass "GET $request: 200, prerendered \"$title\""
       fi
+    fi
+  done
+
+  # check_language <expected> <label> [curl options]
+  check_language() {
+    local expected="$1" label="$2" problems=""
+    shift 2
+    fetch /about "$@"
+    check_response "GET /about for $label" || return 0
+    grep -qF "<html lang=\"$expected\" data-page-language=\"$expected\"" "$WORK/body" || problems="$problems language"
+    grep -qiE '^vary:.*accept-language' "$WORK/headers" || problems="$problems vary"
+    if [ -n "$problems" ]; then fail "GET /about for $label:$problems"; else pass "GET /about for $label: $expected"; fi
+  }
+
+  node --input-type=module -e '
+    const { readFileSync } = await import("node:fs");
+    for (const { header, page } of JSON.parse(readFileSync(process.argv[1], "utf8"))) {
+      console.log(`${page}\t${header}`);
+    }' "$PROJECT_ROOT/tests/shared/reader_languages.json" > "$WORK/readers.tsv"
+  while IFS=$'\t' read -r expected header; do
+    check_language "$expected" "the list \"$header\"" -H "Accept-Language: $header"
+  done < "$WORK/readers.tsv"
+
+  # A browser asks with the date of its copy: a copy in the same language still holds, and one in the
+  # other language never does, although both files come from one build.
+  fetch /about -H "Accept-Language: en"
+  modified="$(sed -n 's/^[Ll]ast-[Mm]odified: *//p' "$WORK/headers" | tr -d '\r')"
+  for expected in "304 en" "200 cs"; do
+    fetch /about -H "Accept-Language: ${expected#* }" -H "If-Modified-Since: $modified"
+    if [ -n "$modified" ] && [ "$STATUS" = "${expected% *}" ]; then
+      pass "GET /about (${expected#* }) with an English copy: $STATUS"
+    else
+      fail "GET /about (${expected#* }) with an English copy of \"$modified\": expected ${expected% *}, got $STATUS"
+    fi
+  done
+
+  for expected in "200 /login" "404 /no-such-page" "200 /sitemap.xml" "200 /healthz"; do
+    request="${expected#* }"
+    fetch "$request" -H "Accept-Language: cs"
+    if [ "$STATUS" != "${expected% *}" ]; then
+      fail "GET $request: expected ${expected% *}, got $STATUS"
+    elif grep -qi '^vary:.*accept-language' "$WORK/headers"; then
+      fail "GET $request: names Accept-Language in Vary, although it has one language for all"
+    else
+      pass "GET $request: the same for every language"
     fi
   done
 

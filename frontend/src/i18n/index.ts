@@ -35,19 +35,34 @@ const namespaces: (keyof CzechTexts)[] = [
   "terms",
 ];
 
-/** After this long a Czech visitor gets the English page instead of waiting on. */
+/** The language the server wrote this page in. The app shell and the 404 page say none: they are for everybody. */
+function pageLanguage(): string | undefined {
+  return typeof document === "undefined" ? undefined : document.documentElement.dataset.pageLanguage;
+}
+
+/** After this long a Czech visitor without a Czech page gets an English one instead of waiting on. */
 const CZECH_TIMEOUT_MS = 5_000;
 
 let czech: Promise<CzechTexts> | null = null;
 let failureReported = false;
 
-async function downloadCzech(): Promise<CzechTexts> {
+async function inTime<T>(download: Promise<T>): Promise<T> {
+  // While a Czech page is on the screen the visitor has it all to read, so the app may take as long as it needs.
+  if (typeof document !== "undefined" && document.documentElement.lang === "cs") return download;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const tooLate = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => reject(new Error("The Czech texts took too long")), CZECH_TIMEOUT_MS);
   });
   try {
-    const { default: texts, assistantTexts } = await Promise.race([import("./cs"), tooLate]);
+    return await Promise.race([download, tooLate]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function downloadCzech(): Promise<CzechTexts> {
+  try {
+    const { default: texts, assistantTexts } = await inTime(import("./cs"));
     if (assistantTexts) i18n.addResourceBundle("cs", "assistant", assistantTexts);
     return texts;
   } catch (error) {
@@ -60,8 +75,6 @@ async function downloadCzech(): Promise<CzechTexts> {
       reportError(error);
     }
     throw error;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -89,10 +102,15 @@ const czechOnDemand: BackendModule = {
   },
 };
 
+const STORAGE_KEY = "become-language";
+
+const detector = new LanguageDetector();
+detector.addDetector({ name: "page", lookup: pageLanguage });
+
 /** Settles once the texts of the detected language are there, or could not be loaded. */
 export const i18nReady = i18n
   .use(czechOnDemand)
-  .use(LanguageDetector)
+  .use(detector)
   .use(initReactI18next)
   .init({
     fallbackLng: "en",
@@ -103,7 +121,7 @@ export const i18nReady = i18n
     // All at once, since they are one file. i18next reads ten at a time by default, and the rest,
     // read after the first ten had failed, could arrive and leave the page half Czech.
     maxParallelReads: namespaces.length,
-    // No try of its own: until the callback is called, a Czech visitor sees an empty page.
+    // No try of its own: until the callback is called, a Czech visitor has a page that does not answer, or none.
     maxRetries: 0,
     // "cs-CZ" asks for the texts of "cs" alone.
     load: "languageOnly",
@@ -127,9 +145,12 @@ export const i18nReady = i18n
     // before that helper ever runs.
     nonExplicitSupportedLngs: true,
     detection: {
-      order: ["localStorage", "navigator"],
-      caches: ["localStorage"],
-      lookupLocalStorage: "become-language",
+      // What the person chose, then the language the server answered in, so that the app does not
+      // change the page they are reading. The browser's list decides where the server did not.
+      order: ["localStorage", "page", "navigator"],
+      // Nothing is stored for looking at a page: `chooseLanguage` stores a choice.
+      caches: [],
+      lookupLocalStorage: STORAGE_KEY,
     },
     interpolation: {
       escapeValue: false,
@@ -156,6 +177,16 @@ export function toSupportedLanguage(language: string): SupportedLanguage {
 
 /** The language a person asked for and does not have, because its texts did not load. */
 let missing: string | null = null;
+
+/** Switches the page to the language that a person picks, and keeps the choice for their next visit. */
+export async function chooseLanguage(language: SupportedLanguage): Promise<void> {
+  try {
+    localStorage.setItem(STORAGE_KEY, language);
+  } catch {
+    // Storage blocked or full: the choice lasts for this page only.
+  }
+  await i18n.changeLanguage(language);
+}
 
 /** Asks again for the texts that did not load. The page changes to that language once they arrive. */
 export async function retryLanguage(): Promise<void> {
@@ -195,9 +226,10 @@ i18n.on("languageChanged", (lng) => {
     applyDocumentLanguage(i18n.language);
   }
 });
+// While the texts of the language are on their way, the page stays as the server wrote it.
 /* v8 ignore next */
-if (typeof document !== "undefined") {
-  applyDocumentLanguage(i18n.resolvedLanguage ?? "en");
+if (typeof document !== "undefined" && toSupportedLanguage(i18n.language) === i18n.resolvedLanguage) {
+  applyDocumentLanguage(i18n.resolvedLanguage);
 }
 
 export default i18n;

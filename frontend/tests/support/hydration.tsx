@@ -9,10 +9,10 @@ import { deferred as settledByTest, type Deferred } from '@tests/support/deferre
 const execFileAsync = promisify(execFile);
 const frontendDir = path.resolve(import.meta.dirname, '../..');
 
-export type ServerPages = Record<string, string>;
+export type ServerPages = Record<'en' | 'cs', Record<string, string>>;
 
 /**
- * The prerendered HTML of every public route, made by a separate Node process. That process
+ * The prerendered HTML of every public route in both languages, made by a separate Node process. That process
  * runs under a Czech locale, so a render that followed the machine's language would show.
  */
 export async function renderServerPages(assistant: boolean): Promise<ServerPages> {
@@ -46,6 +46,8 @@ export interface HydrationOptions {
   readonly url: string;
   readonly html: string;
   readonly assistant: boolean;
+  /** The language the page is written in; English when left out. */
+  readonly language?: 'en' | 'cs';
   /** Value of the stored theme choice, when the visitor made one. */
   readonly storedTheme?: 'light' | 'dark';
   /** Media queries that match, by a substring of the query. */
@@ -89,6 +91,7 @@ export async function hydrate(options: HydrationOptions) {
   sessionStorage.clear();
   if (options.storedTheme) localStorage.setItem('become-theme', options.storedTheme);
   document.documentElement.className = '';
+  document.documentElement.dataset.pageLanguage = options.language ?? 'en';
   document.body.innerHTML = '';
   globalThis.history.pushState({}, '', options.url);
 
@@ -109,7 +112,8 @@ export async function hydrate(options: HydrationOptions) {
     }
   }
 
-  await import('@/i18n');
+  const { i18nReady } = await import('@/i18n');
+  await i18nReady;
   const { api } = await import('@/lib/api');
   const { UnauthorizedError } = await import('@/lib/errors');
   const { setHydrating, setOverServerPage } = await import('@/lib/hydration');

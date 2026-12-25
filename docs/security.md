@@ -842,8 +842,8 @@ the browser drops the request before it reaches the origin and nothing appears i
 Its `script-src` also allows exactly one inline script, by its sha256 hash and never with
 `'unsafe-inline'`: the pre-paint script in `frontend/index.html`, which sets the theme class
 and a language flag on `<html>` before first paint. It reads two `localStorage` keys
-(`become-theme`, `become-language`) and the browser's language list, and takes no input from
-the URL. It also keeps the last click on a button that comes before the app, in memory only, and the app
+(`become-theme`, `become-language`), the language that the build wrote on the page and the browser's
+language list, and takes no input from the URL. It also keeps the last click on a button that comes before the app, in memory only, and the app
 then makes that click again. Changing one byte of it changes the hash, and the same test fails until `nginx.conf`
 carries the new one.
 
@@ -856,6 +856,12 @@ from locations with no `add_header`, and every unknown path answers a real 404.
 CSP header on each. The prerender fails the build on a `<script>` in the rendered HTML, and
 `check-prerender.sh` also checks that every inline script of every built page has its hash in the
 policy.
+
+A public page exists in English and in Czech, and nginx picks the file by `Accept-Language`. The header
+only chooses between two file names written in `nginx.conf`, so no value of it reaches a path or an
+answer. `Vary` names it, from a variable at the server level for the reason above. Cloudflare does not
+cache the HTML (`cf-cache-status: DYNAMIC`). A cache rule that did would have to switch `Vary` on as
+well, because Cloudflare leaves it out of the cache key otherwise.
 
 Both tiers send `X-XSS-Protection: 0` on purpose: the legacy auditor it enables is
 unreliable, browsers have dropped it, and its blocking mode has itself leaked cross-origin

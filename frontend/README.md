@@ -149,7 +149,7 @@ name one. A lazy chunk inside a page is not followed: it brings its texts itself
 Czech is a chunk of its own that a backend plugin of i18next (`src/i18n/index.ts`) loads for a Czech
 visitor before the first render, and on a switch. `i18n.changeLanguage("cs")` waits for it, so the page
 changes from complete English to complete Czech. When the chunk does not load, or takes longer
-than five seconds, the page is English in every way (its texts, its dates, `lang` and `i18n.language`),
+than five seconds where the visitor has no Czech page to read meanwhile, the page is English in every way (its texts, its dates, `lang` and `i18n.language`),
 the choice stays stored, `LanguageRetry` asks again on the next page, and the switcher says what happened.
 
 Both locales must carry the same keys. `tests/i18n/key-parity.test.ts` compares the key set of
@@ -161,9 +161,10 @@ called with `t("key", { count })`. English carries `_one` and `_other`, Czech `_
 parity test folds the suffixes into one key before it compares the locales, and checks that every
 group has exactly the categories of its language.
 
-The language is taken from `localStorage` under the key `become-language`, then from the
-browser's language list, and falls back to English. A choice made with the language switcher
-is stored under the same key. Only `en` and `cs` are supported, and a regional tag such as
+The language is taken from `localStorage` under the key `become-language`, then from the page itself
+when the server wrote it in a language (`data-page-language`), then from the browser's language list,
+and falls back to English. Only a choice made with the language switcher is stored, under the same
+key (`chooseLanguage`). Only `en` and `cs` are supported, and a regional tag such as
 `cs-CZ` resolves to Czech. The `lang` attribute of `<html>` follows the interface language.
 
 The three calls that send a localised email, `register`, `resendVerification` and
@@ -336,13 +337,13 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   `<div id="root" data-route="/about">`, the route the HTML was rendered for. It writes
   `dist/index.html` for `/` and `dist/<path>/index.html` for the rest, and the same pages in Czech as
   `index.cs.html` beside them, with the same canonical link. A page says its language on `<html>`, in
-  `lang` and `data-page-language`. nginx does not serve the Czech files yet. It fails the build on an empty
+  `lang` and `data-page-language`. It fails the build on an empty
   root, a `<script>` in the rendered HTML or a render error. It also writes two pages that are not
   routes and are not indexed. `dist/spa.html` is the template with
   `<meta name="robots" content="noindex" />` and an empty root, the page nginx serves for the routes
   behind a login. `dist/404.html` is the not-found page (`render(notFoundPath)`), with its own title,
   the noindex tag, no canonical link and no `data-route`.
-- `nginx.conf` serves a request from `dist/` as `$uri`, then `$uri/index.html`, and answers 404
+- `nginx.conf` serves a request from `dist/` as `$uri`, then as the page of that route, and answers 404
   otherwise, with `404.html` as the body, so a crawler never meets a soft 404. A short allowlist of
   the routes behind a login (`/login`, `/register`, `/forgot-password`, `/reset-password`,
   `/verify-email`, `/projects`, `/projects/<id>`, `/profile`, `/onboarding`, with or without a
@@ -353,17 +354,25 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   page and the app routes set no `add_header` of their own, so they get the server-level security
   headers; the asset location repeats them, because a location with its own `add_header` stops
   inheriting.
+- nginx also chooses the language of a public page, by the first of the two languages in
+  `Accept-Language`. A crawler sends none and gets English. The answer names the header in `Vary`. The two
+  files of a page have dates one second apart in the image (`Dockerfile`), so a browser is never told that its copy in the other
+  language still holds. When a person has chosen another language than the page came in, the app draws the page anew.
+  `tests/shared/reader_languages.json` lists what browsers send, and both nginx
+  (`check-prerender.sh --docker`) and the inline script of `index.html` are held to it.
 - `tests/seo/routes-in-nginx.test.ts` reads the `<Route path>` values from `src/App.tsx` and the
   allowlist from `nginx.conf`. Each route must be either in `publicRoutes` or in the allowlist, never
   both, and neither list may hold a path `App.tsx` lacks. A route added to `App.tsx` alone fails
   there instead of shipping as a 404. The allowlist is case-sensitive, so `/Login` is a 404 for nginx,
   but the browser mounts fresh over the 404 page and the router, which ignores case, shows the page.
 - `src/lib/mount.ts`, called from `src/main.tsx`, hydrates when `#root` has prerendered content, the
-  page is in English and `data-route` equals the current path (a trailing slash ignored),
+  page is in the language of the app and `data-route` equals the current path (a trailing slash ignored),
   and mounts a fresh tree otherwise. The 404 page is served at any unknown address, such as
   `/case-study/unknown`, which the router renders differently, so it has no `data-route` and always
-  mounts fresh. A Czech visitor gets a fresh render, and the pre-paint script
-  keeps `#root` hidden until `RevealOnCommit` clears `lang-pending` after the first commit.
+  mounts fresh. So does a page in another language than the reader's: the pre-paint script
+  keeps `#root` hidden then, until `RevealOnCommit` clears `lang-pending` after the first commit. The
+  app over a Czech page starts once the Czech texts are there. When they do not load, the app is English
+  and takes the place of the page in one frame.
 - `src/lib/hydration.ts` holds a flag `mountApp` sets right before `hydrateRoot` and never
   clears: it says this page load started from server HTML. While it is set, the first render must
   match the server's HTML: `ThemeProvider` starts from its default theme
@@ -379,26 +388,29 @@ It runs three steps: `vite build` (the client), `vite build --ssr src/entry-serv
   again once React holds the page. On a page that React draws anew, a click on the language button is
   left out when the page is in the wanted language by then. A link needs no help, because the browser follows it by itself.
 - A small inline script in `index.html` runs before first paint. It adds the stored (or system) theme
-  class to `<html>` and, for Czech visitors, a `lang-pending` class that `index.css` uses to hide `#root`
-  until React has committed its first render (`RevealOnCommit` removes it; a CSS animation reveals the
-  page after three seconds if the bundle never loads). For those visitors it also starts the download of
+  class to `<html>` and, when the page is not in the reader's language, a `lang-pending` class that
+  `index.css` uses to hide `#root` until React has committed its first render (`RevealOnCommit` removes
+  it; a CSS animation reveals the page after three seconds if the bundle never loads). For Czech readers it also starts the download of
   the Czech texts, whose address `scripts/prerender.mjs` writes on `<html>` as `data-czech-texts`, so
   they arrive together with the app and not after it. `nginx.conf` allows the script by its sha256
   hash, so editing the script means updating the hash there; `tests/integration/test_frontend_csp.py`
   checks it.
 
-`scripts/ci/check-prerender.sh` checks a build: every public route has its file in both languages with a
-non-empty root that names its route, its language, title, description, skip link and canonical link, `spa.html` has the noindex tag
-and an empty root, `404.html` has its title, the noindex tag, no canonical link and no `data-route`, and
-every inline script of every built page has its hash in the Content-Security-Policy. With `--docker` it
-also builds the image, runs it and fetches `/`, `/about`, `/about/`, a case study and every app route
-of the nginx allowlist (`/projects/123` for the project page, `/profile/` for the trailing slash),
-expecting status 200 with no redirect, the security headers, `no-cache` and the right page (the shell
-for the app routes). It then fetches `/no-such-page` and `/case-study/unknown`, expecting status 404
-with the not-found page and the security headers, and `/assets/missing.js` and `/projects/x.js`,
-expecting 404 with the security headers and no app shell. The script reads the app routes from the
-allowlist line in `nginx.conf`, so a route added there is fetched too, and stops with an error when it
-cannot read that line. CI runs both after the frontend build.
+`scripts/ci/check-prerender.sh` checks a build: every public route has its file in both languages
+with a non-empty root that names its route, its language, title, description, skip link and
+canonical link, `spa.html` has the noindex tag and an empty root, `404.html` has its title, the
+noindex tag, no canonical link and no `data-route`, and every inline script of every built page has
+its hash in the Content-Security-Policy. With `--docker` it also builds the image, runs it and
+fetches `/`, `/about`, `/about/`, a case study and every app route of the nginx allowlist
+(`/projects/123` for the project page, `/profile/` for the trailing slash), expecting status 200
+with no redirect, the security headers, `no-cache` and the right page (the shell for the app
+routes). It then fetches `/no-such-page` and `/case-study/unknown`, expecting status 404 with the
+not-found page and the security headers, and `/assets/missing.js` and `/projects/x.js`, expecting
+404 with the security headers and no app shell. It asks for `/about` once for every list of
+languages, expecting the page in the right one and `Vary`, and once more with the date of an English
+copy, expecting 304 for an English reader and the page for a Czech one. The script reads the app
+routes from the allowlist line in `nginx.conf`, so a route added there is fetched too, and stops
+with an error when it cannot read that line. CI runs both after the frontend build.
 
 ## Testing
 
