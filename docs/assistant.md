@@ -174,8 +174,8 @@ total. The server keeps no conversation history to answer from. The conversation
 browser tab, and a sign-out in any tab of the browser erases it in every open one. A tab opened
 again later under another account removes what the earlier account left in it. A question sent
 while the panel is set to "Method and app" is also recorded, with its answer, in a trace store in the
-EU and kept there for 14 days. While it is set to a project, nothing of the turn is recorded there: [Assistant traces and the name
-mask](data-location.md#assistant-traces-and-the-name-mask) has the rule.
+EU and kept there for 14 days. While it is set to a project, nothing of the turn is recorded there:
+[Assistant traces](data-location.md#assistant-traces) has the rule.
 
 ## Why the code fetches the data instead of the model
 

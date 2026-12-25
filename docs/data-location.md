@@ -11,7 +11,7 @@ detail behind it.
 
 - [Services and regions](#services-and-regions)
 - [What leaves the EU](#what-leaves-the-eu)
-- [Assistant traces and the name mask](#assistant-traces-and-the-name-mask)
+- [Assistant traces](#assistant-traces)
 - [How the regions were checked](#how-the-regions-were-checked)
 
 ## Services and regions
@@ -52,7 +52,7 @@ LangChain, Inc. is a US company. It stores the traces in the EU, and it may acce
 United States under the EU standard contractual clauses in its data processing agreement. The
 privacy notice says the same.
 
-## Assistant traces and the name mask
+## Assistant traces
 
 A question is recorded as a trace in LangSmith only when the assistant panel is set to "Method and
 app", which the top of the panel shows. On a project's page the panel can be set to either. While it

@@ -450,7 +450,6 @@ class AssistantService:
         trace = start_turn(
             self._settings,
             request.message,
-            ctx.roster,
             project_ids=(request.project_id, ctx.current_project_id),
         )
         try:

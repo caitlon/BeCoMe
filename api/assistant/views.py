@@ -65,11 +65,7 @@ class ResultView(BaseModel):
 
 
 class OpinionView(BaseModel):
-    """One expert's opinion, with the expert named but never identified.
-
-    The position is shown to the model next to the name, and the turn's roster hides both
-    in traces.
-    """
+    """One expert's opinion, with the expert named but never identified."""
 
     model_config = ConfigDict(extra="ignore", frozen=True)
 

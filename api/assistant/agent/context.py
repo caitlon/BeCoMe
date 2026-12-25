@@ -142,7 +142,6 @@ class AssistantContext:
     :ivar expert_name_copies: The same for the names of the experts.
     :ivar scale_unit_copies: The same for the scale units of the projects.
     :ivar roster: The experts of every opinions list this turn fetched, with their labels.
-        A turn that fetches one is not recorded, so the mask of a recorded turn starts empty.
     :ivar prepared: True once :meth:`~api.assistant.agent.service.AssistantService.prepare` has
         finished, which is the last step before the answer model is called. The route's
         dependency reads it to tell a turn that failed in preparation from one that did not.

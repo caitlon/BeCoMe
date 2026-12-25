@@ -155,8 +155,8 @@ How the pipeline is built and why, from the corpus to the streamed answer, is ex
    then only a `workflow` turn that names no project is recorded (see
    [Tracing](#tracing)): a question about a project, and every question in the `hybrid` and `agent`
    modes, leaves no trace. In the running service a recorded turn is one trace: an `assistant_turn`
-   run holding the query translation, the document search and the answer call. The trace reaches
-   LangSmith only when the turn ends.
+   run holding the query translation, the document search and the answer call. Its runs are sent
+   while the turn runs.
 
    `--stream` asks `POST /api/v1/assistant/chat/stream` instead of `/chat` and reads its events,
    so the rows carry a first-token time, except in the agent and hybrid modes, which yield the
@@ -661,20 +661,12 @@ A recorded turn is one trace. It holds the question, the history, the documents 
 calls, the answer, the errors and the run metadata. A name, or
 anything else about a project, that somebody types into such a question is recorded.
 
-The runs of a turn are kept in memory and sent when the turn ends. A worker thread of the
-tracing client sends them, so the work does not hold up other requests. A trace appears in
-LangSmith only after the answer, a process that dies mid-turn loses that trace, and so does
-shutdown for a turn still running. Shutdown first finishes the traces already handed to the
-worker.
-
-The client still masks experts' names and positions before it sends a run. A recorded turn
-fetches no opinions, so this concerns only an opinions block that the turn's own text holds: its
-rows get the labels `Expert 1`, `Expert 2` and so on, and a turn that holds such a block and a
-letter of a script other than Latin is not sent, with one INFO record
-(`event=assistant_trace_dropped`, `reason=other_script`). A call that belongs to no known turn
-is dropped and logged with `reason=unknown_trace` (a call with no trace id is also logged once
-at WARNING), and a call that cannot be masked is dropped and logged with the exception class
-only. Neither is ever sent as it is.
+The runs go to LangSmith through the library's own client, built from the key and the endpoint
+in the settings. It queues each run and sends it from a background thread, so a trace starts to
+appear while the turn is still running, and a slow or failing LangSmith neither holds up a turn
+nor fails it. A process that dies mid-turn leaves only what was already sent. Shutdown waits up to
+10 seconds for the queued runs. The library leaves the text of streamed tokens out of the runs'
+events.
 
 ## Private corpus layer
 

@@ -3113,7 +3113,7 @@ class TestTracing:
         constructed.assert_not_called()
 
 
-class _RecordingClient(tracing.MaskingClient):
+class _RecordingClient(ls.Client):
     """A LangSmith client that keeps the runs it is given instead of sending them."""
 
     def __init__(self) -> None:
@@ -3231,33 +3231,28 @@ class TestTracingOneTracePerTurn:
         assert recording.updated == []
 
 
-class _CapturingClient(tracing.MaskingClient):
-    """A real LangSmith client, anonymizer and serialization included, that sends nothing.
+class _CapturingClient(ls.Client):
+    """A real LangSmith client, serialization included, that sends nothing.
 
     Each request body the client would have sent is kept as text. The session is closed
     to the network, so a request that slipped past ``request_with_retries`` would fail
     rather than leave the machine.
 
-    The client sends on a worker thread, so ``bodies`` waits for the worker to go idle first.
+    It sends on the calling thread, so a body is there as soon as its call returns.
 
     :ivar bodies: The body of every request the client made, as text.
     """
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(auto_batch_tracing=False, **kwargs)
-        self._bodies: list[str] = []
+        self.bodies: list[str] = []
         self.session.mount("http://", NoNetworkAdapter())
         self.session.mount("https://", NoNetworkAdapter())
-
-    @property
-    def bodies(self) -> list[str]:
-        self.wait_idle(10)
-        return self._bodies
 
     def request_with_retries(self, method: Any, pathname: str, **kwargs: Any) -> requests.Response:
         data = (kwargs.get("request_kwargs") or {}).get("data")
         if data is not None:
-            self._bodies.append(data.decode() if isinstance(data, bytes) else str(data))
+            self.bodies.append(data.decode() if isinstance(data, bytes) else str(data))
         return requests.Response()
 
 
