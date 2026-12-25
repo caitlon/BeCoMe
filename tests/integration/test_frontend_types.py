@@ -3,7 +3,9 @@
 ``frontend/src/types/api.ts`` is written by hand, and TypeScript believes it: a field the
 API does not send is ``undefined`` at run time under a type that says it is there. This
 module reads the types and the calls of ``frontend/src/lib/api.ts`` as text and compares
-every answer and every request body with the OpenAPI document, which is the source of truth.
+every answer and every JSON request body with the OpenAPI document, which is the source of
+truth. A body written in place is read as a type named after its method, with the types of
+the method's parameters.
 The assistant's types are compared with their schemas, its request with the one call of
 ``assistant-api.ts``.
 
@@ -11,7 +13,8 @@ A type may leave out a field of the answer. An optional field (``name?``) may be
 frontend alone, because the app can meet an API deployed before the field was required.
 
 A request type has no field its schema does not know, because the schemas refuse unknown
-fields, and every field the schema requires is required in the type.
+fields, and every field the schema requires is required in the type. Where the schema takes
+a few strings only, the type names them.
 """
 
 import re
@@ -45,7 +48,17 @@ ASSISTANT_CLIENT_TS = _source("components", "assistant", "assistant-api.ts")
 INTERFACE = re.compile(r"^export interface (\w+)(?: extends (\w+))? \{\n(.*?)^\}", re.M | re.S)
 FIELD = re.compile(r"  (\w+)(\??): (.+);")
 CALL = re.compile(r"this\.request<(?P<type>.+?)>\(\s*(?P<quote>['`])(?P<path>.+?)(?P=quote)")
-SENT_BODY = re.compile(r"\bbody: JSON\.stringify\((\w+)\)")
+# A JSON body: one name, or an object written in place.
+SENT_BODY = re.compile(r"\bbody: JSON\.stringify\((?:(?P<name>\w+)|\{(?P<object>[^{}()]*)\})\)")
+SHORTHAND_BODY = re.compile(r"[{,]\s*body\s*[,}]")
+SIGNATURE = re.compile(r"^  (?:private )?(?:async )?(\w+)(?:<\w+>)?\((.*?)\): ", re.M | re.S)
+# The forms of a parameter's type this module can compare: a name or a literal, or a union.
+ONE_TYPE = r"(?:\w+(?:\[\])?|'[^']*')"
+READABLE_TYPE = re.compile(rf"{ONE_TYPE}(?: \| {ONE_TYPE})*")
+# The type names a parameter takes from outside api.ts, written out.
+ALIASES = dict(
+    re.findall(r"^export type (\w+) = (.+);", _source("i18n", "index.ts").replace('"', "'"), re.M)
+)
 END_OF_METHOD = "\n  }\n"
 PRIMITIVES = {"string": {"string"}, "number": {"number", "integer"}, "boolean": {"boolean"}}
 
@@ -54,13 +67,8 @@ OTHER_CALLS = [("AuthResponse", "POST", "/auth/login"), ("User", "POST", "/users
 # The readers of a JSON body that belong to no one call: the pipeline of request<T>() and the
 # body of an error. Any other reader is a call of OTHER_CALLS.
 SHARED_READERS = 2
-# Request types the client's text does not name at their call: the type, the method and path,
-# and the field of the body that holds it.
-NESTED_REQUESTS = [("ProjectDisposition[]", "DELETE", "/users/me", "project_dispositions")]
-# Bodies that are no type of api.ts: the login form, the photo, and the objects written in
-# place for forgot-password, reset-password, verify-email, resend-verification, the deletion
-# of an account, an invitation and a transfer of ownership.
-UNTYPED_BODIES = 9
+# The bodies that are no JSON: the login form and the photo.
+FORM_BODIES = 2
 # Calls with no answer to compare: an ignored one, and the export that is saved as it comes.
 OPAQUE = {"void", "Record<string, unknown>"}
 # The routes of the assistant are absent from the document while the assistant is off.
@@ -137,27 +145,74 @@ def _calls() -> list[tuple[str, str, str]]:
     return [call for call in calls if call[0] not in OPAQUE] + OTHER_CALLS
 
 
-def _requests() -> list[tuple[str, str, str, str | None]]:
-    """Read the client's request bodies as (TypeScript type, method, path, field of the body).
+def _signature(position: int) -> tuple[str, str]:
+    """Return the name and the parameter list of the method around a place in the client."""
+    head = CLIENT_TS[CLIENT_TS.rfind(END_OF_METHOD, 0, position) : position]
+    signatures = SIGNATURE.findall(head)
+    assert signatures, f"cannot read the method around {head[-200:]!r}"
+    name, parameters = signatures[-1]
+    return name, parameters.strip()
 
-    :return: One tuple per typed body; the field is None when the type is the whole body.
+
+def _parameter(parameters: str, name: str, method_name: str) -> Field:
+    """Read the type of one parameter, up to the end of the parameter.
+
+    :raises AssertionError: If the parameter or the form of its type cannot be read.
+    """
+    declared = re.search(rf"(?:\A|,)\s*{name}(\??): (.+?)\s*(?:=[^,]*)?(?:,|\Z)", parameters, re.S)
+    assert declared, f"{method_name}: cannot read the parameter {name}"
+    ts_type = declared[2]
+    assert READABLE_TYPE.fullmatch(ts_type), f"{method_name}: cannot read the type {ts_type!r}"
+    parts = [ALIASES.get(part, part) for part in ts_type.split(" | ")]
+    return Field(" | ".join(parts), bool(declared[1]))
+
+
+def _written_fields(literal: str, parameters: str, method_name: str) -> dict[str, Field]:
+    """Read an object written in place as fields, typed by the parameters of its method.
+
+    :raises AssertionError: If an entry is no ``name`` or ``key: name``.
+    """
+    fields = {}
+    for entry in filter(None, map(str.strip, literal.split(","))):
+        pair = re.fullmatch(r"(\w+)(?:: (\w+))?", entry)
+        assert pair, f"{method_name}: cannot read {entry!r} of a body"
+        fields[pair[1]] = _parameter(parameters, pair[2] or pair[1], method_name)
+    return fields
+
+
+def _requests() -> tuple[list[tuple[str, str, str]], dict[str, dict[str, Field]]]:
+    """Read the client's JSON bodies as (TypeScript type, method, path).
+
+    :return: One tuple per body, and the fields of each body written in place, under the name
+        of its method, which is its type in the tuple.
     :raises AssertionError: If a body has a form this module cannot read.
     """
-    requests: list[tuple[str, str, str, str | None]] = []
+    shorthand = SHORTHAND_BODY.search(CLIENT_TS) or SHORTHAND_BODY.search(ASSISTANT_CLIENT_TS)
+    assert not shorthand, "write a body as body: value, so that it is counted"
+    requests = []
+    written = {}
     for call, method, path, options in _client_calls():
-        if sent := SENT_BODY.search(options):
-            head = CLIENT_TS[CLIENT_TS.rfind(END_OF_METHOD, 0, call.start()) : call.start()]
-            declared = re.search(rf"\b{sent[1]}: ([\w\[\]]+)", head)
-            assert declared, f"{method} {path}: cannot read the type of {sent[1]}"
-            requests.append((declared[1], method, path, None))
+        sent = SENT_BODY.search(options)
+        if not sent:
+            continue
+        method_name, parameters = _signature(call.start())
+        if sent["name"]:
+            body = _parameter(parameters, sent["name"], method_name)
+            assert not body.optional, f"{method_name}: the body {sent['name']} is optional"
+            requests.append((body.ts_type, method, path))
+        else:
+            written[method_name] = _written_fields(sent["object"], parameters, method_name)
+            requests.append((method_name, method, path))
     bodies = len(re.findall(r"\bbody:", CLIENT_TS))
-    assert bodies == len(requests) + UNTYPED_BODIES, "a body of the client is not compared"
-    return requests + NESTED_REQUESTS
+    assert bodies == len(requests) + FORM_BODIES, "a body of the client is not compared"
+    return requests, written
 
 
 INTERFACES = _interfaces()
 CALLS = _calls()
-REQUESTS = _requests()
+REQUESTS, WRITTEN_BODIES = _requests()
+# Every object type a comparison can meet.
+OBJECTS = INTERFACES | WRITTEN_BODIES
 
 
 @pytest.fixture(scope="module")
@@ -230,34 +285,57 @@ def _differences(
         item = Field(ts_values[0][:-2], optional=False)
         inside = _differences(item, value["items"], schemas, f"{where}[]", request=request)
         return found + inside
-    if ts_values[0] in INTERFACES:
-        known_fields = value.get("properties", {})
-        fields = INTERFACES[ts_values[0]]
-        if request:
-            found += [
-                f"{where}.{name}: the API requires it"
-                for name in value.get("required", [])
-                if name not in fields or fields[name].optional
-            ]
-        for name, inner in fields.items():
-            place = f"{where}.{name}"
-            if name in known_fields:
-                found += _differences(inner, known_fields[name], schemas, place, request=request)
-            else:
-                found.append(f"{place}: the API does not {'take' if request else 'send'} it")
+    if ts_values[0] in OBJECTS:
+        fields = OBJECTS[ts_values[0]]
+        return found + _object_differences(fields, value, schemas, where, request=request)
+    if _scalar_agrees(ts_values[0], literals, value, where, request=request):
         return found
-    if literals:
-        known = VALUES_OF_PLAIN_STRINGS.get(where.rsplit(".", 1)[-1])
-        agrees = kind == "string" and literals == set(value.get("enum") or known or ())
-    else:
-        agrees = kind in PRIMITIVES.get(ts_values[0], set())
-    return found if agrees else [*found, f"{where}: {field.ts_type}, but the API {verb} {value}"]
+    return [*found, f"{where}: {field.ts_type}, but the API {verb} {value}"]
+
+
+def _object_differences(
+    fields: dict[str, Field], value: Schema, schemas: Schema, where: str, *, request: bool
+) -> list[str]:
+    """List where the fields of an object type say something else than its schema."""
+    known_fields = value.get("properties", {})
+    found = []
+    if request:
+        found += [
+            f"{where}.{name}: the API requires it"
+            for name in value.get("required", [])
+            if name not in fields or fields[name].optional
+        ]
+    for name, inner in fields.items():
+        place = f"{where}.{name}"
+        if name in known_fields:
+            found += _differences(inner, known_fields[name], schemas, place, request=request)
+        else:
+            found.append(f"{place}: the API does not {'take' if request else 'send'} it")
+    return found
+
+
+def _scalar_agrees(
+    ts_type: str, literals: set[str], value: Schema, where: str, *, request: bool
+) -> bool:
+    """Say whether a primitive type, or a union of string literals, fits its schema.
+
+    The app may send fewer strings than the API takes, and no other. An answer is typed with
+    exactly the strings the API can send.
+    """
+    kind = value.get("type")
+    choices = value.get("enum")
+    if not literals:
+        return kind in PRIMITIVES.get(ts_type, set()) and not (request and choices)
+    if request:
+        return kind == "string" and literals <= set(choices or literals)
+    known = VALUES_OF_PLAIN_STRINGS.get(where.rsplit(".", 1)[-1])
+    return kind == "string" and literals == set(choices or known or ())
 
 
 def _named(ts_type: str) -> set[str]:
     """Return the interfaces a type uses, those of its fields included."""
-    names = {name for name in re.findall(r"\w+", ts_type) if name in INTERFACES}
-    fields = [field for name in names for field in INTERFACES[name].values()]
+    names = {name for name in re.findall(r"\w+", ts_type) if name in OBJECTS}
+    fields = [field for name in names for field in OBJECTS[name].values()]
     return names.union(*(_named(field.ts_type) for field in fields))
 
 
@@ -308,19 +386,17 @@ def test_every_answer_type_is_compared() -> None:
     assert compared == answers
 
 
-@pytest.mark.parametrize(("ts_type", "method", "path", "key"), REQUESTS, ids=str)
+@pytest.mark.parametrize(("ts_type", "method", "path"), REQUESTS, ids=str)
 def test_request_type_matches_the_route(
-    document: Schema, ts_type: str, method: str, path: str, key: str | None
+    document: Schema, ts_type: str, method: str, path: str
 ) -> None:
     """Each body the client sends has a type that fits what its route reads."""
     # GIVEN
-    schemas = document["components"]["schemas"]
     schema = _body(document, method, path)
-    if key:
-        schema = _resolve(schema, schemas)["properties"][key]
 
     # WHEN
     field = Field(ts_type, optional=False)
+    schemas = document["components"]["schemas"]
     found = _differences(field, schema, schemas, ts_type, request=True)
 
     # THEN
@@ -349,8 +425,8 @@ def test_every_request_type_is_compared() -> None:
     requests = SENT_TYPES | {name for name in INTERFACES if name.endswith("Input")}
 
     # WHEN
-    compared = set().union(*(_named(ts_type) for ts_type, _, _, _ in REQUESTS))
+    compared = set().union(*(_named(ts_type) for ts_type, _, _ in REQUESTS))
     compared |= _named(AssistantChatRequest.__name__)
 
     # THEN
-    assert compared == requests
+    assert compared - WRITTEN_BODIES.keys() == requests
