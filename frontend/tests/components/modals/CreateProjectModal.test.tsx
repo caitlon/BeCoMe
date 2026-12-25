@@ -155,7 +155,7 @@ describe('CreateProjectModal', () => {
     render(<CreateProjectModal {...defaultProps} />);
     const minInput = screen.getByPlaceholderText('Min');
 
-    await user.type(getNameInput(), 'Test Project');
+    // The empty name takes the focus, so Maximum is never visited.
     await user.clear(minInput);
     await user.type(minInput, '200');
     await user.click(getSubmitButton());
