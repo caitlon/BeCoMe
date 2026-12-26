@@ -93,8 +93,8 @@ export async function paintedContrast(page: Page, a: Point, b: Point): Promise<n
   return wcagRatio(one, other);
 }
 
-/** The edges and the middle of a control in the viewport. */
+/** The edges and the middle of a control in the viewport, on the whole pixels the browser paints it at. */
 export async function boxOf(target: Locator) {
   const { x, y, width, height } = (await target.boundingBox())!;
-  return { left: x, top: y, bottom: y + height, midX: x + width / 2, midY: y + height / 2 };
+  return { left: Math.round(x), top: Math.round(y), bottom: Math.round(y + height), midX: x + width / 2, midY: y + height / 2 };
 }

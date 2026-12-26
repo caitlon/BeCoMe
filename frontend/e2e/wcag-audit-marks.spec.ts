@@ -56,7 +56,7 @@ for (const theme of ['light', 'dark'] as const) {
         await expect(row).toBeFocused();
         await settled(row);
         const { left, midY } = await boxOf(row);
-        expect(await paintedContrast(page, { x: left + 0.5, y: midY }, { x: left + 4, y: midY })).toBeGreaterThanOrEqual(MARK);
+        expect(await paintedContrast(page, { x: left, y: midY }, { x: left + 4, y: midY })).toBeGreaterThanOrEqual(MARK);
       };
       const selected = await boxOf(page.getByRole('tab', { selected: true }));
       const other = await boxOf(page.getByRole('tab', { selected: false }));
@@ -88,7 +88,7 @@ for (const theme of ['light', 'dark'] as const) {
       const tab = page.getByRole('tab', { name: 'Landscape' });
       await tab.scrollIntoViewIfNeeded();
       const { left, midY } = await boxOf(tab);
-      const edge = { x: left + 0.5, y: midY };
+      const edge = { x: left, y: midY };
       expect(await paintedContrast(page, edge, { x: left - 2, y: midY }), 'against the list').toBeGreaterThanOrEqual(MARK);
       expect(await paintedContrast(page, edge, { x: left + 4, y: midY }), 'against its inside').toBeGreaterThanOrEqual(MARK);
     });

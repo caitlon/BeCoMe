@@ -461,3 +461,44 @@
     scroll-behavior: auto !important;
   }
 }
+
+/*
+  Windows high contrast. The system repaints the page: it drops fills and shadows and shows transparent
+  borders. So the focus gets an outline here, and what speaks by its fill gets `solid-mark` or
+  `outlined-mark`. Outside every layer, so the rules win over the utilities of a component.
+*/
+@media (forced-colors: active) {
+  .solid-mark {
+    background-color: CanvasText;
+  }
+
+  .outlined-mark {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+
+  [role='tab'][aria-selected='true'] {
+    border-color: Highlight;
+  }
+
+  [role='tab'][aria-selected='false'] {
+    border-color: Canvas;
+  }
+
+  /* The section of a page and the page of the site a person is at. A step of the tour tells it by its dot. */
+  nav [aria-current]:not([aria-current='step'], :focus-visible) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
+  :focus-visible:not(main) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  [role='menuitem']:focus,
+  [role='option']:focus {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
