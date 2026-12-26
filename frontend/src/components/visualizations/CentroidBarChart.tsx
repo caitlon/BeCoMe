@@ -1,30 +1,18 @@
-import { useMemo } from "react";
-import { useReducedMotion } from "framer-motion";
+import { Fragment, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  ScatterChart,
-  Scatter,
-  XAxis,
-  YAxis,
-  ReferenceLine,
-  Tooltip,
-  getNiceTickValues,
-} from "recharts";
-import {
-  ChartContainer,
-  type ChartConfig,
-} from "@/components/ui/chart";
+import { getNiceTickValues } from "recharts";
+import { useElementWidth } from "@/hooks/use-element-width";
 import { fullName } from "@/lib/names";
 import type { Opinion, CalculationResult } from "@/types/api";
+import { AxisLabel } from "./AxisLabel";
+import { LABEL_ROW, placeMeasureLabels } from "./measure-labels";
+import { MeasureLines } from "./MeasureLines";
 
-const CHART_COLORS: ChartConfig = {
-  centroid: "hsl(var(--primary))",
-  mean: "hsl(var(--chart-mean))",
-  median: "hsl(var(--chart-median))",
-  compromise: "hsl(var(--primary))",
-};
-
-const AXIS_COLOR = "hsl(var(--muted-foreground))";
+const INSET = 20;
+const PLOT_HEIGHT = 44;
+/** The dot is smaller than the button around it, which a finger can still hit. */
+const TARGET = 24;
+const DETAILS_WIDTH = 360;
 
 interface CentroidBarChartProps {
   readonly opinions: Opinion[];
@@ -32,46 +20,6 @@ interface CentroidBarChartProps {
   readonly scaleMin: number;
   readonly scaleMax: number;
   readonly scaleUnit?: string;
-}
-
-interface ChartDataItem {
-  x: number;
-  y: number;
-  lower: number;
-  peak: number;
-  upper: number;
-  fullName: string;
-  position: string;
-}
-
-function CustomTooltip({
-  active,
-  payload,
-}: {
-  readonly active?: boolean;
-  readonly payload?: Array<{ payload: ChartDataItem }>;
-}) {
-  const { t } = useTranslation();
-  if (!active || !payload?.length) return null;
-
-  const data = payload[0].payload;
-
-  return (
-    <div className="rounded-lg border border-border/50 bg-background px-3 py-2 text-xs shadow-xl" role="tooltip">
-      <div className="font-medium">{data.fullName}</div>
-      {data.position && (
-        <div className="text-muted-foreground">{data.position}</div>
-      )}
-      <div className="mt-1.5 space-y-0.5 font-mono">
-        <div>
-          {t("fuzzy.lower")}: {data.lower.toFixed(2)} | {t("fuzzy.peak")}: {data.peak.toFixed(2)} | {t("fuzzy.upper")}: {data.upper.toFixed(2)}
-        </div>
-        <div className="font-medium">
-          {t("centroidChart.centroidValue")}: {data.x.toFixed(2)}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 /**
@@ -98,6 +46,128 @@ function axisTicks(centroids: number[], scaleMin: number, scaleMax: number): num
   return [...new Set(used.map(clamp))];
 }
 
+interface OpinionDotsProps {
+  readonly opinions: Opinion[];
+  readonly label: string;
+  readonly toX: (value: number) => number;
+  readonly y: number;
+  readonly width: number;
+}
+
+/**
+ * The opinions as one stop of the Tab key. The arrow keys go from dot to dot, and each says its own values.
+ *
+ * The details lie inside the item of their dot, so the pointer can move onto them without closing them.
+ */
+function OpinionDots({ opinions, label, toX, y, width }: OpinionDotsProps) {
+  const { t } = useTranslation();
+  const [stop, setStop] = useState<string | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [hovered, setHovered] = useState<string | null>(null);
+  const list = useRef<HTMLUListElement>(null);
+
+  const open = hovered ?? focused;
+  useEffect(() => {
+    if (!open) return;
+    // Before the layers of the page: the first press closes the details and nothing else
+    const close = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.stopPropagation();
+      setHovered(null);
+      setFocused(null);
+    };
+    document.addEventListener("keydown", close, true);
+    return () => document.removeEventListener("keydown", close, true);
+  }, [open]);
+
+  const last = opinions.length - 1;
+  // By its opinion and not by its place: new answers move the dots while one of them has the focus
+  const current = Math.max(0, opinions.findIndex((opinion) => opinion.id === stop));
+  const move = (event: KeyboardEvent) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const next = {
+      ArrowRight: Math.min(current + 1, last),
+      ArrowUp: Math.min(current + 1, last),
+      ArrowLeft: Math.max(current - 1, 0),
+      ArrowDown: Math.max(current - 1, 0),
+      Home: 0,
+      End: last,
+    }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    list.current?.querySelectorAll("button")[next]?.focus();
+  };
+
+  const detailsWidth = Math.min(DETAILS_WIDTH, width);
+  return (
+    <ul ref={list} aria-label={label}>
+      {opinions.map((opinion, index) => {
+        const name = fullName(opinion.user_first_name, opinion.user_last_name);
+        const values = [
+          `${t("fuzzy.lower")}: ${opinion.lower_bound.toFixed(2)}`,
+          `${t("fuzzy.peak")}: ${opinion.peak.toFixed(2)}`,
+          `${t("fuzzy.upper")}: ${opinion.upper_bound.toFixed(2)}`,
+        ];
+        const centroid = `${t("centroidChart.centroidValue")}: ${opinion.centroid.toFixed(2)}`;
+        const left = toX(opinion.centroid) - TARGET / 2;
+        const detailsLeft = Math.max(0, Math.min(left + TARGET / 2 - detailsWidth / 2, width - detailsWidth));
+        return (
+          <li
+            key={opinion.id}
+            className="absolute hover:z-10 focus-within:z-10"
+            style={{ left, top: y - TARGET / 2, width: TARGET, height: TARGET }}
+            onMouseEnter={() => setHovered(opinion.id)}
+            onMouseLeave={() => setHovered(null)}
+          >
+            <button
+              type="button"
+              tabIndex={index === current ? 0 : -1}
+              className="flex size-full items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={() => setFocused(opinion.id)}
+              onFocus={() => {
+                setStop(opinion.id);
+                setFocused(opinion.id);
+                setHovered(null);
+              }}
+              onBlur={() => setFocused(null)}
+              onKeyDown={move}
+            >
+              {/* Text and not aria-label: the error tracker copies that attribute of a clicked element */}
+              <span className="sr-only">{[name, opinion.position, centroid, ...values].filter(Boolean).join(", ")}</span>
+              <span className="solid-mark size-2.5 rounded-full bg-primary/70" />
+            </button>
+            {open === opinion.id && (
+              <div
+                data-testid="opinion-details"
+                aria-hidden="true"
+                className="absolute bottom-full pb-1"
+                style={{ left: detailsLeft - left, width: detailsWidth }}
+                onMouseDown={(event) => event.preventDefault()}
+              >
+                <div className="rounded-lg border bg-background px-3 py-2 text-xs shadow-xl wrap-anywhere">
+                  <div className="font-medium">{name}</div>
+                  {opinion.position && <div className="text-muted-foreground">{opinion.position}</div>}
+                  <div className="mt-1.5 space-y-0.5 font-mono">
+                    <div>
+                      {values.map((value, position) => (
+                        <Fragment key={value}>
+                          {position > 0 && " | "}
+                          <span className="whitespace-nowrap">{value}</span>
+                        </Fragment>
+                      ))}
+                    </div>
+                    <div className="font-medium">{centroid}</div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 export function CentroidBarChart({
   opinions,
   result,
@@ -105,130 +175,64 @@ export function CentroidBarChart({
   scaleMax,
   scaleUnit,
 }: CentroidBarChartProps) {
-  const { t: tCommon } = useTranslation();
-  const prefersReducedMotion = useReducedMotion();
+  const { t } = useTranslation();
+  const { t: tProjects } = useTranslation("projects");
+  const [ref, width] = useElementWidth<HTMLDivElement>(400);
 
-  const chartData = useMemo(() => {
-    const sorted = [...opinions].sort((a, b) => a.centroid - b.centroid);
-    return sorted.map((op): ChartDataItem => ({
-      x: Number.parseFloat(op.centroid.toFixed(2)),
-      y: 1,
-      lower: op.lower_bound,
-      peak: op.peak,
-      upper: op.upper_bound,
-      fullName: fullName(op.user_first_name, op.user_last_name),
-      position: op.position,
-    }));
-  }, [opinions]);
+  const sorted = [...opinions].sort((a, b) => a.centroid - b.centroid);
+  const centroids = sorted.map((opinion) => Number.parseFloat(opinion.centroid.toFixed(2)));
+  const ticks = axisTicks(centroids, scaleMin, scaleMax);
+  const [start, end] = [ticks[0], ticks[ticks.length - 1]];
+  const toX = (value: number) => INSET + ((value - start) / (end - start)) * (width - 2 * INSET);
 
-  const ticks = axisTicks(
-    chartData.map((item) => item.x),
-    scaleMin,
-    scaleMax,
-  );
-
-  const meanC = result.arithmetic_mean.centroid;
-  const medianC = result.median.centroid;
-  const compromiseC = result.best_compromise.centroid;
+  const mean = result.arithmetic_mean.centroid.toFixed(2);
+  const median = result.median.centroid.toFixed(2);
+  const compromise = result.best_compromise.centroid.toFixed(2);
+  const marks = {
+    mean: { x: toX(result.arithmetic_mean.centroid), text: `${t("fuzzy.mean")} ${mean}` },
+    median: { x: toX(result.median.centroid), text: `${t("fuzzy.median")} ${median}` },
+    best: { x: toX(result.best_compromise.centroid), text: `${t("fuzzy.best")} ${compromise}` },
+  };
+  const { labels, rows } = placeMeasureLabels(marks, width);
+  const axisY = rows * LABEL_ROW + 4 + PLOT_HEIGHT;
+  const height = axisY + (scaleUnit ? 36 : 20);
 
   return (
-    <figure aria-label={tCommon("a11y.centroidChartDesc")}>
+    <figure aria-label={t("a11y.centroidChartDesc")}>
       <p className="sr-only">
-        {tCommon("centroidChart.srSummary", {
-          count: chartData.length,
-          min: chartData[0]?.x,
-          max: chartData[chartData.length - 1]?.x,
-          mean: meanC.toFixed(2),
-          median: medianC.toFixed(2),
-          compromise: compromiseC.toFixed(2),
+        {t("centroidChart.srSummary", {
+          count: sorted.length,
+          min: centroids[0],
+          max: centroids[centroids.length - 1],
+          mean,
+          median,
+          compromise,
         })}
       </p>
-      <ChartContainer config={CHART_COLORS} className="h-[130px] w-full aspect-auto!">
-        <ScatterChart
-          margin={{ top: 12, right: 20, left: 20, bottom: 0 }}
-          accessibilityLayer
-        >
-          <XAxis
-            type="number"
-            dataKey="x"
-            domain={[ticks[0], ticks[ticks.length - 1]]}
-            ticks={ticks}
-            tick={{ fill: AXIS_COLOR }}
-            tickLine={false}
-            axisLine={{ stroke: AXIS_COLOR }}
-            fontSize={11}
-            height={scaleUnit ? 40 : 30}
-            label={
-              scaleUnit
-                ? {
-                    value: scaleUnit,
-                    position: "insideBottomRight",
-                    offset: 4,
-                    fontSize: 11,
-                    fill: AXIS_COLOR,
-                  }
-                : undefined
-            }
-          />
-
-          <YAxis
-            type="number"
-            dataKey="y"
-            hide
-            domain={[0.4, 1.6]}
-          />
-
-          <Tooltip
-            content={<CustomTooltip />}
-          />
-
-          <ReferenceLine
-            x={meanC}
-            stroke="var(--color-mean)"
-            strokeDasharray="6 3"
-            strokeWidth={2}
-          />
-
-          <ReferenceLine
-            x={medianC}
-            stroke="var(--color-median)"
-            strokeDasharray="6 3"
-            strokeWidth={2}
-          />
-
-          <ReferenceLine
-            x={compromiseC}
-            stroke="var(--color-compromise)"
-            strokeDasharray="6 3"
-            strokeWidth={2}
-          />
-
-          <Scatter
-            data={chartData}
-            fill="var(--color-centroid)"
-            fillOpacity={0.7}
-            isAnimationActive={!prefersReducedMotion}
-          />
-        </ScatterChart>
-      </ChartContainer>
-
-      <div className="flex gap-x-5 gap-y-1 text-xs mt-2 justify-center flex-wrap" aria-hidden="true">
-        <div className="flex items-center gap-1.5">
-          <div className="w-2.5 h-2.5 rounded-full opacity-70" style={{ backgroundColor: "hsl(var(--primary))" }} />
-          <span>{tCommon("centroidChart.centroidValue")}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <div className="h-0.5 w-3" style={{ borderTop: "2px dashed hsl(var(--chart-mean))" }} />
-          <span>{tCommon("centroidChart.meanLine")} ({meanC.toFixed(1)})</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <div className="h-0.5 w-3" style={{ borderTop: "2px dashed hsl(var(--chart-median))" }} />
-          <span>{tCommon("centroidChart.medianLine")} ({medianC.toFixed(1)})</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <div className="h-0.5 w-3 border-t-2 border-dashed border-foreground" />
-          <span>{tCommon("centroidChart.compromiseLine")} ({compromiseC.toFixed(1)})</span>
-        </div>
+      <div ref={ref} className="relative">
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full" aria-hidden="true">
+          <line x1={INSET} x2={width - INSET} y1={axisY} y2={axisY} stroke="hsl(var(--muted-foreground))" />
+          {ticks.map((tick) => (
+            <AxisLabel key={tick} x={toX(tick)} y={axisY + 16} width={width} text={String(tick)} />
+          ))}
+          {scaleUnit && (
+            <text x={width} y={axisY + 31} fontSize="12" textAnchor="end" className="fill-muted-foreground">
+              {scaleUnit}
+            </text>
+          )}
+          <MeasureLines marks={marks} labels={labels} bottom={{ mean: axisY, median: axisY, best: axisY }} />
+        </svg>
+        <OpinionDots
+          opinions={sorted}
+          label={tProjects("detail.experts")}
+          toX={toX}
+          y={axisY - PLOT_HEIGHT / 2}
+          width={width}
+        />
+      </div>
+      <div className="flex items-center justify-center gap-1.5 text-xs mt-2" aria-hidden="true">
+        <div className="solid-mark w-2.5 h-2.5 rounded-full bg-primary/70" />
+        <span>{t("centroidChart.centroidValue")}</span>
       </div>
     </figure>
   );

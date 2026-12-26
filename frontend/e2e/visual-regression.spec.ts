@@ -4,8 +4,8 @@ import { registerUser, uniqueId, createProjectAndNavigate, submitOpinion } from 
 
 /**
  * Create a test fixture that sets theme and disables animations.
- * reducedMotion: 'reduce' disables FuzzyTriangleSVG interval animation,
- * Recharts scatter animation, and framer-motion transitions.
+ * reducedMotion: 'reduce' disables FuzzyTriangleSVG interval animation
+ * and framer-motion transitions.
  */
 function createThemeTest(theme: 'light' | 'dark') {
   return base.extend({
@@ -203,8 +203,8 @@ for (const { theme, title, triangleUser, centroidUser } of THEMES) {
       await centroidTab.click();
       await expect(centroidTab).toHaveAttribute('aria-selected', 'true');
 
-      // Wait for Recharts scatter plot to render
-      await expect(page.locator('.recharts-scatter')).toBeVisible({ timeout: 5000 });
+      // The chart draws its opinions as buttons; wait for the first
+      await expect(page.getByRole('figure').getByRole('button').first()).toBeVisible({ timeout: 5000 });
 
       await expectShotCatchesOneWord(
         page,
