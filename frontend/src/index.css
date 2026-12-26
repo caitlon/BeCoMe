@@ -486,7 +486,7 @@
   }
 
   /* The section of a page and the page of the site a person is at. A step of the tour tells it by its dot. */
-  nav [aria-current]:not([aria-current='step']) {
+  nav [aria-current]:not([aria-current='step'], :focus-visible) {
     outline: 1px solid Highlight;
     outline-offset: -1px;
   }

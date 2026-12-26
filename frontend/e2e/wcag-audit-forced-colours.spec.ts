@@ -104,6 +104,7 @@ for (const system of ['light', 'dark'] as const) {
       await settled(current);
       const { left, midY } = await boxOf(current);
       await expectThinLine(page, [{ x: left - 1, y: midY }, { x: left, y: midY }], { x: left - 4, y: midY }, 'edge of the current section');
+      await expectFocusOutline(page, current, 'focus on the current section');
     });
   });
 }
