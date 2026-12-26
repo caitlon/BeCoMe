@@ -84,7 +84,10 @@ describe('Documentation', () => {
       ['Dotted line: median', '2 3'],
       ['Thick solid line: best compromise', null],
     ] as const) {
-      expect(screen.getByText(text).querySelector('line')?.getAttribute('stroke-dasharray') ?? null).toBe(dash);
+      const sample = screen.getByText(text).querySelector('line');
+      expect(sample).toBeInTheDocument();
+      expect(sample?.getAttribute('stroke-dasharray')).toBe(dash);
+      expect(sample?.getAttribute('stroke-width')).toBe(dash ? '2' : '2.5');
     }
   });
 
