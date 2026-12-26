@@ -1,4 +1,4 @@
-import { captureException, init, type Breadcrumb, type BrowserOptions, type ErrorEvent } from "@sentry/react";
+import { breadcrumbsIntegration, captureException, init, type Breadcrumb, type BrowserOptions, type ErrorEvent } from "@sentry/react";
 
 /**
  * Query parameters that carry a credential and must never reach the error tracker.
@@ -53,12 +53,40 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
 }
 
 /**
- * Strip credentials from a breadcrumb.
+ * The attributes of a clicked or typed-in element that a breadcrumb may quote. A label, a title, an
+ * alternative text or a field's name is written for the person, and in this app it can hold the name
+ * of a member or a project. So what is not on this list is masked, whatever component it comes from.
+ */
+const QUOTED_ATTRIBUTES = new Set(["id", "class", "type"]);
+
+/** What a console breadcrumb keeps of the values logged beside its text. */
+const KEPT_LOG_FIELDS = ["status", "requestId"];
+
+/**
+ * Keep the text of a log line and drop the values logged with it, but for the ones that name nobody.
+ *
+ * The text is the first argument, written in the code. The rest can be anything, an answer of the
+ * server or an error with a person's text in it.
+ */
+function scrubConsoleBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
+  const [text, context]: unknown[] = breadcrumb.data?.arguments ?? [];
+  const logged = Object.entries(context ?? {}).filter(([key]) => KEPT_LOG_FIELDS.includes(key));
+  return {
+    ...breadcrumb,
+    message: typeof text === "string" ? text : REDACTED,
+    data: { logger: "console", ...Object.fromEntries(logged) },
+  };
+}
+
+/**
+ * Strip credentials and the text of a person from a breadcrumb.
  *
  * Navigation crumbs keep the URLs under `data.from` / `data.to`; fetch and xhr
  * crumbs keep the request URL under `data.url`.
  */
 export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
+  if (breadcrumb.category === "console") return scrubConsoleBreadcrumb(breadcrumb);
+
   const data = breadcrumb.data;
   if (!data) return breadcrumb;
 
@@ -79,6 +107,12 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb {
  */
 export const reportingOptions = {
   dataCollection: { userInfo: false },
+  // Takes the place of the default one of the same name.
+  integrations: [
+    breadcrumbsIntegration({
+      dom: { maskAttribute: (name, value) => (QUOTED_ATTRIBUTES.has(name) ? value : REDACTED) },
+    }),
+  ],
   beforeSend: scrubEvent,
   beforeBreadcrumb: scrubBreadcrumb,
 } satisfies BrowserOptions;

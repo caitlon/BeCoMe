@@ -100,6 +100,8 @@ describe('scrubBreadcrumb', () => {
 describe('what the SDK sends', () => {
   afterEach(async () => {
     await Sentry.close();
+    Sentry.getIsolationScope().clearBreadcrumbs();
+    document.body.replaceChildren();
     vi.restoreAllMocks();
   });
 
@@ -118,6 +120,85 @@ describe('what the SDK sends', () => {
     });
     return sent;
   }
+
+  /** What leaves with an error that follows the action: the whole event and its last breadcrumb. */
+  async function sendAfter(act: () => void): Promise<{ event: string; crumb: Breadcrumb }> {
+    const sent = startSdk();
+    act();
+    Sentry.captureException(new Error('boom'));
+    await Sentry.flush();
+    const event = sent.find((envelope) => envelope.includes('boom'))!;
+    const { breadcrumbs } = JSON.parse(event.split('\n')[2]) as ErrorEvent;
+    return { event, crumb: breadcrumbs!.slice(-1)[0] };
+  }
+
+  function actOn(html: string, action: Event): () => void {
+    return () => {
+      document.body.innerHTML = html;
+      document.querySelector('[data-target]')!.dispatchEvent(action);
+    };
+  }
+
+  it.each(['aria-label', 'title', 'alt', 'name'])(
+    'carries no %s of a clicked element or of the one around it',
+    async (attribute) => {
+      // GIVEN
+      const button = `<button id="remove" class="icon" ${attribute}="Remove Jana Novak" data-target></button>`;
+      const click = actOn(
+        `<p id="row" ${attribute}="Jana Novak">${button}</p>`,
+        new MouseEvent('click', { bubbles: true }),
+      );
+
+      // WHEN
+      const { event, crumb } = await sendAfter(click);
+
+      // THEN
+      expect(crumb.category).toBe('ui.click');
+      const masked = `[${attribute}="[redacted]"]`;
+      expect(crumb.message).toContain(`p#row${masked} > button#remove.icon${masked}`);
+      expect(event).not.toContain('Novak');
+    },
+  );
+
+  it('carries no name or label of a field that is typed into', async () => {
+    // GIVEN
+    const type = actOn(
+      '<input id="field" type="text" name="novak" aria-label="Opinion of Jana Novak" value="Jana Novak" data-target>',
+      new KeyboardEvent('keypress', { key: 'a', bubbles: true }),
+    );
+
+    // WHEN
+    const { event, crumb } = await sendAfter(type);
+
+    // THEN
+    expect(crumb.category).toBe('ui.input');
+    expect(crumb.message).toContain('input#field');
+    expect(crumb.message).toContain('[type="text"]');
+    expect(event).not.toMatch(/novak/i);
+  });
+
+  it('carries the text of a log line without the values logged beside it', async () => {
+    // GIVEN
+    const log = () =>
+      console.debug('[ERROR] API error', { status: 409, requestId: 'r-1', detail: 'Jana Novak' });
+
+    // WHEN
+    const { event, crumb } = await sendAfter(log);
+
+    // THEN
+    expect(crumb).toMatchObject({ category: 'console', message: '[ERROR] API error' });
+    expect(crumb.data).toEqual({ logger: 'console', status: 409, requestId: 'r-1' });
+    expect(event).not.toContain('Novak');
+  });
+
+  it('carries nothing of a log line that begins with no text', async () => {
+    // GIVEN / WHEN
+    const { event, crumb } = await sendAfter(() => console.debug(new Error('Jana Novak')));
+
+    // THEN
+    expect(crumb).toMatchObject({ category: 'console', message: '[redacted]' });
+    expect(event).not.toContain('Novak');
+  });
 
   // scrubEvent leaves the Referer header alone: the SDK filters it before the event gets there.
   it.each(['/reset-password', '/verify-email'])(
