@@ -186,8 +186,14 @@ const Profile = () => {
       });
       // Only what this form writes: the answer can be older than a photo changed meanwhile.
       setCurrentUser({ id: saved.id, first_name: saved.first_name, last_name: saved.last_name });
-      // The page is not mounted anew, so the form has to be given what the server kept.
-      profileForm.reset({ firstName: saved.first_name, lastName: saved.last_name ?? "" });
+      // The page is not mounted anew, so the form has to be given what the server kept. A field
+      // edited since the save was pressed keeps the newer text.
+      const kept = { firstName: saved.first_name, lastName: saved.last_name ?? "" };
+      for (const field of ["firstName", "lastName"] as const) {
+        if (profileForm.getValues(field) === data[field]) {
+          profileForm.resetField(field, { defaultValue: kept[field] });
+        }
+      }
       toast({ title: t("toast.profileUpdated") });
     } catch (error) {
       showError(error, t("toast.error"), t("toast.updateFailed"));

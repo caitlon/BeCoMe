@@ -98,6 +98,24 @@ describe('Profile - a write leaves the page standing', () => {
     expectSamePage(main);
   });
 
+  it('keeps what is typed into a field while the save is out', async () => {
+    const user = userEvent.setup();
+    const signedIn = signedInUser();
+    const answer = deferred<User>();
+    vi.mocked(api.updateCurrentUser).mockReturnValueOnce(answer.promise);
+    await openProfile(user, signedIn);
+    await user.clear(screen.getByLabelText('First Name'));
+    await user.type(screen.getByLabelText('First Name'), 'Jane');
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await user.type(screen.getByLabelText('Last Name'), '-Smith');
+
+    await act(async () => answer.resolve({ ...signedIn, first_name: 'Janet' }));
+
+    expect(await screen.findByRole('heading', { name: 'Janet Doe' })).toBeInTheDocument();
+    expect(screen.getByLabelText('First Name')).toHaveValue('Janet');
+    expect(screen.getByLabelText('Last Name')).toHaveValue('Doe-Smith');
+  });
+
   it('uploads a photo without rebuilding the page', async () => {
     const user = userEvent.setup();
     const signedIn = signedInUser();
