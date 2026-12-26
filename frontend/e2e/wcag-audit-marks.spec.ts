@@ -68,6 +68,7 @@ for (const theme of ['light', 'dark'] as const) {
       const account = page.getByRole('button', { name: /Mark/ });
       await account.click();
       await page.getByRole('menuitem').last().hover();
+      expect(await page.getByRole('menuitem').last().evaluate((row) => row.matches(':focus-visible'))).toBe(false);
       await expectRowMark(page.getByRole('menuitem').last());
       await page.keyboard.press('Escape');
 
