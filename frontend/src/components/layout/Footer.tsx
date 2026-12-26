@@ -4,8 +4,9 @@ import { useTranslation } from "react-i18next";
 import { MessageSquare } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 
+// The padding makes a link at least 24 px high to a press. An inline box takes no more room for it.
 const LINK_CLASS =
-  "text-sm text-muted-foreground hover:text-foreground transition-colors";
+  "py-1 text-sm text-muted-foreground hover:text-foreground transition-colors";
 
 function FooterLink({
   to,
@@ -101,7 +102,7 @@ export function Footer() {
                 </span>
               </li>
               <li>
-                <FooterLink to="https://www.czu.cz" className={`${LINK_CLASS} mt-2 block`}>
+                <FooterLink to="https://www.czu.cz" className={`${LINK_CLASS} -my-1 block`}>
                   {t("footer.czuPrague")}
                 </FooterLink>
               </li>

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { mockApp } from './assistant-app';
+import { mockProject } from './project-app';
 
 /** No page is wider than the screen it is shown on, down to 320 px. */
 
@@ -57,32 +57,8 @@ async function expectTermsButtonWhole(page: Page) {
   expect.soft(x + width).toBeLessThanOrEqual(page.viewportSize()!.width);
 }
 
-const AT = '2026-12-26T10:00:00Z';
-const NUMBER = { lower: 40, peak: 45, upper: 50, centroid: 45 };
-const PROJECT = {
-  id: 'project',
-  name: 'Protipovodňová'.padEnd(60, 'ochrana'),
-  description: 'https://example.org/'.padEnd(90, 'report'),
-  scale_min: 0,
-  scale_max: 100,
-  scale_unit: '%',
-  admin_id: 'e2e-user',
-  created_at: AT,
-  member_count: 1,
-  is_example: false,
-  role: 'admin',
-};
-const MEMBER = { user_id: 'e2e-user', email: 'ada@example.com', first_name: 'Ada', last_name: 'Tester', photo_url: null };
-const PROJECT_ANSWERS = {
-  '': PROJECT,
-  '/members': [{ ...MEMBER, role: 'admin', joined_at: AT }],
-  '/invitations': [],
-  '/opinions': [{ ...MEMBER, ...NUMBER, id: 'opinion', user_first_name: 'Ada', user_last_name: 'Tester', position: 'Analyst', lower_bound: 40, upper_bound: 50, created_at: AT, updated_at: AT }],
-  '/result': {
-    best_compromise: NUMBER, arithmetic_mean: NUMBER, median: NUMBER, max_error: 0, num_experts: 1,
-    agreement_level: 'high', likert_value: null, likert_decision: null, likert_recommendation: null, calculated_at: AT,
-  },
-};
+const NAME = 'Protipovodňová'.padEnd(60, 'ochrana');
+const DESCRIPTION = 'https://example.org/'.padEnd(90, 'report');
 
 for (const viewport of WINDOWS) {
   for (const { language, results, team } of LANGUAGES) {
@@ -112,12 +88,9 @@ for (const viewport of WINDOWS) {
       });
 
       test('a project with long words is not wider than the screen', async ({ page }) => {
-        await mockApp(page, (route) => route.abort());
-        for (const [path, json] of Object.entries(PROJECT_ANSWERS)) {
-          await page.route(`**/api/v1/projects/project${path}`, (route) => route.fulfill({ json }));
-        }
-        await page.goto('/projects/project');
-        await expect(page.getByRole('heading', { level: 1, name: PROJECT.name })).toBeVisible();
+        await mockProject(page, { name: NAME, description: DESCRIPTION });
+        await page.goto('/projects/p1');
+        await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
         await expectNoSideScroll(page, 'opinions');
 
         await page.getByRole('tab', { name: team, exact: true }).click();

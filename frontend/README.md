@@ -186,12 +186,35 @@ The three calls that send a localised email, `register`, `resendVerification` an
 - **The focus stays in sight.** `scroll-padding-block` on `html` (`src/index.css`) keeps a control that gets
   the focus clear of the fixed header, and in the tour of its two bars (`data-tour-bar`). `e2e/focus-in-view.spec.ts` goes through a long page and the tour in both
   directions. A new fixed bar needs its own padding there.
+- **Small, turned and enlarged screens.** Every page fits 320 px and everything on it can be reached in a
+  window of 320 by 256, a zoom of 400%. The variant `low` in `src/index.css` is a window under 30rem
+  high: there the progress bar of the tour scrolls with the page, and the assistant's panel scrolls
+  as a whole. `e2e/page-width.spec.ts`, `e2e/small-screens.spec.ts`, `e2e/menus-low-window.spec.ts`,
+  `e2e/tour.spec.ts` and `e2e/assistant-keys.spec.ts` check it.
+- **The phone menu.** While it is open, Tab pressed in the header stays there
+  (`src/components/layout/Navbar.tsx`) and Escape closes the menu. A page that listens for Escape itself skips an event that is
+  `defaultPrevented`, as the tour does.
+- **Contents buttons.** `useScrollSpy` scrolls to the section and gives its heading the focus. A
+  scroll started in JavaScript asks `scrollBehavior()` (`src/hooks/scroll-behavior.ts`), because the
+  CSS rule for less motion does not reach it.
+- **The tour.** Each new step starts at the top of the page and is read out once from a live region that
+  stays through all steps. Every step has one `h1`.
+- **The assistant beside the page.** On a desktop Tab past either end of the open panel goes to the
+  page, and the end of the page leads back into it. The panel lies over the right 440 px. Escape
+  pressed on the page closes it and uncovers the control that has the focus; a running answer goes on. On
+  a phone the panel is modal.
+- **Small targets.** A control drawn under 24 px takes a press on 24, as the checkbox does by a
+  pseudo-element and a link in the lists of the footer by its padding, or stands clear of its
+  neighbours, as WCAG 2.5.8 allows.
+- **Names of repeated buttons.** The buttons of a project card and of an invitation go on with the name
+  of the project for a screen reader.
 - **Dialogs.** Closing a dialog or a sheet gives the focus back to what opened it, the menu's
   button when a menu row did (`src/hooks/use-return-focus.ts`). When that is gone or disabled as
   the dialog closes, the focus goes to `#main-content`. The dialogs that ask before something is
   destroyed are `alertdialog` (`src/components/ui/alert-dialog.tsx`) and open with the focus on
   Cancel. A toast over a dialog can be pressed without closing the dialog.
-- **After an action.** The focus stays on the pressed button while it is there. When the button
+- **After an action.** The focus stays on the pressed button while it is there, except on a contents
+  button, which leads to its section. When the button
   leaves, the focus goes to what the person goes on with: the next item, the list, or the control
   that does the same. `useFocusAfter` (`src/hooks/use-focus-after.ts`) holds that target for a
   dialog, `neighbourControl` (`src/lib/focus.ts`) finds the next item, and

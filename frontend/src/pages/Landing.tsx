@@ -151,7 +151,7 @@ const Landing = () => {
           >
             <Link
               to="/about"
-              className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+              className="py-1 text-sm text-muted-foreground hover:text-foreground transition-colors"
             >
               {t("howItWorks.learnMore")}
             </Link>

@@ -42,7 +42,7 @@ const Terms = () => {
               <p className="mt-3">
                 <a
                   href={`mailto:${t("operator.email")}`}
-                  className="underline underline-offset-4 hover:text-foreground"
+                  className="py-1 underline underline-offset-4 hover:text-foreground"
                 >
                   {t("operator.email")}
                 </a>
