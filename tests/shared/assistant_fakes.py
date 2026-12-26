@@ -252,6 +252,16 @@ class StaticDocsRetriever:
         return list(self._chunks)
 
 
+def scripted_model(*responses: AIMessage) -> ScriptedToolCallingModel:
+    """Build a model that gives these messages, one for each call."""
+    return ScriptedToolCallingModel(responses=[*responses])
+
+
+def scripted_answers(*answers: str) -> ScriptedToolCallingModel:
+    """Build a model that gives these texts, one for each call, and asks for no tool."""
+    return scripted_model(*(AIMessage(content=text) for text in answers))
+
+
 def verbatim_query_model() -> FakeListChatModel:
     """A query model whose reply is empty, so the retriever searches the question as written."""
     return FakeListChatModel(responses=[" "])

@@ -169,6 +169,7 @@ tests/
 ├── e2e/                 # end-to-end API workflow tests
 ├── performance/         # Locust load test, not collected by pytest
 ├── shared/
+│   ├── assistant_builders.py # passages, projects, results, opinions and errors for the assistant tests
 │   ├── assistant_fakes.py    # scripted chat model for the assistant tests
 │   ├── assistant_list_shapes.json # shapes of numbered lines, read by a pytest file and a Vitest file
 │   ├── assistant_probe_fakes.py # probes and doubles for the assistant's security tests

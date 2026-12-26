@@ -29,24 +29,15 @@ from api.assistant.client import UserApiClient
 from api.assistant.rag.retrieval import DocsRetriever, RetrievedChunk
 from api.assistant.views import ProjectBrief
 from api.schemas.assistant import TurnUsage
+from tests.shared.assistant_builders import make_chunk as _chunk
+from tests.shared.assistant_builders import tool_call as _call
 from tests.shared.assistant_fakes import ScriptedToolCallingModel
+from tests.shared.assistant_fakes import scripted_model as _model
 from tests.shared.helpers import captured_log_records
 
 PROJECT_ID = "3f2b8c1e-5d4a-4e6f-9a7b-1c2d3e4f5a6b"
 QUESTION = "What is the compromise?"
 ENGLISH_LINE = "\n\nAnswer in English."
-
-
-def _chunk(chunk_text: str = "The compromise is the midpoint.") -> RetrievedChunk:
-    return RetrievedChunk(
-        text=f"A caption.\n\n{chunk_text}",
-        title="Method",
-        section="Step 3",
-        url=None,
-        layer="public",
-        score=0.9,
-        chunk_text=chunk_text,
-    )
 
 
 def _ctx(chunks: list[RetrievedChunk] | None = None) -> AssistantContext:
@@ -64,23 +55,12 @@ def _ctx(chunks: list[RetrievedChunk] | None = None) -> AssistantContext:
     )
 
 
-def _call(name: str, index: int = 1, **args: str) -> AIMessage:
-    return AIMessage(
-        content="",
-        tool_calls=[{"name": name, "args": args, "id": f"call-{index}", "type": "tool_call"}],
-    )
-
-
 def _brief() -> ProjectBrief:
     return ProjectBrief(id=PROJECT_ID, name="Floods", role="admin", is_example=False)
 
 
 def _search(index: int = 1) -> AIMessage:
     return _call("search_docs", index, query=f"q{index}")
-
-
-def _model(*responses: AIMessage) -> ScriptedToolCallingModel:
-    return ScriptedToolCallingModel(responses=list(responses))
 
 
 def _extra_fields(record: logging.LogRecord) -> set[str]:

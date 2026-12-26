@@ -1,29 +1,19 @@
 """Tests for the source registry and the per-turn agent context."""
 
+from typing import Any
+
 import pytest
 
 from api.assistant.agent.context import SNIPPET_CHARS, SourceRegistry, _excerpt
-from api.assistant.rag.corpus import Layer
 from api.assistant.rag.retrieval import RetrievedChunk
+from tests.shared.assistant_builders import make_chunk
 
 
 def _chunk(
-    chunk_text: str = "BeCoMe combines the mean and the median.",
-    *,
-    title: str = "Method description",
-    section: str = "Overview",
-    url: str | None = None,
-    layer: Layer = "public",
-    text: str | None = None,
+    chunk_text: str = "BeCoMe combines the mean and the median.", **overrides: Any
 ) -> RetrievedChunk:
-    return RetrievedChunk(
-        text=text if text is not None else chunk_text,
-        title=title,
-        section=section,
-        url=url,
-        layer=layer,
-        score=0.9,
-        chunk_text=chunk_text,
+    return make_chunk(
+        chunk_text, **{"title": "Method description", "section": "Overview", **overrides}
     )
 
 

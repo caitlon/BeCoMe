@@ -43,6 +43,7 @@ from tests.shared.assistant_fakes import (
     ScriptedToolCallingModel,
     StaticDocsRetriever,
 )
+from tests.shared.assistant_fakes import scripted_answers as _scripted
 from tests.shared.scripts import load_script
 
 OWN_PROJECT = "Quince Harbour Tally"
@@ -105,10 +106,6 @@ def _enable_tracing_setting(monkeypatch) -> None:
 def tracing_setting_on(monkeypatch):
     """Turn the assistant's LangSmith setting on, with a stand-in client so nothing is sent."""
     _enable_tracing_setting(monkeypatch)
-
-
-def _scripted(*answers: str) -> ScriptedToolCallingModel:
-    return ScriptedToolCallingModel(responses=[AIMessage(content=text) for text in answers])
 
 
 def _shown(model: ScriptedToolCallingModel) -> str:

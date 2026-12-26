@@ -63,12 +63,14 @@ from tests.integration.api.conftest import (
     stored_accounts,
     submit_opinion,
 )
+from tests.shared.assistant_builders import make_chunk
 from tests.shared.assistant_fakes import (
     NoNetworkAdapter,
     ScriptedToolCallingModel,
     StaticDocsRetriever,
     ToolEchoingModel,
 )
+from tests.shared.assistant_fakes import scripted_answers as _scripted
 from tests.shared.database import sqlite_engine
 from tests.shared.helpers import DEFAULT_TEST_PASSWORD, auth_header, captured_log_records
 
@@ -166,10 +168,6 @@ def configure(monkeypatch):
         _reset_assistant_state()
 
     return apply
-
-
-def _scripted(*answers: str) -> ScriptedToolCallingModel:
-    return ScriptedToolCallingModel(responses=[AIMessage(content=text) for text in answers])
 
 
 def _use_model(client, model, calls: list[str] | None = None) -> None:
@@ -3398,23 +3396,9 @@ class TestRetrieverWiring:
         THEN the model was shown the passage and the response lists it as a source, which
             shows the route resolves the retriever through the dependency the tests replace
         """
-        from api.assistant.rag.retrieval import RetrievedChunk
-
         # GIVEN
         token = register_and_login(client, "sources@example.com")
-        retriever = StaticDocsRetriever(
-            [
-                RetrievedChunk(
-                    text="Caption.\n\nThe compromise is the midpoint.",
-                    title="Method",
-                    section="Step 3",
-                    url=None,
-                    layer="public",
-                    score=0.9,
-                    chunk_text="The compromise is the midpoint.",
-                )
-            ]
-        )
+        retriever = StaticDocsRetriever([make_chunk()])
         client.app.dependency_overrides[deps.get_docs_retriever] = lambda: retriever
         model = _scripted("The midpoint [1].")
         _use_model(client, model)
@@ -3456,22 +3440,10 @@ class TestStreamRoute:
             texts join to the answer of the one done event, and the done event holds the
             usage, the checks, the sources and a first-token time
         """
-        from api.assistant.rag.retrieval import RetrievedChunk
-
         # GIVEN
         token = register_and_login(client, "stream@example.com")
         client.app.dependency_overrides[deps.get_docs_retriever] = lambda: StaticDocsRetriever(
-            [
-                RetrievedChunk(
-                    text="Caption.\n\nThe compromise is the midpoint.",
-                    title="Method",
-                    section="Step 3",
-                    url=None,
-                    layer="public",
-                    score=0.9,
-                    chunk_text="The compromise is the midpoint.",
-                )
-            ]
+            [make_chunk()]
         )
         _use_model(client, _scripted("It is the midpoint [1]."))
 
@@ -4376,16 +4348,8 @@ _SOURCE_URL = "https://example.org/handbook/method"
 
 def _use_hidden_source_retriever(client) -> None:
     """Install a retriever holding one passage whose title, excerpt and url are distinctive."""
-    from api.assistant.rag.retrieval import RetrievedChunk
-
-    chunk = RetrievedChunk(
-        text=f"Caption.\n\n{_SOURCE_EXCERPT}",
-        title=_SOURCE_TITLE,
-        section=_SOURCE_SECTION,
-        url=_SOURCE_URL,
-        layer="public",
-        score=0.9,
-        chunk_text=_SOURCE_EXCERPT,
+    chunk = make_chunk(
+        _SOURCE_EXCERPT, title=_SOURCE_TITLE, section=_SOURCE_SECTION, url=_SOURCE_URL
     )
     client.app.dependency_overrides[deps.get_docs_retriever] = lambda: StaticDocsRetriever([chunk])
 
