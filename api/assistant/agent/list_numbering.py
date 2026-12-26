@@ -18,7 +18,7 @@ only numbers the reader can skip wrongly are 1, a repeat, a number equal to its 
 a number that continues a chain.
 
 The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
-same reading, and :func:`block_ranges` its blocks of code and HTML. :func:`definition_labels` and
+same reading, and :func:`block_ranges` its other blocks. :func:`definition_labels` and
 :func:`may_read_otherwise` say where a reading of links is in doubt.
 """
 
@@ -1505,12 +1505,12 @@ def open_html_start(text: str) -> int:
         nothing: it only says where to look for more.
     """
     starts, tokens = _parsed_blocks(text)
-    if not tokens:
+    if not starts:
         return len(text)
     places = [len(text)]
     lines = _NEWLINE.split(text)
     items = 0
-    for token in tokens:
+    for token in tokens or ():
         if token.type in ("list_item_open", "list_item_close"):
             items += token.nesting
         elif token.map and _may_go_on(token, token.map[1], lines, items > 0):
@@ -1579,8 +1579,8 @@ def _parsed_blocks(text: str) -> tuple[list[int], list[Token] | None]:
 
     :param text: The answer.
     :return: Where each line starts, with the end of the text after the last, and the tokens of the
-        blocks: none for a text the parser cannot read (a lone surrogate, which the reader of the
-        list markers logs), and None when its quotes cost too much to read.
+        blocks, which are None when its quotes cost too much to read. Two empty lists for a text the
+        parser cannot read (a lone surrogate, which the reader of the list markers logs).
     """
     neutral = _neutralise_definitions(text)
     starts = [0, *(found.end() for found in _NEWLINE.finditer(text)), len(text)]
@@ -1593,4 +1593,4 @@ def _parsed_blocks(text: str) -> tuple[list[int], list[Token] | None]:
     except _TooManyQuotesError:
         return starts, None
     except ValueError:  # UnicodeError is a ValueError
-        return starts, []
+        return [], []

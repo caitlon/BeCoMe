@@ -2781,10 +2781,8 @@ class _Grounding:
         return [token.written]
 
 
-@lru_cache(maxsize=4)
-def _grounding(texts: tuple[str, ...], every: bool) -> _Grounding:
-    """Read the grounding texts once for all the readings of a turn, which check the same ones."""
-    return _Grounding(texts, every)
+# The readings of one turn check the same grounding texts, so what is read of them is kept.
+_grounding = lru_cache(maxsize=4)(_Grounding)
 
 
 # Stands for the ``&`` of a reference that is read as written: a sign as well, but it starts none.
