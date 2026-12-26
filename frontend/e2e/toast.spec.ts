@@ -27,6 +27,8 @@ async function openToast(page: Page) {
   await page.getByRole('button', { name: 'Decline' }).click();
   const toast = page.getByRole('region', { name: /Notifications/ }).getByRole('listitem');
   await expect(toast).toBeVisible();
+  // The toast counts no time while the window is away, so a slow run does not lose it.
+  await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   return { toast, close: toast.getByRole('button', { name: 'Close' }) };
 }
 
