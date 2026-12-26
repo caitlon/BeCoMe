@@ -1,10 +1,12 @@
 import * as React from "react";
 import { FieldError } from "react-hook-form";
+import { CircleAlert } from "lucide-react";
 
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
+import { FieldMessage } from "./FieldMessage";
 
 interface FieldControl {
   id: string;
@@ -20,10 +22,23 @@ interface FormFieldBodyProps {
   readonly id?: string;
   readonly name?: string;
   readonly className?: string;
+  /** What the caller adds to `aria-describedby`; the error is read before it. */
+  readonly describedBy?: string;
+  /** The control has a button at its end, and the icon of an error stands beside it. */
+  readonly hasEndButton?: boolean;
   readonly children: (control: FieldControl) => React.ReactNode;
 }
 
-function FormFieldBody({ label, error, id, name, className, children }: FormFieldBodyProps) {
+function FormFieldBody({
+  label,
+  error,
+  id,
+  name,
+  className,
+  describedBy,
+  hasEndButton,
+  children,
+}: FormFieldBodyProps) {
   const reactId = React.useId();
   const fieldId = id ?? name ?? reactId;
   const errorId = `${fieldId}-error`;
@@ -31,18 +46,26 @@ function FormFieldBody({ label, error, id, name, className, children }: FormFiel
   return (
     <div className="space-y-2">
       <Label htmlFor={fieldId}>{label}</Label>
-      {children({
-        id: fieldId,
-        name,
-        "aria-describedby": error ? errorId : undefined,
-        "aria-invalid": !!error,
-        className: cn(error && "border-destructive", className),
-      })}
-      {error && (
-        <p id={errorId} role="alert" className="text-sm text-destructive">
-          {error.message}
-        </p>
-      )}
+      <div className="relative">
+        {children({
+          id: fieldId,
+          name,
+          "aria-describedby": [error && errorId, describedBy].filter(Boolean).join(" ") || undefined,
+          "aria-invalid": !!error,
+          className: cn(error && ["border-destructive", hasEndButton ? "pr-16" : "pr-10"], className),
+        })}
+        {error && (
+          <span
+            className={cn(
+              "pointer-events-none absolute top-3 text-destructive",
+              hasEndButton ? "right-10" : "right-3"
+            )}
+          >
+            <CircleAlert className="icon-sm" />
+          </span>
+        )}
+      </div>
+      {error && <FieldMessage id={errorId} error={error} />}
     </div>
   );
 }
@@ -52,9 +75,24 @@ interface FormFieldProps extends React.ComponentProps<"input"> {
   readonly error?: FieldError;
 }
 
-function FormField({ label, error, id, className, name, ...props }: Readonly<FormFieldProps>) {
+function FormField({
+  label,
+  error,
+  id,
+  className,
+  name,
+  "aria-describedby": describedBy,
+  ...props
+}: Readonly<FormFieldProps>) {
   return (
-    <FormFieldBody label={label} error={error} id={id} name={name} className={className}>
+    <FormFieldBody
+      label={label}
+      error={error}
+      id={id}
+      name={name}
+      className={className}
+      describedBy={describedBy}
+    >
       {(control) => <Input {...control} {...props} />}
     </FormFieldBody>
   );
@@ -65,9 +103,24 @@ interface FormTextareaProps extends React.ComponentProps<"textarea"> {
   readonly error?: FieldError;
 }
 
-function FormTextarea({ label, error, id, className, name, ...props }: Readonly<FormTextareaProps>) {
+function FormTextarea({
+  label,
+  error,
+  id,
+  className,
+  name,
+  "aria-describedby": describedBy,
+  ...props
+}: Readonly<FormTextareaProps>) {
   return (
-    <FormFieldBody label={label} error={error} id={id} name={name} className={className}>
+    <FormFieldBody
+      label={label}
+      error={error}
+      id={id}
+      name={name}
+      className={className}
+      describedBy={describedBy}
+    >
       {(control) => <Textarea {...control} {...props} />}
     </FormFieldBody>
   );

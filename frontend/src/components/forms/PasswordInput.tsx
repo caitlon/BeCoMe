@@ -20,23 +20,27 @@ function PasswordInput({
   id,
   className,
   name,
-  "aria-describedby": extraDescribedBy,
+  "aria-describedby": describedBy,
   ...props
 }: Readonly<PasswordInputProps>) {
   const { t } = useTranslation("common");
   const [showPassword, setShowPassword] = useState(false);
 
   return (
-    <FormFieldBody label={label} error={error} id={id} name={name} className={className}>
+    <FormFieldBody
+      label={label}
+      error={error}
+      id={id}
+      name={name}
+      className={className}
+      describedBy={describedBy}
+      hasEndButton
+    >
       {(control) => (
         <div className="relative">
           <Input
             {...control}
             type={showPassword ? "text" : "password"}
-            aria-describedby={
-              [control["aria-describedby"], extraDescribedBy].filter(Boolean).join(" ") ||
-              undefined
-            }
             aria-required="true"
             className={cn("pr-10", control.className)}
             {...props}

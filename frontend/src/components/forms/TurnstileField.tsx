@@ -9,6 +9,7 @@ import {
   TurnstileAction,
   TurnstileApi,
 } from "@/lib/turnstile";
+import { ErrorLine } from "./FieldMessage";
 
 /** How long a press waits for the widget's token before it gives up. */
 const TOKEN_WAIT_MS = 15_000;
@@ -225,11 +226,7 @@ function TurnstileField({ action, ref }: TurnstileFieldProps) {
   return (
     <div className="space-y-2">
       <div ref={containerRef} />
-      {failed && (
-        <p role="alert" className="text-sm text-destructive">
-          {t("turnstile.error")}
-        </p>
-      )}
+      {failed && <ErrorLine role="alert">{t("turnstile.error")}</ErrorLine>}
     </div>
   );
 }

@@ -62,6 +62,18 @@ const cs: Case[] = [
   { ns: 'projects', key: 'card.expertCount', count: 2, expected: '2 experti' },
   { ns: 'projects', key: 'card.expertCount', count: 4, expected: '4 experti' },
   { ns: 'projects', key: 'card.expertCount', count: 5, expected: '5 expertů' },
+  {
+    ns: 'common', key: 'form.stopped', count: 1,
+    expected: 'Formulář zatím nelze odeslat. Zkontrolujte pole označené výše.',
+  },
+  {
+    ns: 'common', key: 'form.stopped', count: 2,
+    expected: 'Formulář zatím nelze odeslat. Zkontrolujte 2 pole označená výše.',
+  },
+  {
+    ns: 'common', key: 'form.stopped', count: 5,
+    expected: 'Formulář zatím nelze odeslat. Zkontrolujte 5 polí označených výše.',
+  },
 ];
 
 const en: Case[] = [
@@ -87,6 +99,14 @@ const en: Case[] = [
   },
   { ns: 'projects', key: 'card.expertCount', count: 1, expected: '1 expert' },
   { ns: 'projects', key: 'card.expertCount', count: 2, expected: '2 experts' },
+  {
+    ns: 'common', key: 'form.stopped', count: 1,
+    expected: "This form can't be sent yet. Check the field marked above.",
+  },
+  {
+    ns: 'common', key: 'form.stopped', count: 2,
+    expected: "This form can't be sent yet. Check the 2 fields marked above.",
+  },
 ];
 
 describe('plural forms of counted UI strings', () => {

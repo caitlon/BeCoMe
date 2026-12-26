@@ -117,6 +117,40 @@ describe('FormField - aria-describedby', () => {
   })
 })
 
+describe.each([
+  ['FormField', FormField],
+  ['FormTextarea', FormTextarea],
+])('%s - an error', (_name, Field) => {
+  const error = { type: 'required', message: 'Required' }
+
+  it('is read before the id the caller adds', () => {
+    render(<Field label="Name" name="name" aria-describedby="hint" error={error} />)
+
+    expect(screen.getByLabelText('Name')).toHaveAttribute('aria-describedby', 'name-error hint')
+  })
+
+  it('keeps the id of the caller when it is gone', () => {
+    render(<Field label="Name" name="name" aria-describedby="hint" />)
+
+    expect(screen.getByLabelText('Name')).toHaveAttribute('aria-describedby', 'hint')
+  })
+
+  it('draws an icon in the field and keeps the text clear of it', () => {
+    const { container, rerender } = render(<Field label="Name" name="name" />)
+    expect(container.querySelector('svg')).toBeNull()
+    expect(screen.getByLabelText('Name')).not.toHaveClass('pr-10')
+
+    rerender(<Field label="Name" name="name" error={error} />)
+
+    // One icon in the field, one before the message; neither is read out or takes a click.
+    const icons = container.querySelectorAll('svg')
+    expect(icons).toHaveLength(2)
+    icons.forEach((icon) => expect(icon).toHaveAttribute('aria-hidden', 'true'))
+    expect(icons[0].parentElement).toHaveClass('pointer-events-none', 'right-3')
+    expect(screen.getByLabelText('Name')).toHaveClass('pr-10')
+  })
+})
+
 describe('FormTextarea', () => {
   it('renders textarea with label', () => {
     render(<FormTextarea label="Description" name="description" />)

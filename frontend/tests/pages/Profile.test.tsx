@@ -704,7 +704,7 @@ describe('Profile - Name Validation', () => {
     // Assert on this field's own message: tabbing lands in the password form
     // below, which touches its first field and raises an unrelated alert.
     const error = await screen.findByText(/can only contain letters/i);
-    expect(error).toHaveAttribute('role', 'alert');
+    expect(error.closest('p')).toHaveAttribute('role', 'alert');
     expect(lastNameInput).toHaveAttribute('aria-invalid', 'true');
 
     await user.clear(lastNameInput);

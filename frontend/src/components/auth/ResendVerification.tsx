@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
+  ErrorLine,
   SubmitButton,
   TurnstileField,
   TurnstileFieldHandle,
@@ -76,9 +77,9 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
         </output>
       )}
       {(status === "error" || status === "late") && (
-        <p role="alert" className="text-sm text-destructive">
+        <ErrorLine role="alert" className="justify-center">
           {status === "late" ? tCommon("errors.turnstileLate") : t("resendVerification.error")}
-        </p>
+        </ErrorLine>
       )}
     </div>
   );
