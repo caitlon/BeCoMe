@@ -10,7 +10,12 @@ import {
 } from "@/components/forms";
 import { toSupportedLanguage } from "@/i18n";
 import { api } from "@/lib/api";
-import { TurnstileUnfinishedError } from "@/lib/errors";
+import { describeError } from "@/lib/errorMessages";
+import {
+  isRateLimited,
+  isTurnstileRefusal,
+  TurnstileUnfinishedError,
+} from "@/lib/errors";
 
 interface ResendVerificationProps {
   readonly email: string;
@@ -30,6 +35,8 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
   const { t: tCommon } = useTranslation();
   const [isLoading, setIsLoading] = useState(false);
   const [status, setStatus] = useState<ResendStatus>("idle");
+  // Kept whole, so that the line about it is worded in every render.
+  const [failure, setFailure] = useState<unknown>(null);
 
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
 
@@ -43,6 +50,7 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
       setStatus("success");
     } catch (error) {
       if (!(error instanceof TurnstileUnfinishedError)) {
+        setFailure(error);
         setStatus("error");
       } else if (error.reason === "late") {
         // A check that failed is told by the widget's own line.
@@ -57,6 +65,12 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
       turnstileRef.current?.reset();
     }
   };
+
+  // Only a limit and a refused bot check say more than that the send failed.
+  const failedText =
+    isRateLimited(failure) || isTurnstileRefusal(failure)
+      ? describeError(failure, tCommon, t("resendVerification.error"))
+      : t("resendVerification.error");
 
   return (
     <div className="space-y-2 text-center">
@@ -78,7 +92,7 @@ export function ResendVerification({ email, password }: ResendVerificationProps)
       )}
       {(status === "error" || status === "late") && (
         <ErrorLine role="alert" className="justify-center">
-          {status === "late" ? tCommon("errors.turnstileLate") : t("resendVerification.error")}
+          {status === "late" ? tCommon("errors.turnstileLate") : failedText}
         </ErrorLine>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { deferred } from '@tests/support/deferred';
@@ -254,6 +254,7 @@ describe('ResetPassword', () => {
     const INVALID_TOKEN = 'This reset link is invalid or has expired.';
     const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
     const FAILED = 'Your password could not be reset. Please try again.';
+    const NEW_LINK = 'Request a new link';
 
     const submitWith = async (error: unknown) => {
       const user = userEvent.setup();
@@ -290,6 +291,7 @@ describe('ResetPassword', () => {
       const { user, alert } = await submitWith(error);
 
       expect(alert).toHaveTextContent(text);
+      expect(screen.queryByRole('link', { name: NEW_LINK })).not.toBeInTheDocument();
       await user.type(getPasswordInput(), 'x');
       expect(alert).toBeInTheDocument();
     });
@@ -298,6 +300,10 @@ describe('ResetPassword', () => {
       const { user, alert } = await submitWith(new HttpError('Invalid or expired reset token', 400));
 
       expect(alert).toHaveTextContent(INVALID_TOKEN);
+      expect(within(alert).getByRole('link', { name: NEW_LINK })).toHaveAttribute(
+        'href',
+        '/forgot-password'
+      );
       await user.type(getPasswordInput(), 'x');
       await user.type(getConfirmInput(), 'x');
       expect(screen.getByRole('alert')).toHaveTextContent(INVALID_TOKEN);
@@ -316,6 +322,7 @@ describe('ResetPassword', () => {
 
         expect(alert).toHaveTextContent(FAILED);
         expect(screen.queryByText(INVALID_TOKEN)).not.toBeInTheDocument();
+        expect(screen.queryByRole('link', { name: NEW_LINK })).not.toBeInTheDocument();
         await user.type(getPasswordInput(), 'x');
         expect(alert).not.toBeInTheDocument();
       }

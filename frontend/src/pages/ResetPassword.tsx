@@ -49,11 +49,19 @@ const ResetPassword = () => {
   const navigate = useNavigate();
   const { refreshUser } = useAuth();
   const { toast } = useToast();
-  const refusal = useRefusal((error) =>
-    isBadLink(error)
-      ? t("resetPassword.errorInvalidToken")
-      : describeError(error, tCommon, t("resetPassword.errorMessage"))
-  );
+  const refusal = useRefusal((error, inToast) => {
+    if (!isBadLink(error)) return describeError(error, tCommon, t("resetPassword.errorMessage"));
+    // No link in a toast: it goes by itself, so the way on cannot depend on it.
+    if (inToast) return t("resetPassword.errorInvalidToken");
+    return (
+      <>
+        {t("resetPassword.errorInvalidToken")}{" "}
+        <Link to="/forgot-password" className="underline underline-offset-4">
+          {t("resetPassword.requestNewLink")}
+        </Link>
+      </>
+    );
+  });
 
   const schema = useMemo(
     () =>

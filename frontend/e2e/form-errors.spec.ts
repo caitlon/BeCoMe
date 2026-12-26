@@ -9,6 +9,7 @@ import { TEST_PASSWORD } from './helpers';
  */
 
 const STRIP = /This form can't be sent yet/;
+const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
 
 async function openAnonymous(page: Page, path: string) {
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
@@ -22,6 +23,15 @@ const refuse = (page: Page, endpoint: string, status: number, code?: string) =>
 /** Answers one endpoint with success from here on, over whatever answered it before. */
 const accept = (page: Page, endpoint: string, status: number) =>
   page.route(`**/api/v1/${endpoint}`, (route) => route.fulfill({ status, json: {} }));
+
+/** The requests the page makes to one endpoint from here on. */
+function sentTo(page: Page, endpoint: string) {
+  const sent: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().endsWith(`/api/v1/${endpoint}`)) sent.push(request.method());
+  });
+  return sent;
+}
 
 const email = (page: Page) => page.getByRole('textbox', { name: 'Email' });
 const password = (page: Page) => page.getByLabel(/^(Password( \*)?|New password)$/);
@@ -112,7 +122,7 @@ test.describe('The sign-in form', () => {
 
     await sendSignIn(page);
     const alert = page.getByRole('alert');
-    await expect(alert).toHaveText('The service is temporarily unavailable. Please try again in a moment.');
+    await expect(alert).toHaveText(UNAVAILABLE);
 
     await page.keyboard.type('x');
 
@@ -182,9 +192,7 @@ test.describe('The confirmation of an address', () => {
     await page.keyboard.type(TEST_PASSWORD);
     await page.keyboard.press('Enter');
 
-    await expect(page.getByRole('alert')).toHaveText(
-      'The service is temporarily unavailable. Please try again in a moment.',
-    );
+    await expect(page.getByRole('alert')).toHaveText(UNAVAILABLE);
     await expect(password(page)).toBeFocused();
     await expect(page.getByRole('listitem').filter({ hasText: 'temporarily unavailable' })).toHaveCount(0);
   });
@@ -261,6 +269,42 @@ test.describe('A forgotten password', () => {
 
     await expect(page.getByRole('heading', { name: 'Check your inbox', level: 1 })).toBeFocused();
   });
+
+  test('says without a network that nothing went out, and sends it once there is one', async ({ page }) => {
+    await openAnonymous(page, '/forgot-password');
+    await accept(page, 'auth/forgot-password', 202);
+    const sent = sentTo(page, 'auth/forgot-password');
+    await email(page).focus();
+    await page.keyboard.type('ada@example.com');
+    await page.context().setOffline(true);
+
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('alert')).toHaveText(UNAVAILABLE);
+    await expect(email(page)).toBeFocused();
+    expect(sent).toEqual([]);
+
+    await page.context().setOffline(false);
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('heading', { name: 'Check your inbox', level: 1 })).toBeFocused();
+    expect(sent).toHaveLength(1);
+  });
+
+  test('says at the field of a Czech page, in Czech, that the address is not whole', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('become-language', 'cs'));
+    await openAnonymous(page, '/forgot-password');
+    const sent = sentTo(page, 'auth/forgot-password');
+    const address = page.getByRole('textbox', { name: 'E-mail' });
+    await address.focus();
+    await page.keyboard.type('anna@');
+
+    await page.keyboard.press('Enter');
+
+    await expect(address).toHaveAccessibleDescription('Neplatná e-mailová adresa');
+    await expect(address).toHaveAttribute('aria-invalid', 'true');
+    expect(sent).toEqual([]);
+  });
 });
 
 test.describe('A new password', () => {
@@ -291,6 +335,8 @@ test.describe('A new password', () => {
 
     const badLink = page.getByRole('alert').filter({ hasText: 'This reset link is invalid or has expired.' });
     await expect(badLink).toBeVisible();
+    const newLink = badLink.getByRole('link', { name: 'Request a new link' });
+    await expect(newLink).toHaveAttribute('href', '/forgot-password');
     // The confirmation no longer matches, and its own error appears beside the strip.
     await page.keyboard.type('x');
     await expect(badLink).toBeVisible();
@@ -300,5 +346,19 @@ test.describe('A new password', () => {
     await page.keyboard.press('Enter');
 
     await expect(page).toHaveURL('/login');
+  });
+
+  test('leads from the answer to a bad link to a new one', async ({ page }) => {
+    await openAnonymous(page, '/reset-password?token=e2e-token');
+    await refuse(page, 'auth/reset-password', 400);
+    await password(page).focus();
+    await page.keyboard.type(TEST_PASSWORD);
+    await tabAndType(page, page.getByLabel('Confirm new password'), TEST_PASSWORD);
+    await page.keyboard.press('Enter');
+
+    await page.getByRole('alert').getByRole('link', { name: 'Request a new link' }).focus();
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('heading', { name: 'Reset your password', level: 1 })).toBeVisible();
   });
 });

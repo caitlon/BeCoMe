@@ -21,6 +21,7 @@ import { ErrorLine, PasswordInput, SubmitButton } from "@/components/forms";
 import { readAllProjects } from "@/lib/all-projects";
 import { api } from "@/lib/api";
 import { describeError } from "@/lib/errorMessages";
+import { isCurrentPasswordIncorrect } from "@/lib/errors";
 import { logger } from "@/lib/logger";
 import { fullName } from "@/lib/names";
 import type { Member, ProjectDisposition, ProjectWithRole } from "@/types/api";
@@ -63,12 +64,14 @@ export function DeleteAccountDialog({
   const noUndoId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
+  const [passwordRefusal, setPasswordRefusal] = useState(false);
 
   // The signal ends the load: whatever it still brings belongs to an opening that is over.
   const loadOwnedProjects = useCallback(async (signal: AbortSignal) => {
     setLoading(true);
     setLoadError(false);
     setFailedMessage(null);
+    setPasswordRefusal(false);
     // A choice made earlier can name a member who has since left, so each opening starts clean.
     setChoices({});
     setOwnedProjects([]);
@@ -128,12 +131,17 @@ export function DeleteAccountDialog({
   const handleConfirm = async () => {
     setSubmitting(true);
     setFailedMessage(null);
+    setPasswordRefusal(false);
     try {
       await api.deleteAccount(password, buildDispositions());
       await onConfirmed();
     } catch (err) {
       logger.error("Account deletion failed", { error: String(err) });
-      setFailedMessage(describeError(err, tCommon, t("deleteAccount.failed")));
+      if (isCurrentPasswordIncorrect(err)) {
+        setPasswordRefusal(true);
+      } else {
+        setFailedMessage(describeError(err, tCommon, t("deleteAccount.failed")));
+      }
       setSubmitting(false);
     }
   };
@@ -143,6 +151,10 @@ export function DeleteAccountDialog({
     if (loading || loadError || submitting || password === "") return;
     void handleConfirm();
   };
+
+  const passwordError = passwordRefusal
+    ? { type: "server", message: t("changePassword.currentIncorrect") }
+    : undefined;
 
   return (
     <AlertDialog open={open} onOpenChange={submitting ? undefined : onOpenChange}>
@@ -218,9 +230,13 @@ export function DeleteAccountDialog({
                     <PasswordInput
                       label={t("deleteAccount.password")}
                       autoComplete="current-password"
+                      error={passwordError}
                       aria-describedby={passwordHintId}
                       value={password}
-                      onChange={(event) => setPassword(event.target.value)}
+                      onChange={(event) => {
+                        setPassword(event.target.value);
+                        setPasswordRefusal(false);
+                      }}
                       readOnly={submitting}
                       required
                     />
