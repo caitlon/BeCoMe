@@ -600,7 +600,7 @@ describe('Projects', () => {
       await openInvitationsTab();
       await i18n.changeLanguage('cs');
       try {
-        await screen.getByRole('button', { name: 'Přijmout pozvánku' }).click();
+        await screen.getByRole('button', { name: /^Přijmout pozvánku: / }).click();
 
         await waitFor(() => {
           expect(mockToast).toHaveBeenCalledWith(

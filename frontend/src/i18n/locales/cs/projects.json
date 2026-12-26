@@ -7,7 +7,9 @@
   "buttons": {
     "newProject": "Nový projekt",
     "decline": "Odmítnout",
+    "declineNamed": "Odmítnout: {{name}}",
     "accept": "Přijmout pozvánku",
+    "acceptNamed": "Přijmout pozvánku: {{name}}",
     "loadMore": "Načíst další"
   },
   "empty": {
@@ -20,7 +22,7 @@
     "description": "Při načítání došlo k chybě. Zkontrolujte připojení a zkuste to znovu."
   },
   "dropdown": {
-    "openMenu": "Možnosti projektu",
+    "openMenuFor": "Možnosti projektu: {{name}}",
     "viewProject": "Zobrazit projekt",
     "inviteExpert": "Pozvat experta",
     "deleteProject": "Smazat projekt"

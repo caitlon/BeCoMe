@@ -7,7 +7,9 @@
   "buttons": {
     "newProject": "New Project",
     "decline": "Decline",
+    "declineNamed": "Decline: {{name}}",
     "accept": "Accept Invitation",
+    "acceptNamed": "Accept Invitation: {{name}}",
     "loadMore": "Load more"
   },
   "empty": {
@@ -20,7 +22,7 @@
     "description": "Something went wrong while loading. Check your connection and try again."
   },
   "dropdown": {
-    "openMenu": "Project options",
+    "openMenuFor": "Project options: {{name}}",
     "viewProject": "View Project",
     "inviteExpert": "Invite Expert",
     "deleteProject": "Delete Project"
