@@ -283,6 +283,17 @@ describe('Onboarding - Keyboard Navigation', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/projects');
   });
 
+  it('keeps Escape in a field a person can type into', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /go to step 4/i }));
+
+    await user.click(screen.getAllByRole('spinbutton')[0]);
+    await user.keyboard('{Escape}');
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it('keyboard events are ignored when focus is in an input', async () => {
     const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
