@@ -61,12 +61,14 @@ for (const viewport of WINDOWS) {
       await expectAllInSight(page, 'first', tab, 'forwards');
       // Past its end the page begins again with the skip link, while it is still scrolled down.
       const skipLink = page.locator('.skip-to-content');
+      const scrolledTo = await page.evaluate(() => window.scrollY);
+      expect(scrolledTo).toBeGreaterThan(0);
       await expect(async () => {
         await page.keyboard.press(tab);
         expect(await isFocused(skipLink)).toBe(true);
       }).toPass();
       expect(await coverOfFocus(page)).toBeNull();
-      expect(await page.evaluate(() => window.scrollY), 'the page stays where it was').toBeGreaterThan(0);
+      expect(await page.evaluate(() => window.scrollY), 'the page stays where it was').toBe(scrolledTo);
       await expectAllInSight(page, 'last', `Shift+${tab}`, 'backwards');
     });
 
