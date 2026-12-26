@@ -108,14 +108,10 @@ for (const viewport of WINDOWS) {
       });
 
       test('a project with a long unit is not wider than the screen', async ({ page }) => {
-        await mockApp(page, (route) => route.abort());
         // The longest unit a project takes, in one word, and no other long text beside it.
-        const project = { ...PROJECT, name: 'Dam', description: null, scale_unit: 'm'.repeat(50) };
-        for (const [path, json] of Object.entries({ ...PROJECT_ANSWERS, '': project })) {
-          await page.route(`**/api/v1/projects/project${path}`, (route) => route.fulfill({ json }));
-        }
-        await page.goto('/projects/project');
-        await expect(page.getByRole('heading', { level: 1, name: project.name })).toBeVisible();
+        await mockProject(page, { name: 'Dam', scale_unit: 'm'.repeat(50) });
+        await page.goto('/projects/p1');
+        await expect(page.getByRole('heading', { level: 1, name: 'Dam' })).toBeVisible();
         await expectNoSideScroll(page, 'opinions');
 
         await page.getByRole('tab', { name: results, exact: true }).click();
