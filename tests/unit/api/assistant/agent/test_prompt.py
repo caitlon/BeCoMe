@@ -20,8 +20,8 @@ from api.assistant.agent.prompt import (
     format_excerpt,
     format_number,
     remove_angle_brackets,
-    render_context_block,
     render_excerpts,
+    render_result,
     result_values,
 )
 from api.assistant.rag.chunkers import _heading_path
@@ -689,24 +689,16 @@ class TestRenderExcerpts:
         assert render_excerpts([]) == ""
 
 
-class TestRenderContextBlock:
-    """Retrieved chunks and the current project's result render into one block."""
-
-    def test_empty_when_nothing_to_show(self):
-        """
-        GIVEN no chunks and no project
-        WHEN the block is rendered
-        THEN it is empty
-        """
-        assert render_context_block([], None) == ""
+class TestRenderResult:
+    """The result of the current project renders into one block."""
 
     def test_wraps_the_project_result_in_project_data_tags(self):
         """
-        GIVEN a project result and no chunks
+        GIVEN a project result
         WHEN the block is rendered
         THEN the result sits inside project_data tags and no docs tags appear
         """
-        block = render_context_block([], _result())
+        block = render_result(_result())
 
         assert block.startswith("<project_data>\n")
         assert block.endswith("\n</project_data>")
@@ -718,7 +710,7 @@ class TestRenderContextBlock:
         WHEN the block is rendered
         THEN floats show two decimals and the expert count stays an integer
         """
-        block = render_context_block([], _result())
+        block = render_result(_result())
 
         assert "5.97" in block
         assert "5.974" not in block
@@ -732,7 +724,7 @@ class TestRenderContextBlock:
         THEN the difference between the mean and the median, the maximum error and the
             error's share of that scale are lines of their own
         """
-        block = render_context_block([], _result(), scale_width=200.0)
+        block = render_result(_result(), scale_width=200.0)
 
         assert (
             "Difference between the mean and the median (their centroids): 11.95\n"
@@ -751,7 +743,7 @@ class TestRenderContextBlock:
             update={"arithmetic_mean": result.median, "median": result.arithmetic_mean}
         )
 
-        assert "(their centroids): 11.95\n" in render_context_block([], swapped)
+        assert "(their centroids): 11.95\n" in render_result(swapped)
 
     def test_leaves_the_share_out_when_the_scale_is_not_known(self):
         """
@@ -759,7 +751,7 @@ class TestRenderContextBlock:
         WHEN the block is rendered
         THEN there is no line on the share of the scale
         """
-        assert "share of the scale" not in render_context_block([], _result())
+        assert "share of the scale" not in render_result(_result())
 
     def test_shows_the_centroids_of_the_mean_and_the_median(self):
         """
@@ -767,7 +759,7 @@ class TestRenderContextBlock:
         WHEN the block is rendered
         THEN the compromise, the mean and the median each show their centroid
         """
-        block = render_context_block([], _result())
+        block = render_result(_result())
 
         assert "centroid=14.31" in block
         assert "centroid=20.28" in block
@@ -782,7 +774,7 @@ class TestRenderContextBlock:
         """
         line = "Confidence level: moderate (it compares only the mean with the median)"
 
-        assert line in render_context_block([], _result()).splitlines()
+        assert line in render_result(_result()).splitlines()
 
     def test_the_enumerated_strings_cannot_close_the_data_block(self):
         """
@@ -796,7 +788,7 @@ class TestRenderContextBlock:
             update={"agreement_level": hostile}
         )
 
-        block = render_context_block([], result)
+        block = render_result(result)
 
         assert block.count("</project_data>") == 1
         assert block.endswith("\n</project_data>")
@@ -809,37 +801,16 @@ class TestRenderContextBlock:
         WHEN the blocks are rendered
         THEN only the first has the Likert line, and no line reads "None"
         """
-        both = render_context_block([], _result(likert_value=4, likert_decision="agree"))
-        neither = render_context_block([], _result())
-        value_only = render_context_block([], _result(likert_value=4))
-        decision_only = render_context_block([], _result(likert_decision="agree"))
+        both = render_result(_result(likert_value=4, likert_decision="agree"))
+        neither = render_result(_result())
+        value_only = render_result(_result(likert_value=4))
+        decision_only = render_result(_result(likert_decision="agree"))
 
         assert "Likert reading: 4 (agree)" in both
         assert "Likert" not in neither
         assert "Likert" not in value_only
         assert "Likert" not in decision_only
         assert "None" not in value_only
-
-    def test_the_chunks_part_is_what_render_excerpts_writes(self):
-        """
-        GIVEN numbered chunks and no project
-        WHEN the block is rendered
-        THEN it equals the renderer's own output
-        """
-        numbered = [(1, _chunk("one")), (2, _chunk("two"))]
-
-        assert render_context_block(numbered, None) == render_excerpts(numbered)
-
-    def test_puts_the_excerpts_before_the_project_data(self):
-        """
-        GIVEN a chunk and a project result
-        WHEN the block is rendered
-        THEN the excerpts come first and are closed, then a blank line, then the project data
-        """
-        block = render_context_block([(1, _chunk("words"))], _result())
-
-        assert block.index("</docs>") < block.index("<project_data>")
-        assert "words\n</docs>\n\n<project_data>" in block
 
 
 class TestResultValues:
@@ -867,7 +838,7 @@ class TestResultValues:
         THEN each value appears in the block
         """
         result = _result(likert_value=4, likert_decision="agree")
-        block = render_context_block([], result, 200.0)
+        block = render_result(result, 200.0)
 
         assert all(value in block for value in result_values(result, 200.0))
 

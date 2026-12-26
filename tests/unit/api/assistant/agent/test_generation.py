@@ -17,10 +17,10 @@ from api.assistant.agent.generation import (
     CutOffAnswerError,
     DirectGenerator,
     Generated,
+    _answer_of,
     _tool_failed,
     _usage_of,
     _visible,
-    answer_text,
     user_message,
 )
 from api.assistant.agent.prompt import SYSTEM_PROMPT
@@ -127,7 +127,7 @@ class TestAnswerText:
             ]
         )
 
-        assert answer_text(message) == "First. Second."
+        assert _answer_of(message) == "First. Second."
 
 
 class TestVisible:

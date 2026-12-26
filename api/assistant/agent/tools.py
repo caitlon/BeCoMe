@@ -44,13 +44,13 @@ from api.assistant.agent.prompt import (
     PROJECT_DATA_TAG,
     clean_text,
     format_number,
-    render_context_block,
     render_excerpts,
+    render_result,
     result_values,
 )
 from api.assistant.errors import AssistantNotFoundError, AssistantUpstreamError
 from api.assistant.upstream import UNAVAILABLE_ERRORS, role_of
-from api.assistant.views import OpinionView, ProjectBrief, ProjectView
+from api.assistant.views import OpinionView, ProjectBrief, ProjectView, ResultView
 from api.schemas.project import PROJECT_SCALE_UNIT_MAX
 
 logger = logging.getLogger(__name__)
@@ -449,6 +449,41 @@ def _reply(
     return text
 
 
+def keep_project(ctx: AssistantContext, project: ProjectView) -> str:
+    """Write a project for the model, and keep the reply with its data (see :func:`_reply`)."""
+    return _reply(
+        ctx,
+        render_project(project),
+        project_values(project),
+        project_names=project_copies(project),
+        scale_units=scale_unit_copies(project),
+    )
+
+
+def keep_result(ctx: AssistantContext, result: ResultView, scale_width: float | None = None) -> str:
+    """Write a result for the model, and keep the reply with its data (see :func:`_reply`)."""
+    return _reply(ctx, render_result(result, scale_width), result_values(result, scale_width))
+
+
+def keep_opinions(
+    ctx: AssistantContext,
+    opinions: Sequence[OpinionView],
+    scale_width: float | None = None,
+    *,
+    some_missing: bool = False,
+) -> str:
+    """Write an opinions list for the model, and keep the reply with its data (see :func:`_reply`).
+
+    The parameters are those of :func:`render_opinions`.
+    """
+    return _reply(
+        ctx,
+        render_opinions(opinions, scale_width, some_missing=some_missing),
+        opinion_values(opinions, scale_width),
+        expert_names=opinion_copies(opinions),
+    )
+
+
 def _unavailable(tool_name: str, exc: Exception) -> str:
     """Log that a tool could not reach its backend and give the fixed reply.
 
@@ -535,13 +570,7 @@ async def get_project(project_id: str, runtime: ToolRuntime[AssistantContext]) -
         return _reply(ctx, _NOT_FOUND)
     except _BACKEND_FAILURES as exc:
         return _reply(ctx, _unavailable("get_project", exc))
-    return _reply(
-        ctx,
-        render_project(project),
-        project_values(project),
-        project_names=project_copies(project),
-        scale_units=scale_unit_copies(project),
-    )
+    return keep_project(ctx, project)
 
 
 @tool(description=_GET_PROJECT_RESULT_DESCRIPTION)
@@ -562,7 +591,7 @@ async def get_project_result(project_id: str, runtime: ToolRuntime[AssistantCont
         return _reply(ctx, _unavailable("get_project_result", exc))
     if result is None:
         return _reply(ctx, _NO_RESULT_YET)
-    return _reply(ctx, render_context_block([], result), result_values(result))
+    return keep_result(ctx, result)
 
 
 @tool(description=_GET_PROJECT_OPINIONS_DESCRIPTION)
@@ -583,12 +612,7 @@ async def get_project_opinions(project_id: str, runtime: ToolRuntime[AssistantCo
         return _reply(ctx, _unavailable("get_project_opinions", exc))
     if not opinions:
         return _reply(ctx, _NO_OPINIONS)
-    return _reply(
-        ctx,
-        render_opinions(opinions),
-        opinion_values(opinions),
-        expert_names=opinion_copies(opinions),
-    )
+    return keep_opinions(ctx, opinions)
 
 
 ASSISTANT_TOOLS: list[BaseTool] = [

@@ -14,7 +14,7 @@ from sqlalchemy.exc import IntegrityError, OperationalError
 from api.assistant.agent import tools
 from api.assistant.agent.checks import find_ungrounded_numbers
 from api.assistant.agent.context import AssistantContext, SourceRegistry
-from api.assistant.agent.prompt import render_context_block, render_excerpts
+from api.assistant.agent.prompt import render_excerpts, render_result
 from api.assistant.agent.tools import (
     ASSISTANT_TOOLS,
     get_project,
@@ -712,7 +712,7 @@ class TestGetProjectResult:
         """
         GIVEN a client that returns a result
         WHEN the tool runs
-        THEN the reply is what render_context_block writes for that result, two decimals
+        THEN the reply is what render_result writes for that result, two decimals
         """
         client = AsyncMock(spec=UserApiClient)
         client.get_result.return_value = _result()
@@ -722,7 +722,7 @@ class TestGetProjectResult:
             {"project_id": PROJECT_ID, "runtime": _runtime(ctx)}
         )
 
-        assert result == render_context_block([], _result())
+        assert result == render_result(_result())
         assert "centroid=14.31" in result
         assert "Maximum error: 5.97 (half of that difference)\n" in result
         assert ctx.tool_outputs == [result]

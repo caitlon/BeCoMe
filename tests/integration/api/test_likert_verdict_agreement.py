@@ -3,7 +3,7 @@
 import csv
 import io
 
-from api.assistant.agent.prompt import render_context_block
+from api.assistant.agent.prompt import render_result
 from api.assistant.views import ResultView
 from api.services.export.labels import get_labels
 from tests.integration.api.conftest import (
@@ -34,7 +34,7 @@ def test_a_midpoint_reads_as_the_lower_level_everywhere(client):
 
     # THEN
     assert (result["likert_value"], result["likert_decision"]) == (25, "Rather disagree")
-    prompt = render_context_block([], ResultView.model_validate(result))
+    prompt = render_result(ResultView.model_validate(result))
     assert "Likert reading: 25 (Rather disagree)" in prompt.splitlines()
     assert (exported["likert_value"], exported["likert_decision"]) == (25, "Rather disagree")
     for lang, report in reports.items():

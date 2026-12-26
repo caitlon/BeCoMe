@@ -34,7 +34,7 @@ from api.assistant.agent.prompt import (
     FORMULA_NUMBERS,
     PINNED_NUMBERS,
     SYSTEM_PROMPT,
-    render_context_block,
+    render_result,
     result_values,
 )
 from api.assistant.agent.service import AssistantService
@@ -327,7 +327,7 @@ class TestWorkflowMode:
         ctx.client.get_project.return_value = wide
         blocks = [
             render_project(wide),
-            render_context_block([], _result(), 200.0),
+            render_result(_result(), 200.0),
             render_opinions([_opinion()], 200.0, some_missing=True),
         ]
 
@@ -559,7 +559,7 @@ class TestHybridMode:
         ctx = _ctx(
             chunks=[_chunk()], project_id=PROJECT_ID, result=_result(), opinions=[_opinion()]
         )
-        blocks = [render_project(_project()), render_context_block([], _result(), 100.0)]
+        blocks = [render_project(_project()), render_result(_result(), 100.0)]
 
         await AssistantService(_settings("hybrid"), model).answer(_request(), ctx)
 
