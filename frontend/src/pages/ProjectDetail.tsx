@@ -265,10 +265,14 @@ const ProjectDetail = () => {
       toast({ title: t("toast.opinionSaved") });
       invalidateProject();
     },
-    // This runs after the page has gone too, where no strip could be seen.
+    // This runs after the page has gone too. A toast tells what no strip on screen can: the page
+    // left, or the form behind another tab.
     onError: (error, _values, savedProject) => {
-      if (shownProject.current === savedProject) saveRefusal.refuse(error);
-      else showError(error, t("toast.error"), t("toast.saveFailed"));
+      const onPage = shownProject.current === savedProject;
+      if (onPage) saveRefusal.refuse(error);
+      if (!onPage || (!isDesktop && openTab !== "opinions")) {
+        showError(error, t("toast.error"), t("toast.saveFailed"));
+      }
     },
   });
 

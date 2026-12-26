@@ -910,6 +910,51 @@ describe('ProjectDetail - Opinion Save', () => {
     expect(screen.queryByText(UNAVAILABLE)).not.toBeInTheDocument();
   });
 
+  it.each(['Results', 'Team'])(
+    'says by a toast, and keeps above the button, a save that failed while the %s tab is open',
+    async (tab) => {
+      mediaState.isDesktop = false;
+      const user = userEvent.setup();
+      const save = deferred<void>();
+      mockApi.createOrUpdateOpinion.mockReturnValue(save.promise);
+      render(<ProjectDetail />);
+      await saveOpinion();
+      await waitFor(() => expect(mockApi.createOrUpdateOpinion).toHaveBeenCalled());
+
+      await user.click(screen.getByRole('tab', { name: tab }));
+      await act(async () => save.reject(new ServerError('Broken', 500)));
+
+      await waitFor(() =>
+        expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+          title: 'Error',
+          description: UNAVAILABLE,
+          variant: 'destructive',
+        }),
+      );
+      await user.click(screen.getByRole('tab', { name: 'Opinions' }));
+      expect(screen.getByText(UNAVAILABLE)).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    },
+  );
+
+  it('has no toast for a failed save once the columns show the form beside the other tab', async () => {
+    mediaState.isDesktop = false;
+    const user = userEvent.setup();
+    const save = deferred<void>();
+    mockApi.createOrUpdateOpinion.mockReturnValue(save.promise);
+    const { rerender } = render(<ProjectDetail />);
+    await saveOpinion();
+    await waitFor(() => expect(mockApi.createOrUpdateOpinion).toHaveBeenCalled());
+    await user.click(screen.getByRole('tab', { name: 'Results' }));
+
+    mediaState.isDesktop = true;
+    rerender(<ProjectDetail />);
+    await act(async () => save.reject(new ServerError('Broken', 500)));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNAVAILABLE);
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
   it('keeps the refusal and what was typed when the layout changes, without saying it again', async () => {
     mockApi.createOrUpdateOpinion.mockRejectedValue(new ServerError('Broken', 500));
     const { rerender } = render(<ProjectDetail />);
