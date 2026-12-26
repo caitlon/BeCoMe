@@ -1022,7 +1022,6 @@ describe('Profile - a name sent wrongly', () => {
     await act(async () => answer.reject(new ServerError()));
 
     expect(mockToast).toHaveBeenCalledExactlyOnceWith({
-      title: 'Error',
       description: 'The service is temporarily unavailable. Please try again in a moment.',
       variant: 'destructive',
     });
@@ -1111,6 +1110,30 @@ describe('Profile - a password change sent wrongly', () => {
     expect(mockToast).not.toHaveBeenCalled();
   });
 
+  it('says the wrong current password in the other language once the page is switched to it', async () => {
+    const user = userEvent.setup();
+    mockApi.changePassword.mockRejectedValueOnce(
+      new HttpError('Refused', 400, 'current_password_incorrect')
+    );
+    render(<Profile />);
+    await fillPasswords(user);
+    await user.click(getUpdate());
+    await screen.findByRole('alert');
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('cs');
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Současné heslo není správné');
+      expect(screen.getByRole('alert')).not.toHaveTextContent('Current password is incorrect');
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
   it.each([
     ['an error with words of its own', new Error('Wrong password'), 'Wrong password'],
     ['a value that is no error', 'unknown', 'Failed to change password'],
@@ -1152,11 +1175,7 @@ describe('Profile - a password change sent wrongly', () => {
       unmount();
       await act(async () => answer.reject(error));
 
-      expect(mockToast).toHaveBeenCalledExactlyOnceWith({
-        title: 'Error',
-        description,
-        variant: 'destructive',
-      });
+      expect(mockToast).toHaveBeenCalledExactlyOnceWith({ description, variant: 'destructive' });
     }
   );
 });

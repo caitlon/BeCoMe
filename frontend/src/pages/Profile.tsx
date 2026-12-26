@@ -1,6 +1,6 @@
 import "@/i18n/english/profile";
 import "@/i18n/english/auth";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import * as z from "zod";
@@ -60,15 +60,6 @@ const Profile = () => {
   const { toast } = useToast();
   const showError = useErrorToast();
   const navigate = useNavigate();
-
-  // A save that fails after the person has left the page has no form to say it in.
-  const onPageRef = useRef(true);
-  useEffect(() => {
-    onPageRef.current = true;
-    return () => {
-      onPageRef.current = false;
-    };
-  }, []);
 
   // Profile form
   const profileSchema = useMemo(
@@ -217,8 +208,7 @@ const Profile = () => {
         }
         toast({ title: t("toast.profileUpdated") });
       } catch (error) {
-        if (onPageRef.current) profileRefusal.refuse(error);
-        else showError(error, t("toast.error"), t("toast.updateFailed"));
+        profileRefusal.refuse(error);
       }
     }
   );
@@ -239,13 +229,10 @@ const Profile = () => {
         // user to sign in quietly, instead of on their next request with "Session expired".
         await refreshUser();
       } catch (error) {
-        if (!onPageRef.current) {
-          showError(error, t("toast.error"), t("toast.passwordFailed"));
-        } else if (isCurrentPasswordIncorrect(error)) {
-          passwordForm.setError("currentPassword", {
-            type: "server",
-            message: t("changePassword.currentIncorrect"),
-          });
+        // A wrong current password stands at its field, which a page that has gone cannot show.
+        if (passwordRefusal.tellIfGone(error)) return;
+        if (isCurrentPasswordIncorrect(error)) {
+          passwordForm.setError("currentPassword", { type: "server" });
         } else {
           passwordRefusal.refuse(error);
         }
@@ -411,7 +398,14 @@ const Profile = () => {
                 <PasswordInput
                   label={t("changePassword.currentPassword")}
                   autoComplete="current-password"
-                  error={passwordForm.formState.errors.currentPassword}
+                  error={
+                    passwordForm.formState.errors.currentPassword?.type === "server"
+                      ? {
+                          ...passwordForm.formState.errors.currentPassword,
+                          message: t("changePassword.currentIncorrect"),
+                        }
+                      : passwordForm.formState.errors.currentPassword
+                  }
                   required
                   {...passwordForm.register("currentPassword")}
                 />

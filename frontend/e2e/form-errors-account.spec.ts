@@ -1,14 +1,13 @@
 import { test, expect, type Page } from '@playwright/test';
 
 import { listenToTheFocus, openSignedIn, tabAndType } from './form-helpers';
-import { expectDialogOpened } from './helpers';
+import { expectDialogOpened, TEST_PASSWORD } from './helpers';
 
 /**
  * What the forms of a signed-in person say, and when, to a person at the keyboard: the name and the
  * password of the profile, a new project and an invitation.
  */
 
-const PASSWORD = 'TestPass123!@#';
 const STRIP = /This form can't be sent yet/;
 const stopped = (fields: string) => `This form can't be sent yet. Check the ${fields} marked above.`;
 const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
@@ -114,9 +113,9 @@ test.describe('The password in the profile', () => {
     await expect(page.getByText(stopped('3 fields'))).toBeVisible();
     await expect(page.getByRole('alert')).toHaveCount(0);
 
-    await page.keyboard.type(PASSWORD);
-    await tabAndType(page, page.getByLabel('New Password', { exact: true }), `${PASSWORD}new`);
-    await tabAndType(page, page.getByLabel('Confirm New Password'), `${PASSWORD}new`);
+    await page.keyboard.type(TEST_PASSWORD);
+    await tabAndType(page, page.getByLabel('New Password', { exact: true }), `${TEST_PASSWORD}new`);
+    await tabAndType(page, page.getByLabel('Confirm New Password'), `${TEST_PASSWORD}new`);
     await expect(page.getByText(STRIP)).toHaveCount(0);
     await page.keyboard.press('Enter');
 
@@ -131,9 +130,9 @@ test.describe('The password in the profile', () => {
     await openSignedIn(page, '/profile');
     await refuse(page, 'users/me/password', 503);
     await current(page).focus();
-    await page.keyboard.type(PASSWORD);
-    await tabAndType(page, page.getByLabel('New Password', { exact: true }), `${PASSWORD}new`);
-    await tabAndType(page, page.getByLabel('Confirm New Password'), `${PASSWORD}new`);
+    await page.keyboard.type(TEST_PASSWORD);
+    await tabAndType(page, page.getByLabel('New Password', { exact: true }), `${TEST_PASSWORD}new`);
+    await tabAndType(page, page.getByLabel('Confirm New Password'), `${TEST_PASSWORD}new`);
     await page.keyboard.press('Enter');
 
     await expect(page.getByRole('alert')).toHaveText(UNAVAILABLE);

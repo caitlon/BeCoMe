@@ -18,11 +18,7 @@ const FORMS = [
   {
     name: 'name of the profile',
     path: '/profile',
-    // Left before the press: the error it shows then moves the button, and a click would miss it.
-    open: async (page: Page) => {
-      await page.getByLabel('First Name').fill('');
-      await page.getByLabel('First Name').blur();
-    },
+    open: async (page: Page) => page.getByLabel('First Name').fill(''),
     button: 'Save Changes',
     fields: 'field',
     marked: 'firstName',
