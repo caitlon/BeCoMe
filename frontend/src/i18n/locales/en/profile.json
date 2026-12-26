@@ -49,7 +49,11 @@
   "photo": {
     "label": "Profile photo",
     "upload": "Upload photo",
-    "delete": "Delete photo"
+    "delete": "Delete photo",
+    "deleteQuestion": {
+      "title": "Delete your photo?",
+      "description": "Your initials will be shown instead. You can upload another photo at any time."
+    }
   },
   "toast": {
     "error": "Error",

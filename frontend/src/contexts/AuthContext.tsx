@@ -36,9 +36,10 @@ interface AuthContextType {
   /**
    * Replaces the signed-in user with a fresh copy the caller already holds (the
    * response of a write), without refreshUser's status flip to 'loading', which
-   * makes ProtectedRoute swap the whole page for a loader and remount it.
+   * makes ProtectedRoute swap the whole page for a loader and remount it. A write that
+   * answers with nothing passes a function, which gets the user held at that moment.
    */
-  readonly setCurrentUser: (user: User) => void;
+  readonly setCurrentUser: (next: User | ((held: User) => User)) => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -356,12 +357,13 @@ export function AuthProvider({ children }: { readonly children: React.ReactNode 
   // response arrived after a sign-out or a switch of account, and it must not undo either.
   // The epoch stays: a profile write must not discard a session check in flight, which may
   // be about to show another account.
-  const setCurrentUser = useCallback((next: User) => {
-    if (userRef.current === null || userRef.current.id !== next.id) {
-      return;
-    }
+  const setCurrentUser = useCallback((next: User | ((held: User) => User)) => {
+    const held = userRef.current;
+    if (held === null) return;
+    const written = typeof next === 'function' ? next(held) : next;
+    if (written.id !== held.id) return;
     profileWriteSeqRef.current += 1;
-    updateUser(next);
+    updateUser(written);
     setStatus((current) => (current === 'loading' ? 'authenticated' : current));
   }, [updateUser]);
 
