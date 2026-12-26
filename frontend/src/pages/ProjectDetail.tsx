@@ -579,6 +579,11 @@ const ProjectDetail = () => {
         onConfirm={handleTransferOwnership}
         confirmText={t("transferOwnership.confirm")}
         loadingText={t("transferOwnership.transferring")}
+        // The crown button leaves with the ownership; the member's name stays.
+        focusAfter={() =>
+          document.getElementById(`member-${transferTarget?.user_id}`)?.querySelector("button") ??
+          null
+        }
       />
 
       <MemberProfileDialog

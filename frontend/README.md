@@ -186,6 +186,10 @@ The three calls that send a localised email, `register`, `resendVerification` an
   the dialog closes, the focus goes to `#main-content`. The dialogs that ask before something is
   destroyed are `alertdialog` (`src/components/ui/alert-dialog.tsx`) and open with the focus on
   Cancel.
+- **After an action.** The focus stays on the pressed button while it is there, and otherwise goes
+  to the next item or to the list. The helpers are `neighbourControl` (`src/lib/focus.ts`),
+  `useFocusAfter` (`src/hooks/use-focus-after.ts`) and the `focusAfter` prop of
+  `DeleteConfirmModal` and `CreateProjectModal`.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
 - **Page titles.** `useDocumentTitle` sets the title to `<page> - BeCoMe`; the home page passes

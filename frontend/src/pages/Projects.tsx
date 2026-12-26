@@ -1,5 +1,5 @@
 import "@/i18n/english/projects";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { m as motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -28,6 +28,7 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
 import { ProjectWithRole } from "@/types/api";
 import { isUnauthorized } from "@/lib/errors";
+import { neighbourControl } from "@/lib/focus";
 import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
@@ -59,6 +60,12 @@ const Projects = () => {
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
   const [selectedProject, setSelectedProject] = useState<ProjectWithRole | null>(null);
+  const newProjectButton = useRef<HTMLButtonElement>(null);
+  const projectsPanel = useRef<HTMLDivElement>(null);
+  const invitationsPanel = useRef<HTMLDivElement>(null);
+  // Whose Accept or Decline was pressed, and how many cards Load more was pressed under.
+  const answeredInvitation = useRef<string | null>(null);
+  const cardsBeforeMore = useRef<number | null>(null);
 
   const projectsQuery = useInfiniteQuery({
     queryKey: queryKeys.projects,
@@ -80,6 +87,27 @@ const Projects = () => {
   // isLoadingError only: a failed background refetch keeps cached data on
   // screen and should not replace it with the inline error state.
   const hasLoadError = projectsQuery.isLoadingError || invitationsQuery.isLoadingError;
+
+  // An answered invitation leaves the list, and its buttons take the focus with them.
+  useEffect(() => {
+    const answered = answeredInvitation.current;
+    if (!answered || invitationsQuery.data?.some(({ id }) => id === answered)) return;
+    answeredInvitation.current = null;
+    if (document.activeElement === document.body) {
+      invitationsPanel.current?.focus({ preventScroll: true });
+    }
+  }, [invitationsQuery.data]);
+
+  // Load more leaves with the last page. That page may be empty, which leaves the list itself.
+  useEffect(() => {
+    const from = cardsBeforeMore.current;
+    if (from === null || projectsQuery.isFetchingNextPage) return;
+    cardsBeforeMore.current = null;
+    if (projectsQuery.hasNextPage || document.activeElement !== document.body) return;
+    const first = projectsQuery.data?.pages.flat()[from];
+    const link = first && document.getElementById(`project-${first.id}`)?.querySelector("a");
+    (link ?? projectsPanel.current)?.focus({ preventScroll: true });
+  }, [projectsQuery.data, projectsQuery.hasNextPage, projectsQuery.isFetchingNextPage]);
 
   const invalidateLists = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.projects });
@@ -154,6 +182,8 @@ const Projects = () => {
           <p className="text-muted-foreground max-w-sm">{t("error.description")}</p>
           <Button
             onClick={() => {
+              // This button leaves for the spinner; <main> stays through it and into the page.
+              document.getElementById("main-content")?.focus({ preventScroll: true });
               projectsQuery.refetch();
               invitationsQuery.refetch();
             }}
@@ -182,13 +212,13 @@ const Projects = () => {
               </TabsTrigger>
             </TabsList>
 
-            <Button onClick={() => setCreateModalOpen(true)} className="gap-2">
+            <Button ref={newProjectButton} onClick={() => setCreateModalOpen(true)} className="gap-2">
               <Plus className="icon-sm" />
               {t("buttons.newProject")}
             </Button>
           </div>
 
-          <TabsContent value="projects" className="space-y-6">
+          <TabsContent ref={projectsPanel} value="projects" className="space-y-6">
             {projects.length === 0 ? (
               <EmptyState
                 icon={Inbox}
@@ -206,6 +236,7 @@ const Projects = () => {
                 {projects.map((project) => (
                   <motion.div
                     key={project.id}
+                    id={`project-${project.id}`}
                     {...cardFade}
                     whileHover={{ y: -4, transition: { duration: 0.2 } }}
                   >
@@ -307,11 +338,16 @@ const Projects = () => {
                 <div className="flex justify-center pt-2">
                   <Button
                     variant="outline"
-                    onClick={() => projectsQuery.fetchNextPage()}
-                    // fetchNextPage cancels a refetch in flight and would append to the
-                    // stale pages.
-                    disabled={projectsQuery.isFetching}
-                    className="gap-2"
+                    onClick={() => {
+                      // fetchNextPage cancels a refetch in flight and would append to the
+                      // stale pages.
+                      if (projectsQuery.isFetching) return;
+                      cardsBeforeMore.current = projects.length;
+                      projectsQuery.fetchNextPage();
+                    }}
+                    // Not disabled, which would drop the focus.
+                    aria-disabled={projectsQuery.isFetching || undefined}
+                    className="gap-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"
                   >
                     {projectsQuery.isFetchingNextPage && (
                       <Loader2 className="icon-sm animate-spin" />
@@ -324,7 +360,7 @@ const Projects = () => {
             )}
           </TabsContent>
 
-          <TabsContent value="invitations" className="space-y-6">
+          <TabsContent ref={invitationsPanel} value="invitations" className="space-y-6">
             {invitations.length === 0 ? (
               <EmptyState
                 icon={Mail}
@@ -378,13 +414,19 @@ const Projects = () => {
                               <Button
                                 variant="outline"
                                 size="sm"
-                                onClick={() => declineInvitation.mutate(invitation.id)}
+                                onClick={() => {
+                                  answeredInvitation.current = invitation.id;
+                                  declineInvitation.mutate(invitation.id);
+                                }}
                               >
                                 {t("buttons.decline")}
                               </Button>
                               <Button
                                 size="sm"
-                                onClick={() => acceptInvitation.mutate(invitation.id)}
+                                onClick={() => {
+                                  answeredInvitation.current = invitation.id;
+                                  acceptInvitation.mutate(invitation.id);
+                                }}
                               >
                                 {t("buttons.accept")}
                               </Button>
@@ -404,6 +446,8 @@ const Projects = () => {
         open={createModalOpen}
         onOpenChange={setCreateModalOpen}
         onSuccess={() => queryClient.invalidateQueries({ queryKey: queryKeys.projects })}
+        // "Create your first project" leaves with the empty state.
+        focusAfter={() => newProjectButton.current}
       />
 
       <InviteExpertModal
@@ -426,6 +470,10 @@ const Projects = () => {
         onConfirm={handleDeleteProject}
         confirmText={t("deleteModal.confirm")}
         loadingText={t("deleteModal.deleting")}
+        focusAfter={() =>
+          neighbourControl(document.getElementById(`project-${selectedProject?.id}`)) ??
+          projectsPanel.current
+        }
       />
     </PageShell>
   );

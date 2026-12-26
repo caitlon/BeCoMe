@@ -2005,3 +2005,119 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
     });
   });
 });
+
+describe('ProjectDetail - focus after saving an opinion', () => {
+  const saved = (peak: number) =>
+    createOpinion({ user_id: 'user-1', position: 'Manager', lower_bound: 20, peak, upper_bound: 80 });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    defaultSetup();
+    mockApi.createOrUpdateOpinion.mockResolvedValue(undefined);
+  });
+
+  /** Presses the button by Enter, then lets the save and only after it the fresh opinions through. */
+  const saveWith = async (user: User, button: HTMLElement, opinions: unknown[]) => {
+    const save = deferred<void>();
+    const refetch = deferred<unknown[]>();
+    mockApi.createOrUpdateOpinion.mockReturnValue(save.promise);
+    mockApi.getOpinions.mockReturnValue(refetch.promise);
+    await press(user, button);
+    await waitFor(() => expect(mockApi.createOrUpdateOpinion).toHaveBeenCalledTimes(1));
+    await act(async () => save.resolve());
+    await act(async () => refetch.resolve(opinions));
+  };
+
+  const expectOffAndFocused = async (user: User) => {
+    const button = await screen.findByRole('button', { name: 'Update Opinion' });
+    await waitFor(() => expect(button).toHaveAttribute('aria-disabled', 'true'));
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+    expect(screen.getByText('No changes to save')).toBeInTheDocument();
+
+    await user.keyboard('{Enter}');
+
+    expect(mockApi.createOrUpdateOpinion).toHaveBeenCalledTimes(1);
+  };
+
+  it('keeps the focus on the button after the first save', async () => {
+    const user = userEvent.setup();
+    render(<ProjectDetail />);
+    const button = await screen.findByRole('button', { name: 'Save Opinion' });
+    await user.type(screen.getByLabelText('Position'), 'Manager');
+    await user.type(screen.getByLabelText(/lower/i), '20');
+    await user.type(screen.getByLabelText(/peak/i), '50');
+    await user.type(screen.getByLabelText(/upper/i), '80');
+
+    await saveWith(user, button, [saved(50)]);
+
+    await expectOffAndFocused(user);
+  });
+
+  it('keeps the focus on the button after an update', async () => {
+    const user = userEvent.setup();
+    mockApi.getOpinions.mockResolvedValue([saved(50)]);
+    render(<ProjectDetail />);
+    const button = await screen.findByRole('button', { name: 'Update Opinion' });
+    const peak = screen.getByLabelText(/peak/i);
+    await user.clear(peak);
+    await user.type(peak, '60');
+
+    await saveWith(user, button, [saved(60)]);
+
+    await expectOffAndFocused(user);
+  });
+
+  it('sends nothing on Enter in a field while nothing has changed', async () => {
+    const user = userEvent.setup();
+    mockApi.getOpinions.mockResolvedValue([saved(50)]);
+    render(<ProjectDetail />);
+    await screen.findByRole('button', { name: 'Update Opinion' });
+
+    await user.type(screen.getByLabelText(/peak/i), '{Enter}');
+
+    expect(mockApi.createOrUpdateOpinion).not.toHaveBeenCalled();
+  });
+});
+
+describe('ProjectDetail - focus after transferring the ownership', () => {
+  const john = createMember({ user_id: 'user-1', first_name: 'John', last_name: 'Doe', role: 'admin' });
+  const jane = createMember({ user_id: 'user-2', first_name: 'Jane', last_name: 'Smith', role: 'expert' });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    defaultSetup();
+    mockApi.getMembers.mockResolvedValue([john, jane]);
+    mockApi.transferOwnership.mockResolvedValue(undefined);
+  });
+
+  it('moves the focus to the name of the new owner, whose crown button leaves', async () => {
+    const user = userEvent.setup();
+    const { project } = defaultSetup();
+    mockApi.getMembers.mockResolvedValue([john, jane]);
+    render(<ProjectDetail />);
+    await press(user, await screen.findByRole('button', { name: 'Make Jane Smith the owner' }));
+    const question = await screen.findByRole('alertdialog');
+    const members = deferred<unknown[]>();
+    mockApi.getMembers.mockReturnValue(members.promise);
+    mockApi.getProject.mockResolvedValue({ ...project, role: 'expert' });
+
+    await press(user, within(question).getByRole('button', { name: /transfer/i }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    const target = screen.getByRole('button', { name: 'View profile of Jane Smith' });
+    await waitFor(() => expect(target).toHaveFocus());
+    await act(async () =>
+      members.resolve([
+        { ...john, role: 'expert' },
+        { ...jane, role: 'admin' },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Make Jane Smith the owner' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(target).toHaveFocus();
+  });
+});

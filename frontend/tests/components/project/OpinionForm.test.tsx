@@ -62,7 +62,10 @@ describe('OpinionForm - Save/Update Button', () => {
   it('disables update button when opinion values unchanged', () => {
     render(<Harness myOpinion={existingOpinion()} />);
 
-    expect(screen.getByRole('button', { name: 'Update Opinion' })).toBeDisabled();
+    const button = screen.getByRole('button', { name: 'Update Opinion' });
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    // Off, but not gone from the tab order: a save ends in this state with the focus here.
+    expect(button).toBeEnabled();
   });
 
   it('enables update button after editing a value', async () => {
@@ -73,7 +76,9 @@ describe('OpinionForm - Save/Update Button', () => {
     await user.clear(peakInput);
     await user.type(peakInput, '55');
 
-    expect(screen.getByRole('button', { name: 'Update Opinion' })).toBeEnabled();
+    const button = screen.getByRole('button', { name: 'Update Opinion' });
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute('aria-disabled');
   });
 
   it('disables save button when position is empty', async () => {

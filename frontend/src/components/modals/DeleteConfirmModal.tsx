@@ -1,4 +1,4 @@
-import { useId, useRef } from "react";
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import {
@@ -11,6 +11,7 @@ import {
 import { DialogHeader } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/forms/SubmitButton";
+import { useFocusAfter } from "@/hooks/use-focus-after";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
 
 export interface DeleteConfirmModalProps {
@@ -47,16 +48,16 @@ export function DeleteConfirmModal({
   const consequencesId = useId();
   const hasDetails = details !== undefined && details.length > 0;
   const hasConsequences = hasDetails || irreversible;
-  const focusTarget = useRef<HTMLElement | null>(null);
+  const afterSuccess = useFocusAfter(focusAfter);
   // Not onConfirm itself: the button would hand it the click event.
   const { isLoading, run: handleConfirm } = useSubmitOnce(() => {
-    focusTarget.current = focusAfter?.() ?? null;
+    afterSuccess.aim();
     return onConfirm();
   });
 
   // The person closing the question, not the page closing it after a success.
   const handleOpenChange = (next: boolean) => {
-    if (!next) focusTarget.current = null;
+    if (!next) afterSuccess.drop();
     onOpenChange(next);
   };
 
@@ -65,7 +66,7 @@ export function DeleteConfirmModal({
       <AlertDialogContent
         closeDisabled={isLoading}
         className="sm:max-w-md"
-        onCloseAutoFocus={() => focusTarget.current?.focus()}
+        onCloseAutoFocus={afterSuccess.onCloseAutoFocus}
         // Both named: on its own Radix puts its description after the ids it is given.
         aria-describedby={hasConsequences ? `${descriptionId} ${consequencesId}` : descriptionId}
       >

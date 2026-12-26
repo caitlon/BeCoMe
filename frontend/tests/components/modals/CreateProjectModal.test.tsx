@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { useRef, useState } from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { deferred } from '@tests/support/deferred';
@@ -555,5 +556,47 @@ describe('CreateProjectModal', () => {
     await user.click(screen.getByRole('button', { name: /cancel/i }));
 
     expect(defaultProps.onOpenChange).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('CreateProjectModal - focusAfter', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockCreateProject.mockResolvedValue({});
+  });
+
+  const Harness = () => {
+    const [open, setOpen] = useState(false);
+    const elsewhere = useRef<HTMLButtonElement>(null);
+    return (
+      <>
+        <button onClick={() => setOpen(true)}>Opener</button>
+        <button ref={elsewhere}>Elsewhere</button>
+        <CreateProjectModal
+          open={open}
+          onOpenChange={setOpen}
+          onSuccess={() => {}}
+          focusAfter={() => elsewhere.current}
+        />
+      </>
+    );
+  };
+
+  it('takes the focus there after a success, and not after the next cancel', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const opener = screen.getByRole('button', { name: 'Opener' });
+
+    await user.click(opener);
+    await user.type(screen.getByLabelText(/project name/i), 'My Project');
+    await user.click(screen.getByRole('button', { name: 'Create Project' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Elsewhere' })).toHaveFocus());
+
+    await user.click(opener);
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
   });
 });
