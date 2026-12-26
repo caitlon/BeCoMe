@@ -104,7 +104,7 @@ export const OtherOpinionsTable = ({
             {pendingMembers.map((member) => {
               const name = fullName(member.first_name, member.last_name);
               return (
-                <TableRow key={member.user_id} className="opacity-50">
+                <TableRow key={member.user_id} className="text-muted-foreground">
                   <TableCell>
                     <div>
                       <span className="sr-only">{tFuzzy("a11y.pendingMemberRow", { name })}</span>

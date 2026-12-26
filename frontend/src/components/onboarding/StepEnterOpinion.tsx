@@ -226,7 +226,7 @@ export function StepEnterOpinion() {
                   <text
                     x="150"
                     y="60"
-                    className="fill-destructive"
+                    className="fill-current text-destructive"
                     fontSize="12"
                     textAnchor="middle"
                   >

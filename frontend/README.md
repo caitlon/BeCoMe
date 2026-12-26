@@ -190,6 +190,11 @@ The three calls that send a localised email, `register`, `resendVerification` an
   names from the `a11y.close` and `a11y.notifications` keys (`src/components/ui/dialog.tsx`,
   `src/components/ui/toast.tsx`). The language switcher's accessible name comes from the
   `switchToLanguage` key, for example "EN, switch to Čeština".
+- **Contrast.** Borders of fields and outline buttons take `--input` and `--button-outline`, which keep
+  3:1 against the page, a card and a muted surface. `text-destructive` and `text-success` read
+  `--destructive-text` and `--success-text`, while `bg-destructive` and `bg-success` stay the darker
+  fills under white text. `e2e/wcag-audit-contrast.spec.ts` computes the ratios from the rendered
+  colours in both themes.
 - **Audit.** `e2e/wcag-audit.spec.ts` runs axe-core with the WCAG 2.0 and 2.1 A and AA tags. It
   covers the landing, about, docs, FAQ, privacy, terms, case studies, case study, login, register and
   404 pages, the landing and login pages in the dark theme, and the projects, onboarding and
