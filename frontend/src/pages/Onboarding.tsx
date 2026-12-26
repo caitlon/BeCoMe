@@ -30,6 +30,12 @@ const stepsBeforeAssistant = [
 ];
 const completeStep = { id: "complete", component: StepComplete };
 
+// The arrows work from a control inside the step too, which leaves the page with it.
+function keepFocusOnPage() {
+  const main = document.getElementById("main-content");
+  if (main?.contains(document.activeElement)) main.focus();
+}
+
 const Onboarding = () => {
   const { t } = useTranslation("onboarding");
   const { t: tCommon } = useTranslation();
@@ -96,9 +102,11 @@ const Onboarding = () => {
 
       if (e.key === "ArrowRight" && !isLastStep) {
         e.preventDefault();
+        keepFocusOnPage();
         goToNext();
       } else if (e.key === "ArrowLeft" && !isFirstStep) {
         e.preventDefault();
+        keepFocusOnPage();
         goToPrevious();
       } else if (e.key === "Escape") {
         e.preventDefault();

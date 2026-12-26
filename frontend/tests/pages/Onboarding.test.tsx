@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import Onboarding from '@/pages/Onboarding';
@@ -92,6 +92,29 @@ describe('Onboarding', () => {
     await user.keyboard('{Enter}{Enter}{Enter}{Enter}{Enter}');
 
     expect(screen.getByRole('button', { name: 'Go to Projects' })).toHaveFocus();
+  });
+
+  it('an arrow pressed on a control of the step keeps the focus on the page', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /go to step 3/i }));
+    act(() => within(screen.getByRole('main')).getAllByRole('button')[0].focus());
+
+    await user.keyboard('{ArrowRight}');
+
+    expect(screen.getByRole('main')).toHaveFocus();
+    expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('an arrow pressed on the bar below the step moves no focus', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    const next = screen.getByRole('button', { name: /get started/i });
+    act(() => next.focus());
+
+    await user.keyboard('{ArrowRight}');
+
+    expect(next).toHaveFocus();
   });
 
   it('clicking step dot navigates to that step', async () => {
