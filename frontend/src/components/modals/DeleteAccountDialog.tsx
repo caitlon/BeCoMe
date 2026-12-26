@@ -59,6 +59,7 @@ export function DeleteAccountDialog({
   const [password, setPassword] = useState("");
   const passwordHintId = useId();
   const projectNameId = useId();
+  const descriptionId = useId();
   const noUndoId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
@@ -148,14 +149,14 @@ export function DeleteAccountDialog({
       <AlertDialogContent
         closeDisabled={submitting}
         className="sm:max-w-lg"
-        aria-describedby={noUndoId}
+        aria-describedby={`${descriptionId} ${noUndoId}`}
       >
         <DialogHeader>
           <AlertDialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="icon-md" />
             {t("deleteModal.title")}
           </AlertDialogTitle>
-          <AlertDialogDescription className="text-muted-foreground">
+          <AlertDialogDescription id={descriptionId} className="text-muted-foreground">
             {ownedProjects.length > 0 ? t("deleteAccount.ownedIntro") : t("deleteModal.description")}
           </AlertDialogDescription>
         </DialogHeader>

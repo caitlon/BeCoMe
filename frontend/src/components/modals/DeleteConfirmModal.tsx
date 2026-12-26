@@ -35,6 +35,7 @@ export function DeleteConfirmModal({
   loadingText,
 }: DeleteConfirmModalProps) {
   const { t } = useTranslation("common");
+  const descriptionId = useId();
   const consequencesId = useId();
   // Not onConfirm itself: the button would hand it the click event.
   const { isLoading, run: handleConfirm } = useSubmitOnce(() => onConfirm());
@@ -44,14 +45,15 @@ export function DeleteConfirmModal({
       <AlertDialogContent
         closeDisabled={isLoading}
         className="sm:max-w-md"
-        aria-describedby={consequencesId}
+        // Both named: on its own Radix puts its description after the ids it is given.
+        aria-describedby={`${descriptionId} ${consequencesId}`}
       >
         <DialogHeader>
           <AlertDialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="icon-md" />
             {title}
           </AlertDialogTitle>
-          <AlertDialogDescription className="text-muted-foreground">
+          <AlertDialogDescription id={descriptionId} className="text-muted-foreground">
             {description}
           </AlertDialogDescription>
         </DialogHeader>
