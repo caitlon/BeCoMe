@@ -27,7 +27,10 @@ import {
   type OpinionFormReturn,
 } from "./use-opinion-form";
 
-/** The preview is a drawing of 200 units, never under one pixel each on a screen of 320px. */
+/**
+ * The preview is a drawing of 200 units, a little under one pixel each on a screen of 320px:
+ * letters of 11 keep 10px.
+ */
 const PREVIEW_BOUNDS = [0, 200] as const;
 const PREVIEW_FONT = 11;
 

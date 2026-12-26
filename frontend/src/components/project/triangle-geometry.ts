@@ -66,7 +66,8 @@ export function centreWithin(x: number, width: number, [left, right]: Bounds): n
 
 /**
  * Where the numbers under the two feet of a triangle are centred: each under its foot, pushed apart
- * where they would meet, and both within `bounds`.
+ * where they would meet, and both within `bounds`. When the two and the gap are wider than the
+ * bounds, the lower one leaves on the left.
  */
 export function placeFootLabels(
   [lowerX, upperX]: readonly [number, number],

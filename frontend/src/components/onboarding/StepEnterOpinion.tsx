@@ -35,6 +35,9 @@ const parseOrFallback = (value: string, fallback: number) => {
   return Number.isNaN(parsed) ? fallback : parsed;
 };
 
+// A longer number is wider than the drawing of a narrow screen.
+const asDrawn = (value: number) => Math.round(value * 100) / 100;
+
 export function StepEnterOpinion() {
   const { t } = useTranslation("onboarding");
   const [lower, setLower] = useState("30");
@@ -46,7 +49,11 @@ export function StepEnterOpinion() {
   const peakNum = parseOrFallback(peak, 50);
   const upperNum = parseOrFallback(upper, 100);
 
-  const isValid = lowerNum <= peakNum && peakNum <= upperNum;
+  const isValid =
+    lowerNum >= RANGE.scaleMin &&
+    lowerNum <= peakNum &&
+    peakNum <= upperNum &&
+    upperNum <= RANGE.scaleMax;
 
   const [previewRef, width] = useElementWidth<HTMLDivElement>(300);
   const height = Math.max(MIN_HEIGHT, Math.round((width * 13) / 30));
@@ -63,11 +70,11 @@ export function StepEnterOpinion() {
   const bounds = [NAME_EDGE, width - 2] as const;
   const [lowerLabelX, upperLabelX] = placeFootLabels(
     [lowerX, upperX],
-    [numberWidth(lowerNum, VALUE_SIZE), numberWidth(upperNum, VALUE_SIZE)],
+    [numberWidth(asDrawn(lowerNum), VALUE_SIZE), numberWidth(asDrawn(upperNum), VALUE_SIZE)],
     bounds,
     VALUE_SIZE / 2,
   );
-  const peakLabelX = centreWithin(peakX, numberWidth(peakNum, VALUE_SIZE), bounds);
+  const peakLabelX = centreWithin(peakX, numberWidth(asDrawn(peakNum), VALUE_SIZE), bounds);
   const nameY = (16 + baseY) / 2;
 
   // As it is when the step opens: the preview is not drawn anew when the animations come.
@@ -233,7 +240,7 @@ export function StepEnterOpinion() {
                         fontWeight="bold"
                         textAnchor="middle"
                       >
-                        {lowerNum}
+                        {asDrawn(lowerNum)}
                       </text>
                       <text
                         x={peakLabelX}
@@ -243,7 +250,7 @@ export function StepEnterOpinion() {
                         fontWeight="bold"
                         textAnchor="middle"
                       >
-                        {peakNum}
+                        {asDrawn(peakNum)}
                       </text>
                       <text
                         x={upperLabelX}
@@ -253,17 +260,17 @@ export function StepEnterOpinion() {
                         fontWeight="bold"
                         textAnchor="middle"
                       >
-                        {upperNum}
+                        {asDrawn(upperNum)}
                       </text>
                     </>
                   )}
                 </svg>
-              {/* Not in the drawing: on a narrow screen the sentence needs more than one line. */}
-              {!isValid && (
-                <p className="absolute inset-x-0 top-1/4 pl-6 text-center text-xs sm:text-base text-destructive">
-                  {t("steps.enterOpinion.preview")}
-                </p>
-              )}
+                {/* Not in the drawing: on a narrow screen the sentence needs more than one line. */}
+                {!isValid && (
+                  <p className="absolute inset-x-0 top-1/4 pl-6 text-center text-xs sm:text-base text-destructive">
+                    {t("steps.enterOpinion.preview")}
+                  </p>
+                )}
               </div>
             </div>
           </CardContent>

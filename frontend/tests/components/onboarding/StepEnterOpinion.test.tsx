@@ -132,6 +132,43 @@ describe('StepEnterOpinion', () => {
     expect(values).toEqual(['30', '50', '70']);
   });
 
+  it('draws two decimals at most of a long number and leaves the field as typed', async () => {
+    const user = userEvent.setup();
+    render(<StepEnterOpinion />);
+
+    for (const [label, typed] of [
+      [/lower|dolní/i, '33.333333'],
+      [/peak|vrchol/i, '50.005001'],
+      [/upper|horní/i, '66.666667'],
+    ] as const) {
+      const input = screen.getByLabelText(label);
+      await user.clear(input);
+      await user.type(input, typed);
+    }
+
+    const svg = screen.getByLabelText(/triangle preview/i);
+    const values = [...svg.querySelectorAll('text[font-weight="bold"]')].map(
+      (el) => el.textContent
+    );
+    expect(values).toEqual(['33.33', '50.01', '66.67']);
+    expect(screen.getByLabelText(/lower|dolní/i)).toHaveValue(33.333333);
+  });
+
+  it.each([
+    [/lower|dolní/i, '-1000'],
+    [/upper|horní/i, '1234.75'],
+  ])('shows the sentence for a value off the scale: %s %s', async (label, typed) => {
+    const user = userEvent.setup();
+    render(<StepEnterOpinion />);
+
+    const input = screen.getByLabelText(label);
+    await user.clear(input);
+    await user.type(input, typed);
+
+    expect(screen.getByText('Your triangle will appear here')).toBeInTheDocument();
+    expect(screen.getByLabelText(/triangle preview/i).querySelector('polygon')).toBeNull();
+  });
+
   it('updates upper input value on change', async () => {
     const user = userEvent.setup();
     render(<StepEnterOpinion />);
