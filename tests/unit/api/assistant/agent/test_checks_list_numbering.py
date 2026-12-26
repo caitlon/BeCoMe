@@ -52,7 +52,7 @@ _NUMBERING = [
     _case("block-quote", "> 1. A\n> 2. B\n> 3. C", []),
     _case("block-quote-with-plain-lines-between", "> 1. A\n> Note\n> 2. B", []),
     _case("a-line-between-the-items-is-text-of-the-item", "1. a\nexplanation line\n2. b", []),
-    _case("the-same-list-without-the-html-line", "1. a\n2. b", []),
+    _case("a-list-of-two", "1. a\n2. b", []),
     # The number a title starts with is numbering on a chain of its own: 1, or the last title's
     # number or one more.
     _case("a-heading-number-repeated", "# 1. A\n\n# 2. B\n\n# 2. C", []),
