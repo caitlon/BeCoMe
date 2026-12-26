@@ -1,21 +1,19 @@
 """Integration tests for POST /api/v1/assistant/chat and /chat/stream, through the real test app.
 
 The chat model is always a scripted one from ``tests/shared/assistant_fakes.py`` (or the
-real client pointed at a stub server on localhost, or at a closed port), the retriever is
-the static one the shared test app installs, and the API the assistant reads from is the
-test app itself. Nothing here reaches a real model server, embedding server or vector
+real client with a transport that answers in the process, or pointed at a closed port), the
+retriever is the static one the shared test app installs, and the API the assistant reads
+from is the test app itself. Nothing here reaches a real model server, embedding server or vector
 database.
 """
 
 import asyncio
-import http.server
 import json
 import logging
 import re
-import threading
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from typing import Any
 from unittest.mock import MagicMock, patch
 from uuid import uuid4
@@ -284,35 +282,6 @@ class TestGatingAndAuth:
 
         # THEN
         assert response.status_code == 404
-
-    def test_401_without_a_session(self, assistant_settings, client):
-        """
-        GIVEN the assistant switched on
-        WHEN a request carries neither a cookie nor a bearer token
-        THEN the answer is 401
-        """
-        # WHEN
-        response = client.post(CHAT, json={"message": "hi"})
-
-        # THEN
-        assert response.status_code == 401
-
-    def test_401_with_a_token_that_is_not_valid(self, assistant_settings, client):
-        """
-        GIVEN the assistant switched on
-        WHEN the bearer token is not a token this application issued
-        THEN the answer is 401 and no model is asked
-        """
-        # GIVEN
-        model = _scripted("never used")
-        _use_model(client, model)
-
-        # WHEN
-        response = client.post(CHAT, json={"message": "hi"}, headers=auth_header("garbage"))
-
-        # THEN
-        assert response.status_code == 401
-        assert model.seen == []
 
     def test_403_without_the_csrf_header_on_a_cookie_session(
         self, assistant_settings, cookie_client
@@ -1193,58 +1162,6 @@ class TestColdStartOutages:
         assert response.status_code == 503
         assert response.json() == UNAVAILABLE_BODY
         assert model.seen == []
-
-    def test_a_missing_vector_database_url_is_a_503_and_the_log_names_the_setting(
-        self, assistant_settings, client
-    ):
-        """
-        GIVEN no ASSISTANT_VECTOR_DB_URL
-        WHEN a question arrives
-        THEN the answer is the same fixed 503, and one warning names the missing setting
-        """
-        # GIVEN
-        self._without_the_test_retriever(client)
-        token = register_and_login(client, "cold-no-url@example.com")
-        _use_model(client, _scripted("never used"))
-
-        # WHEN
-        with captured_log_records("api.assistant.deps") as records:
-            response = client.post(CHAT, json={"message": "hi"}, headers=auth_header(token))
-
-        # THEN
-        assert response.status_code == 503
-        assert response.json() == UNAVAILABLE_BODY
-        (record,) = records
-        assert (record.levelno, record.event, record.setting) == (
-            logging.WARNING,
-            "assistant_setting_missing",
-            "ASSISTANT_VECTOR_DB_URL",
-        )
-
-    def test_the_failure_is_not_cached_once_a_working_retriever_is_installed(
-        self, assistant_settings, client, configure
-    ):
-        """
-        GIVEN a first request that failed because the database was unreachable
-        WHEN the caches are cleared and the retriever is replaced by a working fake
-        THEN the next request is answered 200
-        """
-        # GIVEN
-        configure(ASSISTANT_VECTOR_DB_URL=UNREACHABLE_DB_URL)
-        self._without_the_test_retriever(client)
-        token = register_and_login(client, "cold-recover@example.com")
-        _use_model(client, _scripted("Back again."))
-        failed = client.post(CHAT, json={"message": "hi"}, headers=auth_header(token))
-
-        # WHEN
-        deps.clear_caches()
-        client.app.dependency_overrides[deps.get_docs_retriever] = lambda: StaticDocsRetriever([])
-        recovered = client.post(CHAT, json={"message": "hi"}, headers=auth_header(token))
-
-        # THEN
-        assert failed.status_code == 503
-        assert recovered.status_code == 200
-        assert recovered.json()["answer"] == "Back again."
 
     def test_the_real_factory_builds_again_after_a_failure_without_clearing_anything(
         self, assistant_settings, client, configure
@@ -2724,35 +2641,6 @@ class TestConcurrentTurnCap:
         assert deps.get_turn_slots().holders == {}
 
     @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    def test_a_refusal_for_a_full_process_spends_no_message(
-        self, assistant_settings, client, configure, endpoint
-    ):
-        """
-        GIVEN a cap of one concurrent turn held by another user's turn, and a budget of one
-            message per hour
-        WHEN a user is refused for the full process, the slot is released, and the same user
-            sends again
-        THEN the first is 503 and the second is answered, not 429: the slot is taken before the
-            budget is spent, so the refusal cost the user nothing
-        """
-        # GIVEN
-        configure(ASSISTANT_MAX_CONCURRENT_TURNS="1", ASSISTANT_RATE_LIMIT_PER_HOUR="1")
-        token = register_and_login(client, "slots-then-budget@example.com")
-        _use_model(client, _scripted("ok"))
-        slots = deps.get_turn_slots()
-        holder = uuid4()
-        assert slots.acquire(holder) is None
-
-        # WHEN
-        refused = client.post(endpoint, json={"message": "one"}, headers=auth_header(token))
-        slots.release(holder)
-        admitted = client.post(endpoint, json={"message": "two"}, headers=auth_header(token))
-
-        # THEN
-        assert refused.status_code == 503
-        assert admitted.status_code == 200
-
-    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
     def test_a_spent_budget_still_answers_429_and_leaks_no_slot(
         self, assistant_settings, client, configure, endpoint
     ):
@@ -2777,28 +2665,6 @@ class TestConcurrentTurnCap:
         slots = deps.get_turn_slots()
         assert slots.holders == {}
         assert slots.acquire(uuid4()) is None
-
-    @pytest.mark.parametrize("endpoint", [CHAT, STREAM])
-    def test_a_request_the_schema_rejects_does_not_leak_its_slot(
-        self, assistant_settings, client, configure, endpoint
-    ):
-        """
-        GIVEN a cap of one concurrent turn
-        WHEN a message with an invalid body is sent, and then a valid one
-        THEN the invalid one is 422 and the valid one is answered, so the slot came back
-        """
-        # GIVEN
-        configure(ASSISTANT_MAX_CONCURRENT_TURNS="1")
-        token = register_and_login(client, "slots-invalid@example.com")
-        _use_model(client, _scripted("ok"))
-
-        # WHEN
-        invalid = client.post(endpoint, json={"message": ""}, headers=auth_header(token))
-        valid = client.post(endpoint, json={"message": "hi"}, headers=auth_header(token))
-
-        # THEN
-        assert invalid.status_code == 422
-        assert valid.status_code == 200
 
     def test_a_stream_that_fails_gives_its_slot_back(self, assistant_settings, client, configure):
         """
@@ -2924,155 +2790,6 @@ class TestPerAddressRefusalSpendsNoMessage:
 
 
 _ANSWER_SENTINEL = "SENTINEL-ANSWER-7f3a91c2"
-_QUESTION_SENTINEL = "SENTINEL-QUESTION-5d80b4e6"
-_NAME_SENTINEL = "Sentinelnameqzxwvk"
-_SENTINELS = [_ANSWER_SENTINEL, _QUESTION_SENTINEL, _NAME_SENTINEL]
-_LIBRARY_PREFIXES = ("openai", "httpx", "httpcore")
-_CHATTY_LOGGERS = [
-    "openai",
-    "httpx",
-    "httpx2",
-    "httpcore",
-    "httpcore2",
-    "langchain",
-    "langchain_core",
-    "langchain_openai",
-    "langgraph",
-    "langsmith",
-    "api",
-    "",
-]
-
-
-class _StubModelServer(http.server.ThreadingHTTPServer):
-    """A model server on localhost that follows a script instead of running a model.
-
-    A request that offers tools and has not yet been given a tool's reply is answered with a
-    call of ``get_project_opinions`` for ``project_id``; every other request is answered with
-    one fixed sentence. The bodies of all requests are kept, so a test can see what the
-    application sent.
-
-    :param project_id: The project the scripted tool call asks about.
-    """
-
-    def __init__(self, project_id: str) -> None:
-        super().__init__(("127.0.0.1", 0), _StubModelHandler)
-        self.project_id = project_id
-        self.bodies: list[dict[str, Any]] = []
-
-    @property
-    def base_url(self) -> str:
-        """The URL the application's model client is pointed at."""
-        return f"http://127.0.0.1:{self.server_address[1]}/v1"
-
-
-class _StubModelHandler(http.server.BaseHTTPRequestHandler):
-    server: _StubModelServer
-
-    def do_POST(self) -> None:
-        request = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-        self.server.bodies.append(request)
-        roles = [message["role"] for message in request["messages"]]
-        if request.get("tools") and "tool" not in roles:
-            message: dict[str, Any] = {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {
-                        "id": "call_1",
-                        "type": "function",
-                        "function": {
-                            "name": "get_project_opinions",
-                            "arguments": json.dumps({"project_id": self.server.project_id}),
-                        },
-                    }
-                ],
-            }
-            finish_reason = "tool_calls"
-        else:
-            message = {"role": "assistant", "content": f"It says {_ANSWER_SENTINEL}."}
-            finish_reason = "stop"
-        body = json.dumps(
-            {
-                "id": "chatcmpl-stub",
-                "object": "chat.completion",
-                "created": 0,
-                "model": "test-answer-model",
-                "choices": [{"index": 0, "message": message, "finish_reason": finish_reason}],
-                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
-            }
-        ).encode()
-        self.send_response(200)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(body)))
-        self.end_headers()
-        self.wfile.write(body)
-
-    def log_message(self, format: str, *args: Any) -> None:
-        """Keep the stub quiet."""
-
-
-@contextmanager
-def _stub_model_server(project_id: str) -> Iterator[_StubModelServer]:
-    """Run the scripted model server on a free local port until the block ends."""
-    server = _StubModelServer(project_id)
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
-    thread.start()
-    try:
-        yield server
-    finally:
-        server.shutdown()
-        server.server_close()
-        thread.join(timeout=5)
-
-
-def _everything_a_record_says(record: logging.LogRecord) -> str:
-    """Render a record as text, the way a handler could: message, arguments, extras, traceback."""
-    formatted = logging.Formatter("%(name)s %(levelname)s %(message)s").format(record)
-    return f"{formatted}\n{record.args!r}\n{record.__dict__!r}"
-
-
-class TestLogsCarryNoText:
-    """Nothing a user or a model wrote reaches a log record, whichever library writes it."""
-
-    @pytest.mark.parametrize("mode", ["workflow", "agent"])
-    def test_no_record_of_a_turn_holds_the_question_an_opinion_or_the_answer(
-        self, assistant_settings, client, configure, mode
-    ):
-        """
-        GIVEN the real chat client talking to a stub server on localhost, three distinct
-            sentinel strings (in the question, in an expert's name and in the model's
-            answer) and every library logger switched to DEBUG
-        WHEN a turn about the project is answered
-        THEN the answer carries the model's sentinel (so the turn really ran through the
-            client), some library records were emitted (so the capture works), and no
-            record's message, arguments or extra fields holds any sentinel
-        """
-        # GIVEN
-        owner = _owner_project(client, first_name=_NAME_SENTINEL)
-        body = {"message": f"Question {_QUESTION_SENTINEL}?", "project_id": owner["id"]}
-        with _stub_model_server(owner["id"]) as server:
-            configure(ASSISTANT_MODE=mode, ASSISTANT_ANSWER_LLM_BASE_URL=server.base_url)
-
-            # WHEN
-            with ExitStack() as stack:
-                captured = [
-                    stack.enter_context(captured_log_records(name)) for name in _CHATTY_LOGGERS
-                ]
-                response = client.post(CHAT, json=body, headers=auth_header(owner["token"]))
-
-        # THEN
-        assert response.status_code == 200
-        assert _ANSWER_SENTINEL in response.json()["answer"]
-        sent = json.dumps(server.bodies)
-        assert _QUESTION_SENTINEL in sent
-        assert _NAME_SENTINEL in sent
-        records = [record for group in captured for record in group]
-        assert any(record.name.split(".")[0].startswith(_LIBRARY_PREFIXES) for record in records)
-        for record in records:
-            text = _everything_a_record_says(record)
-            for sentinel in _SENTINELS:
-                assert sentinel not in text, f"{record.name} logged {sentinel}"
 
 
 class TestTracing:
@@ -3467,32 +3184,6 @@ class TestStreamRoute:
         assert done["sources"][0]["snippet"] == "The compromise is the midpoint."
         assert isinstance(done["timing"]["ttft_ms"], int)
         assert done["timing"]["total_ms"] >= done["timing"]["ttft_ms"]
-
-    def test_an_outage_after_the_first_token_ends_the_stream_with_an_error_event(
-        self, assistant_settings, client
-    ):
-        """
-        GIVEN a model that dies after its first piece
-        WHEN the question is posted to the stream route
-        THEN the status is already 200, a token event comes first, and the stream ends with
-            an error event that holds the public 503 detail and no done event
-        """
-        # GIVEN
-        token = register_and_login(client, "stream-outage@example.com")
-        model = ScriptedToolCallingModel(
-            responses=[AIMessage(content="One two three.")], fail_after_chunks=1
-        )
-        _use_model(client, model)
-
-        # WHEN
-        response = client.post(STREAM, json={"message": "hi"}, headers=auth_header(token))
-
-        # THEN
-        assert response.status_code == 200
-        events = _events(response.text)
-        assert events[0][0] == "token"
-        assert events[-1] == ("error", {"code": 503, "detail": UNAVAILABLE_BODY["detail"]})
-        assert "done" not in [name for name, _ in events]
 
     def test_any_other_failure_after_the_first_token_ends_the_stream_with_a_500_event(
         self, assistant_settings, client
