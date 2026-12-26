@@ -57,7 +57,7 @@ const RESPONSE = createAssistantResponse();
 const USER_A = { id: 'user-a', email: 'a@example.com', first_name: 'A' };
 const USER_B = { id: 'user-b', email: 'b@example.com', first_name: 'B' };
 
-// What Profile (photo, name, password) and ServiceUnavailable's retry do after a write:
+// What Profile (password) and ServiceUnavailable's retry do after a write:
 // re-read the session cookie. Another tab that signed A out and B in has swapped it.
 function Harness() {
   const { refreshUser, login, logout, user } = useAuth();

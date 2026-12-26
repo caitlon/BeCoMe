@@ -16,7 +16,7 @@ export default function AssistantRoot() {
   const { isAuthenticated, status, user } = useAuth();
   const { isOpen, projectId, setAvailable, closeAssistant, forgetProject } = useAssistantUI();
   // refreshUser flips the status to "loading" while it re-reads the same session (after the
-  // profile is saved, say) and keeps the user. That is not a sign-out, and unmounting the
+  // password is changed, say) and keeps the user. That is not a sign-out, and unmounting the
   // panel for it would abort a running turn; a real sign-out clears the user as well.
   const signedIn = isAuthenticated || (status === "loading" && user !== null);
   const configQuery = useAssistantConfig(signedIn);
