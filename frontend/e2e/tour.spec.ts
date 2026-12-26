@@ -200,7 +200,8 @@ test.describe('the keys and the headings of the tour', () => {
       await expect(spoken(page)).toHaveText(expected[index]);
     }
 
-    const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+    // A total that has grown empties the region first.
+    const said = await page.evaluate(() => (window as unknown as { said: string[] }).said.filter(Boolean));
     expect(said).toEqual(expected.map((sentence) => expect.stringMatching(sentence)));
     expect(await page.evaluate(() => (window as unknown as { headings: number }).headings)).toBe(1);
   });
