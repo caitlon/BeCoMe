@@ -11,6 +11,8 @@ import { bestPaintedContrast, boxOf, paintedContrast, settled } from './contrast
 const WCAG_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
 /** WCAG 1.4.11: what tells a state apart needs 3:1. */
 const MARK = 3;
+/** WCAG 2.5.8: a target is at least 24 by 24 px. */
+const TARGET = 24;
 
 /** The forms that are sent empty, and what their strip then says. */
 const FORMS = [
@@ -60,6 +62,44 @@ async function expectMarks(page: Page, strip: Locator) {
   await expectIcon(page, page.locator('div:has(> #password) + span svg'), 'icon in the field');
   await expectIcon(page, page.locator('#password-error svg'), 'icon of the message');
   await expectIcon(page, strip.locator('svg'), 'icon of the strip');
+}
+
+/** The eye of the password field: its size, and that typed text ends before it. */
+async function expectEye(page: Page, what: string) {
+  const eye = page.locator('#password + button');
+  await settled(eye);
+  const button = (await eye.boundingBox())!;
+  expect(button.width, `width of the eye, ${what}`).toBeGreaterThanOrEqual(TARGET);
+  expect(button.height, `height of the eye, ${what}`).toBeGreaterThanOrEqual(TARGET);
+  const textEnd = await page.locator('#password').evaluate((input) => {
+    const style = getComputedStyle(input);
+    return input.getBoundingClientRect().right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
+  });
+  expect(textEnd, `end of the typed text, ${what}`).toBeLessThanOrEqual(button.x);
+  return { button, textEnd };
+}
+
+for (const width of [1280, 390]) {
+  test.describe(`WCAG Audit: the eye of a password field, ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test('is a target of 24 px', async ({ page }) => {
+      await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
+      await page.goto('/login');
+
+      await expectEye(page, 'no error');
+    });
+
+    test('is a target of 24 px, clear of the icon of an error', async ({ page }) => {
+      await openWithErrors(page, 'light');
+
+      const { button, textEnd } = await expectEye(page, 'with an error');
+
+      const icon = (await page.locator('div:has(> #password) + span svg').boundingBox())!;
+      expect(button.x - (icon.x + icon.width), 'gap between the icon and the eye').toBeGreaterThanOrEqual(4);
+      expect(textEnd, 'end of the typed text against the icon').toBeLessThanOrEqual(icon.x);
+    });
+  });
 }
 
 for (const theme of ['light', 'dark'] as const) {
