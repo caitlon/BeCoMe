@@ -39,7 +39,7 @@ _CITATION_FORMS = [
 _EACH_FORM = pytest.mark.parametrize(("form", "named"), _CITATION_FORMS)
 
 
-class TestCheckCitations:
+class TestWhichCitationsHaveNoSource:
     """Every citation in the answer must name a source that was actually given."""
 
     def test_true_when_the_answer_has_no_citations(self):

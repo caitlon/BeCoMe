@@ -475,9 +475,10 @@ def unknown_citations(answer: str, valid_numbers: set[int]) -> list[str]:
     """List the citations of an answer that name a source which was not given.
 
     A citation is a bracket group such as ``[1]``, ``[1, 2]``, ``[1-3]``, ``[Source 1]``, ``[doc1]``
-    or the full-width ``\u30101\u3011``. A range names every number in it, and a markdown link
-    ``[1](https://...)`` counts as the citation ``[1]``. A bracket with a decimal or with a word
-    that is not in ``_LABEL_WORDS`` is ordinary text (``[11.54, 14.19]``, ``[lower 6, upper 11]``).
+    or the full-width ``\u30101\u3011``. A range that counts up names every number in it, and a
+    markdown link ``[1](https://...)`` counts as the citation ``[1]``. A bracket with a decimal
+    point or with a word that is not in ``_LABEL_WORDS`` is ordinary text (``[11.54, 14.19]``,
+    ``[lower 6, upper 11]``).
     What the reading misses is in ``docs/assistant.md``: a fuzzy number written ``[6, 8, 11]`` is
     read as a citation, and the full-width form with a dagger is not.
 
