@@ -137,7 +137,7 @@ test.describe.serial('Decline Invitation Flow', () => {
     await expect(expertPage.getByRole('heading', { name: projectName })).toBeVisible({ timeout: 10000 });
 
     // Decline the invitation
-    await expertPage.getByRole('button', { name: 'Decline' }).first().click();
+    await expertPage.getByRole('button', { name: /^Decline:/ }).click();
 
     // After decline + fetchData(), the Decline button should be gone (no more invitations)
     await expect(expertPage.getByRole('button', { name: /^Decline:/ })).toBeHidden({ timeout: 10000 });

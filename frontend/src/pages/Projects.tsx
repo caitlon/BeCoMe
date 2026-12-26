@@ -405,7 +405,7 @@ const Projects = () => {
                             )}
 
                             <div className="flex flex-wrap gap-4 text-xs text-muted-foreground mb-4">
-                              <span className="min-w-0 wrap-anywhere font-mono bg-muted px-2 py-1 rounded">
+                              <span className="wrap-anywhere font-mono bg-muted px-2 py-1 rounded">
                                 {t("card.scale")}: {invitation.project_scale_min}-{invitation.project_scale_max} {invitation.project_scale_unit}
                               </span>
                               <span className="flex items-center gap-1">

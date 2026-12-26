@@ -74,7 +74,14 @@ for (const [width, height] of [[320, 256], [390, 844], [844, 390]]) {
 
       expect(await sidewaysScroll(page)).toBe(0);
       expect(await isWhole(page.getByRole('button', { name: words.create }))).toBe(true);
-      for (const option of await page.getByRole('button', { name: words.options }).all()) {
+      const descriptions = page.getByText(ADDRESS);
+      await expect(descriptions).toHaveCount(PROJECTS.length);
+      for (const description of await descriptions.all()) {
+        expect(await description.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+      }
+      const options = page.getByRole('button', { name: words.options });
+      await expect(options).toHaveCount(PROJECTS.length);
+      for (const option of await options.all()) {
         expect(await isWhole(option)).toBe(true);
         const box = await option.boundingBox();
         expect(Math.min(box?.width ?? 0, box?.height ?? 0)).toBeGreaterThanOrEqual(24);
