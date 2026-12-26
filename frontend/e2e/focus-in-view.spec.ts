@@ -5,6 +5,7 @@ import { tabKey } from './tab-key';
 const WINDOWS = [
   { width: 1280, height: 620 },
   { width: 390, height: 667 },
+  { width: 320, height: 256 },
 ];
 
 /**
@@ -53,7 +54,9 @@ for (const viewport of WINDOWS) {
   test.describe(`what has the focus is in sight at ${viewport.width} px`, () => {
     test.use({ viewport, contextOptions: { reducedMotion: 'reduce' } });
 
-    test('on a long page, forwards and backwards', async ({ page }, testInfo) => {
+    test('on a long page, forwards and backwards', async ({ page, browserName }, testInfo) => {
+      // Firefox does not scroll to a control that is already partly in the window, and the FAQ has some 128 px tall.
+      test.skip(browserName === 'firefox' && viewport.height === 256);
       const tab = tabKey(testInfo);
       await page.goto('/faq');
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

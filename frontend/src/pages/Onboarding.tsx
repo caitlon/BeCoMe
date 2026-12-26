@@ -36,6 +36,15 @@ function keepFocusOnPage() {
   if (main?.contains(document.activeElement)) main.focus();
 }
 
+// The page keeps its scroll from the step before. AnimatePresence mounts a new step once that one has gone.
+function StartAtTop({ isNewStep }: { readonly isNewStep: boolean }) {
+  const [moved] = useState(isNewStep);
+  useEffect(() => {
+    if (moved) globalThis.scrollTo(0, 0);
+  }, [moved]);
+  return null;
+}
+
 const Onboarding = () => {
   const { t } = useTranslation("onboarding");
   const { t: tCommon } = useTranslation();
@@ -124,10 +133,10 @@ const Onboarding = () => {
   return (
     <PageShell
       variant="content"
-      mainClassName="flex-1 pt-32 pb-24 overflow-hidden"
+      mainClassName="flex-1 pt-32 pb-24 overflow-hidden low:pt-0 low:pb-14"
       beforeMain={
         /* Progress Header */
-        <div data-tour-bar className="fixed top-16 left-0 right-0 z-40 bg-background/95 backdrop-blur-sm border-b">
+        <div data-tour-bar className="fixed top-16 left-0 right-0 z-40 bg-background/95 backdrop-blur-sm border-b low:static low:mt-16">
           <div className="container mx-auto px-6 py-3">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm text-muted-foreground">
@@ -154,14 +163,14 @@ const Onboarding = () => {
       afterMain={
         /* Navigation Footer */
         <div className="fixed bottom-0 left-0 right-0 bg-background/95 backdrop-blur-sm border-t">
-          <div className="container mx-auto px-6 py-4">
+          <div className="container mx-auto px-6 py-4 low:py-2">
             <div className="flex items-center justify-between">
               <Button
                 variant="outline"
                 onClick={goToPrevious}
                 // Not disabled: that would drop the focus of the press that leads to the first step.
                 aria-disabled={isFirstStep || undefined}
-                className="gap-2 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                className="gap-2 low:h-9 aria-disabled:pointer-events-none aria-disabled:opacity-50"
               >
                 <ChevronLeft className="icon-sm" />
                 {t("buttons.previous")}
@@ -187,12 +196,12 @@ const Onboarding = () => {
               </nav>
 
               {isLastStep ? (
-                <Button onClick={navigateToProjects} className="gap-2">
+                <Button onClick={navigateToProjects} className="gap-2 low:h-9">
                   {t("buttons.finish")}
                   <ChevronRight className="icon-sm" />
                 </Button>
               ) : (
-                <Button onClick={goToNext} className="gap-2">
+                <Button onClick={goToNext} className="gap-2 low:h-9">
                   {isFirstStep ? t("buttons.getStarted") : t("buttons.next")}
                   <ChevronRight className="icon-sm" />
                 </Button>
@@ -224,6 +233,8 @@ const Onboarding = () => {
               ) : (
                 currentStepContent
               )}
+              {/* The direction is 0 until a person moves, so the first load is left where it is. */}
+              <StartAtTop isNewStep={direction !== 0} />
             </motion.div>
           </AnimatePresence>
         </div>

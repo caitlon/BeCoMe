@@ -123,6 +123,18 @@ describe('Onboarding', () => {
     expect(next).toHaveFocus();
   });
 
+  it('starts a new step at the top of the page and leaves the first load where it is', async () => {
+    const scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: /get started/i }));
+
+    expect(scrollTo).toHaveBeenCalledExactlyOnceWith(0, 0);
+    scrollTo.mockRestore();
+  });
+
   it('clicking step dot navigates to that step', async () => {
     const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
