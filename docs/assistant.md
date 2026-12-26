@@ -419,6 +419,17 @@ states both. The `x` of a multiple before a word (`7x higher`) is no part of a u
 is checked. The list is closed. `K`, `B` and `m` stay out of it, because `4K` and `9B` are parts of
 names and `5m` is a length or a time, and so does a number after a word and a hyphen (`GPT-4k`).
 
+The same abbreviations but `k` and `M`, and the words thousand, million and billion in English and
+Czech, also count one space after a number, in any case (`_SIZE_WORDS`). The data supports `75 mil.
+Kč` when it holds 75 or 75 000 000, and a source that writes `7.5 billion` states 7.5 and
+7 500 000 000. The Czech `bilion` is a million millions. The first number of a range shares the size
+of the second, also when that one is glued to it: in `200-250k`, `5 až 60 miliard` and `$5 to $60
+million` the data may hold either number as written or multiplied out. Any two numbers with a dash,
+"to", "and", "or" or their Czech words between them are read as such a range, so the 2 of `Expert 2 -
+5 million` may be 2 million as well. A number with a size or a unit of its own shares none (`5% to 60
+million`). A zero takes no size, because every small number rounds to zero million. The warning names
+the number without the word.
+
 After a word, a hyphen and digits, two or more groups of thousands may be one number with those
 digits or a number of their own, as in `gpt-4 128 000`. Either reading may support it, in the answer
 and in a source, and when only 128 000 is supported, the report names the 4 alone. The number is
