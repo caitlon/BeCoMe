@@ -28,6 +28,9 @@ import { StepHeader } from "./StepHeader";
 /** The scale of the preview, which the three fields share. */
 const RANGE = { scaleMin: 0, scaleMax: 100 };
 
+/** What is wrong with a field: its text is no number, or its number breaks the rule under the fields. */
+type Faults = Partial<Record<EstimateField, NumberFault | "rule">>;
+
 /** What an empty field stands for. The three make a triangle with each other. */
 const IF_EMPTY = { lower: 0, peak: 50, upper: 100 };
 
@@ -46,44 +49,53 @@ const asDrawn = (value: number) => Math.round(value * 100) / 100;
 export function StepEnterOpinion() {
   const { t } = useTranslation("onboarding");
   const [texts, setTexts] = useState({ lower: "30", peak: "50", upper: "70" });
-  // The fields whose fault is told. A field joins them only when a field is left, never at a
-  // keystroke: "100" is not wrong at its first digit.
-  const [told, setTold] = useState<readonly EstimateField[]>([]);
+  // The faults on the page. One is told only when a field is left, never at a keystroke: "100" is
+  // not wrong at its first digit.
+  const [told, setTold] = useState<Faults>({});
   const id = useId();
   const ruleId = `${id}-rule`;
 
   const read = useNumberReader();
   const judge = (typed: typeof texts) => {
     const numbers = { ...IF_EMPTY };
-    const unread: Partial<Record<EstimateField, NumberFault>> = {};
+    const faults: Faults = {};
     for (const name of ESTIMATE_FIELDS) {
       const { value, fault } = read(typed[name]);
       if (fault === "empty") continue;
       // NaN for a text that is no number, and no triangle is drawn then.
       numbers[name] = value;
-      if (fault) unread[name] = fault;
+      faults[name] = fault;
     }
     const broken = judgeEstimate(numbers, RANGE.scaleMin, RANGE.scaleMax);
-    const isWrong = (name: EstimateField) => Boolean(unread[name] ?? broken[name]);
-    return { numbers, unread, broken, isWrong };
+    for (const name of ESTIMATE_FIELDS) if (broken[name]) faults[name] = "rule";
+    return { numbers, faults };
   };
 
-  const { numbers, unread, broken, isWrong } = judge(texts);
+  const { numbers, faults } = judge(texts);
   const { lower: lowerNum, peak: peakNum, upper: upperNum } = numbers;
-  const isValid = !ESTIMATE_FIELDS.some(isWrong);
+  const isValid = !ESTIMATE_FIELDS.some((name) => faults[name]);
 
-  const marked = told.filter(isWrong);
+  // The same text may be a number in one language and not in the other.
+  const [judgedBy, setJudgedBy] = useState(() => read);
+  if (judgedBy !== read) {
+    setJudgedBy(() => read);
+    setTold(faults);
+  }
+
+  const isTold = (fault: NumberFault | "rule") => ESTIMATE_FIELDS.some((name) => told[name] === fault);
   // One message for each different text, however many fields it is about.
-  const unreadShown = [...new Set(marked.flatMap((name) => unread[name] ?? []))];
-  const isRuleBroken = marked.some((name) => broken[name]);
+  const unreadShown = (["notANumber", "maybeThousands"] as const).filter(isTold);
   const rule = t("steps.enterOpinion.rule");
 
   const change = (name: EstimateField, text: string) => {
     const next = { ...texts, [name]: text };
+    const now = judge(next).faults;
     setTexts(next);
-    setTold(told.filter(judge(next).isWrong));
+    // A fault that has become another one waits until the field is left, as a new one does.
+    const kept: Faults = {};
+    for (const field of ESTIMATE_FIELDS) if (told[field] === now[field]) kept[field] = told[field];
+    setTold(kept);
   };
-  const leave = () => setTold(ESTIMATE_FIELDS.filter(isWrong));
 
   const [previewRef, width] = useElementWidth<HTMLDivElement>(300);
   const height = Math.max(MIN_HEIGHT, Math.round((width * 13) / 30));
@@ -129,8 +141,7 @@ export function StepEnterOpinion() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {ESTIMATE_FIELDS.map((name) => {
-                const isMarked = marked.includes(name);
-                const fault = isMarked ? unread[name] : undefined;
+                const fault = told[name];
                 return (
                   <div key={name}>
                     <Label htmlFor={`${name}-input`} className="text-xs">
@@ -142,12 +153,12 @@ export function StepEnterOpinion() {
                         mayBeNegative={false}
                         value={texts[name]}
                         onChange={(e) => change(name, e.target.value)}
-                        onBlur={leave}
-                        className={cn("font-mono", isMarked && "border-destructive pr-8")}
-                        aria-invalid={isMarked}
-                        aria-describedby={[fault && `${id}-${fault}`, ruleId].filter(Boolean).join(" ")}
+                        onBlur={() => setTold(faults)}
+                        className={cn("font-mono", fault && "border-destructive pr-8")}
+                        aria-invalid={!!fault}
+                        aria-describedby={[fault && fault !== "rule" && `${id}-${fault}`, ruleId].filter(Boolean).join(" ")}
                       />
-                      {isMarked && <FieldIcon className="right-2" />}
+                      {fault && <FieldIcon className="right-2" />}
                     </div>
                     <p className="text-xs text-muted-foreground mt-1">
                       {t(`steps.enterOpinion.fields.${name}Hint`)}
@@ -168,7 +179,7 @@ export function StepEnterOpinion() {
                 ))}
               </div>
             )}
-            {isRuleBroken ? (
+            {isTold("rule") ? (
               <FieldMessage id={ruleId} error={{ message: rule }} />
             ) : (
               <p id={ruleId} className="text-xs text-muted-foreground italic">

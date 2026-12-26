@@ -160,7 +160,8 @@ test.describe('The estimate, 320px', () => {
 
 for (const width of [1280, 640, 320]) {
   test.describe(`The fields of the tour, ${width}px`, () => {
-    test.use({ viewport: { width, height: 900 } });
+    // Without the slide of the step, which would move the icon between two measurements.
+    test.use({ viewport: { width, height: 900 }, contextOptions: { reducedMotion: 'reduce' } });
 
     test('show whole numbers, also beside the icon of an error', async ({ page }) => {
       await openTour(page);
@@ -180,12 +181,14 @@ for (const width of [1280, 640, 320]) {
 
       for (const field of fields) {
         await expect(field).toHaveAttribute('aria-invalid', 'true');
-        const textEnd = await field.evaluate((input) => {
-          const style = getComputedStyle(input);
-          return input.getBoundingClientRect().right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight);
-        });
-        const icon = (await field.locator('+ span svg').boundingBox())!;
-        expect(textEnd, 'end of the typed text against the icon').toBeLessThanOrEqual(icon.x);
+        // Polled: with reduced motion a change of style takes one more frame to reach the boxes.
+        const spare = () =>
+          field.evaluate((input) => {
+            const { borderRightWidth, paddingRight } = getComputedStyle(input);
+            const textEnd = input.getBoundingClientRect().right - parseFloat(borderRightWidth) - parseFloat(paddingRight);
+            return input.nextElementSibling!.querySelector('svg')!.getBoundingClientRect().left - textEnd;
+          });
+        await expect.poll(spare, 'room between the typed text and the icon').toBeGreaterThanOrEqual(0);
       }
       await expectWhole();
     });

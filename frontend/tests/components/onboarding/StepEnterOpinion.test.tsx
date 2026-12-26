@@ -390,6 +390,58 @@ describe('StepEnterOpinion', () => {
       expect(field('Upper')).toHaveAccessibleDescription(RULE);
     });
 
+    it('waits for the field to be left when one fault becomes another', async () => {
+      const user = userEvent.setup();
+      render(<StepEnterOpinion />);
+      const upper = field('Upper');
+      await retype(user, 'Upper', '7o');
+      await user.tab();
+      expect(alerts()).toEqual([NOT_A_NUMBER]);
+
+      await user.type(upper, '{Backspace}');
+
+      expect(upper).toHaveValue('7');
+      expect(alerts()).toEqual([]);
+      expect(upper).toHaveAttribute('aria-invalid', 'false');
+      await user.tab();
+      expect(alerts()).toEqual([RULE]);
+      expect(upper).toHaveAttribute('aria-invalid', 'true');
+    });
+
+    it('takes the mark off a bound when the peak is put right', async () => {
+      const user = userEvent.setup();
+      render(<StepEnterOpinion />);
+      const lower = field('Lower');
+      await retype(user, 'Lower', '60');
+      await user.tab();
+      expect(lower).toHaveAttribute('aria-invalid', 'true');
+
+      await retype(user, 'Peak', '65');
+
+      expect(lower).toHaveAttribute('aria-invalid', 'false');
+      expect(alerts()).toEqual([]);
+    });
+
+    it('asks about a text that a Czech page read as a number', async () => {
+      await act(() => i18n.changeLanguage('cs'));
+      const user = userEvent.setup();
+      render(<StepEnterOpinion />);
+      const lower = screen.getByRole('textbox', { name: /^Dolní/ });
+      await user.clear(lower);
+      await user.type(lower, '1,234,5');
+      await user.tab();
+      expect(alerts()).toEqual(['Tohle není číslo. Zadejte ho například jako 12.5.']);
+      await user.clear(lower);
+      await user.type(lower, '1,234');
+      await user.tab();
+      expect(alerts()).toEqual([]);
+
+      await act(() => i18n.changeLanguage('en'));
+
+      expect(alerts()).toEqual([THOUSANDS]);
+      expect(lower).toHaveAttribute('aria-invalid', 'true');
+    });
+
     it('judges a told text anew in the other language', async () => {
       const user = userEvent.setup();
       render(<StepEnterOpinion />);
