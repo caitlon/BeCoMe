@@ -63,6 +63,17 @@ describe('PasswordInput', () => {
     expect(screen.getByText('Password too short')).toBeInTheDocument()
   })
 
+  it('puts the icon of an error beside the eye and keeps the text clear of both', () => {
+    const { container } = render(
+      <PasswordInput label="Password" name="password" error={{ type: 'required', message: 'Required' }} />
+    )
+
+    const icon = container.querySelector('.pointer-events-none')
+    expect(icon).toHaveClass('right-10')
+    expect(screen.getByLabelText('Password')).toHaveClass('pr-16')
+    expect(screen.getByLabelText('Password')).not.toHaveClass('pr-10')
+  })
+
   it('generates id when neither id nor name provided', () => {
     render(<PasswordInput label="Password" />)
 

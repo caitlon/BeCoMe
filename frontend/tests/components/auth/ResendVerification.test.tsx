@@ -123,16 +123,15 @@ describe('ResendVerification', () => {
     });
   });
 
-  it('shows an error message when the resend request fails', async () => {
+  it('shows an error message with its icon when the resend request fails', async () => {
     const user = userEvent.setup();
     mockResendVerification.mockRejectedValueOnce(new Error('boom'));
     render(<ResendVerification email="user@example.com" password="CorrectHorse123!" />);
 
     await user.click(getButton());
 
-    await waitFor(() => {
-      expect(screen.getByRole('alert')).toBeInTheDocument();
-    });
+    const alert = await screen.findByRole('alert');
+    expect(alert.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
   });
 
   it('allows retrying after a failure', async () => {
