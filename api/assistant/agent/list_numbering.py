@@ -18,7 +18,7 @@ only numbers the reader can skip wrongly are 1, a repeat, a number equal to its 
 a number that continues a chain.
 
 The entry is :func:`break_ranges`. :func:`inline_ranges` gives the paragraphs and headings of the
-same reading, and :func:`block_ranges` its other blocks. :func:`definition_labels` and
+same reading, and :func:`block_ranges` its blocks of a kind. :func:`definition_labels` and
 :func:`may_read_otherwise` say where a reading of links is in doubt.
 """
 
@@ -511,22 +511,17 @@ def _joins_above(
 def _joined_lines(tokens: list[Token], page: _Page) -> set[int]:
     """Find the lines the panel shows as the continuation of a paragraph that the parser ends.
 
-    CommonMark lets a paragraph run on over lazy lines, and the panel's parser does it in two
-    places where markdown-it starts a block instead: a line indented by four spaces or a tab
-    right after a link reference definition (it is no code there), a paragraph right under a
-    definition that ends a quote or an item, and a paragraph or an indented line right under a
-    paragraph held in a quote or an item (the quote ends at an indented line here). A line that
-    opens a container (``- B`` under the nested list of ``- A``) continues nothing. The lines
-    after such a line, up to the next blank one, are part of the same paragraph, so no
-    list item or title that starts on them is one. A line whose prefix the parsers measure
-    differently is left to the text as well, with the lines after it: indentation that mixes tabs
-    and spaces, and a quote marker after four columns of indentation or a tab, which markdown-it
-    takes for the continuation of a quote and micromark for code.
+    CommonMark lets a paragraph run on over lazy lines, and the panel's parser does it in two places
+    where markdown-it starts a block instead: right after a link reference definition, and right
+    under a paragraph held in a quote or an item (see :func:`_joins_above`). A line that opens a
+    container continues nothing. The lines after such a line, up to the next blank one, are part of
+    the same paragraph, so no list item or title starts on them. A line whose prefix the parsers
+    measure differently is left to the text as well (see ``_MISREAD_PREFIX``).
 
     :param tokens: The block tokens of the answer (see :func:`break_ranges`).
     :param page: The lines of the answer (see :class:`_Page`).
-    :return: The lines (from 0) that are text of an earlier paragraph, or that no list item or
-        title may start on.
+    :return: The lines (from 0) that are text of an earlier paragraph, or that no list item or title
+        may start on.
     """
     joined = _misread_runs(page.lines)
     ends = _container_ends(tokens)
@@ -666,49 +661,21 @@ def _refused(item: Token, line: int, lines: list[str], interrupting: set[int]) -
 class _ListReader:
     """The state of one pass over the block tokens of an answer, read for its list items.
 
-    The panel numbers the items of an ordered list itself, from the number its first item is
-    written with, so the number an item is written with is never shown, except the first. A later
-    item is numbering when its number is 1, or equals the number the panel shows there (the
-    list's first number plus the item's index), or repeats the number of the item before it; any
-    other number (``42.`` as the third item) is checked, so that a number the panel never shows
-    as a count can only be skipped where it equals its place. The first item of an ordered list
-    has a number (``1.``, ``3.``) the panel shows, and it is numbering when the number is 1, or
-    equals or follows the last number of an earlier list in the same chain that was numbering
-    (the numbering of a list that goes on after a paragraph or a nested list: a list that opens
-    at 3 after two items is the third item); any other opening number (a year, a total, a list
-    that opens at 0, 3 or 5 by itself) is data and is checked, and the list it opens does not
-    advance the chain, so that a number the check reports never makes the next one numbering. A
-    chain is one place in the nesting: the number of block quotes around a list and the number of
-    list items around it; ``.`` and ``)`` lists share one. The last number of a list the panel
-    shows is its first number plus its items less one.
+    Which item is numbering is in ``docs/assistant.md``, "How citations and numbers are checked": a
+    later item by its place (see :meth:`_numbering`), a first one when it is 1 or goes on from the
+    last numbering list in the same chain (see :meth:`_count_before`). A chain is one place in the
+    nesting, the number of quotes and of items around a list. A list whose opening is reported does
+    not advance its chain, and neither does one that a joined line follows, because the panel may
+    read more items in it than the parser used here.
 
-    So a number is skipped only where it is 1, continues a chain, repeats the number before it, or
-    is its place counted from the first number of its list, and that first number is itself checked
-    unless it is 1 or continues a chain: a list that opens at 2024 has its 2024 checked, and the
-    2025 and 2026 after it, which the panel shows as its second and third items, are skipped.
+    Two lists that only blank lines or only definitions part may be one for the panel (see
+    :meth:`_goes_on_across`), so the items of the second are then later items of the first.
 
-    A list that a joined line follows sets no count, because the panel may read items in the lines
-    after it that the parser used here takes for text. Nor does a list go on from an earlier one
-    when a line in or after that one may be of a definition that goes on over the next lines: the
-    two parsers may then end the earlier list in different places, so the first number of the later
-    one is checked unless it is 1.
-
-    A list that is followed by a list with the same closing mark, with only blank lines or only
-    link reference definitions between them, is one list for the panel when the second starts
-    with an item the panel can start there, and two for markdown-it. They are joined, so that the
-    items of the second are later items of the first. A definition joins them only under a
-    paragraph or another definition, which it cannot interrupt; under a heading, a fence or code,
-    and after a blank line, it ends the first list.
-
-    An item that cannot start where the panel reads it, as :func:`_interrupting_lines` says, is text
-    there: the list it opens is no list, and nothing on its line after it is one either. The list
-    right after such a list is held to the same rule when the first has an indented line, which may
-    be code for the panel, and an item that is empty or does not start at 1 cannot start after code.
-    The text of a refused item is a paragraph, which the lines under it join up to the next blank
-    line, and what the parser puts in the refused list's items after that is text too, so no item or
-    title that starts on one of those lines is read either (the panel shows them as text of that
-    paragraph, which the parser used here does not know). More numbers are read as text than the
-    panel shows in a few odd shapes, and that is the safe way to be wrong.
+    An item that cannot start where the panel reads it (see :func:`_interrupting_lines`) is text
+    there: its list is no list, its text is a paragraph that the lines under it join, and nothing on
+    those lines is an item or a title (see :meth:`_cut_list`). The list right after it is held to
+    the same rule when the first has an indented line, which may be code for the panel. More numbers
+    are read as text than the panel shows in a few odd shapes, and that is the safe way to be wrong.
 
     A list whose first marker starts a dotted date (``1. 5. 2027``) is left whole for the date step
     and sets no count.
@@ -1061,28 +1028,21 @@ def _number_at_start(text: str, heading: bool) -> re.Match[str] | None:
 def _title_number(block: _TitleBlock) -> tuple[int, str, int] | None:
     """Read the number a title starts with.
 
-    A model numbers its sections in the text: ``**1. Title**``, ``**1.** Title``, ``## 1. Intro``.
-    The panel shows such a number as written, but it is a title's number, not a quantity, so it
-    is numbering under the rule lists have, on a chain of its own (see :func:`break_ranges`).
     The number is the first text of the block, inside emphasis that the parser really opens and
-    closes (``**1. Title**``, ``**1.** Title``, ``***1.*** Title``, ``_**1. Title**_``), or bare at
-    the start of a heading's text, followed by more text. An emphasis that never closes
-    (``**1. Million``) or that cannot open (``__1. foo__bar``) is literal text, a heading that
-    holds only ``1.`` has no title in it (nor ``**1.**`` alone, nor ``**1.**-5``, where no blank
-    follows the emphasis, nor ``**1.*** Title``, where a mark is left over, nor a number whose
-    text starts on the next line, as after a hard break or a backslash at the end of the line),
-    and a bare ``1. Title`` in a paragraph opens a list instead. A line that ends in a backslash
-    and a blank (``**1.** \\ ``) is over-checked the same way: micromark reads that backslash as
-    text, so the panel shows text after the number, and the number is left checked, the safe
-    direction. The text after the number is read as the block holds it, with the marks of the
-    emphasis that closes right after the number taken off, not as the parser trims the line,
-    because the panel shows what stands there: a no-break space after ``1.`` makes it part of a
-    word. A heading may also start with the number of a section below the first level, before a
+    closes (``**1. Title**``, ``**1.** Title``, ``_**1. Title**_``) or bare at the start of a
+    heading, and followed by more text on its line. So these have none: ``**1. Million``, which
+    never closes, ``# 1.`` and ``**1.**`` alone, ``**1.**-5`` with no blank after the emphasis, and
+    ``**1.*** Title`` with a mark left over. A bare ``1. Title`` in a paragraph opens a list
+    instead. A heading may also start with the number of a section below the first level, before a
     word (``### 1.2 Peak``).
 
+    The text after the number is read as the block holds it and not as the parser trims it, because
+    a no-break space after ``1.`` makes it part of a word for the panel. A backslash at the end of
+    the line counts as no text, which leaves the number checked, the safe direction.
+
     :param block: The paragraph or heading.
-    :return: How many characters of emphasis come before the number, the number as written, and
-        its length with the closing mark; None for no title number.
+    :return: How many characters of emphasis come before the number, the number as written, and its
+        length with the closing mark; None for no title number.
     """
     run = _emphasis_run(block.children)
     if run is None:
@@ -1284,64 +1244,28 @@ def break_ranges(
 ) -> list[tuple[int, int]]:
     """Find what takes the list markers and title numbers of a text out of the way of the scan.
 
-    The number check reads numbers in an answer that a chat
-    panel shows, and a number the panel shows as list numbering is no quantity: an item after the
-    first of an ordered list, the opening number of a list that goes on from an earlier one, a
-    title's number such as ``**1. Method**``. The module reads the answer with markdown-it, which
-    follows CommonMark as the panel's parser (micromark) does, and says which characters are such
-    numbers; the caller turns each range into a line break, so that nothing around it joins it
-    into a date or an ordinal.
+    A marker that is numbering (see :class:`_ListReader`) and the blanks after it are one range. Of
+    one that is not, only the blanks after it are, so the number stays and is checked. The caller
+    turns each range into a line break: the number is then neither a date nor an ordinal with what
+    follows it, and the item's text never joins what comes before the marker (``2. 1. kroku`` is not
+    ``2. kroku``).
 
-    A marker that is numbering and the spaces and tabs after it are one range. A marker that is
-    not numbering stays as written, its digits and its closing mark, and only the spaces and tabs
-    after it are a range. Each range becomes one line break. Either way the marker ends up apart
-    from the item's text, which the panel shows apart from it: the number is neither a date nor an
-    ordinal with what follows it, and the item's text never joins what comes before the marker,
-    which a removed marker would let it do (``2. 1. kroku`` is not ``2. kroku``).
+    The parser says which lines start an item and of what kind, and which start a paragraph or a
+    heading. The markers of a line are found by walking it: the indentation and the ``>`` of quotes,
+    then a marker for each item that starts there (``1. 2. x`` is two), then the marks of a heading
+    and the title's number. What the walk does not find as the parser reported it ends the walk of
+    its line, and so does a tab after a marker that is not the first on its line, because the
+    parsers count its columns differently. So a doubt leaves a number checked.
 
-    The parser says which lines start a list item and of what kind, left to right, and which
-    start a paragraph or heading; the markers of a line are then found by walking it: the
-    indentation and the ``>`` of block quotes, then a bullet or an ordered marker, again for each
-    item that starts on the line (``1. 2. x`` is two items), then the marks of a heading and the
-    title's number. A marker the walk does not find as the parser reported it (another kind,
-    another number or closing mark) ends the walk of its line, and it and what follows it on the
-    line are not read as numbering, so a doubt leaves a number checked. So does a tab after a
-    marker that is not the first on its line: the parsers count the columns of a tab inside the
-    prefix of a quote or an item differently, so one may take what follows for code, and the
-    paragraph the lines after it join.
+    A title number is numbering by the same kind of rule on one chain for the whole answer (see
+    :func:`_title_number` and :meth:`_MarkerReader._goes_on`). Only a title that counted moves the
+    chain, and a block too long to be read for a title ends it. From the first line that may start
+    an HTML block to the end of the answer nothing is numbering (see :func:`_unsure_line`).
 
-    A number is numbering where the panel shows list numbering (see :class:`_ListReader`), and a
-    title number is numbering by the same kind of rule on a chain of its own: it is 1, or equals
-    or is one more than the number of the last title that counted (see :func:`_title_number`). The
-    number of a section in a heading (``1.2``) goes on from the last one on any of its levels.
-    Only a title that counted moves the chain, so a number the check reports
-    (``**7.** Million``) never makes the next one numbering, and neither does a number kept
-    whole because a dotted date starts at it (``## 1. 2. 2027``), which is left for the check
-    like any other. There is one title chain for the whole answer: headings and bold titles
-    share it, whatever they sit in, and the list chains never mix with it. A block too long to
-    be read for a title ends it. A list chain is keyed by the number of quotes and of items
-    around a list, not by the item it sits in, so lists in two items of the same depth share
-    one. Both are design choices: what a shared chain can wrongly skip is a number equal to the
-    last one or one more.
-
-    From the first line that may start an HTML block (``<`` and a letter, ``/``, ``!`` or ``?``,
-    after the quote and list marks) to the end of the answer, nothing is numbering. The two
-    parsers disagree on where such a block ends and on what it swallows under a list item, in
-    more shapes than are worth a rule each, so the numbers after it are checked, which costs a
-    warning in a rare answer and never a skipped number.
-
-    A number the parser reads as text is no marker: a line joined to the paragraph before it
-    (``The total is`` and ``3. Million`` on the next line), ``(3)``, a full-width digit, a number
-    in code or in an HTML block, and a bold or heading number that no title rule counts. A list
-    nested deeper than the parser's limit is text as well.
-
-    The lines are the ones the parser reads, with the bracket of a ``[n]:`` line escaped; the
-    escape comes after every marker, so the positions are the answer's.
-
-    The text is encoded first, so that a split surrogate pair (two lone surrogates in a Python
-    string) raises :class:`UnicodeEncodeError` wherever it stands, as the parser raises on it in a
-    link destination: the inline parse reaches only some of the blocks, and the answer is then
-    unreadable in every shape.
+    The lines are the ones the parser reads, with the bracket of a ``[n]:`` line escaped; the escape
+    comes after every marker, so the positions are the answer's. The text is encoded first, so that
+    a lone surrogate raises :class:`UnicodeEncodeError` wherever it stands, and not only in a block
+    that the inline parse reaches.
 
     :param text: The answer, with the invisible characters already removed.
     :param ordinal: The pattern of a Czech ordinal. A number the check reads that opens a list and

@@ -376,7 +376,10 @@ their own lines, so later runs are not comparable with it.
 
 The number check has limits. It sees the numbers but not what they belong to, so a real number
 attached to the wrong quantity passes. Numbers written as words are not checked, and neither is a
-number written inside a bare URL.
+number written inside a bare URL. While the sources are shown, a bracket of whole numbers is read as
+a citation, so the numbers of `[6, 8, 11]` are not checked as values. A source named outside square
+brackets, `(Source 3)`, or in the full-width form with a dagger, `【1†source】`, is no citation for the
+check.
 
 The panel shows only the text of a link and nothing of an image, and the check reads them the same
 way. The brackets and the target of a link are taken out, with a title if it has one, and so is a
@@ -411,6 +414,15 @@ backslash with a space are such a space, so `$40\,000$` is 40 000. `{,}` is a co
 has the values that a plain one gives it, so `$6{,}45$` is 6.45, and `$40{,}000$` passes when the
 data holds 40 000 or, as `40,000` does, 40. A `\,` before other digits is a comma too, as the panel
 shows it. The warning names such a number with a plain space or comma.
+
+A number is read every way it can be, and one reading with all its numbers supported is enough.
+`14,19` is 14.19 or the list 14 and 19, `1,234` is 1234 or 1 and 234, `1.234` is 1.234 or 1234, and
+`100 200 300` is one number or three. `12.345.678` is only 12345678, and `1.422,7` is one number with
+a dot for the thousands and a decimal comma. A group of three digits that starts with 0 is a group
+of thousands and never a number of a list, so `5 000` is 5000 alone. `5,000` still passes when the
+data holds 5, because a comma before three digits may be a decimal comma. A number that fits no
+reading, such as `1,000,5` or `0.000.000`, is reported even when the data holds the same text. A
+percentage is compared as written, so 0.2 in the data does not support `20 %`.
 
 A mark of size right after a number belongs to it: `k` and `tis.` for thousands, `M`, `mil.`, `mio`,
 `mln` and `mn` for millions, `bn`, `mld.` and `mrd` for billions (`_SIZES`). The data supports
@@ -523,7 +535,9 @@ quotes and lists that the two parsers may end in different places, and from a qu
 columns in on the line after a quoted one, which the panel may read as code. The cost is a warning
 about a number that is shown as a reference, in code for example. A reference to a character that
 changes the direction of text is read both ways too, because the browser may draw the digits around
-it as one number or in another order.
+it as one number or in another order. A few made-up shapes are left where the panel shows a
+reference as written and the check reads it decoded alone, such as a tag alone on a line inside a
+list item. No stored answer holds one.
 
 The check reads the structure of the answer with markdown-it, and the panel reads it with micromark.
 Both follow CommonMark, but a few odd shapes read differently. Where only micromark opens a list or
