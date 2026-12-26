@@ -49,6 +49,8 @@
     "older": "Starší zprávy se k novým otázkám už neposílají."
   },
   "message": {
+    "you": "Vy",
+    "ready": "Odpověď je hotová",
     "sources": "Zdroje",
     "localCopy": "Místní kopie",
     "localHint": "Z diplomové práce a článků, které nemají veřejnou stránku.",

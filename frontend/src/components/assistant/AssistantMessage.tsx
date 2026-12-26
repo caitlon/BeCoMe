@@ -236,6 +236,7 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce, 
 
   return (
     <div className="text-sm">
+      <span className="sr-only">{t("panel.title")}: </span>
       {hasText && (
         // schema.org microdata that tells software an AI wrote the text. The link stays outside the
         // text's element, whose last child draws the streaming cursor.
@@ -286,18 +287,24 @@ function AssistantAnswer({ message, onRetry, notFound, projectScoped, announce, 
   );
 }
 
+function UserQuestion({ content }: { readonly content: string }) {
+  const { t } = useTranslation("assistant");
+
+  return (
+    <div className="ml-auto max-w-[80%] whitespace-pre-wrap rounded-xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">
+      <span className="sr-only">{t("message.you")}: </span>
+      {content}
+    </div>
+  );
+}
+
 /**
- * One turn of the conversation. The user's text is never read as markdown. Memoised:
+ * One turn of the conversation, with its author named for a screen reader: to the eye the side
+ * and the colour tell the two apart. The user's text is never read as markdown. Memoised:
  * react-markdown reparses an answer on every render, and during a stream the feed
  * renders on every token, so a settled message must not follow it.
  */
 export const AssistantMessage = memo(function AssistantMessage(props: AssistantMessageProps) {
-  if (props.message.role === "user") {
-    return (
-      <div className="ml-auto max-w-[80%] whitespace-pre-wrap rounded-xl rounded-br-sm bg-primary px-3 py-2 text-sm text-primary-foreground">
-        {props.message.content}
-      </div>
-    );
-  }
+  if (props.message.role === "user") return <UserQuestion content={props.message.content} />;
   return <AssistantAnswer {...props} />;
 });

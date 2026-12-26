@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
@@ -105,7 +105,7 @@ describe('AssistantPanel with the chat hook', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
-    await waitFor(() => expect(screen.getByText('Stopped')).toBeInTheDocument());
+    await waitFor(() => expect(within(screen.getByRole('log')).getByText('Stopped')).toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Send' })).toBeInTheDocument();
   });
 });
