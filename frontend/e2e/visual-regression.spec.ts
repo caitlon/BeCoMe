@@ -223,7 +223,7 @@ const lightTest = createThemeTest('light');
 lightTest.describe('Visual Regression: Mobile', () => {
   lightTest.use({ viewport: { width: 430, height: 932 } });
 
-  lightTest('project results: triangle legend on a narrow screen', async ({ page }) => {
+  lightTest('project results: triangle chart on a narrow screen', async ({ page }) => {
     const email = `vr-tri-mobile-${uniqueId()}@test.com`;
     await registerUser(page, email, 'VR', 'Mobile');
     await createProjectWithOpinion(page, { resultsInView: false });
@@ -237,7 +237,7 @@ lightTest.describe('Visual Regression: Mobile', () => {
     await expect(triangleTab).toHaveAttribute('aria-selected', 'true');
 
     // Shoot the Visualization card rather than the viewport, so the shot does not
-    // depend on the scroll position. It holds the legend row and the checkbox.
+    // depend on the scroll position. It holds the chart and the checkbox.
     const panel = page.getByRole('tabpanel', { name: /triangle/i });
     await expect(panel.getByRole('checkbox')).toBeVisible();
     const card = panel.locator('xpath=ancestor::div[contains(@class, "rounded-lg")][1]');
