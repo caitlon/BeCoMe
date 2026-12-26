@@ -276,8 +276,9 @@ The three calls that send a localised email, `register`, `resendVerification` an
 - **Audit.** `e2e/wcag-audit.spec.ts` runs axe-core with the WCAG 2.0 and 2.1 A and AA tags. It
   covers the landing, about, docs, FAQ, privacy, terms, case studies, case study, login, register and
   404 pages, the landing and login pages in the dark theme, and the projects, onboarding and
-  profile pages of a signed-in user. `e2e/wcag-audit-headings.spec.ts` checks that no page skips a
-  heading level, which those tags do not cover.
+  profile pages of a signed-in user. `e2e/wcag-audit-headings.spec.ts` looks for skipped
+  heading levels, which those tags do not cover, on the public pages, the profile, an example project
+  with a result and the empty projects page.
 
 ## Layout
 

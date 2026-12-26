@@ -6,9 +6,11 @@ import { mockProject } from './project-app';
 
 // `heading-order` is a best-practice rule of axe, so the WCAG tags of the other audits leave it out.
 // Each test looks for the headings of its state first, so that an empty or a failed page cannot pass.
-async function expectHeadingsInOrder(page: Page, shown: ReadonlyArray<string | RegExp>) {
+// Its level is looked at too: axe compares a heading with the one before it, so a third level that
+// follows another part's second one passes.
+async function expectHeadingsInOrder(page: Page, level: number, shown: ReadonlyArray<string | RegExp>) {
   for (const name of shown) {
-    await expect(page.getByRole('heading', { name })).toBeVisible();
+    await expect(page.getByRole('heading', { level, name })).toBeVisible();
   }
   const { violations } = await new AxeBuilder({ page }).withRules(['heading-order']).analyze();
   expect(violations).toEqual([]);
@@ -30,13 +32,14 @@ test.describe('Heading order: public pages', () => {
     { path: '/case-study/budget', title: 'COVID-19 Budget Support' },
     { path: '/login', title: 'Welcome Back' },
     { path: '/register', title: 'Create Account' },
+    { path: '/forgot-password', title: 'Reset your password' },
     { path: '/nonexistent-route', title: '404' },
   ]) {
     test(path, async ({ page }) => {
       await page.goto(path);
       await page.waitForLoadState('networkidle');
 
-      await expectHeadingsInOrder(page, [title]);
+      await expectHeadingsInOrder(page, 1, [title]);
     });
   }
 });
@@ -67,9 +70,8 @@ test.describe('Heading order: signed-in pages', () => {
     await page.getByRole('button', { name: 'Supporting calculations' }).click();
     await expect(page.getByRole('rowheader', { name: /Grace Expert/ })).toBeVisible();
 
-    await expectHeadingsInOrder(page, [
-      'This is an example project', 'Your Opinion', 'Other Opinions', /Best Compromise/, 'Agreement verdict',
-      /Arithmetic Mean/, /Median/, 'Visualization',
+    await expectHeadingsInOrder(page, 2, [
+      'This is an example project', 'Your Opinion', 'Other Opinions', /Best Compromise/, 'Visualization',
     ]);
   });
 
@@ -85,7 +87,7 @@ test.describe('Heading order: signed-in pages', () => {
       await page.goto('/projects');
       await page.getByRole('tab', { name: tab }).click();
 
-      await expectHeadingsInOrder(page, [title]);
+      await expectHeadingsInOrder(page, 2, [title]);
     });
   }
 
@@ -94,7 +96,7 @@ test.describe('Heading order: signed-in pages', () => {
 
     await page.goto('/profile');
 
-    await expectHeadingsInOrder(page, [
+    await expectHeadingsInOrder(page, 2, [
       'Edit Profile', 'Change Password', 'Download Your Data', 'Danger Zone',
     ]);
   });

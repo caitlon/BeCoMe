@@ -34,6 +34,17 @@ describe('CaseStudy - Budget', () => {
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument();
   });
 
+  it('titles every card with a heading of level 2', () => {
+    render(<CaseStudy />);
+
+    const titles = within(screen.getByRole('main'))
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent?.trim());
+    expect(titles).toEqual(expect.arrayContaining([
+      'Question', 'Context', 'Expert Opinions', 'Results', 'Interpretation', 'Opinion Distribution',
+    ]));
+  });
+
   it('shows "Create Account" linking to /register in the call to action', () => {
     render(<CaseStudy />);
 
