@@ -60,10 +60,10 @@ export function scrubEvent(event: ErrorEvent, hint: EventHint = {}): ErrorEvent 
     const message = error.value ?? "";
     error.value = reportText(message, hint.originalException);
     // Chromium writes the message into the stack, and the SDK takes a line of it for a frame when it
-    // looks like one. The file of such a frame stands in the message.
+    // looks like one. So after such a message only the files of this site count as frames.
     if (message.includes("\n") && error.stacktrace?.frames) {
       error.stacktrace.frames = error.stacktrace.frames.filter(
-        ({ filename }) => filename && !message.includes(filename),
+        ({ filename }) => filename?.startsWith(window.location.origin) && !message.includes(filename),
       );
     }
   }

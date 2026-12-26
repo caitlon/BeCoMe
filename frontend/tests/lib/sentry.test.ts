@@ -295,15 +295,30 @@ describe('what the SDK sends', () => {
   });
 
   it('carries no line of a message as a frame of the stack', async () => {
-    const failure = new Error('bad row\nJana Novak https://a.example/jana-novak.js:1:2\n    at JanaNovak (x.js:1:1)');
+    // GIVEN the stack as Chromium writes it, with the message at its top
+    const page = `${window.location.origin}/assets/page.js`;
+    const failure = new Error('bad row');
+    failure.message = [
+      'bad row',
+      'Jana Novak https://a.example/jana-novak.js:1:2',
+      '    at JanaNovak (x.js:1:1)',
+      '    at JanaNovak (data:jana,novak)',
+      '    at safari-extension JanaNovak (https://jana.example/novak.js:1:1)',
+      `    at JanaNovak (${window.location.origin}/jana-novak.js:1:1)`,
+    ].join('\n');
+    failure.stack = `Error: ${failure.message}\n    at save (${page}:10:5)`;
     const sent = startSdk();
 
+    // WHEN
     Sentry.captureException(failure);
     await Sentry.flush();
 
-    const event = sentEvent(sent);
-    expect(event).not.toMatch(/jana|novak/i);
-    expect(event).toContain('"in_app":true');
+    // THEN
+    const { exception } = JSON.parse(sentEvent(sent).split('\n')[2]) as ErrorEvent;
+    expect(sentEvent(sent)).not.toMatch(/jana|novak/i);
+    expect(exception?.values?.[0].stacktrace?.frames).toEqual([
+      expect.objectContaining({ function: 'save', filename: page, lineno: 10 }),
+    ]);
   });
 
   it('carries the known texts alone of a cause and of a group', async () => {
