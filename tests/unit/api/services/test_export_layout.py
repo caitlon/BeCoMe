@@ -192,7 +192,8 @@ class TestConfidenceBar:
         drawing = row._cellvalues[0][1]
         track, *fill = drawing.contents
 
-        # THEN the filled rectangle covers exactly that share of the track
+        # THEN the track is an outline, and the filled rectangle covers exactly that share of it
+        assert track.fillColor is None and track.strokeColor is not None
         drawn = fill[0].width if fill else 0.0
         assert drawn == pytest.approx(track.width * expected_share)
 

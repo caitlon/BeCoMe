@@ -37,6 +37,10 @@ for (const theme of ['light', 'dark'] as const) {
       await page.setViewportSize({ width: 390, height: 844 });
       await show(PANELS.spread);
 
+      const bar = page.getByRole('progressbar');
+      expect(await contrastWithin(bar, 'borderTopColor'), 'track of the agreement').toBeGreaterThanOrEqual(3);
+      expect(await contrastAround(bar.locator('div'), 'backgroundColor'), 'bar of the agreement').toBeGreaterThanOrEqual(3);
+
       for (const name of CHARTS) {
         const panel = await openChart(page, name);
         if (name === 'Triangle') await panel.getByRole('checkbox').click();

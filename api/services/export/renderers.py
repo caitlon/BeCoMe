@@ -534,7 +534,9 @@ class PdfResultRenderer(ResultRenderer):
         share = min(data.max_error / span, 1.0) if span else 0.0
 
         drawing = Drawing(width, 8)
-        drawing.add(Rect(0, 2, width, 4, fillColor=self._palette.grid, strokeColor=None))
+        # Hollow, so that the fill is seen against the page: a grey track is too close to it
+        outline = self._palette.subtitle
+        drawing.add(Rect(0, 2, width, 4, fillColor=None, strokeColor=outline, strokeWidth=0.5))
         if share > 0:
             drawing.add(Rect(0, 2, width * share, 4, fillColor=fill, strokeColor=None))
 

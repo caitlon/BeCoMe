@@ -222,12 +222,13 @@ class TestPaletteContrast:
             ("foreground", 1.0),
             ("subtitle", _DOT_OPACITY),
             ("primary", _DOT_OPACITY),
+            ("agreement_high", 1.0),
+            ("agreement_moderate", 1.0),
+            ("agreement_low", 1.0),
         ],
     )
-    def test_a_chart_mark_stands_out_from_the_page(
-        self, theme: ReportTheme, field: str, opacity: float
-    ):
-        """Each line and dot reaches 3:1 on the page, the translucent dots included."""
+    def test_a_mark_stands_out_from_the_page(self, theme: ReportTheme, field: str, opacity: float):
+        """Each line, dot and bar reaches 3:1 on the page, the translucent dots included."""
         # GIVEN the palette of one theme
         palette = get_palette(theme)
 
