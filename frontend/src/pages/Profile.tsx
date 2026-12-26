@@ -18,20 +18,31 @@ import { AssistantProfileSlot } from "@/components/assistant";
 import { DeleteAccountDialog } from "@/components/modals/DeleteAccountDialog";
 import { DeleteConfirmModal } from "@/components/modals/DeleteConfirmModal";
 import {
+  Form,
   FormField,
+  FormProblem,
   PasswordInput,
+  RequiredNote,
   SubmitButton,
+  useRefusal,
   ValidationChecklist,
 } from "@/components/forms";
 import { useAuth } from "@/contexts/AuthContext";
 import { api } from "@/lib/api";
 import { isCurrentPasswordIncorrect } from "@/lib/errors";
+import { describeError } from "@/lib/errorMessages";
 import { downloadJson } from "@/lib/download";
 import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { usePasswordChecklist } from "@/hooks/usePasswordChecklist";
-import { buildPasswordSchema, NAME_REGEX, requireMatchingPasswords } from "@/lib/validation";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
+import {
+  buildPasswordSchema,
+  NAME_REGEX,
+  rejudgeConfirmation,
+  requireMatchingPasswords,
+} from "@/lib/validation";
 import { fullName, initials } from "@/lib/names";
 
 interface ProfileFormData {
@@ -56,8 +67,6 @@ const Profile = () => {
   const navigate = useNavigate();
 
   // Profile form
-  const [isSavingProfile, setIsSavingProfile] = useState(false);
-
   const profileSchema = useMemo(
     () =>
       z.object({
@@ -79,15 +88,18 @@ const Profile = () => {
   const profileForm = useForm<ProfileFormData>({
     resolver: zodResolver(profileSchema),
     mode: "onTouched",
+    shouldFocusError: false,
     defaultValues: {
       firstName: user?.first_name ?? "",
       lastName: user?.last_name ?? "",
     },
   });
 
-  // Password form
-  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const profileRefusal = useRefusal((error) =>
+    describeError(error, tCommon, t("toast.updateFailed"))
+  );
 
+  // Password form
   const passwordSchema = useMemo(
     () =>
       requireMatchingPasswords(
@@ -105,8 +117,13 @@ const Profile = () => {
   const passwordForm = useForm<PasswordFormData>({
     resolver: zodResolver(passwordSchema),
     mode: "onTouched",
+    shouldFocusError: false,
     defaultValues: { currentPassword: "", newPassword: "", confirmPassword: "" },
   });
+
+  const passwordRefusal = useRefusal((error) =>
+    describeError(error, tCommon, t("toast.passwordFailed"))
+  );
 
   const newPassword = useWatch({
     control: passwordForm.control,
@@ -177,59 +194,56 @@ const Profile = () => {
     }
   };
 
-  const handleSaveProfile = async (data: ProfileFormData) => {
-    setIsSavingProfile(true);
-    try {
-      const saved = await api.updateCurrentUser({
-        first_name: data.firstName,
-        last_name: data.lastName || undefined,
-      });
-      // Only what this form writes: the answer can be older than a photo changed meanwhile.
-      setCurrentUser({ id: saved.id, first_name: saved.first_name, last_name: saved.last_name });
-      // The page is not mounted anew, so the form has to be given what the server kept. A field
-      // edited since the save was pressed keeps the newer text.
-      const kept = { firstName: saved.first_name, lastName: saved.last_name ?? "" };
-      for (const field of ["firstName", "lastName"] as const) {
-        if (profileForm.getValues(field) === data[field]) {
-          profileForm.resetField(field, { defaultValue: kept[field] });
+  const { isLoading: isSavingProfile, run: saveProfile } = useSubmitOnce(
+    async (data: ProfileFormData) => {
+      try {
+        const saved = await api.updateCurrentUser({
+          first_name: data.firstName,
+          last_name: data.lastName || undefined,
+        });
+        // Only what this form writes: the answer can be older than a photo changed meanwhile.
+        setCurrentUser({ id: saved.id, first_name: saved.first_name, last_name: saved.last_name });
+        // The page is not mounted anew, so the form has to be given what the server kept. A field
+        // edited since the save was pressed keeps the newer text.
+        const kept = { firstName: saved.first_name, lastName: saved.last_name ?? "" };
+        for (const field of ["firstName", "lastName"] as const) {
+          if (profileForm.getValues(field) === data[field]) {
+            profileForm.resetField(field, { defaultValue: kept[field] });
+          }
+        }
+        toast({ title: t("toast.profileUpdated") });
+      } catch (error) {
+        profileRefusal.refuse(error);
+      }
+    }
+  );
+
+  const { isLoading: isChangingPassword, run: changePassword } = useSubmitOnce(
+    async (data: PasswordFormData) => {
+      try {
+        await api.changePassword({
+          current_password: data.currentPassword,
+          new_password: data.newPassword,
+        });
+        passwordForm.reset();
+        toast({
+          title: t("toast.passwordUpdated"),
+          description: t("toast.passwordUpdatedSignedOut"),
+        });
+        // The change revoked every session, this one included. Probing it now sends the
+        // user to sign in quietly, instead of on their next request with "Session expired".
+        await refreshUser();
+      } catch (error) {
+        // A wrong current password stands at its field, which a page that has gone cannot show.
+        if (passwordRefusal.tellIfGone(error)) return;
+        if (isCurrentPasswordIncorrect(error)) {
+          passwordForm.setError("currentPassword", { type: "server" });
+        } else {
+          passwordRefusal.refuse(error);
         }
       }
-      toast({ title: t("toast.profileUpdated") });
-    } catch (error) {
-      showError(error, t("toast.error"), t("toast.updateFailed"));
-    } finally {
-      setIsSavingProfile(false);
     }
-  };
-
-  const handleChangePassword = async (data: PasswordFormData) => {
-    setIsChangingPassword(true);
-    try {
-      await api.changePassword({
-        current_password: data.currentPassword,
-        new_password: data.newPassword,
-      });
-      passwordForm.reset();
-      toast({
-        title: t("toast.passwordUpdated"),
-        description: t("toast.passwordUpdatedSignedOut"),
-      });
-      // The change revoked every session, this one included. Probing it now sends the
-      // user to sign in quietly, instead of on their next request with "Session expired".
-      await refreshUser();
-    } catch (error) {
-      if (isCurrentPasswordIncorrect(error)) {
-        passwordForm.setError("currentPassword", {
-          type: "server",
-          message: t("changePassword.currentIncorrect"),
-        });
-        return;
-      }
-      showError(error, t("toast.error"), t("toast.passwordFailed"));
-    } finally {
-      setIsChangingPassword(false);
-    }
-  };
+  );
 
   const handleExportData = async () => {
     setIsExporting(true);
@@ -265,6 +279,12 @@ const Profile = () => {
       </PageShell>
     );
   }
+
+  const refusedPassword = passwordForm.formState.errors.currentPassword;
+  const currentPasswordError =
+    refusedPassword?.type === "server"
+      ? { ...refusedPassword, message: t("changePassword.currentIncorrect") }
+      : refusedPassword;
 
   return (
     <PageShell>
@@ -325,10 +345,10 @@ const Profile = () => {
                 )}
               </div>
             </div>
-            <h1 className="text-app-title">
+            <h1 className="text-app-title wrap-anywhere">
               {fullName(user.first_name, user.last_name)}
             </h1>
-            <p className="text-muted-foreground">{user.email}</p>
+            <p className="text-muted-foreground wrap-anywhere">{user.email}</p>
           </div>
 
           {/* Edit Profile */}
@@ -337,15 +357,20 @@ const Profile = () => {
               <CardTitle>{t("editProfile.title")}</CardTitle>
             </CardHeader>
             <CardContent>
-              <form
-                onSubmit={profileForm.handleSubmit(handleSaveProfile)}
+              <Form
+                state={profileForm.formState}
+                refusal={profileRefusal}
+                onSubmit={profileForm.handleSubmit(saveProfile)}
                 className="space-y-4"
               >
+                <RequiredNote />
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <FormField
-                    label={t("editProfile.firstName")}
+                    label={`${t("editProfile.firstName")} *`}
                     autoComplete="given-name"
                     error={profileForm.formState.errors.firstName}
+                    required
                     {...profileForm.register("firstName")}
                   />
                   <FormField
@@ -356,15 +381,16 @@ const Profile = () => {
                   />
                 </div>
 
+                <FormProblem />
+
                 <SubmitButton
                   className="w-full"
                   isLoading={isSavingProfile}
                   loadingText={t("editProfile.saving")}
-                  disabled={!profileForm.formState.isValid}
                 >
                   {t("editProfile.save")}
                 </SubmitButton>
-              </form>
+              </Form>
             </CardContent>
           </Card>
 
@@ -374,14 +400,17 @@ const Profile = () => {
               <CardTitle>{t("changePassword.title")}</CardTitle>
             </CardHeader>
             <CardContent>
-              <form
-                onSubmit={passwordForm.handleSubmit(handleChangePassword)}
+              <Form
+                state={passwordForm.formState}
+                refusal={passwordRefusal}
+                onSubmit={passwordForm.handleSubmit(changePassword)}
                 className="space-y-4"
               >
                 <PasswordInput
                   label={t("changePassword.currentPassword")}
                   autoComplete="current-password"
-                  error={passwordForm.formState.errors.currentPassword}
+                  error={currentPasswordError}
+                  required
                   {...passwordForm.register("currentPassword")}
                 />
 
@@ -391,7 +420,8 @@ const Profile = () => {
                     autoComplete="new-password"
                     error={passwordForm.formState.errors.newPassword}
                     aria-describedby={passwordChecklist.shown ? passwordChecklist.id : undefined}
-                    {...passwordForm.register("newPassword")}
+                    required
+                    {...passwordForm.register("newPassword", rejudgeConfirmation(passwordForm))}
                   />
                   <ValidationChecklist
                     id={passwordChecklist.id}
@@ -406,19 +436,20 @@ const Profile = () => {
                   type="password"
                   autoComplete="new-password"
                   error={passwordForm.formState.errors.confirmPassword}
-                  aria-required="true"
+                  required
                   {...passwordForm.register("confirmPassword")}
                 />
+
+                <FormProblem />
 
                 <SubmitButton
                   className="w-full"
                   isLoading={isChangingPassword}
                   loadingText={t("changePassword.updating")}
-                  disabled={!passwordForm.formState.isValid}
                 >
                   {t("changePassword.update")}
                 </SubmitButton>
-              </form>
+              </Form>
             </CardContent>
           </Card>
 

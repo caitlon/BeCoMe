@@ -22,17 +22,15 @@ const PROJECT = {
 };
 
 interface Session {
-  /** What differs in the signed-in person. */
-  readonly user?: Partial<Record<keyof typeof BUILT_APP_USER, string>>;
   /** Puts one project on the list, which is empty otherwise. */
   readonly withProject?: boolean;
 }
 
-export async function openSignedIn(page: Page, path: string, { user, withProject }: Session = {}) {
+export async function openSignedIn(page: Page, path: string, { withProject }: Session = {}) {
   // Registered first, so that every route below comes before it.
   await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { detail: 'Not mocked' } }));
   await mockSignIn(page);
-  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { ...BUILT_APP_USER, ...user } }));
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: BUILT_APP_USER }));
   if (withProject) await page.route('**/api/v1/projects?*', (route) => route.fulfill({ json: [PROJECT] }));
   await page.goto(path);
 }

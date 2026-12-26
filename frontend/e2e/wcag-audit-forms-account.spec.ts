@@ -16,6 +16,22 @@ const openDialog = async (page: Page, button: string) => {
 /** How to reach a form, what its empty press marks, and the field whose border is measured. */
 const FORMS = [
   {
+    name: 'name of the profile',
+    path: '/profile',
+    open: async (page: Page) => page.getByLabel('First Name').fill(''),
+    button: 'Save Changes',
+    fields: 'field',
+    marked: 'firstName',
+  },
+  {
+    name: 'password of the profile',
+    path: '/profile',
+    open: async () => {},
+    button: 'Update Password',
+    fields: '3 fields',
+    marked: 'currentPassword',
+  },
+  {
     name: 'new project',
     path: '/projects',
     open: async (page: Page) => {

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { mockApp, USER } from './assistant-app';
 import { mockProject } from './project-app';
 
 /** No page is wider than the screen it is shown on, down to 320 px. */
@@ -59,6 +60,12 @@ async function expectTermsButtonWhole(page: Page) {
 
 const NAME = 'Protipovodňová'.padEnd(60, 'ochrana');
 const DESCRIPTION = 'https://example.org/'.padEnd(90, 'report');
+const LONG_USER = {
+  ...USER,
+  first_name: 'M'.repeat(100),
+  last_name: 'M'.repeat(100),
+  email: `${'a'.repeat(64)}@${'b'.repeat(60)}.com`,
+};
 
 for (const viewport of WINDOWS) {
   for (const { language, results, team } of LANGUAGES) {
@@ -117,6 +124,14 @@ for (const viewport of WINDOWS) {
         await page.getByRole('tab', { name: results, exact: true }).click();
         await expect(page.getByText('(ΓΩMean)')).toBeVisible();
         await expectNoSideScroll(page, 'results');
+      });
+
+      test('a profile with a name and an address of one long word is not wider than the screen', async ({ page }) => {
+        await mockApp(page, (route) => route.abort());
+        await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: LONG_USER }));
+        await page.goto('/profile');
+        await expect(page.getByText(LONG_USER.email)).toBeVisible();
+        await expectNoSideScroll(page, 'profile');
       });
     });
   }
