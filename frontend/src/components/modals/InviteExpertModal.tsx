@@ -14,11 +14,15 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Form } from "@/components/forms/Form";
 import { FormField } from "@/components/forms/FormField";
+import { FormProblem } from "@/components/forms/FormProblem";
+import { RequiredNote } from "@/components/forms/RequiredNote";
 import { SubmitButton } from "@/components/forms/SubmitButton";
+import { useRefusal } from "@/components/forms/useRefusal";
 import { api } from "@/lib/api";
 import { buildEmailSchema, visibleEmailError } from "@/lib/validation";
-import { useErrorToast } from "@/hooks/use-error-toast";
+import { describeError } from "@/lib/errorMessages";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
 
 type InviteFormData = {
@@ -39,7 +43,8 @@ export function InviteExpertModal({
   projectName,
 }: InviteExpertModalProps) {
   const { t } = useTranslation("projects");
-  const showError = useErrorToast();
+  const { t: tCommon } = useTranslation();
+  const refusal = useRefusal((error) => describeError(error, tCommon, t("invite.errorMessage")));
   const [isSuccess, setIsSuccess] = useState(false);
 
   const inviteSchema = useMemo(
@@ -54,18 +59,16 @@ export function InviteExpertModal({
     [t]
   );
 
-  const {
-    register,
-    handleSubmit,
-    reset,
-    setFocus,
-    formState: { errors, isSubmitted },
-  } = useForm<InviteFormData>({
+  const { register, handleSubmit, reset, setFocus, formState } = useForm<InviteFormData>({
     resolver: zodResolver(inviteSchema),
     mode: "onTouched",
+    shouldFocusError: false,
   });
+  const { errors, isSubmitted } = formState;
 
   const handleClose = () => {
+    // The dialog stays mounted, and the answer to one opening is not the next one's.
+    refusal.clear();
     onOpenChange(false);
     setTimeout(() => {
       setIsSuccess(false);
@@ -78,7 +81,7 @@ export function InviteExpertModal({
       await api.inviteExpert(id, email);
       setIsSuccess(true);
     } catch (error) {
-      showError(error, t("invite.errorTitle"), t("invite.errorMessage"));
+      refusal.refuse(error);
     }
   });
 
@@ -137,12 +140,20 @@ export function InviteExpertModal({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <Form
+          state={formState}
+          refusal={refusal}
+          onSubmit={handleSubmit(onSubmit)}
+          className="space-y-4"
+        >
+          <RequiredNote />
+
           <FormField
             label={`${t("invite.email")} *`}
             type="email"
             placeholder={t("invite.emailPlaceholder")}
             error={visibleEmailError(errors.email, isSubmitted)}
+            required
             {...register("email")}
           />
 
@@ -150,6 +161,8 @@ export function InviteExpertModal({
             <Info className="icon-sm shrink-0 mt-0.5" />
             <p>{t("invite.info")}</p>
           </div>
+
+          <FormProblem />
 
           <div className="flex justify-end gap-3 pt-2">
             <Button type="button" variant="outline" onClick={handleClose} disabled={isLoading}>
@@ -159,7 +172,7 @@ export function InviteExpertModal({
               {t("invite.invite")}
             </SubmitButton>
           </div>
-        </form>
+        </Form>
       </DialogContent>
     </Dialog>
   );

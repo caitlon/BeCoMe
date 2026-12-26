@@ -243,7 +243,6 @@
     "creating": "Vytváření...",
     "dialogDescription": "Nastavte nový projekt s názvem, popisem a škálou",
     "successTitle": "Projekt vytvořen",
-    "errorTitle": "Chyba",
     "validation": {
       "nameRequired": "Název je povinný",
       "nameMaxLength": "Název může mít maximálně 255 znaků",
@@ -267,7 +266,6 @@
     "done": "Hotovo",
     "successTitle": "Pozvánka vytvořena",
     "successDescription": "Pozvánka se neposílá e-mailem. Expert ji uvidí v záložce \"Pozvánky\".",
-    "errorTitle": "Pozvání selhalo",
     "errorMessage": "Nepodařilo se vytvořit pozvánku",
     "validation": {
       "emailInvalid": "Neplatná e-mailová adresa",

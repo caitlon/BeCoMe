@@ -138,8 +138,19 @@ describe('DeleteAccountDialog', () => {
     await waitFor(() => expect(confirm).toBeEnabled());
     await user.click(confirm);
 
-    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    // The line of an error: an icon beside the text, as under a field.
+    expect((await screen.findByRole('alert')).querySelector('svg')).toBeInTheDocument();
     expect(onConfirmed).not.toHaveBeenCalled();
+  });
+
+  it('shows a failed load of the projects as the line of an error', async () => {
+    mockApi.getProjects.mockRejectedValue(new Error('boom'));
+    renderDialog();
+
+    const alert = await screen.findByRole('alert');
+
+    expect(alert).toHaveTextContent('Could not load your projects. Please try again.');
+    expect(alert.querySelector('svg')).toBeInTheDocument();
   });
 
   it('offers the members of a regular project as new admins', async () => {
@@ -256,6 +267,12 @@ describe('DeleteAccountDialog', () => {
     await waitFor(() => expect(mockApi.getProjects).toHaveBeenCalledTimes(2));
     expect(await screen.findByLabelText('Current Password')).toHaveValue('');
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('requires the password', async () => {
+    renderDialog();
+
+    expect(await screen.findByLabelText('Current Password')).toBeRequired();
   });
 
   it('keeps the confirm button disabled until a password is typed', async () => {

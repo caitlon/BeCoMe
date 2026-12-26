@@ -237,7 +237,6 @@
     "creating": "Creating...",
     "dialogDescription": "Set up a new project with name, description, and scale settings",
     "successTitle": "Project created",
-    "errorTitle": "Error",
     "validation": {
       "nameRequired": "Name is required",
       "nameMaxLength": "Name must be at most 255 characters",
@@ -261,7 +260,6 @@
     "done": "Done",
     "successTitle": "Invitation created",
     "successDescription": "The invitation is not sent by email. The expert will see it in their \"Invitations\" tab.",
-    "errorTitle": "Invitation failed",
     "errorMessage": "Failed to create the invitation",
     "validation": {
       "emailInvalid": "Invalid email address",

@@ -1,8 +1,41 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+import { BUILT_APP_USER, mockSignIn } from './built-app';
 import { bestPaintedContrast, boxOf, paintedContrast, settled } from './contrast';
 
-/** What the specs of the forms share. */
+/** What the specs of the forms share. Nothing of it reaches the API: a route answers every request. */
+
+/** A row of the project list, of a project the signed-in person owns. */
+const PROJECT = {
+  id: 'p1',
+  name: 'Flood prevention',
+  description: null,
+  scale_min: 0,
+  scale_max: 100,
+  scale_unit: '%',
+  admin_id: BUILT_APP_USER.id,
+  created_at: '2026-01-01T00:00:00Z',
+  member_count: 1,
+  is_example: false,
+  role: 'admin',
+  cursor: 'c1',
+};
+
+interface Session {
+  /** What differs in the signed-in person. */
+  readonly user?: Partial<Record<keyof typeof BUILT_APP_USER, string>>;
+  /** Puts one project on the list, which is empty otherwise. */
+  readonly withProject?: boolean;
+}
+
+export async function openSignedIn(page: Page, path: string, { user, withProject }: Session = {}) {
+  // Registered first, so that every route below comes before it.
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 404, json: { detail: 'Not mocked' } }));
+  await mockSignIn(page);
+  await page.route('**/api/v1/auth/me', (route) => route.fulfill({ json: { ...BUILT_APP_USER, ...user } }));
+  if (withProject) await page.route('**/api/v1/projects?*', (route) => route.fulfill({ json: [PROJECT] }));
+  await page.goto(path);
+}
 
 /**
  * From here on, keeps the description each control has at the moment the focus reaches it, which is

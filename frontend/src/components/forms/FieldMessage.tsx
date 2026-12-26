@@ -19,7 +19,8 @@ function ErrorLine({ className, children, ...props }: Readonly<React.ComponentPr
 interface FieldMessageProps {
   /** What the field names in `aria-describedby`. */
   readonly id: string;
-  readonly error: FieldError;
+  /** Without a `type` for a field whose value has none until it is parsed. */
+  readonly error: Partial<Pick<FieldError, "type" | "message">>;
 }
 
 function MountedMessage({ id, error, speaks }: Readonly<FieldMessageProps & { speaks: boolean }>) {
