@@ -52,3 +52,21 @@ export function useFocusAfterLoadMore(
     before.current = ids.length;
   };
 }
+
+/**
+ * "Try again" leaves with the error it stands in once the part of the page has loaded. The
+ * focus then goes to that part. Returns the function that notes the press.
+ */
+export function useFocusAfterRetry(isLoaded: boolean, part: RefObject<HTMLElement | null>) {
+  const pressed = useRef(false);
+
+  useEffect(() => {
+    if (!pressed.current || !isLoaded) return;
+    pressed.current = false;
+    if (focusIsLost()) part.current?.focus({ preventScroll: true });
+  }, [isLoaded, part]);
+
+  return () => {
+    pressed.current = true;
+  };
+}

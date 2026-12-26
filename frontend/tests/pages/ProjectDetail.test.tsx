@@ -1655,6 +1655,32 @@ describe('ProjectDetail - Result request failure', () => {
     expect(await screen.findByText('Best Compromise')).toBeInTheDocument();
   });
 
+  it.each([
+    ['the wide', true],
+    ['the narrow', false],
+  ])('moves the focus from Retry to the results that have loaded, in %s layout', async (_case, isDesktop) => {
+    mediaState.isDesktop = isDesktop;
+    const user = userEvent.setup();
+    mockApi.getOpinions.mockResolvedValue([createOpinion({ user_id: 'other' })]);
+    mockApi.getResult
+      .mockRejectedValueOnce(new HttpError('Server error', 500))
+      .mockRejectedValueOnce(new HttpError('Server error', 500));
+    render(<ProjectDetail />);
+    if (!isDesktop) await user.click(await screen.findByRole('tab', { name: 'Results' }));
+    const retry = await screen.findByRole('button', { name: 'Try again' });
+
+    await press(user, retry);
+    await waitFor(() => expect(mockApi.getResult).toHaveBeenCalledTimes(2));
+    expect(retry).toHaveFocus();
+    mockApi.getResult.mockResolvedValue(createCalculationResult());
+    await press(user, screen.getByRole('button', { name: 'Try again' }));
+
+    const result = await screen.findByText('Best Compromise');
+    await waitFor(() => expect(document.body).not.toHaveFocus());
+    expect(document.activeElement).toContainElement(result);
+    expect(screen.getByRole('main')).not.toHaveFocus();
+  });
+
   it('still shows the empty state when the API answers with no result yet', async () => {
     // defaultSetup() resolves getResult to null, the API's 200 with a null body.
     render(<ProjectDetail />);

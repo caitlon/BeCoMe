@@ -1301,14 +1301,17 @@ describe('Projects - focus after an action', () => {
       expect(mockApi.declineInvitation).not.toHaveBeenCalled();
     });
 
-    it('sends an answer again after one that failed', async () => {
-      mockApi.declineInvitation.mockRejectedValueOnce(new Error('Decline failed')).mockResolvedValueOnce(undefined);
-      const { user, refetch } = await answer(/decline/i);
+    it.each([
+      ['accept', /accept/i, 'acceptInvitation'],
+      ['decline', /decline/i, 'declineInvitation'],
+    ] as const)('sends an %s again after one that failed', async (_case, name, method) => {
+      mockApi[method].mockRejectedValueOnce(new Error('It failed')).mockResolvedValueOnce(undefined);
+      const { user, refetch } = await answer(name);
       await act(async () => refetch.resolve([first(), second()]));
 
       await user.keyboard('{Enter}');
 
-      await waitFor(() => expect(mockApi.declineInvitation).toHaveBeenCalledTimes(2));
+      await waitFor(() => expect(mockApi[method]).toHaveBeenCalledTimes(2));
     });
 
     it('leaves the focus where the person has taken it meanwhile', async () => {
