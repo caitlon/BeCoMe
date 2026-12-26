@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { useState } from 'react';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { deferred } from '@tests/support/deferred';
@@ -294,6 +295,53 @@ describe('InviteExpertModal', () => {
     await waitFor(() => {
       expect(screen.getByPlaceholderText('expert@example.com')).toBeInTheDocument();
     });
+  });
+
+  it('puts the focus in the e-mail field on "Invite Another"', async () => {
+    const user = userEvent.setup();
+    mockInviteExpert.mockResolvedValueOnce({});
+    render(<InviteExpertModal {...defaultProps} />);
+
+    await user.type(getEmailInput(), 'expert@test.com');
+    getSubmitButton().focus();
+    await user.keyboard('{Enter}');
+
+    (await screen.findByRole('button', { name: 'Invite Another' })).focus();
+    await user.keyboard('{Enter}');
+
+    expect(document.activeElement).toBe(getEmailInput());
+    expect(getEmailInput()).toHaveValue('');
+  });
+
+  it('gives the focus back to the opener when closed after a success, and leaves it there', async () => {
+    const user = userEvent.setup();
+    mockInviteExpert.mockResolvedValueOnce({});
+    function Opener() {
+      const [open, setOpen] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open the dialog
+          </button>
+          <InviteExpertModal {...defaultProps} open={open} onOpenChange={setOpen} />
+        </>
+      );
+    }
+    render(<Opener />);
+    const opener = screen.getByRole('button', { name: 'Open the dialog' });
+
+    opener.focus();
+    await user.keyboard('{Enter}');
+    await user.type(getEmailInput(), 'expert@test.com');
+    getSubmitButton().focus();
+    await user.keyboard('{Enter}');
+    (await screen.findByRole('button', { name: 'Done' })).focus();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    // The dialog resets itself 200 ms after closing.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(document.activeElement).toBe(opener);
   });
 
   it('shows error toast on API failure', async () => {

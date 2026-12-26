@@ -1,4 +1,5 @@
 import { useState, useMemo } from "react";
+import { flushSync } from "react-dom";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -57,6 +58,7 @@ export function InviteExpertModal({
     register,
     handleSubmit,
     reset,
+    setFocus,
     formState: { errors, isSubmitted },
   } = useForm<InviteFormData>({
     resolver: zodResolver(inviteSchema),
@@ -86,8 +88,10 @@ export function InviteExpertModal({
   };
 
   const handleInviteAnother = () => {
-    setIsSuccess(false);
     reset();
+    // The field has to be in the page before it can take the focus.
+    flushSync(() => setIsSuccess(false));
+    setFocus("email");
   };
 
   if (isSuccess) {

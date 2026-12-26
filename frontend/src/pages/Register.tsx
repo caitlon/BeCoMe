@@ -64,7 +64,6 @@ const getEmailRequirements = (
 const Register = () => {
   const { t, i18n } = useTranslation("auth");
   const { t: tCommon } = useTranslation();
-  useDocumentTitle(tCommon("pageTitle.register"));
   const showError = useErrorToast();
 
   const [isLoading, setIsLoading] = useState(false);
@@ -75,6 +74,8 @@ const Register = () => {
   const [submitted, setSubmitted] = useState<{ email: string; password: string } | null>(
     null
   );
+
+  useDocumentTitle(submitted ? t("register.checkInboxTitle") : tCommon("pageTitle.register"));
 
   const turnstileRef = useRef<TurnstileFieldHandle>(null);
 
@@ -150,7 +151,7 @@ const Register = () => {
 
   if (submitted) {
     return (
-      <AuthLayout title={t("register.checkInboxTitle")}>
+      <AuthLayout screen="check-inbox" title={t("register.checkInboxTitle")}>
         <p className="text-center text-sm text-muted-foreground">
           {t("register.checkInboxMessage", { email: submitted.email })}
         </p>
@@ -167,7 +168,7 @@ const Register = () => {
   }
 
   return (
-    <AuthLayout title={t("register.title")}>
+    <AuthLayout screen="form" title={t("register.title")}>
       {/* eslint-disable-next-line react-hooks/refs -- handleSubmit defers to the browser's submit event; turnstileRef is only read/written once that event fires, never during render */}
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
         <div>
