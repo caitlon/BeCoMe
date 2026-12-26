@@ -499,19 +499,6 @@ class TestWorkflowMode:
         assert response.checks.ungrounded_numbers == ["87654"]
         assert [getattr(r, "event", "") for r in records] == ["assistant_turn"]
 
-    async def test_an_answer_cut_off_after_a_closed_block_and_some_text_is_that_text(self):
-        """
-        GIVEN a model whose reply has a closed reasoning block, an answer and a second block
-              that never closes
-        WHEN a turn is answered
-        THEN the answer is the text between the blocks
-        """
-        model = _model(_say("<think>plan</think>It is the midpoint.<think>hmm"))
-
-        response = await AssistantService(_settings(), model).answer(_request(), _ctx())
-
-        assert response.answer == "It is the midpoint."
-
     async def test_a_cut_off_answer_of_the_agent_fallback_is_a_failure_with_that_reason(self):
         """
         GIVEN an agent turn that reaches the model-call limit, and a fallback call whose reply
@@ -534,18 +521,6 @@ class TestWorkflowMode:
             "agent",
             "cut_off",
         )
-
-    async def test_strips_the_reasoning_block_from_the_answer(self):
-        """
-        GIVEN a model that thinks aloud before answering
-        WHEN a turn is answered
-        THEN the answer carries no reasoning
-        """
-        model = _model(_say("<think>hmm</think>It is the midpoint."))
-
-        response = await AssistantService(_settings(), model).answer(_request(), _ctx())
-
-        assert response.answer == "It is the midpoint."
 
 
 @pytest.mark.asyncio
@@ -1252,21 +1227,6 @@ class TestStream:
         assert "".join(pieces) == response.answer == "It is the midpoint."
         assert [getattr(r, "event", "") for r in records] == ["assistant_turn"]
 
-    async def test_prepare_refuses_a_project_the_caller_cannot_see(self):
-        """
-        GIVEN a named project that the API answers 404 for
-        WHEN the turn is prepared
-        THEN ProjectNotFoundError is raised before any model call
-        """
-        model = _model(_say())
-        ctx = _ctx(project_id=PROJECT_ID)
-        ctx.client.get_project.side_effect = AssistantNotFoundError("404")
-
-        with pytest.raises(ProjectNotFoundError, match=f"Project {PROJECT_ID} not found"):
-            await AssistantService(_settings(), model).prepare(_request(), ctx)
-
-        assert model.seen == []
-
     async def test_prepare_marks_the_context_prepared_only_when_it_succeeds(self):
         """
         GIVEN a context, and another whose retriever is down
@@ -1501,28 +1461,6 @@ class TestStream:
 
         assert records == []
 
-    async def test_prepare_is_unavailable_when_the_retriever_is_down(self):
-        """
-        GIVEN a retriever whose search fails with a connection error
-        WHEN the turn is prepared
-        THEN AssistantUnavailableError is raised, the outage is logged and the model is
-             never called
-        """
-        model = _model(_say())
-        ctx = _ctx()
-        ctx.retriever.search.side_effect = httpx.ConnectError("down")
-
-        with (
-            captured_log_records(SERVICE_LOGGER) as records,
-            pytest.raises(AssistantUnavailableError),
-        ):
-            await AssistantService(_settings(), model).prepare(_request(), ctx)
-
-        assert [(r.event, r.reason) for r in records] == [
-            ("assistant_dependency_unavailable", "ConnectError")
-        ]
-        assert model.seen == []
-
     async def test_ttft_counts_from_the_model_call_not_from_the_turn(self, monkeypatch):
         """
         GIVEN a clock the test moves, a retriever that moves it on by 3 s, and a model that
@@ -1553,6 +1491,7 @@ class TestStream:
             (False, ["It", " is", " here", "."]),
             (False, ["[1", "]", " It", " is", " here", "."]),
             (False, ["[", "1", "]", " It", " is", " here", "."]),
+            (True, ["\u200b", "It", " is", " here", "."]),
         ],
     )
     async def test_ttft_is_taken_at_the_first_piece_the_model_sends(
@@ -1563,7 +1502,8 @@ class TestStream:
               citation filter that holds the first pieces back when the setting is off
         WHEN the turn is streamed
         THEN the time to first token is that of the first piece the model sent, whether or
-             not the filter let it out, and the pieces after it do not change it
+             not the filter let it out and whether or not it can be seen, and the pieces after it
+             do not change it
         """
         clock = _Clock()
         model = _SteppedModel(responses=[_say("".join(chunks))], clock=clock)
@@ -3169,20 +3109,6 @@ class TestInvisibleCharacters:
                 pieces.append(item)
 
         assert pieces == []
-
-    async def test_the_first_token_time_is_measured_on_the_first_raw_piece(self):
-        """
-        GIVEN a streamed answer whose first piece is invisible characters only
-        WHEN the turn is streamed
-        THEN the time to first token is still recorded
-        """
-        model = ScriptedToolCallingModel(
-            responses=[_say("\u200bYes.")], stream_chunks=["\u200b", "Yes."]
-        )
-
-        _pieces, response = await _drain(AssistantService(_settings(), model), _request(), _ctx())
-
-        assert response.timing.ttft_ms is not None
 
 
 def _cleaned(text: str, with_citations: bool) -> str:

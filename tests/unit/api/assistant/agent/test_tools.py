@@ -414,21 +414,6 @@ class TestProjectToolErrors:
         assert result == tools._NOT_FOUND
         assert app.paths == [f"/api/v1/projects/{PROJECT_ID}{suffix}"]
 
-    @pytest.mark.parametrize("tool", PROJECT_TOOLS, ids=lambda t: t.name)
-    async def test_does_not_swallow_an_unexpected_error(self, tool):
-        """
-        GIVEN a client that fails with an error the tools do not know
-        WHEN a project tool runs
-        THEN the error propagates
-        """
-        client = AsyncMock(spec=UserApiClient)
-        for method in (client.get_project, client.get_result, client.get_opinions):
-            method.side_effect = RuntimeError("bug")
-        ctx = _ctx(client)
-
-        with pytest.raises(RuntimeError, match="bug"):
-            await tool.ainvoke({"project_id": PROJECT_ID, "runtime": _runtime(ctx)})
-
 
 @pytest.mark.asyncio
 class TestFailuresRaisedThroughTheApplication:

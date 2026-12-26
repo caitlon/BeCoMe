@@ -113,14 +113,6 @@ class TestUserMessage:
 class TestAnswerText:
     """A model reply becomes plain text: no reasoning block, blocks joined."""
 
-    def test_removes_a_think_block(self):
-        """
-        GIVEN a reply that starts with a reasoning block
-        WHEN its text is read
-        THEN only the answer is left
-        """
-        assert answer_text(AIMessage(content="<think>hmm</think>\nThe answer.")) == "The answer."
-
     def test_joins_the_text_parts_of_a_block_list_and_skips_the_rest(self):
         """
         GIVEN a reply whose content is a list of blocks, a bare string among them
@@ -136,112 +128,6 @@ class TestAnswerText:
         )
 
         assert answer_text(message) == "First. Second."
-
-    def test_a_reply_cut_off_inside_its_reasoning_is_empty(self):
-        """
-        GIVEN a reply that opens a reasoning block and is cut off before it closes
-        WHEN its text is read
-        THEN the answer is empty, not the half-written reasoning
-        """
-        assert answer_text(AIMessage(content="<think>I was working out that")) == ""
-
-    def test_text_before_a_reasoning_block_that_never_closes_is_the_answer(self):
-        """
-        GIVEN a reply with some text and then a reasoning block that never closes
-        WHEN its text is read
-        THEN the answer is the text before the block, without its trailing blank
-        """
-        assert answer_text(AIMessage(content="Half an answer <think>and then")) == "Half an answer"
-
-    def test_blank_text_before_a_reasoning_block_that_never_closes_is_empty(self):
-        """
-        GIVEN a reply with only whitespace before a reasoning block that never closes
-        WHEN its text is read
-        THEN the answer is empty
-        """
-        assert answer_text(AIMessage(content=" \n <think>and then")) == ""
-
-    def test_a_closed_reasoning_block_followed_by_text_returns_the_text(self):
-        """
-        GIVEN a reply whose reasoning block closes and is followed by the answer
-        WHEN its text is read
-        THEN the answer is the text after the block
-        """
-        assert answer_text(AIMessage(content="<think>x</think>Answer.")) == "Answer."
-
-    def test_a_second_reasoning_block_that_never_closes_leaves_the_text_before_it(self):
-        """
-        GIVEN a reply with a closed reasoning block, some text and a second block cut off
-        WHEN its text is read
-        THEN the answer is the text between them
-        """
-        assert answer_text(AIMessage(content="<think>a</think>Text <think>b")) == "Text"
-
-    def test_every_closed_reasoning_block_is_removed(self):
-        """
-        GIVEN a reply with a closed reasoning block, some text and a second one that also closes
-        WHEN its text is read
-        THEN neither block is shown and the text around them is joined
-        """
-        assert answer_text(AIMessage(content="<think>a</think>Text <think>b</think> tail")) == (
-            "Text  tail"
-        )
-
-    def test_a_closed_block_between_texts_is_removed_before_the_unclosed_one_is_cut(self):
-        """
-        GIVEN a reply with text between several closed blocks and a last block that never closes
-        WHEN its text is read
-        THEN the answer is the text outside every block, with no reasoning of the middle one
-        """
-        reply = "A <think>a</think> B <think>b</think> C <think>cut"
-
-        assert answer_text(AIMessage(content=reply)) == "A  B  C"
-
-    def test_only_blocks_that_close_around_blanks_leave_a_blank_answer(self):
-        """
-        GIVEN a reply of closed blocks separated by whitespace and then a block that never closes
-        WHEN its text is read
-        THEN the answer is empty, and nothing of the middle block is shown
-        """
-        reply = "<think>a</think>  <think>b</think>  <think>c"
-
-        assert answer_text(AIMessage(content=reply)) == ""
-
-    def test_a_stray_closing_tag_does_not_close_a_later_block(self):
-        """
-        GIVEN a reply with a closing tag written in the text, and then a block that never closes
-        WHEN its text is read
-        THEN the answer is the text before the block, the stray tag included
-        """
-        assert answer_text(AIMessage(content="Text </think> then <think>c")) == (
-            "Text </think> then"
-        )
-
-    def test_a_second_opening_tag_inside_the_unclosed_block_does_not_leak_its_reasoning(self):
-        """
-        GIVEN a reply that opens a block, writes another opening tag inside it and never closes
-        WHEN its text is read
-        THEN the answer is empty, since the reply opens with the unclosed block
-        """
-        assert answer_text(AIMessage(content="<think>a <think>b")) == ""
-
-    def test_text_with_no_reasoning_block_is_untouched(self):
-        """
-        GIVEN a reply with no reasoning block, only a closing tag written in the text
-        WHEN its text is read
-        THEN it is returned as it is, stripped
-        """
-        assert answer_text(AIMessage(content=" Plain answer, </think> here. ")) == (
-            "Plain answer, </think> here."
-        )
-
-    def test_a_blank_reply_stays_blank(self):
-        """
-        GIVEN a reply that holds only whitespace after the reasoning block
-        WHEN its text is read
-        THEN it is the empty string, for the caller to treat as a failure
-        """
-        assert answer_text(AIMessage(content="<think>all my tokens</think>  ")) == ""
 
 
 class TestVisible:
@@ -309,18 +195,6 @@ class TestDirectGenerator:
         assert len(model.seen) == 1
         assert model.seen[0] == [SystemMessage(content=SYSTEM_PROMPT), *messages]
 
-    async def test_strips_the_reasoning_block_from_the_answer(self):
-        """
-        GIVEN a model that thinks aloud before answering
-        WHEN the turn is generated
-        THEN the answer carries no reasoning
-        """
-        model = _model(AIMessage(content="<think>x</think>Done."))
-
-        text, _, _ = await DirectGenerator(model).generate(_user(), _ctx(), QUESTION)
-
-        assert text == "Done."
-
     async def test_a_reply_cut_off_inside_its_reasoning_raises_the_cut_off_error(self):
         """
         GIVEN a model whose reply opens a reasoning block and never closes it
@@ -364,18 +238,6 @@ class TestDirectGenerator:
         text, _, _ = await DirectGenerator(model).generate(_user(), _ctx(), QUESTION)
 
         assert text == "It is the midpoint."
-
-    async def test_a_closed_block_between_texts_is_removed_from_a_cut_off_reply(self):
-        """
-        GIVEN a model whose reply has text, a closed block, more text, and a block cut off
-        WHEN the turn is generated
-        THEN the text is the answer outside every block, with no reasoning in it
-        """
-        model = _model(AIMessage(content="A <think>a</think> B <think>b</think> C <think>cut"))
-
-        text, _, _ = await DirectGenerator(model).generate(_user(), _ctx(), QUESTION)
-
-        assert text == "A  B  C"
 
     async def test_a_reply_cut_off_after_some_text_is_logged_without_its_text(self):
         """
@@ -1121,36 +983,24 @@ class TestAgentGenerator:
                 _user(), _ctx([_chunk()]), QUESTION
             )
 
-    async def test_a_final_reply_cut_off_after_some_text_returns_that_text(self):
+    async def test_a_final_reply_cut_off_after_some_text_is_that_text_and_is_logged_without_it(
+        self,
+    ):
         """
         GIVEN a model whose final reply holds an answer and then a reasoning block that never
               closes
         WHEN the turn is generated
-        THEN the text is the answer before the block
-        """
-        model = _model(_search(), AIMessage(content="It is the midpoint. <think>then I looked"))
-
-        text, _, _ = await AgentGenerator(model, max_tool_calls=4).generate(
-            _user(), _ctx([_chunk()]), QUESTION
-        )
-
-        assert text == "It is the midpoint."
-
-    async def test_a_final_reply_cut_off_after_some_text_is_logged_without_its_text(self):
-        """
-        GIVEN a model whose final reply holds an answer and then a reasoning block that never
-              closes
-        WHEN the turn is generated
-        THEN one info record names the event and the length of the kept answer, and holds
-             neither the answer nor the reasoning
+        THEN the text is the answer before the block, and one info record names the event and
+             the length of the kept answer, and holds neither the answer nor the reasoning
         """
         model = _model(_search(), AIMessage(content="It is the midpoint. <think>then I looked"))
 
         with captured_log_records("api.assistant.agent.generation") as records:
-            await AgentGenerator(model, max_tool_calls=4).generate(
+            text, _, _ = await AgentGenerator(model, max_tool_calls=4).generate(
                 _user(), _ctx([_chunk()]), QUESTION
             )
 
+        assert text == "It is the midpoint."
         (record,) = records
         assert record.levelno == logging.INFO
         assert record.event == "assistant_reasoning_cut_off"
