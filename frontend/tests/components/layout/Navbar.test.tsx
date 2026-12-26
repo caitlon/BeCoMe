@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { screen, within, act, waitFor, renderHook } from '@testing-library/react';
+import { screen, within, act, fireEvent, waitFor, renderHook } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import { mockLogout, mockPathname, mockUser } from '@tests/support/signed-in-navbar';
@@ -313,6 +313,74 @@ describe('Navbar - Mobile Menu (authenticated)', () => {
     await user.click(logoutButton);
 
     expect(mockLogout).toHaveBeenCalled();
+  });
+});
+
+describe('Navbar - Keys of the open mobile menu', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPathname.value = '/';
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // The page's buttons stand around the header: after it for Tab, before it for Shift+Tab.
+  const openMenu = async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <button type="button">Before</button>
+        <Navbar />
+        <button type="button">After</button>
+        <button type="button">Further</button>
+      </>
+    );
+    await user.click(screen.getByRole('button', { name: /open menu/i }));
+    const controls = screen.getByRole('navigation').querySelectorAll<HTMLElement>('a[href], button');
+    return { user, first: controls[0], last: controls[controls.length - 1] };
+  };
+
+  it.each([
+    { keys: '{Tab}', from: 'last', to: 'first' },
+    { keys: '{Shift>}{Tab}{/Shift}', from: 'first', to: 'last' },
+  ] as const)('$keys on the $from control goes to the $to one', async ({ keys, from, to }) => {
+    const menu = await openMenu();
+    const scrollTo = vi.spyOn(globalThis, 'scrollTo').mockImplementation(() => {});
+    vi.stubGlobal('scrollY', 120);
+    menu[from].focus();
+
+    await menu.user.keyboard(keys);
+
+    expect(menu[to]).toHaveFocus();
+    expect(scrollTo).toHaveBeenCalledWith({ top: 120, behavior: 'instant' });
+  });
+
+  it('leaves Tab alone when it is pressed on the page', async () => {
+    const { user } = await openMenu();
+    screen.getByRole('button', { name: 'After' }).focus();
+
+    await user.keyboard('{Tab}');
+
+    expect(screen.getByRole('button', { name: 'Further' })).toHaveFocus();
+  });
+
+  it.each([
+    { end: 'the key is let go', keys: '{Tab}', press: () => {} },
+    { end: 'the pointer is pressed', keys: '{Tab>}', press: () => fireEvent.pointerDown(document.body) },
+  ])('takes no focus back once $end', async ({ keys, press }) => {
+    const { user, first } = await openMenu();
+    const after = screen.getByRole('button', { name: 'After' });
+    first.focus();
+
+    await user.keyboard(keys);
+    expect(first).not.toHaveFocus();
+    press();
+    after.focus();
+
+    expect(after).toHaveFocus();
   });
 });
 
