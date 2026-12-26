@@ -13,6 +13,8 @@ interface FormFeedback {
   /** The id of the error that speaks for a field which had the focus already. */
   readonly speaking: string | null;
   readonly submitCount: number;
+  /** The submit button is busy, so the handler of this submit runs. */
+  readonly noteBusy: () => void;
 }
 
 export const FormContext = createContext<FormFeedback | null>(null);

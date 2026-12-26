@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { deferred } from '@tests/support/deferred';
 import { mockTurnstileReset } from '@tests/support/turnstile-field';
 import i18n from '@/i18n';
 import Login from '@/pages/Login';
@@ -372,6 +373,25 @@ describe('Login', () => {
       // The answer is about what was typed, so it goes with the next change of it.
       await user.type(getPasswordInput(), 'x');
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('says it in a toast when the answer comes after the page has gone', async () => {
+      const user = userEvent.setup();
+      const answer = deferred<void>();
+      mockLogin.mockReturnValueOnce(answer.promise);
+      const { unmount } = render(<Login />);
+      await user.type(getEmailInput(), 'unverified@example.com');
+      await user.type(getPasswordInput(), 'CorrectHorse123!');
+      await user.click(screen.getByRole('button', { name: /sign in/i }));
+      await waitFor(() => expect(mockLogin).toHaveBeenCalled());
+
+      unmount();
+      await act(async () => answer.reject(notVerified403()));
+
+      expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+        description: 'Confirm your email to continue',
+        variant: 'destructive',
+      });
     });
 
     it('resends the verification email using the address and password typed into the form', async () => {

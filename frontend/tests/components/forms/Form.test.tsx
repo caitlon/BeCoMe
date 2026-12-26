@@ -1,11 +1,15 @@
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
-import { act, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { render } from '@tests/utils';
-import { Form, FormField, FormProblem, useRefusal } from '@/components/forms';
+import { deferred } from '@tests/support/deferred';
+import { Form, FormField, FormProblem, SubmitButton, useRefusal } from '@/components/forms';
+import { Toaster } from '@/components/ui/toaster';
+import { useSubmitOnce } from '@/hooks/use-submit-once';
+import { useToast } from '@/hooks/use-toast';
 import i18n from '@/i18n';
 import { describeError } from '@/lib/errorMessages';
 import {
@@ -48,7 +52,7 @@ function Harness({ send = async () => {}, serverError, untilSubmit, link }: Harn
     shouldFocusError: false,
     defaultValues: { name: '', city: '' },
   });
-  const submit = handleSubmit(async (values) => {
+  const { isLoading, run } = useSubmitOnce(async (values: Values) => {
     if (serverError !== undefined) {
       setError('name', { type: 'server', message: serverError });
       return;
@@ -59,6 +63,7 @@ function Harness({ send = async () => {}, serverError, untilSubmit, link }: Harn
       refusal.refuse(error, { untilSubmit });
     }
   });
+  const submit = handleSubmit(run);
 
   return (
     <>
@@ -88,7 +93,7 @@ function Harness({ send = async () => {}, serverError, untilSubmit, link }: Harn
           {...register('city', { required: 'City is required' })}
         />
         <FormProblem />
-        <button type="submit">Send</button>
+        <SubmitButton isLoading={isLoading}>Send</SubmitButton>
       </Form>
     </>
   );
@@ -254,6 +259,47 @@ describe('Form: a submit that the rules stop', () => {
 
     await screen.findByText(strip(1));
     expect(send()).toHaveFocus();
+  });
+});
+
+// react-hook-form counts a submit only once its handler has finished, so what broke while the request
+// ran looks like what stopped it.
+describe('Form: a field that breaks while the request is out', () => {
+  it.each([
+    ['that goes through', null],
+    ['that is refused', new ServerError()],
+  ] as const)('is left where it is by a send %s', async (_case, refusal) => {
+    const user = userEvent.setup();
+    const answer = deferred<void>();
+    render(<Harness send={() => answer.promise} />);
+    await fillAndSend(user);
+    await user.clear(city());
+    await user.click(name());
+    await screen.findByText('City is required');
+    const inserted = recordAlerts();
+
+    await act(async () => (refusal ? answer.reject(refusal) : answer.resolve()));
+
+    expect(name()).toHaveFocus();
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+    expect(inserted.filter((text) => text === 'City is required')).toEqual([]);
+  });
+
+  it('stops the next press all the same', async () => {
+    const user = userEvent.setup();
+    const answer = deferred<void>();
+    const sent = vi.fn(() => answer.promise);
+    render(<Harness send={sent} />);
+    await fillAndSend(user);
+    await user.clear(city());
+    await user.click(name());
+    await act(async () => answer.resolve());
+
+    await user.click(send());
+
+    await waitFor(() => expect(city()).toHaveFocus());
+    expect(screen.getByText(strip(1))).toBeInTheDocument();
+    expect(sent).toHaveBeenCalledOnce();
   });
 });
 
@@ -471,5 +517,53 @@ describe('Form: the answer of the server', () => {
     await act(async () => {});
 
     expect(alerts()).toHaveLength(0);
+  });
+});
+
+describe('Form: an answer that comes after the form has gone', () => {
+  // The toasts are held outside React, so one would still be open in the next test.
+  afterEach(() => {
+    const { result } = renderHook(() => useToast());
+    act(() => result.current.dismiss());
+  });
+
+  it.each([
+    ['an outage', new ServerError(), /service is temporarily unavailable/i],
+    ['a failed bot check whose widget is gone', new TurnstileUnfinishedError('failed'), /confirm you are human/i],
+  ] as const)('tells %s in a destructive toast', async (_case, error, text) => {
+    const user = userEvent.setup();
+    let fail: (reason: unknown) => void = () => {};
+    const answer = () => new Promise<void>((_resolve, reject) => (fail = reject));
+    const { rerender } = render(
+      <>
+        <Toaster />
+        <Harness send={answer} link="Ask for a new link" />
+      </>
+    );
+    await fillAndSend(user);
+
+    rerender(<Toaster />);
+    await act(async () => fail(error));
+
+    const toast = screen.getByRole('listitem');
+    expect(toast).toHaveTextContent(text);
+    expect(toast).toHaveClass('destructive');
+    expect(toast).toContainElement(screen.getByRole('link', { name: 'Ask for a new link' }));
+  });
+
+  it('keeps the answer of a form that is there in its strip alone, under StrictMode too', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <Toaster />
+        <Harness send={() => Promise.reject(new ServerError())} />
+      </>,
+      { reactStrictMode: true }
+    );
+
+    await fillAndSend(user);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/service is temporarily unavailable/i);
+    expect(screen.queryByRole('listitem')).not.toBeInTheDocument();
   });
 });

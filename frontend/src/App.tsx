@@ -144,8 +144,9 @@ export const AppWithRouter = ({ Router }: AppWithRouterProps) => (
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <AssistantProvider>
-            <Toaster />
             <Router>
+              {/* Inside the router: what a toast says may hold a link of it. */}
+              <Toaster />
               <RouteAnnouncer />
               <LanguageRetry />
               <PageWithAssistant>

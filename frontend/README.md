@@ -198,11 +198,16 @@ The three calls that send a localised email, `register`, `resendVerification` an
   `src/pages/projects-focus.ts` does it for the invitations, "Load more" and the retry of a
   project's results.
 - **Form errors.** `Form` (`src/components/forms/Form.tsx`) moves the focus to the first wrong field
-  of a stopped submit, once its error is on the page. `FormProblem` is the strip above the button:
-  how many fields keep the form from being sent, or the server's answer, held by `useRefusal` until
-  the next submit or until what it is about is changed. One press is announced once: by the focused
-  field, or by its error when it had the focus already, or by the strip, or by the error of the
-  field that the server refused.
+  of a stopped submit, once its error is on the page. A submit whose handler ran is not a stopped
+  one, which `Form` knows from its `SubmitButton` turning busy. `FormProblem` is the strip above the
+  button: how many fields keep the form from being sent, or the server's answer, held by
+  `useRefusal` until the next submit or until what it is about is changed. One press is announced
+  once: by the focused field, or by its error when it had the focus already, or by the strip, or by
+  the error of the field that the server refused. A refusal that comes after its form has gone is
+  told in a toast, also one the page would show at a field or as a screen of its own
+  (`tellIfGone`). Releasing where a submit button was pressed counts as a click even when the error
+  of the field just left has moved the button (`SubmitButton`), also under the bot check's frame,
+  unless the wheel was turned meanwhile.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
   The "service unavailable" panel stays with the focus on its button while a retry checks the

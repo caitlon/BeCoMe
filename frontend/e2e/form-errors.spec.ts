@@ -85,6 +85,18 @@ test.describe('The sign-in form', () => {
     await expect(page.getByRole('alert')).toHaveText('Email is required');
   });
 
+  test('judges the first press of the button, which the error of the left field would move', async ({ page }) => {
+    await openAnonymous(page, '/login');
+    await email(page).fill('anna@');
+
+    // A press takes a moment, in which the error line under the left field moves the button down (in the
+    // centred card by half the line's height), away from a pointer near its upper edge.
+    await signIn(page).click({ position: { x: 40, y: 4 }, delay: 100 });
+
+    await expect(page.getByText("This form can't be sent yet. Check the 2 fields marked above.")).toBeVisible();
+    await expect(email(page)).toBeFocused();
+  });
+
   test('keeps a refused sign-in on the page until the person changes what was typed', async ({ page }) => {
     await page.clock.install();
     await openAnonymous(page, '/login');

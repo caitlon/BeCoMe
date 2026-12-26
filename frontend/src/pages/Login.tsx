@@ -32,13 +32,24 @@ type LoginFormData = {
   password: string;
 };
 
+// Two unrelated refusals answer 403 on this route, and only one of them is about the account. A
+// bot check refused while Cloudflare's siteverify is unreachable refuses every sign-in, so claiming
+// it here would tell every user that their long-verified account is unconfirmed, and send them to a
+// resend flow that is guarded by the same check. A refused bot check is itself a ForbiddenError, so
+// it has to be ruled out by name. A test covers this. Everything else 403 is an unverified account,
+// including a 403 with no code at all, which is what an API deployed before the code existed answers.
+const isUnverified = (error: unknown) =>
+  error instanceof ForbiddenError && !isTurnstileRefusal(error);
+
 const Login = () => {
   const { t } = useTranslation("auth");
   const { t: tCommon } = useTranslation();
   const { login } = useAuth();
   const { toast } = useToast();
   const refusal = useRefusal((error) =>
-    describeError(error, tCommon, t("login.errorMessage"))
+    isUnverified(error)
+      ? t("login.notVerifiedTitle")
+      : describeError(error, tCommon, t("login.errorMessage"))
   );
 
   // The page that usually follows a sign-in, fetched while the form is being filled in. A failure is
@@ -86,20 +97,11 @@ const Login = () => {
       // one every retry on this page would be refused for a reason that has nothing
       // to do with the credentials the user is correcting.
       turnstileRef.current?.reset();
-      // Two unrelated refusals answer 403 on this route, and only one of them is
-      // about the account. A bot check refused while Cloudflare's siteverify is
-      // unreachable refuses every sign-in, so claiming it here would tell every
-      // user that their long-verified account is unconfirmed, and send them to a
-      // resend flow that is guarded by the same check. Leave it to the form's
-      // answer, which says the check did not go through and to try again; the widget has
-      // just been reset, so there is a fresh challenge to try with.
-      // A refused bot check is itself a ForbiddenError, so it has to be ruled out
-      // by name. A test covers this.
-      if (error instanceof ForbiddenError && !isTurnstileRefusal(error)) {
-        // Everything else 403 on this route is an unverified account, including a
-        // 403 with no code at all, which is what an API deployed before the code
-        // existed answers. Not a login failure to explain with the generic answer:
-        // it has its own recovery path (resend below), so render that instead.
+      if (refusal.tellIfGone(error)) return;
+      if (isUnverified(error)) {
+        // Not a login failure to explain with the generic answer: it has its own recovery path
+        // (resend below), so render that instead. A refused bot check is left to the form's
+        // answer, and the widget has just been reset, so there is a fresh challenge to try with.
         setNotVerified({ email: data.email, password: data.password });
         return;
       }

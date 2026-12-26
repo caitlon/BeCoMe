@@ -2,11 +2,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { lazy, type ComponentType, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { createUser } from '@tests/factories/user';
 import { deferred } from '@tests/support/deferred';
 import { settleImports } from '@tests/support/lazy-chunk';
 import { framerMotionMock } from '@tests/utils';
 import App from '@/App';
+import { toast } from '@/hooks/use-toast';
 
 // The real router, routes and navbar around stand-in pages.
 const page = vi.hoisted(() => (name: string) => ({
@@ -238,5 +240,27 @@ describe('the error tracker', () => {
     await act(async () => chunk.resolve(page('projects')));
     onPage('projects');
     expect(reporting.startErrorReporting).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a toast', () => {
+  afterEach(() => {
+    window.history.replaceState(null, '', '/');
+  });
+
+  // A page words its answer with a link of the router, and the toast may be what shows it.
+  it('takes a link of the router, and the link leads there', async () => {
+    auth.current = session('unauthenticated');
+    const { user } = await openAt('/about');
+    let shown!: ReturnType<typeof toast>;
+    act(() => {
+      shown = toast({ description: <Link to="/register">Start over</Link>, variant: 'destructive' });
+    });
+
+    await user.click(screen.getByRole('link', { name: 'Start over' }));
+    await settleImports();
+
+    onPage('register');
+    act(() => shown.dismiss());
   });
 });
