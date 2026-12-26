@@ -1,5 +1,7 @@
 {
+  "title": "Průvodce aplikací",
   "progress": "Krok {{current}} z {{total}}",
+  "progressRegion": "Postup průvodce",
   "buttons": {
     "next": "Další",
     "previous": "Předchozí",

@@ -4,6 +4,12 @@ import userEvent from '@testing-library/user-event';
 import { render, framerMotionMock } from '@tests/utils';
 import Onboarding from '@/pages/Onboarding';
 import { slideVariants } from '@/pages/onboarding-utils';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 
 const { mockNavigate, mockPathname } = vi.hoisted(() => ({
   mockNavigate: vi.fn(),
@@ -195,11 +201,11 @@ describe('Onboarding', () => {
     const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
 
-    expect(screen.getByText(/step 1 of 6/i)).toBeInTheDocument();
+    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /go to step 4/i }));
 
-    expect(screen.getByText(/step 4 of 6/i)).toBeInTheDocument();
+    expect(screen.getByText('Step 4 of 6')).toBeInTheDocument();
   });
 
   it('renders progress bar element', () => {
@@ -294,6 +300,79 @@ describe('Onboarding - Keyboard Navigation', () => {
     expect(screen.getByText('Create a Project')).toBeInTheDocument();
   });
 
+  it('an Escape that an open menu has used does not leave the tour', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <DropdownMenu defaultOpen>
+          <DropdownMenuTrigger>Account</DropdownMenuTrigger>
+          <DropdownMenuContent>
+            <DropdownMenuItem>Profile</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Onboarding />
+      </>,
+      { initialEntries: ['/onboarding'] },
+    );
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(mockNavigate).not.toHaveBeenCalled();
+
+    await user.keyboard('{Escape}');
+
+    expect(mockNavigate).toHaveBeenCalledWith('/projects');
+  });
+
+  it.each([
+    ['a menu', { role: 'menu' }],
+    ['a dialog', { role: 'dialog' }],
+    ['an alert dialog', { role: 'alertdialog' }],
+  ])('an arrow pressed inside %s does not turn the step', async (_, layer) => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <div {...layer}>
+          <button type="button">Inside</button>
+        </div>
+        <Onboarding />
+      </>,
+      { initialEntries: ['/onboarding'] },
+    );
+    await user.click(screen.getByRole('button', { name: /go to step 2/i }));
+    act(() => screen.getByRole('button', { name: 'Inside' }).focus());
+
+    await user.keyboard('{ArrowRight}{ArrowLeft}{ArrowLeft}');
+
+    expect(screen.getByText('Step 2 of 6')).toBeInTheDocument();
+  });
+
+  it('an arrow does not turn the step while the phone menu is open, wherever the focus is', async () => {
+    const user = userEvent.setup();
+    render(
+      <>
+        <div id="mobile-menu" />
+        <Onboarding />
+      </>,
+      { initialEntries: ['/onboarding'] },
+    );
+
+    await user.keyboard('{ArrowRight}');
+
+    expect(screen.getByText('Step 1 of 6')).toBeInTheDocument();
+  });
+
+  it.each(['Alt', 'Control', 'Meta', 'Shift'])('an arrow with %s is left to the browser', async (modifier) => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    await user.click(screen.getByRole('button', { name: /go to step 2/i }));
+
+    await user.keyboard(`{${modifier}>}{ArrowLeft}{/${modifier}}`);
+
+    expect(screen.getByText('Step 2 of 6')).toBeInTheDocument();
+  });
+
   it('clicking step dot backward sets negative direction', async () => {
     const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
@@ -305,6 +384,32 @@ describe('Onboarding - Keyboard Navigation', () => {
     // Go backward to step 1 via step dot
     await user.click(screen.getByRole('button', { name: /go to step 1/i }));
     expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
+  });
+});
+
+describe('Onboarding - Announcements', () => {
+  it('says each new step once, in a region that stays, and nothing on the first load', async () => {
+    const user = userEvent.setup();
+    render(<Onboarding />, { initialEntries: ['/onboarding'] });
+    const region = screen.getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    const said: string[] = [];
+    const watch = new MutationObserver(() => said.push(region.textContent ?? ''));
+    watch.observe(region, { childList: true, characterData: true, subtree: true });
+
+    for (const name of [/get started/i, /previous/i, /get started/i]) {
+      await user.click(screen.getByRole('button', { name }));
+    }
+
+    expect(screen.getByRole('status')).toBe(region);
+    await vi.waitFor(() =>
+      expect(said).toEqual([
+        'Step 2 of 6: Create a Project',
+        'Step 1 of 6: Welcome to BeCoMe',
+        'Step 2 of 6: Create a Project',
+      ]),
+    );
+    watch.disconnect();
   });
 });
 

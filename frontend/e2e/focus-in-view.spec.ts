@@ -77,13 +77,13 @@ for (const viewport of WINDOWS) {
 
     test('on every step of the tour, forwards and backwards', async ({ page }, testInfo) => {
       const tab = tabKey(testInfo);
-      const title = page.locator('main').getByRole('heading').first();
+      const title = page.locator('main :is(h1:not(.sr-only), h2)');
       const next = page.getByRole('button', { name: /^(Get Started|Next)$/ });
       await mockApp(page, (route) => route.abort());
       await page.goto('/onboarding');
 
       for (let step = 1; ; step++) {
-        await expect(page.getByText(new RegExp(`^Step ${step} of`))).toBeVisible();
+        await expect(page.getByText(new RegExp(`^Step ${step} of \\d+$`))).toBeVisible();
         await expectAllInSight(page, 'first', tab, `step ${step}`);
         await expectAllInSight(page, 'last', `Shift+${tab}`, `step ${step}, backwards`);
 

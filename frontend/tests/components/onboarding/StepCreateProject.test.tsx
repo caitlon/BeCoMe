@@ -31,6 +31,14 @@ describe('StepCreateProject', () => {
     }
   });
 
+  it('ties every sample field to its label', () => {
+    render(<StepCreateProject />);
+
+    for (const label of ['Project Name', 'Description', 'Scale Min', 'Scale Max', 'Unit']) {
+      expect(screen.getByLabelText(label)).toHaveAttribute('readonly');
+    }
+  });
+
   it('has fieldset with accessible legend', () => {
     const { container } = render(<StepCreateProject />);
 

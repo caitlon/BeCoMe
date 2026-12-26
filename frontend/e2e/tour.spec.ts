@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 import { mockApp } from './assistant-app';
 
@@ -17,7 +18,7 @@ async function openTour(page: Page, language: string) {
   await page.goto('/onboarding');
 }
 
-const visibleTitle = (page: Page) => page.locator('main :is(h1, h2)');
+const visibleTitle = (page: Page) => page.locator('main :is(h1:not(.sr-only), h2)');
 
 /** Waits for the parts of the step to come in: one that still waits sits below its place. The particles are empty. */
 const cameIn = (page: Page) =>
@@ -29,7 +30,7 @@ const cameIn = (page: Page) =>
 async function expectLaidOut(page: Page, where: string) {
   const title = (await visibleTitle(page).boundingBox())!;
   const progress = (await page.locator('[data-tour-bar]').boundingBox())!;
-  const bottom = (await page.getByRole('button', { name: /^(Previous|Předchozí)$/ }).locator('xpath=ancestor::*[contains(@class, "fixed")]').boundingBox())!;
+  const bottom = (await page.getByRole('navigation').last().boundingBox())!;
   expect(title.y - (progress.y + progress.height), `${where}: title under the progress bar`).toBeLessThan(40);
   // One line of it: the welcome takes two at 320 px.
   expect(title.y + 32, `${where}: title above the bottom bar`).toBeLessThanOrEqual(bottom.y);
@@ -112,3 +113,109 @@ for (const viewport of WINDOWS) {
     }
   });
 }
+
+test.describe('the keys and the headings of the tour', () => {
+  test.use({ viewport: { width: 1280, height: 720 }, contextOptions: { reducedMotion: 'reduce' } });
+
+  const counter = LANGUAGES[0].counter;
+  const spoken = (page: Page) => page.locator('main').getByRole('status');
+
+  test('leaves the arrows and a used Escape to an open menu of the header', async ({ page }) => {
+    await openTour(page, 'en');
+    const menu = page.getByRole('menu');
+    await page.getByRole('button', { name: 'Ada Tester' }).click();
+    await expect(menu).toBeVisible();
+
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Escape');
+
+    await expect(menu).toBeHidden();
+    await expect(page.getByText(counter(1))).toBeVisible();
+    await expect(page).toHaveURL(/\/onboarding$/);
+
+    await page.keyboard.press('Escape');
+
+    await expect(page).toHaveURL(/\/projects$/);
+  });
+
+  test('leaves the arrows to the open phone menu, also with the focus on its button', async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 600 });
+    await openTour(page, 'en');
+    await expect(page.getByText(counter(1))).toBeVisible();
+    await page.getByRole('button', { name: 'Open menu' }).press('Enter');
+    await expect(page.getByRole('region', { name: 'Mobile navigation' })).toBeVisible();
+
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Escape');
+
+    await expect(page.getByRole('region', { name: 'Mobile navigation' })).toHaveCount(0);
+    await expect(page.getByText(counter(1))).toBeVisible();
+    await expect(page).toHaveURL(/\/onboarding$/);
+  });
+
+  test('empties the spoken sentence when the language changes', async ({ page }) => {
+    await openTour(page, 'en');
+    await page.getByRole('button', { name: 'Get Started' }).click();
+    await expect(spoken(page)).toHaveText(/^Step 2 of/);
+
+    await page.getByRole('button', { name: /Čeština/ }).click();
+
+    await expect(page.getByText(LANGUAGES[1].counter(2))).toBeVisible();
+    await expect(spoken(page)).toBeEmpty();
+  });
+
+  test('says each new step once and never holds two headings of the first level', async ({ page }) => {
+    await openTour(page, 'en');
+    await expect(visibleTitle(page)).toHaveText('Welcome to BeCoMe');
+    await expect(spoken(page)).toBeEmpty();
+    await page.evaluate(() => {
+      const region = document.querySelector('main output')!;
+      const watched = window as unknown as { said: string[]; headings: number };
+      watched.said = [];
+      watched.headings = 1;
+      new MutationObserver(() => watched.said.push(region.textContent!)).observe(region, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      new MutationObserver(() => {
+        watched.headings = Math.max(watched.headings, document.querySelectorAll('h1').length);
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    // The step of the assistant joins the others once its part has loaded, so the total may grow.
+    const expected = [
+      /^Step 2 of [67]: Create a Project$/,
+      /^Step 1 of [67]: Welcome to BeCoMe$/,
+      /^Step 2 of [67]: Create a Project$/,
+      /^Step 3 of [67]: Invite Experts$/,
+    ];
+
+    for (const [index, key] of ['ArrowRight', 'ArrowLeft', 'ArrowRight', 'ArrowRight'].entries()) {
+      await page.keyboard.press(key);
+      await expect(spoken(page)).toHaveText(expected[index]);
+    }
+
+    const said = await page.evaluate(() => (window as unknown as { said: string[] }).said);
+    expect(said).toEqual(expected.map((sentence) => expect.stringMatching(sentence)));
+    expect(await page.evaluate(() => (window as unknown as { headings: number }).headings)).toBe(1);
+  });
+
+  test('has a heading of the first level and all its content in landmarks on every step', async ({ page }) => {
+    await openTour(page, 'en');
+    const forward = page.getByRole('button', { name: LANGUAGES[0].next });
+
+    for (let step = 1; ; step++) {
+      await expect(page.getByText(counter(step))).toBeVisible();
+      await expect(visibleTitle(page)).toBeVisible();
+      await cameIn(page);
+
+      const { violations } = await new AxeBuilder({ page }).withRules(['page-has-heading-one', 'region']).analyze();
+      expect(violations, `step ${step}`).toEqual([]);
+
+      if ((await forward.count()) === 0) break;
+      const shown = await visibleTitle(page).innerText();
+      await forward.click();
+      await expect(visibleTitle(page)).not.toHaveText(shown);
+    }
+  });
+});

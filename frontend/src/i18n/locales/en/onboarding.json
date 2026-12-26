@@ -1,5 +1,7 @@
 {
+  "title": "Product tour",
   "progress": "Step {{current}} of {{total}}",
+  "progressRegion": "Tour progress",
   "buttons": {
     "next": "Next",
     "previous": "Previous",

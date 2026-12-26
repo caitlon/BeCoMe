@@ -100,6 +100,7 @@ describe('Onboarding assistant step', () => {
       await next(user, 5);
       expect(screen.getByText('Step 6 of 7')).toBeInTheDocument();
       expect(screen.getByRole('heading', { name: 'Ask the assistant' })).toBeInTheDocument();
+      expect(screen.getByRole('status')).toHaveTextContent('Step 6 of 7: Ask the assistant');
       expect(screen.getByRole('link', { name: /documentation/i })).toHaveAttribute('href', '/docs');
       expect(screen.getByRole('link', { name: /documentation/i })).toHaveAttribute('target', '_blank');
       expect(screen.getByText(/opens in new tab/)).toHaveClass('sr-only');
