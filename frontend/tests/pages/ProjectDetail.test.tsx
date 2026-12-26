@@ -107,6 +107,21 @@ beforeEach(() => {
   mediaState.isDesktop = true;
 });
 
+type User = ReturnType<typeof userEvent.setup>;
+
+const press = async (user: User, button: HTMLElement) => {
+  button.focus();
+  await user.keyboard('{Enter}');
+};
+
+/** The two ways of answering a question with no. */
+const REFUSALS = [
+  ['Escape', (user: User) => user.keyboard('{Escape}')],
+  ['Cancel', (user: User) => press(user, screen.getByRole('button', { name: /^(cancel|keep invitation)$/i }))],
+] as const;
+
+const CANNOT_UNDO = 'This action cannot be undone.';
+
 const defaultSetup = () => {
   const project = createProjectWithRole({
     id: 'project-1',
@@ -840,60 +855,89 @@ describe('ProjectDetail - Opinion Save', () => {
 });
 
 describe('ProjectDetail - Delete Opinion', () => {
+  const existingOpinion = createOpinion({
+    user_id: 'user-1',
+    position: 'Manager',
+    lower_bound: 20,
+    peak: 50,
+    upper_bound: 80,
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     defaultSetup();
-  });
-
-  it('deletes opinion and clears form', async () => {
-    const user = userEvent.setup();
-    const existingOpinion = createOpinion({
-      user_id: 'user-1',
-      position: 'Manager',
-      lower_bound: 20,
-      peak: 50,
-      upper_bound: 80,
-    });
     mockApi.getOpinions.mockResolvedValue([existingOpinion]);
     mockApi.deleteOpinion.mockResolvedValue(undefined);
-
-    render(<ProjectDetail />);
-
-    await waitFor(() => {
-      const deleteButtons = screen.getAllByRole('button', { name: /delete my opinion/i });
-      expect(deleteButtons.length).toBeGreaterThan(0);
-    });
-
-    const deleteButtons = screen.getAllByRole('button', { name: /delete my opinion/i });
-    await user.click(deleteButtons[0]);
-
-    await waitFor(() => {
-      expect(mockApi.deleteOpinion).toHaveBeenCalledWith('project-1');
-      expect(mockToast).toHaveBeenCalledWith({ title: 'Opinion deleted' });
-    });
   });
 
-  it('shows error toast when delete opinion fails', async () => {
+  const askToDelete = async (user: User) => {
+    const { rerender } = render(<ProjectDetail />);
+    const opener = await screen.findByRole('button', { name: 'Delete my opinion' });
+    await press(user, opener);
+    return { opener, rerender, question: await screen.findByRole('alertdialog') };
+  };
+
+  it('asks before deleting anything', async () => {
     const user = userEvent.setup();
-    const existingOpinion = createOpinion({
-      user_id: 'user-1',
-      position: 'Manager',
-      lower_bound: 20,
-      peak: 50,
-      upper_bound: 80,
-    });
-    mockApi.getOpinions.mockResolvedValue([existingOpinion]);
-    mockApi.deleteOpinion.mockRejectedValue(new Error('Delete failed'));
 
-    render(<ProjectDetail />);
+    const { question } = await askToDelete(user);
 
-    await waitFor(() => {
-      const deleteButtons = screen.getAllByRole('button', { name: /delete my opinion/i });
-      expect(deleteButtons.length).toBeGreaterThan(0);
-    });
+    expect(question).toHaveAccessibleName('Delete your opinion?');
+    expect(question).toHaveAccessibleDescription(
+      'Your position and estimate will be removed and the result recalculated without them. You can enter a new opinion later. This action cannot be undone.',
+    );
+    expect(mockApi.deleteOpinion).not.toHaveBeenCalled();
+  });
 
-    const deleteButtons = screen.getAllByRole('button', { name: /delete my opinion/i });
-    await user.click(deleteButtons[0]);
+  it.each(REFUSALS)('deletes nothing on %s and gives the focus back to the button', async (_case, close) => {
+    const user = userEvent.setup();
+    const { opener } = await askToDelete(user);
+
+    await close(user);
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(mockApi.deleteOpinion).not.toHaveBeenCalled();
+  });
+
+  it('keeps the question open when the layout changes under it', async () => {
+    const user = userEvent.setup();
+    const { rerender, question } = await askToDelete(user);
+
+    mediaState.isDesktop = false;
+    rerender(<ProjectDetail />);
+
+    expect(screen.getByRole('tab', { name: 'Opinions', hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole('alertdialog')).toBe(question);
+  });
+
+  it('moves the focus to the heading of the card once confirmed', async () => {
+    const user = userEvent.setup();
+    await askToDelete(user);
+    const refetch = deferred<unknown[]>();
+    mockApi.getOpinions.mockReturnValue(refetch.promise);
+
+    await press(user, screen.getByRole('button', { name: 'Delete opinion' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    const heading = screen.getByRole('heading', { name: 'Your Opinion' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    // The link is still there: the list without the opinion arrives only now.
+    await act(async () => refetch.resolve([]));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Delete my opinion' })).not.toBeInTheDocument(),
+    );
+    expect(heading).toHaveFocus();
+    expect(mockApi.deleteOpinion).toHaveBeenCalledExactlyOnceWith('project-1');
+    expect(mockToast).toHaveBeenCalledWith({ title: 'Opinion deleted' });
+  });
+
+  it('keeps the question open and says why when the deletion is refused', async () => {
+    const user = userEvent.setup();
+    mockApi.deleteOpinion.mockRejectedValue(new HttpError('Delete failed', 409));
+    await askToDelete(user);
+
+    await press(user, screen.getByRole('button', { name: 'Delete opinion' }));
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith(
@@ -904,6 +948,23 @@ describe('ProjectDetail - Delete Opinion', () => {
         }),
       );
     });
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Delete your opinion?');
+  });
+
+  it('closes the question when the opinion is gone already', async () => {
+    const user = userEvent.setup();
+    mockApi.deleteOpinion.mockRejectedValue(new HttpError('Opinion not found', 404));
+    await askToDelete(user);
+    mockApi.getOpinions.mockResolvedValue([]);
+
+    await press(user, screen.getByRole('button', { name: 'Delete opinion' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Your Opinion' })).toHaveFocus());
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Delete my opinion' })).not.toBeInTheDocument(),
+    );
+    expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }));
   });
 });
 
@@ -1117,11 +1178,6 @@ describe('ProjectDetail - Remove Member', () => {
     mockApi.getProjectInvitations.mockResolvedValue([createProjectInvitation({ id: 'inv-9' })]);
   });
 
-  const press = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement) => {
-    button.focus();
-    await user.keyboard('{Enter}');
-  };
-
   const askToRemove = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
     render(<ProjectDetail />);
     const opener = await screen.findByRole('button', { name: `Remove ${name} from team` });
@@ -1141,14 +1197,7 @@ describe('ProjectDetail - Remove Member', () => {
     expect(mockApi.removeMember).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
-    [
-      'Cancel',
-      (user: ReturnType<typeof userEvent.setup>) =>
-        press(user, screen.getByRole('button', { name: /cancel/i })),
-    ],
-  ])('removes nothing on %s and gives the focus back to the button', async (_case, close) => {
+  it.each(REFUSALS)('removes nothing on %s and gives the focus back to the button', async (_case, close) => {
     const user = userEvent.setup();
     const { opener } = await askToRemove(user, 'Jane Smith');
 
@@ -1185,7 +1234,7 @@ describe('ProjectDetail - Remove Member', () => {
 
   it('keeps the question open and says why when the removal is refused', async () => {
     const user = userEvent.setup();
-    mockApi.removeMember.mockRejectedValue(new Error('Remove failed'));
+    mockApi.removeMember.mockRejectedValue(new HttpError('Remove failed', 409));
     await askToRemove(user, 'Jane Smith');
     const reads = mockApi.getMembers.mock.calls.length;
 
@@ -1221,53 +1270,101 @@ describe('ProjectDetail - Remove Member', () => {
 });
 
 describe('ProjectDetail - Revoke Invitation', () => {
+  const sophie = createProjectInvitation({
+    id: 'inv-9',
+    invitee_first_name: 'Sophie',
+    invitee_last_name: 'Wagner',
+  });
+  const lukas = createProjectInvitation({
+    id: 'inv-10',
+    invitee_first_name: 'Lukas',
+    invitee_last_name: 'Braun',
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     defaultSetup();
     mockApi.getMembers.mockResolvedValue([
       createMember({ user_id: 'user-1', first_name: 'John', last_name: 'Doe', role: 'admin' }),
     ]);
-    mockApi.getProjectInvitations.mockResolvedValue([
-      createProjectInvitation({
-        id: 'inv-9',
-        invitee_first_name: 'Sophie',
-        invitee_last_name: 'Wagner',
-      }),
-    ]);
-  });
-
-  it('revokes a pending invitation and reloads the project', async () => {
-    const user = userEvent.setup();
+    mockApi.getProjectInvitations.mockResolvedValue([sophie, lukas]);
     mockApi.revokeInvitation.mockResolvedValue(undefined);
-
-    render(<ProjectDetail />);
-
-    const revokeButtons = await screen.findAllByRole('button', {
-      name: /revoke the invitation for sophie wagner/i,
-    });
-    const callsBefore = mockApi.getProjectInvitations.mock.calls.length;
-    await user.click(revokeButtons[0]);
-
-    await waitFor(() => {
-      expect(mockApi.revokeInvitation).toHaveBeenCalledWith('project-1', 'inv-9');
-      expect(mockToast).toHaveBeenCalledWith({ title: 'Invitation revoked' });
-    });
-    await waitFor(() => {
-      expect(mockApi.getProjectInvitations.mock.calls.length).toBeGreaterThan(callsBefore);
-    });
   });
 
-  it('shows error toast when revoking fails', async () => {
+  const askToRevoke = async (user: User, name = 'Sophie Wagner') => {
+    render(<ProjectDetail />);
+    const opener = await screen.findByRole('button', { name: `Revoke the invitation for ${name}` });
+    await press(user, opener);
+    return { opener, question: await screen.findByRole('alertdialog') };
+  };
+
+  const confirm = (user: User) =>
+    press(user, screen.getByRole('button', { name: 'Revoke invitation' }));
+
+  it('asks before revoking anything, without calling it irreversible', async () => {
+    const user = userEvent.setup();
+
+    const { question } = await askToRevoke(user);
+
+    expect(question).toHaveAccessibleName('Revoke the invitation?');
+    expect(question).toHaveAccessibleDescription(
+      'Sophie Wagner will no longer be able to join the project with it. You can invite them again.',
+    );
+    // Every id of the attribute names an element: there are no consequences to read here.
+    for (const id of question.getAttribute('aria-describedby')?.split(' ') ?? []) {
+      expect(document.getElementById(id)).toBeInTheDocument();
+    }
+    expect(within(question).getByRole('button', { name: 'Keep invitation' })).toHaveFocus();
+    expect(within(question).queryByText(CANNOT_UNDO)).not.toBeInTheDocument();
+    expect(mockApi.revokeInvitation).not.toHaveBeenCalled();
+  });
+
+  it.each(REFUSALS)('revokes nothing on %s and gives the focus back to the button', async (_case, close) => {
+    const user = userEvent.setup();
+    const { opener } = await askToRevoke(user);
+
+    await close(user);
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(mockApi.revokeInvitation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the next row', 'Sophie Wagner', sophie, [sophie, lukas], 'Revoke the invitation for Lukas Braun'],
+    ['the row before when the last one goes', 'Lukas Braun', lukas, [sophie, lukas], 'Revoke the invitation for Sophie Wagner'],
+    ['the member above when no invitation is left', 'Sophie Wagner', sophie, [sophie], 'View profile of John Doe'],
+  ])('moves the focus to %s once confirmed', async (_case, name, revoked, invited, expected) => {
+    const user = userEvent.setup();
+    mockApi.getProjectInvitations.mockResolvedValue(invited);
+    await askToRevoke(user, name);
+    const refetch = deferred<unknown[]>();
+    mockApi.getProjectInvitations.mockReturnValue(refetch.promise);
+
+    await confirm(user);
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    const target = screen.getByRole('button', { name: expected });
+    await waitFor(() => expect(target).toHaveFocus());
+    // The row is still there: the list without it arrives only now.
+    await act(async () => refetch.resolve(invited.filter((inv) => inv !== revoked)));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: `Revoke the invitation for ${name}` }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(target).toHaveFocus();
+    expect(mockApi.revokeInvitation).toHaveBeenCalledExactlyOnceWith('project-1', revoked.id);
+    expect(mockToast).toHaveBeenCalledWith({ title: 'Invitation revoked' });
+  });
+
+  it('keeps the question open, says why and reloads when the revocation is refused', async () => {
     const user = userEvent.setup();
     mockApi.revokeInvitation.mockRejectedValue(new HttpError('Bad request', 400));
-
-    render(<ProjectDetail />);
-
-    const revokeButtons = await screen.findAllByRole('button', {
-      name: /revoke the invitation for sophie wagner/i,
-    });
+    await askToRevoke(user);
     const callsBefore = mockApi.getProjectInvitations.mock.calls.length;
-    await user.click(revokeButtons[0]);
+
+    await confirm(user);
 
     await waitFor(() => {
       expect(mockApi.getProjectInvitations.mock.calls.length).toBeGreaterThan(callsBefore);
@@ -1279,31 +1376,36 @@ describe('ProjectDetail - Revoke Invitation', () => {
         }),
       );
     });
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Revoke the invitation?');
   });
 
-  it('tells the admin the invitation is gone when the invitee already answered it', async () => {
+  it('closes the question and says the invitation is gone when the invitee already answered it', async () => {
     const user = userEvent.setup();
     mockApi.revokeInvitation.mockRejectedValue(
       new HttpError('Invitation not found', 404, 'invitation_not_found')
     );
+    await askToRevoke(user);
+    const refetch = deferred<unknown[]>();
+    mockApi.getProjectInvitations.mockReturnValue(refetch.promise);
 
-    render(<ProjectDetail />);
+    await confirm(user);
 
-    const revokeButtons = await screen.findAllByRole('button', {
-      name: /revoke the invitation for sophie wagner/i,
-    });
-    const callsBefore = mockApi.getProjectInvitations.mock.calls.length;
-    await user.click(revokeButtons[0]);
-
-    await waitFor(() => {
-      expect(mockApi.getProjectInvitations.mock.calls.length).toBeGreaterThan(callsBefore);
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          description: 'This invitation no longer exists.',
-          variant: 'destructive',
-        }),
-      );
-    });
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    const target = screen.getByRole('button', { name: 'Revoke the invitation for Lukas Braun' });
+    await waitFor(() => expect(target).toHaveFocus());
+    await act(async () => refetch.resolve([lukas]));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: 'Revoke the invitation for Sophie Wagner' }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(target).toHaveFocus();
+    expect(mockToast).toHaveBeenCalledWith(
+      expect.objectContaining({
+        description: 'This invitation no longer exists.',
+        variant: 'destructive',
+      }),
+    );
   });
 });
 

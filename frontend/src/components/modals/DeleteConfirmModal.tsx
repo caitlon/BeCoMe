@@ -13,14 +13,17 @@ import { Button } from "@/components/ui/button";
 import { SubmitButton } from "@/components/forms/SubmitButton";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
 
-interface DeleteConfirmModalProps {
+export interface DeleteConfirmModalProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
   readonly title: string;
   readonly description: string;
   readonly details?: string[];
+  /** False for what can be done again, so the question does not call it final. */
+  readonly irreversible?: boolean;
   readonly onConfirm: () => Promise<void>;
   readonly confirmText?: string;
+  readonly cancelText?: string;
   readonly loadingText?: string;
   /** Gets the focus after success. Asked on confirm: the opener may leave with what was destroyed. */
   readonly focusAfter?: () => HTMLElement | null;
@@ -32,14 +35,18 @@ export function DeleteConfirmModal({
   title,
   description,
   details,
+  irreversible = true,
   onConfirm,
   confirmText,
+  cancelText,
   loadingText,
   focusAfter,
 }: DeleteConfirmModalProps) {
   const { t } = useTranslation("common");
   const descriptionId = useId();
   const consequencesId = useId();
+  const hasDetails = details !== undefined && details.length > 0;
+  const hasConsequences = hasDetails || irreversible;
   const focusTarget = useRef<HTMLElement | null>(null);
   // Not onConfirm itself: the button would hand it the click event.
   const { isLoading, run: handleConfirm } = useSubmitOnce(() => {
@@ -60,7 +67,7 @@ export function DeleteConfirmModal({
         className="sm:max-w-md"
         onCloseAutoFocus={() => focusTarget.current?.focus()}
         // Both named: on its own Radix puts its description after the ids it is given.
-        aria-describedby={`${descriptionId} ${consequencesId}`}
+        aria-describedby={hasConsequences ? `${descriptionId} ${consequencesId}` : descriptionId}
       >
         <DialogHeader>
           <AlertDialogTitle className="flex items-center gap-2 text-destructive">
@@ -72,28 +79,31 @@ export function DeleteConfirmModal({
           </AlertDialogDescription>
         </DialogHeader>
 
-        <div id={consequencesId} className="py-4">
+        {hasConsequences && (
+          <div id={consequencesId} className="py-4">
+            {hasDetails && (
+              <div className="bg-muted p-4 rounded-lg mb-4">
+                <p className="text-sm font-medium mb-2">{t("deleteModal.permanentlyDelete")}</p>
+                <ul className="text-sm text-muted-foreground space-y-1">
+                  {details.map((detail, index) => (
+                    <li key={`${detail}-${index}`}>• {detail}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
 
-          {details && details.length > 0 && (
-            <div className="bg-muted p-4 rounded-lg mb-4">
-              <p className="text-sm font-medium mb-2">{t("deleteModal.permanentlyDelete")}</p>
-              <ul className="text-sm text-muted-foreground space-y-1">
-                {details.map((detail, index) => (
-                  <li key={`${detail}-${index}`}>• {detail}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <p className="text-sm font-medium text-destructive">
-            {t("deleteModal.cannotUndo")}
-          </p>
-        </div>
+            {irreversible && (
+              <p className="text-sm font-medium text-destructive">
+                {t("deleteModal.cannotUndo")}
+              </p>
+            )}
+          </div>
+        )}
 
         <div className="flex justify-end gap-3">
           <AlertDialogCancel asChild>
             <Button variant="outline" disabled={isLoading}>
-              {t("cancel")}
+              {cancelText || t("cancel")}
             </Button>
           </AlertDialogCancel>
           <SubmitButton

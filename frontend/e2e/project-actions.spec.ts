@@ -64,6 +64,10 @@ test.describe.serial('Project Actions Flow', () => {
     const deleteBtn = expertPage.getByRole('button', { name: /delete my opinion/i }).first();
     await expect(deleteBtn).toBeVisible({ timeout: 10000 });
     await deleteBtn.click();
+    await expertPage
+      .getByRole('alertdialog')
+      .getByRole('button', { name: 'Delete opinion' })
+      .click();
 
     // Toast confirms deletion
     await expect(expertPage.getByText('Opinion deleted', { exact: true }).first()).toBeVisible({ timeout: 5000 });

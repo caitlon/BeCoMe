@@ -145,7 +145,7 @@ describe('TeamTable - Revoke Invitation', () => {
     invitee_last_name: 'Wagner',
   });
 
-  it('calls onRevokeInvitation with the invitation id when the admin clicks revoke', async () => {
+  it('calls onRevokeInvitation with the invitation when the admin clicks revoke', async () => {
     const user = userEvent.setup();
     const onRevokeInvitation = vi.fn();
 
@@ -163,7 +163,7 @@ describe('TeamTable - Revoke Invitation', () => {
     );
 
     expect(onRevokeInvitation).toHaveBeenCalledTimes(1);
-    expect(onRevokeInvitation).toHaveBeenCalledWith('inv-7');
+    expect(onRevokeInvitation).toHaveBeenCalledWith(invitation);
   });
 
   it('shows no revoke button to a non-admin', () => {

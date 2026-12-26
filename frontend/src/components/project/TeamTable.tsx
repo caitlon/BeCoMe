@@ -25,7 +25,7 @@ interface TeamTableProps {
   currentUserId?: string;
   selectedMemberId?: string;
   onRemove: (member: Member) => void;
-  onRevokeInvitation?: (invitationId: string) => void;
+  onRevokeInvitation?: (invitation: ProjectInvitation) => void;
   onTransfer: (member: Member) => void;
   onMemberClick: (member: Member) => void;
 }
@@ -157,7 +157,7 @@ export const TeamTable = ({
             {pendingInvitations.map((inv) => {
               const name = fullName(inv.invitee_first_name, inv.invitee_last_name);
               return (
-                <TableRow key={inv.id}>
+                <TableRow key={inv.id} id={`invitation-${inv.id}`}>
                   <TableCell className="font-medium text-muted-foreground">
                     <div className="flex items-center gap-2">
                       <Avatar className="h-7 w-7" aria-hidden="true">
@@ -190,7 +190,7 @@ export const TeamTable = ({
                             variant="ghost"
                             size="icon"
                             className="h-8 w-8 text-destructive hover:text-destructive"
-                            onClick={() => onRevokeInvitation(inv.id)}
+                            onClick={() => onRevokeInvitation(inv)}
                             aria-label={tCommon("a11y.revokeInvitation", { name })}
                           >
                             <X className="icon-sm" />
