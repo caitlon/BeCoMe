@@ -1,11 +1,15 @@
 """Tests for GET /api/v1/projects/{id}/result/export (PDF/CSV export)."""
 
+from io import BytesIO
+
 from fastapi import status
+from pypdf import PdfReader
 
 from api.services.export.theme import ReportTheme, get_palette
 from tests.integration.api.conftest import (
     auth_header,
     create_project,
+    join_project,
     register_and_login,
     submit_opinion,
 )
@@ -60,6 +64,33 @@ class TestResultExport:
         assert response.headers["content-type"].startswith("application/pdf")
         assert response.content.startswith(b"%PDF")
         assert "attachment" in response.headers["content-disposition"]
+
+    def test_the_report_reads_the_level_from_the_stored_max_error(self, client):
+        """The badge says what the stored Δmax reads as, not the best level.
+
+        Opinions of 10, 30 and 90 put the mean at 43.33 and the median at 30, a Δmax of
+        6.67 on a scale of 100: above the bound of high agreement, within the moderate one.
+        """
+        # GIVEN three opinions whose mean and median lie apart
+        token = register_and_login(client, "admin@example.com")
+        project = create_project(client, token)
+        second, _ = join_project(client, token, project["id"], "expert1@example.com")
+        third, _ = join_project(client, token, project["id"], "expert2@example.com")
+        for author, value in ((token, 10.0), (second, 30.0), (third, 90.0)):
+            submit_opinion(client, author, project["id"], value, value, value)
+
+        # WHEN the report is exported
+        response = client.get(
+            f"/api/v1/projects/{project['id']}/result/export?format=pdf",
+            headers=auth_header(token),
+        )
+
+        # THEN it carries the moderate level
+        assert response.status_code == status.HTTP_200_OK
+        pages = PdfReader(BytesIO(response.content)).pages
+        text = " ".join(page.extract_text() for page in pages)
+        assert "Moderate Confidence" in text
+        assert "High Confidence" not in text
 
     def test_czech_csv_uses_localized_labels(self, client):
         """Requesting lang=cs localizes the CSV column headers."""

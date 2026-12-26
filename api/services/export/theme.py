@@ -51,6 +51,10 @@ class ExportPalette:
     :ivar agreement_high: Badge fill for high agreement, from ``--success``.
     :ivar agreement_moderate: Badge fill for moderate agreement, from ``--warning``.
     :ivar agreement_low: Badge fill for low agreement, from ``--error``.
+    :ivar agreement_high_text: Badge text on high agreement, from ``--success-foreground``.
+    :ivar agreement_moderate_text: Badge text on moderate agreement, from
+        ``--warning-foreground``.
+    :ivar agreement_low_text: Badge text on low agreement, from ``--error-foreground``.
     """
 
     background: colors.Color
@@ -64,6 +68,9 @@ class ExportPalette:
     agreement_high: colors.Color
     agreement_moderate: colors.Color
     agreement_low: colors.Color
+    agreement_high_text: colors.Color
+    agreement_moderate_text: colors.Color
+    agreement_low_text: colors.Color
 
 
 _LIGHT = ExportPalette(
@@ -78,6 +85,9 @@ _LIGHT = ExportPalette(
     agreement_high=colors.HexColor("#357937"),
     agreement_moderate=colors.HexColor("#b85505"),
     agreement_low=colors.HexColor("#c62a2a"),
+    agreement_high_text=colors.HexColor("#ffffff"),
+    agreement_moderate_text=colors.HexColor("#ffffff"),
+    agreement_low_text=colors.HexColor("#ffffff"),
 )
 
 _DARK = ExportPalette(
@@ -92,6 +102,9 @@ _DARK = ExportPalette(
     agreement_high=colors.HexColor("#357937"),
     agreement_moderate=colors.HexColor("#f9811f"),
     agreement_low=colors.HexColor("#d33131"),
+    agreement_high_text=colors.HexColor("#ffffff"),
+    agreement_moderate_text=colors.HexColor("#000000"),
+    agreement_low_text=colors.HexColor("#ffffff"),
 )
 
 

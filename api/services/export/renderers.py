@@ -387,6 +387,14 @@ class PdfResultRenderer(ResultRenderer):
             AgreementLevel.LOW: self._palette.agreement_low,
         }[level]
 
+    def _agreement_text_color(self, level: AgreementLevel) -> colors.Color:
+        """Return the colour of text lying on an agreement level's fill."""
+        return {
+            AgreementLevel.HIGH: self._palette.agreement_high_text,
+            AgreementLevel.MODERATE: self._palette.agreement_moderate_text,
+            AgreementLevel.LOW: self._palette.agreement_low_text,
+        }[level]
+
     def _badge(self, data: ResultExportData, labels: ResultLabels) -> Table:
         """Build the coloured agreement badge, as the page shows it.
 
@@ -404,7 +412,7 @@ class PdfResultRenderer(ResultRenderer):
             fontSize=9,
             leading=11,
             alignment=TA_CENTER,
-            textColor=colors.white,
+            textColor=self._agreement_text_color(data.agreement),
         )
         badge = Table([[Paragraph(_escape(text), style)]], colWidths=[130])
         badge.setStyle(
