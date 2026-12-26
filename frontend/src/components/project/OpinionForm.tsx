@@ -1,10 +1,16 @@
 import { useId } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
+import { CircleAlert } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FieldMessage } from "@/components/forms/FieldMessage";
+import { Form } from "@/components/forms/Form";
+import { FormField } from "@/components/forms/FormField";
+import { FormProblem } from "@/components/forms/FormProblem";
 import { SubmitButton } from "@/components/forms/SubmitButton";
+import type { Refusal } from "@/components/forms/useRefusal";
 import { cn } from "@/lib/utils";
 import { ProjectWithRole, Opinion } from "@/types/api";
 import { scaleToX, trianglePoints } from "./triangle-geometry";
@@ -15,6 +21,8 @@ interface OpinionFormProps {
   project: ProjectWithRole;
   myOpinion?: Opinion;
   isSaving: boolean;
+  /** The server's answer to a save. The page holds it: this form is mounted anew with the layout. */
+  refusal: Refusal;
   onSubmit: (values: OpinionFormOutput) => Promise<void>;
   onDelete: () => void;
 }
@@ -32,46 +40,51 @@ const NumericField = ({ form, name, label, placeholder, fieldId }: NumericFieldP
   const errorId = `${fieldId}-error`;
 
   return (
-    <div>
+    <div className="space-y-2">
       <Label htmlFor={fieldId} className="text-xs text-muted-foreground">
         {label}
       </Label>
-      <Controller
-        control={form.control}
-        name={name}
-        render={({ field }) => (
-          <Input
-            id={fieldId}
-            type="number"
-            required
-            placeholder={placeholder}
-            className={cn("font-mono", error && "border-destructive")}
-            aria-invalid={!!error}
-            aria-describedby={error ? errorId : undefined}
-            {...field}
-            onChange={(event) => {
-              field.onChange(event);
-              // The "lower <= peak <= upper" rule attaches its error to `peak`, so editing
-              // any sibling must re-check the group, or a corrected value leaves a
-              // stale cross-field error behind. Re-validate only the SIBLINGS already allowed
-              // to show errors (touched, or every field once submitted), never the field being
-              // typed into: form.trigger([name]) validates eagerly and would bypass
-              // mode:"onTouched", flashing an error mid-keystroke. RHF still revalidates the
-              // edited field itself through its own onTouched/reValidate path.
-              const { touchedFields, isSubmitted } = form.formState;
-              const group = (["lower", "peak", "upper"] as const).filter(
-                (candidate) => candidate !== name && (isSubmitted || touchedFields[candidate]),
-              );
-              if (group.length) void form.trigger(group);
-            }}
-          />
+      <div className="relative">
+        <Controller
+          control={form.control}
+          name={name}
+          render={({ field }) => (
+            <Input
+              id={fieldId}
+              type="number"
+              required
+              placeholder={placeholder}
+              // The padding also moves the spinner of the browser clear of the icon. It is tighter
+              // than in a wide field: more would cut "1234.75" off in Firefox at 1024px.
+              className={cn("font-mono", error && "border-destructive pr-8")}
+              aria-invalid={!!error}
+              aria-describedby={error ? errorId : undefined}
+              {...field}
+              onChange={(event) => {
+                field.onChange(event);
+                // The "lower <= peak <= upper" rule attaches its error to `peak`, so editing
+                // any sibling must re-check the group, or a corrected value leaves a
+                // stale cross-field error behind. Re-validate only the SIBLINGS already allowed
+                // to show errors (touched, or every field once submitted), never the field being
+                // typed into: form.trigger([name]) validates eagerly and would bypass
+                // mode:"onTouched", flashing an error mid-keystroke. RHF still revalidates the
+                // edited field itself through its own onTouched/reValidate path.
+                const { touchedFields, isSubmitted } = form.formState;
+                const group = (["lower", "peak", "upper"] as const).filter(
+                  (candidate) => candidate !== name && (isSubmitted || touchedFields[candidate]),
+                );
+                if (group.length) void form.trigger(group);
+              }}
+            />
+          )}
+        />
+        {error && (
+          <span className="pointer-events-none absolute right-2 top-3 text-destructive">
+            <CircleAlert className="icon-sm" />
+          </span>
         )}
-      />
-      {error && (
-        <p id={errorId} role="alert" className="text-xs text-destructive mt-1">
-          {error.message}
-        </p>
-      )}
+      </div>
+      {error && <FieldMessage id={errorId} error={error} />}
     </div>
   );
 };
@@ -81,6 +94,7 @@ export const OpinionForm = ({
   project,
   myOpinion,
   isSaving,
+  refusal,
   onSubmit,
   onDelete,
 }: OpinionFormProps) => {
@@ -90,9 +104,8 @@ export const OpinionForm = ({
   const hintId = useId();
   const fieldIdPrefix = useId();
 
-  const { position, lower, peak, upper } = useWatch({ control: form.control });
+  const { lower, peak, upper } = useWatch({ control: form.control });
   const positionError = form.formState.errors.position;
-  const positionErrorId = `${fieldIdPrefix}-position-error`;
 
   const lowerNum = Number.parseFloat(lower ?? "") || 0;
   const peakNum = Number.parseFloat(peak ?? "") || 0;
@@ -104,14 +117,7 @@ export const OpinionForm = ({
     upperNum <= project.scale_max;
   const hasChanges = !myOpinion || form.formState.isDirty;
 
-  let hintMessage: string | null = null;
-  if (!position?.trim()) {
-    hintMessage = t("detail.hintPositionRequired");
-  } else if (!lower || !peak || !upper) {
-    hintMessage = t("detail.hintFieldsRequired");
-  } else if (!hasChanges) {
-    hintMessage = t("detail.hintNoChanges");
-  }
+  const hintMessage = hasChanges ? null : t("detail.hintNoChanges");
 
   const previewScale = {
     scaleMin: project.scale_min,
@@ -129,34 +135,31 @@ export const OpinionForm = ({
         </CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
-          <div>
-            <Label htmlFor={`${fieldIdPrefix}-position`}>{t("detail.position")}</Label>
-            <Controller
-              control={form.control}
-              name="position"
-              render={({ field }) => (
-                <Input
-                  id={`${fieldIdPrefix}-position`}
-                  required
-                  placeholder={t("detail.positionPlaceholder")}
-                  className={cn(positionError && "border-destructive")}
-                  aria-invalid={!!positionError}
-                  aria-describedby={positionError ? positionErrorId : undefined}
-                  {...field}
-                />
-              )}
-            />
-            {positionError && (
-              <p id={positionErrorId} role="alert" className="text-xs text-destructive mt-1">
-                {positionError.message}
-              </p>
+        <Form
+          state={form.formState}
+          refusal={refusal}
+          onSubmit={form.handleSubmit(onSubmit)}
+          className="space-y-4"
+        >
+          <Controller
+            control={form.control}
+            name="position"
+            render={({ field }) => (
+              <FormField
+                id={`${fieldIdPrefix}-position`}
+                label={t("detail.position")}
+                error={positionError}
+                required
+                placeholder={t("detail.positionPlaceholder")}
+                {...field}
+              />
             )}
-          </div>
+          />
 
           <fieldset>
             <legend className="text-sm font-medium leading-none mb-2">{t("detail.yourEstimate")}</legend>
-            <div className="grid grid-cols-3 gap-4">
+            {/* One under the other where three columns would cut a number off beside its icon. */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <NumericField
                 form={form}
                 name="lower"
@@ -235,10 +238,11 @@ export const OpinionForm = ({
             </div>
           )}
 
+          <FormProblem />
+
           <div className="flex flex-col gap-2">
             <div className="flex gap-3">
               <SubmitButton
-                disabled={!lower || !peak || !upper || !position?.trim()}
                 isLoading={isSaving}
                 // Not disabled for "no changes": a save ends there with the focus on this button.
                 aria-disabled={isSaving || !hasChanges || undefined}
@@ -267,7 +271,7 @@ export const OpinionForm = ({
               {t("detail.deleteOpinion")}
             </button>
           )}
-        </form>
+        </Form>
       </CardContent>
     </Card>
   );

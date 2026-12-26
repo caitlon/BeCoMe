@@ -43,8 +43,10 @@ import {
   RevokeInvitationQuestion,
   useOpinionForm,
 } from "@/components/project";
+import { useRefusal } from "@/components/forms/useRefusal";
 import { api, HttpError } from "@/lib/api";
 import { queryKeys } from "@/lib/queryKeys";
+import { describeError } from "@/lib/errorMessages";
 import { fullName } from "@/lib/names";
 import { Member, ProjectInvitation } from "@/types/api";
 import { useAuth } from "@/contexts/AuthContext";
@@ -52,6 +54,7 @@ import { useErrorToast } from "@/hooks/use-error-toast";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
 import { useMediaQuery } from "@/hooks/use-media-query";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { useFocusAfterRetry } from "./projects-focus";
 
 // The 404 answers already acted on. Outside the component: the query cache keeps the error
@@ -214,6 +217,14 @@ const ProjectDetail = () => {
 
   const myOpinion = opinions.find((o) => o.user_id === user?.id);
   const opinionForm = useOpinionForm(project, myOpinion);
+  const saveRefusal = useRefusal((error) => describeError(error, tCommon, t("toast.saveFailed")));
+  // A refused save is about one opinion of one project: with either gone, it is out of date.
+  const opinionShown = `${projectId}:${!!myOpinion}`;
+  const [refusalShownFor, setRefusalShownFor] = useState(opinionShown);
+  if (refusalShownFor !== opinionShown) {
+    setRefusalShownFor(opinionShown);
+    saveRefusal.clear();
+  }
   const otherOpinions = opinions.filter((o) => o.user_id !== user?.id);
   const profileOpinion = profileMember
     ? opinions.find((o) => o.user_id === profileMember.user_id) ?? null
@@ -243,16 +254,17 @@ const ProjectDetail = () => {
       toast({ title: t("toast.opinionSaved") });
       invalidateProject();
     },
-    onError: (error) => {
-      showError(error, t("toast.error"), t("toast.saveFailed"));
-    },
+    onError: (error) => saveRefusal.refuse(error),
   });
 
-  const handleSaveOpinion = async (values: OpinionFormOutput) => {
-    await saveOpinion.mutateAsync(values).catch(() => {
-      // errors are surfaced via the mutation's onError toast
-    });
-  };
+  // Holds back a second press that lands before the first one has been drawn.
+  const { isLoading: isSaving, run: handleSaveOpinion } = useSubmitOnce(
+    async (values: OpinionFormOutput) => {
+      await saveOpinion.mutateAsync(values).catch(() => {
+        // The answer is the form's to show, through the mutation's onError.
+      });
+    },
+  );
 
   const handleDeleteProject = async () => {
     try {
@@ -330,7 +342,8 @@ const ProjectDetail = () => {
         form={opinionForm}
         project={project}
         myOpinion={myOpinion}
-        isSaving={saveOpinion.isPending}
+        isSaving={isSaving}
+        refusal={saveRefusal}
         onSubmit={handleSaveOpinion}
         onDelete={() => setDeleteOpinionModalOpen(true)}
       />

@@ -3,6 +3,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import { OpinionForm, useOpinionForm, OpinionFormOutput } from '@/components/project';
+import { useRefusal } from '@/components/forms/useRefusal';
 import { createProjectWithRole, createOpinion } from '@tests/factories/project';
 import type { Opinion } from '@/types/api';
 
@@ -24,10 +25,12 @@ function Harness({
 }) {
   const project = createProjectWithRole({ scale_min: 0, scale_max: 100, scale_unit: '%' });
   const form = useOpinionForm(project, myOpinion);
+  const refusal = useRefusal(() => null);
 
   return (
     <OpinionForm
       form={form}
+      refusal={refusal}
       project={project}
       myOpinion={myOpinion}
       isSaving={isSaving}
@@ -94,15 +97,43 @@ describe('OpinionForm - Save/Update Button', () => {
     expect(button).toBeEnabled();
   });
 
-  it('disables save button when position is empty', async () => {
+  it('can be pressed while the fields are empty, and then says what is missing at each', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} />);
+    const button = screen.getByRole('button', { name: 'Save Opinion' });
+    expect(button).toBeEnabled();
+    expect(button).not.toHaveAttribute('aria-disabled');
+
+    await user.click(button);
+
+    await waitFor(() =>
+      expect(screen.getByLabelText('Position')).toHaveAccessibleDescription('Enter your position to save')
+    );
+    for (const name of [/lower/i, /peak/i, /upper/i]) {
+      expect(screen.getByLabelText(name)).toHaveAttribute('aria-invalid', 'true');
+      expect(screen.getByLabelText(name)).toHaveAccessibleDescription('Fill in all estimate fields');
+    }
+    expect(screen.getByText("This form can't be sent yet. Check the 4 fields marked above.")).toBeInTheDocument();
+    // The focus and the description it is read with say it; nothing else does.
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('has the error of the first wrong field on it when the focus arrives', async () => {
     const user = userEvent.setup();
     render(<Harness />);
+    const position = screen.getByLabelText('Position');
+    let heard: string | undefined;
+    position.addEventListener('focus', () => {
+      const id = position.getAttribute('aria-describedby')?.split(' ')[0];
+      heard = id ? document.getElementById(id)?.textContent ?? undefined : undefined;
+    });
 
-    await user.type(screen.getByLabelText(/lower/i), '20');
-    await user.type(screen.getByLabelText(/peak/i), '50');
-    await user.type(screen.getByLabelText(/upper/i), '80');
+    await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
 
-    expect(screen.getByRole('button', { name: 'Save Opinion' })).toBeDisabled();
+    await waitFor(() => expect(position).toHaveFocus());
+    expect(heard).toBe('Enter your position to save');
   });
 });
 
@@ -157,7 +188,9 @@ describe('OpinionForm - Submission', () => {
     await waitFor(() => {
       expect(screen.getByText('Values must be within scale range: 0-100')).toBeInTheDocument();
     });
-    expect(screen.getByRole('alert')).toHaveTextContent('Values must be within scale range: 0-100');
+    expect(screen.getByLabelText(/upper/i)).toHaveAccessibleDescription(
+      'Values must be within scale range: 0-100'
+    );
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
@@ -357,19 +390,12 @@ describe('OpinionForm - Form Inputs', () => {
 });
 
 describe('OpinionForm - Hint Messages', () => {
-  it('shows position required hint when position is empty', () => {
+  it('has no hint about missing fields before a press', () => {
     render(<Harness />);
 
-    expect(screen.getByText('Enter your position to save')).toBeInTheDocument();
-  });
-
-  it('shows fill fields hint when position filled but values empty', async () => {
-    const user = userEvent.setup();
-    render(<Harness />);
-
-    await user.type(screen.getByLabelText('Position'), 'Manager');
-
-    expect(screen.getByText('Fill in all estimate fields')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save Opinion' })).not.toHaveAttribute('aria-describedby');
+    expect(screen.queryByText('Enter your position to save')).not.toBeInTheDocument();
+    expect(screen.queryByText('Fill in all estimate fields')).not.toBeInTheDocument();
   });
 
   it('shows no changes hint when existing opinion values unchanged', () => {

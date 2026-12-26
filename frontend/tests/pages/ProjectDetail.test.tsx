@@ -16,7 +16,7 @@ import { render, framerMotionMock } from '@tests/utils';
 import ProjectDetail from '@/pages/ProjectDetail';
 import i18n from '@/i18n';
 import { HttpError } from '@/lib/api';
-import { NetworkError } from '@/lib/errors';
+import { ForbiddenError, NetworkError, RateLimitError, ServerError } from '@/lib/errors';
 import { queryKeys } from '@/lib/queryKeys';
 import { STORAGE_PREFIX } from '@/components/assistant/history-storage';
 import { listenForProjectsLeft } from '@/components/assistant/project-left-broadcast';
@@ -744,6 +744,8 @@ describe('ProjectDetail - Opinion Form Validations', () => {
   });
 });
 
+const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
+
 /** Fills the empty opinion form of the rendered page with a valid opinion and saves it. */
 const saveOpinion = async () => {
   const user = userEvent.setup();
@@ -778,21 +780,14 @@ describe('ProjectDetail - Opinion Save', () => {
     });
   });
 
-  it('shows generic error toast when save fails with non-Error', async () => {
+  it('says above the button that the save failed, when nothing more is known', async () => {
     mockApi.createOrUpdateOpinion.mockRejectedValue('string error');
 
     render(<ProjectDetail />);
     await saveOpinion();
 
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Error',
-          description: 'Failed to save',
-          variant: 'destructive',
-        }),
-      );
-    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Failed to save');
+    expect(mockToast).not.toHaveBeenCalled();
   });
 
   it('sends a save at once without a network, keeps what was typed and does not send it again', async () => {
@@ -821,9 +816,7 @@ describe('ProjectDetail - Opinion Save', () => {
 
     await user.click(save);
 
-    await waitFor(() =>
-      expect(mockToast).toHaveBeenCalledWith(expect.objectContaining({ variant: 'destructive' }))
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(UNAVAILABLE);
     expect(save).toBeEnabled();
     expect(mockApi.createOrUpdateOpinion).toHaveBeenCalledTimes(1);
     expectTypedValues();
@@ -836,21 +829,103 @@ describe('ProjectDetail - Opinion Save', () => {
     expectTypedValues();
   });
 
-  it('shows error toast when save fails with Error', async () => {
-    mockApi.createOrUpdateOpinion.mockRejectedValue(new Error('Network error'));
+  it('sends one save however often the button is pressed', async () => {
+    mockApi.createOrUpdateOpinion.mockReturnValue(new Promise(() => {}));
+    render(<ProjectDetail />);
+    const user = userEvent.setup();
+    const button = await screen.findByRole('button', { name: 'Save Opinion' });
+    await user.type(screen.getByLabelText('Position'), 'Manager');
+    await user.type(screen.getByLabelText(/lower/i), '20');
+    await user.type(screen.getByLabelText(/peak/i), '50');
+    await user.type(screen.getByLabelText(/upper/i), '80');
 
+    // Both presses land before the page has drawn the first one.
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+
+    expect(mockApi.createOrUpdateOpinion).toHaveBeenCalledTimes(1);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it.each([
+    ['403', new ForbiddenError('Forbidden'), 'Failed to save', true],
+    ['404', new HttpError('Not found', 404), 'Failed to save', true],
+    ['422', new HttpError('Unprocessable', 422), 'Failed to save', true],
+    ['429', new RateLimitError('Slow down'), 'Too many attempts. Please wait a moment and try again.', false],
+    ['500', new ServerError('Broken', 500), UNAVAILABLE, false],
+    ['a lost connection', new NetworkError('offline'), UNAVAILABLE, false],
+  ])('keeps the answer to %s above the button until it is out of date', async (_, error, text, aboutInput) => {
+    const user = userEvent.setup();
+    mockApi.createOrUpdateOpinion.mockRejectedValueOnce(error).mockResolvedValue(undefined);
     render(<ProjectDetail />);
     await saveOpinion();
 
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Error',
-          description: 'Network error',
-          variant: 'destructive',
-        }),
-      );
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(text);
+    expect(mockToast).not.toHaveBeenCalled();
+
+    await user.type(screen.getByLabelText('Position'), ' of a unit');
+
+    if (aboutInput) expect(screen.queryByText(text)).not.toBeInTheDocument();
+    else expect(screen.getByText(text)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalledWith({ title: 'Opinion saved' }));
+    expect(screen.queryByText(text)).not.toBeInTheDocument();
+  });
+
+  it('keeps the refusal and what was typed when the layout changes, without saying it again', async () => {
+    mockApi.createOrUpdateOpinion.mockRejectedValue(new ServerError('Broken', 500));
+    const { rerender } = render(<ProjectDetail />);
+    await saveOpinion();
+    await screen.findByRole('alert');
+
+    mediaState.isDesktop = false;
+    rerender(<ProjectDetail />);
+
+    expect(screen.getByText(UNAVAILABLE)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Position')).toHaveValue('Manager');
+    expect(screen.getByLabelText(/peak/i)).toHaveValue(50);
+  });
+
+  it('drops a refusal with the opinion it was about', async () => {
+    const user = userEvent.setup();
+    mockApi.getOpinions.mockResolvedValue([
+      createOpinion({ user_id: 'user-1', position: 'Manager', lower_bound: 20, peak: 50, upper_bound: 80 }),
+    ]);
+    mockApi.createOrUpdateOpinion.mockRejectedValue(new ServerError('Broken', 500));
+    mockApi.deleteOpinion.mockResolvedValue(undefined);
+    render(<ProjectDetail />);
+    await user.type(await screen.findByLabelText('Position'), ' of a unit');
+    await user.click(screen.getByRole('button', { name: 'Update Opinion' }));
+    await screen.findByText(UNAVAILABLE);
+
+    await user.click(screen.getByRole('button', { name: 'Delete my opinion' }));
+    mockApi.getOpinions.mockResolvedValue([]);
+    await user.click(screen.getByRole('button', { name: 'Delete opinion' }));
+
+    await screen.findByRole('button', { name: 'Save Opinion' });
+    expect(screen.queryByText(UNAVAILABLE)).not.toBeInTheDocument();
+  });
+
+  it('leaves a refusal behind with its project', async () => {
+    onTestFinished(() => {
+      address.id = 'project-1';
     });
+    mockApi.createOrUpdateOpinion.mockRejectedValue(new ServerError('Broken', 500));
+    const { rerender } = render(<ProjectDetail />);
+    await saveOpinion();
+    await screen.findByText(UNAVAILABLE);
+
+    address.id = 'project-2';
+    rerender(<ProjectDetail />);
+
+    await screen.findByRole('button', { name: 'Save Opinion' });
+    expect(screen.queryByText(UNAVAILABLE)).not.toBeInTheDocument();
   });
 });
 

@@ -93,6 +93,7 @@ export function useOpinionForm(
   const form = useForm<OpinionFormInput, unknown, OpinionFormOutput>({
     resolver: zodResolver(schema),
     mode: "onTouched",
+    shouldFocusError: false,
     defaultValues: toFormValues(myOpinion),
   });
 
