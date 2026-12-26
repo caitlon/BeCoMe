@@ -488,6 +488,24 @@ describe('InviteExpertModal - an invitation sent wrongly', () => {
     expect(outage).toBeInTheDocument();
   });
 
+  // Browser Back takes the page and its dialog away with the request still out.
+  it('tells a refusal that comes after the dialog has gone in a toast', async () => {
+    const user = userEvent.setup();
+    const invitation = deferred<never>();
+    mockInviteExpert.mockReturnValueOnce(invitation.promise);
+    const { unmount } = render(<InviteExpertModal {...props} />);
+    await user.type(getEmail(), 'expert@test.com');
+    await user.click(getInvite());
+
+    unmount();
+    await act(async () => invitation.reject(new HttpError('Refused', 409, 'already_member')));
+
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      description: 'This account is already a member of the project.',
+      variant: 'destructive',
+    });
+  });
+
   it.each([
     ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
     [

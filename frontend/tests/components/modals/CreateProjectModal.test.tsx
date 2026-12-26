@@ -662,6 +662,24 @@ describe('CreateProjectModal - a project sent wrongly', () => {
     expect(outage).toBeInTheDocument();
   });
 
+  // Browser Back takes the page and its dialog away with the request still out.
+  it('tells a refusal that comes after the dialog has gone in a toast', async () => {
+    const user = userEvent.setup();
+    const creation = deferred<never>();
+    mockCreateProject.mockReturnValueOnce(creation.promise);
+    const { unmount } = renderOpen();
+    await user.type(getName(), 'New Project');
+    await user.click(getCreate());
+
+    unmount();
+    await act(async () => creation.reject(new HttpError('boom', 400)));
+
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      description: 'Failed to create project',
+      variant: 'destructive',
+    });
+  });
+
   it.each([
     ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
     [
