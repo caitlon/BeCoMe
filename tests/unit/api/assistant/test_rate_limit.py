@@ -298,7 +298,7 @@ class TestInMemoryAssistantThrottle:
         """
         GIVEN a budget of 1000 and 8 threads sending 200 messages each, with the
               interpreter switching threads as often as it can
-        WHEN they all hit at once
+        WHEN they all charge at once
         THEN exactly 1000 are allowed, so no increment was lost to a race
 
         The switch interval is lowered because at the default 5 ms a thread finishes its
@@ -336,7 +336,7 @@ class TestInMemoryAssistantThrottle:
     def test_a_fixed_key_is_counted_apart_from_users(self):
         """
         GIVEN a budget of two and a user who has spent both of their messages
-        WHEN the global key is hit
+        WHEN the global key is charged
         THEN it has a budget of its own, and its refusal reports its own window
         """
         # GIVEN
@@ -374,8 +374,8 @@ class TestInMemoryAssistantThrottle:
     def test_zero_means_no_limit_for_a_key_too(self):
         """
         GIVEN a budget of zero
-        WHEN the global key is hit repeatedly
-        THEN every hit is allowed
+        WHEN the global key is charged repeatedly
+        THEN every charge is allowed
         """
         throttle = InMemoryAssistantThrottle(max_per_hour=0)
 
@@ -506,7 +506,7 @@ class TestRedisAssistantThrottle:
     def test_a_key_always_carries_a_ttl(self):
         """
         GIVEN a throttle with a one-hour window
-        WHEN a user hits it once
+        WHEN a user is charged once
         THEN the key exists with a TTL, so it can never outlive its window
         """
         # GIVEN
@@ -522,7 +522,7 @@ class TestRedisAssistantThrottle:
     def test_later_hits_do_not_refresh_the_ttl(self):
         """
         GIVEN a key whose TTL has been shortened to 100 seconds
-        WHEN the user hits again
+        WHEN the user is charged again
         THEN the TTL is not pushed back to the full window
         """
         # GIVEN
@@ -539,10 +539,10 @@ class TestRedisAssistantThrottle:
         # THEN
         assert 0 < fake.ttl(key) <= 100
 
-    def test_a_hit_is_one_transaction(self):
+    def test_a_charge_is_one_transaction(self):
         """
         GIVEN a client that records how its pipeline is built
-        WHEN a user hits the throttle
+        WHEN a user is charged
         THEN the SET NX and the INCR run in one transactional pipeline
         """
         # GIVEN
@@ -564,7 +564,7 @@ class TestRedisAssistantThrottle:
     def test_the_key_never_contains_the_raw_user_id(self):
         """
         GIVEN a user id
-        WHEN the user hits the throttle
+        WHEN the user is charged
         THEN the stored key holds a digest, not the id
         """
         # GIVEN
@@ -762,7 +762,7 @@ class TestRedisAssistantThrottle:
 
     def test_the_failure_record_never_carries_the_user_or_its_digest(self, caplog):
         """
-        GIVEN a store failure while a user hits the throttle
+        GIVEN a store failure while a user is charged
         WHEN the record is written
         THEN neither the user id nor the key digest appears in it
         """
@@ -792,8 +792,8 @@ class TestRedisAssistantThrottle:
     def test_the_global_key_is_the_prefix_and_all_and_counts_apart_from_users(self):
         """
         GIVEN a budget of one
-        WHEN the global key is hit twice
-        THEN the one stored key is assistant:chat:all, the second hit is refused, and a
+        WHEN the global key is charged twice
+        THEN the one stored key is assistant:chat:all, the second charge is refused, and a
              user's own counter is untouched
         """
         # GIVEN
@@ -832,7 +832,7 @@ class TestRedisAssistantThrottle:
     def test_zero_means_no_limit_for_a_key_and_never_touches_redis(self):
         """
         GIVEN a budget of zero and a client that fails on any call
-        WHEN the global key is hit
+        WHEN the global key is charged
         THEN it is allowed and the client is never used
         """
         client = MagicMock()

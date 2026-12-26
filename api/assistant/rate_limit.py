@@ -441,7 +441,7 @@ def get_assistant_throttle() -> AssistantThrottle:
 def get_assistant_global_throttle() -> AssistantThrottle:
     """Return the process-wide throttle for all users together, Redis-backed when configured.
 
-    Hit it under :data:`GLOBAL_KEY`; its budget is ``assistant_global_turns_per_hour``.
+    Charge it under :data:`GLOBAL_KEY`; its budget is ``assistant_global_turns_per_hour``.
 
     :return: The throttle backend.
     """

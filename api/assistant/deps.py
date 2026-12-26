@@ -653,20 +653,22 @@ async def open_chat_turn(
     """Build the API client and the context for one chat turn, and close the client after.
 
     The request arrives through :func:`enforce_message_limit`, so the hourly budget is spent
-    before this function runs. The client is closed when the response is done, whether the turn
-    answered or failed. The retriever comes in through ``Depends``, so
-    ``app.dependency_overrides`` can replace it.
+    before this function runs. The client is never cached, because it carries this caller's own
+    access token; it is closed when the response is done, whether the turn answered or failed. The
+    retriever comes in through ``Depends``, so ``app.dependency_overrides`` can replace it.
 
     A turn that raises before :meth:`~api.assistant.agent.service.AssistantService.prepare` has
-    finished gives back the three messages it spent (the retriever's translation of the query is
-    retrieval, not the answer model), and re-raises. Only an ``Exception`` triggers the refund,
-    so a cancellation does not. Once the client and the context are built, this function owns
-    the address's charge (``address.taken_over``), so :func:`charge_address_turn` leaves it
-    alone; an error while building them leaves the charge to that dependency.
+    finished gives back the three messages it spent, and re-raises. That covers an error of the
+    retriever's translation of the query, which is retrieval and not the answer model. Only an
+    ``Exception`` triggers the refund, so a cancellation does not. Once the client and the context
+    are built, this function owns the address's charge (``address.taken_over``), so
+    :func:`charge_address_turn` leaves it alone; an error while building them leaves the charge to
+    that dependency.
 
-    An exception the app has no handler for leaves here as
+    An exception the app has no handler for, raised after this function yields, leaves here as
     :class:`~api.assistant.errors.AssistantTurnFailedError`, with its type and place and none of
-    its text, so that no log record or error report holds what the user or the model wrote.
+    its text, so that no log record or error report holds what the user or the model wrote. One
+    raised in an earlier dependency or while the client is built is not covered.
 
     :param request: The incoming request, for its application and the caller's address.
     :param counted: The checked chat request and the two charges that paid for it.

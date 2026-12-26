@@ -288,9 +288,9 @@ never mixed in one output file.
 session as every other route: the access cookie with the `X-CSRF-Token` header, or a bearer
 token. The body is an `AssistantChatRequest` (`api/schemas/assistant.py`): `message`, an
 optional `history` of earlier `user` and `assistant` turns, an optional `project_id` for the
-project the user is looking at, and `locale` (`en` or `cs`). The answer carries the text, the
-documentation `sources` it may cite as `[n]`, the `tools_used`, the grounding `checks` and the
-token `usage` of the turn. Each source carries a `snippet`, the first words of the passage in
+project the user is looking at, and `locale` (`en` or `cs`), which the server accepts and does not
+use. The answer carries the text, the documentation `sources` it may cite as `[n]`, the
+`tools_used`, the grounding `checks` and the token `usage` of the turn. Each source carries a `snippet`, the first words of the passage in
 plain text, at most 240 characters. When `checks.citations_valid` is false,
 `checks.unknown_citations` lists the citations that name a number with no source, each as written in
 the answer, once: `[9]`, `[1, 9]` or `[Source 9]`. The client needs the spelling, because the panel
