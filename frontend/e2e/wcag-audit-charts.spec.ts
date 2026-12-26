@@ -1,14 +1,14 @@
 import { test, expect, type Locator } from '@playwright/test';
 
 import { openChart, openChartProject, PANELS } from './chart-panel';
-import { contrastWithin, settled } from './contrast';
+import { boxOf, contrastAround, contrastWithin, paintedContrast, settled } from './contrast';
 
 /**
- * The charts of a result, which axe cannot judge: how large their text is painted, the contrast of their marks
- * and whether the names beside the lines stay apart.
+ * The three charts of a result, which axe cannot judge: how large their text is painted, the contrast of their
+ * marks, whether the names beside the lines stay apart, and the dots of the centroid chart from the keyboard.
  */
 
-const CHARTS = ['Landscape', 'Triangle'] as const;
+const CHARTS = ['Landscape', 'Triangle', 'Centroid'] as const;
 const MEASURES = ['mean', 'median', 'best'] as const;
 
 /** The size each text is painted at: inside a drawing, the font size times the scale of the drawing. */
@@ -56,6 +56,7 @@ for (const theme of ['light', 'dark'] as const) {
         const mark = {
           Landscape: () => contrastWithin(panel.getByTestId('opinion-dot').first(), 'fill'),
           Triangle: () => contrastWithin(panel.getByTestId('opinion-triangle').first(), 'stroke'),
+          Centroid: () => contrastAround(panel.getByRole('button').first().locator('span'), 'backgroundColor'),
         }[name];
         expect(await mark(), `${name}: opinion`).toBeGreaterThanOrEqual(3);
       }
@@ -91,6 +92,45 @@ for (const theme of ['light', 'dark'] as const) {
           }
         }
       }
+    });
+
+    test('the centroid chart from the keyboard', async ({ page }) => {
+      const show = await openChartProject(page);
+      await show(PANELS.spread);
+      const panel = await openChart(page, 'Centroid');
+      const dots = panel.getByRole('figure').getByRole('button');
+      await expect(dots).toHaveCount(PANELS.spread.length);
+
+      await panel.focus();
+      await page.keyboard.press('Tab');
+      await expect(dots.first()).toBeFocused();
+      await dots.first().scrollIntoViewIfNeeded();
+      await settled(dots.first());
+      const { left, midY } = await boxOf(dots.first());
+      expect(await paintedContrast(page, { x: left - 1, y: midY }, { x: left - 5, y: midY }), 'ring').toBeGreaterThanOrEqual(3);
+
+      for (const [key, index] of [['ArrowRight', 1], ['ArrowRight', 2], ['ArrowLeft', 1], ['End', 6], ['Home', 0]] as const) {
+        await page.keyboard.press(key);
+        await expect(dots.nth(index)).toBeFocused();
+      }
+      await page.keyboard.press('Tab');
+      await expect(panel.getByRole('figure').locator(':focus')).toHaveCount(0);
+    });
+
+    test('the details of a dot under the pointer', async ({ page }) => {
+      const show = await openChartProject(page);
+      await show(PANELS.spread);
+      const panel = await openChart(page, 'Centroid');
+      const details = panel.getByTestId('opinion-details');
+
+      await panel.getByRole('figure').getByRole('button').last().hover();
+      await expect(details).toContainText('Expert 1');
+      const box = (await details.boundingBox())!;
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 20 });
+      await expect(details).toContainText('Expert 1');
+
+      await page.keyboard.press('Escape');
+      await expect(details).toHaveCount(0);
     });
   });
 }
