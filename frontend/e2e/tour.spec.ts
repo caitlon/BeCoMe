@@ -158,12 +158,12 @@ test.describe('the keys and the headings of the tour', () => {
     await page.getByRole('button', { name: 'Get Started' }).click();
     await expect(spoken(page)).toHaveText(/^Step 2 of/);
 
-    await page.getByRole('button', { name: /Čeština/ }).click();
+    await page.getByRole('button', { name: 'EN, switch to Czech' }).click();
 
     await expect(page.getByText(LANGUAGES[1].counter(2))).toBeVisible();
     await expect(spoken(page)).toBeEmpty();
 
-    await page.getByRole('button', { name: /English/ }).click();
+    await page.getByRole('button', { name: 'CS, přepnout na angličtinu' }).click();
 
     await expect(page.getByText(counter(2))).toBeVisible();
     await expect(spoken(page)).toBeEmpty();

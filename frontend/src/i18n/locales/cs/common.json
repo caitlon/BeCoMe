@@ -4,7 +4,7 @@
   },
   "cancel": "Zrušit",
   "send": "Odeslat",
-  "switchToLanguage": "{{code}}, přepnout na {{language}}",
+  "switchToLanguage": "{{code}}, přepnout na angličtinu",
   "deleteModal": {
     "permanentlyDelete": "Trvale smaže:",
     "cannotUndo": "Tuto akci nelze vrátit zpět.",

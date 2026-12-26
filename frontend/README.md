@@ -250,10 +250,12 @@ The three calls that send a localised email, `register`, `resendVerification` an
   sees there and no longer label. A `Table` has a `TableCaption` or `aria-labelledby`: while it is wider
   than its place, `src/components/ui/table.tsx` makes it a Tab stop with that name, so that the arrow keys
   scroll it. `e2e/table-names.spec.ts` covers both.
+- **English words on a Czech page.** The roles and the units of the case studies are English in both
+  languages, and carry `lang="en"` (`src/components/ScaleUnit.tsx` for a unit).
 - **Control names.** The close buttons of dialogs and toasts and the toast region take their
   names from the `a11y.close` and `a11y.notifications` keys (`src/components/ui/dialog.tsx`,
   `src/components/ui/alert-dialog.tsx`, `src/components/ui/toast.tsx`). The language switcher's
-  accessible name comes from the `switchToLanguage` key, for example "EN, switch to Čeština".
+  accessible name comes from the `switchToLanguage` key, for example "EN, switch to Czech".
 - **Contrast.** Borders of fields and outline buttons take `--input` and `--button-outline`, which keep
   3:1 against the page, a card and a muted surface. `text-destructive` and `text-success` read
   `--destructive-text` and `--success-text`, while `bg-destructive` and `bg-success` stay the darker

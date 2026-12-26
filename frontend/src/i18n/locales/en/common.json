@@ -4,7 +4,7 @@
   },
   "cancel": "Cancel",
   "send": "Send",
-  "switchToLanguage": "{{code}}, switch to {{language}}",
+  "switchToLanguage": "{{code}}, switch to Czech",
   "deleteModal": {
     "permanentlyDelete": "This will permanently delete:",
     "cannotUndo": "This action cannot be undone.",

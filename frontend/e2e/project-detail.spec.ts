@@ -171,8 +171,8 @@ test.describe('Project Detail: Multi-Context', () => {
     await page.goto('/');
     await expect(page.getByText(/best compromise/i).first()).toBeVisible({ timeout: 10000 });
 
-    // Switch to Czech (aria-label is "EN, switch to Čeština")
-    await page.getByRole('button', { name: /Switch to Čeština/i }).click();
+    // Switch to Czech (aria-label is "EN, switch to Czech")
+    await page.getByRole('button', { name: /switch to Czech/i }).click();
 
     // Verify Czech text appears on landing page
     await expect(page.getByText(/Nejlepší kompromis/i).first()).toBeVisible({ timeout: 5000 });
