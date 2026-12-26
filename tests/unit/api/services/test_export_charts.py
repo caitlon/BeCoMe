@@ -263,14 +263,38 @@ class TestTheMeasuresReadWithoutColour:
         drawing = build(_case(case), labels, palette)
 
         # THEN each line ends level with the text of its row
-        tops = [
-            next(s.y2 for s in _shapes(drawing, Line) if s.strokeColor == colour)
+        lines = [
+            next(s for s in _shapes(drawing, Line) if s.strokeColor == colour)
             for colour in _measure_colors(palette)
         ]
+        tops = [line.y2 for line in lines]
         mean, median, best = _measure_labels(drawing, labels)
         assert mean.y < tops[0] <= mean.y + mean.fontSize
         assert median.y < tops[1] <= median.y + median.fontSize
         assert tops[2] < best.y
+
+        # AND it stands right beside its own label, in ink that shows on the page
+        for line, label in zip(lines[:2], (mean, median), strict=True):
+            left, _, right, _ = _extent(label)
+            assert min(abs(line.x1 - left), abs(line.x1 - right)) <= 5.01
+        assert _extent(best)[0] <= lines[2].x1 <= _extent(best)[2]
+        inks = [label.fillColor for label in (mean, median, best)]
+        assert inks == [palette.subtitle, palette.subtitle, palette.foreground]
+
+    @pytest.mark.parametrize(
+        ("build", "field"),
+        [(build_landscape_chart, "col_expert"), (build_centroid_chart, "col_centroid")],
+    )
+    def test_a_strip_says_what_its_dots_are(self, build, field: str):
+        """The key under the axis names the dots, which are dark enough to see."""
+        # GIVEN a strip chart
+        labels = get_labels(ReportLang.CS)
+        drawing = build(_data(), labels, get_palette(ReportTheme.LIGHT))
+
+        # THEN its lowest text is the name of a dot, and dots keep most of their colour
+        lowest = min(_shapes(drawing, String), key=lambda text: text.y)
+        assert lowest.text == getattr(labels, field)
+        assert min(dot.fillOpacity or 1 for dot in _shapes(drawing, Circle)) >= 0.7
 
     @pytest.mark.parametrize("build", _BUILDERS[:2])
     def test_a_label_crossed_by_a_line_stands_on_the_background(self, build):

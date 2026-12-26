@@ -4,6 +4,7 @@
  * The best compromise lies exactly between the other two, so when the experts agree all three lines are one.
  * It has the top row to itself. Of the mean and the median, the smaller one is named on the left of its line
  * and the larger one on the right, so the two names cannot meet however close the lines are.
+ * `api/services/export/measure_labels.py` holds the same rule for the exported report.
  */
 
 export const MEASURES = ["mean", "median", "best"] as const;
