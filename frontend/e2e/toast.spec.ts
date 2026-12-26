@@ -1,5 +1,6 @@
 import { test, expect, type Browser, type Page } from '@playwright/test';
 import { mockApp } from './assistant-app';
+import { contrastWithin, settled } from './contrast';
 
 const PHONE = { width: 390, height: 844 };
 
@@ -87,3 +88,19 @@ test('the close button of a toast shows where nothing can hover', async ({ brows
   await expect(close).toHaveCSS('opacity', '1');
   await context.close();
 });
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`both lines of a red toast can be read in the ${theme} theme`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
+    const { toast } = await openToast(page);
+    await expect(page.locator('html')).toHaveClass(theme);
+    await expect(toast).toHaveClass(/bg-destructive/);
+    const lines = toast.locator('div > div');
+
+    await expect(lines).toHaveCount(2);
+    for (const line of await lines.all()) {
+      await settled(line);
+      expect(await contrastWithin(line, 'color'), await line.innerText()).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+}
