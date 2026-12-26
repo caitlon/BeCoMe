@@ -55,6 +55,8 @@ const KNOWN_TEXTS = [
   "No number after minus sign in JSON",
   "Unexpected end of JSON input",
   "Unexpected non-whitespace character after JSON",
+  "Unexpected number in JSON",
+  "Unexpected string in JSON",
   "Unexpected token",
   "Unterminated fractional number in JSON",
   "Unterminated string in JSON",
