@@ -47,15 +47,16 @@ export function scrubUrl(raw: string): string {
 
 /**
  * Strip credentials from the URL an event reports, stop the lookup of the sender's city, and drop
- * the copy of an object that was thrown in place of an error.
+ * what the SDK copies beside the error.
  *
  * Sentry looks up the city of the connection's address even when it does not store the
- * address, unless the event brings a `geo` of its own. The copy (`__serialized__`) of a DOM event
- * quotes the element with its labels, and no option of the SDK masks them there.
+ * address, unless the event brings a `geo` of its own. `extra` holds only the SDK's own copies, of an
+ * object thrown in place of an error and of the arguments of a callback that threw. They quote an
+ * element with its labels, and no option of the SDK masks them there.
  */
 export function scrubEvent(event: ErrorEvent): ErrorEvent {
   event.user = { ...event.user, geo: {} };
-  delete event.extra?.__serialized__;
+  delete event.extra;
   if (event.request?.url) {
     event.request.url = scrubUrl(event.request.url);
   }

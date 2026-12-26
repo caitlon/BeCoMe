@@ -222,6 +222,22 @@ describe('what the SDK sends', () => {
     expect(event).not.toContain('Novak');
   });
 
+  it('carries no arguments of a callback that threw', async () => {
+    // GIVEN what the SDK adds when a listener or a timer of the page throws
+    const sent = startSdk();
+    const remove = document.createElement('button');
+    remove.setAttribute('aria-label', 'Remove Jana Novak');
+
+    // WHEN
+    Sentry.captureException(new Error('boom'), { extra: { arguments: [remove, { owner: 'Jana Novak' }] } });
+    await Sentry.flush();
+
+    // THEN
+    const event = sent.find((envelope) => envelope.includes('boom'));
+    expect(event).toBeDefined();
+    expect(event).not.toContain('Novak');
+  });
+
   it('points at an earlier report without its text', async () => {
     // GIVEN
     let earlier = '';
