@@ -98,7 +98,8 @@ for (const [name, open] of Object.entries(DIALOGS)) {
     for (const language of ['en', 'cs']) {
       await page.evaluate((value) => localStorage.setItem('become-language', value), language);
       await open(page, language === 'cs');
-      const dialog = page.getByRole('dialog');
+      // The two deletions are alert dialogs.
+      const dialog = page.getByRole('dialog').or(page.getByRole('alertdialog'));
       await expectDialogOpened(dialog);
       const projectName = dialog.getByText(PROJECT);
       await expect(projectName).toHaveCount(name === 'new project' ? 0 : 1);

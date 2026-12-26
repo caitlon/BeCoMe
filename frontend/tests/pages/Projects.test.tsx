@@ -794,7 +794,7 @@ describe('Projects', () => {
       await user.click(deleteItem);
 
       await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(screen.getByRole('alertdialog')).toBeInTheDocument();
         expect(screen.getByText(/delete project\?/i)).toBeInTheDocument();
       });
     });
@@ -827,7 +827,7 @@ describe('Projects', () => {
       await user.click(screen.getByRole('menuitem', { name: /delete project/i }));
 
       await waitFor(() => {
-        expect(screen.getByRole('dialog')).toBeInTheDocument();
+        expect(screen.getByRole('alertdialog')).toBeInTheDocument();
       });
 
       return user;
@@ -1074,7 +1074,7 @@ describe('Projects - assistant history of a deleted project', () => {
     await user.click(screen.getByRole('button', { name: /open panel/i }));
     await user.click(screen.getByRole('button', { name: /project options/i }));
     await user.click(await screen.findByRole('menuitem', { name: /delete project/i }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: /delete project/i }));
   };
 

@@ -562,11 +562,11 @@ describe('ProjectDetail - focus after closing a dialog', () => {
   });
 
   it.each([
-    ['delete', 'admin', /^delete$/i],
-    ['invite', 'admin', /invite experts/i],
-    ['transfer', 'admin', /make jane smith the owner/i],
-    ['leave', 'expert', /^leave project$/i],
-  ] as const)('returns to the %s button', async (_case, role, name) => {
+    ['delete', 'admin', /^delete$/i, 'alertdialog'],
+    ['invite', 'admin', /invite experts/i, 'dialog'],
+    ['transfer', 'admin', /make jane smith the owner/i, 'alertdialog'],
+    ['leave', 'expert', /^leave project$/i, 'alertdialog'],
+  ] as const)('returns to the %s button', async (_case, role, name, dialogRole) => {
     const user = userEvent.setup();
     mockApi.getProject.mockResolvedValue(createProjectWithRole({ id: 'project-1', role }));
     mockApi.getMembers.mockResolvedValue([
@@ -577,10 +577,10 @@ describe('ProjectDetail - focus after closing a dialog', () => {
 
     opener.focus();
     await user.keyboard('{Enter}');
-    await screen.findByRole('dialog');
+    await screen.findByRole(dialogRole);
     await user.keyboard('{Escape}');
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole(dialogRole)).not.toBeInTheDocument());
     await waitFor(() => expect(opener).toHaveFocus());
   });
 });
@@ -928,7 +928,7 @@ describe('ProjectDetail - Delete Project Flow', () => {
       expect(screen.getByText('Delete Project?')).toBeInTheDocument();
     });
 
-    const dialog = screen.getByRole('dialog');
+    const dialog = screen.getByRole('alertdialog');
     const confirmButton = within(dialog).getByRole('button', { name: /delete/i });
     await user.click(confirmButton);
 
@@ -957,7 +957,7 @@ describe('ProjectDetail - Delete Project Flow', () => {
     });
 
     // Inside the modal, find the confirm delete button within the dialog
-    const dialog = screen.getByRole('dialog');
+    const dialog = screen.getByRole('alertdialog');
     const confirmButton = within(dialog).getByRole('button', { name: /delete/i });
     await user.click(confirmButton);
 
@@ -988,7 +988,7 @@ describe('ProjectDetail - Leave Project', () => {
     await waitFor(() => {
       expect(screen.getByText('Leave this project?')).toBeInTheDocument();
     });
-    return screen.getByRole('dialog');
+    return screen.getByRole('alertdialog');
   };
 
   const expectDialogOpenAndProjectRefetched = async (callsBefore: number) => {
@@ -1596,13 +1596,13 @@ describe('ProjectDetail - assistant history of a left or lost project', () => {
 
   const leave = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(await screen.findByRole('button', { name: /^leave project$/i }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: /^leave project$/i }));
   };
 
   const deleteProject = async (user: ReturnType<typeof userEvent.setup>) => {
     await user.click(await screen.findByRole('button', { name: /^delete$/i }));
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: /delete/i }));
   };
 

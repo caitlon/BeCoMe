@@ -66,6 +66,35 @@ describe('DeleteAccountDialog', () => {
     mockApi.deleteAccount.mockResolvedValue(undefined);
   });
 
+  it('asks as an alert dialog with the focus on Cancel', async () => {
+    renderDialog();
+
+    const question = screen.getByRole('alertdialog', { name: 'Delete Account?' });
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    expect(await screen.findByLabelText('Current Password')).toBeInTheDocument();
+    expect(question).toHaveAccessibleDescription(
+      'Are you sure you want to delete your account? This action cannot be undone'
+    );
+  });
+
+  it('closes once when Cancel is pressed', async () => {
+    const onOpenChange = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <DeleteAccountDialog
+        open
+        onOpenChange={onOpenChange}
+        currentUserId={CURRENT_USER_ID}
+        onConfirmed={vi.fn()}
+      />
+    );
+    await screen.findByLabelText('Current Password');
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
   it('deletes with no dispositions when the user owns nothing', async () => {
     const user = userEvent.setup();
     const { onConfirmed } = renderDialog();
@@ -316,10 +345,12 @@ describe('DeleteAccountDialog', () => {
 
     await user.keyboard('{Escape}');
     expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
     expect(onOpenChange).not.toHaveBeenCalled();
 
     await act(async () => deletion.reject(new HttpError('wrong', 400, 'current_password_incorrect')));
     expect(screen.getByRole('alert')).toHaveTextContent('Current password is incorrect.');
+    expect(screen.getByRole('alertdialog')).toContainElement(document.activeElement as HTMLElement);
     expect(screen.getByRole('button', { name: 'Close' })).toBeEnabled();
     expect(screen.getByRole('combobox')).toBeEnabled();
 

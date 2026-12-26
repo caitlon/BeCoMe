@@ -75,7 +75,7 @@ test.describe.serial('Profile Page Flow', () => {
     await page.getByRole('button', { name: 'Delete Account' }).click();
 
     // Confirmation modal appears
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('alertdialog');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByText('Delete Account?')).toBeVisible();
 

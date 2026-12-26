@@ -2,12 +2,13 @@ import { useCallback, useEffect, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+  AlertDialog,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { DialogHeader } from "@/components/ui/dialog";
 import {
   Select,
   SelectContent,
@@ -58,6 +59,7 @@ export function DeleteAccountDialog({
   const [password, setPassword] = useState("");
   const passwordHintId = useId();
   const projectNameId = useId();
+  const noUndoId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
 
@@ -142,16 +144,20 @@ export function DeleteAccountDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={submitting ? undefined : onOpenChange}>
-      <DialogContent closeDisabled={submitting} className="sm:max-w-lg">
+    <AlertDialog open={open} onOpenChange={submitting ? undefined : onOpenChange}>
+      <AlertDialogContent
+        closeDisabled={submitting}
+        className="sm:max-w-lg"
+        aria-describedby={noUndoId}
+      >
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-destructive">
+          <AlertDialogTitle className="flex items-center gap-2 text-destructive">
             <AlertTriangle className="icon-md" />
             {t("deleteModal.title")}
-          </DialogTitle>
-          <DialogDescription className="text-muted-foreground">
+          </AlertDialogTitle>
+          <AlertDialogDescription className="text-muted-foreground">
             {ownedProjects.length > 0 ? t("deleteAccount.ownedIntro") : t("deleteModal.description")}
-          </DialogDescription>
+          </AlertDialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="grid gap-4">
@@ -218,7 +224,7 @@ export function DeleteAccountDialog({
                     />
                   </div>
                 )}
-                <p className="text-sm font-medium text-destructive">
+                <p id={noUndoId} className="text-sm font-medium text-destructive">
                   {t("deleteModal.details.noUndo")}
                 </p>
                 {(loadError || failedMessage) && (
@@ -231,14 +237,11 @@ export function DeleteAccountDialog({
           </div>
 
           <div className="flex justify-end gap-3">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={submitting}
-            >
-              {tCommon("cancel")}
-            </Button>
+            <AlertDialogCancel asChild>
+              <Button type="button" variant="outline" disabled={submitting}>
+                {tCommon("cancel")}
+              </Button>
+            </AlertDialogCancel>
             <SubmitButton
               type="submit"
               variant="destructive"
@@ -250,7 +253,7 @@ export function DeleteAccountDialog({
             </SubmitButton>
           </div>
         </form>
-      </DialogContent>
-    </Dialog>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

@@ -20,6 +20,28 @@ describe('DeleteConfirmModal', () => {
     expect(screen.getByText('Are you sure you want to delete this project?')).toBeInTheDocument()
   })
 
+  it('asks as an alert dialog with the focus on Cancel', () => {
+    render(<DeleteConfirmModal {...defaultProps} />)
+
+    const question = screen.getByRole('alertdialog', { name: 'Delete Project' })
+    expect(question).toHaveAccessibleDescription(
+      'Are you sure you want to delete this project? This action cannot be undone.'
+    )
+    expect(screen.getByRole('button', { name: /cancel/i })).toHaveFocus()
+  })
+
+  it('keeps the focus inside after a request that failed', async () => {
+    const user = userEvent.setup()
+    const confirmation = deferred<void>()
+    render(<DeleteConfirmModal {...defaultProps} onConfirm={() => confirmation.promise} />)
+
+    await user.click(screen.getByRole('button', { name: /delete/i }))
+    // The pages report the failure themselves, resolve and leave the question open.
+    await act(async () => confirmation.resolve())
+
+    expect(screen.getByRole('alertdialog')).toContainElement(document.activeElement as HTMLElement)
+  })
+
   it('renders details list when provided', () => {
     render(
       <DeleteConfirmModal
@@ -42,7 +64,7 @@ describe('DeleteConfirmModal', () => {
 
     await user.click(screen.getByRole('button', { name: /cancel/i }))
 
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   it('calls onConfirm when confirm button is clicked', async () => {
@@ -92,6 +114,7 @@ describe('DeleteConfirmModal', () => {
     await user.click(screen.getByRole('button', { name: /delete/i }))
     await user.keyboard('{Escape}')
     expect(screen.getByRole('button', { name: 'Close' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /cancel/i })).toBeDisabled()
     expect(onOpenChange).not.toHaveBeenCalled()
 
     await act(async () => confirmation.resolve())
