@@ -6,7 +6,7 @@ import { mockProject } from './project-app';
 
 // `heading-order` is a best-practice rule of axe, so the WCAG tags of the other audits leave it out.
 // Each test looks for the headings of its state first, so that an empty or a failed page cannot pass.
-// Its level is looked at too: axe compares a heading with the one before it, so a third level that
+// The level of each is checked too: axe compares a heading with the one before it, so a third level that
 // follows another part's second one passes.
 async function expectHeadingsInOrder(page: Page, level: number, shown: ReadonlyArray<string | RegExp>) {
   for (const name of shown) {
@@ -33,6 +33,8 @@ test.describe('Heading order: public pages', () => {
     { path: '/login', title: 'Welcome Back' },
     { path: '/register', title: 'Create Account' },
     { path: '/forgot-password', title: 'Reset your password' },
+    { path: '/reset-password', title: 'Choose a new password' },
+    { path: '/verify-email', title: 'Confirm your email' },
     { path: '/nonexistent-route', title: '404' },
   ]) {
     test(path, async ({ page }) => {
@@ -69,6 +71,9 @@ test.describe('Heading order: signed-in pages', () => {
     await page.goto('/projects/p1');
     await page.getByRole('button', { name: 'Supporting calculations' }).click();
     await expect(page.getByRole('rowheader', { name: /Grace Expert/ })).toBeVisible();
+    for (const name of ['Agreement verdict', /Arithmetic Mean/, /Median/]) {
+      await expect(page.getByRole('heading', { level: 3, name })).toBeVisible();
+    }
 
     await expectHeadingsInOrder(page, 2, [
       'This is an example project', 'Your Opinion', 'Other Opinions', /Best Compromise/, 'Visualization',

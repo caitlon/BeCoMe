@@ -40,9 +40,11 @@ describe('CaseStudy - Budget', () => {
     const titles = within(screen.getByRole('main'))
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.textContent?.trim());
-    expect(titles).toEqual(expect.arrayContaining([
+    expect(titles.slice(0, -1)).toEqual([
       'Question', 'Context', 'Expert Opinions', 'Results', 'Interpretation', 'Opinion Distribution',
-    ]));
+    ]);
+    // Each card has one, and the last is the call to action.
+    expect(screen.getAllByRole('heading', { level: 3 })).toHaveLength(1);
   });
 
   it('shows "Create Account" linking to /register in the call to action', () => {
