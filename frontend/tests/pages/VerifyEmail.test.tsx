@@ -205,6 +205,18 @@ describe('VerifyEmail', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
+  it('puts the focus on the heading when an unusable link takes the form away', async () => {
+    const user = userEvent.setup();
+    mockVerifyEmail.mockRejectedValueOnce(new HttpError('Invalid or expired token', 400));
+    renderAt();
+    await user.type(getPasswordInput(), 'Password123!');
+
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(getLoginLink()).toBeInTheDocument());
+    expect(screen.getByRole('heading', { level: 1 })).toHaveFocus();
+  });
+
   it('shows a distinct locked-out message on a 429, without navigating away', async () => {
     const user = userEvent.setup();
     mockVerifyEmail.mockRejectedValueOnce(new RateLimitError());
