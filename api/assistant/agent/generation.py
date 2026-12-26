@@ -429,8 +429,8 @@ class AgentGenerator(AnswerGenerator):
     ) -> tuple[str, AIMessage]:
         """Answer with one call, and no tools, over everything the run gathered.
 
-        The user message is built as the workflow mode builds its own: the excerpts of
-        every source in the registry, then the replies the tools gave, then the question.
+        The user message holds the excerpts of every source in the registry, then the
+        replies the tools gave, then the question.
         A run that reached the model-call limit was usually looping, and a loop repeats
         the same call, so a reply that appears more than once is shown once, in the order
         it first appeared. The size is bounded by ``max_tool_calls``, but not to the

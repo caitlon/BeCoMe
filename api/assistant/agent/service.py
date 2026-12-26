@@ -881,10 +881,12 @@ class AssistantService:
 
         :param request: The chat request; its message is the search query.
         :param ctx: The turn's context.
-        :return: The context blocks, the excerpts first, then the project blocks.
+        :return: The context blocks: the result, the excerpts, the project, the opinions. Without
+            opinions the excerpts come first, then the project and its result.
         :raises ProjectNotFoundError: If the API does not show the project to the caller.
         """
         project_blocks: list[str] = []
+        opinion_blocks: list[str] = []
         project_id = ctx.current_project_id
         if project_id is not None:
             try:
@@ -907,12 +909,12 @@ class AssistantService:
                 ctx.data_values.extend(result_values(result, scale_width))
             if opinions:
                 some_missing = result is not None and len(opinions) < result.num_experts
-                project_blocks.append(
+                opinion_blocks.append(
                     render_opinions(opinions, scale_width, some_missing=some_missing)
                 )
                 ctx.data_values.extend(opinion_values(opinions, scale_width))
                 ctx.expert_name_copies.extend(opinion_copies(opinions))
-            ctx.tool_outputs.extend(project_blocks)
+            ctx.tool_outputs.extend([*project_blocks, *opinion_blocks])
         # Embeddings are not LangChain runnables and emit no callbacks, so a recorded turn
         # gets the search from here, as a child of its run.
         with ls.trace(
@@ -935,4 +937,12 @@ class AssistantService:
                 }
             )
         excerpts = render_context_block([(ctx.sources.add(chunk), chunk) for chunk in chunks], None)
-        return [*([excerpts] if excerpts else []), *project_blocks]
+        excerpt_blocks = [excerpts] if excerpts else []
+        if not opinion_blocks:
+            return [*excerpt_blocks, *project_blocks]
+        # The numbered excerpts split the data of the project: with all of it on one side of them,
+        # behind or ahead, the model cites it as the next number, a source that does not exist.
+        # The project stays behind them: its name and description are text of a user, and the model
+        # follows an instruction in them more often when they open the message.
+        project_block, *result_blocks = project_blocks
+        return [*result_blocks, *excerpt_blocks, project_block, *opinion_blocks]

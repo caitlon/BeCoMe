@@ -385,9 +385,9 @@ class TestWorkflowMode:
         """
         GIVEN a request that names a project which has a result and opinions
         WHEN a turn is answered
-        THEN the user message holds the excerpts, the project, its result, its opinions
-             and the question, in that order, with no project-id line, and all three are
-             kept as grounding
+        THEN the user message holds the result, the excerpts, the project, the opinions
+             and the question, in that order, with no project-id line, and all three project
+             blocks are kept as grounding
         """
         model = _model(_say())
         ctx = _ctx(
@@ -404,7 +404,9 @@ class TestWorkflowMode:
         await AssistantService(_settings(), model).answer(_request(), ctx)
 
         content = _shown(model)[1][0].content
-        assert content == "\n\n".join([EXCERPTS, *blocks, f"Question: {QUESTION}"]) + ENGLISH_LINE
+        project, result, opinions = blocks
+        parts = [result, EXCERPTS, project, opinions, f"Question: {QUESTION}"]
+        assert content == "\n\n".join(parts) + ENGLISH_LINE
         assert "Current project id" not in content
         assert ctx.tool_outputs == blocks
         assert set(result_values(_result(), 200.0)) <= set(ctx.data_values)
@@ -3719,9 +3721,9 @@ class TestReferenceFraming:
         outside = re.sub(r"<project_data>.*?</project_data>", "", content, flags=re.DOTALL)
         assert INSTRUCTION not in outside
 
-    async def test_the_excerpts_are_closed_before_the_project_data_in_the_user_message(self):
+    async def test_without_opinions_the_excerpts_are_closed_before_the_project_data(self):
         """
-        GIVEN a retriever that finds a passage, and a project with a result
+        GIVEN a retriever that finds a passage, and a project with a result and no opinions
         WHEN a turn is answered in workflow mode
         THEN the docs block ends before the first project_data block begins
         """
