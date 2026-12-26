@@ -232,13 +232,18 @@ test('the step of the assistant in the tour opens with its title in sight in a l
   await expect.poll(async () => (await title.boundingBox())!.y + (await title.boundingBox())!.height).toBeLessThan(203);
 });
 
-/** Polled: a window that gets narrow makes the panel anew. */
+/** A window that gets narrow makes the panel anew, as a sheet with round corners on top: that one is waited for. */
+async function lowerTo(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 256 });
+  if (width < 768) await expect(panel(page)).toHaveClass(/rounded-t-2xl/);
+}
+
 const heightOf = async (locator: Locator) => Math.round((await locator.boundingBox())?.height ?? 0);
 
 test('a low window leaves the empty panel room', async ({ page }) => {
   await mockApp(page, answered);
   await openPanel(page);
-  await page.setViewportSize({ width: 320, height: 256 });
+  await lowerTo(page, 320);
   const empty = panel(page).getByRole('heading', { name: 'Ask about the method or the app' }).locator('..');
 
   await expect.poll(() => heightOf(empty)).toBeGreaterThanOrEqual(120);
@@ -252,7 +257,7 @@ for (const [width, clearing] of [[320, false], [320, true], [1280, false]] as co
     await openPanel(page);
     await ask(page);
     await box(page).fill('typed');
-    await page.setViewportSize({ width, height: 256 });
+    await lowerTo(page, width);
     if (clearing) await panel(page).getByRole('button', { name: 'Clear conversation' }).click();
 
     const log = panel(page).getByRole('log');
