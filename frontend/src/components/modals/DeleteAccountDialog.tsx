@@ -64,7 +64,6 @@ export function DeleteAccountDialog({
   const noUndoId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [failedMessage, setFailedMessage] = useState<string | null>(null);
-  // Stands at the password.
   const [passwordRefusal, setPasswordRefusal] = useState(false);
 
   // The signal ends the load: whatever it still brings belongs to an opening that is over.
