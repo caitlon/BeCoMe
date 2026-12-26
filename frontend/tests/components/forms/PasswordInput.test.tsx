@@ -131,18 +131,18 @@ describe('PasswordInput', () => {
     expect(screen.getByLabelText('Password')).not.toHaveAttribute('aria-describedby')
   })
 
-  it('exposes the required state', () => {
-    render(<PasswordInput label="Password" name="password" />)
+  it('is required only where the caller says so', () => {
+    render(
+      <>
+        <PasswordInput label="Password" name="password" required />
+        <PasswordInput label="Other" name="other" />
+      </>
+    )
 
-    expect(screen.getByLabelText('Password')).toHaveAttribute('aria-required', 'true')
-  })
-
-  it('leaves the required state to the native attribute when the caller sets it', () => {
-    render(<PasswordInput label="Password" name="password" required />)
-
-    const input = screen.getByLabelText('Password')
-    expect(input).toHaveAttribute('required')
-    expect(input).not.toHaveAttribute('aria-required')
+    expect(screen.getByLabelText('Password')).toBeRequired()
+    expect(screen.getByLabelText('Password')).not.toHaveAttribute('aria-required')
+    expect(screen.getByLabelText('Other')).not.toBeRequired()
+    expect(screen.getByLabelText('Other')).not.toHaveAttribute('aria-required')
   })
 
   it('hands its ref to the input', () => {

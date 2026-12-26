@@ -1,13 +1,14 @@
 import { test, expect, type Page } from '@playwright/test';
 
-import { listenToTheFocus, openSignedIn } from './form-helpers';
+import { listenToTheFocus, openSignedIn, tabAndType } from './form-helpers';
 import { expectDialogOpened } from './helpers';
 
 /**
- * What the forms of a signed-in person say, and when, to a person at the keyboard: a new project,
- * an invitation and the deletion of the account.
+ * What the forms of a signed-in person say, and when, to a person at the keyboard: the name and the
+ * password of the profile, a new project and an invitation.
  */
 
+const PASSWORD = 'TestPass123!@#';
 const STRIP = /This form can't be sent yet/;
 const stopped = (fields: string) => `This form can't be sent yet. Check the ${fields} marked above.`;
 const UNAVAILABLE = 'The service is temporarily unavailable. Please try again in a moment.';
@@ -23,6 +24,124 @@ async function emptyField(page: Page) {
   await page.keyboard.press('ControlOrMeta+a');
   await page.keyboard.press('Backspace');
 }
+
+test.describe('The name in the profile', () => {
+  const firstName = (page: Page) => page.getByLabel('First Name');
+  const save = (page: Page) => page.getByRole('button', { name: 'Save Changes' });
+
+  test('shows a missing name, then keeps a refusal above the button until the name changes', async ({ page }) => {
+    await openSignedIn(page, '/profile');
+    await refuse(page, 'users/me', 409);
+    await expect(page.getByText('Fields marked * are required.')).toBeVisible();
+    await firstName(page).focus();
+    await emptyField(page);
+    // The focus leaves the field on the way to the button, and the error speaks for that alone.
+    await save(page).focus();
+    await expect(page.getByRole('alert')).toHaveText('First name is required');
+    const heard = await listenToTheFocus(page);
+
+    await page.keyboard.press('Enter');
+
+    await expect(firstName(page)).toBeFocused();
+    expect(await heard()).toEqual(['First name is required']);
+    await expect(page.getByText(stopped('field'))).toBeVisible();
+
+    await page.keyboard.type('Grace');
+    await expect(page.getByText(STRIP)).toHaveCount(0);
+    await page.keyboard.press('Enter');
+
+    const refused = page.getByRole('alert');
+    await expect(refused).toHaveText('Failed to update profile');
+    await expect(firstName(page)).toBeFocused();
+    await page.keyboard.type('x');
+    await expect(refused).toHaveCount(0);
+
+    await answer(page, 'users/me', 200, { id: 'u1', first_name: 'Gracex', last_name: '' });
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByText('Profile updated', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Gracex', level: 1 })).toBeVisible();
+  });
+
+  test('tells a save that fails after the person has left in a toast', async ({ page }) => {
+    await openSignedIn(page, '/profile');
+    let fail = () => {};
+    await page.route('**/api/v1/users/me', async (route) => {
+      await new Promise<void>((resolve) => {
+        fail = resolve;
+      });
+      await route.fulfill({ status: 503, json: { detail: 'Down' } });
+    });
+    const sent = page.waitForRequest('**/api/v1/users/me');
+    await save(page).focus();
+    await page.keyboard.press('Enter');
+    await sent;
+
+    await page.getByRole('link', { name: 'Projects' }).first().focus();
+    await page.keyboard.press('Enter');
+    // The profile stays on screen until the next page is ready.
+    await expect(page.getByRole('heading', { name: 'Projects', level: 1 })).toBeVisible();
+    fail();
+
+    await expect(page.getByRole('listitem').filter({ hasText: UNAVAILABLE })).toBeVisible();
+  });
+
+  test('breaks a name and an address of one word on a phone of 320 px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    const name = 'M'.repeat(100);
+    const email = `${'a'.repeat(64)}@${'b'.repeat(60)}.com`;
+    await openSignedIn(page, '/profile', { user: { first_name: name, last_name: name, email } });
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+});
+
+test.describe('The password in the profile', () => {
+  const current = (page: Page) => page.getByLabel('Current Password');
+  const update = (page: Page) => page.getByRole('button', { name: 'Update Password' });
+
+  test('shows all three fields, and tells a wrong current password at its field once', async ({ page }) => {
+    await openSignedIn(page, '/profile');
+    await refuse(page, 'users/me/password', 400, 'current_password_incorrect');
+    await update(page).focus();
+    const heard = await listenToTheFocus(page);
+
+    await page.keyboard.press('Enter');
+
+    await expect(current(page)).toBeFocused();
+    expect(await heard()).toEqual(['Password is required']);
+    await expect(page.getByText(stopped('3 fields'))).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    await page.keyboard.type(PASSWORD);
+    await tabAndType(page, page.getByLabel('New Password', { exact: true }), `${PASSWORD}new`);
+    await tabAndType(page, page.getByLabel('Confirm New Password'), `${PASSWORD}new`);
+    await expect(page.getByText(STRIP)).toHaveCount(0);
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('alert')).toHaveText('Current password is incorrect');
+    await expect(page.getByRole('alert')).toHaveCount(1);
+    await expect(current(page)).toHaveAccessibleDescription('Current password is incorrect');
+    await expect(current(page)).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByText(STRIP)).toHaveCount(0);
+  });
+
+  test('says above its button that the service is down, without a toast', async ({ page }) => {
+    await openSignedIn(page, '/profile');
+    await refuse(page, 'users/me/password', 503);
+    await current(page).focus();
+    await page.keyboard.type(PASSWORD);
+    await tabAndType(page, page.getByLabel('New Password', { exact: true }), `${PASSWORD}new`);
+    await tabAndType(page, page.getByLabel('Confirm New Password'), `${PASSWORD}new`);
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('alert')).toHaveText(UNAVAILABLE);
+    await expect(page.getByRole('listitem').filter({ hasText: UNAVAILABLE })).toHaveCount(0);
+    await page.keyboard.type('x');
+    await expect(page.getByRole('alert').filter({ hasText: UNAVAILABLE })).toBeVisible();
+  });
+});
 
 test.describe('The deletion of the account', () => {
   test('brings no message of the browser on Enter in its empty password', async ({ page }) => {

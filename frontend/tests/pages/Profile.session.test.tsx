@@ -78,8 +78,8 @@ describe('Profile - a write leaves the page standing', () => {
     const answer = deferred<User>();
     vi.mocked(api.updateCurrentUser).mockReturnValueOnce(answer.promise);
     const main = await openProfile(user, signedIn);
-    await user.clear(screen.getByLabelText('First Name'));
-    await user.type(screen.getByLabelText('First Name'), 'Jane');
+    await user.clear(screen.getByLabelText('First Name *'));
+    await user.type(screen.getByLabelText('First Name *'), 'Jane');
     const save = screen.getByRole('button', { name: 'Save Changes' });
     await waitFor(() => expect(save).toBeEnabled());
     const disablings = recordDisabling(save);
@@ -103,8 +103,8 @@ describe('Profile - a write leaves the page standing', () => {
     const signedIn = signedInUser();
     vi.mocked(api.updateCurrentUser).mockResolvedValueOnce({ ...signedIn, first_name: 'Jane' });
     await openProfile(user, signedIn);
-    await user.clear(screen.getByLabelText('First Name'));
-    await user.type(screen.getByLabelText('First Name'), 'Jane');
+    await user.clear(screen.getByLabelText('First Name *'));
+    await user.type(screen.getByLabelText('First Name *'), 'Jane');
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
     await screen.findByRole('heading', { name: 'Jane Doe' });
     vi.mocked(api.getCurrentUser).mockResolvedValue(
@@ -115,7 +115,7 @@ describe('Profile - a write leaves the page standing', () => {
     await act(async () => checkSession?.());
 
     expect(await screen.findByRole('heading', { name: 'Bob Bee' })).toBeInTheDocument();
-    expect(screen.getByLabelText('First Name')).toHaveValue('Bob');
+    expect(screen.getByLabelText('First Name *')).toHaveValue('Bob');
     expect(screen.getByLabelText('Last Name')).toHaveValue('Bee');
     expect(screen.getByLabelText('Current Password')).toHaveValue('');
   });
@@ -126,15 +126,15 @@ describe('Profile - a write leaves the page standing', () => {
     const answer = deferred<User>();
     vi.mocked(api.updateCurrentUser).mockReturnValueOnce(answer.promise);
     await openProfile(user, signedIn);
-    await user.clear(screen.getByLabelText('First Name'));
-    await user.type(screen.getByLabelText('First Name'), 'Jane');
+    await user.clear(screen.getByLabelText('First Name *'));
+    await user.type(screen.getByLabelText('First Name *'), 'Jane');
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
     await user.type(screen.getByLabelText('Last Name'), '-Smith');
 
     await act(async () => answer.resolve({ ...signedIn, first_name: 'Janet' }));
 
     expect(await screen.findByRole('heading', { name: 'Janet Doe' })).toBeInTheDocument();
-    expect(screen.getByLabelText('First Name')).toHaveValue('Janet');
+    expect(screen.getByLabelText('First Name *')).toHaveValue('Janet');
     expect(screen.getByLabelText('Last Name')).toHaveValue('Doe-Smith');
   });
 
@@ -199,8 +199,8 @@ describe('Profile - a write leaves the page standing', () => {
       vi.mocked(api.updateCurrentUser).mockReturnValueOnce(saved.promise);
       vi.mocked(api.deletePhoto).mockReturnValueOnce(deleted.promise);
       await openProfile(user, signedIn);
-      await user.clear(screen.getByLabelText('First Name'));
-      await user.type(screen.getByLabelText('First Name'), 'Jane');
+      await user.clear(screen.getByLabelText('First Name *'));
+      await user.type(screen.getByLabelText('First Name *'), 'Jane');
       await user.click(screen.getByRole('button', { name: 'Save Changes' }));
       await user.click(screen.getByRole('button', { name: 'Delete photo' }));
       await user.click(await screen.findByRole('button', { name: 'Delete' }));
@@ -214,7 +214,7 @@ describe('Profile - a write leaves the page standing', () => {
       for (const answer of answers) await act(async () => answer());
 
       expect(await screen.findByRole('heading', { name: 'Jane Doe' })).toBeInTheDocument();
-      expect(screen.getByLabelText('First Name')).toHaveValue('Jane');
+      expect(screen.getByLabelText('First Name *')).toHaveValue('Jane');
       expect(screen.queryByRole('button', { name: 'Delete photo' })).not.toBeInTheDocument();
     }
   );
