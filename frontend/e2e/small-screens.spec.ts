@@ -123,6 +123,18 @@ test('a field of the page beside the open menu keeps the focus and its Tab', asy
   await expect(page.getByRole('main').getByRole('button').first()).toBeFocused();
 });
 
+test('a press on a text of the page beside the open menu is where Tab goes on', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await openMenu(page, { signedIn: false });
+  const footer = page.getByRole('contentinfo');
+  await footer.scrollIntoViewIfNeeded();
+  await footer.getByRole('heading').last().click();
+
+  await page.keyboard.press(tabKey(testInfo));
+
+  await expect(footer.locator(':focus')).toHaveCount(1);
+});
+
 test('Sign Out under the pointer stays readable on the light page', async ({ page }) => {
   await page.setViewportSize(SIZES[1]);
   const { menu } = await openMenu(page);

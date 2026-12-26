@@ -90,9 +90,8 @@ export function Navbar() {
 
     listen("keydown", (e) => {
       if (e.key === "Tab") {
-        // From a field of the page, a dialog or a toast the person goes on where they are.
-        const from = document.activeElement;
-        const isInHeader = from === document.body || navRef.current?.contains(from);
+        // From the page, a dialog or a toast the person goes on where they are.
+        const isInHeader = navRef.current?.contains(document.activeElement);
         tab = isInHeader ? { backward: e.shiftKey, scrollY: globalThis.scrollY } : null;
       }
       // A dialog or a dropdown over the menu has already used a prevented Escape.
