@@ -116,7 +116,8 @@ choices were measured on 35 and 37 questions. The right document is among the th
 of the first set instead of 83%, and for 92% of the second instead of 89%. The answers to 45
 questions, judged without knowing the setting, showed no difference beyond the noise. More
 candidates alone, another weight alone, or a limit on passages from one document did not help both
-sets. On the present documents the search finds the right one for 94% and 95%.
+sets. On the present documents the right one is among the three for 94% of the first set and 95% of
+the second.
 
 Most documents are in English, so a word search for a Czech question finds nothing. A Czech question
 is therefore translated into English before the search, by a model at temperature 0. The request
@@ -133,10 +134,10 @@ translation, so they skip it and save almost half a second.
 
 The search returns three passages. In an earlier measurement, with five candidates a ranking on an
 older set of documents, the small local translator put the right one among three passages for 92% of
-the held-out questions, against 97% for five. With the deployed translator, the present search gives
-95% of all the held-out questions for three passages and 97% for five. Giving the model five
-passages did not make its answers more complete. It only added claims that the passages do not
-support.
+the held-out questions, against 97% for five. With the deployed translator, the present search puts
+it among three passages for 95% of all the held-out questions, and among five for 97%. Giving the
+model five passages did not make its answers more complete. It only added claims that the passages
+do not support.
 
 No second model reorders the merged passages before the three are picked. One that does was
 measured: it improved the meaning search alone, barely changed the combined one, cost half a second
@@ -250,9 +251,9 @@ questions that are about the documentation, putting the whole public documentati
 input instead of three passages was not better either, and it used about 50 times as many tokens.
 
 The measurements also show where the limit lies. On the held-out questions, the search with the
-deployed translator puts the right passage in front of the model for about nine questions in ten. On
-the separate sealed set, the answers carried 47% of the expected facts. The model that writes the
-answer is the weak step, not the search.
+deployed translator puts the right passage in front of the model for 95% of them. On the separate
+sealed set, the answers carried 47% of the expected facts. The model that writes the answer is the
+weak step, not the search.
 
 ## How citations and numbers are checked
 
