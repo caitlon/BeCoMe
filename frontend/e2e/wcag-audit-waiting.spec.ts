@@ -19,7 +19,9 @@ const systemGrey = (page: Page) =>
 
 async function expectGreyWithFocus(page: Page, button: Locator) {
   await expect(button).toHaveAttribute('aria-disabled', 'true');
-  await expect(button).toHaveCSS('color', await systemGrey(page));
+  const grey = await systemGrey(page);
+  await expect(button).toHaveCSS('color', grey);
+  await expect(button).toHaveCSS('border-color', grey);
   await expect(button).toHaveCSS('opacity', '1');
   await expect(button).toBeFocused();
   await settled(button);

@@ -39,9 +39,15 @@ describe('Onboarding', () => {
     const prevButton = screen.getByRole('button', { name: /previous/i });
     expect(prevButton).toHaveAttribute('aria-disabled', 'true');
 
+    // What a press handler throws reaches only the window.
+    const onError = vi.fn();
+    globalThis.addEventListener('error', onError);
+
     act(() => prevButton.focus());
     await user.keyboard('{Enter}');
 
+    globalThis.removeEventListener('error', onError);
+    expect(onError).not.toHaveBeenCalled();
     expect(screen.getByText('Welcome to BeCoMe')).toBeInTheDocument();
   });
 
@@ -94,13 +100,13 @@ describe('Onboarding', () => {
     expect(screen.getByRole('button', { name: 'Go to Projects' })).toHaveFocus();
   });
 
-  it('an arrow pressed on a control of the step keeps the focus on the page', async () => {
+  it.each(['{ArrowRight}', '{ArrowLeft}'])('%s pressed on a control of the step keeps the focus on the page', async (arrow) => {
     const user = userEvent.setup();
     render(<Onboarding />, { initialEntries: ['/onboarding'] });
     await user.click(screen.getByRole('button', { name: /go to step 3/i }));
     act(() => within(screen.getByRole('main')).getAllByRole('button')[0].focus());
 
-    await user.keyboard('{ArrowRight}');
+    await user.keyboard(arrow);
 
     expect(screen.getByRole('main')).toHaveFocus();
     expect(screen.getByRole('main')).toHaveAttribute('tabindex', '-1');
