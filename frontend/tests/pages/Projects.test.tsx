@@ -448,6 +448,23 @@ describe('Projects', () => {
         expect(screen.getByRole('dialog')).toBeInTheDocument();
       });
     });
+
+    it('gives focus back to New Project when the modal is closed by Escape', async () => {
+      const user = userEvent.setup();
+      render(<Projects />);
+      await waitFor(() => {
+        expect(screen.queryByRole('status')).not.toBeInTheDocument();
+      });
+      const opener = screen.getByRole('button', { name: /new project/i });
+
+      opener.focus();
+      await user.keyboard('{Enter}');
+      await screen.findByRole('dialog');
+      await user.keyboard('{Escape}');
+
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      await waitFor(() => expect(opener).toHaveFocus());
+    });
   });
 
   describe('Error Handling', () => {

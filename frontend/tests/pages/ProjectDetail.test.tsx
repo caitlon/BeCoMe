@@ -523,6 +523,66 @@ describe('ProjectDetail - Member Profile Dialog', () => {
       expect(screen.getByRole('heading', { name: 'Jane Smith' })).toBeInTheDocument();
     });
   });
+
+  it.each([
+    [
+      'the name button was pressed',
+      async (user: ReturnType<typeof userEvent.setup>, nameButton: HTMLElement) => {
+        nameButton.focus();
+        await user.keyboard('{Enter}');
+      },
+    ],
+    [
+      'the row was clicked beside the name',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(screen.getByText('jane@example.com'));
+      },
+    ],
+  ])('gives focus back to the name button after %s', async (_case, open) => {
+    const user = userEvent.setup();
+    mockApi.getMembers.mockResolvedValue([
+      createMember({ user_id: 'user-2', first_name: 'Jane', last_name: 'Smith', email: 'jane@example.com', role: 'expert' }),
+    ]);
+    render(<ProjectDetail />);
+    const nameButton = await screen.findByRole('button', { name: /view profile of jane smith/i });
+
+    await open(user, nameButton);
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(nameButton).toHaveFocus());
+  });
+});
+
+describe('ProjectDetail - focus after closing a dialog', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    defaultSetup();
+  });
+
+  it.each([
+    ['delete', 'admin', /^delete$/i],
+    ['invite', 'admin', /invite experts/i],
+    ['transfer', 'admin', /make jane smith the owner/i],
+    ['leave', 'expert', /^leave project$/i],
+  ] as const)('returns to the %s button', async (_case, role, name) => {
+    const user = userEvent.setup();
+    mockApi.getProject.mockResolvedValue(createProjectWithRole({ id: 'project-1', role }));
+    mockApi.getMembers.mockResolvedValue([
+      createMember({ user_id: 'user-2', first_name: 'Jane', last_name: 'Smith', role: 'expert' }),
+    ]);
+    render(<ProjectDetail />);
+    const opener = await screen.findByRole('button', { name });
+
+    opener.focus();
+    await user.keyboard('{Enter}');
+    await screen.findByRole('dialog');
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
+  });
 });
 
 describe('ProjectDetail - Invitations 403 handling', () => {
