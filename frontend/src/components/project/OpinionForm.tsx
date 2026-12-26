@@ -21,12 +21,8 @@ import {
   scaleToX,
   trianglePoints,
 } from "./triangle-geometry";
-import {
-  ESTIMATE_FIELDS,
-  type EstimateField,
-  type OpinionFormOutput,
-  type OpinionFormReturn,
-} from "./use-opinion-form";
+import { ESTIMATE_FIELDS, type EstimateField } from "./estimate";
+import { type OpinionFormOutput, type OpinionFormReturn } from "./use-opinion-form";
 
 /**
  * The preview is a drawing of 200 units, a little under one pixel each on a screen of 320px:

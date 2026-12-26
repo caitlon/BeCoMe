@@ -1,8 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { test, expect, type Page } from '@playwright/test';
 
-import { settled } from './contrast';
-import { expectMarks } from './form-helpers';
+import { contrastWithin, settled } from './contrast';
+import { expectMarks, openSignedIn } from './form-helpers';
 
 /**
  * A form with its errors and its strip on the page: axe, and the contrast of the red border and
@@ -108,4 +108,27 @@ for (const theme of ['light', 'dark'] as const) {
       await expectMarks(page, strip, FORMS[0].marked);
     });
   }
+}
+
+for (const theme of ['light', 'dark'] as const) {
+  test(`WCAG Audit: the tour with a wrong estimate, ${theme} theme`, async ({ page }) => {
+    await page.addInitScript((value) => localStorage.setItem('become-theme', value), theme);
+    await openSignedIn(page, '/onboarding');
+    await page.getByRole('button', { name: 'Go to step 4' }).click();
+    // A text that is no number and a bound out of order: both kinds of message.
+    await page.getByRole('textbox', { name: 'Lower Bound' }).fill('abc');
+    await page.getByRole('textbox', { name: 'Upper Bound' }).fill('10');
+    await page.keyboard.press('Tab');
+    const alerts = page.getByRole('alert');
+    await expect(alerts).toHaveCount(2);
+    // The step fades in, and half-faded text has a contrast of its own.
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll<HTMLElement>('main [style*="opacity"]:not(:empty)')].every((el) => el.style.opacity === '1'),
+    );
+
+    const results = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+
+    expect(results.violations).toEqual([]);
+    for (const alert of await alerts.all()) expect(await contrastWithin(alert, 'color')).toBeGreaterThanOrEqual(4.5);
+  });
 }

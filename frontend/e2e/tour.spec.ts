@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mockApp } from './assistant-app';
 
 const WINDOWS = [
@@ -223,5 +223,104 @@ test.describe('the keys and the headings of the tour', () => {
       await forward.click();
       await expect(visibleTitle(page)).not.toHaveText(shown);
     }
+  });
+});
+
+test.describe('a wrong estimate in the tour', () => {
+  test.use({ viewport: { width: 1280, height: 720 }, contextOptions: { reducedMotion: 'reduce' } });
+
+  const RULE = 'Values must satisfy: 0 ≤ Lower ≤ Peak ≤ Upper ≤ 100';
+  const NOT_A_NUMBER = 'This is not a number. Enter one such as 12.5.';
+  const THOUSANDS = 'A comma can stand for thousands or for decimals. Write 1234 or 1.234.';
+
+  const fields = (page: Page) => ({
+    lower: page.getByRole('textbox', { name: 'Lower Bound' }),
+    peak: page.getByRole('textbox', { name: 'Peak' }),
+    upper: page.getByRole('textbox', { name: 'Upper Bound' }),
+  });
+
+  async function openStep(page: Page) {
+    await openTour(page, 'en');
+    await page.getByRole('button', { name: 'Go to step 4' }).press('Enter');
+    await expect(fields(page).lower).toBeVisible();
+    await cameIn(page);
+  }
+
+  async function retype(page: Page, field: Locator, text: string) {
+    await field.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type(text);
+  }
+
+  async function expectMarked(page: Page, marked: readonly boolean[]) {
+    const all = Object.values(fields(page));
+    for (const [index, field] of all.entries()) {
+      await expect(field).toHaveAttribute('aria-invalid', String(marked[index]));
+    }
+  }
+
+  test('is told once when the field is left, and goes while it is repaired', async ({ page }) => {
+    await openStep(page);
+    const { lower, peak, upper } = fields(page);
+    const alert = page.getByRole('alert');
+
+    await expectMarked(page, [false, false, false]);
+    for (const field of [lower, peak, upper]) await expect(field).toHaveAccessibleDescription(RULE);
+    await expect(alert).toHaveCount(0);
+
+    await retype(page, lower, '80');
+    await expectMarked(page, [false, false, false]);
+    await expect(alert).toHaveCount(0);
+    await page.keyboard.press('Tab');
+
+    await expectMarked(page, [true, false, false]);
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toHaveText(RULE);
+    await expect(page.getByText(RULE)).toHaveCount(1);
+    for (const field of [lower, peak, upper]) await expect(field).toHaveAccessibleDescription(RULE);
+
+    await retype(page, lower, '2');
+    await expectMarked(page, [false, false, false]);
+    await expect(alert).toHaveCount(0);
+
+    await upper.focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    for (const key of '100') {
+      await page.keyboard.press(key);
+      await expectMarked(page, [false, false, false]);
+      await expect(alert).toHaveCount(0);
+    }
+    await expect(upper).toHaveValue('100');
+  });
+
+  test('says what is wrong with a text that is no number', async ({ page }) => {
+    await openStep(page);
+    const { lower, peak } = fields(page);
+    const alert = page.getByRole('alert');
+
+    await retype(page, lower, 'abc');
+    await page.keyboard.press('Tab');
+
+    await expectMarked(page, [true, false, false]);
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toHaveText(NOT_A_NUMBER);
+    await expect(lower).toHaveAccessibleDescription(`${NOT_A_NUMBER} ${RULE}`);
+    await expect(peak).toHaveAccessibleDescription(RULE);
+
+    await retype(page, lower, '1,234');
+    await page.keyboard.press('Tab');
+
+    await expect(alert).toHaveCount(1);
+    await expect(alert).toHaveText(THOUSANDS);
+    await expect(lower).toHaveAccessibleDescription(`${THOUSANDS} ${RULE}`);
+  });
+
+  test('lets Next be pressed from a wrong field', async ({ page }) => {
+    await openStep(page);
+    await retype(page, fields(page).lower, '80');
+
+    await page.getByRole('button', { name: 'Next' }).click();
+
+    await expect(page.getByText(/^Step 5 of \d+$/)).toBeVisible();
   });
 });
