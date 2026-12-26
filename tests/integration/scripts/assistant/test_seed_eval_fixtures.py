@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 from api.auth.password import verify_password
 from api.config import Environment, Settings
 from api.data.example_project import EXAMPLE_EXPERTS
-from api.db.models import ExpertOpinion, Project, User
+from api.db.models import CalculationResult, ExpertOpinion, Project, User
 from examples.utils.data_loading import load_data_from_txt
 from src.calculators.become_calculator import BeCoMeCalculator
 from tests.shared.database import sqlite_engine
@@ -184,6 +184,55 @@ class TestSeedFixtures:
         assert result["max_error"] == expected.max_error
         assert result["num_experts"] == expected.num_experts
         assert pendlers["name"] != projects["example"]["name"]
+
+    def test_each_result_carries_the_readings_of_its_numbers(self, session):
+        """
+        GIVEN an empty database
+        WHEN the fixtures are seeded
+        THEN each result has the agreement level of its max error, and only the pendlers
+            project, whose scale has no unit, has a verdict
+        """
+        outcome = seed.seed_fixtures(session, PASSWORD)
+
+        readings = {
+            p["key"]: (
+                p["result"]["likert_value"],
+                p["result"]["likert_decision"],
+                p["result"]["agreement_level"],
+            )
+            for p in outcome.payload["projects"]
+        }
+        assert readings == {
+            "example": (None, None, "moderate"),
+            "pendlers": (25, "Rather disagree", "moderate"),
+        }
+
+    def test_the_readings_come_from_the_compromise_and_the_max_error(self):
+        """
+        GIVEN a result whose compromise, mean and median would each read as another verdict,
+            with a max error of 2 percent of the scale
+        WHEN its payload is built
+        THEN the verdict is the one of the compromise and the agreement is high
+        """
+        project = Project(name="Readings", scale_min=0.0, scale_max=100.0, scale_unit="")
+        result = CalculationResult(
+            best_compromise_lower=25.0,
+            best_compromise_peak=30.0,
+            best_compromise_upper=35.0,
+            arithmetic_mean_lower=50.0,
+            arithmetic_mean_peak=55.0,
+            arithmetic_mean_upper=60.0,
+            median_lower=75.0,
+            median_peak=80.0,
+            median_upper=85.0,
+            max_error=2.0,
+            num_experts=3,
+        )
+
+        payload = seed._result_payload(project, result)
+
+        assert payload["likert_value"] == 25
+        assert payload["agreement_level"] == "high"
 
     def test_second_run_changes_nothing(self, session):
         """
