@@ -1,9 +1,14 @@
-"""Tell whether the PostgreSQL that the tests start has pgvector, without starting it."""
+"""What the tests against a real PostgreSQL with pgvector share.
+
+Whether that PostgreSQL has pgvector is told without starting it.
+"""
 
 import shutil
 import subprocess
 from pathlib import Path
+from typing import Any
 
+import psycopg
 import pytest
 
 # The server the PostgreSQL fixtures start, so that the answer below is about that server.
@@ -37,6 +42,16 @@ def pgvector_is_missing(pg_ctl: str | None) -> bool:
         and extensions.is_dir()
         and not (extensions / "vector.control").is_file()
     )
+
+
+def connection_url(postgresql: psycopg.Connection[tuple[Any, ...]]) -> str:
+    """Return the address of a test's own database, as SQLAlchemy and ``make_engine`` take it.
+
+    :param postgresql: The connection the ``postgresql`` fixture gives.
+    :return: A ``postgresql+psycopg://`` URL.
+    """
+    info = postgresql.info
+    return f"postgresql+psycopg://{info.user}:@{info.host}:{info.port}/{info.dbname}"
 
 
 # Marks a module whose tests need a real PostgreSQL with pgvector. A mark is evaluated before the

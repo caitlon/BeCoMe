@@ -132,6 +132,24 @@ def calculator() -> BeCoMeCalculator:
     return BeCoMeCalculator()
 
 
+@pytest.fixture
+def no_dotenv(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """Run a test where there is no ``.env``, so ``Settings`` reads none of a developer's values.
+
+    ``Settings`` looks for the file in the working directory. The three paths of the assistant's
+    corpus and captions are taken out of the environment too. A module asks for it with
+    ``pytest.mark.usefixtures``. It is not on for every test, because some read files of the
+    repository by a relative path.
+    """
+    monkeypatch.chdir(tmp_path)
+    for name in (
+        "ASSISTANT_PRIVATE_CORPUS_MANIFEST",
+        "ASSISTANT_PRIVATE_CORPUS_DIRS",
+        "ASSISTANT_CAPTIONS_FILE",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+
 @pytest.fixture(autouse=True)
 def _pytest_hooks_in_place(pytestconfig: pytest.Config) -> Iterator[None]:
     """Give each test pytest's thread and unraisable hooks, and take back what it left.

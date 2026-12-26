@@ -22,15 +22,9 @@ from api.assistant.rag.store import (
     staging_table,
     swap_in_staging,
 )
-from tests.shared.pgvector import needs_pgvector
+from tests.shared.pgvector import connection_url, needs_pgvector
 
 pytestmark = needs_pgvector
-
-
-def _connection_url(postgresql: psycopg.Connection[tuple[Any, ...]]) -> str:
-    """Build a postgresql+psycopg:// URL from pytest-postgresql's connection info."""
-    info = postgresql.info
-    return f"postgresql+psycopg://{info.user}:@{info.host}:{info.port}/{info.dbname}"
 
 
 class TestCreateCollection:
@@ -45,7 +39,7 @@ class TestCreateCollection:
              left alongside a second table or a second row
         """
         # GIVEN
-        engine = make_engine(_connection_url(postgresql))
+        engine = make_engine(connection_url(postgresql))
         embeddings = DeterministicFakeEmbedding(size=8)
         try:
             await create_collection(engine, table="docs_test_replace", vector_size=8)
@@ -76,7 +70,7 @@ class TestOpenStore:
         THEN the same document comes back
         """
         # GIVEN
-        engine = make_engine(_connection_url(postgresql))
+        engine = make_engine(connection_url(postgresql))
         embeddings = DeterministicFakeEmbedding(size=8)
         try:
             await create_collection(engine, table="docs_test_roundtrip", vector_size=8)
@@ -107,7 +101,7 @@ class TestOpenStore:
         THEN CollectionUnavailableError is raised, not the library's bare ValueError
         """
         # GIVEN
-        engine = make_engine(_connection_url(postgresql))
+        engine = make_engine(connection_url(postgresql))
         try:
             # WHEN/THEN
             with pytest.raises(CollectionUnavailableError, match="docs_test_missing"):
@@ -129,7 +123,7 @@ class TestMakeEngine:
         THEN the capped pool reports 30s and 1min, and the other has no statement cap
         """
         # GIVEN
-        url = _connection_url(postgresql)
+        url = connection_url(postgresql)
         capped = make_engine(url, statement_timeout_ms=30000)
         uncapped = make_engine(url)
 
@@ -156,7 +150,7 @@ async def _seed_live_and_staging(postgresql, table: str) -> None:
     :param postgresql: The pytest-postgresql fixture.
     :param table: The live table's name; staging_table(table) is created alongside it.
     """
-    engine = make_engine(_connection_url(postgresql))
+    engine = make_engine(connection_url(postgresql))
     embeddings = DeterministicFakeEmbedding(size=8)
     try:
         await create_collection(engine, table=table, vector_size=8)
@@ -183,7 +177,7 @@ class TestSwapInStaging:
         """
         # GIVEN
         await _seed_live_and_staging(postgresql, "docs_test_swap_commit")
-        dsn = _connection_url(postgresql).replace("postgresql+psycopg://", "postgresql://")
+        dsn = connection_url(postgresql).replace("postgresql+psycopg://", "postgresql://")
 
         # WHEN
         async with await psycopg.AsyncConnection.connect(dsn) as conn:
@@ -206,7 +200,7 @@ class TestSwapInStaging:
         """
         # GIVEN
         await _seed_live_and_staging(postgresql, "docs_test_swap_rollback")
-        dsn = _connection_url(postgresql).replace("postgresql+psycopg://", "postgresql://")
+        dsn = connection_url(postgresql).replace("postgresql+psycopg://", "postgresql://")
 
         # WHEN
         async with await psycopg.AsyncConnection.connect(dsn) as conn:
@@ -234,7 +228,7 @@ class TestSwapInStaging:
         """
         # GIVEN
         await _seed_live_and_staging(postgresql, "docs_test_swap_timeout")
-        dsn = _connection_url(postgresql).replace("postgresql+psycopg://", "postgresql://")
+        dsn = connection_url(postgresql).replace("postgresql+psycopg://", "postgresql://")
         monkeypatch.setattr("api.assistant.rag.store._SWAP_LOCK_TIMEOUT", "200ms")
 
         reader = await psycopg.AsyncConnection.connect(dsn)

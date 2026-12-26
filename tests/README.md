@@ -176,13 +176,14 @@ tests/
 │   ├── database.py           # SQLite engine with the tables and foreign keys on
 │   ├── database_errors.py    # database errors built the way the engine raises them
 │   ├── deploy_settings.py    # settings that satisfy every deploy invariant, as fields and as environment variables
+│   ├── embedding_server.py   # local HTTP server that answers like a hosted embeddings endpoint
 │   ├── emitted_records.py    # reads log records at the moment they are emitted
 │   ├── fake_redis.py         # a fake Redis that several threads can share from the start
 │   ├── git_repo.py           # makes a test's tree a git checkout with its files tracked
 │   ├── helpers.py            # constants and helpers used across tiers
 │   ├── opinions.py           # builds expert opinions from triples of numbers
 │   ├── pdf_inspection.py     # reads colours back out of a rendered PDF
-│   ├── pgvector.py           # skips a module that needs pgvector before a server starts
+│   ├── pgvector.py           # skips a module that needs pgvector before a server starts, and gives the address of a test's database
 │   ├── postgres_servers.py   # stops the PostgreSQL servers of test processes that were killed
 │   ├── resp_stub.py          # loopback Redis stub that answers like a read-only replica
 │   ├── scripts.py            # imports the repository's scripts by path
@@ -261,6 +262,8 @@ Drop the colon when the words after it would parse as Python: ruff reports `# TH
 Each test runs in isolation: no shared state, fresh fixtures, and deterministic outcomes.
 
 A test outside `tests/integration/api` that needs a database opens `sqlite_engine()` from `tests/shared/database.py`.
+
+A test module whose `Settings` must not read the repository's `.env` asks for the fixture `no_dotenv` of `tests/conftest.py` with `pytest.mark.usefixtures`. It moves each test to an empty folder.
 
 A test that builds a deploy profile starts from `set_prod_env` (or `DEPLOY_SETTINGS` for keyword arguments) in `tests/shared/deploy_settings.py` and changes only what it is about. A new deploy invariant gets its value there.
 
