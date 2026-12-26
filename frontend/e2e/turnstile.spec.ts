@@ -80,10 +80,13 @@ test.describe('The sign-in form with the bot check', () => {
 
     await failWidget(page);
 
-    // The widget's own line says the same, so the toast is looked for among the list items.
+    // Told once, by the widget's own line: an alert, and no toast beside it.
+    await expect(page.getByRole('alert')).toHaveText(
+      "We couldn't confirm you are human. Try again, and reload the page if it keeps failing.",
+    );
     await expect(
-      page.getByRole('listitem').filter({ hasText: "We couldn't confirm you are human. Try again" }),
-    ).toBeVisible();
+      page.getByRole('listitem').filter({ hasText: "We couldn't confirm you are human" }),
+    ).toHaveCount(0);
     await expect(signInButton(page)).toBeEnabled();
     expect(tokens).toEqual([]);
   });

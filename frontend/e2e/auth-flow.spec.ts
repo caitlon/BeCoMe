@@ -51,11 +51,12 @@ test.describe('Authentication Flows', () => {
 
     await page.getByRole('button', { name: /Sign In/i }).click();
 
-    // Form should remain visible (HTML5 validation prevents submission)
+    // The form's own rules stop the submit, and the form says at the field what is missing
     await expect(
       page.getByRole('heading', { name: /Welcome Back/i, level: 1 })
     ).toBeVisible();
-    await expect(page.getByLabel(/^Email$/i)).toBeVisible();
+    await expect(page.getByLabel(/^Email$/i)).toBeFocused();
+    await expect(page.getByText('Email is required')).toBeVisible();
   });
 
   test('signing in reads the user from the login answer, with no session probe', async ({

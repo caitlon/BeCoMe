@@ -198,7 +198,7 @@ describe('Login', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
-  it('shows error toast on login failure', async () => {
+  it('shows the answer to a refused sign-in above the button, not in a toast', async () => {
     const user = userEvent.setup();
     mockLogin.mockRejectedValueOnce(new Error('Broken pipe'));
 
@@ -208,15 +208,21 @@ describe('Login', () => {
     await user.type(getPasswordInput(), 'wrongpassword');
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          title: 'Sign in failed',
-          variant: 'destructive',
-          description: 'Broken pipe',
-        })
-      );
-    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Broken pipe');
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  it('counts the two empty fields and starts at the first one', async () => {
+    const user = userEvent.setup();
+    render(<Login />);
+
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+
+    expect(
+      await screen.findByText("This form can't be sent yet. Check the 2 fields marked above.")
+    ).toBeInTheDocument();
+    expect(getEmailInput()).toHaveFocus();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   // Submitted through the form, not the button: the button ignores clicks while it is loading.
@@ -246,21 +252,19 @@ describe('Login', () => {
     await user.type(getPasswordInput(), 'password123');
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith({
-        title: 'Sign in failed',
-        description: 'Invalid credentials',
-        variant: 'destructive',
-      });
-    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Invalid credentials');
     await user.click(await screen.findByRole('button', { name: /sign in/i }));
 
     await waitFor(() => expect(mockLogin).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows a service-unavailable toast when login fails with a ServerError', async () => {
+  it.each([
+    ['a ServerError', new ServerError(), 'The service is temporarily unavailable. Please try again in a moment.'],
+    ['a RateLimitError', new RateLimitError(), 'Too many attempts. Please wait a moment and try again.'],
+  ])('keeps the answer to %s while the person types', async (_case, error, text) => {
     const user = userEvent.setup();
-    mockLogin.mockRejectedValueOnce(new ServerError());
+    mockLogin.mockRejectedValueOnce(error);
 
     render(<Login />);
 
@@ -268,34 +272,10 @@ describe('Login', () => {
     await user.type(getPasswordInput(), 'password123');
     await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          variant: 'destructive',
-          description: 'The service is temporarily unavailable. Please try again in a moment.',
-        })
-      );
-    });
-  });
-
-  it('shows a too-many-attempts toast when login fails with a RateLimitError', async () => {
-    const user = userEvent.setup();
-    mockLogin.mockRejectedValueOnce(new RateLimitError());
-
-    render(<Login />);
-
-    await user.type(getEmailInput(), 'test@example.com');
-    await user.type(getPasswordInput(), 'password123');
-    await user.click(screen.getByRole('button', { name: /sign in/i }));
-
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({
-          variant: 'destructive',
-          description: 'Too many attempts. Please wait a moment and try again.',
-        })
-      );
-    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    await user.type(getPasswordInput(), 'x');
+    expect(screen.getByRole('alert')).toHaveTextContent(text);
+    expect(mockToast).not.toHaveBeenCalled();
   });
 
   it('has link to registration page', () => {
@@ -329,7 +309,7 @@ describe('Login', () => {
       mockResendVerification.mockReset();
     });
 
-    it('shows a not-verified state with a resend control instead of the generic error toast', async () => {
+    it('shows a not-verified state with a resend control instead of the generic refusal', async () => {
       const user = userEvent.setup();
       mockLogin.mockRejectedValueOnce(notVerified403());
 
@@ -343,9 +323,8 @@ describe('Login', () => {
         expect(screen.getByRole('button', { name: /resend/i })).toBeInTheDocument();
       });
 
-      expect(mockToast).not.toHaveBeenCalledWith(
-        expect.objectContaining({ variant: 'destructive' })
-      );
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(mockToast).not.toHaveBeenCalled();
       expect(mockNavigate).not.toHaveBeenCalled();
     });
 
@@ -361,16 +340,12 @@ describe('Login', () => {
       await user.type(getPasswordInput(), 'wrongpassword');
       await user.click(screen.getByRole('button', { name: /sign in/i }));
 
-      await waitFor(() => {
-        expect(mockToast).toHaveBeenCalledWith(
-          expect.objectContaining({
-            variant: 'destructive',
-            description: 'Incorrect email or password.',
-          })
-        );
-      });
-
+      expect(await screen.findByRole('alert')).toHaveTextContent('Incorrect email or password.');
       expect(screen.queryByRole('button', { name: /resend/i })).not.toBeInTheDocument();
+
+      // The answer is about what was typed, so it goes with the next change of it.
+      await user.type(getPasswordInput(), 'x');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     });
 
     it('resends the verification email using the address and password typed into the form', async () => {
@@ -556,19 +531,14 @@ describe('Login', () => {
       await waitFor(() => expect(submitButton).not.toBeDisabled());
       await user.click(submitButton);
 
-      await waitFor(() => {
-        expect(mockToast).toHaveBeenCalledWith(
-          expect.objectContaining({
-            variant: 'destructive',
-            description: "We couldn't confirm you are human. Please try again.",
-          })
-        );
-      });
+      expect(await screen.findByRole('alert')).toHaveTextContent(
+        "We couldn't confirm you are human. Please try again."
+      );
 
       expect(screen.queryByRole('button', { name: /resend/i })).not.toBeInTheDocument();
       expect(screen.queryByText(/hasn't confirmed its email address/i)).not.toBeInTheDocument();
       expect(getEmailInput()).toHaveValue('verified@example.com');
-      // The refused token is spent, so the retry the toast invites needs a new one.
+      // The refused token is spent, so the retry the message invites needs a new one.
       expect(mockTurnstileReset).toHaveBeenCalled();
     });
 

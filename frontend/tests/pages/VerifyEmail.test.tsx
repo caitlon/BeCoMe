@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
 import VerifyEmail from '@/pages/VerifyEmail';
-import { ForbiddenError, HttpError, RateLimitError, ServerError } from '@/lib/errors';
+import { ForbiddenError, HttpError, NetworkError, RateLimitError, ServerError } from '@/lib/errors';
 import i18n from '@/i18n';
 
 // Mock the API client (the page calls api.verifyEmail directly)
@@ -184,9 +184,27 @@ describe('VerifyEmail', () => {
       expect(screen.getByRole('alert')).toHaveTextContent(/password/i);
     });
 
+    // Told once, and at the field it is about.
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(getPasswordInput()).toHaveAttribute('aria-invalid', 'true');
+    expect(getPasswordInput()).toHaveAccessibleDescription(/doesn.t match this link/i);
     expect(getPasswordInput()).toBeInTheDocument();
     expect(getSubmitButton()).toBeInTheDocument();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('drops the wrong password with the first letter typed into the field', async () => {
+    const user = userEvent.setup();
+    mockVerifyEmail.mockRejectedValueOnce(new ForbiddenError());
+    renderAt();
+    await user.type(getPasswordInput(), 'WrongPassword123!');
+    await user.click(getSubmitButton());
+    await screen.findByRole('alert');
+
+    await user.type(getPasswordInput(), 'x');
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(getPasswordInput()).toHaveAttribute('aria-invalid', 'false');
   });
 
   it('replaces the form with a login link on a 400 (unusable link)', async () => {
@@ -232,6 +250,27 @@ describe('VerifyEmail', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
+  it('keeps a lockout while the person types, until the next submit', async () => {
+    const user = userEvent.setup();
+    mockVerifyEmail.mockRejectedValueOnce(new RateLimitError());
+    renderAt();
+    await user.type(getPasswordInput(), 'CorrectHorse123!');
+    await user.click(getSubmitButton());
+    await screen.findByRole('alert');
+
+    await user.type(getPasswordInput(), 'x');
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/too many attempts/i);
+    // The password may well be right, so the field is not marked.
+    expect(getPasswordInput()).toHaveAttribute('aria-invalid', 'false');
+
+    // Any submit takes it down, one that the form's own rules stop too.
+    await user.clear(getPasswordInput());
+    await user.click(getSubmitButton());
+
+    await waitFor(() => expect(screen.queryByText(/too many attempts/i)).not.toBeInTheDocument());
+  });
+
   it('lets a locked-out attempt be retried, which is what the message tells the user to do', async () => {
     const user = userEvent.setup();
     mockVerifyEmail.mockRejectedValueOnce(new RateLimitError());
@@ -256,19 +295,35 @@ describe('VerifyEmail', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
-  it('shows a generic error toast for an unexpected failure (e.g. service unavailable)', async () => {
+  it.each([
+    ['a service that is down', new ServerError(), 'The service is temporarily unavailable. Please try again in a moment.'],
+    ['a lost connection', new NetworkError(), 'The service is temporarily unavailable. Please try again in a moment.'],
+    ['a refused value', new HttpError('Unprocessable', 422), "We couldn't confirm your email."],
+  ])('says %s above the button, not in a toast', async (_case, error, text) => {
     const user = userEvent.setup();
-    mockVerifyEmail.mockRejectedValueOnce(new ServerError());
+    mockVerifyEmail.mockRejectedValueOnce(error);
     renderAt();
 
     await user.type(getPasswordInput(), 'CorrectHorse123!');
     await user.click(getSubmitButton());
 
-    await waitFor(() => {
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ variant: 'destructive' })
-      );
-    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(text);
+    expect(mockToast).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  // Submitted through the form, not the button: the button ignores clicks while it is loading.
+  it('sends one confirmation when the form is submitted twice in a row', async () => {
+    const user = userEvent.setup();
+    mockVerifyEmail.mockImplementation(() => new Promise(() => {}));
+    renderAt();
+    await user.type(getPasswordInput(), 'CorrectHorse123!');
+    const form = getSubmitButton().closest('form')!;
+
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    await waitFor(() => expect(mockVerifyEmail).toHaveBeenCalled());
+    expect(mockVerifyEmail).toHaveBeenCalledOnce();
   });
 });

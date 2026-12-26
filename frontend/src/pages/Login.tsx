@@ -7,17 +7,19 @@ import { z } from "zod";
 import { useTranslation } from "react-i18next";
 
 import {
+  Form,
   FormField,
+  FormProblem,
   PasswordInput,
   SubmitButton,
   TurnstileField,
   TurnstileFieldHandle,
   takeTurnstileToken,
+  useRefusal,
 } from "@/components/forms";
 import { ResendVerification } from "@/components/auth/ResendVerification";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useAuth } from "@/contexts/AuthContext";
-import { useErrorToast } from "@/hooks/use-error-toast";
 import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { useToast } from "@/hooks/use-toast";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
@@ -34,7 +36,7 @@ const Login = () => {
   const { t: tCommon } = useTranslation();
   const { login } = useAuth();
   const { toast } = useToast();
-  const showError = useErrorToast();
+  const refusal = useRefusal();
 
   // The page that usually follows a sign-in, fetched while the form is being filled in. A failure is
   // left to the router's lazy page, which asks for the chunk again (lib/lazy-page.ts).
@@ -61,14 +63,12 @@ const Login = () => {
     [t]
   );
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors, isSubmitted },
-  } = useForm<LoginFormData>({
+  const { register, handleSubmit, formState } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
     mode: "onTouched",
+    shouldFocusError: false,
   });
+  const { errors, isSubmitted } = formState;
 
   const { isLoading, run: onSubmit } = useSubmitOnce(async (data: LoginFormData) => {
     try {
@@ -87,20 +87,20 @@ const Login = () => {
       // about the account. A bot check refused while Cloudflare's siteverify is
       // unreachable refuses every sign-in, so claiming it here would tell every
       // user that their long-verified account is unconfirmed, and send them to a
-      // resend flow that is guarded by the same check. Leave it to the toast,
-      // which says the check did not go through and to try again; the widget has
+      // resend flow that is guarded by the same check. Leave it to the form's
+      // answer, which says the check did not go through and to try again; the widget has
       // just been reset, so there is a fresh challenge to try with.
       // A refused bot check is itself a ForbiddenError, so it has to be ruled out
       // by name. A test covers this.
       if (error instanceof ForbiddenError && !isTurnstileRefusal(error)) {
         // Everything else 403 on this route is an unverified account, including a
         // 403 with no code at all, which is what an API deployed before the code
-        // existed answers. Not a login failure to explain with the generic error
-        // toast: it has its own recovery path (resend below), so render that instead.
+        // existed answers. Not a login failure to explain with the generic answer:
+        // it has its own recovery path (resend below), so render that instead.
         setNotVerified({ email: data.email, password: data.password });
         return;
       }
-      showError(error, t("login.errorTitle"), t("login.errorMessage"));
+      refusal.refuse(error, t("login.errorMessage"));
     }
   });
 
@@ -128,7 +128,12 @@ const Login = () => {
 
   return (
     <AuthLayout title={t("login.title")}>
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <Form
+        state={formState}
+        refusal={refusal}
+        onSubmit={handleSubmit(onSubmit)}
+        className="space-y-4"
+      >
         <FormField
           label={t("login.email")}
           type="email"
@@ -157,6 +162,8 @@ const Login = () => {
 
         <TurnstileField action="login" ref={turnstileRef} />
 
+        <FormProblem />
+
         <SubmitButton
           className="w-full"
           isLoading={isLoading}
@@ -164,7 +171,7 @@ const Login = () => {
         >
           {t("login.signIn")}
         </SubmitButton>
-      </form>
+      </Form>
 
       <p className="text-center text-sm text-muted-foreground mt-6">
         {t("login.noAccount")}{" "}

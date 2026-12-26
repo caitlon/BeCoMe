@@ -1,0 +1,189 @@
+import { test, expect, type Page } from '@playwright/test';
+
+/**
+ * What the sign-in form and the confirmation of an address say, and when, to a person at the
+ * keyboard. Nothing needs the API: a route answers every request.
+ */
+
+const PASSWORD = 'TestPass123!@#';
+const STRIP = /This form can't be sent yet/;
+
+async function openAnonymous(page: Page, path: string) {
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
+  await page.goto(path);
+}
+
+/** Answers one endpoint with a refusal. */
+const refuse = (page: Page, endpoint: string, status: number, code?: string) =>
+  page.route(`**/api/v1/${endpoint}`, (route) => route.fulfill({ status, json: { detail: 'Refused', code } }));
+
+/**
+ * From here on, keeps the description each control has at the moment the focus reaches it, which is
+ * what a screen reader reads out with it.
+ */
+async function listenToTheFocus(page: Page) {
+  await page.evaluate(() => {
+    const heard: string[] = [];
+    document.addEventListener('focusin', (event) => {
+      const ids = (event.target as Element).getAttribute('aria-describedby')?.split(' ') ?? [];
+      heard.push(ids.map((id) => document.getElementById(id)?.textContent).join(' '));
+    });
+    Object.assign(window, { heard });
+  });
+  return () => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+}
+
+const email = (page: Page) => page.getByRole('textbox', { name: 'Email' });
+const password = (page: Page) => page.getByLabel('Password', { exact: true });
+const signIn = (page: Page) => page.getByRole('button', { name: 'Sign In' });
+
+async function sendSignIn(page: Page) {
+  await email(page).focus();
+  await page.keyboard.type('ada@example.com');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type(PASSWORD);
+  await page.keyboard.press('Enter');
+}
+
+test.describe('The sign-in form', () => {
+  test('starts at the first wrong field, and says nothing else of a submit it stops', async ({ page }) => {
+    await openAnonymous(page, '/login');
+    await signIn(page).focus();
+    const heard = await listenToTheFocus(page);
+
+    await page.keyboard.press('Enter');
+
+    await expect(email(page)).toBeFocused();
+    expect(await heard()).toEqual(['Email is required']);
+    await expect(page.getByText("This form can't be sent yet. Check the 2 fields marked above.")).toBeVisible();
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    await page.keyboard.type('ada@example.com');
+    await expect(page.getByText("This form can't be sent yet. Check the field marked above.")).toBeVisible();
+    await page.keyboard.press('Tab');
+    await page.keyboard.type(PASSWORD);
+
+    await expect(page.getByText(STRIP)).toHaveCount(0);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+
+  test('speaks through the error when the wrong field has the focus, each time', async ({ page }) => {
+    await openAnonymous(page, '/login');
+    await email(page).focus();
+
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('alert')).toHaveText('Email is required');
+    await expect(email(page)).toBeFocused();
+    const first = await page.getByRole('alert').elementHandle();
+
+    await page.keyboard.press('Enter');
+
+    // The same words in a new element, which is what makes a screen reader say them again.
+    await expect.poll(() => first!.evaluate((element) => element.isConnected)).toBe(false);
+    await expect(page.getByRole('alert')).toHaveText('Email is required');
+  });
+
+  test('keeps a refused sign-in on the page until the person changes what was typed', async ({ page }) => {
+    await page.clock.install();
+    await openAnonymous(page, '/login');
+    await refuse(page, 'auth/login', 401, 'invalid_credentials');
+
+    await sendSignIn(page);
+
+    const alert = page.getByRole('alert');
+    await expect(alert).toHaveText('Incorrect email or password.');
+    await expect(password(page)).toBeFocused();
+    // Longer than any toast stays.
+    await page.clock.fastForward(60_000);
+    await expect(alert).toBeVisible();
+    await expect(page.getByRole('listitem').filter({ hasText: 'Incorrect email or password.' })).toHaveCount(0);
+
+    await page.keyboard.type('x');
+
+    await expect(alert).toHaveCount(0);
+  });
+
+  test('keeps the answer of a service that is down while the person types', async ({ page }) => {
+    await openAnonymous(page, '/login');
+    await refuse(page, 'auth/login', 503);
+
+    await sendSignIn(page);
+    const alert = page.getByRole('alert');
+    await expect(alert).toHaveText('The service is temporarily unavailable. Please try again in a moment.');
+
+    await page.keyboard.type('x');
+
+    await expect(alert).toBeVisible();
+  });
+});
+
+test.describe('The confirmation of an address', () => {
+  const confirm = (page: Page) => page.getByRole('button', { name: 'Confirm email' });
+
+  test('asks for the password at its field, and tells a wrong one there once', async ({ page }) => {
+    await openAnonymous(page, '/verify-email?token=e2e-token');
+    await refuse(page, 'auth/verify-email', 403);
+    await confirm(page).focus();
+    const heard = await listenToTheFocus(page);
+
+    await page.keyboard.press('Enter');
+
+    await expect(password(page)).toBeFocused();
+    expect(await heard()).toEqual(['Password is required']);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press('Enter');
+
+    const wrong = "That password doesn't match this link. Check it and try again.";
+    await expect(page.getByRole('alert')).toHaveText(wrong);
+    await expect(page.getByRole('alert')).toHaveCount(1);
+    await expect(password(page)).toHaveAccessibleDescription(wrong);
+    await expect(password(page)).toHaveAttribute('aria-invalid', 'true');
+
+    await page.keyboard.type('x');
+
+    await expect(page.getByRole('alert')).toHaveCount(0);
+    await expect(password(page)).toHaveAttribute('aria-invalid', 'false');
+  });
+
+  test('keeps a lockout above the button while the person types', async ({ page }) => {
+    await openAnonymous(page, '/verify-email?token=e2e-token');
+    await refuse(page, 'auth/verify-email', 429);
+
+    await password(page).focus();
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press('Enter');
+
+    const locked = 'Too many attempts. Your link still works, so try it again in a few minutes.';
+    await expect(page.getByRole('alert')).toHaveText(locked);
+
+    await page.keyboard.type('x');
+
+    await expect(page.getByRole('alert')).toHaveText(locked);
+    await expect(password(page)).toHaveAttribute('aria-invalid', 'false');
+
+    // The next submit takes it down, here one that the form's own rules stop.
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.press('Backspace');
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByText(locked)).toHaveCount(0);
+  });
+
+  test('says above the button that the service is down', async ({ page }) => {
+    await openAnonymous(page, '/verify-email?token=e2e-token');
+    await refuse(page, 'auth/verify-email', 503);
+
+    await password(page).focus();
+    await page.keyboard.type(PASSWORD);
+    await page.keyboard.press('Enter');
+
+    await expect(page.getByRole('alert')).toHaveText(
+      'The service is temporarily unavailable. Please try again in a moment.',
+    );
+    await expect(password(page)).toBeFocused();
+    await expect(page.getByRole('listitem').filter({ hasText: 'temporarily unavailable' })).toHaveCount(0);
+  });
+});
