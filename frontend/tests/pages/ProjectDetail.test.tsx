@@ -995,7 +995,7 @@ describe('ProjectDetail - Opinion Save', () => {
     expect(screen.getByText(UNAVAILABLE)).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Position')).toHaveValue('Manager');
-    expect(screen.getByLabelText(/peak/i)).toHaveValue(50);
+    expect(screen.getByLabelText(/peak/i)).toHaveValue('50');
   });
 
   it('drops a refusal with the opinion it was about', async () => {
@@ -1685,26 +1685,32 @@ describe('ProjectDetail - Invite Modal', () => {
   });
 });
 
+const expectOneSetOfEstimateFields = () => {
+  for (const name of [/lower/i, /peak/i, /upper/i]) {
+    expect(screen.getAllByRole('textbox', { name })).toHaveLength(1);
+  }
+};
+
 describe('ProjectDetail - Responsive single layout', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     defaultSetup();
   });
 
-  it('mounts the opinion form once on desktop (no duplicated number inputs)', async () => {
+  it('mounts the opinion form once on desktop (no duplicated estimate fields)', async () => {
     render(<ProjectDetail />);
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Save Opinion' })).toBeInTheDocument();
     });
 
-    // One opinion form -> exactly one set of lower/peak/upper number inputs.
-    // The old dual mount (desktop grid + mobile tabs together) rendered six.
-    expect(screen.getAllByRole('spinbutton')).toHaveLength(3);
+    // One opinion form -> exactly one set of lower/peak/upper fields.
+    // The old dual mount (desktop grid + mobile tabs together) rendered two sets.
+    expectOneSetOfEstimateFields();
     expect(screen.getAllByRole('button', { name: 'Save Opinion' })).toHaveLength(1);
   });
 
-  it('mounts the opinion form once on mobile (no duplicated number inputs)', async () => {
+  it('mounts the opinion form once on mobile (no duplicated estimate fields)', async () => {
     mediaState.isDesktop = false;
     render(<ProjectDetail />);
 
@@ -1712,7 +1718,7 @@ describe('ProjectDetail - Responsive single layout', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Save Opinion' })).toBeInTheDocument();
     });
-    expect(screen.getAllByRole('spinbutton')).toHaveLength(3);
+    expectOneSetOfEstimateFields();
   });
 
   it('keeps the open tab, chart and calculations when the layout or the tab changes', async () => {

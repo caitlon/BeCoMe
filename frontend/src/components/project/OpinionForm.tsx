@@ -1,15 +1,16 @@
-import { useEffect, useId } from "react";
+import { useId } from "react";
 import { Controller, useWatch } from "react-hook-form";
 import { useTranslation } from "react-i18next";
 import { CircleAlert } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FieldMessage } from "@/components/forms/FieldMessage";
 import { Form } from "@/components/forms/Form";
 import { FormField } from "@/components/forms/FormField";
 import { FormProblem } from "@/components/forms/FormProblem";
+import { NumberField } from "@/components/forms/NumberField";
 import { SubmitButton } from "@/components/forms/SubmitButton";
+import { useNumberReader } from "@/components/forms/useNumberReader";
 import type { Refusal } from "@/components/forms/useRefusal";
 import { cn } from "@/lib/utils";
 import { ProjectWithRole, Opinion } from "@/types/api";
@@ -52,9 +53,10 @@ interface NumericFieldProps {
   fieldId: string;
   /** The line that gives the range of the scale, read after the error. */
   rangeId: string;
+  mayBeNegative: boolean;
 }
 
-const NumericField = ({ form, name, label, fieldId, rangeId }: NumericFieldProps) => {
+const NumericField = ({ form, name, label, fieldId, rangeId, mayBeNegative }: NumericFieldProps) => {
   const error = form.formState.errors[name];
   const errorId = `${fieldId}-error`;
   // A field may speak once it was left, after a submit, and while it speaks already.
@@ -62,11 +64,6 @@ const NumericField = ({ form, name, label, fieldId, rangeId }: NumericFieldProps
     const { touchedFields, isSubmitted, errors } = form.formState;
     return Boolean(isSubmitted || touchedFields[field] || errors[field]);
   };
-  // A field mounted anew, with the layout or the tab, is empty where it held no number, and its
-  // message would then be about text that is gone.
-  useEffect(() => {
-    if (form.getFieldState(name).error) void form.trigger(name);
-  }, [form, name]);
 
   return (
     <div className="space-y-2">
@@ -78,20 +75,15 @@ const NumericField = ({ form, name, label, fieldId, rangeId }: NumericFieldProps
           control={form.control}
           name={name}
           render={({ field }) => (
-            <Input
+            <NumberField
               id={fieldId}
-              type="number"
+              mayBeNegative={mayBeNegative}
               required
-              // The padding also moves the spinner of the browser clear of the icon. It is tighter
-              // than in a wide field: more would cut "1234.75" off in Firefox at 1024px.
+              // Tighter than in a wide field: more would cut "1234.75" off in Firefox at 1024px.
               className={cn("font-mono", error && "border-destructive pr-8")}
               aria-invalid={!!error}
               aria-describedby={[error && errorId, rangeId].filter(Boolean).join(" ")}
               {...field}
-              ref={(input) => {
-                field.ref(input);
-                form.estimates.set(name, input);
-              }}
               onChange={(event) => {
                 field.onChange(event);
                 // A rule between two numbers stands at one field and is settled at another, so
@@ -99,10 +91,6 @@ const NumericField = ({ form, name, label, fieldId, rangeId }: NumericFieldProps
                 // field is left, not while the number it is compared with is half typed.
                 const group = ESTIMATE_FIELDS.filter((other) => form.formState.errors[other]);
                 if (group.length) void form.trigger(group);
-              }}
-              // React reports no change of a field whose value stays empty, as "-" leaves it.
-              onInput={(event) => {
-                if (event.currentTarget.value === "" && maySpeak(name)) void form.trigger(name);
               }}
               onBlur={() => {
                 field.onBlur();
@@ -144,18 +132,27 @@ export const OpinionForm = ({
   const fieldIdPrefix = useId();
   const rangeId = `${fieldIdPrefix}-range`;
 
-  const { lower, peak, upper } = useWatch({ control: form.control });
+  const { position, lower, peak, upper } = useWatch({ control: form.control });
   const positionError = form.formState.errors.position;
+  const read = useNumberReader();
+  const mayBeNegative = project.scale_min < 0;
 
-  const lowerNum = Number.parseFloat(lower ?? "") || 0;
-  const peakNum = Number.parseFloat(peak ?? "") || 0;
-  const upperNum = Number.parseFloat(upper ?? "") || 0;
+  // NaN for a field that holds no number, and the preview is not drawn then.
+  const lowerNum = read(lower ?? "").value;
+  const peakNum = read(peak ?? "").value;
+  const upperNum = read(upper ?? "").value;
   const isPreviewValid =
     lowerNum <= peakNum &&
     peakNum <= upperNum &&
     lowerNum >= project.scale_min &&
     upperNum <= project.scale_max;
-  const hasChanges = !myOpinion || form.formState.isDirty;
+  // The numbers are compared as read: "30,0" over a saved 30 is no change.
+  const hasChanges =
+    !myOpinion ||
+    position !== myOpinion.position ||
+    lowerNum !== myOpinion.lower_bound ||
+    peakNum !== myOpinion.peak ||
+    upperNum !== myOpinion.upper_bound;
 
   const hintMessage = hasChanges ? null : t("detail.hintNoChanges");
 
@@ -217,6 +214,7 @@ export const OpinionForm = ({
                 label={tFuzzy("fuzzy.lowerDesc")}
                 fieldId={`${fieldIdPrefix}-lower`}
                 rangeId={rangeId}
+                mayBeNegative={mayBeNegative}
               />
               <NumericField
                 form={form}
@@ -224,6 +222,7 @@ export const OpinionForm = ({
                 label={tFuzzy("fuzzy.peakDesc")}
                 fieldId={`${fieldIdPrefix}-peak`}
                 rangeId={rangeId}
+                mayBeNegative={mayBeNegative}
               />
               <NumericField
                 form={form}
@@ -231,6 +230,7 @@ export const OpinionForm = ({
                 label={tFuzzy("fuzzy.upperDesc")}
                 fieldId={`${fieldIdPrefix}-upper`}
                 rangeId={rangeId}
+                mayBeNegative={mayBeNegative}
               />
             </div>
             <p id={rangeId} className="text-xs text-muted-foreground mt-2 wrap-anywhere">
@@ -238,7 +238,7 @@ export const OpinionForm = ({
             </p>
           </fieldset>
 
-          {lower && peak && upper && isPreviewValid && (
+          {isPreviewValid && (
             <div className="bg-muted rounded p-4">
               <svg viewBox="0 0 200 74" className="w-full h-20" aria-labelledby={previewTitleId}>
                 <title id={previewTitleId}>
