@@ -98,6 +98,28 @@ describe('Profile - a write leaves the page standing', () => {
     expectSamePage(main);
   });
 
+  it('shows the names of another account when a check finds it after a save', async () => {
+    const user = userEvent.setup();
+    const signedIn = signedInUser();
+    vi.mocked(api.updateCurrentUser).mockResolvedValueOnce({ ...signedIn, first_name: 'Jane' });
+    await openProfile(user, signedIn);
+    await user.clear(screen.getByLabelText('First Name'));
+    await user.type(screen.getByLabelText('First Name'), 'Jane');
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await screen.findByRole('heading', { name: 'Jane Doe' });
+    vi.mocked(api.getCurrentUser).mockResolvedValue(
+      createUser({ id: 'another-account', first_name: 'Bob', last_name: 'Bee' })
+    );
+    const checkSession = vi.mocked(api.setOnSessionExpired).mock.lastCall?.[0];
+
+    await act(async () => checkSession?.());
+
+    expect(await screen.findByRole('heading', { name: 'Bob Bee' })).toBeInTheDocument();
+    expect(screen.getByLabelText('First Name')).toHaveValue('Bob');
+    expect(screen.getByLabelText('Last Name')).toHaveValue('Bee');
+    expect(screen.getByLabelText('Current Password')).toHaveValue('');
+  });
+
   it('keeps what is typed into a field while the save is out', async () => {
     const user = userEvent.setup();
     const signedIn = signedInUser();
