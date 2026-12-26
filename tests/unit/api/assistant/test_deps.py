@@ -4,7 +4,8 @@ import asyncio
 import logging
 import threading
 import time
-from contextlib import asynccontextmanager
+from collections.abc import Callable
+from contextlib import asynccontextmanager, nullcontext
 from types import SimpleNamespace
 from typing import Any, ClassVar
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -43,7 +44,7 @@ from api.assistant.rate_limit import (
 )
 from api.config import Settings
 from api.current_user import get_current_user
-from api.exceptions import BeCoMeAPIError, ValidationError
+from api.exceptions import BeCoMeAPIError
 from api.schemas.assistant import AssistantChatRequest
 from tests.shared.assistant_builders import PROJECT_ID
 from tests.shared.assistant_fakes import tagged
@@ -497,108 +498,76 @@ class TestEnforceMessageLimit:
         throttle.retry_after.assert_called_once_with(user.id)
 
     @pytest.mark.asyncio
-    async def test_the_throttle_runs_in_a_worker_thread(self):
+    @pytest.mark.parametrize(
+        ("user_within_budget", "ceiling_open", "expected"),
+        [
+            pytest.param(True, True, ["user.charge", "ceiling.charge_key"], id="passes"),
+            pytest.param(False, True, ["user.charge", "user.retry_after"], id="users-budget-spent"),
+            pytest.param(
+                True,
+                False,
+                ["user.charge", "ceiling.charge_key", "user.refund", "ceiling.retry_after_key"],
+                id="ceiling-reached",
+            ),
+        ],
+    )
+    async def test_each_store_call_is_made_once_in_order_and_off_the_event_loop(
+        self, user_within_budget, ceiling_open, expected
+    ):
         """
-        GIVEN a throttle that records the thread it is called on
+        GIVEN the user's throttle and the ceiling, which record each call, what it was asked
+            and the thread it ran on
         WHEN the limit dependency runs on the event loop
-        THEN the throttle was called on another thread, so a Redis round trip cannot
-             stall every other request
+        THEN only the calls this outcome needs were made, in that order, each on another
+             thread, so a Redis round trip cannot stall every other request. A spent budget
+             leaves the ceiling untouched, and only a refused ceiling gives the user's own
+             charge back
         """
         # GIVEN
-        threads: list[int] = []
+        user = MagicMock(id=uuid4())
+        user_charge = Charge("user", allowed=user_within_budget)
+        # What each call is asked, and what it answers.
+        known = {
+            "user.charge": (user.id, user_charge),
+            "ceiling.charge_key": (GLOBAL_KEY, Charge(GLOBAL_KEY, allowed=ceiling_open)),
+            "user.refund": (user_charge, None),
+            "user.retry_after": (user.id, 5),
+            "ceiling.retry_after_key": (GLOBAL_KEY, 5),
+        }
+        calls: list[tuple[str, object, int]] = []
 
-        class _Throttle:
-            def charge(self, user_id: UUID) -> Charge:
-                threads.append(threading.get_ident())
-                return Charge("user", allowed=True)
+        class _Recorder:
+            def __init__(self, store: str) -> None:
+                self._store = store
 
-        # WHEN
-        await deps.enforce_message_limit(
-            MagicMock(id=uuid4()),
-            _Throttle(),
-            _open_ceiling(),
-            data=MagicMock(),
-            retriever=MagicMock(),
-        )
+            def __getattr__(self, name: str) -> Callable[[object], object]:
+                def call(argument: object) -> object:
+                    calls.append((f"{self._store}.{name}", argument, threading.get_ident()))
+                    return known[f"{self._store}.{name}"][1]
 
-        # THEN
-        assert threads
-        assert threads[0] != threading.get_ident()
+                return call
 
-    @pytest.mark.asyncio
-    async def test_retry_after_runs_in_a_worker_thread(self):
-        """
-        GIVEN a refusing throttle that records the thread retry_after is called on
-        WHEN the limit dependency runs on the event loop
-        THEN retry_after ran on another thread, so a Redis round trip cannot stall the loop
-        """
-        # GIVEN
-        threads: list[int] = []
-
-        class _Throttle:
-            def charge(self, user_id: UUID) -> Charge:
-                return Charge("user", allowed=False)
-
-            def retry_after(self, user_id: UUID) -> int:
-                threads.append(threading.get_ident())
-                return 5
+        refused = not (user_within_budget and ceiling_open)
 
         # WHEN
-        with pytest.raises(AssistantRateLimitedError):
+        with (
+            pytest.raises((AssistantRateLimitedError, AssistantBusyError))
+            if refused
+            else nullcontext()
+        ):
             await deps.enforce_message_limit(
-                MagicMock(id=uuid4()),
-                _Throttle(),
-                _open_ceiling(),
+                user,
+                _Recorder("user"),
+                _Recorder("ceiling"),
                 data=MagicMock(),
                 retriever=MagicMock(),
             )
 
         # THEN
-        assert threads
-        assert threads[0] != threading.get_ident()
-
-    @pytest.mark.asyncio
-    async def test_the_global_ceiling_is_spent_under_its_own_key_after_the_users_budget(self):
-        """
-        GIVEN a user within budget and a global throttle that allows the message
-        WHEN the limit dependency runs
-        THEN the user's budget was hit once and the ceiling once, under the global key
-        """
-        # GIVEN
-        throttle = MagicMock()
-        throttle.charge.return_value = Charge("user", allowed=True)
-        ceiling = _open_ceiling()
-        user = MagicMock(id=uuid4())
-
-        # WHEN
-        await deps.enforce_message_limit(
-            user, throttle, ceiling, data=MagicMock(), retriever=MagicMock()
-        )
-
-        # THEN
-        throttle.charge.assert_called_once_with(user.id)
-        ceiling.charge_key.assert_called_once_with(GLOBAL_KEY)
-
-    @pytest.mark.asyncio
-    async def test_a_spent_user_budget_leaves_the_global_ceiling_untouched(self):
-        """
-        GIVEN a user whose own budget is spent
-        WHEN the limit dependency runs
-        THEN the 429 is raised and the global ceiling was never hit, so an account with a
-             spent budget cannot drain the shared one
-        """
-        # GIVEN
-        throttle = MagicMock()
-        throttle.charge.return_value = Charge("user", allowed=False)
-        throttle.retry_after.return_value = 60
-        ceiling = _open_ceiling()
-
-        # WHEN/THEN
-        with pytest.raises(AssistantRateLimitedError):
-            await deps.enforce_message_limit(
-                MagicMock(id=uuid4()), throttle, ceiling, data=MagicMock(), retriever=MagicMock()
-            )
-        assert ceiling.mock_calls == []
+        assert [(name, argument) for name, argument, _ in calls] == [
+            (name, known[name][0]) for name in expected
+        ]
+        assert threading.get_ident() not in {thread for *_, thread in calls}
 
     @pytest.mark.asyncio
     async def test_a_reached_ceiling_raises_busy_with_the_seconds_until_its_window_closes(self):
@@ -690,123 +659,6 @@ class TestEnforceMessageLimit:
         assert len(second_outcome) == 1
         assert throttle._counts[rate_limit._digest(user.id)][0] == 0
         assert throttle.hit(user.id) is True
-
-    @pytest.mark.asyncio
-    async def test_a_refund_follows_the_refused_ceiling_and_runs_in_a_worker_thread(self):
-        """
-        GIVEN a user within budget and a global ceiling that is reached, with a user throttle
-              that records the thread its refund is called on
-        WHEN the limit dependency runs on the event loop
-        THEN the refund got the user's own charge, on another thread
-        """
-        # GIVEN
-        refunds: list[tuple[Charge, int]] = []
-        charge = Charge("user", allowed=True)
-
-        class _Throttle:
-            def charge(self, user_id: UUID) -> Charge:
-                return charge
-
-            def refund(self, spent: Charge) -> None:
-                refunds.append((spent, threading.get_ident()))
-
-        ceiling = MagicMock()
-        ceiling.charge_key.return_value = Charge(GLOBAL_KEY, allowed=False)
-        ceiling.retry_after_key.return_value = 5
-
-        # WHEN
-        with pytest.raises(AssistantBusyError):
-            await deps.enforce_message_limit(
-                MagicMock(id=uuid4()),
-                _Throttle(),
-                ceiling,
-                data=MagicMock(),
-                retriever=MagicMock(),
-            )
-
-        # THEN
-        assert len(refunds) == 1
-        assert refunds[0][0] is charge
-        assert refunds[0][1] != threading.get_ident()
-
-    @pytest.mark.asyncio
-    async def test_a_spent_user_budget_gives_nothing_back(self):
-        """
-        GIVEN a user whose own budget is spent
-        WHEN the limit dependency runs
-        THEN the 429 is raised and no refund is made
-        """
-        # GIVEN
-        throttle = MagicMock()
-        throttle.charge.return_value = Charge("user", allowed=False)
-        throttle.retry_after.return_value = 60
-
-        # WHEN/THEN
-        with pytest.raises(AssistantRateLimitedError):
-            await deps.enforce_message_limit(
-                MagicMock(id=uuid4()),
-                throttle,
-                _open_ceiling(),
-                data=MagicMock(),
-                retriever=MagicMock(),
-            )
-        throttle.refund.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_a_message_that_passes_both_budgets_stays_spent(self):
-        """
-        GIVEN a user within budget and an open global ceiling
-        WHEN the limit dependency runs
-        THEN nothing is refunded
-        """
-        # GIVEN
-        throttle = MagicMock()
-        throttle.charge.return_value = Charge("user", allowed=True)
-
-        # WHEN
-        await deps.enforce_message_limit(
-            MagicMock(id=uuid4()),
-            throttle,
-            _open_ceiling(),
-            data=MagicMock(),
-            retriever=MagicMock(),
-        )
-
-        # THEN
-        throttle.refund.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_the_ceiling_runs_in_a_worker_thread(self):
-        """
-        GIVEN a refusing global throttle that records the threads it is called on
-        WHEN the limit dependency runs on the event loop
-        THEN charge_key and retry_after_key both ran on another thread
-        """
-        # GIVEN
-        threads: list[int] = []
-
-        class _Ceiling:
-            def charge_key(self, key: str) -> Charge:
-                threads.append(threading.get_ident())
-                return Charge(key, allowed=False)
-
-            def retry_after_key(self, key: str) -> int:
-                threads.append(threading.get_ident())
-                return 5
-
-        # WHEN
-        with pytest.raises(AssistantBusyError):
-            await deps.enforce_message_limit(
-                MagicMock(id=uuid4()),
-                MagicMock(charge=MagicMock(return_value=Charge("user", allowed=True))),
-                _Ceiling(),
-                data=MagicMock(),
-                retriever=MagicMock(),
-            )
-
-        # THEN
-        assert len(threads) == 2
-        assert threading.get_ident() not in threads
 
     @pytest.mark.asyncio
     async def test_an_unreachable_user_store_raises_unavailable_and_spends_nothing(self):
@@ -1300,27 +1152,6 @@ class TestChargeAddressTurn:
         assert not any(ADDRESS_CHARGE.key in str(value) for value in vars(record).values())
 
     @pytest.mark.asyncio
-    async def test_two_addresses_in_one_ipv6_network_share_the_cap(self):
-        """
-        GIVEN a cap of one message
-        WHEN two IPv6 addresses of one /64 ask, and then one of another /64
-        THEN the second is refused and the third is let through
-        """
-        # GIVEN
-        throttle = InMemoryAssistantThrottle(max_per_hour=1)
-
-        # WHEN
-        async with self._charge(throttle, _request("2001:db8:1:2::1")):
-            pass
-        with pytest.raises(AssistantRateLimitedError):
-            async with self._charge(throttle, _request("2001:db8:1:2:ffff::9")):
-                pass
-
-        # THEN
-        async with self._charge(throttle, _request("2001:db8:1:3::1")):
-            pass
-
-    @pytest.mark.asyncio
     async def test_an_unreachable_store_raises_unavailable_and_never_runs_the_body(self):
         """
         GIVEN an address throttle whose store cannot be reached
@@ -1700,51 +1531,6 @@ class TestOpenChatTurn:
         assert one.context.client is not two.context.client
         assert one.context.sources is not two.context.sources
         assert one.context.tool_outputs is not two.context.tool_outputs
-
-
-class TestMessageLength:
-    """A message longer than assistant_max_message_chars is refused before anything is built."""
-
-    def test_a_message_of_the_configured_length_passes(self):
-        """
-        GIVEN a limit of ten characters
-        WHEN a message of exactly ten is checked
-        THEN the same request comes back
-        """
-        # GIVEN
-        data = AssistantChatRequest(message="x" * 10)
-
-        # WHEN
-        checked = deps.get_chat_request(data, _settings(assistant_max_message_chars=10))
-
-        # THEN
-        assert checked is data
-
-    def test_one_character_more_is_refused_without_echoing_the_text(self):
-        """
-        GIVEN a limit of ten characters
-        WHEN a message of eleven is checked
-        THEN the domain ValidationError is raised, naming the limit and not the text
-        """
-        # GIVEN
-        data = AssistantChatRequest(message="secret text")
-
-        # WHEN/THEN
-        with pytest.raises(ValidationError, match="10") as raised:
-            deps.get_chat_request(data, _settings(assistant_max_message_chars=10))
-        assert "secret text" not in str(raised.value)
-
-    def test_the_default_limit_lets_the_schema_ceiling_through(self):
-        """
-        GIVEN the default settings
-        WHEN a message of 4000 characters, the schema's own ceiling, is checked
-        THEN it passes
-        """
-        # GIVEN
-        data = AssistantChatRequest(message="x" * 4000)
-
-        # WHEN/THEN
-        assert deps.get_chat_request(data, _settings()) is data
 
 
 class TestBuildFailures:

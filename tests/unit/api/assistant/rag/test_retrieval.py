@@ -807,89 +807,33 @@ class TestLooksEnglish:
     @pytest.mark.parametrize(
         "query",
         [
+            # A Czech letter decides, even beside an English function word.
             pytest.param("Co znamená what nízká hodnota Δmax?", id="cs-diacritics"),
             pytest.param("Jak se počítá the nejlepší kompromis?", id="cs-diacritics-2"),
             pytest.param("Řekni mi what is the median", id="czech-letter-in-english"),
-        ],
-    )
-    def test_a_czech_diacritic_anywhere_makes_it_not_english(self, query):
-        """
-        GIVEN queries that each contain an English function word and a Czech diacritic letter
-        WHEN looks_english runs
-        THEN it returns False, so the diacritic check alone decides these
-        """
-        assert looks_english(query) is False
-
-    def test_decomposed_czech_diacritics_are_recognised(self):
-        """
-        GIVEN a Czech question with an English function word, typed with decomposed
-              characters (a base letter followed by a combining mark, as some keyboards
-              and copy-paste sources produce)
-        WHEN looks_english runs
-        THEN it returns False, the same as for the precomposed spelling
-        """
-        decomposed = unicodedata.normalize("NFD", "Jak se počítá the kompromis?")
-
-        assert decomposed != "Jak se počítá the kompromis?"
-        assert looks_english(decomposed) is False
-
-    def test_czech_typed_without_diacritics_is_not_english(self):
-        """
-        GIVEN a Czech question typed without diacritics and with no English function word
-        WHEN looks_english runs
-        THEN it returns False, so it still goes to translation
-        """
-        assert looks_english("Jak se pocita nejlepsi kompromis v metode BeCoMe?") is False
-
-    @pytest.mark.parametrize(
-        "query",
-        [
+            pytest.param(
+                unicodedata.normalize("NFD", "Jak se počítá the kompromis?"), id="decomposed"
+            ),
+            # No English function word.
+            pytest.param("Jak se pocita nejlepsi kompromis v metode BeCoMe?", id="no-diacritics"),
+            pytest.param("BeCoMe compromise median", id="keywords"),
+            pytest.param("", id="empty"),
+            # "it", "is" and "who" are not in the list of function words.
             pytest.param("Jak funguje BeCoMe pro IT?", id="acronym-it"),
             pytest.param("Co je IS?", id="acronym-is"),
             pytest.param("Jak WHO definuje pandemii?", id="acronym-who"),
-        ],
-    )
-    def test_czech_without_diacritics_but_with_an_english_looking_acronym_is_not_english(
-        self, query
-    ):
-        """
-        GIVEN a Czech question typed without diacritics that contains the acronym IT, IS or WHO
-        WHEN looks_english runs
-        THEN it returns False, because "it", "is" and "who" are not in the function-word list
-        """
-        assert looks_english(query) is False
-
-    def test_a_query_with_no_function_word_is_not_english(self):
-        """
-        GIVEN a bare keyword query with no function word at all
-        WHEN looks_english runs
-        THEN it returns False, because the rule needs an English function word
-        """
-        assert looks_english("BeCoMe compromise median") is False
-
-    @pytest.mark.parametrize(
-        "query",
-        [
+            # Neither are the words Czech has too.
             pytest.param("Do I add a to i?", id="a-i-to-do"),
             pytest.param("On by no my", id="my-on-by-no"),
         ],
     )
-    def test_words_shared_with_czech_do_not_count(self, query):
+    def test_anything_else_is_not_english(self, query):
         """
-        GIVEN queries made only of words that also exist in Czech (a, i, to, do; my, on,
-              by, no), the second one a Czech-looking phrase typed without diacritics
+        GIVEN a query with a Czech letter, or one without any word that only English has
         WHEN looks_english runs
-        THEN it returns False, because those words are excluded from the function-word list
+        THEN it returns False, so the query still goes to translation
         """
         assert looks_english(query) is False
-
-    def test_empty_query_is_not_english(self):
-        """
-        GIVEN an empty query
-        WHEN looks_english runs
-        THEN it returns False
-        """
-        assert looks_english("") is False
 
     def test_golden_set_english_is_recognised_and_czech_is_not(self):
         """
