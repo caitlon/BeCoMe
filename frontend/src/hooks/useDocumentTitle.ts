@@ -22,9 +22,18 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-/** False while the page on screen waits for the data its title is made of. */
+/** False while what is on screen has no title of its own yet. */
 export function useTitleReady(): boolean {
   return useSyncExternalStore(subscribe, () => pagesWaiting === 0, () => true);
+}
+
+/** For a page, or what stands in for one, while `document.title` is not the title it will have. */
+export function useTitleWait(waiting: boolean) {
+  useEffect(() => {
+    if (!waiting) return;
+    countWaiting(1);
+    return () => countWaiting(-1);
+  }, [waiting]);
 }
 
 interface DocumentTitleOptions {
@@ -41,9 +50,5 @@ export function useDocumentTitle(
     document.title = documentTitle(title, suffix);
   }, [title, suffix]);
 
-  useEffect(() => {
-    if (ready) return;
-    countWaiting(1);
-    return () => countWaiting(-1);
-  }, [ready]);
+  useTitleWait(!ready);
 }
