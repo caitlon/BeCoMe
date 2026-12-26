@@ -5,6 +5,7 @@ import { render, framerMotionMock } from '@tests/utils';
 import i18n from '@/i18n';
 import Profile from '@/pages/Profile';
 import { createUser } from '@tests/factories/user';
+import { deferred } from '@tests/support/deferred';
 import { HttpError } from '@/lib/errors';
 
 // Mock useNavigate
@@ -62,6 +63,7 @@ vi.mock('@/hooks/use-toast', () => ({
 const mockUser = createUser({ first_name: 'John', last_name: 'Doe', email: 'john@example.com' });
 const mockRefreshUser = vi.fn();
 const mockLogout = vi.fn();
+const mockSetCurrentUser = vi.fn();
 
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
@@ -69,6 +71,7 @@ vi.mock('@/contexts/AuthContext', () => ({
     isLoading: false,
     isAuthenticated: true,
     refreshUser: mockRefreshUser,
+    setCurrentUser: mockSetCurrentUser,
     logout: mockLogout,
   }),
 }));
@@ -143,7 +146,7 @@ describe('Profile - Edit Profile', () => {
 
   it('calls api.updateCurrentUser on save', async () => {
     const user = userEvent.setup();
-    mockApi.updateCurrentUser.mockResolvedValueOnce({});
+    mockApi.updateCurrentUser.mockResolvedValueOnce({ ...mockUser, first_name: 'Jane' });
 
     render(<Profile />);
 
@@ -163,7 +166,7 @@ describe('Profile - Edit Profile', () => {
 
   it('shows success toast on profile update', async () => {
     const user = userEvent.setup();
-    mockApi.updateCurrentUser.mockResolvedValueOnce({});
+    mockApi.updateCurrentUser.mockResolvedValueOnce(mockUser);
 
     render(<Profile />);
 
@@ -174,6 +177,26 @@ describe('Profile - Edit Profile', () => {
         expect.objectContaining({ title: 'Profile updated' })
       );
     });
+  });
+
+  it('hands the saved user to the session and shows the names the server kept', async () => {
+    const user = userEvent.setup();
+    const saved = { ...mockUser, first_name: 'Jane', last_name: 'Novak' };
+    mockApi.updateCurrentUser.mockResolvedValueOnce(saved);
+    render(<Profile />);
+    await user.clear(screen.getByLabelText('First Name'));
+    await user.type(screen.getByLabelText('First Name'), 'jane');
+
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(screen.getByLabelText('First Name')).toHaveValue('Jane'));
+    expect(screen.getByLabelText('Last Name')).toHaveValue('Novak');
+    expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({
+      id: saved.id,
+      first_name: saved.first_name,
+      last_name: saved.last_name,
+    });
+    expect(mockRefreshUser).not.toHaveBeenCalled();
   });
 
   it('shows error for invalid name format', async () => {
@@ -415,8 +438,8 @@ describe('Profile - Photo Upload', () => {
 
   it('uploads photo successfully and shows success toast', async () => {
     const user = userEvent.setup();
-    mockApi.uploadPhoto.mockResolvedValueOnce({});
-    mockRefreshUser.mockResolvedValueOnce(undefined);
+    const saved = { ...mockUser, photo_url: 'https://example.com/new.jpg' };
+    mockApi.uploadPhoto.mockResolvedValueOnce(saved);
 
     render(<Profile />);
 
@@ -427,11 +450,15 @@ describe('Profile - Photo Upload', () => {
 
     await waitFor(() => {
       expect(mockApi.uploadPhoto).toHaveBeenCalledWith(validFile);
-      expect(mockRefreshUser).toHaveBeenCalled();
+      expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({
+        id: saved.id,
+        photo_url: saved.photo_url,
+      });
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({ title: 'Profile photo updated' })
       );
     });
+    expect(mockRefreshUser).not.toHaveBeenCalled();
   });
 
   it('shows error toast when upload API fails with Error', async () => {
@@ -529,37 +556,99 @@ describe('Profile - Photo Delete', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockUser.photo_url = 'https://example.com/photo.jpg';
+    mockApi.deletePhoto.mockResolvedValue(undefined);
+    // The page reads the user anew when it renders next, as it does from the context.
+    mockSetCurrentUser.mockImplementation((next: typeof mockUser) => {
+      mockUser.photo_url = next.photo_url;
+    });
   });
 
   afterEach(() => {
     mockUser.photo_url = originalPhotoUrl;
+    mockSetCurrentUser.mockReset();
   });
 
-  it('deletes photo successfully and shows success toast', async () => {
-    const user = userEvent.setup();
-    mockApi.deletePhoto.mockResolvedValueOnce({});
-    mockRefreshUser.mockResolvedValueOnce(undefined);
+  const press = async (user: ReturnType<typeof userEvent.setup>, button: HTMLElement) => {
+    button.focus();
+    await user.keyboard('{Enter}');
+  };
 
+  const askToDelete = async (user: ReturnType<typeof userEvent.setup>) => {
+    const opener = screen.getByRole('button', { name: 'Delete photo' });
+    await press(user, opener);
+    return { opener, question: await screen.findByRole('alertdialog') };
+  };
+
+  it('asks before deleting anything', async () => {
+    const user = userEvent.setup();
     render(<Profile />);
 
-    await user.click(screen.getByRole('button', { name: /delete photo/i }));
+    const { question } = await askToDelete(user);
 
-    await waitFor(() => {
-      expect(mockApi.deletePhoto).toHaveBeenCalled();
-      expect(mockRefreshUser).toHaveBeenCalled();
-      expect(mockToast).toHaveBeenCalledWith(
-        expect.objectContaining({ title: 'Profile photo removed' })
-      );
-    });
+    expect(question).toHaveAccessibleName('Delete your photo?');
+    expect(question).toHaveAccessibleDescription(
+      'Your initials will be shown instead. You can upload another photo at any time. This action cannot be undone.',
+    );
+    expect(mockApi.deletePhoto).not.toHaveBeenCalled();
   });
 
-  it('shows error toast when delete photo fails', async () => {
+  it.each([
+    ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+    [
+      'Cancel',
+      (user: ReturnType<typeof userEvent.setup>) =>
+        press(user, screen.getByRole('button', { name: /cancel/i })),
+    ],
+  ])('deletes nothing on %s and gives the focus back to the button', async (_case, close) => {
     const user = userEvent.setup();
-    mockApi.deletePhoto.mockRejectedValueOnce(new Error('Delete failed'));
-
     render(<Profile />);
+    const { opener } = await askToDelete(user);
 
-    await user.click(screen.getByRole('button', { name: /delete photo/i }));
+    await close(user);
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(opener).toHaveFocus());
+    expect(mockApi.deletePhoto).not.toHaveBeenCalled();
+  });
+
+  it('deletes the photo once confirmed and moves the focus to the upload button', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    await askToDelete(user);
+
+    await press(user, screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Upload photo' })).toHaveFocus(),
+    );
+    expect(screen.queryByRole('button', { name: 'Delete photo' })).not.toBeInTheDocument();
+    expect(mockApi.deletePhoto).toHaveBeenCalledTimes(1);
+    expect(mockSetCurrentUser).toHaveBeenCalledExactlyOnceWith({ id: mockUser.id, photo_url: null });
+    // Its loading status would swap the whole page for a loader.
+    expect(mockRefreshUser).not.toHaveBeenCalled();
+    expect(mockToast).toHaveBeenCalledWith({ title: 'Profile photo removed' });
+  });
+
+  it('keeps a password typed into the other form', async () => {
+    const user = userEvent.setup();
+    render(<Profile />);
+    await user.type(screen.getByLabelText('Current Password'), 'Secret123!');
+    await askToDelete(user);
+
+    await press(user, screen.getByRole('button', { name: 'Delete' }));
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Current Password')).toHaveValue('Secret123!');
+  });
+
+  it('keeps the question open and says why when the deletion is refused', async () => {
+    const user = userEvent.setup();
+    mockApi.deletePhoto.mockRejectedValue(new Error('Delete failed'));
+    render(<Profile />);
+    await askToDelete(user);
+
+    await press(user, screen.getByRole('button', { name: 'Delete' }));
 
     await waitFor(() => {
       expect(mockToast).toHaveBeenCalledWith(
@@ -570,6 +659,8 @@ describe('Profile - Photo Delete', () => {
         })
       );
     });
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleName('Delete your photo?');
+    expect(mockSetCurrentUser).not.toHaveBeenCalled();
   });
 });
 
@@ -845,6 +936,23 @@ describe('Profile - Profile Update Error', () => {
     });
   });
 
+  it('keeps the typed name and the focus when the save fails', async () => {
+    const user = userEvent.setup();
+    mockApi.updateCurrentUser.mockRejectedValueOnce(new Error('Network error'));
+    render(<Profile />);
+    await user.clear(screen.getByLabelText('First Name'));
+    await user.type(screen.getByLabelText('First Name'), 'Jane');
+    const save = screen.getByRole('button', { name: 'Save Changes' });
+
+    save.focus();
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(mockToast).toHaveBeenCalled());
+    expect(screen.getByLabelText('First Name')).toHaveValue('Jane');
+    expect(save).toHaveFocus();
+    expect(mockSetCurrentUser).not.toHaveBeenCalled();
+  });
+
   it('shows fallback error toast when profile update throws non-Error', async () => {
     const user = userEvent.setup();
     mockApi.updateCurrentUser.mockRejectedValueOnce('unknown');
@@ -896,6 +1004,26 @@ describe('Profile - Data Export', () => {
         expect.objectContaining({ title: 'Your data has been downloaded' })
       );
     });
+  });
+
+  it('keeps the focus while the data is on its way and asks for it once', async () => {
+    const user = userEvent.setup();
+    const answer = deferred<object>();
+    mockApi.exportData.mockReturnValueOnce(answer.promise);
+    render(<Profile />);
+    const button = screen.getByRole('button', { name: /download data/i });
+
+    button.focus();
+    await user.keyboard('{Enter}');
+    await user.keyboard('{Enter}');
+
+    expect(button).toHaveAttribute('aria-disabled', 'true');
+    expect(button).toBeEnabled();
+    expect(button).toHaveFocus();
+    expect(mockApi.exportData).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve({}));
+    expect(button).not.toHaveAttribute('aria-disabled');
+    expect(button).toHaveFocus();
   });
 
   it('shows error toast and skips download when export fails with Error', async () => {

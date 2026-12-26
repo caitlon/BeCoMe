@@ -16,6 +16,7 @@ import { PageSpinner } from "@/components/PageSpinner";
 import { PageShell } from "@/components/layout/PageShell";
 import { AssistantProfileSlot } from "@/components/assistant";
 import { DeleteAccountDialog } from "@/components/modals/DeleteAccountDialog";
+import { DeleteConfirmModal } from "@/components/modals/DeleteConfirmModal";
 import {
   FormField,
   PasswordInput,
@@ -48,7 +49,7 @@ const Profile = () => {
   const { t } = useTranslation("profile");
   const { t: tCommon } = useTranslation();
   const { t: tAuth } = useTranslation("auth");
-  const { user, refreshUser, logout } = useAuth();
+  const { user, refreshUser, setCurrentUser, logout } = useAuth();
   useDocumentTitle(tCommon("pageTitle.profile"));
   const { toast } = useToast();
   const showError = useErrorToast();
@@ -123,6 +124,8 @@ const Profile = () => {
   // Photo upload
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadButtonRef = useRef<HTMLButtonElement>(null);
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
 
   const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 
@@ -145,8 +148,8 @@ const Profile = () => {
 
     setIsUploadingPhoto(true);
     try {
-      await api.uploadPhoto(file);
-      await refreshUser();
+      const { id, photo_url } = await api.uploadPhoto(file);
+      setCurrentUser({ id, photo_url });
       toast({ title: t("toast.photoUpdated") });
     } catch (error) {
       showError(error, t("toast.error"), t("toast.photoFailed"));
@@ -158,9 +161,12 @@ const Profile = () => {
   };
 
   const handleDeletePhoto = async () => {
+    /* v8 ignore next -- defensive guard: only a signed-in page asks */
+    if (!user) return;
     try {
       await api.deletePhoto();
-      await refreshUser();
+      setCurrentUser({ id: user.id, photo_url: null });
+      setPhotoModalOpen(false);
       toast({ title: t("toast.photoDeleted") });
     } catch {
       toast({
@@ -174,11 +180,20 @@ const Profile = () => {
   const handleSaveProfile = async (data: ProfileFormData) => {
     setIsSavingProfile(true);
     try {
-      await api.updateCurrentUser({
+      const saved = await api.updateCurrentUser({
         first_name: data.firstName,
         last_name: data.lastName || undefined,
       });
-      await refreshUser();
+      // Only what this form writes: the answer can be older than a photo changed meanwhile.
+      setCurrentUser({ id: saved.id, first_name: saved.first_name, last_name: saved.last_name });
+      // The page is not mounted anew, so the form has to be given what the server kept. A field
+      // edited since the save was pressed keeps the newer text.
+      const kept = { firstName: saved.first_name, lastName: saved.last_name ?? "" };
+      for (const field of ["firstName", "lastName"] as const) {
+        if (profileForm.getValues(field) === data[field]) {
+          profileForm.resetField(field, { defaultValue: kept[field] });
+        }
+      }
       toast({ title: t("toast.profileUpdated") });
     } catch (error) {
       showError(error, t("toast.error"), t("toast.updateFailed"));
@@ -275,11 +290,15 @@ const Profile = () => {
               />
               <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 flex gap-1">
                 <Button
+                  ref={uploadButtonRef}
                   size="icon"
                   variant="secondary"
-                  className="h-8 w-8 rounded-full"
-                  onClick={() => fileInputRef.current?.click()}
-                  disabled={isUploadingPhoto}
+                  // Not disabled while uploading, which would drop the focus.
+                  className="h-8 w-8 rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                  onClick={() => {
+                    if (!isUploadingPhoto) fileInputRef.current?.click();
+                  }}
+                  aria-disabled={isUploadingPhoto || undefined}
                   aria-label={t("photo.upload")}
                 >
                   {isUploadingPhoto ? (
@@ -292,8 +311,13 @@ const Profile = () => {
                   <Button
                     size="icon"
                     variant="destructive"
-                    className="h-8 w-8 rounded-full"
-                    onClick={handleDeletePhoto}
+                    className="h-8 w-8 rounded-full aria-disabled:pointer-events-none aria-disabled:opacity-50"
+                    // A deletion can be answered before an upload that the server took first,
+                    // and the page would then show a photo the server no longer holds.
+                    onClick={() => {
+                      if (!isUploadingPhoto) setPhotoModalOpen(true);
+                    }}
+                    aria-disabled={isUploadingPhoto || undefined}
                     aria-label={t("photo.delete")}
                   >
                     <Trash2 className="icon-sm" />
@@ -410,23 +434,16 @@ const Profile = () => {
               <p className="text-sm text-muted-foreground mb-4">
                 {t("dataExport.description")}
               </p>
-              <Button
+              <SubmitButton
+                type="button"
                 variant="outline"
+                isLoading={isExporting}
+                loadingText={t("dataExport.downloading")}
                 onClick={handleExportData}
-                disabled={isExporting}
               >
-                {isExporting ? (
-                  <>
-                    <Loader2 className="mr-2 icon-sm animate-spin" />
-                    {t("dataExport.downloading")}
-                  </>
-                ) : (
-                  <>
-                    <Download className="mr-2 icon-sm" />
-                    {t("dataExport.button")}
-                  </>
-                )}
-              </Button>
+                <Download className="mr-2 icon-sm" />
+                {t("dataExport.button")}
+              </SubmitButton>
             </CardContent>
           </Card>
 
@@ -451,6 +468,15 @@ const Profile = () => {
             </CardContent>
           </Card>
         </motion.div>
+
+      <DeleteConfirmModal
+        open={photoModalOpen}
+        onOpenChange={setPhotoModalOpen}
+        title={t("photo.deleteQuestion.title")}
+        description={t("photo.deleteQuestion.description")}
+        onConfirm={handleDeletePhoto}
+        focusAfter={() => uploadButtonRef.current}
+      />
 
       <DeleteAccountDialog
         open={deleteModalOpen}
