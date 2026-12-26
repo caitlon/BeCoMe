@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { useTranslation } from "react-i18next";
 import { Crown, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  TableRowHeader,
 } from "@/components/ui/table";
 import { Member, ProjectInvitation } from "@/types/api";
 import { formatDate } from "@/lib/formatDate";
@@ -43,6 +45,7 @@ export const TeamTable = ({
 }: TeamTableProps) => {
   const { t, i18n } = useTranslation("projects");
   const { t: tCommon } = useTranslation();
+  const profileHintId = useId();
 
   return (
     <Card>
@@ -77,7 +80,7 @@ export const TeamTable = ({
                     onMemberClick(member);
                   }}
                 >
-                  <TableCell className="font-medium">
+                  <TableRowHeader className="font-medium">
                     <div className="flex items-center gap-2">
                       <Avatar className="h-7 w-7" aria-hidden="true">
                         {member.photo_url && (
@@ -88,11 +91,12 @@ export const TeamTable = ({
                         </AvatarFallback>
                       </Avatar>
                       {/* The row click is a mouse convenience; this button is the one
-                          keyboard and screen-reader route to the profile. */}
+                          keyboard and screen-reader route to the profile. It is named by the
+                          person alone, because its name is the name of the row too. */}
                       <button
                         type="button"
                         className="cursor-pointer rounded-sm text-left ring-offset-background hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                        aria-label={t("memberProfile.viewProfile", { name })}
+                        aria-describedby={profileHintId}
                         aria-current={selectedMemberId === member.user_id ? "true" : undefined}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -102,7 +106,7 @@ export const TeamTable = ({
                         {name}
                       </button>
                     </div>
-                  </TableCell>
+                  </TableRowHeader>
                   {isAdmin && (
                     <TableCell className="text-muted-foreground">
                       {member.email}
@@ -158,19 +162,16 @@ export const TeamTable = ({
               const name = fullName(inv.invitee_first_name, inv.invitee_last_name);
               return (
                 <TableRow key={inv.id} id={`invitation-${inv.id}`}>
-                  <TableCell className="font-medium text-muted-foreground">
+                  <TableRowHeader className="font-medium text-muted-foreground">
                     <div className="flex items-center gap-2">
                       <Avatar className="h-7 w-7" aria-hidden="true">
                         <AvatarFallback className="text-xs">
                           {initials(inv.invitee_first_name, inv.invitee_last_name)}
                         </AvatarFallback>
                       </Avatar>
-                      <span>
-                        <span className="sr-only">{tCommon("a11y.pendingInvitationRow", { name })}</span>
-                        {name}
-                      </span>
+                      <span>{name}</span>
                     </div>
-                  </TableCell>
+                  </TableRowHeader>
                   {isAdmin && (
                     <TableCell className="text-muted-foreground">
                       {inv.invitee_email}
@@ -204,6 +205,9 @@ export const TeamTable = ({
             })}
           </TableBody>
         </Table>
+        <span id={profileHintId} hidden>
+          {t("memberProfile.viewProfile")}
+        </span>
       </CardContent>
     </Card>
   );

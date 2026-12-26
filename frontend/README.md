@@ -242,6 +242,11 @@ The three calls that send a localised email, `register`, `resendVerification` an
   `suffix: false` and is titled "BeCoMe - Best Compromise Mean". Every component in `src/pages`
   calls it. A page whose title comes from its data passes `ready: false` until the data is there,
   and a placeholder of a page calls `useTitleWait(true)`: `RouteAnnouncer` waits for both.
+- **Tables.** A cell that names its row and looks like the ones beside it is a `TableRowHeader`. It is
+  named by its content, and a screen reader repeats that in every cell of the row, so it holds what the eye
+  sees there and no longer label. A `Table` has a `TableCaption` or `aria-labelledby`: while it is wider
+  than its place, `src/components/ui/table.tsx` makes it a Tab stop with that name, so that the arrow keys
+  scroll it. `e2e/table-names.spec.ts` covers both.
 - **Control names.** The close buttons of dialogs and toasts and the toast region take their
   names from the `a11y.close` and `a11y.notifications` keys (`src/components/ui/dialog.tsx`,
   `src/components/ui/alert-dialog.tsx`, `src/components/ui/toast.tsx`). The language switcher's

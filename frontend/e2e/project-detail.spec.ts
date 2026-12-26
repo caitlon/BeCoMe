@@ -146,7 +146,7 @@ test.describe('Project Detail: Multi-Context', () => {
     await ownerPage.reload();
 
     // Click the team member's name button to open profile dialog
-    const memberButton = ownerPage.getByRole('button', { name: /View profile of Team Expert/i });
+    const memberButton = ownerPage.getByRole('button', { name: 'Team Expert', exact: true });
     await expect(memberButton).toBeVisible({ timeout: 10000 });
     await memberButton.click();
 

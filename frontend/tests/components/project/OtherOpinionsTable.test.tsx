@@ -3,6 +3,7 @@ import { screen } from '@testing-library/react';
 import { render } from '@tests/utils';
 import { OtherOpinionsTable } from '@/components/project';
 import { createOpinion, createMember } from '@tests/factories/project';
+import { setLanguage } from '@tests/support/reader-settings';
 
 describe('OtherOpinionsTable - Empty State', () => {
   it('shows "no other opinions" when empty', () => {
@@ -47,6 +48,20 @@ describe('OtherOpinionsTable - Sorting', () => {
 });
 
 describe('OtherOpinionsTable - Pending Members', () => {
+  it.each([
+    ['en', 'Anna Nova Awaiting response'],
+    ['cs', 'Anna Nova Čeká na odpověď'],
+  ] as const)('heads each row with the expert, and reads a name once, in %s', async (language, pending) => {
+    await setLanguage(language);
+    const opinions = [createOpinion({ user_id: 'u2', user_first_name: 'Jane', user_last_name: 'Smith', position: 'Analyst' })];
+    const members = [createMember({ user_id: 'u3', first_name: 'Anna', last_name: 'Nova' })];
+
+    render(<OtherOpinionsTable opinions={opinions} members={members} currentUserId="user-1" />);
+
+    expect(screen.getByRole('rowheader', { name: 'Jane Smith Analyst' })).toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: pending })).toBeInTheDocument();
+  });
+
   it('shows awaiting response for members without opinions', () => {
     const members = [
       createMember({ user_id: 'user-1', first_name: 'John', last_name: 'Doe', role: 'admin' }),

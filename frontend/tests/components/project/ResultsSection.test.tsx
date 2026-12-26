@@ -10,6 +10,7 @@ import {
   createOpinion,
   createCalculationResult,
 } from '@tests/factories/project';
+import { setLanguage } from '@tests/support/reader-settings';
 
 vi.mock('framer-motion', () => framerMotionMock);
 
@@ -33,6 +34,18 @@ const setup = () => {
   const opinions = [createOpinion({ user_id: 'other' })];
   return { project, opinions };
 };
+
+/** The line with the lower value, the peak and the upper value in the card of this title. */
+const threeValues = (title: string) =>
+  screen.getByRole('heading', { name: title }).parentElement!.parentElement!.querySelector<HTMLElement>('.font-mono')!;
+
+const textWithout = (element: HTMLElement, hidden: string) => {
+  const copy = element.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll(hidden).forEach((part) => part.replaceWith(' '));
+  return copy.textContent.replace(/\s+/g, ' ').trim();
+};
+const heardText = (element: HTMLElement) => textWithout(element, '[aria-hidden="true"]');
+const shownText = (element: HTMLElement) => textWithout(element, '.sr-only');
 
 describe('ResultsSection - Empty State', () => {
   beforeEach(() => {
@@ -287,8 +300,10 @@ describe('ResultsSection - Results Display', () => {
     await user.click(screen.getByRole('button', { name: /supporting calculations/i }));
 
     // Factory values: arithmetic_mean 32 | 50 | 70, median 38 | 54 | 66.
-    const meanValue = await screen.findByText('32.00 | 50.00 | 70.00');
-    const medianValue = screen.getByText('38.00 | 54.00 | 66.00');
+    const meanValue = threeValues('Arithmetic Mean (Γ)');
+    const medianValue = threeValues('Median (Ω)');
+    expect(shownText(meanValue)).toBe('32.00 | 50.00 | 70.00');
+    expect(shownText(medianValue)).toBe('38.00 | 54.00 | 66.00');
     for (const el of [meanValue, medianValue]) {
       expect(el).toHaveClass('whitespace-nowrap');
       expect(el).toHaveClass('tabular-nums');
@@ -319,7 +334,7 @@ describe('ResultsSection - Supporting Calculations', () => {
 
     const trigger = screen.getByRole('button', { name: /supporting calculations/i });
     expect(trigger).toHaveAttribute('data-state', 'closed');
-    expect(screen.queryByText('32.00 | 50.00 | 70.00')).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Arithmetic Mean (Γ)' })).not.toBeInTheDocument();
   });
 
   it('reveals the mean/median cards once the trigger is expanded', async () => {
@@ -333,8 +348,22 @@ describe('ResultsSection - Supporting Calculations', () => {
     await user.click(trigger);
 
     expect(trigger).toHaveAttribute('data-state', 'open');
-    expect(await screen.findByText('32.00 | 50.00 | 70.00')).toBeInTheDocument();
-    expect(screen.getByText('38.00 | 54.00 | 66.00')).toBeInTheDocument();
+    expect(shownText(threeValues('Arithmetic Mean (Γ)'))).toBe('32.00 | 50.00 | 70.00');
+    expect(shownText(threeValues('Median (Ω)'))).toBe('38.00 | 54.00 | 66.00');
+  });
+
+  it.each([
+    ['en', ['Arithmetic Mean (Γ)', 'Median (Ω)'], ['Lower', 'Peak', 'Upper']],
+    ['cs', ['Aritmetický průměr (Γ)', 'Medián (Ω)'], ['Dolní', 'Vrchol', 'Horní']],
+  ] as const)('tells a screen reader which value is which, in %s', async (language, titles, names) => {
+    await setLanguage(language);
+    const { project, opinions } = setup();
+    render(<ResultsSection result={createCalculationResult()} project={project} showIndividual={false} setShowIndividual={vi.fn()} opinions={opinions} />);
+    await userEvent.click(screen.getByRole('button', { expanded: false }));
+
+    const [mean, median] = titles.map((title) => heardText(threeValues(title)));
+    expect(mean).toBe(`${names[0]}: 32.00 ${names[1]}: 50.00 ${names[2]}: 70.00`);
+    expect(median).toBe(`${names[0]}: 38.00 ${names[1]}: 54.00 ${names[2]}: 66.00`);
   });
 });
 

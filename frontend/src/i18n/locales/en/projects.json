@@ -215,7 +215,7 @@
     "opinion": "Opinion",
     "noOpinion": "No opinion submitted yet",
     "joined": "Joined",
-    "viewProfile": "View profile of {{name}}",
+    "viewProfile": "View profile",
     "dialogDescription": "Team member profile and expert opinion"
   },
   "create": {
