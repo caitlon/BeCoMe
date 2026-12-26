@@ -38,7 +38,9 @@ import {
   ResultExportMenu,
   TeamTable,
   MemberProfileDialog,
+  DeleteOpinionQuestion,
   RemoveMemberQuestion,
+  RevokeInvitationQuestion,
   useOpinionForm,
 } from "@/components/project";
 import { api, HttpError } from "@/lib/api";
@@ -91,6 +93,10 @@ const ProjectDetail = () => {
   const [transferTarget, setTransferTarget] = useState<Member | null>(null);
   const [removeModalOpen, setRemoveModalOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<Member | null>(null);
+  const [revokeModalOpen, setRevokeModalOpen] = useState(false);
+  const [revokeTarget, setRevokeTarget] = useState<ProjectInvitation | null>(null);
+  // Held here, not in the form, which is mounted anew when the layout changes.
+  const [deleteOpinionModalOpen, setDeleteOpinionModalOpen] = useState(false);
   const inviteReasonId = useId();
 
   /* v8 ignore next -- defensive fallback: id always provided by route params */
@@ -244,20 +250,6 @@ const ProjectDetail = () => {
     });
   };
 
-  const handleDeleteOpinion = async () => {
-    try {
-      await api.deleteOpinion(projectId);
-      toast({ title: t("toast.opinionDeleted") });
-      invalidateProject();
-    } catch {
-      toast({
-        title: t("toast.error"),
-        description: t("toast.deleteOpinionFailed"),
-        variant: "destructive",
-      });
-    }
-  };
-
   const handleDeleteProject = async () => {
     try {
       await api.deleteProject(projectId);
@@ -282,18 +274,6 @@ const ProjectDetail = () => {
     } catch (error) {
       showError(error, t("toast.error"), t("toast.leaveProjectFailed"));
       // The role may be stale after a transfer or removal in another session.
-      invalidateProject();
-    }
-  };
-
-  const handleRevokeInvitation = async (invitationId: string) => {
-    try {
-      await api.revokeInvitation(projectId, invitationId);
-      toast({ title: t("toast.invitationRevoked") });
-    } catch (error) {
-      showError(error, t("toast.error"), t("toast.revokeInvitationFailed"));
-    } finally {
-      // Refetch on failure too: a 404 means the invitee already answered, so the row is stale.
       invalidateProject();
     }
   };
@@ -348,7 +328,7 @@ const ProjectDetail = () => {
         myOpinion={myOpinion}
         isSaving={saveOpinion.isPending}
         onSubmit={handleSaveOpinion}
-        onDelete={handleDeleteOpinion}
+        onDelete={() => setDeleteOpinionModalOpen(true)}
       />
       <OtherOpinionsTable opinions={otherOpinions} members={members} currentUserId={user?.id} />
     </div>
@@ -383,7 +363,10 @@ const ProjectDetail = () => {
         setRemoveTarget(member);
         setRemoveModalOpen(true);
       }}
-      onRevokeInvitation={handleRevokeInvitation}
+      onRevokeInvitation={(invitation) => {
+        setRevokeTarget(invitation);
+        setRevokeModalOpen(true);
+      }}
       onTransfer={(member) => setTransferTarget(member)}
       onMemberClick={(member) => setProfileMember(member)}
     />
@@ -566,6 +549,21 @@ const ProjectDetail = () => {
         member={removeTarget}
         open={removeModalOpen}
         onOpenChange={setRemoveModalOpen}
+        onSettled={() => void invalidateProject()}
+      />
+
+      <RevokeInvitationQuestion
+        projectId={projectId}
+        invitation={revokeTarget}
+        open={revokeModalOpen}
+        onOpenChange={setRevokeModalOpen}
+        onSettled={() => void invalidateProject()}
+      />
+
+      <DeleteOpinionQuestion
+        projectId={projectId}
+        open={deleteOpinionModalOpen}
+        onOpenChange={setDeleteOpinionModalOpen}
         onSettled={() => void invalidateProject()}
       />
 

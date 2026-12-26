@@ -61,6 +61,15 @@ describe('DeleteConfirmModal', () => {
     expect(screen.getByRole('button', { name: /cancel/i })).toHaveFocus()
   })
 
+  it.each([
+    ['says that it cannot be undone', undefined, true],
+    ['leaves that out for what can be done again', false, false],
+  ])('%s', (_case, irreversible, shown) => {
+    render(<DeleteConfirmModal {...defaultProps} irreversible={irreversible} />)
+
+    expect(screen.queryByText('This action cannot be undone.') !== null).toBe(shown)
+  })
+
   it('keeps the focus inside after a request that failed', async () => {
     const user = userEvent.setup()
     const confirmation = deferred<void>()

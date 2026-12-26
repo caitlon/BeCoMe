@@ -183,6 +183,18 @@
     "confirm": "Leave project",
     "leaving": "Leaving..."
   },
+  "deleteOpinion": {
+    "title": "Delete your opinion?",
+    "description": "Your position and estimate will be removed and the result recalculated without them. You can enter a new opinion later.",
+    "confirm": "Delete opinion",
+    "deleting": "Deleting..."
+  },
+  "revokeInvitation": {
+    "title": "Revoke the invitation?",
+    "description": "{{name}} will no longer be able to join the project with it. You can invite them again.",
+    "confirm": "Revoke invitation",
+    "revoking": "Revoking..."
+  },
   "removeMember": {
     "title": "Remove from the project?",
     "description": "{{name}} will lose access to the project. If they submitted an opinion, it will be removed and the result recalculated without it.",

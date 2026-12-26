@@ -189,6 +189,18 @@
     "confirm": "Opustit projekt",
     "leaving": "Opouštění..."
   },
+  "deleteOpinion": {
+    "title": "Smazat váš názor?",
+    "description": "Vaše pozice a odhad budou odstraněny a výsledek se přepočítá bez nich. Nový názor můžete zadat později.",
+    "confirm": "Smazat názor",
+    "deleting": "Mazání..."
+  },
+  "revokeInvitation": {
+    "title": "Zrušit pozvánku?",
+    "description": "Uživatel {{name}} se přes ni už nebude moci připojit k projektu. Můžete ho pozvat znovu.",
+    "confirm": "Ano, zrušit pozvánku",
+    "revoking": "Rušení..."
+  },
   "removeMember": {
     "title": "Odebrat z projektu?",
     "description": "Uživatel {{name}} ztratí přístup k projektu. Jeho názor, pokud ho zadal, se odstraní a výsledek se přepočítá bez něj.",

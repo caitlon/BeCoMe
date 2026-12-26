@@ -123,7 +123,10 @@ export const OpinionForm = ({
   return (
     <Card className="border-2 border-primary/20" aria-busy={isSaving}>
       <CardHeader>
-        <CardTitle className="text-lg">{t("detail.yourOpinion")}</CardTitle>
+        {/* Focusable: the page sends the focus here once the opinion is deleted. */}
+        <CardTitle id="your-opinion" tabIndex={-1} className="text-lg outline-hidden">
+          {t("detail.yourOpinion")}
+        </CardTitle>
       </CardHeader>
       <CardContent>
         <form onSubmit={form.handleSubmit(onSubmit)} noValidate className="space-y-4">
