@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect, type Locator, type Page } from '@playwright/test';
 import { mockApp } from './assistant-app';
 import { tabKey } from './tab-key';
 
@@ -30,19 +30,22 @@ const coverOfFocus = (page: Page) =>
     return cover;
   });
 
+const isFocused = (control: Locator) => control.evaluate((element) => element === document.activeElement);
+
 /** Goes from one end of the page to the other and expects every control on the way to be in sight. */
 async function expectAllInSight(page: Page, from: 'first' | 'last', key: string, where: string) {
-  await page.locator('a[href], button, input').filter({ visible: true })[from]().focus();
+  const controls = page.locator('a[href], button, input').filter({ visible: true });
+  const end = from === 'first' ? controls.last() : controls.first();
+  await controls[from]().focus();
   const covered: string[] = [];
-  let controls = 0;
-  for (let press = 0; press < 80; press++) {
+  let atEnd = false;
+  for (let press = 0; press < 80 && !atEnd; press++) {
     const cover = await coverOfFocus(page);
-    if (cover === undefined) break;
-    controls++;
-    if (cover !== null) covered.push(cover);
-    await page.keyboard.press(key);
+    if (cover) covered.push(cover);
+    atEnd = await isFocused(end);
+    if (!atEnd) await page.keyboard.press(key);
   }
-  expect(controls, `${where}: controls visited`).toBeGreaterThan(6);
+  expect(atEnd, `${where}: the walk came to its end`).toBe(true);
   expect(covered, where).toEqual([]);
 }
 
@@ -56,6 +59,14 @@ for (const viewport of WINDOWS) {
       await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
 
       await expectAllInSight(page, 'first', tab, 'forwards');
+      // Past its end the page begins again with the skip link, while it is still scrolled down.
+      const skipLink = page.locator('.skip-to-content');
+      await expect(async () => {
+        await page.keyboard.press(tab);
+        expect(await isFocused(skipLink)).toBe(true);
+      }).toPass();
+      expect(await coverOfFocus(page)).toBeNull();
+      expect(await page.evaluate(() => window.scrollY), 'the page stays where it was').toBeGreaterThan(0);
       await expectAllInSight(page, 'last', `Shift+${tab}`, 'backwards');
     });
 
