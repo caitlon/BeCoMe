@@ -375,7 +375,8 @@
     scroll-padding-block: 9.25rem 5.25rem;
   }
 
-  a:focus-visible {
+  a:focus-visible,
+  h2:focus-visible {
     outline: 2px solid hsl(var(--ring));
     outline-offset: 2px;
     border-radius: 0.125rem;
