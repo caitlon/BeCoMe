@@ -166,13 +166,15 @@ test('a link of the menu to another page takes the focus to its content', async 
   await expect(page.locator('#main-content')).toBeFocused();
 });
 
-test('a link of the menu opened in a new tab gives the focus back to the button of the menu', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const { menu } = await openMenu(page);
+for (const [name, signedIn] of [['FAQ', true], ['Sign In', false], ['Create Account', false]] as const) {
+  test(`"${name}" of the menu opened in a new tab gives the focus back to the button of the menu`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const { menu } = await openMenu(page, { signedIn });
 
-  await menu.getByRole('link', { name: 'FAQ' }).click({ modifiers: ['ControlOrMeta'] });
+    await menu.getByRole('link', { name }).click({ modifiers: ['ControlOrMeta'] });
 
-  await expect(menu).toHaveCount(0);
-  await expect(page).toHaveURL(/\/about$/);
-  await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
-});
+    await expect(menu).toHaveCount(0);
+    await expect(page).toHaveURL(/\/about$/);
+    await expect(page.getByRole('button', { name: 'Open menu' })).toBeFocused();
+  });
+}

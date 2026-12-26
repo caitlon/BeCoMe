@@ -303,13 +303,14 @@ describe('Navbar - Mobile Menu (authenticated)', () => {
   });
 
   it.each([
-    ['the page that is open', '/about', {}, true],
-    ['another page', '/projects', {}, false],
-    ['a parent of the page that is open', '/about/x', {}, false],
-    ['another page in a new tab, with Cmd', '/projects', { metaKey: true }, true],
-    ['another page in a new tab, with Ctrl', '/projects', { ctrlKey: true }, true],
-    ['another page in a new window', '/projects', { shiftKey: true }, true],
-  ])('a mobile link to %s gives the focus back to the menu button: %s %o %s', (_, open, keys, isBack) => {
+    ['gives the focus back when its page is open already', '/about', {}, true],
+    ['leaves the focus to another page', '/projects', {}, false],
+    ['leaves the focus to a parent of the page that is open', '/about/x', {}, false],
+    ['gives the focus back when Cmd opens a new tab', '/projects', { metaKey: true }, true],
+    ['gives the focus back when Ctrl opens a new tab', '/projects', { ctrlKey: true }, true],
+    ['gives the focus back when Shift opens a new window', '/projects', { shiftKey: true }, true],
+    ['gives the focus back when Alt downloads the page', '/projects', { altKey: true }, true],
+  ])('a mobile link %s', (_, open, keys, isBack) => {
     mockPathname.value = open;
     render(<Navbar />);
     const button = screen.getByRole('button', { name: /open menu/i });
