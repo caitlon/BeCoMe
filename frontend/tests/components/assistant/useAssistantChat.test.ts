@@ -1331,6 +1331,9 @@ describe('useAssistantChat', () => {
       const setItem = vi.spyOn(window.sessionStorage, 'setItem').mockImplementation(() => {
         throw new DOMException('The quota has been exceeded', 'QuotaExceededError');
       });
+      // restoreAllMocks leaves a spy on happy-dom's storage in place, and a later test
+      // that seeds storage would hit the quota error.
+      onTestFinished(() => setItem.mockRestore());
       const reported: unknown[] = [];
       const onError = (event: Event) => reported.push(event);
       window.addEventListener('error', onError);
@@ -1343,9 +1346,6 @@ describe('useAssistantChat', () => {
       window.removeEventListener('error', onError);
       expect(setItem).toHaveBeenCalled();
       expect(reported).toEqual([]);
-      // restoreAllMocks leaves a spy on happy-dom's storage in place, and a later test
-      // that seeds storage would hit the quota error.
-      setItem.mockRestore();
     });
 
     it('keeps working when storage refuses every read and write', async () => {
@@ -1582,6 +1582,7 @@ describe('clearAssistantHistory', () => {
     seed([storedMessage(0, 'user')]);
 
     expect(() => clearAssistantHistory()).not.toThrow();
+    expect(blocked).toHaveBeenCalled();
   });
 });
 

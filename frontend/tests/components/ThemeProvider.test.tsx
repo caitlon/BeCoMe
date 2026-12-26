@@ -36,7 +36,7 @@ function createMatchMediaMock(matches: boolean) {
 }
 
 /**
- * Puts a storage that refuses every read in place of localStorage. happy-dom binds the
+ * Puts a storage that refuses every read in place of localStorage. happy-dom 21 binds the
  * methods of its storage at their first use, so a spy on Storage.prototype that comes
  * later is never called.
  */
@@ -380,13 +380,13 @@ describe('ThemeProvider', () => {
       expect(seen.every((entry) => entry.startsWith('system/'))).toBe(true);
     });
 
-    it('keeps the default when nothing is stored or storage cannot be read', async () => {
+    it('keeps the default when nothing is stored or storage cannot be read', () => {
       const seen = renderRecording('light');
       expect(seen[seen.length - 1]).toBe('light/light');
 
       const getItem = blockStorageReads();
       const blocked = renderRecording('light');
-      await waitFor(() => expect(getItem).toHaveBeenCalledWith('vite-ui-theme'));
+      expect(getItem).toHaveBeenCalledWith('vite-ui-theme');
       expect(blocked[blocked.length - 1]).toBe('light/light');
     });
   });
