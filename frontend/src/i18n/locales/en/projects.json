@@ -140,6 +140,7 @@
     "hintPositionRequired": "Enter your position to save",
     "hintPositionTooLong": "Position must be at most {{max}} characters",
     "notANumber": "This is not a number. Enter one such as 12.5.",
+    "maybeThousands": "A comma can stand for thousands or for decimals. Write 1234 or 1.234.",
     "lowerAbovePeak": "Lower must not be above the peak",
     "upperBelowPeak": "Upper must not be below the peak",
     "hintNoChanges": "No changes to save",

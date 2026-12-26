@@ -1,7 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { describe, it, expect, vi, afterEach } from 'vitest';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import i18n from '@/i18n';
 import { OpinionForm, useOpinionForm, OpinionFormOutput } from '@/components/project';
 import { useRefusal } from '@/components/forms/useRefusal';
 import { createProjectWithRole, createOpinion } from '@tests/factories/project';
@@ -18,6 +19,8 @@ function Harness({
   isSaving = false,
   onSubmit = vi.fn(),
   onDelete = vi.fn(),
+  scaleMin = 0,
+  isLoading = false,
 }: {
   /** A new one mounts the form anew, as the layout and the tabs of the page do. */
   formKey?: string;
@@ -25,10 +28,16 @@ function Harness({
   isSaving?: boolean;
   onSubmit?: (values: OpinionFormOutput) => Promise<void>;
   onDelete?: () => void;
+  scaleMin?: number;
+  /** The page holds the state of the form before the project has come. */
+  isLoading?: boolean;
 }) {
-  const project = createProjectWithRole({ scale_min: 0, scale_max: 100, scale_unit: '%' });
+  const project = isLoading
+    ? null
+    : createProjectWithRole({ scale_min: scaleMin, scale_max: 100, scale_unit: '%' });
   const form = useOpinionForm(project, myOpinion);
   const refusal = useRefusal(() => null);
+  if (!project) return null;
 
   return (
     <OpinionForm
@@ -86,6 +95,20 @@ describe('OpinionForm - Save/Update Button', () => {
     const button = screen.getByRole('button', { name: 'Update Opinion' });
     expect(button).toBeEnabled();
     expect(button).not.toHaveAttribute('aria-disabled');
+  });
+
+  it.each([
+    ['lower', '25'],
+    ['peak', '55'],
+    ['upper', '85'],
+  ] as const)('enables update button after another %s alone', async (name, typed) => {
+    const user = userEvent.setup();
+    render(<Harness myOpinion={existingOpinion()} />);
+
+    await user.clear(field(name));
+    await user.type(field(name), typed);
+
+    expect(screen.getByRole('button', { name: 'Update Opinion' })).not.toHaveAttribute('aria-disabled');
   });
 
   it('turns the button off while the opinion is saved', async () => {
@@ -353,7 +376,7 @@ describe('OpinionForm - Form Inputs', () => {
     const lowerInput = screen.getByLabelText(/lower/i);
     await user.type(lowerInput, '25');
 
-    expect(lowerInput).toHaveValue(25);
+    expect(lowerInput).toHaveValue('25');
   });
 
   it('updates peak input value on change', async () => {
@@ -363,7 +386,7 @@ describe('OpinionForm - Form Inputs', () => {
     const peakInput = screen.getByLabelText(/peak/i);
     await user.type(peakInput, '50');
 
-    expect(peakInput).toHaveValue(50);
+    expect(peakInput).toHaveValue('50');
   });
 
   it('updates upper bound input value on change', async () => {
@@ -373,16 +396,16 @@ describe('OpinionForm - Form Inputs', () => {
     const upperInput = screen.getByLabelText(/upper/i);
     await user.type(upperInput, '75');
 
-    expect(upperInput).toHaveValue(75);
+    expect(upperInput).toHaveValue('75');
   });
 
   it('pre-fills fields from the existing opinion', () => {
     render(<Harness myOpinion={existingOpinion()} />);
 
     expect(screen.getByLabelText('Position')).toHaveValue('Manager');
-    expect(screen.getByLabelText(/lower/i)).toHaveValue(20);
-    expect(screen.getByLabelText(/peak/i)).toHaveValue(50);
-    expect(screen.getByLabelText(/upper/i)).toHaveValue(80);
+    expect(screen.getByLabelText(/lower/i)).toHaveValue('20');
+    expect(screen.getByLabelText(/peak/i)).toHaveValue('50');
+    expect(screen.getByLabelText(/upper/i)).toHaveValue('80');
   });
 });
 
@@ -409,23 +432,12 @@ const OFF_SCALE = 'Values must be within scale range: 0-100';
 
 const field = (name: 'lower' | 'peak' | 'upper') => screen.getByLabelText(new RegExp(name, 'i'));
 
-/**
- * What a browser does when a person types "-" or "1e" into an empty number field: the value stays
- * empty, so only the native input event fires, and the field alone knows that the text is no number.
- * The test DOM has no such state, so it is put on the element.
- */
-const typeNoNumber = (input: HTMLElement) => {
-  Object.defineProperty(input, 'validity', { configurable: true, get: () => ({ badInput: true }) });
-  fireEvent.input(input);
-};
-
 describe('OpinionForm - What is not a number', () => {
   it('names it once the field is left, and an empty field asks for a number', async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
-    await user.click(field('lower'));
-    typeNoNumber(field('lower'));
+    await user.type(field('lower'), '-');
     expect(field('lower')).toHaveAttribute('aria-invalid', 'false');
     await user.tab();
 
@@ -446,8 +458,7 @@ describe('OpinionForm - What is not a number', () => {
     await user.tab();
     await screen.findByText('Enter a number');
 
-    await user.click(field('lower'));
-    typeNoNumber(field('lower'));
+    await user.type(field('lower'), '-');
 
     expect(await screen.findByText(NOT_A_NUMBER)).toBeInTheDocument();
   });
@@ -456,9 +467,8 @@ describe('OpinionForm - What is not a number', () => {
     const onSubmit = vi.fn();
     const user = userEvent.setup();
     render(<Harness onSubmit={onSubmit} />);
-    typeNoNumber(field('peak'));
 
-    await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
+    await user.type(field('peak'), '-{Enter}');
 
     await waitFor(() =>
       expect(field('peak')).toHaveAccessibleDescription(`${NOT_A_NUMBER} Range: 0-100 %`)
@@ -466,31 +476,241 @@ describe('OpinionForm - What is not a number', () => {
     expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('does not keep naming it once the form is mounted anew with an empty field', async () => {
+  it('keeps the text and its message when the form is mounted anew', async () => {
     const user = userEvent.setup();
     const { rerender } = render(<Harness formKey="columns" />);
-    await user.click(field('lower'));
-    typeNoNumber(field('lower'));
+    await user.type(field('lower'), '-');
     await user.tab();
     await screen.findByText(NOT_A_NUMBER);
 
     rerender(<Harness formKey="tabs" />);
 
-    await waitFor(() =>
-      expect(field('lower')).toHaveAccessibleDescription('Enter a number Range: 0-100 %')
-    );
+    expect(field('lower')).toHaveValue('-');
+    expect(field('lower')).toHaveAccessibleDescription(`${NOT_A_NUMBER} Range: 0-100 %`);
   });
 
   it('empties the field of it when the form is emptied', async () => {
-    const opinion = existingOpinion();
-    const { rerender } = render(<Harness myOpinion={opinion} />);
-    // React writes to a field only when its value changes, and here it was empty already.
-    await userEvent.setup().clear(field('lower'));
-    const written = vi.spyOn(field('lower') as HTMLInputElement, 'value', 'set');
+    const user = userEvent.setup();
+    const { rerender } = render(<Harness myOpinion={existingOpinion()} />);
+    await user.clear(field('lower'));
+    await user.type(field('lower'), '-');
 
     rerender(<Harness />);
 
-    expect(written).toHaveBeenCalledWith('');
+    await waitFor(() => expect(field('lower')).toHaveValue(''));
+  });
+});
+
+const COMMA_UNCLEAR = 'A comma can stand for thousands or for decimals. Write 1234 or 1.234.';
+const preview = () => screen.queryByLabelText(/preview of your fuzzy/i);
+
+describe('OpinionForm - A decimal comma', () => {
+  it('is read as a point is, by the preview and by the save', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(<Harness onSubmit={onSubmit} />);
+
+    await user.type(screen.getByLabelText('Position'), 'Director');
+    await user.type(field('lower'), '2,5');
+    await user.type(field('peak'), '3.5');
+    await user.type(field('upper'), '4,25');
+
+    expect(preview()).toHaveTextContent('2.5');
+    expect(preview()).toHaveTextContent('4.25');
+    expect(field('lower')).toHaveValue('2,5');
+
+    await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        { position: 'Director', lower: 2.5, peak: 3.5, upper: 4.25 },
+        expect.anything()
+      )
+    );
+  });
+
+  it('draws no preview while a field holds no number', async () => {
+    const user = userEvent.setup();
+    render(<Harness myOpinion={existingOpinion()} />);
+    expect(preview()).toBeInTheDocument();
+
+    await user.clear(field('lower'));
+    await user.type(field('lower'), '-');
+
+    expect(preview()).not.toBeInTheDocument();
+  });
+
+  it('is no change when it writes the saved number another way', async () => {
+    const user = userEvent.setup();
+    render(
+      <Harness
+        myOpinion={createOpinion({
+          user_id: 'user-1',
+          position: 'Manager',
+          lower_bound: 20,
+          peak: 30,
+          upper_bound: 80,
+        })}
+      />
+    );
+
+    await user.clear(field('peak'));
+    await user.type(field('peak'), '30,0');
+
+    expect(screen.getByRole('button', { name: 'Update Opinion' })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+    expect(screen.getByText('No changes to save')).toBeInTheDocument();
+  });
+
+  it('counts a text that is no number as a change', async () => {
+    const user = userEvent.setup();
+    render(<Harness myOpinion={existingOpinion()} />);
+
+    await user.clear(field('peak'));
+    await user.type(field('peak'), 'abc');
+
+    expect(screen.getByRole('button', { name: 'Update Opinion' })).not.toHaveAttribute('aria-disabled');
+  });
+
+  it('is asked about where it could stand for thousands', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Harness onSubmit={onSubmit} />);
+
+    await user.type(screen.getByLabelText('Position'), 'Director');
+    await user.type(field('lower'), '1,234');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '80');
+    await user.click(screen.getByRole('button', { name: 'Save Opinion' }));
+
+    await waitFor(() =>
+      expect(field('lower')).toHaveAccessibleDescription(`${COMMA_UNCLEAR} Range: 0-100 %`)
+    );
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('before three digits is a decimal comma on a Czech page', async () => {
+    await i18n.changeLanguage('cs');
+    try {
+      const user = userEvent.setup();
+      const onSubmit = vi.fn().mockResolvedValue(undefined);
+      render(<Harness onSubmit={onSubmit} />);
+
+      await user.type(screen.getByLabelText('Pozice'), 'Director');
+      await user.type(screen.getByLabelText(/dolní/i), '1,234');
+      await user.type(screen.getByLabelText(/vrchol/i), '50');
+      await user.type(screen.getByLabelText(/horní/i), '80{Enter}');
+
+      await waitFor(() =>
+        expect(onSubmit).toHaveBeenCalledWith(
+          { position: 'Director', lower: 1.234, peak: 50, upper: 80 },
+          expect.anything()
+        )
+      );
+    } finally {
+      await i18n.changeLanguage('en');
+    }
+  });
+
+  it.each([
+    [0, 'decimal'],
+    [-10, null],
+  ])('asks a scale from %s for the keypad "%s"', (scaleMin, keypad) => {
+    render(<Harness scaleMin={scaleMin} />);
+
+    for (const name of ['lower', 'peak', 'upper'] as const) {
+      expect(field(name).getAttribute('inputmode')).toBe(keypad);
+    }
+  });
+});
+
+const switchTo = (language: 'en' | 'cs') => act(async () => void (await i18n.changeLanguage(language)));
+
+describe('OpinionForm - A switch of the language', () => {
+  afterEach(async () => {
+    await switchTo('en');
+  });
+
+  it('takes the question about a comma back on a Czech page, and reads the number', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = field('lower');
+    await user.type(field('peak'), '50');
+    await user.type(field('upper'), '80');
+    await user.type(lower, '1,234');
+    await user.tab();
+    await screen.findByText(COMMA_UNCLEAR);
+
+    await switchTo('cs');
+
+    await waitFor(() => expect(lower).toHaveAttribute('aria-invalid', 'false'));
+    expect(screen.getByLabelText(/náhled fuzzy/i)).toHaveTextContent('1.234');
+  });
+
+  it('asks about a comma that a Czech page read as a decimal one', async () => {
+    await switchTo('cs');
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = screen.getByLabelText(/dolní/i);
+    await user.type(lower, '1,234');
+    await user.tab();
+    expect(lower).toHaveAttribute('aria-invalid', 'false');
+
+    await switchTo('en');
+
+    await waitFor(() =>
+      expect(lower).toHaveAccessibleDescription(`${COMMA_UNCLEAR} Range: 0-100 %`)
+    );
+  });
+
+  it('says a standing message of an empty field in the new language', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const lower = field('lower');
+    await user.click(lower);
+    await user.tab();
+    await screen.findByText('Enter a number');
+
+    await switchTo('cs');
+
+    await waitFor(() => expect(lower).toHaveAccessibleDescription(/^Zadejte číslo /));
+  });
+
+  it('says a standing message of the position in the new language', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const position = screen.getByLabelText('Position');
+    await user.click(position);
+    await user.tab();
+    await screen.findByText('Enter your position to save');
+
+    await switchTo('cs');
+
+    await waitFor(() => expect(position).toHaveAccessibleDescription('Vyplňte pozici pro uložení'));
+  });
+
+  it('judges nothing before the project and its scale have come', async () => {
+    const opinion = existingOpinion();
+    const { rerender } = render(<Harness myOpinion={opinion} isLoading />);
+
+    await switchTo('cs');
+    rerender(<Harness myOpinion={opinion} />);
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+
+    for (const name of [/dolní/i, /vrchol/i, /horní/i]) {
+      expect(screen.getByLabelText(name)).toHaveAttribute('aria-invalid', 'false');
+    }
+  });
+
+  it('judges nothing when the form appears', async () => {
+    // Saved before the scale shrank: a judgement would find it off the scale.
+    render(<Harness myOpinion={createOpinion({ lower_bound: 20, peak: 50, upper_bound: 150 })} />);
+
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve)));
+
+    expect(field('upper')).toHaveAttribute('aria-invalid', 'false');
   });
 });
 

@@ -68,7 +68,9 @@ for (const width of [1280, 1024, 640, 320]) {
       expect(saves).toBe(1);
       refused = false;
 
-      await page.keyboard.press('ArrowUp');
+      // 400 becomes 401.
+      await page.keyboard.press('Backspace');
+      await page.keyboard.type('1');
       await expect(alert).toHaveCount(0);
       await page.keyboard.press('Enter');
 
@@ -147,14 +149,14 @@ test.describe('What is typed into an estimate and is no number', () => {
     await lower.press('ControlOrMeta+a');
     await page.keyboard.press('Backspace');
     await page.keyboard.type('-');
-    await expect.poll(() => lower.evaluate((input: HTMLInputElement) => input.validity.badInput)).toBe(true);
+    await expect(lower).toHaveValue('-');
 
     // By keyboard: the error that appears as the field is left moves the link under a pointer.
     await page.getByRole('button', { name: 'Delete my opinion' }).press('Enter');
     await page.getByRole('button', { name: 'Delete opinion' }).press('Enter');
     await expect(save(page)).toBeVisible();
 
-    await expect.poll(() => lower.evaluate((input: HTMLInputElement) => input.validity.badInput)).toBe(false);
+    await expect(lower).toHaveValue('');
   });
 });
 
