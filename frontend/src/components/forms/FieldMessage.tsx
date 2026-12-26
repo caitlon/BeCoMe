@@ -24,10 +24,11 @@ interface FieldMessageProps {
 
 function MountedMessage({ id, error, speaks }: Readonly<FieldMessageProps & { speaks: boolean }>) {
   const form = useFormFeedback();
+  const [mountedWithForm] = useState(form?.mounting ?? false);
   const [bornOfSubmit] = useState(form?.justSubmitted ?? false);
-  // What a submit found is read from the field it moves the focus to. A server's error has no
-  // other voice than this one.
-  const announced = !bornOfSubmit || speaks || error.type === "server";
+  // A form that has just appeared says nothing. Later, what a submit found is read from the field
+  // it moves the focus to, and a server's error has no other voice than this one.
+  const announced = !mountedWithForm && (!bornOfSubmit || speaks || error.type === "server");
 
   return (
     <ErrorLine id={id} role={announced ? "alert" : undefined}>
@@ -36,7 +37,6 @@ function MountedMessage({ id, error, speaks }: Readonly<FieldMessageProps & { sp
   );
 }
 
-/** The error of a field. */
 function FieldMessage({ id, error }: Readonly<FieldMessageProps>) {
   const form = useFormFeedback();
   const speaks = form?.speaking === id;

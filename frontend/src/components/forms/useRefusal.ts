@@ -1,8 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { useTranslation } from "react-i18next";
 
-import { describeError } from "@/lib/errorMessages";
 import {
+  CSRF_INVALID_CODE,
   HttpError,
   isRateLimited,
   isTurnstileRefusal,
@@ -10,35 +9,33 @@ import {
 } from "@/lib/errors";
 
 interface Answer {
-  readonly message: ReactNode;
+  readonly error: unknown;
   /** A change of what was typed makes it out of date. */
   readonly aboutInput: boolean;
 }
 
-// A 4xx answers what was typed, unless it is the rate limit or the bot check.
+// A 4xx answers what was typed, unless it is the rate limit, the bot check or a session that changed.
 const isAboutInput = (error: unknown) =>
   error instanceof HttpError &&
   error.status < 500 &&
+  error.code !== CSRF_INVALID_CODE &&
   !isRateLimited(error) &&
   !isTurnstileRefusal(error);
 
-/** The server's answer to a submit, for the strip of a `Form`. */
-function useRefusal() {
-  const { t: tCommon } = useTranslation();
+/**
+ * The server's answer to a submit, for the strip of a `Form`. `describe` words it in every render,
+ * so that it follows a switch of the language.
+ */
+function useRefusal(describe: (error: unknown) => ReactNode) {
   const [answer, setAnswer] = useState<Answer | null>(null);
 
   return {
-    message: answer?.message ?? null,
-    refuse(error: unknown, fallback: string) {
+    message: answer ? describe(answer.error) : null,
+    /** `untilSubmit` keeps an answer about what was typed through changes of it. */
+    refuse(error: unknown, { untilSubmit = false }: { untilSubmit?: boolean } = {}) {
       // The widget has an alert of its own for a check that failed.
       if (error instanceof TurnstileUnfinishedError && error.reason === "failed") return;
-      setAnswer({
-        message: describeError(error, tCommon, fallback) || fallback,
-        aboutInput: isAboutInput(error),
-      });
-    },
-    say(message: ReactNode) {
-      setAnswer({ message, aboutInput: false });
+      setAnswer({ error, aboutInput: !untilSubmit && isAboutInput(error) });
     },
     clear() {
       setAnswer(null);

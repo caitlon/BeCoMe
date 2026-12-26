@@ -198,7 +198,8 @@ The three calls that send a localised email, `register`, `resendVerification` an
   of a stopped submit, once its error is on the page. `FormProblem` is the strip above the button:
   how many fields keep the form from being sent, or the server's answer, held by `useRefusal` until
   the next submit or until what it is about is changed. One press is announced once: by the focused
-  field, or by the strip, or by the error of the field that the server refused.
+  field, or by its error when it had the focus already, or by the strip, or by the error of the
+  field that the server refused.
 - **Loading placeholder.** While a page or the session check loads, `PageLoader` is the skip
   link's target and, if it held focus when the page replaces it, hands focus to that page's `main`.
   The "service unavailable" panel stays with the focus on its button while a retry checks the

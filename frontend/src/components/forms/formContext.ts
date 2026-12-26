@@ -8,7 +8,7 @@ interface FormFeedback {
   readonly stoppedFields: number;
   /** The first render of the form: what stands in it then answers nothing the person just did. */
   readonly mounting: boolean;
-  /** This render brings in what a submit found, or is the first one. */
+  /** This render brings in what a submit found. */
   readonly justSubmitted: boolean;
   /** The id of the error that speaks for a field which had the focus already. */
   readonly speaking: string | null;

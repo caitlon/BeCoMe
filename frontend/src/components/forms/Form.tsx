@@ -5,7 +5,7 @@ import type { FieldValues, FormState } from "react-hook-form";
 import { FormContext } from "./formContext";
 import type { Refusal } from "./useRefusal";
 
-interface FormProps extends Omit<React.ComponentProps<"form">, "ref" | "noValidate"> {
+interface FormProps extends Omit<React.ComponentProps<"form">, "ref" | "noValidate" | "onChange"> {
   /** `formState` of a `useForm` that has `shouldFocusError: false`: the focus is this form's. */
   readonly state: Pick<
     FormState<FieldValues>,
@@ -18,14 +18,15 @@ interface FormProps extends Omit<React.ComponentProps<"form">, "ref" | "noValida
  * A form whose messages are the app's own: it says what stands above the button (`FormProblem`),
  * which errors are announced (`FieldMessage`) and where the focus goes after a stopped submit.
  */
-function Form({ state, refusal, onSubmit, onChange, children, ...props }: Readonly<FormProps>) {
+function Form({ state, refusal, onSubmit, children, ...props }: Readonly<FormProps>) {
   // All four are read in every render: react-hook-form tells a form only of what it has read.
   const { errors, isSubmitted, isSubmitSuccessful, submitCount } = state;
+  const problems = Object.values(errors);
+  // A server's error stands at its field beside the others, and no count of the form's own would
+  // then match what is marked.
   const stoppedFields =
-    isSubmitted && !isSubmitSuccessful
-      ? Object.entries(errors).filter(
-          ([name, error]) => name !== "root" && error?.type !== "server"
-        ).length
+    isSubmitted && !isSubmitSuccessful && !problems.some((problem) => problem?.type === "server")
+      ? problems.length
       : 0;
   const mounting = useDeferredValue(false, true);
   // The errors and the raised count arrive in one update, and the deferred count lags behind in it.
@@ -40,6 +41,8 @@ function Form({ state, refusal, onSubmit, onChange, children, ...props }: Readon
   useEffect(() => {
     if (handledCount.current === submitCount) return;
     handledCount.current = submitCount;
+    // A reset brings the count round again, and what spoke at that count must not speak once more.
+    setSpeaker(null);
     if (stoppedFields === 0) return;
     const field = formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (!field) return;
@@ -61,17 +64,14 @@ function Form({ state, refusal, onSubmit, onChange, children, ...props }: Readon
         refusal.clear();
         onSubmit?.(event);
       }}
-      onChange={(event) => {
-        refusal.noteChange();
-        onChange?.(event);
-      }}
+      onChange={() => refusal.noteChange()}
     >
       <FormContext
         value={{
           answer: refusal.message,
           stoppedFields,
           mounting,
-          justSubmitted: mounting || submitArrives,
+          justSubmitted: submitArrives,
           speaking: speaker?.submitCount === submitCount ? speaker.id : null,
           submitCount,
         }}

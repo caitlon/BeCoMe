@@ -3,9 +3,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useForm } from 'react-hook-form';
+import { useTranslation } from 'react-i18next';
 import { render } from '@tests/utils';
 import { Form, FormField, FormProblem, useRefusal } from '@/components/forms';
+import i18n from '@/i18n';
+import { describeError } from '@/lib/errorMessages';
 import {
+  CSRF_INVALID_CODE,
   ForbiddenError,
   HttpError,
   NetworkError,
@@ -25,19 +29,21 @@ interface HarnessProps {
   readonly send?: (values: Values) => Promise<void>;
   /** The message of a server's error that the handler puts at the name field. */
   readonly serverError?: string;
-  readonly say?: string;
-  readonly onChange?: () => void;
+  readonly untilSubmit?: boolean;
+  /** A link that the described answer carries. */
+  readonly link?: string;
 }
 
-function Harness({ send = async () => {}, serverError, say, onChange }: HarnessProps) {
-  const refusal = useRefusal();
+function Harness({ send = async () => {}, serverError, untilSubmit, link }: HarnessProps) {
+  const { t: tCommon } = useTranslation();
+  const refusal = useRefusal((error) => (
+    <>
+      {describeError(error, tCommon, 'Could not save.')}
+      {link && <a href="/again">{link}</a>}
+    </>
+  ));
   const [instance, setInstance] = useState(0);
-  const {
-    register,
-    handleSubmit,
-    setError,
-    formState,
-  } = useForm<Values>({
+  const { register, handleSubmit, setError, reset, formState } = useForm<Values>({
     mode: 'onTouched',
     shouldFocusError: false,
     defaultValues: { name: '', city: '' },
@@ -47,14 +53,10 @@ function Harness({ send = async () => {}, serverError, say, onChange }: HarnessP
       setError('name', { type: 'server', message: serverError });
       return;
     }
-    if (say !== undefined) {
-      refusal.say(<a href="/again">{say}</a>);
-      return;
-    }
     try {
       await send(values);
     } catch (error) {
-      refusal.refuse(error, 'Could not save.');
+      refusal.refuse(error, { untilSubmit });
     }
   });
 
@@ -63,12 +65,21 @@ function Harness({ send = async () => {}, serverError, say, onChange }: HarnessP
       <button type="button" onClick={() => setInstance((count) => count + 1)}>
         remount
       </button>
-      <Form key={instance} state={formState} refusal={refusal} onSubmit={submit} onChange={onChange}>
+      <button type="button" onClick={() => reset()}>
+        reset
+      </button>
+      <button type="button" onClick={() => refusal.refuse(new ServerError())}>
+        refuse
+      </button>
+      <Form key={instance} state={formState} refusal={refusal} onSubmit={submit}>
         <FormField
           label="Name"
           aria-describedby="name-hint"
           error={formState.errors.name}
-          {...register('name', { required: 'Name is required' })}
+          {...register('name', {
+            required: 'Name is required',
+            pattern: { value: /^\D*$/, message: 'Name cannot hold digits' },
+          })}
         />
         <p id="name-hint">As on your card.</p>
         <FormField
@@ -91,6 +102,26 @@ const strip = (count: number) =>
   count === 1
     ? "This form can't be sent yet. Check the field marked above."
     : `This form can't be sent yet. Check the ${count} fields marked above.`;
+
+/** Every element put on the page as an alert from now on, gone again or not. */
+function recordAlerts() {
+  const inserted: (string | null)[] = [];
+  new MutationObserver((records) =>
+    records.forEach((record) =>
+      record.addedNodes.forEach((node) => {
+        if (node instanceof Element && node.matches('[role="alert"]')) inserted.push(node.textContent);
+      })
+    )
+  ).observe(document.body, { childList: true, subtree: true });
+  return inserted;
+}
+
+/** Enter in the first wrong field, which has the focus, so that its error speaks. */
+async function pressEnterInTheEmptyName(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(name());
+  await user.keyboard('{Enter}');
+  await screen.findByRole('alert');
+}
 
 async function fillAndSend(user: ReturnType<typeof userEvent.setup>) {
   await user.type(name(), 'Ada');
@@ -154,6 +185,46 @@ describe('Form: a submit that the rules stop', () => {
     expect(alerts()).toHaveLength(1);
   });
 
+  it('says nothing on a later press made from the button', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await pressEnterInTheEmptyName(user);
+    const inserted = recordAlerts();
+
+    await user.click(send());
+
+    await waitFor(() => expect(name()).toHaveFocus());
+    expect(inserted).toEqual([]);
+    expect(alerts()).toHaveLength(0);
+  });
+
+  it('says nothing on a press after a reset, the field it spoke for forgotten', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await pressEnterInTheEmptyName(user);
+    await user.click(screen.getByRole('button', { name: 'reset' }));
+    await waitFor(() => expect(screen.queryByText('Name is required')).not.toBeInTheDocument());
+    const inserted = recordAlerts();
+
+    await user.click(send());
+
+    await waitFor(() => expect(name()).toHaveFocus());
+    expect(inserted).toEqual([]);
+    expect(alerts()).toHaveLength(0);
+  });
+
+  it('shows no strip for an error that comes up after a submit has gone through', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await fillAndSend(user);
+
+    await user.clear(city());
+    await user.tab();
+
+    expect(await screen.findByText('City is required')).toBeInTheDocument();
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+  });
+
   it('counts the fields that are left, and drops the strip with the last error', async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -196,10 +267,25 @@ describe('Form: an error on leaving a field', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Name is required');
   });
+
+  it('is a new alert when the field has another thing wrong with it', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(name());
+    await user.tab();
+    const first = (await screen.findByText('Name is required')).closest('p');
+    expect(first).toHaveAttribute('role', 'alert');
+
+    await user.type(name(), '1');
+
+    const second = (await screen.findByText('Name cannot hold digits')).closest('p');
+    expect(second).toHaveAttribute('role', 'alert');
+    expect(second).not.toBe(first);
+  });
 });
 
 describe('Form: a form that is mounted anew', () => {
-  it('says nothing of the errors it already has', async () => {
+  it('says nothing of the errors it already has, and leaves the focus alone', async () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(send());
@@ -207,8 +293,21 @@ describe('Form: a form that is mounted anew', () => {
 
     await user.click(screen.getByRole('button', { name: 'remount' }));
 
+    expect(screen.getByRole('button', { name: 'remount' })).toHaveFocus();
     expect(screen.getByText('Name is required')).toBeInTheDocument();
     expect(screen.getByText(strip(2))).toBeInTheDocument();
+    expect(alerts()).toHaveLength(0);
+  });
+
+  it("says nothing of a server's error it already has", async () => {
+    const user = userEvent.setup();
+    render(<Harness serverError="That name is taken." />);
+    await fillAndSend(user);
+    await screen.findByRole('alert');
+
+    await user.click(screen.getByRole('button', { name: 'remount' }));
+
+    expect(screen.getByText('That name is taken.')).toBeInTheDocument();
     expect(alerts()).toHaveLength(0);
   });
 
@@ -238,6 +337,20 @@ describe('Form: a server error at a field', () => {
     expect(name()).toHaveAttribute('aria-invalid', 'true');
     expect(send()).toHaveFocus();
   });
+
+  it('brings no strip when another field breaks while it stands', async () => {
+    const user = userEvent.setup();
+    render(<Harness serverError="That name is taken." />);
+    await fillAndSend(user);
+    await screen.findByRole('alert');
+
+    await user.clear(city());
+    await user.tab();
+
+    // Two fields are marked now, and a count of one would be wrong.
+    expect(await screen.findByText('City is required')).toBeInTheDocument();
+    expect(screen.queryByText(/can't be sent yet/)).not.toBeInTheDocument();
+  });
 });
 
 describe('Form: the answer of the server', () => {
@@ -247,6 +360,7 @@ describe('Form: the answer of the server', () => {
     ['a rate limit', new RateLimitError(), /too many attempts/i],
     ['a refused bot check', new ForbiddenError('no', TURNSTILE_REFUSED_CODE), /confirm you are human/i],
     ['a check that is late', new TurnstileUnfinishedError('late'), /has not finished yet/i],
+    ['a session that changed', new ForbiddenError('no', CSRF_INVALID_CODE), /session has changed/i],
   ] as const;
   const goes = [
     ['wrong credentials', new UnauthorizedError('no', 'invalid_credentials'), /incorrect email or password/i],
@@ -301,15 +415,50 @@ describe('Form: the answer of the server', () => {
     expect(alerts()).toHaveLength(0);
   });
 
-  it('keeps a ready message, a link and all, until the next submit', async () => {
+  it('keeps an answer about what was typed, a link and all, when told to until the next submit', async () => {
     const user = userEvent.setup();
-    render(<Harness say="Ask for a new link" />);
+    render(
+      <Harness send={() => Promise.reject(new HttpError('no', 400))} untilSubmit link="Ask for a new link" />
+    );
     await fillAndSend(user);
     await screen.findByRole('alert');
 
     await user.type(name(), 'x');
 
     expect(screen.getByRole('alert')).toContainElement(screen.getByRole('link', { name: 'Ask for a new link' }));
+  });
+
+  it('follows a switch of the language', async () => {
+    const user = userEvent.setup();
+    render(<Harness send={() => Promise.reject(new ServerError())} />);
+    await fillAndSend(user);
+    await screen.findByRole('alert');
+
+    try {
+      await act(async () => {
+        await i18n.changeLanguage('cs');
+      });
+
+      expect(screen.getByRole('alert')).toHaveTextContent('Služba je dočasně nedostupná.');
+    } finally {
+      await act(async () => {
+        await i18n.changeLanguage('en');
+      });
+    }
+  });
+
+  it('gives the strip of a stopped submit way to the answer as another element', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(send());
+    const stopped = (await screen.findByText(strip(2))).parentElement;
+
+    await user.click(screen.getByRole('button', { name: 'refuse' }));
+
+    const answer = await screen.findByRole('alert');
+    expect(answer).toHaveTextContent(/service is temporarily unavailable/i);
+    expect(answer).not.toBe(stopped);
+    expect(stopped).not.toBeInTheDocument();
   });
 
   it('says nothing of a failed bot check, which the widget tells itself', async () => {
@@ -322,15 +471,5 @@ describe('Form: the answer of the server', () => {
     await act(async () => {});
 
     expect(alerts()).toHaveLength(0);
-  });
-
-  it('passes each change on to the form of the caller', async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    render(<Harness onChange={onChange} />);
-
-    await user.type(name(), 'Ada');
-
-    expect(onChange).toHaveBeenCalledTimes(3);
   });
 });
