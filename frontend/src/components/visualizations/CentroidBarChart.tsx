@@ -122,7 +122,6 @@ function OpinionDots({ opinions, label, toX, y, width }: OpinionDotsProps) {
             <button
               type="button"
               tabIndex={index === current ? 0 : -1}
-              aria-label={[name, opinion.position, centroid, ...values].filter(Boolean).join(", ")}
               className="flex size-full items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => setFocused(opinion.id)}
               onFocus={() => {
@@ -133,6 +132,8 @@ function OpinionDots({ opinions, label, toX, y, width }: OpinionDotsProps) {
               onBlur={() => setFocused(null)}
               onKeyDown={move}
             >
+              {/* Text and not aria-label: the error tracker copies that attribute of a clicked element */}
+              <span className="sr-only">{[name, opinion.position, centroid, ...values].filter(Boolean).join(", ")}</span>
               <span className="solid-mark size-2.5 rounded-full bg-primary/70" />
             </button>
             {open === opinion.id && (

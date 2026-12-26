@@ -56,7 +56,7 @@ for (const theme of ['light', 'dark'] as const) {
         const mark = {
           Landscape: () => contrastWithin(panel.getByTestId('opinion-dot').first(), 'fill'),
           Triangle: () => contrastWithin(panel.getByTestId('opinion-triangle').first(), 'stroke'),
-          Centroid: () => contrastAround(panel.getByRole('button').first().locator('span'), 'backgroundColor'),
+          Centroid: () => contrastAround(panel.getByRole('button').first().locator('.solid-mark'), 'backgroundColor'),
         }[name];
         expect(await mark(), `${name}: opinion`).toBeGreaterThanOrEqual(3);
       }

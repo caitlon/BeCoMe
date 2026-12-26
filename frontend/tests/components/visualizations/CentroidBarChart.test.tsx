@@ -53,11 +53,22 @@ describe('CentroidBarChart', () => {
     render(chart());
 
     expect(screen.getByRole('list', { name: 'Experts' })).toBeInTheDocument();
-    expect(dots().map((dot) => dot.getAttribute('aria-label'))).toEqual([
+    expect(dots().map((dot) => dot.textContent)).toEqual([
       'Bob Smith, Centroid: 30.00, Lower: 10.00, Peak: 30.00, Upper: 50.00',
       'Clara, Expert, Centroid: 45.00, Lower: 25.00, Peak: 45.00, Upper: 65.00',
       'Anna Lee, Expert, Centroid: 60.00, Lower: 40.00, Peak: 60.00, Upper: 80.00',
     ]);
+    expect(dots()[1]).toHaveAccessibleName(/^Clara, Expert, Centroid: 45.00/);
+  });
+
+  it('puts nobody into the attributes that the error tracker copies from a clicked element', () => {
+    render(chart());
+
+    for (const dot of dots()) {
+      for (const element of [dot, ...dot.querySelectorAll('*')]) {
+        expect(['aria-label', 'title', 'alt', 'name'].filter((attribute) => element.hasAttribute(attribute))).toEqual([]);
+      }
+    }
   });
 });
 
