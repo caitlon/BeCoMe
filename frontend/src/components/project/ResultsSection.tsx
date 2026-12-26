@@ -92,15 +92,15 @@ export const ResultsSection = ({
   const agreementLevel = result.agreement_level;
   const agreementClasses = {
     high: {
-      badge: "bg-success text-success-foreground hover:bg-success",
+      badge: "bg-success text-success-foreground",
       progress: "[&>div]:bg-success",
     },
     moderate: {
-      badge: "bg-warning text-warning-foreground hover:bg-warning",
+      badge: "bg-warning text-warning-foreground",
       progress: "[&>div]:bg-warning",
     },
     low: {
-      badge: "bg-error text-error-foreground hover:bg-error",
+      badge: "bg-error text-error-foreground",
       progress: "[&>div]:bg-error",
     },
   }[agreementLevel];
@@ -248,7 +248,7 @@ export const ResultsSection = ({
         </CardHeader>
         <CardContent>
           <Tabs value={chart} onValueChange={setChart} className="space-y-4">
-            <TabsList className="w-full">
+            <TabsList variant="segmented" className="w-full">
               <TabsTrigger value="landscape" className="flex-1">
                 {t("detail.vizTab.landscape")}
               </TabsTrigger>

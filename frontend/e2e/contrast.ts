@@ -1,4 +1,4 @@
-import { type Locator } from '@playwright/test';
+import { type Locator, type Page } from '@playwright/test';
 
 type ColourProperty = 'color' | 'borderTopColor' | 'fill';
 
@@ -61,3 +61,42 @@ async function ratio(target: Locator, property: ColourProperty, outside: boolean
 
 export const contrastWithin = (target: Locator, property: ColourProperty) => ratio(target, property, false);
 export const contrastAround = (target: Locator, property: ColourProperty) => ratio(target, property, true);
+
+type Point = { x: number; y: number };
+
+/**
+ * The WCAG ratio between two points of the page as painted, for what no computed colour tells: a ring, a shadow,
+ * an underline. Points are CSS pixels of the viewport, so the page has to be drawn at a device scale of one.
+ */
+export async function paintedContrast(page: Page, a: Point, b: Point): Promise<number> {
+  const shot = (await page.screenshot()).toString('base64');
+  return page.evaluate(
+    async ({ shot, a, b }) => {
+      const image = new Image();
+      image.src = `data:image/png;base64,${shot}`;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d')!;
+      context.drawImage(image, 0, 0);
+      const [bright, dim] = [a, b]
+        .map(({ x, y }) => {
+          const [r, g, b] = [...context.getImageData(Math.floor(x), Math.floor(y), 1, 1).data].map((channel) => {
+            const c = channel / 255;
+            return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+          });
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        })
+        .sort((one, other) => other - one);
+      return (bright + 0.05) / (dim + 0.05);
+    },
+    { shot, a, b },
+  );
+}
+
+/** The box of a control, whole pixels. */
+export async function boxOf(target: Locator) {
+  const box = (await target.boundingBox())!;
+  return { left: box.x, right: box.x + box.width, top: box.y, bottom: box.y + box.height, midX: box.x + box.width / 2, midY: box.y + box.height / 2 };
+}

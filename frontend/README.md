@@ -198,6 +198,10 @@ The three calls that send a localised email, `register`, `resendVerification` an
   `--destructive-text` and `--success-text`, while `bg-destructive` and `bg-success` stay the darker
   fills under white text. `e2e/wcag-audit-contrast.spec.ts` computes the ratios from the rendered
   colours in both themes.
+- **Marks of focus and selection.** `e2e/wcag-audit-marks.spec.ts` reads them from the pixels of the
+  page: the ring of the buttons on the black bands, the row of a menu, the selected tab and the dots
+  of the tour. `TabsList` draws an underline for the tabs of a page and, with
+  `variant="segmented"`, a bordered segment for a switch inside a card.
 - **Audit.** `e2e/wcag-audit.spec.ts` runs axe-core with the WCAG 2.0 and 2.1 A and AA tags. It
   covers the landing, about, docs, FAQ, privacy, terms, case studies, case study, login, register and
   404 pages, the landing and login pages in the dark theme, and the projects, onboarding and
