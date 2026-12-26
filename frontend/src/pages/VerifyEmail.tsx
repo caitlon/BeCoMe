@@ -35,12 +35,14 @@ const VerifyEmail = () => {
   const token = searchParams.get("token");
   const navigate = useNavigate();
   const { toast } = useToast();
-  // A lockout of this page has words of its own: the link still works.
-  const refusal = useRefusal((error) =>
-    isRateLimited(error)
-      ? t("verifyEmail.lockedOut")
-      : describeError(error, tCommon, t("verifyEmail.errorMessage"))
-  );
+  // A wrong password and an unusable link have their own places on the page, so their words here are
+  // for the toast. A lockout has words of its own on this page: the link still works.
+  const refusal = useRefusal((error) => {
+    if (error instanceof ForbiddenError) return t("verifyEmail.wrongPassword");
+    if (error instanceof HttpError && error.status === 400) return t("verifyEmail.invalidLink");
+    if (isRateLimited(error)) return t("verifyEmail.lockedOut");
+    return describeError(error, tCommon, t("verifyEmail.errorMessage"));
+  });
   const [linkUnusable, setLinkUnusable] = useState(false);
 
   const schema = useMemo(
@@ -81,6 +83,7 @@ const VerifyEmail = () => {
       // password keeps the link and form so the user can retry; an unusable link
       // (unknown, expired, already used, or already verified) cannot succeed on
       // retry, so the form is replaced; a lockout is temporary, so the form stays.
+      if (refusal.tellIfGone(error)) return;
       if (error instanceof ForbiddenError) {
         setError("password", { type: "server" });
       } else if (error instanceof HttpError && error.status === 400) {

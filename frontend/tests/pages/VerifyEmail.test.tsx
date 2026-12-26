@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { render } from '@tests/utils';
+import { deferred } from '@tests/support/deferred';
 import VerifyEmail from '@/pages/VerifyEmail';
 import { ForbiddenError, HttpError, NetworkError, RateLimitError, ServerError } from '@/lib/errors';
 import i18n from '@/i18n';
@@ -354,6 +355,28 @@ describe('VerifyEmail', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(text);
     expect(mockToast).not.toHaveBeenCalled();
     expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  // Neither is the strip's on the page itself: one stands at the field, one replaces the form.
+  it.each([
+    ['a wrong password', new ForbiddenError(), /doesn.t match this link/i],
+    ['an unusable link', new HttpError('gone', 400), /invalid, expired, or already used/i],
+  ])('says %s in a toast when the answer comes after the page has gone', async (_case, error, text) => {
+    const user = userEvent.setup();
+    const answer = deferred<void>();
+    mockVerifyEmail.mockReturnValueOnce(answer.promise);
+    const { unmount } = renderAt();
+    await user.type(getPasswordInput(), 'CorrectHorse123!');
+    await user.click(getSubmitButton());
+    await waitFor(() => expect(mockVerifyEmail).toHaveBeenCalled());
+
+    unmount();
+    await act(async () => answer.reject(error));
+
+    expect(mockToast).toHaveBeenCalledExactlyOnceWith({
+      description: expect.stringMatching(text),
+      variant: 'destructive',
+    });
   });
 
   // Submitted through the form, not the button: the button ignores clicks while it is loading.
