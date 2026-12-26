@@ -127,7 +127,7 @@ const Onboarding = () => {
       mainClassName="flex-1 pt-32 pb-24 overflow-hidden"
       beforeMain={
         /* Progress Header */
-        <div className="fixed top-16 left-0 right-0 z-40 bg-background/95 backdrop-blur-sm border-b">
+        <div data-tour-bar className="fixed top-16 left-0 right-0 z-40 bg-background/95 backdrop-blur-sm border-b">
           <div className="container mx-auto px-6 py-3">
             <div className="flex items-center justify-between mb-2">
               <span className="text-sm text-muted-foreground">

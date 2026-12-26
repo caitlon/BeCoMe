@@ -183,6 +183,9 @@ The three calls that send a localised email, `register`, `resendVerification` an
   on the first load, so the skip link stays the first Tab stop. When the form of an
   `AuthLayout` page gives way to another screen under the same pathname, the new heading takes
   the focus and the title of the page follows it.
+- **The focus stays in sight.** `scroll-padding-block` on `html` (`src/index.css`) keeps a control that gets
+  the focus clear of the fixed header, and in the tour of its two bars (`data-tour-bar`). `e2e/focus-in-view.spec.ts` goes through a long page and the tour in both
+  directions. A new fixed bar needs its own padding there.
 - **Dialogs.** Closing a dialog or a sheet gives the focus back to what opened it, the menu's
   button when a menu row did (`src/hooks/use-return-focus.ts`). When that is gone or disabled as
   the dialog closes, the focus goes to `#main-content`. The dialogs that ask before something is
