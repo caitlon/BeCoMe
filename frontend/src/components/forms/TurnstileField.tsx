@@ -225,8 +225,9 @@ function TurnstileField({ action, ref }: TurnstileFieldProps) {
 
   return (
     <div className="space-y-2">
-      {/* A release over another site's frame never reaches this window, where `SubmitButton` waits for it. */}
-      <div ref={containerRef} className="in-[form:has(button:active)]:pointer-events-none" />
+      {/* Off while the form's button is held: a release over another site's frame never reaches this window,
+          where `SubmitButton` waits for it. A mark and not `:active`, which a tap in Firefox sets too late. */}
+      <div ref={containerRef} className="in-data-pressing:pointer-events-none" />
       {failed && <ErrorLine role="alert">{t("turnstile.error")}</ErrorLine>}
     </div>
   );

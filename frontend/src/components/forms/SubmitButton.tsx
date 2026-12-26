@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Loader2 } from "lucide-react";
 
 import { Button, ButtonProps } from "@/components/ui/button";
@@ -18,6 +18,11 @@ interface SubmitButtonProps extends ButtonProps {
 function clickIfMovedAway(button: HTMLButtonElement) {
   const pressed = button.getBoundingClientRect();
   const press = new AbortController();
+  // A release over a frame of another origin never reaches this page. The bot check's frame stands
+  // above the button, and it lets the pointer through while the form is marked.
+  const { form } = button;
+  form?.setAttribute("data-pressing", "");
+  press.signal.addEventListener("abort", () => form?.removeAttribute("data-pressing"));
   // Capture listeners of the window: the press being handled is past them and cannot end itself.
   const options = { capture: true, signal: press.signal };
   window.addEventListener("mousedown", () => press.abort(), options);
@@ -37,6 +42,7 @@ function clickIfMovedAway(button: HTMLButtonElement) {
     },
     options
   );
+  return press;
 }
 
 function SubmitButton({
@@ -50,6 +56,9 @@ function SubmitButton({
   onMouseDown,
   ...props
 }: Readonly<SubmitButtonProps>) {
+  const press = useRef<AbortController | null>(null);
+  // A button that goes while it is held leaves nothing waiting for the release.
+  useEffect(() => () => press.current?.abort(), []);
   const noteBusy = useFormFeedback()?.noteBusy;
   useEffect(() => {
     if (isLoading) noteBusy?.();
@@ -68,7 +77,10 @@ function SubmitButton({
       className={cn("aria-disabled:pointer-events-none aria-disabled:opacity-50", className)}
       onMouseDown={(event) => {
         onMouseDown?.(event);
-        if (type === "submit" && event.button === 0) clickIfMovedAway(event.currentTarget);
+        // With Ctrl a Mac opens the context menu instead, and no release follows.
+        if (type === "submit" && event.button === 0 && !event.ctrlKey) {
+          press.current = clickIfMovedAway(event.currentTarget);
+        }
       }}
       onClick={(event) => {
         if (isLoading) {

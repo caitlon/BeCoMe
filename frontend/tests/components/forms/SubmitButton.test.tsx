@@ -183,6 +183,47 @@ describe('SubmitButton', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  // The bot check's frame lets the pointer through while its form is marked.
+  it.each([
+    ['the release', () => fireEvent.mouseUp(document.body)],
+    ['the next press', () => fireEvent.mouseDown(document.body)],
+    ['a scroll', () => fireEvent.wheel(document.body)],
+    ['the button leaving the page', (view: ReturnType<typeof render>) => view.rerender(<form aria-label="Form" />)],
+  ])('marks its form while it is held, until %s', (_case, end) => {
+    const view = render(
+      <form aria-label="Form">
+        <SubmitButton>Go</SubmitButton>
+      </form>
+    );
+    const form = screen.getByRole('form');
+
+    fireEvent.mouseDown(screen.getByRole('button'));
+    expect(form).toHaveAttribute('data-pressing');
+
+    end(view);
+    expect(form).not.toHaveAttribute('data-pressing');
+  });
+
+  it('takes no press with Ctrl held, which opens the context menu of a Mac', () => {
+    const onClick = vi.fn();
+    render(
+      <>
+        <p>Page</p>
+        <form aria-label="Form">
+          <SubmitButton onClick={onClick}>Go</SubmitButton>
+        </form>
+      </>
+    );
+    const button = screen.getByRole('button');
+    pressable(button);
+
+    fireEvent.mouseDown(button, { ctrlKey: true });
+    expect(screen.getByRole('form')).not.toHaveAttribute('data-pressing');
+
+    fireEvent.mouseUp(screen.getByText('Page'), where.pressed);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
   it('is disabled when disabled prop is true', () => {
     render(<SubmitButton disabled>Submit</SubmitButton>);
 

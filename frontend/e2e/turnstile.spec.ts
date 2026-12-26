@@ -75,6 +75,29 @@ const failWidget = (page: Page) =>
   page.evaluate(() => (window as unknown as FakeWidgetWindow).turnstileWidget['error-callback']());
 const signInButton = (page: Page) => page.getByRole('button', { name: 'Sign In' });
 
+/**
+ * Opens the sign-in form under the framed widget, on a window too low to centre the card, with an
+ * address that will not pass still in its field. Leaving the field then moves the button down by the
+ * whole height of the error line, and a release near the button's old upper edge lands on the frame.
+ * Scroll anchoring, switched off here, would keep the button under the pointer in Chromium and Firefox.
+ */
+async function openFramedForm(page: Page) {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
+  await page.route('https://bot-check.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
+  await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', (route) =>
+    route.fulfill({ contentType: 'application/javascript', body: FRAMED_TURNSTILE }),
+  );
+  await page.goto(`${app.origin}/login`);
+  await page.waitForFunction(() => 'widgetFrameLoaded' in window);
+  await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
+  const email = page.getByPlaceholder('you@example.com');
+  await email.fill('anna@');
+  return email;
+}
+
+const unsent = (page: Page) => page.getByText("This form can't be sent yet. Check the 2 fields marked above.");
+
 test.describe('The sign-in form with the bot check', () => {
   test('sends one request with the token once there is one', async ({ page }) => {
     const tokens = await openFilledForm(page);
@@ -93,20 +116,7 @@ test.describe('The sign-in form with the bot check', () => {
   test("judges the first press though the left field's error moves the button under the check's frame", async ({
     page,
   }) => {
-    // Too low to centre the card, so the error line moves the button down by its whole height, and a
-    // release near the button's old upper edge lands on the frame. Scroll anchoring, switched off below,
-    // would keep the button under the pointer in Chromium and Firefox.
-    await page.setViewportSize({ width: 667, height: 375 });
-    await page.route('**/api/v1/**', (route) => route.fulfill({ status: 401, json: { detail: 'Not signed in' } }));
-    await page.route('https://bot-check.invalid/**', (route) => route.fulfill({ contentType: 'text/html', body: '' }));
-    await page.route('https://challenges.cloudflare.com/turnstile/v0/api.js*', (route) =>
-      route.fulfill({ contentType: 'application/javascript', body: FRAMED_TURNSTILE }),
-    );
-    await page.goto(`${app.origin}/login`);
-    await page.waitForFunction(() => 'widgetFrameLoaded' in window);
-    await page.addStyleTag({ content: '* { overflow-anchor: none !important; }' });
-    const email = page.getByPlaceholder('you@example.com');
-    await email.fill('anna@');
+    const email = await openFramedForm(page);
 
     await signInButton(page).hover({ position: { x: 40, y: 4 } });
     const pressed = (await signInButton(page).boundingBox())!;
@@ -116,8 +126,26 @@ test.describe('The sign-in form with the bot check', () => {
     expect(held.y + held.height - pressed.y).toBeGreaterThan(4);
     await page.mouse.up();
 
-    await expect(page.getByText("This form can't be sent yet. Check the 2 fields marked above.")).toBeVisible();
+    await expect(unsent(page)).toBeVisible();
     await expect(email).toBeFocused();
+  });
+
+  test.describe('by touch', () => {
+    // Firefox's emulated tap keeps its click without any help, and of the three only WebKit's reaches the frame.
+    test.use({ hasTouch: true });
+
+    test("judges the first tap though the left field's error moves the button under the check's frame", async ({
+      page,
+    }) => {
+      const email = await openFramedForm(page);
+      await signInButton(page).scrollIntoViewIfNeeded();
+      const button = (await signInButton(page).boundingBox())!;
+
+      await page.touchscreen.tap(button.x + 40, button.y + 4);
+
+      await expect(unsent(page)).toBeVisible();
+      await expect(email).toBeFocused();
+    });
   });
 
   test('says so and sends nothing when the check fails', async ({ page }) => {
