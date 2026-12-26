@@ -225,15 +225,15 @@ export function DeleteAccountDialog({
                     />
                   </div>
                 )}
-                <p id={noUndoId} className="text-sm font-medium text-destructive">
-                  {t("deleteModal.details.noUndo")}
-                </p>
-                {(loadError || failedMessage) && (
-                  <p className="text-sm text-destructive mt-2" role="alert">
-                    {loadError ? t("deleteAccount.loadFailed") : failedMessage}
-                  </p>
-                )}
               </>
+            )}
+            <p id={noUndoId} className="text-sm font-medium text-destructive">
+              {t("deleteModal.details.noUndo")}
+            </p>
+            {(loadError || failedMessage) && (
+              <p className="text-sm text-destructive mt-2" role="alert">
+                {loadError ? t("deleteAccount.loadFailed") : failedMessage}
+              </p>
             )}
           </div>
 

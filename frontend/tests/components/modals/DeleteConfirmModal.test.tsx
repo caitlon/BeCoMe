@@ -21,11 +21,11 @@ describe('DeleteConfirmModal', () => {
   })
 
   it('asks as an alert dialog with the focus on Cancel', () => {
-    render(<DeleteConfirmModal {...defaultProps} />)
+    render(<DeleteConfirmModal {...defaultProps} details={['All invitations']} />)
 
     const question = screen.getByRole('alertdialog', { name: 'Delete Project' })
     expect(question).toHaveAccessibleDescription(
-      'Are you sure you want to delete this project? This action cannot be undone.'
+      /^Are you sure you want to delete this project\? .*All invitations.* This action cannot be undone\.$/
     )
     expect(screen.getByRole('button', { name: /cancel/i })).toHaveFocus()
   })

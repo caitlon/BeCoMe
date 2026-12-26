@@ -71,10 +71,11 @@ describe('DeleteAccountDialog', () => {
 
     const question = screen.getByRole('alertdialog', { name: 'Delete Account?' });
     expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    expect(await screen.findByLabelText('Current Password')).toBeInTheDocument();
+    // Already while the projects load: a screen reader reads it once, at the opening.
     expect(question).toHaveAccessibleDescription(
       'Are you sure you want to delete your account? This action cannot be undone'
     );
+    expect(await screen.findByLabelText('Current Password')).toBeInTheDocument();
   });
 
   it('closes once when Cancel is pressed', async () => {
