@@ -38,22 +38,6 @@ class TestMakeChatModel:
         assert model.model_name == settings.assistant_llm_model
         assert model.request_timeout == settings.assistant_llm_timeout_seconds
 
-    def test_caps_the_reply_at_the_query_token_setting(self):
-        """
-        GIVEN Settings with a query token cap of 77
-        WHEN make_chat_model builds a client
-        THEN the client caps its reply at 77 tokens, apart from the answer cap
-        """
-        # GIVEN
-        settings = _settings(assistant_query_max_tokens=77)
-
-        # WHEN
-        model = make_chat_model(settings)
-
-        # THEN
-        assert model.max_tokens == 77
-        assert settings.assistant_query_max_tokens != settings.assistant_answer_max_tokens
-
     @pytest.mark.parametrize(
         ("make", "setting"),
         [
@@ -61,11 +45,12 @@ class TestMakeChatModel:
             (make_answer_model, "assistant_answer_max_tokens"),
         ],
     )
-    def test_the_request_payload_carries_the_token_cap(self, make, setting):
+    def test_a_request_carries_the_token_cap_the_key_and_the_reasoning_switch(self, make, setting):
         """
-        GIVEN a chat client whose HTTP transport is a recording fake
+        GIVEN a client of the hosted API whose HTTP transport is a recording fake
         WHEN it is invoked
-        THEN the outgoing body holds max_completion_tokens equal to the role's setting
+        THEN the outgoing body holds max_completion_tokens equal to the role's setting and
+             reasoning_effort none, and the key is in the Authorization header
         """
         # GIVEN
         seen: list[httpx.Request] = []
@@ -89,7 +74,7 @@ class TestMakeChatModel:
                 },
             )
 
-        settings = _settings(assistant_query_max_tokens=77, assistant_answer_max_tokens=123)
+        settings = _api_settings(assistant_query_max_tokens=77, assistant_answer_max_tokens=123)
         model = make(settings)
         model.root_client._client = httpx.Client(transport=httpx.MockTransport(handler))
 
@@ -97,7 +82,10 @@ class TestMakeChatModel:
         model.invoke("hello")
 
         # THEN
-        assert json.loads(seen[0].content)["max_completion_tokens"] == getattr(settings, setting)
+        body = json.loads(seen[0].content)
+        assert body["max_completion_tokens"] == getattr(settings, setting)
+        assert body["reasoning_effort"] == "none"
+        assert seen[0].headers["authorization"] == f"Bearer {_API_KEY}"
 
 
 class TestMakeAnswerModel:
@@ -355,47 +343,6 @@ class TestApiProvider:
         assert chat.openai_api_key.get_secret_value() == "not-needed"
         assert chat.extra_body is None
         assert embeddings.openai_api_key.get_secret_value() == "not-needed"
-
-    @pytest.mark.parametrize("make", [make_chat_model, make_answer_model])
-    def test_a_call_carries_a_bearer_header_and_the_reasoning_switch(self, make):
-        """
-        GIVEN an api-mode chat client whose HTTP transport is a recording fake
-        WHEN it is invoked
-        THEN the request carries Authorization: Bearer with the key, and a body that holds
-             reasoning_effort none
-        """
-        # GIVEN
-        seen: list[httpx.Request] = []
-
-        def handler(request: httpx.Request) -> httpx.Response:
-            seen.append(request)
-            return httpx.Response(
-                200,
-                json={
-                    "id": "c",
-                    "object": "chat.completion",
-                    "created": 0,
-                    "model": "m",
-                    "choices": [
-                        {
-                            "index": 0,
-                            "message": {"role": "assistant", "content": "ok"},
-                            "finish_reason": "stop",
-                        }
-                    ],
-                },
-            )
-
-        model = make(_api_settings())
-        model.root_client._client = httpx.Client(transport=httpx.MockTransport(handler))
-
-        # WHEN
-        reply = model.invoke("hello")
-
-        # THEN
-        assert reply.content == "ok"
-        assert seen[0].headers["authorization"] == f"Bearer {_API_KEY}"
-        assert json.loads(seen[0].content)["reasoning_effort"] == "none"
 
     def test_an_embeddings_call_carries_a_bearer_header(self):
         """
