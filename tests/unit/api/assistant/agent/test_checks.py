@@ -2688,6 +2688,7 @@ class TestSizeMarks:
             ("It costs __75__ million CZK.", "75", "75000000"),
             ("It costs 75 _million_ CZK.", "75", "75000000"),
             ("It costs 75 **_million_** CZK.", "75", "75000000"),
+            ("It costs 75 **__million__** CZK.", "75", "75000000"),
         ],
     )
     def test_a_word_of_size_after_a_blank_counts_too(self, answer: str, reported: str, value: str):
@@ -2722,6 +2723,7 @@ class TestSizeMarks:
             ("\u20ac5 to \u20ac60 million", ["5000000", "60000000"], ["5", "60"]),
             ("CZK 5 to CZK 60 million", ["5000000", "60000000"], ["5", "60"]),
             ("**5**\u2013**60** million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("_5_ - _60 million_ CZK", ["5000000", "60000000"], ["5", "60"]),
             ("**$5** to **$60** million", ["5000000", "60000000"], ["5", "60"]),
         ],
     )
@@ -2756,7 +2758,16 @@ class TestSizeMarks:
 
     @pytest.mark.parametrize(
         "answer",
-        ["5 m", "5 k 10", "5 K", "5 milling", "5 tis\u00edcin", "5  million", "5\nmillion"],
+        [
+            "5 m",
+            "5 k 10",
+            "5 K",
+            "5 milling",
+            "5 tis\u00edcin",
+            "5 million_CZK",
+            "5  million",
+            "5\nmillion",
+        ],
     )
     def test_no_other_word_after_a_blank_is_a_size(self, answer: str):
         """

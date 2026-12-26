@@ -341,7 +341,7 @@ _SIZE_WORDS = {
 }
 # The emphasis marks beside a number and its word: stars, underscores, and what an underscore run
 # that is taken out leaves.
-_EMPHASIS = rf"[*_{_DROPPED}]{{0,3}}"
+_EMPHASIS = rf"[*_{_DROPPED}]{{0,4}}"
 _SIZE_WORD = re.compile(
     rf"(?:{'|'.join(f'(?P<p{power}>{words})' for power, words in _SIZE_WORDS.items())})"
     rf"(?!_*[^\W_{_NOTE_MARKS}])",
@@ -750,15 +750,23 @@ def _size_behind(text: str, start: int, end: int) -> str:
     return found[0]
 
 
-def _power_after_blank(text: str, end: int) -> int:
-    """Give the power of ten of a word of size one blank after a number, or 0.
+def _size_after(text: str, start: int, end: int) -> tuple[str, int] | None:
+    """Read what stands behind a number: a mark of size, a word of size or a word it is part of.
 
     :param text: The scanned text.
-    :param end: Index after the number's last digit.
-    :return: 6 for ``75 mil.``; 0 for ``5 m`` and for a longer word.
+    :param start: Index of the number's first digit.
+    :param end: Index after its last one.
+    :return: The mark that belongs to how the number is written, and the power of ten of its size:
+        ``k`` and 3 for ``250k``, nothing and 6 for ``75 mil.``, nothing and 0 for ``5 m`` and
+        ``5000CZK``. None for a number that a letter behind it makes part of a word (``8mm``).
     """
-    found = _SIZE_AFTER_BLANK.match(text, end)
-    return int(str(found.lastgroup)[1:]) if found else 0
+    if not _LETTER_OR_UNDERSCORE.match(text, end):
+        found = _SIZE_AFTER_BLANK.match(text, end)
+        return "", int(str(found.lastgroup)[1:]) if found else 0
+    size = _size_behind(text, start, end)
+    if size or _CURRENCY_BEHIND.match(text, end):
+        return size, _SIZES.get(size, 0)
+    return None
 
 
 def _parts_after_word(text: str, match: re.Match[str]) -> tuple[_Token, ...]:
@@ -816,15 +824,12 @@ def _scan_numbers(text: str) -> list[_Token]:
         start, end = match.span()
         if _is_glued(text, start):
             continue
-        glued = end < len(text) and _LETTER_OR_UNDERSCORE.match(text[end])
-        size = _size_behind(text, start, end) if glued else ""
-        if glued and not size and not _CURRENCY_BEHIND.match(text, end):
+        after = _size_after(text, start, end)
+        if after is None or _RAISED_ORDINAL.match(text, end):
             continue
-        if _RAISED_ORDINAL.match(text, end):
-            continue
+        size, power = after
         negative = _has_minus_sign(text, start)
         form = str(match.lastgroup)
-        power = _SIZES.get(size, 0) if glued else _power_after_blank(text, end)
         if power and tokens and _RANGE_LINK.fullmatch(text, last, start):
             tokens[-1] = replace(tokens[-1], power=power)
         last = end
