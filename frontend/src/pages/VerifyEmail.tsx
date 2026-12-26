@@ -6,25 +6,25 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
 import { useTranslation } from "react-i18next";
 
-import { PasswordInput, SubmitButton } from "@/components/forms";
+import {
+  Form,
+  FormProblem,
+  PasswordInput,
+  SubmitButton,
+  useRefusal,
+} from "@/components/forms";
 import { AuthLayout } from "@/components/layout/AuthLayout";
 import { useDocumentTitle } from "@/hooks/useDocumentTitle";
-import { useErrorToast } from "@/hooks/use-error-toast";
+import { useSubmitOnce } from "@/hooks/use-submit-once";
 import { useToast } from "@/hooks/use-toast";
 import { api } from "@/lib/api";
+import { describeError } from "@/lib/errorMessages";
 import { ForbiddenError, HttpError, isRateLimited } from "@/lib/errors";
 import { toSupportedLanguage } from "@/i18n";
 
 type VerifyEmailFormData = {
   password: string;
 };
-
-// The three failure modes the backend distinguishes for this endpoint, each
-// needing its own recovery (see api/routes/auth.py:verify_email): a wrong
-// password keeps the link and form so the user can retry; an unusable link
-// (unknown, expired, already used, or already verified) cannot succeed on
-// retry, so the form is replaced; a lockout is temporary, so the form stays.
-type VerifyFailure = "wrongPassword" | "invalidLink" | "lockedOut";
 
 const VerifyEmail = () => {
   const { t, i18n } = useTranslation("auth");
@@ -35,9 +35,13 @@ const VerifyEmail = () => {
   const token = searchParams.get("token");
   const navigate = useNavigate();
   const { toast } = useToast();
-  const showError = useErrorToast();
-  const [isLoading, setIsLoading] = useState(false);
-  const [failure, setFailure] = useState<VerifyFailure | null>(null);
+  // A lockout of this page has words of its own: the link still works.
+  const refusal = useRefusal((error) =>
+    isRateLimited(error)
+      ? t("verifyEmail.lockedOut")
+      : describeError(error, tCommon, t("verifyEmail.errorMessage"))
+  );
+  const [linkUnusable, setLinkUnusable] = useState(false);
 
   const schema = useMemo(
     () =>
@@ -47,22 +51,18 @@ const VerifyEmail = () => {
     [t]
   );
 
-  const {
-    register,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<VerifyEmailFormData>({
+  const { register, handleSubmit, setError, formState } = useForm<VerifyEmailFormData>({
     resolver: zodResolver(schema),
     mode: "onTouched",
+    shouldFocusError: false,
   });
+  const { errors } = formState;
 
-  const onSubmit = async (data: VerifyEmailFormData) => {
+  const { isLoading, run: onSubmit } = useSubmitOnce(async (data: VerifyEmailFormData) => {
     /* v8 ignore next -- defensive fallback: the form (and so this handler)
        only renders once the missing-token early return below has already
        ruled out a null token */
     if (!token) return;
-    setIsLoading(true);
-    setFailure(null);
     try {
       // i18n.language can still carry a region ("cs-CZ") or point at a language
       // resources exist for on the wire but not in api/schemas' Literal["en",
@@ -76,19 +76,20 @@ const VerifyEmail = () => {
       });
       navigate("/login");
     } catch (error) {
+      // The three failure modes the backend distinguishes for this endpoint, each
+      // needing its own recovery (see api/routes/auth.py:verify_email): a wrong
+      // password keeps the link and form so the user can retry; an unusable link
+      // (unknown, expired, already used, or already verified) cannot succeed on
+      // retry, so the form is replaced; a lockout is temporary, so the form stays.
       if (error instanceof ForbiddenError) {
-        setFailure("wrongPassword");
-      } else if (isRateLimited(error)) {
-        setFailure("lockedOut");
+        setError("password", { type: "server" });
       } else if (error instanceof HttpError && error.status === 400) {
-        setFailure("invalidLink");
+        setLinkUnusable(true);
       } else {
-        showError(error, t("verifyEmail.errorTitle"), t("verifyEmail.errorMessage"));
+        refusal.refuse(error);
       }
-    } finally {
-      setIsLoading(false);
     }
-  };
+  });
 
   if (!token) {
     return (
@@ -105,7 +106,7 @@ const VerifyEmail = () => {
     );
   }
 
-  if (failure === "invalidLink") {
+  if (linkUnusable) {
     return (
       <AuthLayout screen="invalid-link" title={t("verifyEmail.title")}>
         <p role="alert" className="text-center text-sm text-destructive">
@@ -122,25 +123,25 @@ const VerifyEmail = () => {
 
   return (
     <AuthLayout title={t("verifyEmail.title")}>
-      <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+      <Form
+        state={formState}
+        refusal={refusal}
+        onSubmit={handleSubmit(onSubmit)}
+        className="space-y-4"
+      >
         <PasswordInput
           label={t("verifyEmail.password")}
           autoComplete="current-password"
           placeholder={t("verifyEmail.passwordPlaceholder")}
-          error={errors.password}
+          error={
+            errors.password?.type === "server"
+              ? { ...errors.password, message: t("verifyEmail.wrongPassword") }
+              : errors.password
+          }
           {...register("password")}
         />
 
-        {failure === "wrongPassword" && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("verifyEmail.wrongPassword")}
-          </p>
-        )}
-        {failure === "lockedOut" && (
-          <p role="alert" className="text-sm text-destructive">
-            {t("verifyEmail.lockedOut")}
-          </p>
-        )}
+        <FormProblem />
 
         {/* The lockout state deliberately leaves the button enabled: it is the one
             failure the user recovers from by doing exactly what the message says,
@@ -153,7 +154,7 @@ const VerifyEmail = () => {
         >
           {t("verifyEmail.submit")}
         </SubmitButton>
-      </form>
+      </Form>
     </AuthLayout>
   );
 };
