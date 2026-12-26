@@ -114,7 +114,6 @@ export const TriangleVisualization = ({
           y2={baseY - 40}
           stroke="currentColor"
           strokeWidth="1"
-          strokeDasharray="2,2"
         />
         <circle cx={centroidX} cy={baseY - 45} r="3" fill="currentColor" />
         <MeasureLines marks={marks} labels={labels} bottom={peakY} />

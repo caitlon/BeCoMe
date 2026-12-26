@@ -43,9 +43,10 @@ class ExportPalette:
     :ivar primary: The compromise marker of the landscape and the dots of the centroid chart,
         from ``--primary``.
     :ivar table_header: Fill behind table header rows, from ``--muted``.
-    :ivar subtitle: Secondary text, chart axes and the dots of the landscape, from
+    :ivar subtitle: Secondary text, chart axes, the dots of the landscape and the outline of
+        the Δmax bar, from
         ``--muted-foreground``.
-    :ivar grid: Table rules and the track of the Δmax bar, from ``--border``.
+    :ivar grid: Table rules, from ``--border``.
     :ivar chart_mean: Arithmetic-mean series, from ``--chart-mean``.
     :ivar chart_median: Median series, from ``--chart-median``.
     :ivar agreement_high: Badge fill for high agreement, from ``--success``.

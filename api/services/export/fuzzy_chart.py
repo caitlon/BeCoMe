@@ -6,7 +6,7 @@ it. Triangle overlays the three aggregated fuzzy numbers, each with vertices
 chart from the web UI. The measures read without colour: the mean is dashed, the median
 dotted, the best compromise solid and heavier, and each line carries its name and value.
 Colours come from the report palette and follow the theme: blue mean, green median, and a
-compromise in the foreground ink, which is what ``currentColor`` gives it on the web.
+compromise in the foreground ink.
 """
 
 from collections.abc import Callable, Sequence
