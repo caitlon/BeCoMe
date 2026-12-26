@@ -2664,6 +2664,110 @@ class TestSizeMarks:
         assert find_ungrounded_numbers(answer, [value]) == []
         assert find_ungrounded_numbers(answer, [f"{value}0".replace(" ", "")]) == [reported]
 
+    @pytest.mark.parametrize(
+        ("answer", "reported", "value"),
+        [
+            ("Rozpo\u010det je 75 mil. K\u010d.", "75", "75 000 000"),
+            ("It costs 7.5 billion CZK.", "7.5", "7500000000"),
+            ("It costs 250 thousand CZK.", "250", "250000"),
+            ("Stoj\u00ed to 250\u00a0tis. K\u010d.", "250", "250000"),
+            ("Stoj\u00ed to 250 tis\u00edc K\u010d.", "250", "250000"),
+            ("Stoj\u00ed to 7,5 milionu K\u010d.", "7,5", "7500000"),
+            ("Stoj\u00ed to 20 mili\u00f3n\u016f K\u010d.", "20", "20000000"),
+            ("It costs 3 Million CZK.", "3", "3000000"),
+            ("It costs \u20ac5 mn.", "5", "5000000"),
+            ("Stoj\u00ed to 7,5 mld. K\u010d.", "7,5", "7500000000"),
+            ("O 60 miliard\u00e1ch K\u010d.", "60", "60000000000"),
+            ("Stoj\u00ed to 3 biliony K\u010d.", "3", "3000000000000"),
+        ],
+    )
+    def test_a_word_of_size_after_a_blank_counts_too(self, answer: str, reported: str, value: str):
+        """
+        GIVEN an answer with a word of size one blank after a number
+        WHEN it is checked against nothing, the number, the value and ten times the value
+        THEN the number and the value support it, and the report names the number alone
+        """
+        assert find_ungrounded_numbers(answer, []) == [reported]
+        assert find_ungrounded_numbers(answer, [reported]) == []
+        assert find_ungrounded_numbers(answer, [value]) == []
+        assert find_ungrounded_numbers(answer, [f"{value}0".replace(" ", "")]) == [reported]
+
+    @pytest.mark.parametrize(
+        ("answer", "values", "reported"),
+        [
+            ("200-250k CZK", ["200000", "250000"], ["200", "250k"]),
+            ("200\u2013250 tis. K\u010d", ["200000", "250000"], ["200", "250"]),
+            ("200 - 250 thousand CZK", ["200000", "250000"], ["200", "250"]),
+            ("5 to 60 billion CZK", ["5000000000", "60000000000"], ["5", "60"]),
+            ("od 5 do 60 miliard K\u010d", ["5000000000", "60000000000"], ["5", "60"]),
+            ("5 a\u017e 60 miliard K\u010d", ["5000000000", "60000000000"], ["5", "60"]),
+            ("between 5 and 60 million CZK", ["5000000", "60000000"], ["5", "60"]),
+            ("mezi 5 a 60 mil. K\u010d", ["5000000", "60000000"], ["5", "60"]),
+        ],
+    )
+    def test_the_first_number_of_a_range_shares_the_size(
+        self, answer: str, values: list[str], reported: list[str]
+    ):
+        """
+        GIVEN a range of two numbers with a size after the second alone
+        WHEN it is checked against nothing, both values and the second one only
+        THEN both values support it, and without the first the first number is reported
+        """
+        assert find_ungrounded_numbers(answer, []) == reported
+        assert find_ungrounded_numbers(answer, values) == []
+        assert find_ungrounded_numbers(answer, values[1:]) == reported[:1]
+
+    @pytest.mark.parametrize(
+        ("answer", "values"),
+        [
+            ("5% to 60 million", ["5000000", "60"]),
+            ("5, 60 million", ["5000000", "60"]),
+            ("5k-60 million", ["5000000", "60"]),
+        ],
+    )
+    def test_a_number_outside_a_range_keeps_its_own_size(self, answer: str, values: list[str]):
+        """
+        GIVEN a number with a unit, a comma or a size of its own before one with a size
+        WHEN the data holds the first number only as multiplied by the size of the second
+        THEN it is reported
+        """
+        assert len(find_ungrounded_numbers(answer, values)) == 1
+
+    @pytest.mark.parametrize(
+        "answer",
+        ["5 m", "5 k 10", "5 K", "5 milling", "5 tis\u00edcin", "5  million", "5\nmillion"],
+    )
+    def test_no_other_word_after_a_blank_is_a_size(self, answer: str):
+        """
+        GIVEN a letter, a longer word, or a word of size that no single blank parts from a number
+        WHEN the data holds only the multiplied values and the 10
+        THEN the number is reported
+        """
+        assert find_ungrounded_numbers(answer, ["5000", "5000000", "10"]) == ["5"]
+
+    @pytest.mark.parametrize("answer", ["0 to 60 million CZK", "0k", "0.0 million CZK"])
+    def test_a_zero_with_a_size_is_only_supported_by_a_zero(self, answer: str):
+        """
+        GIVEN a zero that has a size of its own or shares one
+        WHEN the data holds small numbers, which round to zero thousand or million, and then a zero
+        THEN only the zero supports it
+        """
+        zero = answer.split(" ")[0]
+
+        assert find_ungrounded_numbers(answer, ["3", "40", "60"]) == [zero]
+        assert find_ungrounded_numbers(answer, ["0", "60"]) == []
+
+    def test_a_source_with_a_word_of_size_states_both(self):
+        """
+        GIVEN sources that write a size after a blank, one of them after a range
+        WHEN an answer writes the values out, and the numbers alone
+        THEN all are supported
+        """
+        sources = ["Rozpo\u010det je 75 mil. K\u010d.", "5\u201360 billion CZK"]
+        answer = "75 000 000, then 75; 5 000 000 000 and 60000000000, then 5 and 60."
+
+        assert find_ungrounded_numbers(answer, sources) == []
+
     @pytest.mark.parametrize("answer", ["250k-300k CZK", "CZK250k-300k", "250k\u2013300k"])
     def test_both_numbers_of_a_range_are_read(self, answer: str):
         """

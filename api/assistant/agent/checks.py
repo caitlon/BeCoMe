@@ -12,7 +12,7 @@ import unicodedata
 from bisect import bisect_left
 from collections import deque
 from collections.abc import Callable, Collection, Iterable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_DOWN, ROUND_HALF_UP, Context, Decimal
 from functools import lru_cache
 from itertools import groupby, islice, product
@@ -326,6 +326,28 @@ _SIZE_BEHIND = re.compile(
     rf"(?:{'|'.join(_SIZES)})(?:(?!{_WORD_CHAR})|(?={_CURRENCY_BESIDE}(?!{_PURE_LETTER}|\d)))"
     rf"|x(?=[^\S\n]+{_PURE_LETTER})"
 )
+# The words and abbreviations of size that may also stand one blank after a number (``75 mil.``), in
+# any case, by the power of ten each stands for. A letter alone is none there: ``5 m`` is a length,
+# and ``5 k 10`` is Czech for 5 to 10. The Czech ``bilion`` is a million millions.
+_SIZE_ENDING = (
+    r"(?:[aeiuy\u011b\u016f]|em|ech|[u\u016f]m|[i\u00ed]ch|[a\u00e1]ch|[a\u00e1]m|ami|ou)?"
+)
+_SIZE_WORDS = {
+    3: rf"tis|tis[i\u00ed]c{_SIZE_ENDING}|thousands?",
+    6: rf"mil|mio|mln|mn|mili[o\u00f3]n{_SIZE_ENDING}|millions?",
+    9: rf"mld|mrd|bn|miliard{_SIZE_ENDING}|billions?",
+    12: rf"bili[o\u00f3]n{_SIZE_ENDING}",
+}
+_SIZE_AFTER_BLANK = re.compile(
+    rf"{_SPACE}(?:{'|'.join(f'(?P<p{power}>{words})' for power, words in _SIZE_WORDS.items())})"
+    rf"(?!{_WORD_CHAR})",
+    re.IGNORECASE,
+)
+# What joins two numbers whose size is written after the second alone (``200-250k``, ``5 to 60
+# billion``): a hyphen or a dash with or without blanks, or a word for a range, English or Czech.
+_RANGE_LINK = re.compile(
+    rf"{_SPACE}?[{_HYPHENS}\u2013\u2014]{_SPACE}?|{_SPACE}(?:to|and|a|a\u017e|do){_SPACE}"
+)
 # A word and a hyphen before a number with such a letter: a name (``GPT-4k``), and no range, whose
 # first part starts with a digit (``250k-300k``) or with a currency (``CZK250k-300k``).
 _NAME_AND_HYPHEN = re.compile(
@@ -506,8 +528,8 @@ class _Token:
         is grounded when all numbers of any one reading are.
     :ivar parts: The two numbers that the token is when its first digits end the word before it
         (see :func:`_parts_after_word`), or nothing.
-    :ivar power: The power of ten its mark of size stands for (see ``_SIZES``): 3 for ``250k``,
-        which is 250 or 250 000.
+    :ivar power: The power of ten its size stands for (see ``_SIZES`` and ``_SIZE_WORDS``): 3 for
+        ``250k`` and ``250 tis.``, which are 250 or 250 000.
     """
 
     written: str
@@ -718,6 +740,17 @@ def _size_behind(text: str, start: int, end: int) -> str:
     return found[0]
 
 
+def _power_after_blank(text: str, end: int) -> int:
+    """Give the power of ten of a word of size one blank after a number, or 0.
+
+    :param text: The scanned text.
+    :param end: Index after the number's last digit.
+    :return: 6 for ``75 mil.``; 0 for ``5 m`` and for a longer word.
+    """
+    found = _SIZE_AFTER_BLANK.match(text, end)
+    return int(str(found.lastgroup)[1:]) if found else 0
+
+
 def _parts_after_word(text: str, match: re.Match[str]) -> tuple[_Token, ...]:
     """Read a number whose first digits may end the word before it, as in ``gpt-4 128 000``.
 
@@ -754,6 +787,10 @@ def _scan_numbers(text: str) -> list[_Token]:
     ``_GROUPS_START``), and may be one after a word with a hyphen and digits (``gpt-4 128 000``,
     see :func:`_parts_after_word`).
 
+    A word of size one blank after a number gives it a further value, and is no part of how it is
+    written (see ``_SIZE_WORDS``). The first number of a range without a size of its own shares the
+    one of the second (``200-250k``, see ``_RANGE_LINK``).
+
     A superscript or subscript digit, a fraction, a digit in a circle and a raised or lowered
     letter are no such letters (``100\u00b2`` is 100, see ``_NOTE_MARKS``), but a raised
     ordinal ending is part of the word (``5\u1d57\u02b0``). A fraction right after a whole number
@@ -764,6 +801,7 @@ def _scan_numbers(text: str) -> list[_Token]:
     """
     text = _LATEX_COMMA.sub(",", _LATEX_SPACE.sub(" ", text))
     tokens: list[_Token] = []
+    last = 0
     for match in _NUMBER.finditer(text):
         start, end = match.span()
         if _is_glued(text, start):
@@ -776,12 +814,16 @@ def _scan_numbers(text: str) -> list[_Token]:
             continue
         negative = _has_minus_sign(text, start)
         form = str(match.lastgroup)
+        power = _SIZES.get(size, 0) if glued else _power_after_blank(text, end)
+        if power and tokens and _RANGE_LINK.fullmatch(text, last, start):
+            tokens[-1] = replace(tokens[-1], power=power)
+        last = end
         tokens.append(
             _Token(
                 written=text[start - negative : end] + size,
                 readings=_readings(form, match[0], negative),
                 parts=_parts_after_word(text, match),
-                power=_SIZES.get(size, 0),
+                power=power,
             )
         )
     return tokens
@@ -933,10 +975,7 @@ _COLONS = ("]:", "];")
 # closes around it, a word for thousands, millions or billions, and blanks.
 _CLOSERS = "*_`\"'\u201c\u201d\u00bb)]"
 _CLOSING = rf"[{re.escape(_CLOSERS)}]{{0,6}}"
-_LARGE = (
-    r"(?:tis|tis[i\u00ed]c\w{0,3}|ml[nd]|mrd|mio|mil|m?bn|[km]|thousands?"
-    r"|(?:mil|bil)l?i[o\u00f3]n\w{0,3}|miliard\w{0,3})\.?"
-)
+_LARGE = rf"(?:{'|'.join(_SIZE_WORDS.values())}|mbn|[km])\.?"
 _AMOUNT_END = rf"(?:,[{_HYPHENS}\u2013\u2014])?{_CLOSING}(?:[^\S\n]{{0,3}}{_LARGE}{_CLOSING})?"
 _AMOUNT_BEFORE = re.compile(rf"[\d{_FRACTIONS}]{_AMOUNT_END}[^\S\n]{{1,8}}\Z", re.IGNORECASE)
 _AMOUNT_LENGTH = 48
@@ -2732,11 +2771,13 @@ class _Grounding:
 
         :param number: A number from the answer; the decimals it was written with
             decide how coarsely the grounding values are compared.
-        :param power: The power of ten the number is written in: 3 for the 250 of ``250k``.
+        :param power: The power of ten the number is written in: 3 for the 250 of ``250k``. A zero
+            has none, because every small value rounds to zero thousand.
         :return: True when a value, quantized to those decimals, equals the number
             under round-half-up or under truncation.
         """
         places = _places(number)
+        power = power if number else 0
         if (places, power) not in self._by_places:
             self._by_places[places, power] = {
                 _quantized(_shifted(value, -power), places, rounding)
